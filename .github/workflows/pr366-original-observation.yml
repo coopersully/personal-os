@@ -1,4 +1,5 @@
 name: Prepare PR366 original observation
+run-name: PR366 isolated setup validation
 
 # Locally authored capability proposal. No inputs, automatic triggers, or execution grant.
 on:
@@ -28,7 +29,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR366_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
-        run: python3 scripts/diagnostics/pr366-original-observation.py
+        run: python3 scripts/diagnostics/pr366-original-observation.py --setup-validation
       - name: Retain only sanitized private evidence
         if: always()
         uses: actions/upload-artifact@v7

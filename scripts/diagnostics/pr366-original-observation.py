@@ -37,12 +37,17 @@ INPUT_HASHES = {
     "vitest.setup.ts": "4a75313043739587339c270debba195422c520bb08b1ca61a44cdb99b4fcfd95",
     "apps/web/src/app.test.tsx": "c201d8a75ea1a704e22a04c43af0b935ad018a0f2be51d7c73585ad0b245236f",
 }
+SETUP_TITLE = "PR366 isolated setup validation"
+OBSERVATION_TITLE = "PR366 original observation"
 SELECTOR = "shows pending mutations, desktop pinning, redirects, and page-level alternatives$"
 PHASES = {"query", "prior_setup", "prior_recovery", "prior_recovery_failure", "prior_unmount", "fresh_setup",
           "empty_assertion_pass", "empty_assertion_failure", "composite_finished", "dropped"}
 CONTAINERS = set()
+CONTAINER_OWNER = None
 ROOT = None
 DISK_FREE_START = None
+SETUP_OUTPUT_BYTES = 0
+CURRENT_PHASE = "setup"
 
 
 class Stop(RuntimeError):
@@ -58,9 +63,12 @@ def digest(path):
 
 def clean_env():
     # Deliberately no inherited tokens, proxy settings, Node options, or Docker overrides.
-    return {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
+    environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
             "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
             "GIT_TERMINAL_PROMPT": "0"}
+    if ROOT is not None:
+        environment["DOCKER_CONFIG"] = str(ROOT / "docker-config")
+    return environment
 
 
 def storage_bytes():
@@ -80,6 +88,7 @@ def storage_bytes():
 
 def run(argv, deadline, env=None, collect=None):
     """Bound output before allocation; no shell or raw child output in host logs/artifacts."""
+    global SETUP_OUTPUT_BYTES
     output = bytearray()
     proc = subprocess.Popen(argv, env=env or clean_env(), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -104,7 +113,9 @@ def run(argv, deadline, env=None, collect=None):
                 if not chunk:
                     selector.unregister(key.fileobj)
                     continue
-                if len(output) + len(chunk) > OUTPUT_LIMIT:
+                if CURRENT_PHASE == "setup":
+                    SETUP_OUTPUT_BYTES += len(chunk)
+                if len(output) + len(chunk) > OUTPUT_LIMIT or (CURRENT_PHASE == "setup" and SETUP_OUTPUT_BYTES > OUTPUT_LIMIT):
                     reason = "output_cap"
                     break
                 output.extend(chunk)
@@ -139,12 +150,14 @@ def run(argv, deadline, env=None, collect=None):
 
 
 def docker(name, tree, tools, store, network, command):
+    if not CONTAINER_OWNER or not re.fullmatch(r"[0-9a-f]{32}", CONTAINER_OWNER):
+        raise Stop("container_owner_identity_absent")
     CONTAINERS.add(name)
     # The socket is used only by the trusted host harness, never mounted in a child.
     caches = [] if network != "none" else [
         "--tmpfs", "/work/node_modules/.vite:rw,nosuid,nodev,size=128m,mode=1777",
         "--tmpfs", "/work/node_modules/.vite-temp:rw,nosuid,nodev,size=32m,mode=1777"]
-    return ["docker", "run", "--platform=linux/amd64", "--name", name, "--rm", "--init",
+    return ["docker", "run", "--platform=linux/amd64", "--name", name, "--label", "nohmi.pr366.owner=" + CONTAINER_OWNER, "--rm", "--init",
             "--network", network, "--read-only", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--pids-limit=256", "--memory=4g",
             "--cpus=2", "--ulimit", "nofile=1024:1024", "--ulimit", "fsize=268435456:268435456",
@@ -199,7 +212,7 @@ def sanitized_events(raw):
     return events
 
 
-def admit_single_dispatch(deadline):
+def admit_single_dispatch(deadline, setup_only):
     # The network reader is a bounded child, including DNS/redirect/body stalls.
     program = """
 import json, os, urllib.request
@@ -207,7 +220,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         raise RuntimeError("redirect_denied")
 request = urllib.request.Request(
-    "https://api.github.com/repos/coopersully/personal-os/actions/workflows/pr366-original-observation.yml/runs?event=workflow_dispatch&per_page=2",
+    "https://api.github.com/repos/coopersully/personal-os/actions/workflows/pr366-original-observation.yml/runs?event=workflow_dispatch&per_page=3",
     headers={"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
              "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
 with urllib.request.build_opener(NoRedirect).open(request, timeout=10) as response:
@@ -224,14 +237,46 @@ with urllib.request.build_opener(NoRedirect).open(request, timeout=10) as respon
     raw = run([os.sys.executable, "-c", program], min(deadline, time.monotonic() + 15), env)
     data = json.loads(raw)
     runs = data.get("workflow_runs", [])
-    if data.get("total_count") != 1 or len(runs) != 1 or str(runs[0]["id"]) != os.environ.get("GITHUB_RUN_ID") or runs[0]["run_attempt"] != 1:
+    expected = SETUP_TITLE if setup_only else OBSERVATION_TITLE
+    own = [r for r in runs if r.get("display_title") == expected]
+    if data.get("total_count") != len(runs) or len(runs) > 2 or len(own) != 1 or str(own[0]["id"]) != os.environ.get("GITHUB_RUN_ID") or own[0]["run_attempt"] != 1:
         raise Stop("one_use_provider_record_not_exclusive")
+    if setup_only:
+        if len(runs) != 1:
+            raise Stop("setup_validation_not_first_record")
+    else:
+        setup = [r for r in runs if r.get("display_title") == SETUP_TITLE]
+        if len(runs) != 2 or len(setup) != 1 or setup[0].get("conclusion") != "success" or setup[0].get("run_attempt") != 1:
+            raise Stop("accepted_setup_record_absent")
+
+
+def cleanup_owned_containers():
+    cleanup = True
+    for name in sorted(CONTAINERS):
+        try:
+            owner = subprocess.run(["docker", "inspect", "--format={{index .Config.Labels \"nohmi.pr366.owner\"}}", name], env=clean_env(),
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+            if owner.returncode == 0:
+                if owner.stdout.decode().strip() != CONTAINER_OWNER:
+                    cleanup = False  # Never remove a same-name foreign container.
+                    continue
+                subprocess.run(["docker", "rm", "--force", name], env=clean_env(), stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+            check = subprocess.run(["docker", "ps", "--all", "--format={{.Names}}", "--filter", "name=" + name], env=clean_env(),
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+            cleanup &= check.returncode == 0 and name.encode() not in check.stdout.splitlines()
+        except (OSError, subprocess.TimeoutExpired):
+            cleanup = False
+    return cleanup
 
 
 def main():
-    global ROOT, DISK_FREE_START
+    global ROOT, DISK_FREE_START, SETUP_OUTPUT_BYTES, CURRENT_PHASE, CONTAINER_OWNER
+    SETUP_OUTPUT_BYTES = 0
+    CURRENT_PHASE = "setup"
     started = time.monotonic()
-    if os.sys.argv[1:]:
+    setup_only = os.sys.argv[1:] == ["--setup-validation"]
+    if os.sys.argv[1:] and not setup_only:
         raise Stop("no_inputs_allowed")
     if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY or os.environ.get("GITHUB_REF") != "refs/heads/main":
         raise Stop("trusted_main_required")
@@ -261,13 +306,17 @@ def main():
     receipt = {"status": "INCOMPLETE", "merge": MERGE, "tree": ORIGINAL_TREE,
                "parents": PARENTS, "nodeImage": NODE_IMAGE, "patchSha256": PATCH_SHA256,
                "harnessSha256": digest(script), "trustedHarnessCommit": trusted_head,
+               "stage": "setup-validation" if setup_only else "original-observation",
                "providerRunId": os.environ.get("GITHUB_RUN_ID"), "providerAttempt": 1, "originalCause": "UNKNOWN", "AC04": "OPEN"}
     raw = bytearray()
     error = None
     # A single ephemeral job owns this fixed concurrency slot. No background service.
     with tempfile.TemporaryDirectory(prefix="pr366-observation-") as temporary:
         ROOT = Path(temporary)
+        CONTAINER_OWNER = os.urandom(16).hex()
+        (ROOT / "docker-config").mkdir(mode=0o700)
         DISK_FREE_START = shutil.disk_usage(ROOT).free
+        receipt["admissionFreeBytes"] = DISK_FREE_START
         if DISK_FREE_START < 12 * 1024**3:
             raise Stop("disk_admission_failed")
         tree, tools, store = [ROOT / x for x in ("tree", "tools", "store")]
@@ -275,7 +324,7 @@ def main():
             path.mkdir(mode=0o700)
         deadline = started + SETUP_SECONDS
         try:
-            admit_single_dispatch(deadline)
+            admit_single_dispatch(deadline, setup_only)
             env = clean_env()
             token = os.environ.get("GITHUB_TOKEN")
             if not token:
@@ -325,12 +374,35 @@ def main():
             if len(identity) != 4 or identity[:3] != [NODE_VERSION, "11.1.2", "linux/x64"] or not re.fullmatch(r"[0-9a-f]{64}  /usr/local/bin/node", identity[3]):
                 raise Stop("runtime_identity_mismatch")
             receipt["runtime"] = {"node": NODE_VERSION, "pnpm": "11.1.2", "nodeBinarySha256": identity[3].split()[0]}
-            command = ["corepack", "pnpm", "exec", "vitest", "run", "apps/web/src/app.test.tsx", "-t", SELECTOR,
-                       "--maxWorkers=1", "--fileParallelism=false", "--bail=1"]
-            receipt["observationStarted"] = True
-            run(docker("pr366-observe-" + str(os.getpid()), tree, tools, store, "none", command),
-                time.monotonic() + OBSERVATION_SECONDS, collect=raw)
-            receipt["status"] = "OBSERVATION_PASS_CAUSE_UNKNOWN"
+            if setup_only:
+                # Fixed CLI/native-tool smoke only: no original test/case invocation.
+                compatibility_js = 'import {createRequire} from "node:module"; const r=createRequire(import.meta.url); const v=r.resolve("vite",{paths:[r.resolve("vitest/package.json")]}); const e=createRequire(v)("esbuild"); await e.transform("export const pr366 = 1",{loader:"ts"}); console.log("esbuild/"+e.version);'
+                versions = run(docker("pr366-compat-" + str(os.getpid()), tree, tools, store, "none",
+                    ["/bin/sh", "-ec", "corepack pnpm exec vitest --version && node --input-type=module -e " + "'" + compatibility_js + "'"]), deadline).decode().splitlines()
+                if len(versions) != 2 or not re.fullmatch(r"vitest/[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)? linux-x64 node-v22\.23\.4", versions[0]) or not re.fullmatch(r"esbuild/[0-9]+\.[0-9]+\.[0-9]+", versions[1]):
+                    raise Stop("ignore_scripts_tool_compatibility_unconfirmed")
+                receipt["compatibility"] = {"vitestCli": versions[0].split()[0], "esbuildVersion": versions[1].removeprefix("esbuild/"), "fixedSyntheticTransformPass": True, "testStartupVerified": False}
+                receipt["diagnosticExecuted"] = False
+                probe_output = bytearray()
+                try:
+                    run(docker("pr366-deadline-probe-" + str(os.getpid()), tree, tools, store, "none",
+                        ["/bin/sh", "-ec", "printf pr366_probe_ready; sleep 300"]),
+                        min(deadline, time.monotonic() + 5), collect=probe_output)
+                    raise Stop("deadline_probe_did_not_stop")
+                except Stop as stopped:
+                    if stopped.reason != "deadline" or bytes(probe_output) != b"pr366_probe_ready":
+                        raise Stop("deadline_cleanup_probe_incomplete")
+                receipt["ownedDeadlineProbeReady"] = True
+                receipt["ownedDeadlineProbeStopped"] = True
+                receipt["status"] = "SETUP_VALIDATION_PASS_NO_TEST_RUN"
+            else:
+                command = ["corepack", "pnpm", "exec", "vitest", "run", "apps/web/src/app.test.tsx", "-t", SELECTOR,
+                           "--maxWorkers=1", "--fileParallelism=false", "--bail=1"]
+                receipt["observationStarted"] = True
+                CURRENT_PHASE = "observation"
+                run(docker("pr366-observe-" + str(os.getpid()), tree, tools, store, "none", command),
+                    time.monotonic() + OBSERVATION_SECONDS, collect=raw)
+                receipt["status"] = "OBSERVATION_PASS_CAUSE_UNKNOWN"
         except Exception as exc:
             # Never serialize child output, exception text, paths, tokens or raw application rows.
             error = type(exc).__name__
@@ -340,17 +412,9 @@ def main():
             receipt["status"] = "OBSERVATION_OR_SETUP_STOP_UNKNOWN"
             receipt["failureClass"] = error
         finally:
-            cleanup = True
-            for name in sorted(CONTAINERS):
-                try:
-                    subprocess.run(["docker", "rm", "--force", name], env=clean_env(), stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
-                    check = subprocess.run(["docker", "ps", "--all", "--format={{.Names}}", "--filter", "name=" + name], env=clean_env(),
-                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
-                    cleanup &= check.returncode == 0 and name.encode() not in check.stdout.splitlines()
-                except (OSError, subprocess.TimeoutExpired):
-                    cleanup = False
+            cleanup = cleanup_owned_containers()
             receipt["ownedContainersAbsent"] = cleanup
+            receipt["setupChildOutputBytes"] = SETUP_OUTPUT_BYTES
             receipt["rawOutputSha256"] = hashlib.sha256(raw).hexdigest()
             receipt["rawOutputBytes"] = len(raw)
             try:
@@ -358,21 +422,214 @@ def main():
                 (artifact / "events.json").write_text(json.dumps(events))
                 receipt["eventsSha256"] = digest(artifact / "events.json")
                 phases = {e["phase"] for e in events}
-                receipt["traceComplete"] = {"prior_setup", "prior_recovery", "prior_unmount", "fresh_setup"} <= phases and bool({"composite_finished", "empty_assertion_failure"} & phases) and "dropped" not in phases
+                receipt["traceComplete"] = not setup_only and {"prior_setup", "prior_recovery", "prior_unmount", "fresh_setup"} <= phases and bool({"composite_finished", "empty_assertion_failure"} & phases) and "dropped" not in phases
             except Exception:
                 receipt["traceComplete"] = False
-            if not receipt["traceComplete"] or not cleanup:
+            if (not setup_only and not receipt["traceComplete"]) or not cleanup:
                 receipt["status"] = "INCOMPLETE_UNKNOWN"
     receipt["ownedTemporaryTreeAbsent"] = not ROOT.exists()
     (artifact / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps({"status": receipt["status"], "AC04": "OPEN", "originalCause": "UNKNOWN"}))
-    return 0 if receipt["status"] == "OBSERVATION_PASS_CAUSE_UNKNOWN" else 1
+    return 0 if receipt["status"] in {"OBSERVATION_PASS_CAUSE_UNKNOWN", "SETUP_VALIDATION_PASS_NO_TEST_RUN"} else 1
+
+
+def offline_guard_suite():
+    """Explicit future offline allocation only. No imports execute this function."""
+    import contextlib
+    import types
+    import unittest
+    from unittest import mock
+
+    # The suite uses fake processes/network only. No child survives this hard deadline.
+    signal.signal(signal.SIGALRM, lambda *_: os._exit(124))
+    signal.setitimer(signal.ITIMER_REAL, 25)
+    class CappedText:
+        used = 0
+        def __init__(self, stream):
+            self.stream = stream
+        def write(self, value):
+            size = len(value.encode("utf-8"))
+            if CappedText.used + size > 1024 * 1024:
+                os._exit(125)
+            CappedText.used += size
+            return self.stream.write(value)
+        def flush(self):
+            self.stream.flush()
+    os.sys.stdout = CappedText(os.sys.stdout)
+    os.sys.stderr = CappedText(os.sys.stderr)
+    namespace = globals()
+
+    class Guards(unittest.TestCase):
+        def test_import_is_inert(self):
+            with mock.patch("subprocess.Popen") as popen, mock.patch("socket.socket.connect") as connect, mock.patch("tempfile.TemporaryDirectory") as temporary:
+                isolated = {"__name__": "pr366_offline_import_probe", "__file__": __file__}
+                exec(compile(Path(__file__).read_text(), __file__, "exec"), isolated)
+                popen.assert_not_called()
+                connect.assert_not_called()
+                temporary.assert_not_called()
+
+        def test_unallocated_contexts_and_inputs_stop_before_effects(self):
+            env = {"GITHUB_REPOSITORY": REPOSITORY, "GITHUB_REF": "refs/heads/main",
+                   "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_ACTOR": "coopersully",
+                   "PR366_REPOSITORY_PRIVATE": "true", "GITHUB_RUN_ATTEMPT": "1"}
+            cases = [(["--ref=arbitrary"], {}, {}, "no_inputs_allowed"),
+                     ([], {"GITHUB_REF": "refs/heads/other"}, {}, "trusted_main_required"),
+                     ([], {"GITHUB_ACTOR": "other"}, {}, "fixed_dispatch_authority_required"),
+                     ([], {"PR366_REPOSITORY_PRIVATE": "false"}, {}, "private_first_attempt_required"),
+                     ([], {"GITHUB_RUN_ATTEMPT": "2"}, {}, "private_first_attempt_required"),
+                     ([], {}, {"ORIGINAL_TREE": None}, "original_tree_pin_pending"),
+                     ([], {}, {"NODE_IMAGE": "node:latest"}, "runtime_image_pin_pending"),
+                     ([], {}, {"IMAGE_COMPRESSED_BYTES": 513 * 1024**2}, "runtime_manifest_size_pin_pending")]
+            for args, change, pins, reason in cases:
+                with self.subTest(reason=reason), contextlib.ExitStack() as stack:
+                    stack.enter_context(mock.patch.dict(os.environ, env | change, clear=True))
+                    stack.enter_context(mock.patch.object(os.sys, "argv", [__file__, *args]))
+                    stack.enter_context(mock.patch.dict(namespace, pins))
+                    popen = stack.enter_context(mock.patch("subprocess.Popen"))
+                    checkout = stack.enter_context(mock.patch("subprocess.check_output"))
+                    temporary = stack.enter_context(mock.patch("tempfile.TemporaryDirectory"))
+                    with self.assertRaises(Stop) as caught:
+                        main()
+                    self.assertEqual(caught.exception.reason, reason)
+                    popen.assert_not_called()
+                    checkout.assert_not_called()
+                    temporary.assert_not_called()
+
+        def test_stage_one_use_admission_and_token_scope(self):
+            setup = {"id": 17, "run_attempt": 1, "display_title": SETUP_TITLE, "conclusion": "success"}
+            observe = {"id": 18, "run_attempt": 1, "display_title": OBSERVATION_TITLE}
+            cases = [(True, "17", [setup], None),
+                     (True, "17", [setup, setup], "one_use_provider_record_not_exclusive"),
+                     (True, "17", [setup, observe], "setup_validation_not_first_record"),
+                     (False, "18", [observe], "accepted_setup_record_absent"),
+                     (False, "18", [observe, setup], None),
+                     (False, "18", [observe, setup | {"conclusion": "failure"}], "accepted_setup_record_absent"),
+                     (False, "18", [observe | {"run_attempt": 2}, setup], "one_use_provider_record_not_exclusive")]
+            for setup_only, own_id, rows, reason in cases:
+                with self.subTest(rows=rows, mode=setup_only), mock.patch.dict(os.environ, {"GITHUB_TOKEN": "SYNTHETIC_TOKEN", "GITHUB_RUN_ID": own_id}, clear=True), mock.patch.dict(namespace, {"run": mock.Mock(return_value=json.dumps({"total_count": len(rows), "workflow_runs": rows}).encode())}):
+                    if reason:
+                        with self.assertRaises(Stop) as caught:
+                            admit_single_dispatch(time.monotonic() + 1, setup_only)
+                        self.assertEqual(caught.exception.reason, reason)
+                    else:
+                        admit_single_dispatch(time.monotonic() + 1, setup_only)
+                    args = namespace["run"].call_args.args
+                    self.assertNotIn("SYNTHETIC_TOKEN", repr(args[0]))
+                    self.assertEqual(args[2]["GITHUB_TOKEN"], "SYNTHETIC_TOKEN")
+                    self.assertIn("api.github.com/repos/coopersully/personal-os/actions/workflows/pr366-original-observation.yml/runs?event=workflow_dispatch&per_page=3", args[0][2])
+
+        def test_environment_and_observation_mount_privacy(self):
+            with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "SYNTHETIC_TOKEN", "NODE_OPTIONS": "SYNTHETIC_OPTIONS", "HTTPS_PROXY": "SYNTHETIC_PROXY"}, clear=True), mock.patch.dict(namespace, {"CONTAINERS": set(), "CONTAINER_OWNER": "0" * 32}):
+                self.assertFalse({"GITHUB_TOKEN", "NODE_OPTIONS", "HTTPS_PROXY"} & clean_env().keys())
+                args = docker("offline-name", Path("/fixed/tree"), Path("/fixed/tools"), Path("/fixed/store"), "none", ["fixed-command"])
+                self.assertEqual(args[args.index("--network") + 1], "none")
+                self.assertIn("--cap-drop=ALL", args)
+                self.assertIn("--security-opt=no-new-privileges", args)
+                mounts = [args[i + 1] for i, value in enumerate(args) if value == "--mount"]
+                self.assertEqual(len(mounts), 3)
+                self.assertTrue(all(value.endswith(",readonly") for value in mounts))
+                self.assertFalse(any("docker.sock" in value or "SYNTHETIC_" in value for value in args))
+
+        def test_artifact_discards_raw_output_and_rejects_private_fields(self):
+            event = {"phase": "fresh_setup", "renderer": 2, "sequence": 1,
+                     "queries": [{"role": "workspace", "reminder": True, "status": "success", "fetchStatus": "idle", "ownRejection": False, "empty": True}],
+                     "calls": [], "settled": [], "main": 1, "emptyText": 1}
+            encoded = b"PR366_OBSERVATION " + json.dumps(event).encode()
+            safe = sanitized_events(b"SYNTHETIC_PRIVATE_ROW\n" + encoded + b"\n::set-output name=untrusted::SYNTHETIC_PRIVATE_ROW\n")
+            self.assertEqual(safe, [event])
+            self.assertNotIn("SYNTHETIC_PRIVATE_ROW", json.dumps(safe))
+            for unsafe in [event | {"rawDOM": "SYNTHETIC_PRIVATE_ROW"}, event | {"main": 201},
+                           event | {"phase": "SYNTHETIC_PRIVATE_ROW"},
+                           event | {"settled": [{"type": "fulfilled", "ownRejection": False, "empty": True, "ownEmptyResponse": True, "rawError": "SYNTHETIC_PRIVATE_ROW"}]}]:
+                with self.subTest(unsafe=unsafe), self.assertRaises(Stop):
+                    sanitized_events(b"PR366_OBSERVATION " + json.dumps(unsafe).encode())
+            with self.assertRaises(Stop):
+                sanitized_events((encoded + b"\n") * 162)
+            with self.assertRaises(Stop):
+                sanitized_events(b"PR366_OBSERVATION " + b"x" * 32769)
+
+        def test_storage_entry_limit_stops_without_file_access(self):
+            class ManyEntries:
+                def __len__(self):
+                    return 250001
+                def __iter__(self):
+                    raise AssertionError("must stop before entry iteration")
+            with mock.patch("os.walk", return_value=[("/offline-not-accessed", [], ManyEntries())]), mock.patch.dict(namespace, {"ROOT": Path("/offline-not-accessed")}):
+                with self.assertRaises(Stop) as caught:
+                    storage_bytes()
+                self.assertEqual(caught.exception.reason, "storage_scan_cap")
+
+        def test_container_cleanup_preserves_foreign_and_daemon_failures(self):
+            rows = [
+                ("owned", [(0, b"0" * 32), (0, b""), (0, b"")], True, True),
+                ("foreign", [(0, b"1" * 32)], False, False),
+                ("absent", [(1, b""), (0, b"")], True, False),
+                ("daemon_failed", [(1, b""), (1, b"")], False, False),
+                ("remove_failed", [(0, b"0" * 32), (1, b""), (0, b"offline-container\n")], False, True),
+            ]
+            for label, replies, expected, removal in rows:
+                with self.subTest(case=label), mock.patch.dict(namespace, {"CONTAINERS": {"offline-container"}, "CONTAINER_OWNER": "0" * 32}), mock.patch("subprocess.run", side_effect=[types.SimpleNamespace(returncode=code, stdout=value) for code, value in replies]) as call:
+                    self.assertEqual(cleanup_owned_containers(), expected)
+                    removed = any(args.args[0][1:3] == ["rm", "--force"] for args in call.call_args_list)
+                    self.assertEqual(removed, removal)
+
+        def test_process_limits_and_owned_cleanup_order(self):
+            for mode in ["success", "child_failed", "deadline", "output_cap", "aggregate_output_cap", "storage_cap", "cancel"]:
+                with self.subTest(mode=mode), contextlib.ExitStack() as stack:
+                    events = []
+                    pipe = mock.Mock()
+                    process = types.SimpleNamespace(pid=424242, stdout=pipe, returncode=None)
+                    def wait(timeout):
+                        self.assertIn("kill_owned_group", events)
+                        events.append("reap_owned_child")
+                        process.returncode = 7 if mode == "child_failed" else 0
+                    process.wait = wait
+                    selector = types.SimpleNamespace(active=True)
+                    selector.register = lambda *_: None
+                    selector.get_map = lambda: {1: 1} if selector.active else {}
+                    selector.select = lambda *_: [(types.SimpleNamespace(fd=77, fileobj=pipe), None)]
+                    selector.unregister = lambda *_: setattr(selector, "active", False)
+                    selector.close = lambda: None
+                    stack.enter_context(mock.patch("subprocess.Popen", return_value=process))
+                    stack.enter_context(mock.patch("selectors.DefaultSelector", return_value=selector))
+                    stack.enter_context(mock.patch("os.read", side_effect=KeyboardInterrupt() if mode == "cancel" else [b"x" * (17 if mode == "output_cap" else 2), b""]))
+                    stack.enter_context(mock.patch("os.waitid", return_value=object(), create=True))
+                    for flag in ["P_PID", "WEXITED", "WNOWAIT", "WNOHANG"]:
+                        stack.enter_context(mock.patch.object(os, flag, 1, create=True))
+                    kill = stack.enter_context(mock.patch("os.killpg", side_effect=lambda *_: events.append("kill_owned_group")))
+                    stack.enter_context(mock.patch("shutil.disk_usage", return_value=types.SimpleNamespace(free=1024)))
+                    stack.enter_context(mock.patch.dict(namespace, {"ROOT": Path("/offline-not-accessed"), "DISK_FREE_START": 1024,
+                        "SETUP_OUTPUT_BYTES": 15 if mode == "aggregate_output_cap" else 0, "CURRENT_PHASE": "setup", "OUTPUT_LIMIT": 16, "storage_bytes": lambda: STORAGE_LIMIT + 1 if mode == "storage_cap" else 0}))
+                    captured = bytearray()
+                    if mode == "success":
+                        self.assertEqual(run(["offline-mocked-command"], time.monotonic() + 1, collect=captured), b"xx")
+                    elif mode == "cancel":
+                        with self.assertRaises(KeyboardInterrupt):
+                            run(["offline-mocked-command"], time.monotonic() + 1, collect=captured)
+                    else:
+                        with self.assertRaises(Stop) as caught:
+                            run(["offline-mocked-command"], 0 if mode == "deadline" else time.monotonic() + 1, collect=captured)
+                        self.assertEqual(caught.exception.reason, "output_cap" if mode == "aggregate_output_cap" else mode)
+                    kill.assert_called_once_with(424242, signal.SIGKILL)
+                    self.assertEqual(events, ["kill_owned_group", "reap_owned_child"])
+                    self.assertLessEqual(len(captured), 16)
+                    pipe.close.assert_called_once()
+
+    result = unittest.TestResult()
+    unittest.defaultTestLoader.loadTestsFromTestCase(Guards).run(result)
+    failed = [test.id().split(".")[-1] for test, _ in result.failures + result.errors]
+    report = {"status": "OFFLINE_GUARDS_PASS" if result.wasSuccessful() else "OFFLINE_GUARDS_FAILED",
+              "testsRun": result.testsRun, "failures": len(result.failures), "errors": len(result.errors),
+              "failedMethods": failed, "runtimeOrContainerValidated": False}
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    print(json.dumps(report))
+    return 0 if result.wasSuccessful() else 1
 
 
 if __name__ == "__main__":
     # Metadata pins are not runtime proof. The workflow remains disabled pending affected review/allocation.
     try:
-        code = main()
+        code = offline_guard_suite() if os.sys.argv[1:] == ["--offline-guards"] else main()
     except Exception as exc:
         print(json.dumps({"status": "PRECONDITION_OR_CLEANUP_STOP", "failureClass": type(exc).__name__,
                           "AC04": "OPEN", "originalCause": "UNKNOWN"}))

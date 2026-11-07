@@ -26,10 +26,14 @@ The original repository's workflows are never executed.
 The proposed workflow has no inputs, an unconditional `false` hold, no automatic triggers, and
 fixed repository/private-repository/main/actor guards. Publication and release of the hold are
 separate operations requiring current independent capability/security/authority review and parent
-allocation. A local source file is not an available hosted route. First dispatch only: the trusted
-harness reads the fixed workflow's provider run inventory (maximum 256 KiB) and requires exactly
-one dispatch, its own run ID, attempt 1. Any prior, competing or retried run blocks setup. Keep that
-provider record; deleting it or renaming the workflow to evade one-use admission is prohibited.
+allocation. A local source file is not an available hosted route. Stage-specific one-use admission: the prepared workflow explicitly selects `--setup-validation`
+and the fixed run title `PR366 isolated setup validation`. This must be its workflow's first and
+only provider record. The later original observation requires a separately reviewed source change
+to the literal command/title, a separate parent allocation, and exactly one prior successful setup
+record plus its own first-attempt record. There are no arbitrary stage/ref/command dispatch inputs.
+More than two records, duplicate stage titles, retries, absent setup success or an ambiguous
+inventory block admission. Keep these provider records; deleting/renaming to evade admission is
+prohibited. A successful setup record is a prerequisite, not execution authority for the later case.
 Provider records are a scoped admission check, not protection against a maintainer deleting records
 or changing protected source. Ambiguous admission never starts observation.
 
@@ -76,7 +80,7 @@ container, dependency install, workflow event or diagnostic run is authorized by
 After that review and explicit operation allocation, the fixed no-input call is:
 
 ```text
-python3 scripts/diagnostics/pr366-original-observation.py
+python3 scripts/diagnostics/pr366-original-observation.py --setup-validation
 ```
 
 The workflow requests only repository contents-read and Actions-read. A contents-read token is
@@ -85,7 +89,7 @@ in a scoped subprocess environment; no stored checkout credentials, token argume
 mount, host environment mount or Docker socket enters an execution container. No application,
 financial-provider, signing or production secret is supplied.
 
-Setup has one shared 600-second deadline, including admission, exact-object recovery, integrity
+Setup has one shared 600-second deadline and aggregate 4 MiB child-output cap, including admission, exact-object recovery, integrity
 checks, pinned image pull, toolchain checks and install. Git recovery uses a fixed HTTPS repository
 and exact SHA, depth 2, no redirects, prompt or user/global Git config. Fixed trusted Corepack/pnpm
 prepare commands run in an unprivileged, capability-free container. Installation is frozen-lock,
@@ -154,7 +158,8 @@ error never replaces the original test error. Artifacts use the actual provider 
 private-repository admission, repository access controls and one-day retention. The setup/observation
 child output is not emitted in the host Actions log, preventing workflow-command injection there.
 
-Cleanup reaps only owned process groups and named containers; it queries the live daemon and
+Cleanup reaps only owned process groups and containers bearing this invocation’s random ownership
+label. A same-name foreign container is preserved and cleanup fails; it queries the live daemon and
 reports confirmed absence rather than treating daemon failure as absence. Owned temporary source,
 tools and dependency storage are removed on normal teardown. Container or storage cleanup failure
 means INCOMPLETE. Provider cancellation/process death can prevent receipt upload and in-process
@@ -162,19 +167,120 @@ cleanup; the ephemeral runner's disposal is an external lifecycle dependency, no
 A parent must reconcile the exact provider record before any further action. No cleanup of another
 owner's resources is allowed. No image with private source is built or published.
 
+## Prepared validation stages (NOT RUN)
+
+No validation command has been executed. Python AST/YAML/diff syntax checks are not behavioral
+proof. The following is one frozen staged proposal for the same retained reviewer; it is not an
+allocation. No test entrypoint runs on import.
+
+### Stage A: offline negative guards, no provider or container
+
+The fixed command, from this existing checkout with its existing Python, is:
+
+```text
+python3 -I -S -B scripts/diagnostics/pr366-original-observation.py --offline-guards
+```
+
+It uses standard-library unittest only, no install, site packages, external CLI, temporary execution
+environment or product import. The suite arms its own 25-second real deadline (`exit 124`) within a
+proposed 30-second allocation and caps combined Python stdout/stderr at 1 MiB (`exit 125`). Reports
+contain only bounded case IDs/counts/status. It creates no fixture files, containers, network
+connections or real child processes: all process/network/temporary-directory surfaces exercised
+by the helpers are mocks. Fixture inputs are literal synthetic dictionaries, byte strings (largest
+single case approximately 33 KiB), fake FD/PID values and mocked daemon replies. The exit/deadline
+instrumentation is solely for this infrastructure suite, never the original Vitest execution.
+
+The prepared cases exercise:
+
+- Inert module import with process, network-connect and temporary-directory sentinels.
+- Bad arguments, wrong branch/actor, public repository, repeated attempt, absent tree, mutable image
+  tag and excessive image-size pin, each stopping before any effectful helper.
+- Setup/original stage admission: exclusive setup, duplicate/extra runs, missing/failed setup,
+  wrong current run/attempt, and token presence only in the fixed API subprocess environment.
+- Credential/Node/proxy environment stripping, readonly observation mounts, network none, capability
+  drop and absence of socket/token mounts.
+- Artifact filtering of raw/private text, unknown fields/enums, excessive scalar/line/event counts.
+- Storage entry cap before any file access.
+- Mocked subprocess success/failure/deadline/output/aggregate-output/storage/interruption with exact
+  owned PID/group cleanup before reaping, and no actual signal sent.
+- Mocked daemon cleanup: own label, foreign label, already absent, daemon unavailable and failed
+  removal. Absence requires a successful live inventory; foreign containers must never be removed.
+
+Success means these pure helper/negative fixtures pass. It does not validate real containers,
+provider authority, TLS/download behavior, installed dependency compatibility, artifacts in GitHub,
+real cancellation or the original test. Any failure/limit stops this allocation; no automatic rerun.
+Actual source changes need the corresponding affected review and a new bounded validation decision.
+
+### Stage B: isolated setup/provenance/compatibility only
+
+This is a separate proposed one-run allocation after Stage A's actual results and same-reviewer
+acceptance, not a consequence of a passing unit report. The FALSE workflow hold still blocks it.
+The fixed command is `python3 scripts/diagnostics/pr366-original-observation.py --setup-validation`;
+there is no Vitest `run`, named original case or diagnostic invocation in this mode.
+
+Runner admission: one fresh ephemeral Linux/amd64 hosted job and Docker daemon under this invocation's
+exclusive ownership, non-root host UID, at least 12 GiB free disk; trusted main source must match the
+actual dispatch SHA. The future parent record must name the actual provider run and owner. Existing
+local Docker, locks, caches or environments are not borrowed. Workflow deadline is 16 minutes;
+setup/compatibility share 600 seconds, aggregate child-output cap 4 MiB. Owned storage is sampled at
+6 GiB, host disk delta at 8 GiB, entry count 250,000, accounting scan two seconds. Container caps
+remain 2 CPU/4 GiB/256 PIDs, read-only root, no capabilities, 256 MiB per file and bounded tmpfs.
+These disk thresholds are watchdogs, not kernel/wire quotas; admission must account for overshoot.
+
+Exact planned transports are the already-pinned commit/manifest identities, not repeat provenance
+research: `api.github.com` for one stage-admission inventory, `github.com/coopersully/personal-os.git`
+for the exact original Git object, `auth.docker.io` and `registry-1.docker.io/library/node` for the
+pinned 79,850,365-byte compressed image, and `registry.npmjs.org` for fixed pnpm 11.1.2/Corepack
+metadata and integrity-locked dependencies. Git auth is restricted to the fixed GitHub subprocess;
+registry/npm setup never receives it. A new empty owned Docker config prevents inherited registry
+credentials. Observation/compatibility containers never inherit host credentials or proxy settings.
+
+**Remaining setup admission gap:** Docker may delegate layer delivery to a CDN host not established
+by the earlier metadata-only allocation. No such host is approved or invented here. The current
+Docker CLI/bridge implementation also does not enforce an aggregate network-byte quota. The
+proposed operation must not be represented as strictly byte-bounded network admission: before any
+setup allocation, the reviewer/parent must resolve the exact layer transport/credential forwarding
+and enforceable transfer policy, or keep Stage B blocked. No extra metadata request or layer HEAD/GET
+is authorized by this packet. Source hash/disk/output bounds do not replace that missing control.
+
+With admissible setup, the harness validates exact commit/tree/ordered parents and all fixed input
+hashes, applies only the pinned instrumentation patch, pulls only the immutable Node image, and
+performs one frozen `ignore-scripts/ignore-pnpmfile` install. It records actual image, Node binary,
+platform, pnpm, installed lock and modules-manifest hashes. No lifecycle enabling, alternate image,
+package rebuild, ref fallback or second installation is allowed.
+
+The credential-free, network-none compatibility container requests only `vitest --version` plus a
+fixed esbuild API transform of the literal `export const pr366 = 1`. The exact generated command
+is in the trusted Python source. This exercises native-tool availability without selecting any
+product case. It may import CLI/dependency modules; no assertion that version output proves
+complete Vitest/config/test startup is made. Missing esbuild resolution or any unrecognized output
+is a terminal compatibility gap, not permission to enable install scripts.
+
+A further fixed network-none guard container emits exactly `pr366_probe_ready` then sleeps. It has
+one five-second owned deadline. Only actual readiness plus the expected deadline stop counts as
+probe evidence; startup absence means INCOMPLETE with no retry. The invocation then verifies
+ownership labels, removes its own containers and confirms absence from the live daemon. This proves
+only that owned deadline/cleanup path on that admitted host, not real provider cancellation. The
+public base-image cache is not pruned. Original data/dependency/tool storage is owned temporary data.
+
+Expected private evidence: `receipt.json` with stage/run/harness IDs, actual provenance/headroom,
+fixed-input and tool hashes, compatibility versions, ready/deadline probe flags and confirmed cleanup;
+`events.json` is empty because the original case never ran. Artifacts remain the two allowlisted
+files, private repository only, one-day retention. Cancellation before cleanup/upload can leave no
+receipt; the parent must reconcile the exact provider run and teardown without assuming success.
+A successful B report keeps historical cause UNKNOWN and AC-04 OPEN.
+
 ## Review and release order
 
-1. Review this exact four-path source and operation contract with the retained independent
-   capability/security/authority reviewer; preserve actual findings.
-2. The bounded metadata allocation has completed and pins are adopted in source. Re-review this
-   exact delta and the actual redacted receipt; this does not allocate source recovery, image
-   download or execution. An unavailable original object during future setup still stops.
-3. Independently approve the actual setup isolation, download budget/provenance, installer
-   compatibility policy, platform/cleanup and artifact controls. Keep unknowns explicit.
-4. Parent separately allocates protected publication, release of the disabled guard and exactly
-   one dispatch under its canonical operation ledger. Source preparation grants none of them.
-5. Run once only after those gates. Reconcile actual receipt/capture/cleanup. Parent independently
-   assesses reproduced mechanism versus UNKNOWN; current green CI is not historical cause proof.
-
-No migration exception or policy change is proposed. Normal verification and protected merge gates
-remain intact for both this capability and the Finance candidate.
+1. Review the exact validation-source delta and this single operation packet with the same retained
+   capability/security/authority reviewer. Do not repeat the accepted pin-source review as a substitute.
+2. Parent may separately allocate one Stage A invocation. Consume its actual result and stop on failure;
+   no source publication or setup follows automatically.
+3. Resolve the explicit Stage B transport/quota/admission gaps and review the actual setup allocation.
+   Keep the workflow FALSE until actual protected publication/hold release and one setup dispatch are
+   separately authorized. Nothing in the preparation packet creates that runner or authority.
+4. If Stage B is admitted, execute setup-only once and reconcile actual provenance/compatibility,
+   artifact and cleanup evidence. No original diagnostic case follows automatically.
+5. The later original observation needs its own exact affected review, literal stage/title source
+   change and parent allocation. Pass/incomplete remains UNKNOWN; reproduced mechanism needs an
+   independent separate assessment. No migration exception or policy change is proposed.

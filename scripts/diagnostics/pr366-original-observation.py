@@ -111,7 +111,13 @@ def run(argv, deadline, env=None, collect=None):
             if reason:
                 break
         if not reason:
-            proc.wait(timeout=max(0.01, deadline - time.monotonic()))
+            # Observe exit without reaping: reserve this PID until group cleanup, so a
+            # reused numeric PID cannot target an unrelated process group.
+            while os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is None:
+                if time.monotonic() >= deadline:
+                    reason = "deadline"
+                    break
+                time.sleep(0.02)
     except subprocess.TimeoutExpired:
         reason = "deadline"
     finally:

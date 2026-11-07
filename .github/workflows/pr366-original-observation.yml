@@ -1,0 +1,42 @@
+name: Prepare PR366 original observation
+
+# Locally authored capability proposal. No inputs, automatic triggers, or execution grant.
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: pr366-original-observation-once
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    # DELIBERATE HOLD: independent security/authority review + separate parent allocation
+    # must release this exact guard and adopt authenticated pins before publication/use.
+    if: ${{ false && github.repository == 'coopersully/personal-os' && github.ref == 'refs/heads/main' && github.actor == 'coopersully' && github.event.repository.private == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Run reviewed fixed-purpose harness
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR366_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: python3 scripts/diagnostics/pr366-original-observation.py
+      - name: Retain only sanitized private evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr366-original-observation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .context/pr366-original-observation-artifact/receipt.json
+            .context/pr366-original-observation-artifact/events.json
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: true

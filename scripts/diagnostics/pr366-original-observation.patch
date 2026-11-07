@@ -1,0 +1,104 @@
+--- a/apps/web/src/app.test.tsx
++++ b/apps/web/src/app.test.tsx
+@@ -9756 +9756,65 @@
+-    mocks.listReminders.mockRejectedValueOnce(new Error("reminders unavailable"));
++    // Observation only: no query invocation, scheduler changes, or added waits.
++    const observedRejection = new Error("reminders unavailable");
++    let observedEmptyPage: { items: never[]; nextCursor: null } | undefined;
++    const observationStart = mocks.listReminders.mock.calls.length;
++    let observationSequence = 0;
++    let observationDropped = false;
++    const observe = (phase: string, renderer: number, view: ReturnType<typeof setup>) => {
++      try {
++        if (observationSequence >= 160) {
++          if (!observationDropped) {
++            process.stdout.write('PR366_OBSERVATION {"phase":"dropped"}\n');
++            observationDropped = true;
++          }
++          return;
++        }
++        const empty = (value: unknown) => !!value && typeof value === "object" &&
++          "items" in value && Array.isArray(value.items) && value.items.length === 0;
++        const route = new URL(view.location.value, "https://fixture.invalid");
++        const queries = view.queryClient.getQueryCache().getAll().filter((query) => {
++          const key = query.queryKey;
++          return key[0] === "me" || key[0] === "connectors" ||
++            key[0] === "task-lists" || key[0] === "task-projects" ||
++            (key[0] === "tasks" && key[1] === "workspace");
++        }).slice(0, 8).map((query) => {
++          const input = query.queryKey[2];
++          const data = query.state.data;
++          return {
++            role: query.queryKey[0] === "me" ? "me" :
++              query.queryKey[0] === "connectors" ? "connectors" :
++              query.queryKey[0] === "task-lists" ? "lists" :
++              query.queryKey[0] === "task-projects" ? "projects" : "workspace",
++            reminder: !!input && typeof input === "object" && "kind" in input && input.kind === "reminder",
++            status: query.state.status,
++            fetchStatus: query.state.fetchStatus,
++            ownRejection: query.state.error === observedRejection,
++            empty: !!data && typeof data === "object" && "pages" in data &&
++              Array.isArray(data.pages) && data.pages.length > 0 && data.pages.every(empty),
++          };
++        });
++        const calls = mocks.listReminders.mock.calls.slice(observationStart).slice(0, 16)
++          .map(([input], index) => ({
++            ordinal: index + 1,
++            kindReminder: !!input && typeof input === "object" && "kind" in input && input.kind === "reminder",
++            pageLimit: !!input && typeof input === "object" && "limit" in input && input.limit === 50,
++          }));
++        const settled = mocks.listReminders.mock.settledResults.slice(-16).map((entry) => ({
++          type: entry.type,
++          ownRejection: entry.type === "rejected" && entry.value === observedRejection,
++          empty: entry.type === "fulfilled" && empty(entry.value),
++          ownEmptyResponse: observedEmptyPage !== undefined && entry.type === "fulfilled" && entry.value === observedEmptyPage,
++        }));
++        const event = { phase, renderer, sequence: ++observationSequence,
++          legacyRoute: route.pathname === "/reminders",
++          canonicalRoute: route.pathname === "/tasks" && route.searchParams.get("view") === "all" &&
++            route.searchParams.get("kind") === "reminder",
++          queries, calls, settled,
++          main: Math.min(screen.queryAllByRole("main").length, 8),
++          recovery: Math.min(screen.queryAllByRole("dialog", { name: "Let’s reconnect" }).length, 8),
++          emptyText: Math.min(screen.queryAllByText("No matching items").length, 8) };
++        process.stdout.write(`PR366_OBSERVATION ${JSON.stringify(event)}\n`);
++      } catch {
++        // Instrumentation must not replace or settle an application/test error.
++      }
++    };
++    mocks.listReminders.mockRejectedValueOnce(observedRejection);
+@@ -9758 +9822,13 @@
+-    expect(await readRecovery()).toBeInTheDocument();
++    const stopPriorObservation = remindersErrorView.queryClient.getQueryCache().subscribe(() =>
++      observe("query", 1, remindersErrorView));
++    observe("prior_setup", 1, remindersErrorView);
++    try {
++      expect(await readRecovery()).toBeInTheDocument();
++    } catch (error) {
++      observe("prior_recovery_failure", 1, remindersErrorView);
++      stopPriorObservation();
++      throw error;
++    }
++    observe("prior_recovery", 1, remindersErrorView);
++    observe("prior_unmount", 1, remindersErrorView);
++    stopPriorObservation();
+@@ -9761 +9837,2 @@
+-    mocks.listReminders.mockResolvedValue({ items: [], nextCursor: null });
++    observedEmptyPage = { items: [], nextCursor: null };
++    mocks.listReminders.mockResolvedValue(observedEmptyPage);
+@@ -9763 +9840,12 @@
+-    expect(await screen.findByText("No matching items")).toBeInTheDocument();
++    const stopFreshObservation = remindersView.queryClient.getQueryCache().subscribe(() =>
++      observe("query", 2, remindersView));
++    observe("fresh_setup", 2, remindersView);
++    try {
++      expect(await screen.findByText("No matching items")).toBeInTheDocument();
++      observe("empty_assertion_pass", 2, remindersView);
++    } catch (error) {
++      observe("empty_assertion_failure", 2, remindersView);
++      throw error;
++    } finally {
++      stopFreshObservation();
++    }
+@@ -9836,0 +9925 @@
++    observe("composite_finished", 2, remindersView);

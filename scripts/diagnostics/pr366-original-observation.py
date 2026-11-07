@@ -4,8 +4,12 @@
 No command/ref/image/path overrides. Never used as source verification or acceptance.
 The protected-main workflow is disabled until independent review + allocation.
 """
-import base64
 import hashlib
+import io
+import gzip
+import stat
+import ipaddress
+from urllib.parse import urlsplit
 import json
 import os
 from pathlib import Path
@@ -14,7 +18,6 @@ import selectors
 import shutil
 import signal
 import subprocess
-import tempfile
 import time
 
 REPOSITORY = "coopersully/personal-os"
@@ -250,6 +253,397 @@ with urllib.request.build_opener(NoRedirect).open(request, timeout=10) as respon
             raise Stop("accepted_setup_record_absent")
 
 
+# Reviewed source contracts only; these do not create a network/namespace or execute assets.
+PNPM_ARCHIVE_SHA512 = None
+PNPM_INSTALLER_SHA256 = None
+PNPM_PROVENANCE_SHA256 = None
+NODE_CONFIG_SHA256 = "8700da48cc6592503feabf399d242414f932197c3b44f43970d2cbc5671e06b0"
+NODE_LAYER_COMPRESSED = {
+    "dd051e1b8c92ff101fa3071ab97ea4924885942f15644e01c3dc095764e863e3": 28247982,
+    "3c5f479ca65a7b3147df7d9724ac331de960e91ea4034826b7a5c3f9eed57934": 3310,
+    "5d0c6c5710f1cdc2a30a47c236d5a75ab16d2785fc0aed022b46273ffafd13c6": 49885577,
+    "1b7992cf5ea802ac4b2bcb787738f6040d742e27f6d10e1395bee16b0a3c6d03": 1713048,
+    "ff2c4258f9cf850b921ff6d790c9a52585dca4811afdb2b78f92be33696d8b5d": 448,
+}
+ACCEPTED_INGRESS_IPV4_BYTES = 1610612736
+ACCEPTED_EGRESS_IPV4_BYTES = 67108864
+
+
+def require_pnpm_trust_anchor():
+    anchors = [(PNPM_ARCHIVE_SHA512, 128), (PNPM_INSTALLER_SHA256, 64),
+               (PNPM_PROVENANCE_SHA256, 64)]
+    if any(type(value) is not str or not re.fullmatch("[0-9a-f]{" + str(size) + "}", value) for value, size in anchors):
+        raise Stop("pnpm_preaccepted_provenance_unresolved")
+
+
+def validate_pnpm_asset(archive, installer, provenance):
+    require_pnpm_trust_anchor()  # No registry response can authorize its own executable.
+    if type(archive) is not bytes or len(archive) > 64 * 1024**2 or hashlib.sha512(archive).hexdigest() != PNPM_ARCHIVE_SHA512:
+        raise Stop("pnpm_archive_identity_mismatch")
+    if type(installer) is not bytes or len(installer) > 32 * 1024**2 or hashlib.sha256(installer).hexdigest() != PNPM_INSTALLER_SHA256:
+        raise Stop("pnpm_installer_identity_mismatch")
+    if type(provenance) is not bytes or len(provenance) > 65536 or hashlib.sha256(provenance).hexdigest() != PNPM_PROVENANCE_SHA256:
+        raise Stop("pnpm_independent_provenance_mismatch")
+    record = strict_json(provenance)
+    expected = {"name": "pnpm", "version": "11.1.2", "archiveSha512": PNPM_ARCHIVE_SHA512,
+                "installerSha256": PNPM_INSTALLER_SHA256, "approval": "independently-preaccepted"}
+    if record != expected:
+        raise Stop("pnpm_provenance_binding_mismatch")
+    return True
+
+
+def registry_blob_delegation(location, blob_sha256, _origin_headers):
+    # Pure proposed delegation policy, not a request or an observed CDN route.
+    if type(location) is not str or type(blob_sha256) is not str or len(location) > 16384 or any(ord(c) < 32 or ord(c) == 127 for c in location) or not re.fullmatch(r"[0-9a-f]{64}", blob_sha256):
+        raise Stop("cdn_delegation_invalid")
+    try:
+        target = urlsplit(location)
+        host = target.hostname
+        if target.scheme != "https" or not host or target.username is not None or target.password is not None or target.port not in {None, 443} or target.fragment:
+            raise Stop("cdn_origin_invalid")
+    except ValueError:
+        raise Stop("cdn_origin_invalid") from None
+    allowed = host == "production.cloudflare.docker.com" or re.fullmatch(r"docker-images-prod\.[0-9a-f]{32}\.r2\.cloudflarestorage\.com", host)
+    expected = "/registry-v2/docker/registry/v2/blobs/sha256/" + blob_sha256[:2] + "/" + blob_sha256 + "/data"
+    if not allowed or target.path != expected:
+        raise Stop("cdn_host_or_blob_binding_invalid")
+    # Construct afresh; never forward Authorization, cookies or proxy credentials.
+    return location, {"Accept": "application/octet-stream"}
+
+
+def fixed_public_ipv4(addresses):
+    if type(addresses) is not list or not 1 <= len(addresses) <= 8:
+        raise Stop("destination_addresses_invalid")
+    parsed = []
+    for address in addresses:
+        if type(address) is not str:
+            raise Stop("destination_address_invalid")
+        try:
+            value = ipaddress.ip_address(address)
+        except ValueError:
+            raise Stop("destination_address_invalid") from None
+        if value.version != 4 or not value.is_global or value.is_multicast or value.is_reserved:
+            raise Stop("destination_not_global_ipv4")
+        parsed.append(str(value))
+    return parsed[0]  # Future TLS must use this address + original hostname; no re-resolution.
+
+
+class AcceptedPacketLedger:
+    """Pure accepted-IPv4 packet ledger model, NOT kernel enforcement/attestation."""
+    def __init__(self):
+        self.ingress = self.egress = 0
+        self.closed = False
+
+    def advance(self, ingress, egress):
+        if self.closed or type(ingress) is not int or type(egress) is not int or ingress < self.ingress or egress < self.egress:
+            raise Stop("packet_ledger_reset_or_invalid")
+        if ingress > ACCEPTED_INGRESS_IPV4_BYTES or egress > ACCEPTED_EGRESS_IPV4_BYTES:
+            raise Stop("accepted_packet_budget_exceeded")
+        self.ingress, self.egress = ingress, egress
+        return ingress + egress
+
+    def close(self):
+        self.closed = True
+
+
+def frozen_asset_path(method, path, allowlist):
+    if method != "GET" or type(path) is not str or any(c in path for c in ["%", "?", "#", "\\", "\0"]) or not path.startswith("/") or path.startswith("//") or any(p in {"", ".", ".."} for p in path[1:].split("/")) or path not in allowlist:
+        raise Stop("asset_server_route_denied")
+    return allowlist[path]  # Immutable descriptor, never a free filesystem path or upstream URL.
+
+
+def strict_json(raw):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise Stop("duplicate_json_key")
+            result[key] = value
+        return result
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def archive_path(name, directory=False):
+    if type(name) is not str or not name or len(name.encode("utf-8")) > 4096 or any(ord(c) < 32 or ord(c) >= 127 for c in name) or "\\" in name or name.startswith("/"):
+        raise Stop("archive_name_invalid")
+    if name.startswith("./"):
+        name = name[2:]
+    if directory and name.endswith("/"):
+        name = name[:-1]
+    parts = name.split("/")
+    if not name or len(parts) > 32 or any(p in {"", ".", ".."} for p in parts):
+        raise Stop("archive_path_escape_or_depth")
+    return name
+
+
+def _tar_field(raw):
+    value = raw.rstrip(b"\0")
+    if b"\0" in value:
+        raise Stop("archive_embedded_nul")
+    try:
+        return value.decode("ascii")
+    except UnicodeError:
+        raise Stop("archive_non_ascii_metadata") from None
+
+
+def _tar_octal(raw):
+    value = raw.strip(b"\0 ")
+    if not re.fullmatch(b"[0-7]+", value):
+        raise Stop("archive_numeric_encoding_unsupported")
+    return int(value, 8)
+
+
+def read_exact(stream, amount):
+    result = bytearray()
+    while len(result) < amount:
+        block = stream.read(min(65536, amount - len(result)))
+        if not block:
+            raise Stop("archive_truncated")
+        result.extend(block)
+    return bytes(result)
+
+
+class NoFollowOwnedRoot:
+    """Only new regular files/private directories; no chmod/chown/link/extractall."""
+    def __init__(self, root):
+        self.fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(self.fd)
+            if info.st_uid != os.getuid() or not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o022 or os.listdir(self.fd):
+                raise Stop("archive_root_not_private_empty_owned")
+        except BaseException:
+            os.close(self.fd)
+            raise
+
+    def close(self):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            os.close(fd)
+
+    def _parent(self, name):
+        if self.fd is None:
+            raise Stop("archive_root_closed")
+        parts = archive_path(name).split("/")
+        fd = os.dup(self.fd)
+        try:
+            for component in parts[:-1]:
+                try:
+                    os.mkdir(component, mode=0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                new_fd = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd)
+                fd = new_fd
+            return fd, parts[-1]
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def open_sink(self, name, maximum):
+        return OwnedArchiveSink(self, name, maximum)
+
+    def write_new(self, name, chunks, maximum):
+        sink = self.open_sink(name, maximum)
+        try:
+            for chunk in chunks:
+                sink.write(chunk)
+            return sink.size
+        finally:
+            sink.close()
+
+
+class OwnedArchiveSink:
+    def __init__(self, root, name, maximum):
+        if not isinstance(root, NoFollowOwnedRoot) or type(maximum) is not int or maximum < 0:
+            raise Stop("archive_sink_root_or_limit_invalid")
+        parent, leaf = root._parent(name)
+        try:
+            fd = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        finally:
+            os.close(parent)
+        self.fd, self.maximum, self.size = fd, maximum, 0
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+                raise Stop("archive_sink_not_owned_new_regular")
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def write(self, block):
+        if self.fd is None:
+            raise Stop("archive_sink_closed")
+        if self.size + len(block) > self.maximum:
+            raise Stop("archive_sink_cap")
+        pending = memoryview(block)
+        while pending:
+            count = os.write(self.fd, pending)
+            if count <= 0:
+                raise Stop("archive_short_write")
+            self.size += count
+            pending = pending[count:]
+        return len(block)
+
+    def close(self):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            os.close(fd)
+
+
+def scan_ustar(stream, *, kind, max_member, max_expanded, max_members, on_file=None):
+    """USTAR only. Image layers are opaque: never extract their members onto host."""
+    if any(type(value) is not int for value in [max_member, max_expanded, max_members]) or not 0 <= max_member <= 256 * 1024**2 or not 0 <= max_expanded <= 1024**3 or not 1 <= max_members <= 250000:
+        raise Stop("archive_limits_invalid")
+    if kind not in {"host", "image"} or (kind == "image" and on_file is not None):
+        raise Stop("archive_mode_invalid")
+    names, links, regular = set(), set(), set()
+    count = expanded = name_bytes = 0
+    while True:
+        header = read_exact(stream, 512)
+        if header == b"\0" * 512:
+            if read_exact(stream, 512) != b"\0" * 512:
+                raise Stop("archive_end_marker_invalid")
+            trailing = 0
+            while True:
+                block = stream.read(65536)
+                if not block:
+                    break
+                trailing += len(block)
+                if trailing > 1024**2 or any(block):
+                    raise Stop("archive_trailing_data")
+            if trailing % 512:
+                raise Stop("archive_trailing_alignment")
+            return {"members": count, "expanded": expanded}
+        if header[257:263] != b"ustar\0" or header[263:265] != b"00" or any(header[500:512]):
+            raise Stop("archive_header_format_unsupported")
+        if _tar_octal(header[148:156]) != sum(header[:148]) + 8 * 32 + sum(header[156:]):
+            raise Stop("archive_checksum_mismatch")
+        member_type = header[156:157]
+        if member_type not in {b"0", b"\0", b"5", b"1", b"2"}:
+            # No PAX/globalPAX/GNU longname/longlink/sparse/devices/FIFO metadata.
+            raise Stop("archive_member_type_unsupported")
+        raw_name = _tar_field(header[:100])
+        prefix = _tar_field(header[345:500])
+        name = archive_path((prefix + "/" if prefix else "") + raw_name, member_type == b"5")
+        count += 1
+        name_bytes += len(name)
+        if count > max_members or name_bytes > 16 * 1024**2 or name in names:
+            raise Stop("archive_duplicate_or_count_cap")
+        if any("/".join(name.split("/")[:i]) in links for i in range(1, len(name.split("/")))):
+            raise Stop("archive_link_ancestor")
+        names.add(name)
+        size = _tar_octal(header[124:136])
+        mode = _tar_octal(header[100:108])
+        _tar_octal(header[108:116]); _tar_octal(header[116:124]); _tar_octal(header[136:148])
+        if mode > 0o7777 or size > max_member or expanded + size > max_expanded:
+            raise Stop("archive_member_or_total_cap")
+        expanded += size
+        whiteout = any(p.startswith(".wh.") for p in name.split("/"))
+        if kind == "host" and (member_type in {b"1", b"2"} or whiteout):
+            raise Stop("archive_host_link_or_whiteout")
+        if member_type in {b"1", b"2"}:
+            target = archive_path(_tar_field(header[157:257]))
+            if size or (member_type == b"1" and target not in regular):
+                raise Stop("archive_link_target_unsupported")
+            # Conservative: only traversal-free relative links; no absolute targets.
+            links.add(name)
+        elif member_type == b"5":
+            if size:
+                raise Stop("archive_directory_payload")
+        else:
+            if whiteout and (size or not name.split("/")[-1].startswith(".wh.") or name.split("/")[-1] == ".wh."):
+                raise Stop("archive_whiteout_invalid")
+            remaining = size
+            def chunks():
+                nonlocal remaining
+                while remaining:
+                    block = read_exact(stream, min(65536, remaining))
+                    remaining -= len(block)
+                    yield block
+            if kind == "host" and on_file is not None:
+                on_file(name, chunks(), size)
+            else:
+                for _ in chunks():
+                    pass
+            if remaining:
+                raise Stop("archive_consumer_incomplete")
+            if not whiteout:
+                regular.add(name)
+        if size and member_type not in {b"0", b"\0"}:
+            raise Stop("archive_nonfile_payload")
+        padding = (-size) % 512
+        if padding and any(read_exact(stream, padding)):
+            raise Stop("archive_nonzero_padding")
+
+
+class LayerExpansionBudget:
+    def __init__(self, maximum=1024**3):
+        if type(maximum) is not int or not 0 < maximum <= 1024**3:
+            raise Stop("layer_global_budget_invalid")
+        self.maximum, self.used = maximum, 0
+
+    def consume(self, count):
+        if type(count) is not int or count < 0 or self.used + count > self.maximum:
+            raise Stop("layer_global_expansion_cap")
+        self.used += count  # Failed layers consume budget too; no refund/retry/reset.
+
+
+def verified_image_layer(blob, expected_compressed_sha256, expected_diff_id, sink, budget, *, max_expanded=1024**3):
+    if not isinstance(budget, LayerExpansionBudget):
+        raise Stop("layer_global_budget_absent")
+    if not isinstance(sink, OwnedArchiveSink):
+        raise Stop("layer_sink_not_nofollow_owned")
+    if type(blob) is not bytes or len(blob) > 64 * 1024**2 or expected_compressed_sha256 not in NODE_LAYER_COMPRESSED or len(blob) != NODE_LAYER_COMPRESSED[expected_compressed_sha256] or hashlib.sha256(blob).hexdigest() != expected_compressed_sha256:
+        raise Stop("layer_compressed_identity_mismatch")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", expected_diff_id):
+        raise Stop("layer_diff_id_invalid")
+    class Expanded:
+        size = 0
+        sha = None
+        def __init__(self, inner):
+            self.inner = inner
+            self.sha = hashlib.sha256()
+        def read(self, amount):
+            block = self.inner.read(min(amount, max_expanded - self.size + 1))
+            self.size += len(block)
+            if self.size > max_expanded:
+                raise Stop("layer_expansion_cap")
+            budget.consume(len(block))
+            self.sha.update(block)
+            sink.write(block)  # Caller must supply a new no-follow owned fixed asset file.
+            return block
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(blob), mode="rb") as compressed:
+            stream = Expanded(compressed)
+            result = scan_ustar(stream, kind="image", max_member=256 * 1024**2,
+                                max_expanded=max_expanded, max_members=250000)
+            if "sha256:" + stream.sha.hexdigest() != expected_diff_id:
+                raise Stop("layer_diff_id_mismatch")
+            return result | {"diffID": expected_diff_id, "tarBytes": stream.size}
+    except (OSError, EOFError):
+        raise Stop("layer_compression_invalid") from None
+
+
+def docker_load_manifest(config_bytes, expected_config_sha256, layer_diff_ids):
+    if type(config_bytes) is not bytes or expected_config_sha256 != NODE_CONFIG_SHA256 or len(config_bytes) > 1024**2 or hashlib.sha256(config_bytes).hexdigest() != expected_config_sha256 or not re.fullmatch(r"[0-9a-f]{64}", expected_config_sha256):
+        raise Stop("image_config_identity_mismatch")
+    config = strict_json(config_bytes)
+    if not isinstance(config, dict) or not isinstance(config.get("rootfs"), dict) or config["rootfs"].get("type") != "layers" or config["rootfs"].get("diff_ids") != layer_diff_ids or not 1 <= len(layer_diff_ids) <= 16 or any(not isinstance(d, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", d) for d in layer_diff_ids):
+        raise Stop("image_layer_order_mismatch")
+    # No RepoTags key at all; fixed paths are derived only from verified immutable IDs.
+    return [{"Config": expected_config_sha256 + ".json",
+             "Layers": ["layers/" + d.removeprefix("sha256:") + ".tar" for d in layer_diff_ids]}]
+
+
+def validate_import_contract(manifest, config_sha256, layer_diff_ids, daemon_image_id):
+    if type(config_sha256) is not str or config_sha256 != NODE_CONFIG_SHA256 or not re.fullmatch(r"[0-9a-f]{64}", config_sha256) or type(layer_diff_ids) is not list or not 1 <= len(layer_diff_ids) <= 16 or any(type(d) is not str or not re.fullmatch(r"sha256:[0-9a-f]{64}", d) for d in layer_diff_ids):
+        raise Stop("image_import_descriptor_invalid")
+    expected = [{"Config": config_sha256 + ".json", "Layers": ["layers/" + d.removeprefix("sha256:") + ".tar" for d in layer_diff_ids]}]
+    if manifest != expected or type(manifest) is not list or any(set(row) != {"Config", "Layers"} for row in manifest) or daemon_image_id != "sha256:" + config_sha256:
+        raise Stop("image_import_tags_or_identity_mismatch")
+    return True
+
+
 def cleanup_owned_containers():
     cleanup = True
     for name in sorted(CONTAINERS):
@@ -298,145 +692,10 @@ def main():
         raise Stop("runtime_manifest_size_pin_pending")
     if os.uname().sysname != "Linux" or os.uname().machine != "x86_64" or os.getuid() == 0:
         raise Stop("admitted_linux_unprivileged_host_required")
-    script = Path(__file__).resolve()
-    trusted_head = subprocess.check_output(["git", "-C", str(script.parents[2]), "rev-parse", "HEAD"], env=clean_env(), timeout=5).decode().strip()
-    if trusted_head != os.environ.get("GITHUB_SHA"):
-        raise Stop("trusted_workflow_harness_revision_mismatch")
-    patch = script.with_suffix(".patch")
-    if digest(patch) != PATCH_SHA256:
-        raise Stop("instrumentation_pin_mismatch")
-    artifact = script.parents[2] / ".context/pr366-original-observation-artifact"
-    if artifact.exists():
-        raise Stop("prior_receipt_reconcile_no_repeat")
-    artifact.mkdir(mode=0o700, parents=True)
-    receipt = {"status": "INCOMPLETE", "merge": MERGE, "tree": ORIGINAL_TREE,
-               "parents": PARENTS, "nodeImage": NODE_IMAGE, "patchSha256": PATCH_SHA256,
-               "harnessSha256": digest(script), "trustedHarnessCommit": trusted_head,
-               "stage": "setup-validation" if setup_only else "original-observation",
-               "providerRunId": os.environ.get("GITHUB_RUN_ID"), "providerAttempt": 1, "originalCause": "UNKNOWN", "AC04": "OPEN"}
-    raw = bytearray()
-    error = None
-    # A single ephemeral job owns this fixed concurrency slot. No background service.
-    with tempfile.TemporaryDirectory(prefix="pr366-observation-") as temporary:
-        ROOT = Path(temporary)
-        CONTAINER_OWNER = os.urandom(16).hex()
-        (ROOT / "docker-config").mkdir(mode=0o700)
-        DISK_FREE_START = shutil.disk_usage(ROOT).free
-        receipt["admissionFreeBytes"] = DISK_FREE_START
-        if DISK_FREE_START < 12 * 1024**3:
-            raise Stop("disk_admission_failed")
-        tree, tools, store = [ROOT / x for x in ("tree", "tools", "store")]
-        for path in (tree, tools, store):
-            path.mkdir(mode=0o700)
-        deadline = started + SETUP_SECONDS
-        try:
-            admit_single_dispatch(deadline, setup_only)
-            env = clean_env()
-            token = os.environ.get("GITHUB_TOKEN")
-            if not token:
-                raise Stop("readonly_fetch_authority_absent")
-            env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-                        "GIT_CONFIG_VALUE_0": "AUTHORIZATION: basic " + base64.b64encode(("x-access-token:" + token).encode()).decode()})
-            run(["git", "init", str(tree)], deadline)
-            run(["git", "-C", str(tree), "-c", "http.followRedirects=false", "fetch", "--depth=2",
-                 "https://github.com/" + REPOSITORY + ".git", MERGE], deadline, env)
-            # No branch/PR ref fallback. Exact missing object is a terminal setup failure.
-            actual = run(["git", "-C", str(tree), "show", "-s", "--format=%H %T %P", MERGE], deadline).decode().strip().split()
-            if actual != [MERGE, ORIGINAL_TREE, *PARENTS]:
-                raise Stop("original_identity_mismatch")
-            run(["git", "-C", str(tree), "fsck", "--no-dangling"], deadline)
-            run(["git", "-C", str(tree), "-c", "core.hooksPath=/dev/null", "checkout", "--detach", MERGE], deadline)
-            for name, expected in INPUT_HASHES.items():
-                if (tree / name).is_symlink() or digest(tree / name) != expected:
-                    raise Stop("original_input_mismatch")
-            # Reject alternative package transports; no .pnpmfile or install lifecycle execution.
-            lock = (tree / "pnpm-lock.yaml").read_text()
-            if re.search(r"(?:git\+|git@|ssh:|http:)", lock) or any(not url.startswith("https://registry.npmjs.org/") for url in re.findall(r"https://[^\s'\"}]+", lock)):
-                raise Stop("dependency_transport_outside_registry")
-            run(["git", "-C", str(tree), "apply", "--unidiff-zero", "--check", str(patch)], deadline)
-            run(["git", "-C", str(tree), "apply", "--unidiff-zero", str(patch)], deadline)
-            changed = run(["git", "-C", str(tree), "diff", "--name-only"], deadline).decode().splitlines()
-            if changed != ["apps/web/src/app.test.tsx"]:
-                raise Stop("instrumentation_scope_mismatch")
-            receipt["inputs"] = INPUT_HASHES
-            receipt["instrumentedTestSha256"] = digest(tree / "apps/web/src/app.test.tsx")
-            run(["docker", "pull", "--platform=linux/amd64", NODE_IMAGE], deadline)
-            image_id = run(["docker", "image", "inspect", "--format={{.Id}}", NODE_IMAGE], deadline).decode().strip()
-            if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
-                raise Stop("image_identity_missing")
-            receipt["imageId"] = image_id
-            name = "pr366-setup-" + str(os.getpid())
-            setup = 'test "$(node --version)" = "v22.23.4" && corepack prepare pnpm@11.1.2 --activate && test "$(corepack pnpm --version)" = "11.1.2" && corepack pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir /store --registry=https://registry.npmjs.org'
-            run(docker(name, tree, tools, store, "bridge", ["/bin/sh", "-ec", setup]), deadline)
-            for path, expected in INPUT_HASHES.items():
-                actual = digest(tree / path)
-                if actual != (receipt["instrumentedTestSha256"] if path.endswith("app.test.tsx") else expected):
-                    raise Stop("installed_input_changed")
-            if digest(tree / "node_modules/.pnpm/lock.yaml") != INPUT_HASHES["pnpm-lock.yaml"]:
-                raise Stop("installed_lock_changed")
-            receipt["installedModulesManifestSha256"] = digest(tree / "node_modules/.modules.yaml")
-            identity = run(docker("pr366-identity-" + str(os.getpid()), tree, tools, store, "none",
-                                 ["/bin/sh", "-ec", "node --version; corepack pnpm --version; node -p 'process.platform+\"/\"+process.arch'; sha256sum /usr/local/bin/node"]), deadline).decode().splitlines()
-            if len(identity) != 4 or identity[:3] != [NODE_VERSION, "11.1.2", "linux/x64"] or not re.fullmatch(r"[0-9a-f]{64}  /usr/local/bin/node", identity[3]):
-                raise Stop("runtime_identity_mismatch")
-            receipt["runtime"] = {"node": NODE_VERSION, "pnpm": "11.1.2", "nodeBinarySha256": identity[3].split()[0]}
-            if setup_only:
-                # Fixed CLI/native-tool smoke only: no original test/case invocation.
-                compatibility_js = 'import {createRequire} from "node:module"; const r=createRequire(import.meta.url); const v=r.resolve("vite",{paths:[r.resolve("vitest/package.json")]}); const e=createRequire(v)("esbuild"); await e.transform("export const pr366 = 1",{loader:"ts"}); console.log("esbuild/"+e.version);'
-                versions = run(docker("pr366-compat-" + str(os.getpid()), tree, tools, store, "none",
-                    ["/bin/sh", "-ec", "corepack pnpm exec vitest --version && node --input-type=module -e " + "'" + compatibility_js + "'"]), deadline).decode().splitlines()
-                if len(versions) != 2 or not re.fullmatch(r"vitest/[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.]+)? linux-x64 node-v22\.23\.4", versions[0]) or not re.fullmatch(r"esbuild/[0-9]+\.[0-9]+\.[0-9]+", versions[1]):
-                    raise Stop("ignore_scripts_tool_compatibility_unconfirmed")
-                receipt["compatibility"] = {"vitestCli": versions[0].split()[0], "esbuildVersion": versions[1].removeprefix("esbuild/"), "fixedSyntheticTransformPass": True, "testStartupVerified": False}
-                receipt["diagnosticExecuted"] = False
-                probe_output = bytearray()
-                try:
-                    run(docker("pr366-deadline-probe-" + str(os.getpid()), tree, tools, store, "none",
-                        ["/bin/sh", "-ec", "printf pr366_probe_ready; sleep 300"]),
-                        min(deadline, time.monotonic() + 5), collect=probe_output)
-                    raise Stop("deadline_probe_did_not_stop")
-                except Stop as stopped:
-                    if stopped.reason != "deadline" or bytes(probe_output) != b"pr366_probe_ready":
-                        raise Stop("deadline_cleanup_probe_incomplete")
-                receipt["ownedDeadlineProbeReady"] = True
-                receipt["ownedDeadlineProbeStopped"] = True
-                receipt["status"] = "SETUP_VALIDATION_PASS_NO_TEST_RUN"
-            else:
-                command = ["corepack", "pnpm", "exec", "vitest", "run", "apps/web/src/app.test.tsx", "-t", SELECTOR,
-                           "--maxWorkers=1", "--fileParallelism=false", "--bail=1"]
-                receipt["observationStarted"] = True
-                CURRENT_PHASE = "observation"
-                run(docker("pr366-observe-" + str(os.getpid()), tree, tools, store, "none", command),
-                    time.monotonic() + OBSERVATION_SECONDS, collect=raw)
-                receipt["status"] = "OBSERVATION_PASS_CAUSE_UNKNOWN"
-        except Exception as exc:
-            # Never serialize child output, exception text, paths, tokens or raw application rows.
-            error = type(exc).__name__
-            if isinstance(exc, Stop):
-                receipt["stopReason"] = exc.reason
-                receipt["childExitCode"] = exc.exit_code
-            receipt["status"] = "OBSERVATION_OR_SETUP_STOP_UNKNOWN"
-            receipt["failureClass"] = error
-        finally:
-            cleanup = cleanup_owned_containers()
-            receipt["ownedContainersAbsent"] = cleanup
-            receipt["setupChildOutputBytes"] = SETUP_OUTPUT_BYTES
-            receipt["rawOutputSha256"] = hashlib.sha256(raw).hexdigest()
-            receipt["rawOutputBytes"] = len(raw)
-            try:
-                events = sanitized_events(raw)
-                (artifact / "events.json").write_text(json.dumps(events))
-                receipt["eventsSha256"] = digest(artifact / "events.json")
-                phases = {e["phase"] for e in events}
-                receipt["traceComplete"] = not setup_only and {"prior_setup", "prior_recovery", "prior_unmount", "fresh_setup"} <= phases and bool({"composite_finished", "empty_assertion_failure"} & phases) and "dropped" not in phases
-            except Exception:
-                receipt["traceComplete"] = False
-            if (not setup_only and not receipt["traceComplete"]) or not cleanup:
-                receipt["status"] = "INCOMPLETE_UNKNOWN"
-    receipt["ownedTemporaryTreeAbsent"] = not ROOT.exists()
-    (artifact / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
-    print(json.dumps({"status": receipt["status"], "AC04": "OPEN", "originalCause": "UNKNOWN"}))
-    return 0 if receipt["status"] in {"OBSERVATION_PASS_CAUSE_UNKNOWN", "SETUP_VALIDATION_PASS_NO_TEST_RUN"} else 1
+    require_pnpm_trust_anchor()
+    # No fallback to the old Docker pull / Corepack / unrestricted bridge installer.
+    # Kernel-quota acquisition and offline materialization are not implemented/admitted.
+    raise Stop("stage_b_runtime_orchestrator_not_implemented")
 
 
 def offline_guard_suite():
@@ -466,6 +725,157 @@ def offline_guard_suite():
     namespace = globals()
 
     class Guards(unittest.TestCase):
+        @staticmethod
+        def tar_fixture(entries):
+            import tarfile
+            result = bytearray()
+            for name, payload, member_type, link in entries:
+                item = tarfile.TarInfo(name)
+                item.type, item.size, item.linkname = member_type, len(payload), link
+                result.extend(item.tobuf(format=tarfile.USTAR_FORMAT))
+                result.extend(payload)
+                result.extend(b"\0" * ((-len(payload)) % 512))
+            result.extend(b"\0" * 1024)
+            return bytes(result)
+
+        def test_pnpm_requires_independently_preaccepted_archive_and_installer(self):
+            with mock.patch.dict(namespace, {"PNPM_ARCHIVE_SHA512": None}):
+                with self.assertRaises(Stop) as caught:
+                    validate_pnpm_asset(b"synthetic", b"synthetic", b"{}")
+                self.assertEqual(caught.exception.reason, "pnpm_preaccepted_provenance_unresolved")
+            archive, installer = b"synthetic-package-archive", b"synthetic-installer"
+            archive_sha, installer_sha = hashlib.sha512(archive).hexdigest(), hashlib.sha256(installer).hexdigest()
+            record = {"name": "pnpm", "version": "11.1.2", "archiveSha512": archive_sha,
+                      "installerSha256": installer_sha, "approval": "independently-preaccepted"}
+            provenance = json.dumps(record).encode()
+            with mock.patch.dict(namespace, {"PNPM_ARCHIVE_SHA512": archive_sha, "PNPM_INSTALLER_SHA256": installer_sha,
+                                            "PNPM_PROVENANCE_SHA256": hashlib.sha256(provenance).hexdigest()}):
+                self.assertTrue(validate_pnpm_asset(archive, installer, provenance))
+                for bad in [(b"changed", installer, provenance), (archive, b"changed", provenance), (archive, installer, b"{}")]:
+                    with self.subTest(input=bad), self.assertRaises(Stop):
+                        validate_pnpm_asset(*bad)
+            with self.assertRaises(Stop):
+                strict_json(b'{"name":"pnpm","name":"other"}')
+
+        def test_archive_rejects_escape_metadata_links_and_whiteouts(self):
+            valid = self.tar_fixture([("package/bin/pnpm.cjs", b"synthetic", b"0", "")])
+            written = []
+            scan_ustar(io.BytesIO(valid), kind="host", max_member=64, max_expanded=64, max_members=4,
+                       on_file=lambda name, chunks, size: written.append((name, b"".join(chunks), size)))
+            self.assertEqual(written, [("package/bin/pnpm.cjs", b"synthetic", 9)])
+            cases = [(name, b"", b"0", "") for name in ["/escape", "../escape", "a/../escape", "a\\escape", ".wh.escape", "a\0hidden"]]
+            cases += [("package/entry", b"", kind, "target") for kind in [b"1", b"2", b"x", b"g", b"L", b"K", b"S", b"3", b"4", b"6"]]
+            for entry in cases:
+                with self.subTest(entry=entry), mock.patch("os.open") as opened, self.assertRaises(Stop):
+                    scan_ustar(io.BytesIO(self.tar_fixture([entry])), kind="host", max_member=64, max_expanded=64, max_members=4)
+                opened.assert_not_called()
+
+        def test_archive_limits_duplicates_truncation_and_link_ancestry(self):
+            item = ("file", b"payload", b"0", "")
+            valid = self.tar_fixture([item])
+            bad = [valid[:-1025], valid[:300], valid + b"not-zero",
+                   self.tar_fixture([item, item]), self.tar_fixture([("/".join(["x"] * 33), b"", b"0", "")])]
+            for data in bad:
+                with self.subTest(size=len(data)), self.assertRaises(Stop):
+                    scan_ustar(io.BytesIO(data), kind="host", max_member=64, max_expanded=64, max_members=4)
+            for limits in [{"max_member": 6, "max_expanded": 64, "max_members": 4},
+                           {"max_member": 64, "max_expanded": 6, "max_members": 4},
+                           {"max_member": 64, "max_expanded": 64, "max_members": 0}]:
+                with self.subTest(limits=limits), self.assertRaises(Stop):
+                    scan_ustar(io.BytesIO(valid), kind="host", **limits)
+            link_child = self.tar_fixture([("link", b"", b"2", "safe"), ("link/child", b"x", b"0", "")])
+            with self.assertRaises(Stop):
+                scan_ustar(io.BytesIO(link_child), kind="image", max_member=64, max_expanded=64, max_members=4)
+
+        def test_owned_root_no_follow_and_exclusive_member_creation(self):
+            directory = types.SimpleNamespace(st_uid=1001, st_mode=stat.S_IFDIR | 0o700, st_nlink=2)
+            regular = types.SimpleNamespace(st_uid=1001, st_mode=stat.S_IFREG | 0o600, st_nlink=1)
+            with mock.patch("os.open", side_effect=[10, 12, 13, 14]) as opened, mock.patch("os.fstat", side_effect=[directory, regular]), mock.patch("os.getuid", return_value=1001), mock.patch("os.listdir", return_value=[]), mock.patch("os.dup", return_value=11), mock.patch("os.mkdir"), mock.patch("os.close"), mock.patch("os.write", side_effect=lambda fd, block: len(block)) as write:
+                root = NoFollowOwnedRoot("/synthetic-owned-root")
+                self.assertEqual(root.write_new("package/bin/pnpm.cjs", [b"data"], 4), 4)
+                root.close()
+                self.assertTrue(all(call.args[1] & os.O_NOFOLLOW for call in opened.call_args_list))
+                self.assertTrue(opened.call_args_list[-1].args[1] & os.O_EXCL)
+                write.assert_called_once()
+            with mock.patch("os.open", side_effect=[10, OSError("synthetic_symlink_swap")]), mock.patch("os.fstat", return_value=directory), mock.patch("os.getuid", return_value=1001), mock.patch("os.listdir", return_value=[]), mock.patch("os.dup", return_value=11), mock.patch("os.mkdir", side_effect=FileExistsError), mock.patch("os.close"), mock.patch("os.write") as write:
+                root = NoFollowOwnedRoot("/synthetic-owned-root")
+                with self.assertRaises(OSError):
+                    root.write_new("replaced/file", [b"data"], 4)
+                root.close()
+                write.assert_not_called()
+
+        def test_layer_digest_expansion_and_global_budget(self):
+            tar = self.tar_fixture([("file", b"x", b"0", "")])
+            compressed = gzip.compress(tar)
+            def sink():
+                value = object.__new__(OwnedArchiveSink)
+                value.fd, value.maximum, value.size = 77, 8192, 0
+                return value
+            fixture_pins = {hashlib.sha256(compressed).hexdigest(): len(compressed), hashlib.sha256(compressed[:-8]).hexdigest(): len(compressed[:-8])}
+            with mock.patch("os.write", side_effect=lambda fd, block: len(block)), mock.patch.dict(namespace, {"NODE_LAYER_COMPRESSED": fixture_pins}):
+                result = verified_image_layer(compressed, hashlib.sha256(compressed).hexdigest(), "sha256:" + hashlib.sha256(tar).hexdigest(), sink(), LayerExpansionBudget(8192), max_expanded=8192)
+                self.assertEqual(result["tarBytes"], len(tar))
+                for blob, sha, diff, cap in [(compressed, "0" * 64, "sha256:" + "0" * 64, 8192),
+                    (compressed, hashlib.sha256(compressed).hexdigest(), "sha256:" + "0" * 64, 8192),
+                    (compressed, hashlib.sha256(compressed).hexdigest(), "sha256:" + hashlib.sha256(tar).hexdigest(), 1024),
+                    (compressed[:-8], hashlib.sha256(compressed[:-8]).hexdigest(), "sha256:" + hashlib.sha256(tar).hexdigest(), 8192)]:
+                    with self.subTest(cap=cap, blobBytes=len(blob)), self.assertRaises(Stop):
+                        verified_image_layer(blob, sha, diff, sink(), LayerExpansionBudget(cap), max_expanded=cap)
+                budget = LayerExpansionBudget(len(tar))
+                verified_image_layer(compressed, hashlib.sha256(compressed).hexdigest(), "sha256:" + hashlib.sha256(tar).hexdigest(), sink(), budget, max_expanded=8192)
+                with self.assertRaises(Stop):
+                    verified_image_layer(compressed, hashlib.sha256(compressed).hexdigest(), "sha256:" + hashlib.sha256(tar).hexdigest(), sink(), budget, max_expanded=8192)
+
+        def test_import_contract_has_no_tags_and_requires_config_identity(self):
+            layers = ["sha256:" + "a" * 64]
+            config = json.dumps({"rootfs": {"type": "layers", "diff_ids": layers}}).encode()
+            sha = hashlib.sha256(config).hexdigest()
+            with mock.patch.dict(namespace, {"NODE_CONFIG_SHA256": sha}):
+                manifest = docker_load_manifest(config, sha, layers)
+                self.assertNotIn("RepoTags", manifest[0])
+                self.assertTrue(validate_import_contract(manifest, sha, layers, "sha256:" + sha))
+                for bad in [manifest[0] | {"RepoTags": []}, manifest[0] | {"RepoTags": ["foreign:tag"]},
+                            manifest[0] | {"Config": "../../foreign.json"}, manifest[0] | {"Layers": ["../../foreign.tar"]}]:
+                    with self.subTest(bad=bad), self.assertRaises(Stop):
+                        validate_import_contract([bad], sha, layers, "sha256:" + sha)
+                with self.assertRaises(Stop):
+                    validate_import_contract(manifest, sha, layers, "sha256:" + "b" * 64)
+                with self.assertRaises(Stop):
+                    docker_load_manifest(config, sha, ["sha256:" + "b" * 64])
+        def test_cdn_delegation_drops_credentials_and_denies_ssrf(self):
+            blob = "a" * 64
+            path = "/registry-v2/docker/registry/v2/blobs/sha256/aa/" + blob + "/data"
+            url = "https://production.cloudflare.docker.com" + path + "?synthetic_signature=not_a_secret"
+            _, headers = registry_blob_delegation(url, blob, {"Authorization": "SYNTHETIC_TOKEN", "Cookie": "SYNTHETIC_COOKIE"})
+            self.assertEqual(headers, {"Accept": "application/octet-stream"})
+            for bad in [url.replace("https:", "http:"), url.replace("production.cloudflare.docker.com", "127.0.0.1"),
+                        url.replace("production.cloudflare.docker.com", "foreign.invalid"),
+                        url.replace("https://", "https://synthetic@"), url.replace("/data?", "/other?"), url + "#fragment"]:
+                with self.subTest(bad=bad), self.assertRaises(Stop):
+                    registry_blob_delegation(bad, blob, {})
+            self.assertEqual(fixed_public_ipv4(["8.8.8.8"]), "8.8.8.8")
+            for bad in [["127.0.0.1"], ["169.254.169.254"], ["10.0.0.1"], ["::1"], ["8.8.8.8", "10.0.0.1"]]:
+                with self.subTest(bad=bad), self.assertRaises(Stop):
+                    fixed_public_ipv4(bad)
+
+        def test_packet_ledger_no_reset_and_asset_server_no_free_proxy(self):
+            budget = AcceptedPacketLedger()
+            self.assertEqual(budget.advance(10, 20), 30)
+            for values in [(9, 20), (10, 19), (True, 20), (ACCEPTED_INGRESS_IPV4_BYTES + 1, 20), (10, ACCEPTED_EGRESS_IPV4_BYTES + 1)]:
+                with self.subTest(values=values), self.assertRaises(Stop):
+                    budget.advance(*values)
+            budget.close()
+            with self.assertRaises(Stop):
+                budget.advance(10, 20)
+            descriptor = {"sha256": "a" * 64}
+            assets = {"/pnpm/asset.tgz": descriptor}
+            self.assertIs(frozen_asset_path("GET", "/pnpm/asset.tgz", assets), descriptor)
+            for method, path in [("POST", "/pnpm/asset.tgz"), ("CONNECT", "/pnpm/asset.tgz"),
+                                 ("GET", "/pnpm/../asset.tgz"), ("GET", "/pnpm/%2e%2e/asset.tgz"),
+                                 ("GET", "/pnpm/asset.tgz?token=synthetic"), ("GET", "https://foreign.invalid")]:
+                with self.subTest(method=method, path=path), self.assertRaises(Stop):
+                    frozen_asset_path(method, path, assets)
+
         def test_import_is_inert(self):
             with mock.patch("subprocess.Popen") as popen, mock.patch("socket.socket.connect") as connect, mock.patch("tempfile.TemporaryDirectory") as temporary:
                 isolated = {"__name__": "pr366_offline_import_probe", "__file__": __file__}

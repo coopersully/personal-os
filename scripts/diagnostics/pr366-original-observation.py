@@ -254,18 +254,24 @@ def cleanup_owned_containers():
     cleanup = True
     for name in sorted(CONTAINERS):
         try:
-            owner = subprocess.run(["docker", "inspect", "--format={{index .Config.Labels \"nohmi.pr366.owner\"}}", name], env=clean_env(),
+            owner = subprocess.run(["docker", "inspect", "--format={{.Id}} {{index .Config.Labels \"nohmi.pr366.owner\"}}", name], env=clean_env(),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
             if owner.returncode == 0:
-                if owner.stdout.decode().strip() != CONTAINER_OWNER:
-                    cleanup = False  # Never remove a same-name foreign container.
+                identity = owner.stdout.decode("ascii").split()
+                if len(identity) != 2 or not re.fullmatch(r"[0-9a-f]{64}", identity[0]) or not re.fullmatch(r"[0-9a-f]{32}", identity[1]) or identity[1] != CONTAINER_OWNER:
+                    cleanup = False  # Never remove a malformed or foreign identity.
                     continue
-                subprocess.run(["docker", "rm", "--force", name], env=clean_env(), stdin=subprocess.DEVNULL,
+                container_id = identity[0]
+                # Names can be reused after inspection. This full ID cannot retarget a replacement.
+                subprocess.run(["docker", "rm", "--force", container_id], env=clean_env(), stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+                by_id = subprocess.run(["docker", "ps", "--all", "--no-trunc", "--format={{.ID}}", "--filter", "id=" + container_id], env=clean_env(),
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+                cleanup &= by_id.returncode == 0 and not by_id.stdout.strip()
             check = subprocess.run(["docker", "ps", "--all", "--format={{.Names}}", "--filter", "name=" + name], env=clean_env(),
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
             cleanup &= check.returncode == 0 and name.encode() not in check.stdout.splitlines()
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, UnicodeError, subprocess.TimeoutExpired):
             cleanup = False
     return cleanup
 
@@ -560,18 +566,51 @@ def offline_guard_suite():
                 self.assertEqual(caught.exception.reason, "storage_scan_cap")
 
         def test_container_cleanup_preserves_foreign_and_daemon_failures(self):
+            owned = b"a" * 64 + b" " + b"0" * 32
             rows = [
-                ("owned", [(0, b"0" * 32), (0, b""), (0, b"")], True, True),
-                ("foreign", [(0, b"1" * 32)], False, False),
+                ("owned", [(0, owned), (0, b""), (0, b""), (0, b"")], True, True),
+                ("foreign", [(0, b"a" * 64 + b" " + b"1" * 32)], False, False),
+                ("short_id", [(0, b"a" * 12 + b" " + b"0" * 32)], False, False),
+                ("missing_id", [(0, b"0" * 32)], False, False),
+                ("extra_identity", [(0, owned + b" extra")], False, False),
                 ("absent", [(1, b""), (0, b"")], True, False),
                 ("daemon_failed", [(1, b""), (1, b"")], False, False),
-                ("remove_failed", [(0, b"0" * 32), (1, b""), (0, b"offline-container\n")], False, True),
+                ("id_inventory_failed", [(0, owned), (0, b""), (1, b""), (0, b"")], False, True),
+                ("remove_failed_id_renamed", [(0, owned), (1, b""), (0, b"a" * 64 + b"\n"), (0, b"")], False, True),
             ]
             for label, replies, expected, removal in rows:
                 with self.subTest(case=label), mock.patch.dict(namespace, {"CONTAINERS": {"offline-container"}, "CONTAINER_OWNER": "0" * 32}), mock.patch("subprocess.run", side_effect=[types.SimpleNamespace(returncode=code, stdout=value) for code, value in replies]) as call:
                     self.assertEqual(cleanup_owned_containers(), expected)
                     removed = any(args.args[0][1:3] == ["rm", "--force"] for args in call.call_args_list)
                     self.assertEqual(removed, removal)
+
+        def test_cleanup_name_reuse_never_deletes_foreign_replacement(self):
+            owned_id = "a" * 64
+            foreign_id = "b" * 64
+            state = {"name_id": owned_id, "owned_present": True, "foreign_present": False}
+            removed = []
+            def daemon(argv, **_kwargs):
+                if argv[1] == "inspect":
+                    self.assertEqual(argv[-1], "offline-container")
+                    # Simulate reuse immediately after the inspected owner+ID snapshot.
+                    state["name_id"] = foreign_id
+                    state["foreign_present"] = True
+                    return types.SimpleNamespace(returncode=0, stdout=(owned_id + " " + "0" * 32).encode())
+                if argv[1] == "rm":
+                    self.assertEqual(argv[-1], owned_id)
+                    removed.append(argv[-1])
+                    state["owned_present"] = False
+                    return types.SimpleNamespace(returncode=0, stdout=b"")
+                self.assertEqual(argv[1], "ps")
+                if argv[-1] == "id=" + owned_id:
+                    return types.SimpleNamespace(returncode=0, stdout=(owned_id.encode() if state["owned_present"] else b""))
+                self.assertEqual(argv[-1], "name=offline-container")
+                return types.SimpleNamespace(returncode=0, stdout=b"offline-container\n")
+            with mock.patch.dict(namespace, {"CONTAINERS": {"offline-container"}, "CONTAINER_OWNER": "0" * 32}), mock.patch("subprocess.run", side_effect=daemon):
+                self.assertFalse(cleanup_owned_containers())
+            self.assertEqual(removed, [owned_id])
+            self.assertTrue(state["foreign_present"])
+            self.assertEqual(state["name_id"], foreign_id)
 
         def test_process_limits_and_owned_cleanup_order(self):
             for mode in ["success", "child_failed", "deadline", "output_cap", "aggregate_output_cap", "storage_cap", "cancel"]:

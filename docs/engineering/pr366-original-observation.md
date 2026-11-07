@@ -159,8 +159,10 @@ private-repository admission, repository access controls and one-day retention. 
 child output is not emitted in the host Actions log, preventing workflow-command injection there.
 
 Cleanup reaps only owned process groups and containers bearing this invocation’s random ownership
-label. A same-name foreign container is preserved and cleanup fails; it queries the live daemon and
-reports confirmed absence rather than treating daemon failure as absence. Owned temporary source,
+label. One inspect result must contain both a valid full immutable container ID and the matching
+owner label; removal targets only that exact ID, never the mutable inspected name. Live inventories
+must confirm both immutable-ID absence (even if renamed) and absence of a same-name replacement.
+A foreign replacement is preserved and cleanup fails; daemon failure is never treated as absence. Owned temporary source,
 tools and dependency storage are removed on normal teardown. Container or storage cleanup failure
 means INCOMPLETE. Provider cancellation/process death can prevent receipt upload and in-process
 cleanup; the ephemeral runner's disposal is an external lifecycle dependency, not observed proof.
@@ -203,8 +205,10 @@ The prepared cases exercise:
 - Storage entry cap before any file access.
 - Mocked subprocess success/failure/deadline/output/aggregate-output/storage/interruption with exact
   owned PID/group cleanup before reaping, and no actual signal sent.
-- Mocked daemon cleanup: own label, foreign label, already absent, daemon unavailable and failed
-  removal. Absence requires a successful live inventory; foreign containers must never be removed.
+- Mocked daemon cleanup: own immutable ID/label, foreign label, malformed/short identity, already
+  absent, daemon unavailable, failed removal after rename, and an actual mocked name-reuse sequence
+  between inspection and removal. Only the original full ID may be removed; the foreign replacement
+  must survive and cleanup must fail closed. Both ID/name inventories must succeed.
 
 Success means these pure helper/negative fixtures pass. It does not validate real containers,
 provider authority, TLS/download behavior, installed dependency compatibility, artifacts in GitHub,

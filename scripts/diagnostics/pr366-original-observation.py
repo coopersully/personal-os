@@ -20,10 +20,10 @@ import time
 REPOSITORY = "coopersully/personal-os"
 MERGE = "0e196badccff61ea9ff57a4e3a601f694dff7645"
 PARENTS = ["4dea3fb07bf4aeaba09b805c6de860fef0776a0d", "9d1736047763c2a8fb8411add65e52b13cb0bf62"]
-# Resolve only by a separately allocated metadata operation; adopt after review.
-ORIGINAL_TREE = None
-NODE_IMAGE = None  # node:22.23.4-bookworm-slim@sha256:<authenticated image digest>
-IMAGE_COMPRESSED_BYTES = None  # Authenticated pinned manifest layer-byte sum, <=512MiB.
+# Pins adopted from the separately authorized metadata receipt; affected review still required.
+ORIGINAL_TREE = "13fc8d9aef97c6e94a4064a79aa5127f5729f707"
+NODE_IMAGE = "node:22.23.4-bookworm-slim@sha256:aaa4b5baf1ecff3b283486bb1f90405cdda225a3e6f79660d2c559fa510a7292"
+IMAGE_COMPRESSED_BYTES = 79850365  # Registry manifest layer-byte sum; no layers fetched.
 NODE_VERSION = "v22.23.4"
 PATCH_SHA256 = "68dd7a4ac8b548107196ce2f39576ce673d7e2f7dc34bcd1d34d2ed26da7d94c"
 SETUP_SECONDS = 600
@@ -370,7 +370,7 @@ def main():
 
 
 if __name__ == "__main__":
-    # Pins are intentionally unresolved; even accidental local invocation cannot set up anything.
+    # Metadata pins are not runtime proof. The workflow remains disabled pending affected review/allocation.
     try:
         code = main()
     except Exception as exc:

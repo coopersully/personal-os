@@ -357,25 +357,24 @@ function MemoryHistory({
   queryKey: readonly unknown[];
   actions: MemoryActions;
 }) {
-  const cache = useQueryClient();
-  const historyKey = [...queryKey, "history", record.id, record.revision, purpose];
   const history = useInfiniteQuery({
-    queryKey: historyKey,
+    queryKey: [...queryKey, "history", record.id, record.revision, purpose],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       signal.throwIfAborted();
-      return actions.read(() =>
-        api.getKnowledgeHistory({
-          recordId: record.id,
-          purpose,
-          ...(pageParam ? { cursor: pageParam } : {}),
-        }),
+      return actions.read(
+        () =>
+          api.getKnowledgeHistory({
+            recordId: record.id,
+            purpose,
+            ...(pageParam ? { cursor: pageParam } : {}),
+          }),
+        pageParam,
       );
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
   });
-  const conflict = memoryErrorStatus(history.error) === 409;
   return (
     <section aria-label="Revision history" className="flex flex-col items-start gap-2">
       <QueryFeedback query={history} title="Couldn’t load memory history." />
@@ -408,7 +407,7 @@ function MemoryHistory({
           Retry history
         </Button>
       ) : null}
-      {history.hasNextPage && !conflict ? (
+      {history.hasNextPage ? (
         <Button
           variant="secondary"
           size="sm"
@@ -416,16 +415,6 @@ function MemoryHistory({
           onClick={() => void history.fetchNextPage()}
         >
           Load more revisions
-        </Button>
-      ) : null}
-      {conflict ? (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={actions.busy}
-          onClick={() => void cache.resetQueries({ queryKey: historyKey, exact: true })}
-        >
-          Refresh history
         </Button>
       ) : null}
     </section>
@@ -927,7 +916,7 @@ export function MemoryRecordDetail({
               </summary>
               <ul className="mt-2 flex flex-col gap-1 text-muted-foreground">
                 {preview.page.affected.map(({ recordId, revision }) => (
-                  <li key={recordId}>
+                  <li key={`${recordId}:${revision}`}>
                     {recordId === id ? "This memory" : recordId} · revision {revision}
                   </li>
                 ))}

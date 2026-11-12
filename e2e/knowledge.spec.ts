@@ -91,6 +91,14 @@ test("search and revision history use the real API, with bounded private downloa
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "200%";
   });
+  const tabsFit = await page.getByRole("tablist", { name: "Memory views" }).evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    return [...element.querySelectorAll("[role=tab]")].every((tab) => {
+      const rect = tab.getBoundingClientRect();
+      return rect.bottom <= bounds.bottom + 1 && rect.right <= bounds.right + 1;
+    });
+  });
+  expect(tabsFit).toBeTruthy();
   await row.click();
   await expect(detail.getByText("Please allow a quiet morning", { exact: true })).toBeVisible();
   const metrics = await detail.evaluate((element) => ({
@@ -216,4 +224,53 @@ test("erasure preview pages and a blocked operation survive reload", async ({ pa
   await expect(toast(page, "Memory forgotten.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add memory" })).toBeVisible();
   await expect(page.getByText("Memory forgotten.", { exact: true })).toHaveCount(1);
+});
+
+test("All memory reopens a superseded predecessor for forgetting", async ({ page }) => {
+  await login(page);
+  await openMemory(page);
+  const predecessorTitle = `previous${randomUUID().replaceAll("-", "")}`;
+  const predecessor = await addFact(page, predecessorTitle, "Previous preference");
+  await page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: "Memory saved." })
+    .getByRole("button", { name: "Close toast" })
+    .click();
+  await expect(toast(page, "Memory saved.")).toHaveCount(0);
+  const successorTitle = `replacement${randomUUID().replaceAll("-", "")}`;
+  const successor = await addFact(page, successorTitle, "Replacement preference");
+  const opening = page.waitForRequest(
+    (request) =>
+      request.method() === "GET" &&
+      /^\/v1\/knowledge\/[0-9a-f-]{36}$/.test(new URL(request.url()).pathname),
+  );
+  await successor.click();
+  const successorId = new URL((await opening).url()).pathname.split("/").at(-1);
+  if (!successorId) throw new Error("Expected a replacement memory ID.");
+  await page
+    .getByRole("dialog", { name: new RegExp(successorTitle, "i") })
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
+
+  await predecessor.click();
+  const detail = page.getByRole("dialog", { name: new RegExp(predecessorTitle, "i") });
+  await detail.getByRole("button", { name: "Supersede", exact: true }).click();
+  const supersede = page.getByRole("dialog", { name: "Supersede memory" });
+  await supersede.getByLabel("Replacement memory ID").fill(successorId);
+  await supersede.getByRole("button", { name: "Supersede memory" }).click();
+  await expect(toast(page, "Memory superseded.")).toBeVisible();
+  await detail.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(predecessor).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "All memory" }).click();
+  await expect(predecessor).toBeVisible();
+  await predecessor.click();
+  await expect(detail.getByText("Superseded", { exact: true })).toBeVisible();
+  await detail.getByRole("button", { name: "Preview forgetting" }).click();
+  const preview = page.getByRole("dialog", { name: "Forget memory?" });
+  await expect(preview.getByText("0 dependent copies")).toBeVisible();
+  await expect(preview.getByText("2 saved revisions")).toBeVisible();
+  await preview.getByText("Affected memories 1–2").click();
+  await expect(preview.getByText("This memory · revision 1")).toBeVisible();
+  await expect(preview.getByText("This memory · revision 2")).toBeVisible();
 });

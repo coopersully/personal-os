@@ -453,3 +453,154 @@ it("leaves an untouched generated inference out of the revise path", async () =>
   expect(screen.getByRole("button", { name: "Save memory" })).toBeDisabled();
   expect(api.updateKnowledge).not.toHaveBeenCalled();
 });
+
+function invalidCursor() {
+  return new ApiClientError({ status: 409, code: "conflict", message: "The cursor changed." });
+}
+
+function heldErasureDiscovery() {
+  let release!: () => void;
+  const response = new Promise<[]>((resolve) => {
+    release = () => resolve([]);
+  });
+  vi.mocked(api.listActiveKnowledgeForgetOperations)
+    .mockResolvedValueOnce([])
+    .mockReturnValueOnce(response);
+  return release;
+}
+
+it("drops previously disclosed rows before restarting a rejected list cursor", async () => {
+  const release = heldErasureDiscovery();
+  const page = { schemaVersion: 1, state: "available" } as const;
+  vi.mocked(api.searchKnowledge)
+    .mockResolvedValueOnce({ ...page, items: [record], epoch: 3, nextCursor: "old-list" })
+    .mockRejectedValueOnce(invalidCursor())
+    .mockResolvedValue({ ...page, items: [], epoch: 4, nextCursor: null });
+  mount();
+  expect(await screen.findByRole("button", { name: /Response detail.*Concise/i })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Load more memories" }));
+  await waitFor(() => expect(api.listActiveKnowledgeForgetOperations).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("Inferred")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Download memory" })).not.toBeInTheDocument();
+  expect(api.searchKnowledge).toHaveBeenCalledTimes(2);
+  await act(async () => release());
+  expect(await screen.findByText("No matching memory")).toBeVisible();
+  expect(api.searchKnowledge).toHaveBeenLastCalledWith({
+    purpose: "planning",
+    reviewView: "accepted",
+  });
+});
+
+it("clears disclosed revision sources when a restriction invalidates the next history page", async () => {
+  const release = heldErasureDiscovery();
+  const revision: KnowledgeRecord = {
+    ...record,
+    sources: [
+      {
+        id: operationId,
+        actorId: owner,
+        actorType: "user",
+        classification: "owner_statement",
+        evidence: { type: "statement", wording: "Former revision source" },
+      },
+    ],
+  };
+  vi.mocked(api.getKnowledgeHistory)
+    .mockResolvedValueOnce({
+      schemaVersion: 1,
+      items: [revision],
+      epoch: 3,
+      state: "available",
+      nextCursor: "old-history",
+    })
+    .mockRejectedValueOnce(invalidCursor());
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Response detail.*Concise/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show history" }));
+  fireEvent.click(await screen.findByText("Sources for revision 3"));
+  expect(screen.getByText("Former revision source")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Load more revisions" }));
+  await waitFor(() => expect(api.listActiveKnowledgeForgetOperations).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("Former revision source")).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await act(async () => release());
+  expect(await screen.findByRole("button", { name: /Response detail.*Concise/i })).toBeVisible();
+  expect(api.getKnowledgeHistory).toHaveBeenCalledTimes(2);
+});
+
+it("reopens an ordinary superseded predecessor from All memory", async () => {
+  const predecessor: KnowledgeRecord = {
+    ...record,
+    status: "superseded",
+    revision: 4,
+    supersededBy: operationId,
+    conflictRecordIds: [],
+  };
+  vi.mocked(api.searchKnowledge).mockImplementation(async (input) => ({
+    schemaVersion: 1,
+    epoch: 4,
+    state: "available",
+    nextCursor: null,
+    items: !input.reviewView && !input.hasConflict ? [predecessor] : [],
+  }));
+  vi.mocked(api.getKnowledge).mockResolvedValue(predecessor);
+  mount();
+  expect(await screen.findByText("No matching memory")).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "All memory" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.change(await screen.findByLabelText("Status"), { target: { value: "superseded" } });
+  await waitFor(() =>
+    expect(api.searchKnowledge).toHaveBeenLastCalledWith({
+      purpose: "planning",
+      status: "superseded",
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Response detail.*Superseded/i }));
+  const preview = await screen.findByRole("button", { name: "Preview forgetting" });
+  await waitFor(() => expect(preview).toBeEnabled());
+});
+
+it("revalidates disclosures and resets the download after an export cursor conflict", async () => {
+  const release = heldErasureDiscovery();
+  vi.mocked(api.exportKnowledge)
+    .mockResolvedValueOnce({
+      schemaVersion: 1,
+      items: [record],
+      state: "available",
+      epoch: 3,
+      nextCursor: "old-export",
+    })
+    .mockRejectedValueOnce(invalidCursor());
+  const create = vi.fn(() => "blob:memory");
+  const revoke = vi.fn();
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const createDescriptor = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+  const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+  Object.defineProperties(URL, {
+    createObjectURL: { configurable: true, value: create },
+    revokeObjectURL: { configurable: true, value: revoke },
+  });
+  try {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Download memory" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download next page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(api.listActiveKnowledgeForgetOperations).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Inferred")).not.toBeInTheDocument();
+    expect(api.exportKnowledge).toHaveBeenLastCalledWith({ cursor: "old-export" });
+    expect(create).toHaveBeenCalledOnce();
+    await act(async () => release());
+    expect(await screen.findByRole("button", { name: "Download memory" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download next page" })).not.toBeInTheDocument();
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:memory"), { timeout: 1500 });
+  } finally {
+    anchorClick.mockRestore();
+    if (createDescriptor) Object.defineProperty(URL, "createObjectURL", createDescriptor);
+    else Reflect.deleteProperty(URL, "createObjectURL");
+    if (revokeDescriptor) Object.defineProperty(URL, "revokeObjectURL", revokeDescriptor);
+    else Reflect.deleteProperty(URL, "revokeObjectURL");
+  }
+});

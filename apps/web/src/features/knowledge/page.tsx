@@ -24,12 +24,12 @@ import {
   type PreferenceSession,
   usePreferenceSession,
 } from "../workspace-settings/account-save-session";
-import { memoryErrorStatus, memoryKey, registerMemoryCleanup, useMemoryActions } from "./actions";
+import { memoryKey, registerMemoryCleanup, useMemoryActions } from "./actions";
 import { LearningSettings, PreferenceSelection } from "./learning-settings";
 import { memoryAcceptance, memoryContent, memoryLabel, memorySummary } from "./presentation";
 import { MemoryBadges, MemoryRecordDetail, NewMemory } from "./record-detail";
 
-type View = "accepted" | "review" | "conflicts";
+type View = "accepted" | "review" | "conflicts" | "all";
 type FilterStatus = NonNullable<KnowledgeQuery["status"]> | "stale";
 type Filters = Pick<KnowledgeQuery, "purpose" | "workspace" | "kind" | "text">;
 type Erasure = { operationId: string; status: "pending" | "blocked"; toastId?: string };
@@ -42,6 +42,7 @@ const statuses: FilterStatus[] = [
   "superseded",
 ];
 const reviewStatuses: FilterStatus[] = ["proposed", "disputed", "stale"];
+const conflictStatuses: FilterStatus[] = ["active", ...reviewStatuses];
 
 function statusLabel(status: FilterStatus) {
   if (status === "active") return "Accepted";
@@ -90,7 +91,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   });
   const origin = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
-  const blocked = useRef(false);
+  const contentSuspended = useRef(false);
   const [discovering, setDiscovering] = useState(false);
   const seenEpoch = useRef<number>(undefined);
   const sessionKey = [...memoryKey, ownerId, session.epoch];
@@ -111,17 +112,21 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
     setExportPosition({ page: 1 });
   }, [cache, ownerId, session.epoch]);
 
-  function enterFence() {
-    blocked.current = true;
+  function suspendContent() {
+    contentSuspended.current = true;
     seenEpoch.current = undefined;
     clearContent();
   }
 
   const actions = useMemoryActions(session, {
-    canPublish: () => !blocked.current,
-    onFence: () => {
-      enterFence();
+    canPublish: () => !contentSuspended.current,
+    onRevalidate: (reason) => {
+      suspendContent();
       setDiscovering(true);
+      if (reason === "cursor")
+        operationActions.notifyError(
+          "This memory page expired or changed. Reloading saved memory.",
+        );
     },
   });
 
@@ -140,9 +145,9 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       signal.throwIfAborted();
       if (!operationActions.isCurrent()) throw new CancelledError({ silent: true });
       if (operations[0]) {
-        if (!blocked.current) {
+        if (!contentSuspended.current) {
           actions.invalidate();
-          enterFence();
+          suspendContent();
         }
         setTracked((previous) => previous ?? operations[0] ?? null);
       }
@@ -156,7 +161,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   const checkErasure = useCallback(async () => {
     const result = await discoverErasure();
     if (!operationActions.isCurrent() || !result.isSuccess) return;
-    if (!result.data?.length) blocked.current = false;
+    if (!result.data?.length) contentSuspended.current = false;
     setDiscovering(false);
   }, [discoverErasure, operationActions.isCurrent]);
   useEffect(() => {
@@ -183,7 +188,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       operationActions.finishToast(tracked.toastId, { message: "Memory forgotten." });
     cache.setQueryData([...memoryKey, ownerId, session.epoch, "erasure"], []);
     setTracked(null);
-    blocked.current = false;
+    contentSuspended.current = false;
     setDiscovering(false);
     seenEpoch.current = undefined;
     cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch, "content"] });
@@ -211,17 +216,15 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       });
   }, [phase, erasureToast, operationActions.finishToast]);
 
-  const contentReady = active.isSuccess && !erasure && !discovering && !blocked.current;
+  const contentReady = active.isSuccess && !erasure && !discovering && !contentSuspended.current;
   const query = listScope(view, status, filters);
   const records = useInfiniteQuery({
     queryKey: [...queryKey, "list", filterVersion],
     queryFn: async ({ pageParam, signal }) => {
       signal.throwIfAborted();
-      const page = await actions.read(() =>
-        api.searchKnowledge({
-          ...query,
-          ...(pageParam ? { cursor: pageParam } : {}),
-        }),
+      const page = await actions.read(
+        () => api.searchKnowledge({ ...query, ...(pageParam ? { cursor: pageParam } : {}) }),
+        pageParam,
       );
       signal.throwIfAborted();
       const changed = seenEpoch.current !== undefined && seenEpoch.current !== page.epoch;
@@ -261,7 +264,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   function onForget(operationId: string | null, toastId: string) {
     if (operationId) {
       actions.invalidate(toastId);
-      enterFence();
+      suspendContent();
       setTracked({ operationId, status: "pending", toastId });
     } else {
       close();
@@ -306,7 +309,11 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
           pending: "Preparing memory download…",
           failure: "Memory export is unavailable. Try again later.",
           request: () =>
-            api.exportKnowledge(exportPosition.cursor ? { cursor: exportPosition.cursor } : {}),
+            actions.read(
+              () =>
+                api.exportKnowledge(exportPosition.cursor ? { cursor: exportPosition.cursor } : {}),
+              exportPosition.cursor,
+            ),
           complete: (page: KnowledgePage, toastId) => {
             if (seenEpoch.current !== undefined && seenEpoch.current !== page.epoch) {
               actions.invalidate(toastId);
@@ -363,18 +370,12 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                 : {}),
             };
           },
-          recover: (error) => {
-            if (memoryErrorStatus(error) !== 409) return undefined;
-            setExportPosition({ page: 1 });
-            return "Memory changed. Start a new download from the first page.";
-          },
         }),
     });
   }
 
   const items = records.data?.pages.flatMap((page) => page.items) ?? [];
   const pageAvailability = records.data?.pages[0]?.state;
-  const cursorStale = memoryErrorStatus(records.error) === 409;
 
   return (
     <div className="settings-stack">
@@ -466,11 +467,12 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
               >
                 <TabsList
                   aria-label="Memory views"
-                  className="h-auto max-w-full flex-wrap justify-start"
+                  className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto [&>[role=tab]]:h-auto"
                 >
                   <TabsTrigger value="accepted">Accepted</TabsTrigger>
                   <TabsTrigger value="review">Needs review</TabsTrigger>
                   <TabsTrigger value="conflicts">Conflicts</TabsTrigger>
+                  <TabsTrigger value="all">All memory</TabsTrigger>
                 </TabsList>
                 <TabsContent value={view} className="flex min-w-0 flex-col gap-3">
                   <form
@@ -554,7 +556,13 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                         id={`${viewId}-status`}
                         label="Status"
                         value={status}
-                        options={view === "review" ? reviewStatuses : statuses}
+                        options={
+                          view === "review"
+                            ? reviewStatuses
+                            : view === "conflicts"
+                              ? conflictStatuses
+                              : statuses
+                        }
                         all="All statuses"
                         optionLabel={(value) => statusLabel(value as FilterStatus)}
                         onChange={(value) => {
@@ -592,11 +600,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                       </EmptyHeader>
                     </Empty>
                   ) : null}
-                  {cursorStale && records.data ? (
-                    <Button variant="secondary" className="w-fit" onClick={refresh}>
-                      Refresh memory
-                    </Button>
-                  ) : records.hasNextPage ? (
+                  {records.hasNextPage ? (
                     <Button
                       variant="secondary"
                       className="w-fit"

@@ -47,7 +47,10 @@ function isErasureFence(error: unknown) {
   );
 }
 
-type ContentAuthority = { canPublish: () => boolean; onFence: () => void };
+type ContentAuthority = {
+  canPublish: () => boolean;
+  onRevalidate: (reason: "erasure" | "cursor") => void;
+};
 
 // Keep private command inputs out of the mutation cache and Sonner messages.
 // Every callback that can publish content, write a file or show a toast is fenced.
@@ -94,11 +97,11 @@ export function useMemoryActions(
   function handleFence(error: unknown) {
     if (!authority || !isErasureFence(error)) return false;
     invalidate();
-    authority.onFence();
+    authority.onRevalidate("erasure");
     return true;
   }
 
-  async function read<T>(request: () => Promise<T>): Promise<T> {
+  async function read<T>(request: () => Promise<T>, cursor?: string): Promise<T> {
     const isAuthorized = captureAuthority();
     try {
       const result = await request();
@@ -106,6 +109,12 @@ export function useMemoryActions(
       return result;
     } catch (error) {
       if (!isAuthorized() || handleFence(error)) throw new CancelledError({ silent: true });
+      // A continuation conflict can mean previously disclosed records have been withdrawn.
+      if (cursor && authority && memoryErrorStatus(error) === 409) {
+        invalidate();
+        authority.onRevalidate("cursor");
+        throw new CancelledError({ silent: true });
+      }
       throw error;
     }
   }

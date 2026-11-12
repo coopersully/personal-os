@@ -60,8 +60,14 @@ test("search and revision history use the real API, with bounded private downloa
   expect(historyRequests).toHaveLength(0);
   await detail.getByRole("button", { name: "Show history" }).click();
   await expect(
-    detail.getByRole("region", { name: "Revision history" }).getByText("Revision 1"),
+    detail
+      .getByRole("region", { name: "Revision history" })
+      .getByText("Revision 1", { exact: true }),
   ).toBeVisible();
+  const revisions = detail.getByRole("region", { name: "Revision history" });
+  await expect(revisions.getByText(marker, { exact: true })).toBeVisible();
+  await revisions.getByText("Sources for revision 1", { exact: true }).click();
+  await expect(revisions.getByText(/Please allow a quiet morning/i).last()).toBeVisible();
   expect(historyRequests.length).toBeGreaterThan(0);
   expect(historyRequests.every((url) => !new URL(url).searchParams.has("cursor"))).toBeTruthy();
   await detail.getByRole("button", { name: "Close", exact: true }).click();
@@ -134,6 +140,7 @@ test("erasure preview pages and a blocked operation survive reload", async ({ pa
     revision: 1,
   }));
   let phase: "idle" | "blocked" | "pending" | "completed" = "idle";
+  let retries = 0;
   await page.route("**/v1/knowledge/operations", (route) =>
     route.fulfill({
       json: phase === "idle" || phase === "completed" ? [] : [{ operationId, status: phase }],
@@ -145,6 +152,7 @@ test("erasure preview pages and a blocked operation survive reload", async ({ pa
     }),
   );
   await page.route(`**/v1/knowledge/operations/${operationId}/retry`, (route) => {
+    retries++;
     phase = "pending";
     return route.fulfill({ json: { operationId, status: phase } });
   });
@@ -163,7 +171,7 @@ test("erasure preview pages and a blocked operation survive reload", async ({ pa
     });
   });
   await page.route("**/v1/knowledge/forget", (route) => {
-    phase = "blocked";
+    phase = "pending";
     return route.fulfill({
       status: 202,
       json: { operationId, receiptId: operationId, recordId: record, outcome: "pending_erasure" },
@@ -176,8 +184,23 @@ test("erasure preview pages and a blocked operation survive reload", async ({ pa
   await expect(preview.getByRole("button", { name: "Cancel" })).toBeFocused();
   await preview.getByRole("button", { name: "More affected memories" }).click();
   await expect(preview.getByText("Affected memories 51–51")).toBeVisible();
+  const initialStatus = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/v1/knowledge/operations/${operationId}`) &&
+      response.request().method() === "GET",
+  );
   await preview.getByRole("button", { name: "Forget permanently" }).click();
+  await initialStatus;
+  await expect(toast(page, "Forgetting in progress.")).toHaveCount(1);
+  const check = page.getByRole("button", { name: "Check erasure status" });
+  await expect(check).toBeEnabled();
+  phase = "blocked";
+  await check.click();
   await expect(page.getByRole("button", { name: "Retry erasure" })).toBeVisible();
+  await expect(page.getByText("Memory access is paused during erasure.")).toBeVisible();
+  await expect(toast(page, "Erasure needs attention.")).toHaveCount(1);
+  await expect(page.getByText("Erasure needs attention.", { exact: true })).toHaveCount(1);
+  expect(retries).toBe(0);
   await expect(toast(page, "Memory forgotten.")).toHaveCount(0);
   await expect(row).toHaveCount(0);
 
@@ -186,6 +209,7 @@ test("erasure preview pages and a blocked operation survive reload", async ({ pa
   await expect(page.getByRole("button", { name: "Add memory" })).toHaveCount(0);
   await page.getByRole("button", { name: "Retry erasure" }).click();
   await expect(toast(page, "Erasure retry requested.")).toBeVisible();
+  expect(retries).toBe(1);
   await expect(toast(page, "Memory forgotten.")).toHaveCount(0);
   phase = "completed";
   await page.getByRole("button", { name: "Check erasure status" }).click();

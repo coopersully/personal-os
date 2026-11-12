@@ -209,7 +209,9 @@ Use a dedicated Memory entry in existing account settings, not a new workspace o
 Responsive web serves browser/desktop; native mobile uses the same API and dedicated screen.
 Views: accepted context, inferred/proposed items needing review, and conflicts. Search and filters
 support type/workspace/status. Typed clients send private search input in a strict
-JSON body to `POST /v1/knowledge/search`; the legacy GET endpoint stays available. A row shows readable content, stated/inferred origin and relevant
+JSON body to `POST /v1/knowledge/search`; the legacy GET endpoint stays available.
+The optional cursor-bound `reviewView` filter separates currently accepted claims from proposals,
+disputes and review-due claims before pagination. A row shows readable content, stated/inferred origin and relevant
 freshness; detail reveals source, contributing agent, acceptance reason, history and permitted use.
 
 Actions: add, edit, confirm/reject, resolve a conflict, change use restrictions, export, and preview/
@@ -275,6 +277,8 @@ Revoking the contributing credential alone does not erase evidence or account-ow
 
 Forget is a durable operation, not an in-memory request. Commit a pending operation and erasure
 outbox entry, then immediately deny memory-content reads and writes for that owner during erasure.
+Authorized content requests receive a 503 with `details.reason = "knowledge_erasure_pending"`
+during the fence. Clients use that reason to hide private content while discovering the operation.
 Status reads remain available without memory bodies.
 `GET /v1/knowledge/operations` lists the signed-in owner's active operation by opaque
 ID and status so reopening Settings or refreshing can recover erasure controls. A resumable worker computes the derivation closure

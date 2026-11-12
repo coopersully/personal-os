@@ -373,6 +373,27 @@ describe("purpose-bound memory retrieval", () => {
     expect(inactive.tentative.map(({ id }) => id).sort()).toEqual([expired.id, inferred.id].sort());
     expect(inactive.conflicts.map(({ id }) => id)).toEqual([disputed.id]);
     expect(inactive.missingInputs).toContain("no_current_memory");
+    const search = { ...planning, text: "obsolete OR contested OR concise", limit: 1 } as const;
+    expect((await f.search.search(f.owner, { ...search, reviewView: "accepted" })).items).toEqual(
+      [],
+    );
+    const review = { ...search, reviewView: "needs_review" } as const;
+    const firstReview = await f.search.search(f.owner, review);
+    if (!firstReview.nextCursor) throw new Error("Expected another review candidate");
+    const secondReview = await f.search.search(f.owner, {
+      ...review,
+      cursor: firstReview.nextCursor,
+    });
+    expect([...firstReview.items, ...secondReview.items].map(({ id }) => id).sort()).toEqual(
+      [disputed.id, inferred.id].sort(),
+    );
+    await expect(
+      f.search.search(f.owner, {
+        ...search,
+        reviewView: "accepted",
+        cursor: firstReview.nextCursor,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(knowledgeQuerySchema.safeParse({ ...planning, limit: 51 }).success).toBe(false);
   });
 

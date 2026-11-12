@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { knowledgeErasurePendingReason } from "@personal-os/domain";
+import { CancelledError, type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -35,12 +36,29 @@ export function memoryErrorStatus(error: unknown) {
   return error instanceof ApiClientError ? error.status : undefined;
 }
 
+function isErasureFence(error: unknown) {
+  return (
+    error instanceof ApiClientError &&
+    error.status === 503 &&
+    typeof error.details === "object" &&
+    error.details !== null &&
+    "reason" in error.details &&
+    error.details.reason === knowledgeErasurePendingReason
+  );
+}
+
+type ContentAuthority = { canPublish: () => boolean; onFence: () => void };
+
 // Keep private command inputs out of the mutation cache and Sonner messages.
 // Every callback that can publish content, write a file or show a toast is fenced.
-export function useMemoryActions({ owner, epoch }: PreferenceSession) {
+export function useMemoryActions(
+  { owner, epoch }: PreferenceSession,
+  authority?: ContentAuthority,
+) {
   const client = useQueryClient();
   const mounted = useRef(false);
   const pending = useRef(false);
+  const version = useRef(0);
   const toastIds = useRef(new Set<string>());
   const [busy, setBusy] = useState(false);
   const isCurrent = useCallback(
@@ -57,8 +75,43 @@ export function useMemoryActions({ owner, epoch }: PreferenceSession) {
     };
   }, []);
 
+  const invalidate = useCallback((keepToast?: string) => {
+    version.current += 1;
+    pending.current = false;
+    setBusy(false);
+    for (const id of toastIds.current) {
+      if (id === keepToast) continue;
+      toast.dismiss(id);
+      toastIds.current.delete(id);
+    }
+  }, []);
+
+  function captureAuthority() {
+    const captured = version.current;
+    return () => isCurrent() && captured === version.current && (authority?.canPublish() ?? true);
+  }
+
+  function handleFence(error: unknown) {
+    if (!authority || !isErasureFence(error)) return false;
+    invalidate();
+    authority.onFence();
+    return true;
+  }
+
+  async function read<T>(request: () => Promise<T>): Promise<T> {
+    const isAuthorized = captureAuthority();
+    try {
+      const result = await request();
+      if (!isAuthorized()) throw new CancelledError({ silent: true });
+      return result;
+    } catch (error) {
+      if (!isAuthorized() || handleFence(error)) throw new CancelledError({ silent: true });
+      throw error;
+    }
+  }
+
   function notifyError(message: string) {
-    if (!isCurrent()) return;
+    if (!captureAuthority()()) return;
     const id = crypto.randomUUID();
     toastIds.current.add(id);
     toast.error(message, { id, onAutoClose: () => toastIds.current.delete(id) });
@@ -81,7 +134,9 @@ export function useMemoryActions({ owner, epoch }: PreferenceSession) {
   );
 
   async function run<T>({ pending: loading, failure, request, complete, recover }: RunOptions<T>) {
-    if (pending.current || !isCurrent()) return;
+    const isAuthorized = captureAuthority();
+    const started = version.current;
+    if (pending.current || !isAuthorized()) return;
     pending.current = true;
     setBusy(true);
     const id = crypto.randomUUID();
@@ -89,8 +144,8 @@ export function useMemoryActions({ owner, epoch }: PreferenceSession) {
     toastIds.current.add(id);
     toast.loading(loading, { id, onDismiss: onClose });
     try {
-      const result = await request(isCurrent);
-      if (!isCurrent()) return;
+      const result = await request(isAuthorized);
+      if (!isAuthorized()) return;
       const outcome = complete(result, id);
       if (outcome) {
         finishToast(id, outcome);
@@ -98,16 +153,18 @@ export function useMemoryActions({ owner, epoch }: PreferenceSession) {
         toast.dismiss(id);
       }
     } catch (error) {
-      if (!isCurrent()) return;
+      if (!isAuthorized() || handleFence(error)) return;
       const message = recover?.(error) ?? failure;
       finishToast(id, { message, tone: "error" });
     } finally {
-      pending.current = false;
-      if (isCurrent()) setBusy(false);
+      if (started === version.current) {
+        pending.current = false;
+        if (isCurrent()) setBusy(false);
+      }
     }
   }
 
-  return { busy, finishToast, isCurrent, notifyError, run };
+  return { busy, finishToast, invalidate, isCurrent, notifyError, read, run };
 }
 
 export type MemoryActions = ReturnType<typeof useMemoryActions>;

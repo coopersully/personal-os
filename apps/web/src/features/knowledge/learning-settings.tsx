@@ -18,7 +18,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { SettingsSection } from "../settings/settings-layout";
-import { type MemoryActions, memoryErrorStatus } from "./actions";
+import { type MemoryActions, memoryErrorStatus, useMemoryWriteKey } from "./actions";
 import { memoryLabel, preferenceLabels } from "./presentation";
 
 const defaults = { "presentation.detail": "concise", "presentation.format": "prose" } as const;
@@ -40,11 +40,13 @@ export function LearningSettings({
   onChanged: () => void;
 }) {
   const id = useId();
+  const toggleInput = useMemoryWriteKey();
+  const resetInput = useMemoryWriteKey();
   const settings = useQuery({
     queryKey: [...queryKey, "learning"],
     queryFn: ({ signal }) => {
       signal.throwIfAborted();
-      return api.getKnowledgeSettings();
+      return actions.read(() => api.getKnowledgeSettings());
     },
     retry: false,
   });
@@ -57,11 +59,13 @@ export function LearningSettings({
       pending: "Updating learning settings…",
       failure: "Couldn’t confirm the learning setting was saved. Check the current setting.",
       request: () =>
-        api.updateKnowledgeSettings({
-          automaticPreferenceAcceptance,
-          expectedRevision,
-          mutationKey: crypto.randomUUID(),
-        }),
+        api.updateKnowledgeSettings(
+          toggleInput({
+            automaticPreferenceAcceptance,
+            expectedRevision,
+            mutationKey: crypto.randomUUID(),
+          }),
+        ),
       complete: (value) => {
         onChanged();
         return {
@@ -91,11 +95,13 @@ export function LearningSettings({
           pending: "Resetting learning…",
           failure: "Couldn’t confirm the learning reset.",
           request: () =>
-            api.resetKnowledgeLearning({
-              claimKey: knowledgePreferenceClaimKey(key),
-              expectedEpoch: epoch,
-              mutationKey: crypto.randomUUID(),
-            }),
+            api.resetKnowledgeLearning(
+              resetInput({
+                claimKey: knowledgePreferenceClaimKey(key),
+                expectedEpoch: epoch,
+                mutationKey: crypto.randomUUID(),
+              }),
+            ),
           complete: () => {
             onChanged();
             return { message: "Learning reset." };

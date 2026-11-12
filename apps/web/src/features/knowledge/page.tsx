@@ -5,8 +5,8 @@ import {
   knowledgeQuerySchema,
   knowledgeWorkspaceSchema,
 } from "@personal-os/domain";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { CancelledError, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
@@ -41,11 +41,7 @@ const statuses: FilterStatus[] = [
   "expired",
   "superseded",
 ];
-const viewStatus: Record<View, FilterStatus | ""> = {
-  accepted: "active",
-  review: "proposed",
-  conflicts: "",
-};
+const reviewStatuses: FilterStatus[] = ["proposed", "disputed", "stale"];
 
 function statusLabel(status: FilterStatus) {
   if (status === "active") return "Accepted";
@@ -56,8 +52,15 @@ function statusLabel(status: FilterStatus) {
 function listScope(view: View, status: FilterStatus | "", filters: Filters): KnowledgeQuery {
   return {
     ...filters,
-    ...(status ? { status: status === "stale" ? "active" : status } : {}),
+    ...(status && status !== "stale" ? { status } : {}),
     ...(view === "conflicts" ? { hasConflict: true } : {}),
+    ...(view === "accepted"
+      ? { reviewView: "accepted" }
+      : status === "stale"
+        ? { reviewView: "review_due" }
+        : view === "review"
+          ? { reviewView: "needs_review" }
+          : {}),
   };
 }
 
@@ -71,10 +74,10 @@ export function MemoryPage({ ownerId }: { ownerId: string }) {
 
 function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId: string }) {
   const cache = useQueryClient();
-  const actions = useMemoryActions(session);
+  const operationActions = useMemoryActions(session);
   const viewId = useId();
   const [view, setView] = useState<View>("accepted");
-  const [status, setStatus] = useState<FilterStatus | "">("active");
+  const [status, setStatus] = useState<FilterStatus | "">("");
   const [searchText, setSearchText] = useState("");
   const [filters, setFilters] = useState<Filters>({ purpose: "planning" });
   const [filterVersion, setFilterVersion] = useState(0);
@@ -87,6 +90,9 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   });
   const origin = useRef<HTMLElement | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const blocked = useRef(false);
+  const [discovering, setDiscovering] = useState(false);
+  const seenEpoch = useRef<number>(undefined);
   const sessionKey = [...memoryKey, ownerId, session.epoch];
   const queryKey = [...sessionKey, "content", generation];
 
@@ -95,33 +101,68 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
     return () => cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch] });
   }, [cache, ownerId, session.epoch]);
 
-  function refresh() {
-    cache.removeQueries({ queryKey });
-    setGeneration((value) => value + 1);
-    setSeenEpoch(undefined);
-    setExportPosition({ page: 1 });
-  }
-
-  const active = useQuery({
-    queryKey: [...sessionKey, "erasure"],
-    queryFn: ({ signal }) => {
-      signal.throwIfAborted();
-      return api.listActiveKnowledgeForgetOperations();
-    },
-    staleTime: 0,
-    retry: false,
-  });
-  const erasure = tracked ?? active.data?.[0];
-  const operationId = erasure?.operationId;
-  useLayoutEffect(() => {
-    if (!operationId) return;
+  const clearContent = useCallback(() => {
     cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch, "content"] });
+    setGeneration((value) => value + 1);
     setSelection(null);
     setAdding(false);
     setSearchText("");
     setFilters((previous) => ({ ...previous, text: undefined }));
     setExportPosition({ page: 1 });
-  }, [cache, operationId, ownerId, session.epoch]);
+  }, [cache, ownerId, session.epoch]);
+
+  function enterFence() {
+    blocked.current = true;
+    seenEpoch.current = undefined;
+    clearContent();
+  }
+
+  const actions = useMemoryActions(session, {
+    canPublish: () => !blocked.current,
+    onFence: () => {
+      enterFence();
+      setDiscovering(true);
+    },
+  });
+
+  function refresh() {
+    cache.removeQueries({ queryKey });
+    setGeneration((value) => value + 1);
+    seenEpoch.current = undefined;
+    setExportPosition({ page: 1 });
+  }
+
+  const active = useQuery({
+    queryKey: [...sessionKey, "erasure"],
+    queryFn: async ({ signal }) => {
+      signal.throwIfAborted();
+      const operations = await api.listActiveKnowledgeForgetOperations();
+      signal.throwIfAborted();
+      if (!operationActions.isCurrent()) throw new CancelledError({ silent: true });
+      if (operations[0]) {
+        if (!blocked.current) {
+          actions.invalidate();
+          enterFence();
+        }
+        setTracked((previous) => previous ?? operations[0] ?? null);
+      }
+      return operations;
+    },
+    staleTime: 0,
+    retry: false,
+  });
+  const erasure = tracked ?? active.data?.[0];
+  const { refetch: discoverErasure } = active;
+  const checkErasure = useCallback(async () => {
+    const result = await discoverErasure();
+    if (!operationActions.isCurrent() || !result.isSuccess) return;
+    if (!result.data?.length) blocked.current = false;
+    setDiscovering(false);
+  }, [discoverErasure, operationActions.isCurrent]);
+  useEffect(() => {
+    if (discovering) void checkErasure();
+  }, [discovering, checkErasure]);
+
   const statusRead = useQuery({
     queryKey: [...sessionKey, "operation", erasure?.operationId],
     queryFn: ({ signal }) => {
@@ -136,18 +177,23 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   });
 
   useEffect(() => {
-    if (!erasure || statusRead.data?.status !== "completed" || !actions.isCurrent()) return;
-    if (tracked?.toastId) actions.finishToast(tracked.toastId, { message: "Memory forgotten." });
+    if (!erasure || statusRead.data?.status !== "completed" || !operationActions.isCurrent())
+      return;
+    if (tracked?.toastId)
+      operationActions.finishToast(tracked.toastId, { message: "Memory forgotten." });
     cache.setQueryData([...memoryKey, ownerId, session.epoch, "erasure"], []);
     setTracked(null);
+    blocked.current = false;
+    setDiscovering(false);
+    seenEpoch.current = undefined;
     cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch, "content"] });
     setGeneration((value) => value + 1);
   }, [
     statusRead.data,
     erasure,
     tracked,
-    actions.isCurrent,
-    actions.finishToast,
+    operationActions.isCurrent,
+    operationActions.finishToast,
     cache,
     ownerId,
     session.epoch,
@@ -157,42 +203,42 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   const erasureToast = tracked?.toastId;
   useEffect(() => {
     if (phase === "blocked" && erasureToast)
-      actions.finishToast(erasureToast, {
+      operationActions.finishToast(erasureToast, {
         message: "Erasure needs attention.",
         tone: "error",
         persistent: true,
         description: "Memory remains unavailable. You can request another attempt.",
       });
-  }, [phase, erasureToast, actions.finishToast]);
+  }, [phase, erasureToast, operationActions.finishToast]);
 
+  const contentReady = active.isSuccess && !erasure && !discovering && !blocked.current;
   const query = listScope(view, status, filters);
   const records = useInfiniteQuery({
     queryKey: [...queryKey, "list", filterVersion],
-    queryFn: ({ pageParam, signal }) => {
+    queryFn: async ({ pageParam, signal }) => {
       signal.throwIfAborted();
-      return api.searchKnowledge({ ...query, ...(pageParam ? { cursor: pageParam } : {}) });
+      const page = await actions.read(() =>
+        api.searchKnowledge({
+          ...query,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        }),
+      );
+      signal.throwIfAborted();
+      const changed = seenEpoch.current !== undefined && seenEpoch.current !== page.epoch;
+      seenEpoch.current = page.epoch;
+      if (changed) {
+        actions.invalidate();
+        clearContent();
+        throw new CancelledError({ silent: true });
+      }
+      return page;
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    enabled: Boolean(active.isSuccess && !erasure),
+    enabled: contentReady,
     retry: false,
   });
   const listEpoch = records.data?.pages[0]?.epoch;
-  const [seenEpoch, setSeenEpoch] = useState<number>();
-  useLayoutEffect(() => {
-    if (listEpoch === undefined || !actions.isCurrent()) return;
-    setSeenEpoch(listEpoch);
-    if (seenEpoch === undefined || seenEpoch === listEpoch) return;
-    // An external write invalidates cursors, previously disclosed bodies and the selected detail.
-    cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch, "content"] });
-    setGeneration((value) => value + 1);
-    setExportPosition({ page: 1 });
-  }, [actions.isCurrent, cache, ownerId, session.epoch, listEpoch, seenEpoch]);
-
-  const isFencedError = memoryErrorStatus(records.error) === 503;
-  useEffect(() => {
-    if (isFencedError && actions.isCurrent()) void active.refetch();
-  }, [isFencedError, actions.isCurrent, active.refetch]);
 
   const close = () => {
     setSelection(null);
@@ -213,17 +259,19 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   }
 
   function onForget(operationId: string | null, toastId: string) {
-    close();
-    refresh();
     if (operationId) {
+      actions.invalidate(toastId);
+      enterFence();
       setTracked({ operationId, status: "pending", toastId });
     } else {
+      close();
+      refresh();
       void active.refetch();
     }
   }
 
   function retryErasure(operationId: string) {
-    void actions.run({
+    void operationActions.run({
       pending: "Requesting another erasure attempt…",
       failure: "Couldn’t retry erasure. Memory remains unavailable while erasure is unfinished.",
       request: () => api.retryKnowledgeForget({ operationId }),
@@ -231,7 +279,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
         if (tracked?.toastId) toast.dismiss(tracked.toastId);
         cache.setQueryData([...sessionKey, "operation", operationId], result);
         if (result.status === "completed") {
-          setTracked(null);
+          setTracked({ operationId, status: "pending" });
           return { message: "Memory forgotten." };
         }
         setTracked({ operationId, status: result.status, toastId });
@@ -259,7 +307,16 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
           failure: "Memory export is unavailable. Try again later.",
           request: () =>
             api.exportKnowledge(exportPosition.cursor ? { cursor: exportPosition.cursor } : {}),
-          complete: (page: KnowledgePage) => {
+          complete: (page: KnowledgePage, toastId) => {
+            if (seenEpoch.current !== undefined && seenEpoch.current !== page.epoch) {
+              actions.invalidate(toastId);
+              seenEpoch.current = undefined;
+              clearContent();
+              return {
+                message: "Memory changed. Start a new download from the first page.",
+                tone: "error",
+              };
+            }
             if (page.state === "unavailable")
               return {
                 message: "Memory export is unavailable because its sources are unavailable.",
@@ -315,10 +372,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
     });
   }
 
-  const items =
-    records.data?.pages
-      .flatMap((page) => page.items)
-      .filter((item) => status !== "stale" || item.stale) ?? [];
+  const items = records.data?.pages.flatMap((page) => page.items) ?? [];
   const pageAvailability = records.data?.pages[0]?.state;
   const cursorStale = memoryErrorStatus(records.error) === 409;
 
@@ -327,46 +381,50 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       <QueryFeedback query={active} title="Couldn’t check for unfinished forgetting." />
       {active.isError && !erasure ? (
         <SettingsSection title="Memory Availability">
-          <Button variant="secondary" onClick={() => void active.refetch()}>
+          <Button variant="secondary" onClick={() => void checkErasure()}>
             Retry checking memory availability
           </Button>
         </SettingsSection>
       ) : null}
-      {active.isPending && !erasure ? <Spinner aria-label="Checking memory availability" /> : null}
+      {(active.isPending || (discovering && !active.isError)) && !erasure ? (
+        <Spinner aria-label="Checking memory availability" />
+      ) : null}
       {erasure ? (
         <SettingsSection title="Forgetting">
           <div className="flex min-w-0 flex-col items-start gap-3">
             <p>
               {phase === "blocked"
-                ? "Erasure needs attention."
+                ? "Memory access is paused during erasure."
                 : "Memory is unavailable while erasure runs."}
             </p>
             <QueryFeedback query={statusRead} title="Couldn’t check erasure status." />
             {phase === "blocked" ? (
               <Button
+                key="retry-erasure"
                 variant="secondary"
-                disabled={actions.busy}
+                disabled={operationActions.busy}
                 onClick={() => retryErasure(erasure.operationId)}
               >
                 Retry erasure
               </Button>
             ) : (
               <Button
+                key="check-erasure"
                 variant="secondary"
                 disabled={statusRead.isFetching}
                 onClick={() =>
-                  void actions.run({
+                  void operationActions.run({
                     pending: "Checking erasure status…",
                     failure: "Couldn’t check erasure status.",
                     request: async () => (await statusRead.refetch({ throwOnError: true })).data,
-                    complete: (result) =>
-                      result?.status === "pending"
-                        ? { message: "Erasure is still in progress.", tone: "info" }
-                        : result?.status === "blocked"
-                          ? { message: "Erasure needs attention.", tone: "info" }
-                          : tracked?.toastId
-                            ? undefined
-                            : { message: "Memory forgotten." },
+                    complete: (result) => {
+                      if (tracked?.toastId) return undefined;
+                      if (result?.status === "pending")
+                        return { message: "Erasure is still in progress.", tone: "info" };
+                      if (result?.status === "blocked")
+                        return { message: "Erasure needs attention.", tone: "error" };
+                      if (result?.status === "completed") return { message: "Memory forgotten." };
+                    },
                   })
                 }
               >
@@ -376,7 +434,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
           </div>
         </SettingsSection>
       ) : null}
-      {active.isSuccess && !erasure ? (
+      {contentReady ? (
         <>
           <SettingsSection title="Saved Memory">
             <div className="flex min-w-0 flex-col gap-4">
@@ -402,7 +460,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                 onValueChange={(value) => {
                   const next = value as View;
                   setView(next);
-                  setStatus(viewStatus[next]);
+                  setStatus("");
                   setFilterVersion((version) => version + 1);
                 }}
               >
@@ -491,18 +549,20 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                         changeFilters({ kind: (kind || undefined) as Filters["kind"] })
                       }
                     />
-                    <MemoryFilter
-                      id={`${viewId}-status`}
-                      label="Status"
-                      value={status}
-                      options={statuses}
-                      all="All statuses"
-                      optionLabel={(value) => statusLabel(value as FilterStatus)}
-                      onChange={(value) => {
-                        setStatus(value as FilterStatus | "");
-                        setFilterVersion((version) => version + 1);
-                      }}
-                    />
+                    {view !== "accepted" ? (
+                      <MemoryFilter
+                        id={`${viewId}-status`}
+                        label="Status"
+                        value={status}
+                        options={view === "review" ? reviewStatuses : statuses}
+                        all="All statuses"
+                        optionLabel={(value) => statusLabel(value as FilterStatus)}
+                        onChange={(value) => {
+                          setStatus(value as FilterStatus | "");
+                          setFilterVersion((version) => version + 1);
+                        }}
+                      />
+                    ) : null}
                   </FieldGroup>
                   <QueryFeedback query={records} title="Couldn’t load memory." />
                   {records.isPending ? <Spinner aria-label="Loading saved memory" /> : null}

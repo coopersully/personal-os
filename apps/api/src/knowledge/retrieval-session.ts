@@ -215,5 +215,6 @@ export function knowledgeQueryFilter(input: KnowledgeQuery) {
     input.kind ?? null,
     input.hasConflict ?? null,
     input.limit ?? 20,
+    ...(input.reviewView ? [input.reviewView] : []),
   ];
 }

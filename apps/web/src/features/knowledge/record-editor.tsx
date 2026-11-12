@@ -93,6 +93,30 @@ function fieldDraft(content?: MemoryContent): Record<string, string> {
   return draft;
 }
 
+export function memoryClaimFields(content: MemoryContent): Array<[string, string]> {
+  const draft = fieldDraft(content);
+  const fields: Array<[string, string]> = [
+    ["Type", memoryLabel(content.kind)],
+    ...contentFields[content.kind].map(({ name, label }): [string, string] => [
+      label,
+      draft[name] ?? "",
+    ]),
+  ];
+  if (content.kind === "fact" || content.kind === "preference") {
+    fields.push(
+      ["Value type", memoryLabel(content.value.value.type)],
+      ["Value", String(content.value.value.value)],
+    );
+  }
+  if (
+    (content.kind === "decision" || content.kind === "inference") &&
+    content.value.evidenceIds.length
+  ) {
+    fields.push(["Evidence IDs", content.value.evidenceIds.join(", ")]);
+  }
+  return fields;
+}
+
 function contentDraft(kind: Kind, draft: Record<string, string>, original?: MemoryContent) {
   const value: Record<string, unknown> = Object.fromEntries(
     contentFields[kind].map(({ name, choices }) => [name, draft[name] ?? choices?.[0] ?? ""]),
@@ -196,9 +220,13 @@ export function MemoryRestrictions({
   footer: ReactNode;
 }) {
   const id = useId();
-  const [workspace, setWorkspace] = useState(record.scope.workspace ?? "");
-  const [purposes, setPurposes] = useState(record.purposes);
-  const [sensitivity, setSensitivity] = useState(record.sensitivity);
+  const [draftWorkspace, setWorkspace] = useState(record.scope.workspace ?? "");
+  const [draftPurposes, setPurposes] = useState(record.purposes);
+  const [draftSensitivity, setSensitivity] = useState(record.sensitivity);
+  // A reviewed concurrent restriction can narrow the options available to this draft.
+  const workspace = record.scope.workspace ?? draftWorkspace;
+  const purposes = draftPurposes.filter((purpose) => record.purposes.includes(purpose));
+  const sensitivity = record.sensitivity === "sensitive" ? "sensitive" : draftSensitivity;
   const [invalid, setInvalid] = useState(false);
   const unchanged =
     workspace === (record.scope.workspace ?? "") &&
@@ -298,10 +326,14 @@ export function RecordEditor({
   const change = (key: string, value: string) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
 
+  const parsed = contentDraft(kind, draft, original);
+  const unchanged = Boolean(
+    record && parsed.success && JSON.stringify(parsed.data) === JSON.stringify(original),
+  );
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (disabled) return;
-    const parsed = contentDraft(kind, draft, original);
+    if (disabled || unchanged) return;
     if (!parsed.success) {
       setErrors(
         Object.fromEntries(
@@ -486,7 +518,7 @@ export function RecordEditor({
       </FieldGroup>
       <div className="grid gap-2 sm:grid-cols-2">
         {footer}
-        <Button type="submit" disabled={disabled}>
+        <Button type="submit" disabled={disabled || unchanged}>
           Save memory
         </Button>
       </div>

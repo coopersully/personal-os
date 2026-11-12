@@ -521,7 +521,10 @@ describe.sequential("registered memory lifecycle", () => {
       status: 403,
     });
     expect(await f.owner.forgetKnowledge(request)).toEqual(pending);
-    await expect(f.owner.searchKnowledge(planning)).rejects.toMatchObject({ status: 503 });
+    await expect(f.owner.searchKnowledge(planning)).rejects.toMatchObject({
+      status: 503,
+      details: { reason: "knowledge_erasure_pending" },
+    });
     for (const read of [
       () => ungranted.api.searchKnowledge(planning),
       () => ungranted.api.getKnowledge({ id: recordId, ...planning }),

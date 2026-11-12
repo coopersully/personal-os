@@ -18,6 +18,7 @@ vi.mock("@/api", () => ({
     searchKnowledge: vi.fn(),
     getKnowledge: vi.fn(),
     getKnowledgeHistory: vi.fn(),
+    exportKnowledge: vi.fn(),
     issueKnowledgeSelectionInteraction: vi.fn(),
     recordKnowledgeSelection: vi.fn(),
     updateKnowledge: vi.fn(),
@@ -102,7 +103,18 @@ beforeEach(() => {
 });
 
 it("owner_can_correct_inferred_memory_and_forget_dependents", async () => {
-  const latest = { ...record, revision: 4 };
+  const latest: KnowledgeRecord = {
+    ...record,
+    revision: 4,
+    content: {
+      kind: "preference",
+      value: {
+        subject: "Travel profile",
+        key: "presentation.detail",
+        value: { type: "string", value: "concise" },
+      },
+    },
+  };
   const corrected: KnowledgeRecord = {
     ...latest,
     revision: 5,
@@ -149,6 +161,8 @@ it("owner_can_correct_inferred_memory_and_forget_dependents", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
   expect(await screen.findByRole("button", { name: "Keep editing" })).toBeEnabled();
+  expect(screen.getByText("Travel profile", { exact: true })).toBeVisible();
+  expect(screen.getByText("Your submitted change")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(screen.getByLabelText("Value", { exact: true })).toHaveValue("detailed");
   fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
@@ -245,4 +259,197 @@ it("drops a late save and its toast after leaving Memory", async () => {
   expect(screen.getByText("Other settings")).toBeVisible();
   expect(screen.queryByText("Memory saved.")).not.toBeInTheDocument();
   expect(client.getQueryCache().findAll({ queryKey: ["memory", owner] })).toHaveLength(0);
+});
+
+function fencedError() {
+  return new ApiClientError({
+    status: 503,
+    code: "service_unavailable",
+    message: "Memory is unavailable while forgetting is in progress.",
+    details: { reason: "knowledge_erasure_pending" },
+  });
+}
+
+it("hides private content immediately after a fenced detail response, before discovery resolves", async () => {
+  vi.mocked(api.listActiveKnowledgeForgetOperations)
+    .mockResolvedValueOnce([])
+    .mockImplementation(() => new Promise(() => {}));
+  vi.mocked(api.getKnowledge).mockRejectedValue(fencedError());
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Response detail.*Concise/i }));
+  await waitFor(() => expect(api.listActiveKnowledgeForgetOperations).toHaveBeenCalledTimes(2));
+  expect(
+    screen.queryByRole("button", { name: /Response detail.*Concise/i }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Download memory" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Inferred")).not.toBeInTheDocument();
+});
+
+it("drops a delayed export response after learning of an admitted erasure", async () => {
+  let finish!: () => void;
+  vi.mocked(api.exportKnowledge).mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            schemaVersion: 1,
+            items: [record],
+            epoch: 3,
+            state: "available",
+            nextCursor: null,
+          });
+      }),
+  );
+  vi.mocked(api.getKnowledge).mockRejectedValue(fencedError());
+  vi.mocked(api.listActiveKnowledgeForgetOperations)
+    .mockResolvedValueOnce([])
+    .mockResolvedValue([{ operationId, status: "blocked" }]);
+  vi.mocked(api.getKnowledgeForgetStatus).mockResolvedValue({ operationId, status: "blocked" });
+  const exportFile = vi.fn(() => "blob:memory");
+  const original = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: exportFile });
+  try {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Download memory" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(api.exportKnowledge).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: /Response detail.*Concise/i }));
+    expect(await screen.findByRole("button", { name: "Retry erasure" })).toBeVisible();
+    await act(async () => finish());
+    expect(exportFile).not.toHaveBeenCalled();
+    expect(screen.queryByText("Memory download started.")).not.toBeInTheDocument();
+  } finally {
+    if (original) Object.defineProperty(URL, "createObjectURL", original);
+    else Reflect.deleteProperty(URL, "createObjectURL");
+  }
+});
+
+it("keeps an overdue active record out of the Accepted request and requests all review candidates", async () => {
+  mount();
+  expect(await screen.findByRole("tab", { name: "Accepted" })).toBeVisible();
+  await waitFor(() =>
+    expect(api.searchKnowledge).toHaveBeenCalledWith({
+      purpose: "planning",
+      reviewView: "accepted",
+    }),
+  );
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Needs review" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  await waitFor(() =>
+    expect(api.searchKnowledge).toHaveBeenLastCalledWith({
+      purpose: "planning",
+      reviewView: "needs_review",
+    }),
+  );
+});
+
+it("prefers a fresh same-revision projection and clears the selected detail on a newer epoch", async () => {
+  const source = (wording: string): KnowledgeRecord["sources"] => [
+    {
+      id: operationId,
+      classification: "owner_statement",
+      actorId: owner,
+      actorType: "user",
+      evidence: { type: "statement", wording },
+    },
+  ];
+  const updated = { ...record, revision: 4, sources: source("Previous source projection") };
+  const fresh = { ...updated, sources: source("Current source projection") };
+  vi.mocked(api.updateKnowledge).mockResolvedValue({
+    receiptId: id,
+    recordId: id,
+    outcome: "readable",
+    record: updated,
+  });
+  vi.mocked(api.getKnowledge).mockResolvedValueOnce(record).mockResolvedValue(fresh);
+  const { client } = mount();
+  await openEditor();
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  expect(await screen.findByText("Current source projection")).toBeVisible();
+  expect(screen.queryByText("Previous source projection")).not.toBeInTheDocument();
+  vi.mocked(api.searchKnowledge).mockResolvedValue({
+    schemaVersion: 1,
+    items: [fresh],
+    epoch: 5,
+    state: "available",
+    nextCursor: null,
+  });
+  await act(async () => {
+    await client.refetchQueries({
+      predicate: (query) => query.queryKey.includes("list") && query.isActive(),
+    });
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.queryByText("Current source projection")).not.toBeInTheDocument();
+});
+
+it("shows both restriction choices and preserves a narrower draft after concurrent restriction", async () => {
+  const before: KnowledgeRecord = { ...record, purposes: ["planning", "review", "communication"] };
+  const latest: KnowledgeRecord = {
+    ...before,
+    revision: 4,
+    purposes: ["planning", "review"],
+    sensitivity: "sensitive",
+  };
+  vi.mocked(api.getKnowledge).mockResolvedValueOnce(before).mockResolvedValue(latest);
+  vi.mocked(api.updateKnowledge)
+    .mockRejectedValueOnce(
+      new ApiClientError({ status: 409, code: "conflict", message: "Changed" }),
+    )
+    .mockResolvedValue({ receiptId: id, recordId: id, outcome: "readable", record: latest });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Response detail.*Concise/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Restrict use" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Review" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save restrictions" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  const keep = await screen.findByRole("button", { name: "Keep editing restrictions" });
+  expect(
+    within(screen.getByRole("region", { name: "Current claim" })).getByText("Only you"),
+  ).toBeVisible();
+  expect(
+    within(screen.getByRole("region", { name: "Submitted change" })).getByText(
+      "Planning, Communication",
+    ),
+  ).toBeVisible();
+  fireEvent.click(keep);
+  expect(screen.getByRole("checkbox", { name: "Review" })).not.toBeChecked();
+  expect(screen.queryByRole("checkbox", { name: "Communication" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Save restrictions" }));
+  await waitFor(() =>
+    expect(api.updateKnowledge).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        expectedRevision: 4,
+        restrictions: {
+          scope: { workspace: null },
+          purposes: ["planning"],
+          sensitivity: "sensitive",
+        },
+      }),
+    ),
+  );
+});
+
+it("leaves an untouched generated inference out of the revise path", async () => {
+  const generated: KnowledgeRecord = {
+    ...record,
+    content: {
+      kind: "inference",
+      value: {
+        subject: "owner",
+        proposition: JSON.stringify(record.content),
+        uncertainty: "Tentative",
+        evidenceIds: [],
+        reviewCondition: "Owner review",
+      },
+    },
+  };
+  vi.mocked(api.getKnowledge).mockResolvedValue(generated);
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Response detail.*Concise/i }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit memory" }));
+  expect(screen.getByRole("button", { name: "Save memory" })).toBeDisabled();
+  expect(api.updateKnowledge).not.toHaveBeenCalled();
 });

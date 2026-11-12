@@ -127,6 +127,14 @@ async function fullTextRanks(
   return ranks;
 }
 
+function matchesReviewView(record: KnowledgeRecord, view: KnowledgeQuery["reviewView"], at: Date) {
+  if (!view) return true;
+  const current = record.status === "active" && revisionIsCurrent(record, at);
+  if (view === "accepted") return current && !record.stale;
+  if (view === "review_due") return current && record.stale;
+  return record.status === "proposed" || record.status === "disputed" || (current && record.stale);
+}
+
 export async function selectKnowledgeCandidates(
   session: KnowledgeRetrievalSession,
   principal: Principal,
@@ -168,6 +176,7 @@ export async function selectKnowledgeCandidates(
     if (
       (refs.size && !exact && !related) ||
       (query.status && query.status !== record.status) ||
+      !matchesReviewView(record, query.reviewView, at) ||
       (query.hasConflict !== undefined && query.hasConflict !== record.conflictRecordIds.length > 0)
     )
       continue;

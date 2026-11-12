@@ -3,9 +3,10 @@ import {
   type KnowledgeLifecycleInput,
   type KnowledgeMutationInput,
   type KnowledgeRecord,
+  type KnowledgeSource,
   knowledgeLifecycleInputSchema,
 } from "@personal-os/domain";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
@@ -32,7 +33,7 @@ import {
   memoryState,
   memorySummary,
 } from "./presentation";
-import { MemoryRestrictions, RecordEditor } from "./record-editor";
+import { MemoryRestrictions, memoryClaimFields, RecordEditor } from "./record-editor";
 
 type Purpose = KnowledgeRecord["purposes"][number];
 type DetailMode = "detail" | "edit" | "restrict" | "supersede" | "forget";
@@ -138,6 +139,140 @@ function dateLabel(value: string) {
   return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+function MemoryFields({ fields }: { fields: Array<[string, string]> }) {
+  return (
+    <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
+      {fields.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="font-medium">{label}</dt>
+          <dd className="whitespace-pre-wrap text-muted-foreground">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function memoryUseFields(
+  record: Pick<KnowledgeRecord, "scope" | "purposes" | "sensitivity">,
+): Array<[string, string]> {
+  return [
+    ["Workspace", record.scope.workspace ? memoryLabel(record.scope.workspace) : "All workspaces"],
+    ["Allowed uses", record.purposes.map(memoryLabel).join(", ")],
+    ["Visibility", record.sensitivity === "sensitive" ? "Only you" : "Authorized agents"],
+  ];
+}
+
+function submittedFields(input: KnowledgeLifecycleInput): Array<[string, string]> {
+  if (input.action === "revise") return memoryClaimFields(input.content);
+  if (input.action === "supersede") return [["Replacement memory ID", input.replacementId]];
+  if (input.action === "restrict") {
+    const { scope, purposes, sensitivity } = input.restrictions;
+    return [
+      ...(scope
+        ? [
+            ["Workspace", scope.workspace ? memoryLabel(scope.workspace) : "All workspaces"] as [
+              string,
+              string,
+            ],
+          ]
+        : []),
+      ...(purposes
+        ? [["Allowed uses", purposes.map(memoryLabel).join(", ")] as [string, string]]
+        : []),
+      ...(sensitivity
+        ? [
+            ["Visibility", sensitivity === "sensitive" ? "Only you" : "Authorized agents"] as [
+              string,
+              string,
+            ],
+          ]
+        : []),
+    ];
+  }
+  return [["Action", input.action === "confirm" ? "Confirm memory" : "Dispute memory"]];
+}
+
+function SourceEvidence({
+  source,
+  openRecord,
+}: {
+  source: KnowledgeSource;
+  openRecord?: (id: string) => void;
+}) {
+  if (source.availability) return <span>Source unavailable</span>;
+  const { evidence } = source;
+  switch (evidence.type) {
+    case "statement":
+      return (
+        <>
+          <span>{evidence.wording}</span>
+          {evidence.sessionRef ? (
+            <span>
+              Session <code>{evidence.sessionRef}</code>
+            </span>
+          ) : null}
+          {evidence.messageRef ? (
+            <span>
+              Message <code>{evidence.messageRef}</code>
+            </span>
+          ) : null}
+        </>
+      );
+    case "observation":
+      return <span>{evidence.reference}</span>;
+    case "domain_record":
+      return evidence.domain === "knowledge" && openRecord ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="h-auto w-fit max-w-full whitespace-normal"
+          onClick={() => openRecord(evidence.id)}
+        >
+          Open source memory · revision {evidence.revision}
+        </Button>
+      ) : (
+        <span>
+          {memoryLabel(evidence.domain)} <code>{evidence.id}</code> · revision {evidence.revision}
+        </span>
+      );
+    case "signed_inbound_message":
+      return (
+        <span>
+          Message <code>{evidence.id}</code>
+        </span>
+      );
+    case "first_party_selection":
+      return (
+        <span>
+          Selection <code>{evidence.id}</code>
+        </span>
+      );
+  }
+}
+
+function RecordSources({
+  sources,
+  openRecord,
+}: {
+  sources: KnowledgeRecord["sources"];
+  openRecord?: (id: string) => void;
+}) {
+  if (!sources.length) return <p className="text-muted-foreground">No source details available.</p>;
+  return (
+    <ul className="flex flex-col gap-2">
+      {sources.map((source) => (
+        <li key={source.id} className="flex min-w-0 flex-col gap-1 text-muted-foreground">
+          <span>
+            {memoryLabel(source.classification)} ·{" "}
+            {source.actorType === "user" ? "You" : `Agent ${source.actorId}`}
+          </span>
+          <SourceEvidence source={source} {...(openRecord ? { openRecord } : {})} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function RecordInformation({
   record,
   openRecord,
@@ -150,27 +285,23 @@ function RecordInformation({
   const selectionCount = record.sources.filter(
     (source) => source.classification === "first_party_selection" && !source.availability,
   ).length;
-  const data = [
+  const data: Array<[string, string]> = [
     ["Acceptance", memoryAcceptance(record)],
-    ...(record.acceptance?.kind !== "evidence_rule" && selectionCount
-      ? [["Supporting selections", String(selectionCount)]]
-      : []),
     ["Contributor", record.author.actorType === "user" ? "You" : `Agent ${record.author.actorId}`],
-    ["Workspace", record.scope.workspace ? memoryLabel(record.scope.workspace) : "All workspaces"],
-    ["Allowed uses", record.purposes.map(memoryLabel).join(", ")],
-    ["Visibility", record.sensitivity === "sensitive" ? "Only you" : "Authorized agents"],
+    ...memoryUseFields(record),
     ["Added", dateLabel(record.createdAt)],
-    ...(record.acceptance ? [["Accepted", dateLabel(record.acceptance.acceptedAt)]] : []),
-    ...(record.validFrom ? [["Available from", dateLabel(record.validFrom)]] : []),
-    ...(record.validUntil ? [["Available until", dateLabel(record.validUntil)]] : []),
-    ...(record.reviewAt ? [["Review date", dateLabel(record.reviewAt)]] : []),
-    ...(content.kind === "inference"
-      ? [
-          ["Uncertainty", content.value.uncertainty],
-          ["Review condition", content.value.reviewCondition],
-        ]
-      : []),
   ];
+  if (record.acceptance?.kind !== "evidence_rule" && selectionCount)
+    data.push(["Supporting selections", String(selectionCount)]);
+  if (record.acceptance) data.push(["Accepted", dateLabel(record.acceptance.acceptedAt)]);
+  if (record.validFrom) data.push(["Available from", dateLabel(record.validFrom)]);
+  if (record.validUntil) data.push(["Available until", dateLabel(record.validUntil)]);
+  if (record.reviewAt) data.push(["Review date", dateLabel(record.reviewAt)]);
+  if (content.kind === "inference")
+    data.push(
+      ["Uncertainty", content.value.uncertainty],
+      ["Review condition", content.value.reviewCondition],
+    );
 
   return (
     <div className="flex flex-col gap-4">
@@ -179,48 +310,10 @@ function RecordInformation({
         {summary.title.length > 80 ? <h3 className="font-medium">{summary.title}</h3> : null}
         <p className="whitespace-pre-wrap">{summary.text}</p>
       </div>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        {data.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="font-medium">{label}</dt>
-            <dd className="text-muted-foreground">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <MemoryFields fields={data} />
       <section aria-label="Sources" className="flex flex-col gap-2">
         <h3 className="font-medium">Sources</h3>
-        {record.sources.length ? (
-          <ul className="flex flex-col gap-2">
-            {record.sources.map(
-              ({ id, classification, availability, evidence, actorId, actorType }) => (
-                <li key={id} className="flex flex-col gap-1 text-muted-foreground">
-                  <span>
-                    {memoryLabel(classification)} ·{" "}
-                    {actorType === "user" ? "You" : `Agent ${actorId}`}
-                  </span>
-                  {availability ? (
-                    <span>Source unavailable</span>
-                  ) : evidence.type === "statement" ? (
-                    <span>{evidence.wording}</span>
-                  ) : evidence.type === "observation" ? (
-                    <span>{evidence.reference}</span>
-                  ) : evidence.type === "domain_record" && evidence.domain === "knowledge" ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="w-fit max-w-full h-auto whitespace-normal"
-                      onClick={() => openRecord(evidence.id)}
-                    >
-                      Open source memory · revision {evidence.revision}
-                    </Button>
-                  ) : null}
-                </li>
-              ),
-            )}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground">No source details available.</p>
-        )}
+        <RecordSources sources={record.sources} openRecord={openRecord} />
       </section>
       {record.conflictRecordIds.length || record.supersededBy || record.relatedRecordIds.length ? (
         <section aria-label="Related memory" className="flex flex-col items-start gap-2">
@@ -264,16 +357,20 @@ function MemoryHistory({
   queryKey: readonly unknown[];
   actions: MemoryActions;
 }) {
+  const cache = useQueryClient();
+  const historyKey = [...queryKey, "history", record.id, record.revision, purpose];
   const history = useInfiniteQuery({
-    queryKey: [...queryKey, "history", record.id, record.revision, purpose],
+    queryKey: historyKey,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => {
       signal.throwIfAborted();
-      return api.getKnowledgeHistory({
-        recordId: record.id,
-        purpose,
-        ...(pageParam ? { cursor: pageParam } : {}),
-      });
+      return actions.read(() =>
+        api.getKnowledgeHistory({
+          recordId: record.id,
+          purpose,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        }),
+      );
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
@@ -295,7 +392,13 @@ function MemoryHistory({
             <li key={revision.revision} className="flex flex-col gap-1">
               <p className="font-medium">Revision {revision.revision}</p>
               <MemoryBadges record={revision} />
-              <p>{memorySummary(memoryContent(revision)).text}</p>
+              <MemoryFields fields={memoryClaimFields(memoryContent(revision))} />
+              {revision.sources.length ? (
+                <details>
+                  <summary>Sources for revision {revision.revision}</summary>
+                  <RecordSources sources={revision.sources} />
+                </details>
+              ) : null}
               <p className="text-muted-foreground">{memoryAcceptance(revision)}</p>
             </li>
           ))}
@@ -320,7 +423,7 @@ function MemoryHistory({
           variant="secondary"
           size="sm"
           disabled={actions.busy}
-          onClick={() => void history.refetch()}
+          onClick={() => void cache.resetQueries({ queryKey: historyKey, exact: true })}
         >
           Refresh history
         </Button>
@@ -445,11 +548,13 @@ export function MemoryRecordDetail({
 }) {
   const { id, purpose } = selection;
   const retryableInput = useMemoryWriteKey();
+  const cache = useQueryClient();
+  const detailKey = [...queryKey, "record", id, purpose];
   const detail = useQuery({
-    queryKey: [...queryKey, "record", id, purpose],
+    queryKey: detailKey,
     queryFn: ({ signal }) => {
       signal.throwIfAborted();
-      return api.getKnowledge({ id, purpose });
+      return actions.read(() => api.getKnowledge({ id, purpose }));
     },
     retry: false,
   });
@@ -457,17 +562,14 @@ export function MemoryRecordDetail({
   const [localRecord, setLocalRecord] = useState<KnowledgeRecord | null>(null);
   const [draftRecord, setDraftRecord] = useState<KnowledgeRecord | null>(null);
   const [history, setHistory] = useState(false);
-  const [conflict, setConflict] = useState(false);
+  const [conflict, setConflict] = useState<KnowledgeLifecycleInput | null>(null);
   const [reviewed, setReviewed] = useState<KnowledgeRecord | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewStale, setPreviewStale] = useState(false);
   const [previousPages, setPreviousPages] = useState<Preview[]>([]);
   const accessLost = [401, 403, 404].includes(memoryErrorStatus(detail.error) ?? 0);
-  const record = accessLost
-    ? undefined
-    : localRecord && localRecord.revision >= (detail.data?.revision ?? 0)
-      ? localRecord
-      : detail.data;
+  const record = accessLost ? undefined : (detail.data ?? localRecord);
+
   const summary = record && memorySummary(memoryContent(record));
   const mutable = record && record.status !== "superseded";
 
@@ -504,7 +606,7 @@ export function MemoryRecordDetail({
       },
       recover: (error) => {
         if (memoryErrorStatus(error) !== 409) return undefined;
-        setConflict(true);
+        setConflict(input);
         setReviewed(null);
         return "The memory changed before this update. Review the latest revision.";
       },
@@ -519,6 +621,11 @@ export function MemoryRecordDetail({
       complete: (current) => {
         setReviewed(current);
         return undefined;
+      },
+      recover: (error) => {
+        if (![401, 403, 404].includes(memoryErrorStatus(error) ?? 0)) return undefined;
+        close();
+        return "This memory is no longer available for the selected use.";
       },
     });
   }
@@ -775,7 +882,7 @@ export function MemoryRecordDetail({
           <RecordEditor
             record={draftRecord}
             purpose={purpose}
-            disabled={actions.busy || conflict}
+            disabled={actions.busy || Boolean(conflict)}
             onSave={save}
             onInvalid={invalid}
             footer={back}
@@ -784,7 +891,7 @@ export function MemoryRecordDetail({
         {mode === "restrict" && draftRecord && !accessLost ? (
           <MemoryRestrictions
             record={draftRecord}
-            disabled={actions.busy || conflict}
+            disabled={actions.busy || Boolean(conflict)}
             onSave={save}
             onInvalid={invalid}
             footer={back}
@@ -792,7 +899,7 @@ export function MemoryRecordDetail({
         ) : null}
         {mode === "supersede" && !accessLost ? (
           <SupersedeForm
-            disabled={actions.busy || conflict}
+            disabled={actions.busy || Boolean(conflict)}
             cancel={back}
             onSubmit={(replacementId) => action("supersede", replacementId)}
           />
@@ -862,7 +969,7 @@ export function MemoryRecordDetail({
         <RecoveryRequest
           open
           title="Review the latest memory"
-          description="Read the current revision before deciding whether to apply your change."
+          description="Compare the saved revision with your submitted fields. If you continue and save again, the form applies your reviewed draft to that revision."
           actions={
             <>
               {!reviewed ? (
@@ -870,26 +977,36 @@ export function MemoryRecordDetail({
                   Review latest memory
                 </Button>
               ) : null}
-              {reviewed && mode === "edit" && reviewed.status !== "superseded" ? (
+              {reviewed &&
+              (mode === "edit" || mode === "restrict" || mode === "supersede") &&
+              reviewed.status !== "superseded" ? (
                 <Button
                   variant="secondary"
                   disabled={actions.busy}
                   onClick={() => {
+                    cache.setQueryData(detailKey, reviewed);
                     setLocalRecord(reviewed);
                     setDraftRecord(reviewed);
-                    setConflict(false);
+                    setConflict(null);
                   }}
                 >
-                  Keep editing
+                  {mode === "edit"
+                    ? "Keep editing"
+                    : mode === "restrict"
+                      ? "Keep editing restrictions"
+                      : "Keep replacement"}
                 </Button>
               ) : null}
               <Button
                 variant={reviewed ? "default" : "secondary"}
                 disabled={actions.busy}
                 onClick={() => {
-                  if (reviewed) setLocalRecord(reviewed);
+                  if (reviewed) {
+                    cache.setQueryData(detailKey, reviewed);
+                    setLocalRecord(reviewed);
+                  }
                   goBack();
-                  setConflict(false);
+                  setConflict(null);
                 }}
               >
                 {reviewed ? "Use latest memory" : "Back to memory"}
@@ -898,10 +1015,21 @@ export function MemoryRecordDetail({
           }
         >
           {reviewed ? (
-            <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
-              <p>Current revision {reviewed.revision}</p>
-              <p>{memorySummary(memoryContent(reviewed)).text}</p>
-              <MemoryBadges record={reviewed} />
+            <div className="grid min-w-0 gap-4 [overflow-wrap:anywhere]">
+              <section aria-label="Current claim" className="grid gap-2">
+                <h3 className="font-medium">Current revision {reviewed.revision}</h3>
+                <MemoryBadges record={reviewed} />
+                <MemoryFields
+                  fields={[
+                    ...memoryClaimFields(memoryContent(reviewed)),
+                    ...memoryUseFields(reviewed),
+                  ]}
+                />
+              </section>
+              <section aria-label="Submitted change" className="grid gap-2">
+                <h3 className="font-medium">Your submitted change</h3>
+                <MemoryFields fields={submittedFields(conflict)} />
+              </section>
             </div>
           ) : null}
         </RecoveryRequest>

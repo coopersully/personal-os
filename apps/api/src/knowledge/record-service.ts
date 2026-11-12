@@ -202,12 +202,11 @@ export async function prepareKnowledgeRevision({
     ...(snapshot?.requiredReadScopes ?? []),
   ]);
   const { content: submitted } = input;
-  const retainSupport =
+  const sameContent =
     current !== undefined &&
-    !replaceEvidence &&
-    !asProposal &&
     JSON.stringify(knowledgeClaimContent(current.snapshot, current.metadata.generatedInference)) ===
       JSON.stringify(submitted);
+  const retainSupport = sameContent && !replaceEvidence && !asProposal;
   const inheritedEdges = current
     ? await knowledgeRevisionDerivations(tx, principal.userId, current)
     : [];
@@ -309,48 +308,61 @@ export async function prepareKnowledgeRevision({
         (source.classification === "owner_statement" ||
           source.classification === "agent_recorded_statement"),
     );
-  // Editing a learned value's metadata confirms the same value and retains its provenance.
-  const retainedSelection =
-    retainSupport && principal.actorType === "user"
-      ? current.metadata.selectionGeneration
+  // An unchanged owner revision does not turn an inference into an explicit statement.
+  const retainedInference =
+    retainSupport && principal.actorType === "user" && current.metadata.origin === "inferred"
+      ? current
       : undefined;
+  const retainedSelection = retainedInference?.metadata.selectionGeneration;
+  const sameGeneratedInference =
+    sameContent &&
+    !asProposal &&
+    principal.actorType === "user" &&
+    current.metadata.generatedInference;
   const origin =
-    retainedSelection !== undefined ||
+    retainedInference !== undefined ||
+    sameGeneratedInference ||
     submitted.kind === "inference" ||
     (principal.actorType === "agent" && !stated)
       ? "inferred"
       : "stated";
   const generatedInference =
-    origin === "inferred" && submitted.kind !== "inference" && retainedSelection === undefined;
-  const content: KnowledgeRecordSnapshot["content"] = generatedInference
-    ? {
-        kind: "inference",
-        value: {
-          subject: "owner",
-          proposition: JSON.stringify(submitted),
-          uncertainty: "Agent interpretation; not confirmed by the owner.",
-          evidenceIds: sources.map((source) => source.id),
-          reviewCondition: "Explicit owner review required.",
-        },
-      }
-    : submitted;
+    retainedInference?.metadata.generatedInference ??
+    (origin === "inferred" && submitted.kind !== "inference");
+  const content: KnowledgeRecordSnapshot["content"] =
+    retainedInference?.snapshot.content ??
+    (generatedInference
+      ? {
+          kind: "inference",
+          value: {
+            subject: "owner",
+            proposition: JSON.stringify(submitted),
+            uncertainty: "Agent interpretation; not confirmed by the owner.",
+            evidenceIds: sources.map((source) => source.id),
+            reviewCondition: "Explicit owner review required.",
+          },
+        }
+      : submitted);
   const privateProposal = principal.actorType === "agent" && input.sensitivity === "sensitive";
   const status =
-    privateProposal ||
+    retainedInference?.snapshot.status ??
+    (privateProposal ||
     (origin === "inferred" && retainedSelection === undefined) ||
     asProposal ||
     (snapshot !== undefined && principal.actorType === "agent")
       ? "proposed"
-      : "active";
+      : "active");
   const metadata: KnowledgeRevisionMetadata = {
     ...emptyKnowledgeMetadata,
     origin,
     generatedInference,
     ...(retainedSelection === undefined ? {} : { selectionGeneration: retainedSelection }),
-    acceptance:
-      status === "active" && principal.actorType === "user"
+    acceptance: retainedInference
+      ? retainedInference.metadata.acceptance
+      : status === "active" && principal.actorType === "user"
         ? ownerKnowledgeAcceptance(principal, sources, at)
         : null,
+    disputedBy: retainedInference?.metadata.disputedBy ?? null,
     inheritedRecordIds: current
       ? [
           ...new Set([
@@ -378,17 +390,20 @@ export async function prepareKnowledgeRevision({
     validUntil: validity.validUntil,
   });
   const record = knowledgeRecordSnapshotSchema.parse({
-    author: { actorId: principal.actorId, actorType: principal.actorType },
+    author: retainedInference?.snapshot.author ?? {
+      actorId: principal.actorId,
+      actorType: principal.actorType,
+    },
     requiredReadScopes: [...requiredReadScopes].sort(),
     ...dates,
-    reviewAt: null,
+    reviewAt: retainedInference?.snapshot.reviewAt ?? null,
     id: asProposal ? randomUUID() : (snapshot?.id ?? randomUUID()),
     schemaVersion: 1,
     content,
     scope: input.scope,
     sensitivity: input.sensitivity,
     purposes: input.purposes,
-    confidence: stated ? 1 : 0,
+    confidence: retainedInference?.snapshot.confidence ?? (stated ? 1 : 0),
     status,
     revision: asProposal ? 1 : (snapshot?.revision ?? 0) + 1,
     sources,

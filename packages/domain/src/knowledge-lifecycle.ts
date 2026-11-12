@@ -121,6 +121,8 @@ export const knowledgeForgetInputSchema = z
   .object({ previewId: idSchema, ownerEpoch: z.int().nonnegative(), mutationKey: z.uuid() })
   .strict();
 export const knowledgeForgetOperationInputSchema = z.object({ operationId: idSchema }).strict();
+/** Authorized content callers can distinguish a durable fence from generic unavailability. */
+export const knowledgeErasurePendingReason = "knowledge_erasure_pending";
 export const knowledgeForgetStatusSchema = knowledgeForgetOperationInputSchema.extend({
   status: z.enum(["pending", "blocked", "completed"]),
 });

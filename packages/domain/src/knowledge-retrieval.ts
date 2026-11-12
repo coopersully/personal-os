@@ -45,6 +45,7 @@ export const knowledgeQuerySchema = z
       .enum(knowledgeContentSchema.options.map((schema) => schema.shape.kind.value))
       .optional(),
     hasConflict: z.boolean().optional(),
+    reviewView: z.enum(["accepted", "needs_review", "review_due"]).optional(),
     limit: z.int().min(1).max(knowledgeRetrievalMaxRecords).optional(),
     cursor: cursor.optional(),
   })

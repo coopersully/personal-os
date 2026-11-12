@@ -5983,6 +5983,14 @@ Fetch bounded, purpose-specific memory for the current intent. Cite supporting s
     "hasConflict": {
       "type": "boolean"
     },
+    "reviewView": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "needs_review",
+        "review_due"
+      ]
+    },
     "limit": {
       "type": "integer",
       "minimum": 1,
@@ -16598,6 +16606,14 @@ Find permitted memory for one declared purpose. Search before creating a duplica
     },
     "hasConflict": {
       "type": "boolean"
+    },
+    "reviewView": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "needs_review",
+        "review_due"
+      ]
     },
     "limit": {
       "type": "integer",

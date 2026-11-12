@@ -415,6 +415,55 @@ describe("knowledge lifecycle", () => {
     });
   });
 
+  it("keeps a generated inference inferred when the owner submits the same typed claim", async () => {
+    const { human, agent } = await fixture();
+    const content = input("Tuesday", { evidence: [] }).content;
+    const saved = await save(agent, input("Tuesday", { evidence: [] }));
+    const revise = (expectedRevision: number, next = content) =>
+      lifecycle().mutate(human, {
+        action: "revise",
+        recordId: saved.recordId,
+        expectedRevision,
+        mutationKey: randomUUID(),
+        content: next,
+      });
+    expect(await revise(1)).toMatchObject({
+      record: {
+        origin: "inferred",
+        status: "proposed",
+        acceptance: null,
+        content: { kind: "inference" },
+      },
+    });
+    await lifecycle().mutate(human, {
+      action: "confirm",
+      recordId: saved.recordId,
+      expectedRevision: 2,
+      mutationKey: randomUUID(),
+    });
+    expect(await revise(3)).toMatchObject({
+      record: {
+        origin: "inferred",
+        status: "active",
+        acceptance: { kind: "owner" },
+        content: { kind: "inference" },
+      },
+    });
+    expect(
+      await lifecycle().mutate(human, {
+        action: "revise",
+        recordId: saved.recordId,
+        expectedRevision: 4,
+        mutationKey: randomUUID(),
+        content,
+        evidence: [{ type: "statement", wording: "Tuesday" }],
+      }),
+    ).toMatchObject({ record: { origin: "inferred", content: { kind: "inference" } } });
+    expect(await revise(5, input("Wednesday").content)).toMatchObject({
+      record: { origin: "stated", status: "active", content: input("Wednesday").content },
+    });
+  });
+
   it("projects legacy origin on read and preserves the raw revision when adding a sidecar", async () => {
     const { human, agent } = await fixture();
     const saved = await save(agent, input("Tuesday", { evidence: [] }));

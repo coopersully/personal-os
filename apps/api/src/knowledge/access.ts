@@ -27,6 +27,7 @@ import {
   knowledgeClaimKey,
   knowledgeClaimValue,
   knowledgeContentSchema,
+  knowledgeErasurePendingReason,
   knowledgePreferenceSelectionSchema,
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
@@ -128,6 +129,7 @@ export async function assertKnowledgeContentAvailable(tx: KnowledgeTransaction, 
     throw new AppError(
       "service_unavailable",
       "Memory is unavailable while forgetting is in progress.",
+      { reason: knowledgeErasurePendingReason },
     );
 }
 

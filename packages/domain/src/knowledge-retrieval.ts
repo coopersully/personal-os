@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 import {
   knowledgeContentSchema,
+  knowledgeOriginSchema,
   knowledgePurposeSchema,
   knowledgeRecordSchema,
   knowledgeWorkspaceSchema,
@@ -75,6 +76,7 @@ export type KnowledgePage = z.infer<typeof knowledgePageSchema>;
 export const knowledgeRecordReferenceSchema = z
   .object({ recordId: idSchema, revision: z.int().positive() })
   .strict();
+export type KnowledgeRecordReference = z.infer<typeof knowledgeRecordReferenceSchema>;
 export const knowledgeContextReasonSchema = z.enum([
   "stated",
   "inferred",
@@ -87,14 +89,14 @@ export const knowledgeContextReferenceSchema = knowledgeRecordReferenceSchema.ex
 });
 export type KnowledgeContextReference = z.infer<typeof knowledgeContextReferenceSchema>;
 
-const selectionReference = {
+const selectionReferenceFields = {
   sourceEventId: idSchema,
   validUntil: isoDateTimeSchema,
 };
 const [firstSelection, ...otherSelections] = knowledgePreferenceSelectionSchema.options;
 const recentSelection = z.discriminatedUnion("key", [
-  firstSelection.extend(selectionReference),
-  ...otherSelections.map((selection) => selection.extend(selectionReference)),
+  firstSelection.extend(selectionReferenceFields),
+  ...otherSelections.map((selection) => selection.extend(selectionReferenceFields)),
 ]);
 export type KnowledgeRecentSelection = z.infer<typeof recentSelection>;
 const section = z.array(knowledgeRecordSchema).max(knowledgeRetrievalMaxRecords);
@@ -128,12 +130,15 @@ export type KnowledgeContextPack = z.infer<typeof knowledgeContextPackSchema>;
 
 export const knowledgeExplainInputSchema = z.object({ contextUseId: idSchema }).strict();
 export type KnowledgeExplainInput = z.infer<typeof knowledgeExplainInputSchema>;
+const explainedRecord = knowledgeContextReferenceSchema.extend({ origin: knowledgeOriginSchema });
+const explainedSelection = z.object(selectionReferenceFields).strict();
 export const knowledgeContextExplanationSchema = z.discriminatedUnion("state", [
   z
     .object({
       contextUseId: idSchema,
       state: z.enum(["available", "changed"]),
-      references: z.array(knowledgeContextReferenceSchema).max(knowledgeRetrievalMaxRecords),
+      references: z.array(explainedRecord).max(knowledgeRetrievalMaxRecords),
+      selectionReferences: z.array(explainedSelection).max(2),
     })
     .strict(),
   z

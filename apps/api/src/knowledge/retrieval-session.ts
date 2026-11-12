@@ -1,10 +1,12 @@
 import { createHash, createHmac } from "node:crypto";
 import type { Database } from "@personal-os/database";
-import type {
-  AccessScope,
-  KnowledgePage,
-  KnowledgeQuery,
-  KnowledgeRecord,
+import {
+  type AccessScope,
+  type KnowledgePage,
+  type KnowledgeQuery,
+  type KnowledgeRecord,
+  type KnowledgeRecordReference,
+  knowledgeRecordReferenceSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 import { AppError } from "../errors.js";
@@ -31,14 +33,11 @@ export function retrievalFingerprint(value: unknown) {
 }
 
 const cursorLifetimeMs = 15 * 60 * 1000;
-const cursorPayload = z
-  .object({
-    binding: z.string(),
-    candidates: z.string(),
-    expiresAt: z.int(),
-    offset: z.int().positive(),
-  })
-  .strict();
+const cursorCommon = { binding: z.string(), expiresAt: z.int() };
+const cursorPayload = z.union([
+  z.object({ ...cursorCommon, candidates: z.string(), offset: z.int().positive() }).strict(),
+  z.object({ ...cursorCommon, position: knowledgeRecordReferenceSchema }).strict(),
+]);
 
 function changed() {
   return new AppError("conflict", "The memory page changed or expired. Start a fresh query.");
@@ -119,6 +118,7 @@ export function createKnowledgeRetrievalSession({
       const previous = input.cursor ? codec.decode(input.cursor) : null;
       if (previous && (previous.binding !== binding || previous.expiresAt <= at.getTime()))
         throw changed();
+      const expiresAt = previous?.expiresAt ?? at.getTime() + cursorLifetimeMs;
       const result = await read({
         tx,
         at,
@@ -126,7 +126,8 @@ export function createKnowledgeRetrievalSession({
         epoch,
         authorizedScopes: authority.scopes,
         cursor(candidates) {
-          if (previous && previous.candidates !== candidates) throw changed();
+          if (previous && (!("candidates" in previous) || previous.candidates !== candidates))
+            throw changed();
           return {
             offset: previous?.offset ?? 0,
             encode: (offset) =>
@@ -134,8 +135,15 @@ export function createKnowledgeRetrievalSession({
                 binding,
                 candidates,
                 offset,
-                expiresAt: previous?.expiresAt ?? at.getTime() + cursorLifetimeMs,
+                expiresAt,
               }),
+          };
+        },
+        historyCursor() {
+          if (previous && !("position" in previous)) throw changed();
+          return {
+            after: previous?.position ?? null,
+            encode: (position) => codec.encode({ binding, expiresAt, position }),
           };
         },
       });
@@ -153,6 +161,10 @@ export type KnowledgeRetrievalSession = {
   epoch: number;
   authorizedScopes: AccessScope[];
   cursor(candidates: string): { offset: number; encode(offset: number): string };
+  historyCursor(): {
+    after: KnowledgeRecordReference | null;
+    encode(position: KnowledgeRecordReference): string;
+  };
 };
 
 export function pageAvailability(
@@ -169,6 +181,7 @@ export function knowledgeRecordVisibility(record: KnowledgeRecord) {
     record.status,
     record.stale,
     record.conflictRecordIds,
+    record.relatedRecordIds,
     record.supersededBy,
     record.sources.map(({ id, availability }) => [id, availability ?? null]),
   ];

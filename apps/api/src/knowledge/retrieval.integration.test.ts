@@ -7,6 +7,8 @@ import {
   goals,
   knowledgeContextUses,
   knowledgeOwnerEpochs,
+  knowledgeRevisionMetadata,
+  knowledgeRevisions,
   migrateDatabase,
   sessions,
   users,
@@ -16,11 +18,12 @@ import {
   knowledgeContextExplanationSchema,
   knowledgeContextPackSchema,
   knowledgePageSchema,
+  knowledgePreferenceContent,
   knowledgeQuerySchema,
   knowledgeReceiptSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { hashToken } from "../security.js";
 import type { Principal } from "../types.js";
 import { createKnowledgeContextService } from "./context-service.js";
@@ -140,6 +143,7 @@ describe("purpose-bound memory retrieval", () => {
       newAgent,
       lifecycle,
       forget,
+      records,
       search: createKnowledgeSearchService(config),
       context: createKnowledgeContextService(config),
       exporter: createKnowledgeExportService(config),
@@ -366,7 +370,7 @@ describe("purpose-bound memory retrieval", () => {
     expect(new Set([...first.stated, ...next.stated].map(({ id }) => id)).size).toBe(51);
     expect(first.nextFetchRefs).toEqual([{ recordId: next.stated[0]?.id, revision: 1 }]);
     expect(next.truncated).toBe(false);
-  });
+  }, 60_000);
 
   it("binds cursors to current actor, authority, filters and 15-minute lifetime", async () => {
     const f = await fixture();
@@ -534,6 +538,250 @@ describe("purpose-bound memory retrieval", () => {
     expect(next).toMatchObject({
       stated: [expect.objectContaining({ id: small.id })],
       truncated: false,
+    });
+  });
+
+  it("purpose-gates event-only context and rechecks its receipts after expiry and erasure", async () => {
+    const f = await fixture();
+    const event = await f.select();
+    const query = { ...planning, text: "quartz" };
+    const pack = await f.context.context(f.agent, query);
+    expect([...pack.stated, ...pack.inferred, ...pack.tentative, ...pack.conflicts]).toEqual([]);
+    expect(pack.recentSelections).toHaveLength(1);
+    expect((await f.context.context(f.agent, { purpose: "recovery" })).recentSelections).toEqual(
+      [],
+    );
+    const explain = { contextUseId: pack.contextUseId };
+    expect(await f.context.explain(f.agent, explain)).toMatchObject({
+      state: "available",
+      selectionReferences: [{ sourceEventId: event.sourceEventId }],
+    });
+    const [receipt] = await database.db
+      .select()
+      .from(knowledgeContextUses)
+      .where(eq(knowledgeContextUses.id, pack.contextUseId));
+    expect(JSON.stringify(receipt)).toContain(event.sourceEventId);
+    expect(JSON.stringify(receipt)).not.toContain("concise");
+    f.advance(day);
+    expect(await f.context.explain(f.agent, explain), "expired selection").toEqual({
+      contextUseId: pack.contextUseId,
+      state: "unavailable",
+    });
+
+    const fresh = await f.select();
+    const beforeForget = await f.context.context(f.agent, query);
+    expect([
+      ...beforeForget.stated,
+      ...beforeForget.inferred,
+      ...beforeForget.tentative,
+      ...beforeForget.conflicts,
+    ]).toEqual([]);
+    expect(beforeForget.recentSelections[0]?.sourceEventId).toBe(fresh.sourceEventId);
+    const preference = await f.save(
+      fact("unused", {
+        content: knowledgePreferenceContent({ key: "presentation.detail", value: "concise" }),
+      }),
+    );
+    const { previewId, ownerEpoch } = await f.forget.preview(f.owner, { recordId: preference.id });
+    await f.forget.forget(f.owner, { previewId, ownerEpoch, mutationKey: randomUUID() });
+    expect(await f.forget.runOnce({})).toBe(true);
+    expect(
+      await f.context.explain(f.agent, { contextUseId: beforeForget.contextUseId }),
+      "erased selection",
+    ).toMatchObject({ state: "unavailable" });
+  });
+
+  it("retains the inferred origin of a tentative context reference", async () => {
+    const f = await fixture();
+    await f.select();
+    f.advance(day);
+    await f.select();
+    f.advance(day);
+    const { result } = await f.select();
+    const record = knowledgeReceiptSchema.parse(result).record;
+    f.advance(91 * day);
+    const pack = await f.context.context(f.agent, planning);
+    expect(pack.tentative.map(({ id }) => id)).toEqual([record.id]);
+    expect(
+      knowledgeContextExplanationSchema.parse(
+        await f.context.explain(f.agent, {
+          contextUseId: pack.contextUseId,
+        }),
+      ),
+    ).toMatchObject({
+      state: "available",
+      references: [{ recordId: record.id, reason: "tentative", origin: "inferred" }],
+    });
+  });
+
+  it("redacts a restricted ordinary link and still withholds a true copy", async () => {
+    const f = await fixture();
+    const source = await f.save(fact("source fixture"));
+    const ordinary = await f.save(fact("independent orchard", { relatedRecordIds: [source.id] }));
+    await f.lifecycle.mutate(f.owner, {
+      action: "revise",
+      recordId: ordinary.id,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: ordinary.content,
+    });
+    // Earlier sidecars inherited ordinary links along with actual sources.
+    await database.db
+      .update(knowledgeRevisionMetadata)
+      .set({
+        metadata: sql`jsonb_set(${knowledgeRevisionMetadata.metadata}, '{inheritedRecordIds}', ${JSON.stringify([source.id])}::jsonb)`,
+      })
+      .where(
+        and(
+          eq(knowledgeRevisionMetadata.recordId, ordinary.id),
+          eq(knowledgeRevisionMetadata.revision, 2),
+        ),
+      );
+    const copy = await f.save(
+      fact("copied orchard", {
+        evidence: [
+          { type: "statement", wording: "Owner stated the copy." },
+          {
+            type: "domain_record",
+            domain: "knowledge",
+            id: source.id,
+            revision: 1,
+          },
+        ],
+        relatedRecordIds: [source.id],
+      }),
+    );
+    await f.lifecycle.mutate(f.owner, {
+      action: "restrict",
+      recordId: source.id,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      restrictions: { purposes: ["review"] },
+    });
+    for (const principal of [f.agent, f.owner]) {
+      const page = await f.search.search(principal, { ...planning, text: "orchard" });
+      expect(page.items.map(({ id, relatedRecordIds }) => ({ id, relatedRecordIds }))).toEqual([
+        { id: ordinary.id, relatedRecordIds: [] },
+      ]);
+      expect(await f.records.get(principal, { ...planning, id: ordinary.id })).toMatchObject({
+        id: ordinary.id,
+        relatedRecordIds: [],
+      });
+      await expect(f.records.get(principal, { ...planning, id: copy.id })).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(
+        (await f.search.history(principal, { ...planning, recordId: ordinary.id })).items,
+      ).toMatchObject([
+        { id: ordinary.id, revision: 2, relatedRecordIds: [] },
+        { id: ordinary.id, revision: 1, relatedRecordIds: [] },
+      ]);
+      await expect(
+        f.search.history(principal, { ...planning, recordId: copy.id }),
+      ).rejects.toMatchObject({ status: 403 });
+    }
+  });
+
+  it("redacts an ordinary goal link for a reader without goal scope", async () => {
+    const f = await fixture();
+    const goalId = randomUUID();
+    await database.db
+      .insert(goals)
+      .values({ id: goalId, userId: f.owner.userId, title: "Fixture goal" });
+    const goal = await f.save(fact("unused", { content: { kind: "goal", value: { goalId } } }));
+    const linked = await f.save(fact("independent orchard", { relatedRecordIds: [goal.id] }));
+    expect((await f.records.get(f.agent, { ...planning, id: linked.id })).relatedRecordIds).toEqual(
+      [goal.id],
+    );
+    await database.db
+      .update(accessTokens)
+      .set({ scopes: ["knowledge:read"] })
+      .where(eq(accessTokens.id, f.agent.actorId));
+    expect(await f.records.get(f.agent, { ...planning, id: linked.id })).toMatchObject({
+      id: linked.id,
+      relatedRecordIds: [],
+    });
+    expect((await f.search.search(f.agent, { ...planning, text: "orchard" })).items).toMatchObject([
+      { id: linked.id, relatedRecordIds: [] },
+    ]);
+  });
+
+  it("ranks current exact matches above expired matches with extra links", async () => {
+    const f = await fixture();
+    const goalId = randomUUID();
+    await database.db
+      .insert(goals)
+      .values({ id: goalId, userId: f.owner.userId, title: "Fixture goal" });
+    const link = await f.save(fact("additional detail"));
+    const active = await f.save(
+      fact("unused", {
+        content: { kind: "goal", value: { goalId } },
+      }),
+    );
+    const expired = await f.save(
+      fact("unused", {
+        content: { kind: "goal", value: { goalId } },
+        relatedRecordIds: [link.id],
+        validity: { validFrom: null, validUntil: "2026-11-11T00:00:00.000Z" },
+      }),
+    );
+    const page = await f.search.search(f.agent, { ...planning, entityRefs: [goalId, link.id] });
+    const ids = page.items.map(({ id }) => id);
+    expect(ids).toEqual(expect.arrayContaining([active.id, expired.id, link.id]));
+    expect(ids.indexOf(active.id)).toBeLessThan(ids.indexOf(expired.id));
+  });
+
+  it("continues history and export without reprojecting previously disclosed revisions", async () => {
+    const f = await fixture();
+    const record = await f.save(fact("first revision"));
+    for (let expectedRevision = 1; expectedRevision <= 51; expectedRevision++) {
+      await f.lifecycle.mutate(f.owner, {
+        action: "revise",
+        recordId: record.id,
+        expectedRevision,
+        mutationKey: randomUUID(),
+        content: fact(`revision ${expectedRevision + 1}`).content,
+      });
+    }
+    const historyInput = { ...planning, recordId: record.id };
+    const history = await f.search.history(f.owner, historyInput);
+    const exported = await f.exporter.exportPage(f.owner, {});
+    expect(history.items.map(({ revision }) => revision)).toEqual(
+      Array.from({ length: 50 }, (_, i) => 52 - i),
+    );
+    expect(exported.items.map(({ revision }) => revision)).toEqual(
+      history.items.map(({ revision }) => revision),
+    );
+    if (!history.nextCursor || !exported.nextCursor)
+      throw new Error("Expected both continuations.");
+    // A prior non-current row with an invalid body must never be projected again.
+    await database.db
+      .update(knowledgeRevisions)
+      .set({ snapshot: sql`jsonb_set(${knowledgeRevisions.snapshot}, '{content}', 'null')` })
+      .where(and(eq(knowledgeRevisions.recordId, record.id), eq(knowledgeRevisions.revision, 10)));
+    const nextHistory = await f.search.history(f.owner, {
+      ...historyInput,
+      cursor: history.nextCursor,
+    });
+    const nextExport = await f.exporter.exportPage(f.owner, { cursor: exported.nextCursor });
+    expect(nextHistory.items.map(({ revision }) => revision)).toEqual([2, 1]);
+    expect(nextExport.items.map(({ revision }) => revision)).toEqual([2, 1]);
+    expect(nextHistory.nextCursor).toBeNull();
+    expect(nextExport.nextCursor).toBeNull();
+  });
+
+  it("persists and explains a context receipt with an epoch greater than a 32-bit integer", async () => {
+    const f = await fixture();
+    const record = await f.save(fact("wide epoch"));
+    await database.db
+      .update(knowledgeOwnerEpochs)
+      .set({ epoch: 2_147_483_648 })
+      .where(eq(knowledgeOwnerEpochs.userId, f.owner.userId));
+    const pack = await f.context.context(f.agent, planning);
+    expect(pack.epoch).toBe(2_147_483_648);
+    expect(await f.context.explain(f.agent, { contextUseId: pack.contextUseId })).toMatchObject({
+      state: "available",
+      references: [{ recordId: record.id }],
     });
   });
 

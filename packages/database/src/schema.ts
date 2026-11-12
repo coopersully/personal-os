@@ -7186,7 +7186,8 @@ export const knowledgeContextUses = pgTable(
     actorType: text("actor_type").$type<"user" | "agent">().notNull(),
     purpose: text("purpose").$type<KnowledgeQuery["purpose"]>().notNull(),
     workspace: text("workspace").$type<NonNullable<KnowledgeQuery["workspace"]>>(),
-    epoch: integer("epoch").notNull(),
+    epoch: bigint("epoch", { mode: "number" }).notNull(),
+    selectionEventIds: uuid("selection_event_ids").array(),
     references: jsonb("references").$type<KnowledgeContextReference[]>().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   },
@@ -7202,6 +7203,10 @@ export const knowledgeContextUses = pgTable(
       sql`${table.workspace} IN ('tasks', 'calendar', 'mail', 'finances')`,
     ),
     check("knowledge_context_uses_epoch_check", sql`${table.epoch} >= 0`),
+    check(
+      "knowledge_context_uses_selection_refs_check",
+      sql`cardinality(${table.selectionEventIds}) <= 2`,
+    ),
     check(
       "knowledge_context_uses_refs_check",
       sql`jsonb_typeof(${table.references}) = 'array' AND jsonb_array_length(${table.references}) <= 50`,

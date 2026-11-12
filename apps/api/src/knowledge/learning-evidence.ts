@@ -10,6 +10,7 @@ import {
 import { and, asc, eq, gte, isNotNull, lte } from "drizzle-orm";
 import type { KnowledgeTransaction } from "./access.js";
 
+export const selectionPurposes = ["planning", "review", "communication"] as const;
 export const selectionRuleVersion = "presentation-v1";
 export const selectionMinimumDates = 3;
 export const selectionDayMs = 24 * 60 * 60 * 1_000;

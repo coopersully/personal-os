@@ -55,6 +55,7 @@ import { hasKnowledgeForgetSuppression } from "./forget-suppression.js";
 import {
   selectionEvidence,
   selectionMinimumDates,
+  selectionPurposes,
   selectionReviewMs,
   selectionRuleSupports,
   selectionRuleVersion,
@@ -70,7 +71,6 @@ import {
 const admissionMs = 15 * 60_000;
 const interactions = knowledgeSelectionInteractions;
 const recorded = { outcome: "recorded" } as const;
-const selectionPurposes = ["planning", "review", "communication"] as const;
 
 async function readSettings(tx: KnowledgeTransaction, userId: string): Promise<KnowledgeSettings> {
   const [row] = await tx

@@ -338,10 +338,18 @@ describe("knowledge lifecycle", () => {
     });
   });
 
-  it("keeps inherited restrictions when an owner replaces some evidence", async () => {
+  it("keeps inherited copy restrictions when an owner replaces its evidence", async () => {
     const { human, agent } = await fixture();
     const related = await save(human, input("Tuesday"));
-    const record = await save(human, input("Wednesday", { relatedRecordIds: [related.recordId] }));
+    const record = await save(
+      human,
+      input("Wednesday", {
+        relatedRecordIds: [related.recordId],
+        evidence: [
+          { type: "domain_record", domain: "knowledge", id: related.recordId, revision: 1 },
+        ],
+      }),
+    );
     const corrected = await lifecycle().mutate(human, {
       action: "revise",
       recordId: record.recordId,

@@ -42,6 +42,7 @@ import {
   knowledgeClaimRevisions,
   knowledgeReferences,
   knowledgeRevisionDerivations,
+  knowledgeSourceReferences,
   knowledgeValidityOverlaps,
   lockKnowledgeContent,
   ownedKnowledgeRevision,
@@ -220,13 +221,14 @@ export async function prepareKnowledgeRevision({
       if (snapshot) await assertReferenceAcyclic(tx, principal.userId, source, snapshot.id);
       preserveKnowledgeDisclosure(input, source.snapshot);
       for (const purpose of input.purposes) await access.disclose(tx, principal, source, purpose);
-      for (const scope of source.snapshot.requiredReadScopes) requiredReadScopes.add(scope);
       references.set(id, source);
     }
     if (exactRevision !== undefined && source.snapshot.revision !== exactRevision)
       throw new AppError("conflict", "The knowledge source revision changed.");
-    if (kind)
+    if (kind) {
+      for (const scope of source.snapshot.requiredReadScopes) requiredReadScopes.add(scope);
       derivations.push({ sourceRecordId: id, sourceRevision: source.snapshot.revision, kind });
+    }
     return source;
   }
 
@@ -273,7 +275,7 @@ export async function prepareKnowledgeRevision({
   const sources = retainSupport ? (snapshot?.sources ?? []) : newSources;
 
   for (const id of input.relatedRecordIds) {
-    // An unchanged link is covered by the inherited disclosure policy, including unavailable sources.
+    // The shared read projection omits an unchanged link if its target is no longer visible.
     if (!snapshot?.relatedRecordIds.includes(id)) await reference(id);
   }
   if (submitted.kind === "relationship") {
@@ -353,7 +355,7 @@ export async function prepareKnowledgeRevision({
     inheritedRecordIds: current
       ? [
           ...new Set([
-            ...knowledgeReferences(current),
+            ...knowledgeSourceReferences(current),
             ...inheritedEdges.map((edge) => edge.sourceRecordId),
           ]),
         ]

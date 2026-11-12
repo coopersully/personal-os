@@ -6,7 +6,6 @@ import {
   knowledgeClaimContent,
   knowledgeHistoryInputSchema,
   knowledgeQuerySchema,
-  knowledgeRetrievalMaxRecords,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -15,11 +14,11 @@ import {
   currentKnowledgeForRetrieval,
   findOwnedKnowledgeRevision,
   knowledgeValidityOverlaps,
-  ownedKnowledgeHistory,
   ownedKnowledgeRevision,
   projectKnowledgeRevision,
   revisionIsCurrent,
 } from "./access.js";
+import { pageKnowledgeHistory } from "./history-page.js";
 import {
   createKnowledgeRetrievalSession,
   type KnowledgeRetrievalDependencies,
@@ -189,7 +188,6 @@ export async function selectKnowledgeCandidates(
     (a, b) =>
       (ranks?.get(b.record.id) ?? 0) - (ranks?.get(a.record.id) ?? 0) ||
       b.exact - a.exact ||
-      b.related - a.related ||
       b.current - a.current ||
       b.freshness - a.freshness ||
       b.source - a.source ||
@@ -233,7 +231,7 @@ export function createKnowledgeSearchService(dependencies: KnowledgeRetrievalDep
         async (session) => {
           const { tx, access } = session;
           const current = await ownedKnowledgeRevision(tx, principal, input.recordId);
-          const disclosure = await access.projectForRetrieval(
+          const disclosure = await access.retrievalDisclosure(
             tx,
             principal,
             current,
@@ -241,19 +239,9 @@ export function createKnowledgeSearchService(dependencies: KnowledgeRetrievalDep
           );
           if (disclosure.state === "denied")
             throw new AppError("forbidden", "The memory history is unavailable for this purpose.");
-          const rows = await ownedKnowledgeHistory(tx, principal.userId, input.recordId);
-          const records: KnowledgeRecord[] = [];
-          let unavailable = false;
-          for (const row of rows) {
-            const revision = projectKnowledgeRevision(row);
-            const projection =
-              revision.snapshot.revision === current.snapshot.revision
-                ? disclosure
-                : await access.projectForRetrieval(tx, principal, revision, input.purpose);
-            if (projection.state === "available") records.push(projection.record);
-            else if (projection.state === "unavailable") unavailable = true;
-          }
-          return pageRecords(session, records, unavailable, knowledgeRetrievalMaxRecords);
+          return pageKnowledgeHistory(session, principal.userId, input.recordId, (revision) =>
+            access.projectForRetrieval(tx, principal, revision, input.purpose),
+          );
         },
       );
     },

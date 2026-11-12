@@ -44,7 +44,6 @@ import {
   knowledgeRevisionDerivations,
   knowledgeSourceReferences,
   knowledgeValidityOverlaps,
-  lockKnowledgeContent,
   ownedKnowledgeRevision,
   preserveKnowledgeDisclosure,
 } from "./access.js";
@@ -578,8 +577,7 @@ export function createKnowledgeRecordService({
     async get(principal: Principal, raw: KnowledgeReadInput) {
       const input = knowledgeReadInputSchema.parse(raw);
       return db.transaction(async (tx) => {
-        await lockKnowledgeContent(tx, principal.userId, "read");
-        await access.authorize(tx, principal, ["knowledge:read"]);
+        await access.admit(tx, principal, ["knowledge:read"], "read");
         const record = await ownedKnowledgeRevision(tx, principal, input.id);
         return access.present(tx, principal, record, input.purpose);
       });
@@ -588,10 +586,9 @@ export function createKnowledgeRecordService({
       const input = knowledgeMutationInputSchema.parse(raw);
       const requestHash = knowledgeRequestHash(principal, input);
       return db.transaction(async (tx) => {
-        await lockKnowledgeContent(tx, principal.userId);
         const scopes = [...knowledgeWriteScopes];
         if (input.scope.workspace) scopes.push(`${input.scope.workspace}:read`);
-        await access.authorize(tx, principal, scopes);
+        await access.admit(tx, principal, scopes);
         const prior = await findKnowledgeReceipt(
           tx,
           principal,

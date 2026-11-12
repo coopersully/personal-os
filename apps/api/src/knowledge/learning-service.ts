@@ -37,6 +37,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
+  admitHumanKnowledgeContent,
   assertForgetMutationKeyUnused,
   bumpKnowledgeEpoch,
   createKnowledgeAccess,
@@ -46,10 +47,8 @@ import {
   knowledgeRevisionDerivations,
   knowledgeSelectionSupport,
   knowledgeValidityOverlaps,
-  lockKnowledgeContent,
   readKnowledgeEpoch,
   requireKnowledgeOwner,
-  requireLiveKnowledgeHumanSession,
 } from "./access.js";
 import { hasKnowledgeForgetSuppression } from "./forget-suppression.js";
 import {
@@ -295,9 +294,7 @@ export function createKnowledgeLearningService({
     async issueSelectionInteraction(principal: Principal): Promise<KnowledgeSelectionInteraction> {
       requireKnowledgeOwner(principal);
       return db.transaction(async (tx) => {
-        await lockKnowledgeContent(tx, principal.userId);
-        const issuedAt = now();
-        const { sessionId } = await requireLiveKnowledgeHumanSession(tx, principal, issuedAt);
+        const { at: issuedAt, sessionId } = await admitHumanKnowledgeContent(tx, principal, now);
         await tx
           .delete(interactions)
           .where(
@@ -325,9 +322,7 @@ export function createKnowledgeLearningService({
       const requestHash = knowledgeRequestHash(principal, { selection: input });
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeContent(tx, userId);
-        const at = now();
-        const { sessionId, timeZone } = await requireLiveKnowledgeHumanSession(tx, principal, at);
+        const { at, sessionId, timeZone } = await admitHumanKnowledgeContent(tx, principal, now);
         const match = and(
           eq(interactions.id, input.sourceEventId),
           eq(interactions.userId, userId),
@@ -404,8 +399,7 @@ export function createKnowledgeLearningService({
     async getSettings(principal: Principal): Promise<KnowledgeSettings> {
       requireKnowledgeOwner(principal);
       return db.transaction(async (tx) => {
-        await lockKnowledgeContent(tx, principal.userId, "read");
-        await requireLiveKnowledgeHumanSession(tx, principal, now());
+        await admitHumanKnowledgeContent(tx, principal, now, "read");
         return readSettings(tx, principal.userId);
       });
     },
@@ -419,9 +413,7 @@ export function createKnowledgeLearningService({
       const requestHash = knowledgeRequestHash(principal, { settings: input });
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeContent(tx, userId);
-        const at = now();
-        await requireLiveKnowledgeHumanSession(tx, principal, at);
+        const { at } = await admitHumanKnowledgeContent(tx, principal, now);
         const current = await readSettings(tx, userId);
         if (await replayLearningMutation(tx, userId, input.mutationKey, requestHash))
           return current;
@@ -478,8 +470,7 @@ export function createKnowledgeLearningService({
       const requestHash = knowledgeRequestHash(principal, { reset: input });
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeContent(tx, userId);
-        await requireLiveKnowledgeHumanSession(tx, principal, now());
+        await admitHumanKnowledgeContent(tx, principal, now);
         const epoch = await readKnowledgeEpoch(tx, userId);
         if (await replayLearningMutation(tx, userId, input.mutationKey, requestHash))
           return { epoch };

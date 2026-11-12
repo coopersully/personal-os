@@ -12,6 +12,7 @@ import {
   knowledgeRevisions,
   knowledgeSources,
   migrateDatabase,
+  sessions,
   users,
 } from "@personal-os/database";
 import {
@@ -62,7 +63,20 @@ describe.sequential("persistent scoped knowledge", () => {
       tokenHash: hashToken(token),
       scopes,
     });
-    const human: Principal = { userId, actorId: userId, actorType: "user", scopes: new Set() };
+    const sessionId = randomUUID();
+    await database.db.insert(sessions).values({
+      id: sessionId,
+      userId,
+      tokenHash: hashToken(randomUUID()),
+      expiresAt: new Date(now().getTime() + 60 * 60_000),
+    });
+    const human: Principal = {
+      userId,
+      actorId: userId,
+      actorType: "user",
+      sessionId,
+      scopes: new Set(),
+    };
     const agent: Principal = { userId, actorId, actorType: "agent", scopes: new Set(scopes) };
     return { human, agent, token };
   }
@@ -92,6 +106,26 @@ describe.sequential("persistent scoped knowledge", () => {
       database.db.select().from(knowledgeReceipts),
       database.db.select().from(auditEvents),
     ]);
+  it("denies cached human principals after logout before reading, saving or replaying", async () => {
+    const f = await fixture();
+    const request = input();
+    const saved = await save(f.human, request);
+    const before = await persistedKnowledge();
+    await database.db.delete(sessions).where(eq(sessions.id, f.human.sessionId ?? ""));
+
+    const responses = await Promise.allSettled([
+      service().get(f.human, { id: saved.recordId, purpose: "planning" }),
+      service().create(f.human, input()),
+      service().create(f.human, request),
+    ]);
+    expect(responses).toEqual(
+      Array.from({ length: 3 }, () => ({
+        status: "rejected",
+        reason: expect.objectContaining({ status: 403 }),
+      })),
+    );
+    expect(await persistedKnowledge()).toEqual(before);
+  });
   it("rechecks credential expiry for a cached principal before reads and exact retries", async () => {
     const f = await fixture();
     const request = input({ evidence: [] });

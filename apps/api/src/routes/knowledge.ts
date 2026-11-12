@@ -69,6 +69,12 @@ function pathInput(input: Record<string, unknown>, key: string, value: string) {
   return { ...input, [key]: value };
 }
 
+function parseKnowledgeResponse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new AppError("internal_error", "An unexpected error occurred.");
+  return result.data;
+}
+
 /** Knowledge owns authorization, provenance and persistence. Routes adapt HTTP to typed intent. */
 export function registerKnowledgeRoutes({
   app,
@@ -98,7 +104,7 @@ export function registerKnowledgeRoutes({
     );
     // V1 consumers must branch on outcome before reading any record fields.
     context.header("X-Knowledge-Receipt-Version", "1");
-    return context.json(knowledgeSaveResultSchema.parse(result), 201);
+    return context.json(parseKnowledgeResponse(knowledgeSaveResultSchema, result), 201);
   });
   app.get("/v1/knowledge", async (context) => {
     const { from, to, ...query } = knowledgeSearchQuerySchema.parse(
@@ -109,13 +115,17 @@ export function registerKnowledgeRoutes({
       ...(from !== undefined || to !== undefined ? { timeWindow: { from, to } } : {}),
     });
     return context.json(
-      knowledgePageSchema.parse(await search.search(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgePageSchema,
+        await search.search(context.get("principal"), input),
+      ),
     );
   });
   app.post("/v1/knowledge/context", async (context) => {
     const input = await parseBody(context, knowledgeQuerySchema);
     return context.json(
-      knowledgeContextPackSchema.parse(
+      parseKnowledgeResponse(
+        knowledgeContextPackSchema,
         await contextService.context(context.get("principal"), input),
       ),
     );
@@ -125,7 +135,8 @@ export function registerKnowledgeRoutes({
       pathInput(queryParameters(context), "contextUseId", context.req.param("id")),
     );
     return context.json(
-      knowledgeContextExplanationSchema.parse(
+      parseKnowledgeResponse(
+        knowledgeContextExplanationSchema,
         await contextService.explain(context.get("principal"), input),
       ),
     );
@@ -133,25 +144,35 @@ export function registerKnowledgeRoutes({
   app.get("/v1/knowledge/export", async (context) => {
     const input = knowledgeExportInputSchema.parse(queryParameters(context));
     return context.json(
-      knowledgePageSchema.parse(await exportService.exportPage(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgePageSchema,
+        await exportService.exportPage(context.get("principal"), input),
+      ),
     );
   });
   app.get("/v1/knowledge/settings", async (context) => {
     empty.parse(queryParameters(context));
     return context.json(
-      knowledgeSettingsSchema.parse(await learning.getSettings(context.get("principal"))),
+      parseKnowledgeResponse(
+        knowledgeSettingsSchema,
+        await learning.getSettings(context.get("principal")),
+      ),
     );
   });
   app.patch("/v1/knowledge/settings", async (context) => {
     const input = await parseBody(context, knowledgeSettingsInputSchema);
     return context.json(
-      knowledgeSettingsSchema.parse(await learning.updateSettings(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgeSettingsSchema,
+        await learning.updateSettings(context.get("principal"), input),
+      ),
     );
   });
   app.post("/v1/knowledge/selection-interactions", async (context) => {
     await parseOptionalBody(context, empty);
     return context.json(
-      knowledgeSelectionInteractionSchema.parse(
+      parseKnowledgeResponse(
+        knowledgeSelectionInteractionSchema,
         await learning.issueSelectionInteraction(context.get("principal")),
       ),
       201,
@@ -160,7 +181,8 @@ export function registerKnowledgeRoutes({
   app.post("/v1/knowledge/selections", async (context) => {
     const input = await parseBody(context, knowledgeSelectionInputSchema);
     return context.json(
-      knowledgeSelectionResultSchema.parse(
+      parseKnowledgeResponse(
+        knowledgeSelectionResultSchema,
         await learning.recordSelection(context.get("principal"), input),
       ),
     );
@@ -168,14 +190,16 @@ export function registerKnowledgeRoutes({
   app.post("/v1/knowledge/learning-reset", async (context) => {
     const input = await parseBody(context, knowledgeSuppressionResetInputSchema);
     return context.json(
-      knowledgeSuppressionResetResultSchema.parse(
+      parseKnowledgeResponse(
+        knowledgeSuppressionResetResultSchema,
         await learning.resetSuppression(context.get("principal"), input),
       ),
     );
   });
   app.post("/v1/knowledge/forget", async (context) => {
     const input = await parseBody(context, knowledgeForgetInputSchema);
-    const result = knowledgeMutationResultSchema.parse(
+    const result = parseKnowledgeResponse(
+      knowledgeMutationResultSchema,
       await forget.forget(context.get("principal"), input),
     );
     return context.json(result, result.outcome === "pending_erasure" ? 202 : 200);
@@ -185,7 +209,10 @@ export function registerKnowledgeRoutes({
       pathInput(queryParameters(context), "operationId", context.req.param("id")),
     );
     return context.json(
-      knowledgeForgetStatusSchema.parse(await forget.status(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgeForgetStatusSchema,
+        await forget.status(context.get("principal"), input),
+      ),
     );
   });
   app.post("/v1/knowledge/operations/:id/retry", requireHuman, async (context) => {
@@ -197,10 +224,12 @@ export function registerKnowledgeRoutes({
     if (!forgettingConfigured) {
       const status = await forget.status(principal, input);
       if (status.status === "completed")
-        return context.json(knowledgeForgetStatusSchema.parse(status));
+        return context.json(parseKnowledgeResponse(knowledgeForgetStatusSchema, status));
       throw new AppError("service_unavailable", "Knowledge forgetting is temporarily unavailable.");
     }
-    return context.json(knowledgeForgetStatusSchema.parse(await forget.retry(principal, input)));
+    return context.json(
+      parseKnowledgeResponse(knowledgeForgetStatusSchema, await forget.retry(principal, input)),
+    );
   });
   app.post("/v1/knowledge/:id/forget-preview", async (context) => {
     const body = await parseOptionalBody(context, object);
@@ -208,7 +237,10 @@ export function registerKnowledgeRoutes({
       pathInput(body, "recordId", context.req.param("id")),
     );
     return context.json(
-      knowledgeForgetPreviewSchema.parse(await forget.preview(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgeForgetPreviewSchema,
+        await forget.preview(context.get("principal"), input),
+      ),
     );
   });
   app.post("/v1/knowledge/:id/actions", async (context) => {
@@ -217,7 +249,10 @@ export function registerKnowledgeRoutes({
       pathInput(body, "recordId", context.req.param("id")),
     );
     return context.json(
-      knowledgeMutationResultSchema.parse(await lifecycle.mutate(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgeMutationResultSchema,
+        await lifecycle.mutate(context.get("principal"), input),
+      ),
     );
   });
   app.get("/v1/knowledge/:id/history", async (context) => {
@@ -225,7 +260,10 @@ export function registerKnowledgeRoutes({
       pathInput(queryParameters(context), "recordId", context.req.param("id")),
     );
     return context.json(
-      knowledgePageSchema.parse(await search.history(context.get("principal"), input)),
+      parseKnowledgeResponse(
+        knowledgePageSchema,
+        await search.history(context.get("principal"), input),
+      ),
     );
   });
   app.get("/v1/knowledge/:id", async (context) => {
@@ -233,6 +271,6 @@ export function registerKnowledgeRoutes({
       pathInput(queryParameters(context), "id", context.req.param("id")),
     );
     const record = await knowledge.get(context.get("principal"), input);
-    return context.json(knowledgeReadResultSchema.parse({ record }));
+    return context.json(parseKnowledgeResponse(knowledgeReadResultSchema, { record }));
   });
 }

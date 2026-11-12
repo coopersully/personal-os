@@ -11,6 +11,7 @@ import {
   knowledgeRevisionMetadata,
   knowledgeRevisions,
   migrateDatabase,
+  sessions,
   users,
 } from "@personal-os/database";
 import {
@@ -71,7 +72,20 @@ describe("knowledge lifecycle", () => {
       });
       return { userId, actorId, actorType: "agent", scopes: new Set(scopes) };
     }
-    const human: Principal = { userId, actorId: userId, actorType: "user", scopes: new Set() };
+    const sessionId = randomUUID();
+    await database.db.insert(sessions).values({
+      id: sessionId,
+      userId,
+      tokenHash: hashToken(randomUUID()),
+      expiresAt: new Date(now().getTime() + 60 * 60_000),
+    });
+    const human: Principal = {
+      userId,
+      actorId: userId,
+      actorType: "user",
+      sessionId,
+      scopes: new Set(),
+    };
     return { human, agent: await addAgent(), addAgent };
   }
 
@@ -90,6 +104,32 @@ describe("knowledge lifecycle", () => {
     evidence: [{ type: "statement", wording: `I prefer ${value}.` }],
     relatedRecordIds: [],
     ...overrides,
+  });
+
+  it("denies a new lifecycle action and receipt replay after the human session is revoked", async () => {
+    const { human } = await fixture();
+    const saved = await save(human, input("Tuesday"));
+    const action = {
+      action: "confirm" as const,
+      recordId: saved.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+    };
+    await lifecycle().mutate(human, action);
+    const before = await epoch(human.userId);
+    await database.db.delete(sessions).where(eq(sessions.id, human.sessionId ?? ""));
+
+    const responses = await Promise.allSettled([
+      lifecycle().mutate(human, { ...action, expectedRevision: 2, mutationKey: randomUUID() }),
+      lifecycle().mutate(human, action),
+    ]);
+    expect(responses).toEqual(
+      Array.from({ length: 2 }, () => ({
+        status: "rejected",
+        reason: expect.objectContaining({ status: 403 }),
+      })),
+    );
+    expect(await epoch(human.userId)).toBe(before);
   });
 
   it("owner_correction_wins_and_stale_agent_cannot_overwrite", async () => {

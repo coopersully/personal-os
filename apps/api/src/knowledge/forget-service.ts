@@ -26,11 +26,11 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
+  admitHumanKnowledgeContent,
   assertKnowledgeContentAvailable,
   bumpKnowledgeEpoch,
   findOwnedKnowledgeRevision,
   type KnowledgeTransaction,
-  lockKnowledgeContent,
   lockKnowledgeOwner,
   readKnowledgeEpoch,
   requireKnowledgeOwner,
@@ -309,8 +309,7 @@ export function createKnowledgeForgetService({
       const { recordId, cursor } = knowledgeForgetPreviewInputSchema.parse(raw);
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeContent(tx, userId);
-        await requireLiveKnowledgeHumanSession(tx, principal, now());
+        await admitHumanKnowledgeContent(tx, principal, now);
         const epoch = await readKnowledgeEpoch(tx, userId);
         const erased = await priorErasure(tx, userId, recordId);
         if (!erased && !(await findOwnedKnowledgeRevision(tx, userId, recordId)))

@@ -15,10 +15,8 @@ import type { Principal } from "../types.js";
 import {
   createKnowledgeAccess,
   type KnowledgeTransaction,
-  lockKnowledgeContent,
   readKnowledgeEpoch,
   requireKnowledgeOwner,
-  requireLiveKnowledgeHumanSession,
 } from "./access.js";
 
 export type KnowledgeRetrievalDependencies = {
@@ -89,6 +87,7 @@ export function createKnowledgeRetrievalSession({
   encryptionKey,
 }: KnowledgeRetrievalDependencies) {
   let cursorEncryption: ReturnType<typeof cursorCodec> | undefined;
+  const admission = createKnowledgeAccess(now);
   return function run<T>(
     principal: Principal,
     input: RetrievalAdmission,
@@ -97,13 +96,10 @@ export function createKnowledgeRetrievalSession({
     if (input.ownerOnly) requireKnowledgeOwner(principal);
     return db.transaction(async (tx) => {
       const { userId, actorId, actorType } = principal;
-      await lockKnowledgeContent(tx, userId, "read");
-      const at = now();
-      const access = createKnowledgeAccess(() => at);
-      if (actorType === "user") await requireLiveKnowledgeHumanSession(tx, principal, at);
       const scopes: AccessScope[] = ["knowledge:read"];
       if (input.workspace) scopes.push(`${input.workspace}:read`);
-      const authority = await access.authorize(tx, principal, scopes);
+      const { at, authority } = await admission.admit(tx, principal, scopes, "read");
+      const access = createKnowledgeAccess(() => at);
       cursorEncryption ??= cursorCodec(encryptionKey);
       const codec = cursorEncryption;
       const epoch = await readKnowledgeEpoch(tx, userId);

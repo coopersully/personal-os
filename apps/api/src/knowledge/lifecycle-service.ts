@@ -14,7 +14,6 @@ import {
   createKnowledgeAccess,
   type KnowledgeTransaction,
   knowledgeRevisionDerivations,
-  lockKnowledgeContent,
   ownedKnowledgeRevision,
   preserveKnowledgeDisclosure,
   requireKnowledgeOwner,
@@ -70,8 +69,7 @@ export function createKnowledgeLifecycleService({
         requireKnowledgeOwner(principal);
       const requestHash = knowledgeRequestHash(principal, input);
       return db.transaction(async (tx) => {
-        await lockKnowledgeContent(tx, principal.userId);
-        await access.authorize(tx, principal, knowledgeWriteScopes);
+        await access.admit(tx, principal, knowledgeWriteScopes);
         const prior = await findKnowledgeReceipt(
           tx,
           principal,

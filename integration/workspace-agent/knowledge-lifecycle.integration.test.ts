@@ -21,8 +21,10 @@ import {
   knowledgeReceiptSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq, sql } from "drizzle-orm";
 import { createApp } from "../../apps/api/src/app.js";
 import { loadConfig } from "../../apps/api/src/config.js";
+import { lockKnowledgeOwner } from "../../apps/api/src/knowledge/access.js";
 import type { KnowledgeDeletionLedgerEntry } from "../../apps/api/src/knowledge/forget-service.js";
 import { createRuntimeLifecycle } from "../../apps/api/src/runtime-lifecycle.js";
 import { hashToken } from "../../apps/api/src/security.js";
@@ -131,7 +133,7 @@ describe.sequential("registered memory lifecycle", () => {
       return { id, token, api, connect };
     }
 
-    return { owner, agent, app, ledger, runtimeLifecycle, sessionToken };
+    return { owner, agent, app, ledger, runtimeLifecycle, sessionToken, userId };
   }
 
   function content(value: string): KnowledgeMutationInput["content"] {
@@ -451,8 +453,56 @@ describe.sequential("registered memory lifecycle", () => {
     expect((await f.owner.searchKnowledge(planning)).epoch).toBe(preview.ownerEpoch);
   });
 
+  it("denies a registered owner mutation queued before logout commits", async () => {
+    const f = await fixture();
+    const reader = await f.agent("Read grant", ["knowledge:read"]);
+    const original = input("Tuesday");
+    original.evidence = [{ type: "statement", wording: "Tuesday" }];
+    const { recordId } = knowledgeReceiptSchema.parse(await f.owner.saveKnowledge(original));
+    const { queued } = await database.db.transaction(async (tx) => {
+      await lockKnowledgeOwner(tx, f.userId);
+      const queued = Promise.resolve(
+        f.app.request(`/v1/knowledge/${recordId}/actions`, {
+          method: "POST",
+          headers: {
+            authorization: `Session ${f.sessionToken}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "revise",
+            expectedRevision: 1,
+            mutationKey: randomUUID(),
+            content: content("Thursday"),
+          }),
+        }),
+      );
+      await vi.waitFor(
+        async () => {
+          const waiting = await tx.execute(sql`
+          SELECT pid FROM pg_locks
+          WHERE locktype = 'advisory' AND NOT granted
+            AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+        `);
+          expect(waiting.rows).toHaveLength(1);
+        },
+        { timeout: 5000 },
+      );
+      await tx.delete(sessions).where(eq(sessions.tokenHash, hashToken(f.sessionToken)));
+      return { queued };
+    });
+    const response = await queued;
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "forbidden" } });
+    expect(await reader.api.getKnowledge({ id: recordId, ...planning })).toMatchObject({
+      revision: 1,
+      content: original.content,
+    });
+  });
+
   it("keeps an admitted erasure pending during a configured ledger outage", async () => {
     const f = await fixture("unreachable");
+    const ungranted = await f.agent("Unrelated grant", ["tasks:read"]);
+    const reader = await f.agent("Read grant", ["knowledge:read"]);
     const original = input("Tuesday");
     original.evidence = [{ type: "statement", wording: "Tuesday" }];
     const { recordId } = knowledgeReceiptSchema.parse(await f.owner.saveKnowledge(original));
@@ -466,5 +516,24 @@ describe.sequential("registered memory lifecycle", () => {
     ).toMatchObject({ status: "pending" });
     expect(await f.owner.forgetKnowledge(request)).toEqual(pending);
     await expect(f.owner.searchKnowledge(planning)).rejects.toMatchObject({ status: 503 });
+    for (const read of [
+      () => ungranted.api.searchKnowledge(planning),
+      () => ungranted.api.getKnowledge({ id: recordId, ...planning }),
+      () => ungranted.api.getKnowledgeContext(planning),
+    ]) {
+      await expect(read()).rejects.toMatchObject({ status: 403 });
+    }
+    await expect(reader.api.searchKnowledge(planning)).rejects.toMatchObject({ status: 503 });
+    await expect(reader.api.saveKnowledge(input("Wednesday"))).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      reader.api.updateKnowledge({
+        action: "dispute",
+        recordId,
+        expectedRevision: 1,
+        mutationKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 });

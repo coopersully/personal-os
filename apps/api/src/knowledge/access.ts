@@ -131,14 +131,35 @@ export async function assertKnowledgeContentAvailable(tx: KnowledgeTransaction, 
     );
 }
 
-/** Every memory-content admission takes this lock before reading or writing. */
-export async function lockKnowledgeContent(
+/** Check authority under the owner lock before revealing an erasure fence. */
+async function lockKnowledgeContent<T>(
   tx: KnowledgeTransaction,
   userId: string,
+  reauthorize: () => Promise<T>,
   mode: "read" | "write" = "write",
 ) {
   await lockKnowledgeOwner(tx, userId, mode);
+  const authority = await reauthorize();
   await assertKnowledgeContentAvailable(tx, userId);
+  return authority;
+}
+
+export function admitHumanKnowledgeContent(
+  tx: KnowledgeTransaction,
+  principal: Principal,
+  now: () => Date,
+  mode: "read" | "write" = "write",
+) {
+  return lockKnowledgeContent(
+    tx,
+    principal.userId,
+    async () => {
+      const at = now();
+      const session = await requireLiveKnowledgeHumanSession(tx, principal, at);
+      return { ...session, at };
+    },
+    mode,
+  );
 }
 
 export async function assertForgetMutationKeyUnused(
@@ -679,6 +700,7 @@ export function createKnowledgeAccess(now: () => Date) {
     principal: Principal,
     required: AccessScope[],
   ) {
+    // Content admission checks human sessions. Source scopes narrow agent grants.
     if (principal.actorType === "user") return { scopes: [], connectionId: null };
     const [token] = await tx
       .select()
@@ -696,6 +718,26 @@ export function createKnowledgeAccess(now: () => Date) {
       scopes: [...new Set(token.scopes.filter((scope) => principal.scopes.has(scope)))].sort(),
       connectionId: token.authorizationConnectionId,
     };
+  }
+
+  function admit(
+    tx: KnowledgeTransaction,
+    principal: Principal,
+    required: AccessScope[],
+    mode: "read" | "write" = "write",
+  ) {
+    return lockKnowledgeContent(
+      tx,
+      principal.userId,
+      async () => {
+        const at = now();
+        if (principal.actorType === "user")
+          await requireLiveKnowledgeHumanSession(tx, principal, at);
+        const authority = await authorize(tx, principal, required);
+        return { at, authority };
+      },
+      mode,
+    );
   }
 
   async function liveSource(
@@ -1045,6 +1087,7 @@ export function createKnowledgeAccess(now: () => Date) {
   }
 
   return {
+    admit,
     authorize,
     disclose,
     goalAvailable,

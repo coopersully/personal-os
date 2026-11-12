@@ -20,7 +20,6 @@ import {
   type KnowledgeQuery,
   type KnowledgeReadInput,
   type KnowledgeRecord,
-  type KnowledgeRecordReference,
   type KnowledgeRecordSnapshot,
   type KnowledgeRevisionMetadata,
   type KnowledgeSource,
@@ -32,7 +31,7 @@ import {
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -325,42 +324,62 @@ export function currentKnowledgeForRetrieval(
   );
 }
 
-export type KnowledgeHistorySeek =
-  | (KnowledgeRecordReference & { inclusive: boolean })
-  | { beforeRecordId: string };
+export function ownedKnowledgeHistoryRecordIds(
+  tx: KnowledgeTransaction,
+  userId: string,
+  start: { id: string; inclusive: boolean } | null,
+  limit: number,
+) {
+  return tx
+    .select({ id: knowledgeRecords.id })
+    .from(knowledgeRecords)
+    .innerJoin(
+      knowledgeRevisions,
+      and(
+        eq(knowledgeRevisions.userId, knowledgeRecords.userId),
+        eq(knowledgeRevisions.recordId, knowledgeRecords.id),
+        eq(knowledgeRevisions.revision, knowledgeRecords.revision),
+      ),
+    )
+    .where(
+      and(
+        eq(knowledgeRecords.userId, userId),
+        start
+          ? start.inclusive
+            ? lte(knowledgeRecords.id, start.id)
+            : lt(knowledgeRecords.id, start.id)
+          : undefined,
+      ),
+    )
+    .orderBy(desc(knowledgeRecords.id))
+    .limit(limit);
+}
+
+export type KnowledgeHistorySeek = { revision: number; inclusive: boolean };
 
 function knowledgeHistoryWhere(
   userId: string,
-  recordId: string | undefined,
+  recordId: string,
   seek: KnowledgeHistorySeek | null,
 ) {
-  let boundary: SQL | undefined;
-  if (seek && "beforeRecordId" in seek) {
-    boundary = lt(knowledgeRevisions.recordId, seek.beforeRecordId);
-  } else if (seek) {
-    const row = sql`(${knowledgeRevisions.recordId}, ${knowledgeRevisions.revision})`;
-    const position = sql`(${seek.recordId}::uuid, ${seek.revision}::integer)`;
-    boundary = seek.inclusive ? sql`${row} <= ${position}` : sql`${row} < ${position}`;
-  }
   return and(
     eq(knowledgeRevisions.userId, userId),
-    recordId ? eq(knowledgeRevisions.recordId, recordId) : undefined,
-    boundary,
+    eq(knowledgeRevisions.recordId, recordId),
+    seek
+      ? seek.inclusive
+        ? lte(knowledgeRevisions.revision, seek.revision)
+        : lt(knowledgeRevisions.revision, seek.revision)
+      : undefined,
   );
 }
 
-/** Tombstones have no revision rows and cannot contribute to history or exports. */
 export function ownedKnowledgeHistory(
   tx: KnowledgeTransaction,
   userId: string,
-  options: { recordId: string | undefined; seek: KnowledgeHistorySeek | null; limit: number },
+  options: { recordId: string; seek: KnowledgeHistorySeek | null; limit: number },
 ) {
   return tx
-    .select({
-      ...revisionSelection,
-      recordId: knowledgeRevisions.recordId,
-      revision: knowledgeRevisions.revision,
-    })
+    .select({ ...revisionSelection, revision: knowledgeRevisions.revision })
     .from(knowledgeRevisions)
     .leftJoin(
       knowledgeRevisionMetadata,
@@ -371,18 +390,18 @@ export function ownedKnowledgeHistory(
       ),
     )
     .where(knowledgeHistoryWhere(userId, options.recordId, options.seek))
-    .orderBy(desc(knowledgeRevisions.recordId), desc(knowledgeRevisions.revision))
+    .orderBy(desc(knowledgeRevisions.revision))
     .limit(options.limit);
 }
 
 export async function hasMoreKnowledgeHistory(
   tx: KnowledgeTransaction,
   userId: string,
-  recordId: string | undefined,
+  recordId: string,
   seek: KnowledgeHistorySeek | null,
 ) {
   const [remaining] = await tx
-    .select({ recordId: knowledgeRevisions.recordId })
+    .select({ revision: knowledgeRevisions.revision })
     .from(knowledgeRevisions)
     .where(knowledgeHistoryWhere(userId, recordId, seek))
     .limit(1);

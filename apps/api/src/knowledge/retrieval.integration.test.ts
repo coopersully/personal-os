@@ -868,6 +868,54 @@ describe("purpose-bound memory retrieval", () => {
     expect(JSON.stringify(page)).not.toContain("denied copy fixture");
   });
 
+  it("exports permitted history despite more than 100 distinct denied records", async () => {
+    const f = await fixture();
+    const source = await f.save(
+      fact("recovery source", {
+        purposes: ["planning", "review", "recovery"],
+      }),
+    );
+    const seed = await f.save(
+      fact("denied copy fixture", {
+        evidence: [{ type: "domain_record", domain: "knowledge", id: source.id, revision: 1 }],
+      }),
+    );
+    const [revision] = await database.db
+      .select({ snapshot: knowledgeRevisions.snapshot })
+      .from(knowledgeRevisions)
+      .where(eq(knowledgeRevisions.recordId, seed.id));
+    if (!revision) throw new Error("Expected the original copy revision.");
+
+    await f.lifecycle.mutate(f.owner, {
+      action: "restrict",
+      recordId: source.id,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      restrictions: { purposes: ["recovery"] },
+    });
+    const baseline = await f.exporter.exportPage(f.owner, {});
+    expect(baseline.items.map(({ id, revision }) => ({ id, revision }))).toEqual([
+      { id: source.id, revision: 2 },
+      { id: source.id, revision: 1 },
+    ]);
+    const ids = Array.from({ length: 101 }, () => randomUUID());
+    await database.db.transaction(async (tx) => {
+      await tx.insert(knowledgeRecords).values(ids.map((id) => ({ id, userId: f.owner.userId })));
+      await tx.insert(knowledgeRevisions).values(
+        ids.map((recordId) => ({
+          userId: f.owner.userId,
+          recordId,
+          revision: 1,
+          snapshot: { ...revision.snapshot, id: recordId },
+        })),
+      );
+    });
+
+    expect(await f.exporter.exportPage(f.owner, {})).toEqual(baseline);
+    expect(baseline.nextCursor).toBeNull();
+    expect(baseline.state).toBe("available");
+  });
+
   it("reports unavailable when a bounded history scan cannot verify completion", async () => {
     const f = await fixture();
     const goalId = randomUUID();

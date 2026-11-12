@@ -362,6 +362,13 @@ export const personalOsToolCatalog = {
     idempotent: true,
   }),
   get_knowledge: read("knowledge", ["knowledge:read"]),
+  update_knowledge: write("knowledge", ["knowledge:read", "knowledge:write"], {
+    policy: "approved_rule",
+    destructive: true,
+  }),
+  search_user_knowledge: read("knowledge", ["knowledge:read"]),
+  get_context_for_intent: read("knowledge", ["knowledge:read"], "context"),
+  explain_context: read("knowledge", ["knowledge:read"], "verify"),
   list_goals: read("goals", ["goals:read"]),
   create_goal: write("goals", ["goals:write"]),
   update_goal: write("goals", ["goals:write"]),

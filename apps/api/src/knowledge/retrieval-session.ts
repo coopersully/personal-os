@@ -88,7 +88,7 @@ export function createKnowledgeRetrievalSession({
   now,
   encryptionKey,
 }: KnowledgeRetrievalDependencies) {
-  const codec = cursorCodec(encryptionKey);
+  let cursorEncryption: ReturnType<typeof cursorCodec> | undefined;
   return function run<T>(
     principal: Principal,
     input: RetrievalAdmission,
@@ -104,6 +104,8 @@ export function createKnowledgeRetrievalSession({
       const scopes: AccessScope[] = ["knowledge:read"];
       if (input.workspace) scopes.push(`${input.workspace}:read`);
       const authority = await access.authorize(tx, principal, scopes);
+      cursorEncryption ??= cursorCodec(encryptionKey);
+      const codec = cursorEncryption;
       const epoch = await readKnowledgeEpoch(tx, userId);
       const binding = retrievalFingerprint([
         input.operation,

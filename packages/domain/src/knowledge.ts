@@ -278,6 +278,7 @@ export const knowledgeReadInputSchema = z
   .object({ id: idSchema, purpose: knowledgePurposeSchema })
   .strict();
 export type KnowledgeReadInput = z.infer<typeof knowledgeReadInputSchema>;
+export const knowledgeReadResultSchema = z.strictObject({ record: knowledgeRecordSchema });
 export const knowledgeReceiptSchema = z
   .object({
     receiptId: idSchema,

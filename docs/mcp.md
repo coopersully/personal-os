@@ -128,33 +128,30 @@ The existing `read_text_conversation` and `send_text_message` tools are surgical
 not this general-inbox coordinator. The high-level Texting tools and dispatch behavior are target
 contracts and must not be advertised until current discovery and tests prove they ship.
 
-### Target User Knowledge surface
+### User Knowledge
 
-High-level workspace tools retrieve purpose-bound context internally. The target shared surgical
-surface adds:
+The registered shared tools use the credential's live grants and one declared retrieval purpose:
 
-- `get_nohmi_context` for identity, time, authority, workspace readiness, knowledge readiness, and
-  available intent surfaces;
-- `get_context_for_intent` for the bounded context pack required by one declared purpose and target;
+- `get_ilo_context` lists available tools and includes memory guidance for credentials that can
+  retrieve context;
+- `get_context_for_intent` returns a bounded context pack for a declared purpose and optional target;
 - `search_user_knowledge` and `get_knowledge` for precise inspection;
-- `propose_knowledge`, `update_knowledge`, `promote_knowledge`, and `supersede_knowledge` for the
-  typed learning lifecycle; and
-- `explain_context` for the selection, omission, provenance, confidence, and missing requirements
-  behind a consequential result.
+- `save_knowledge` for sourced statements and proposals, and `update_knowledge` for authorized
+  revision, dispute, or supersession;
+- `explain_context` rechecks which references from an earlier context use are still available.
 
-Semantic retrieval never bypasses scope, purpose, sensitivity, or workspace policy. User-authored
-knowledge may become active immediately; agent inferences begin as proposals and may become active
-through manual promotion or domain-defined safe promotion after independent reinforcement or
-successful reuse. Knowledge never grants or expands action authority.
+Search before saving. Cite the supporting sources, distinguish stated knowledge from inference, and
+fetch fresh context after changing a record. Retrieval enforces scope, purpose, sensitivity, and
+workspace policy. User-authored knowledge may become active immediately. Agent inferences begin
+as proposals. Knowledge never grants or expands action authority.
 
 Fine-grained per-agent controls over which workspace records or User Knowledge categories may enter
-an external model host's context are planned but deferred. The initial target continues to use
-credential scopes, purpose-bounded API results, and existing privacy policy; do not delay typed MCP
-parity on this later disclosure-control layer or advertise it as shipped.
+an external model host's context remain planned. The current tools use credential scopes,
+purpose-bounded API results, and existing privacy policy. Human-authenticated API calls handle
+confirmation, restriction, forgetting, export, and learning controls.
 
-This surface is a target contract, not a claim about current tool discovery. See
-[`User Knowledge`](product/user-knowledge.md) and
-[`ADR 0005`](architecture/0005-user-knowledge.md).
+See the [tool dictionary](engineering/workspace-agent-tools.md),
+[`User Knowledge`](product/user-knowledge.md), and [`ADR 0005`](architecture/0005-user-knowledge.md).
 
 The following discovery rules describe the current pre-cutover implementation evidence. The target
 identifiers are defined above and replace these names at hard cutover.

@@ -20,7 +20,7 @@ const mutationIdentity = {
   mutationKey: z.uuid(),
 };
 
-export const knowledgeLifecycleInputSchema = z.discriminatedUnion("action", [
+const agentKnowledgeActions = [
   z
     .object({
       ...mutationIdentity,
@@ -32,10 +32,18 @@ export const knowledgeLifecycleInputSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ ...mutationIdentity, action: z.literal("dispute") }).strict(),
-  z.object({ ...mutationIdentity, action: z.literal("confirm") }).strict(),
   z
     .object({ ...mutationIdentity, action: z.literal("supersede"), replacementId: idSchema })
     .strict(),
+] as const;
+
+export const knowledgeAgentLifecycleInputSchema = z.discriminatedUnion(
+  "action",
+  agentKnowledgeActions,
+);
+export const knowledgeLifecycleInputSchema = z.discriminatedUnion("action", [
+  ...agentKnowledgeActions,
+  z.object({ ...mutationIdentity, action: z.literal("confirm") }).strict(),
   z
     .object({
       ...mutationIdentity,

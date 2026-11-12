@@ -29,6 +29,7 @@ export * from "./finance-maintenance.js";
 export * from "./finance-provider-transaction-evidence.js";
 export * from "./goals.js";
 export * from "./knowledge.js";
+export * from "./knowledge-learning.js";
 export * from "./knowledge-lifecycle.js";
 export * from "./mail.js";
 export * from "./mail-stewardship.js";

@@ -536,6 +536,7 @@ describe("database schema contracts", () => {
       "0138_finance_host_instruction_receipts",
       "0139_persistent_knowledge_recovery",
       "0140_knowledge_lifecycle",
+      "0141_knowledge_learning",
     ]);
   });
 

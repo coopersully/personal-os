@@ -22,12 +22,19 @@ import {
   knowledgeClaimKey,
   knowledgeClaimValue,
   knowledgeContentSchema,
+  knowledgePreferenceSelectionSchema,
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
 } from "@personal-os/domain";
 import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
+import {
+  availableSelectionEvent,
+  selectionEvidence,
+  selectionRuleSupports,
+  selectionRuleVersion,
+} from "./learning-evidence.js";
 
 export type KnowledgeTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Purpose = KnowledgeReadInput["purpose"];
@@ -194,6 +201,27 @@ function currentRevisions(tx: KnowledgeTransaction) {
     );
 }
 
+export async function knowledgeClaimRevisions(
+  tx: KnowledgeTransaction,
+  userId: string,
+  claimKey: string,
+  exceptId?: string,
+) {
+  const candidates = await currentRevisions(tx).where(
+    and(
+      eq(knowledgeRecords.userId, userId),
+      exceptId ? ne(knowledgeRecords.id, exceptId) : undefined,
+      or(
+        sql`md5(${knowledgeRevisionMetadata.claimKey}) = md5(${claimKey})`,
+        isNull(knowledgeRevisionMetadata.revision),
+      ),
+    ),
+  );
+  return candidates
+    .map(projectKnowledgeRevision)
+    .filter((candidate) => candidate.claimKey === claimKey);
+}
+
 export function projectKnowledgeRevision(row: {
   snapshot: KnowledgeRecordSnapshot;
   metadata: KnowledgeRevisionMetadata | null;
@@ -307,12 +335,14 @@ type DisclosureProjection = {
   structuralAvailable: boolean;
   evidenceAvailable: boolean;
   supportStale: boolean;
+  stale: boolean;
 };
 type ReferenceState = { revision: KnowledgeRevision; projection: DisclosureProjection };
 
 function supportsClaim(reference: ReferenceState | undefined, expectedRevision?: number) {
   return (
     reference?.projection.evidenceAvailable === true &&
+    !reference.projection.stale &&
     (expectedRevision === undefined || reference.revision.snapshot.revision === expectedRevision) &&
     !["disputed", "expired", "superseded"].includes(reference.revision.snapshot.status)
   );
@@ -324,6 +354,32 @@ function supportChanged(reference: ReferenceState | undefined, expectedRevision?
     (reference.projection.supportStale ||
       (expectedRevision !== undefined && reference.revision.snapshot.revision !== expectedRevision))
   );
+}
+
+/** Check the original rule window rather than aging valid evidence out before its review date. */
+export async function knowledgeSelectionSupport(
+  tx: KnowledgeTransaction,
+  userId: string,
+  { snapshot, metadata }: KnowledgeRevision,
+) {
+  const { acceptance, selectionGeneration } = metadata;
+  if (selectionGeneration === undefined || acceptance?.kind !== "evidence_rule") return null;
+  if (acceptance.ruleVersion !== selectionRuleVersion) return false;
+  if (snapshot.content.kind !== "preference" || snapshot.content.value.value.type !== "string")
+    return false;
+  const selection = knowledgePreferenceSelectionSchema.safeParse({
+    key: snapshot.content.value.key,
+    value: snapshot.content.value.value.value,
+  });
+  if (!selection.success) return false;
+  const evidence = await selectionEvidence(
+    tx,
+    userId,
+    selection.data.key,
+    selectionGeneration,
+    new Date(acceptance.acceptedAt),
+  );
+  return selectionRuleSupports(evidence, selection.data.value);
 }
 
 export function createKnowledgeAccess(now: () => Date) {
@@ -352,6 +408,8 @@ export function createKnowledgeAccess(now: () => Date) {
     userId: string,
     evidence: KnowledgeSource["evidence"],
   ) {
+    if (evidence.type === "first_party_selection")
+      return availableSelectionEvent(tx, userId, evidence.id);
     if (evidence.type === "signed_inbound_message") {
       const [claim] = await tx
         .select({ id: textInboundClaims.id })
@@ -495,18 +553,27 @@ export function createKnowledgeAccess(now: () => Date) {
     if (principal.actorType === "agent" && !options.ancestors && !structuralAvailable)
       throw new AppError("not_found", "The knowledge source is unavailable.");
     const needsSupport = activeEdges.length > 0 || implicitCopies.length > 0 || sources.length > 0;
+    const ruleSupport = await knowledgeSelectionSupport(tx, principal.userId, revision);
+    const stale =
+      snapshot.status === "active" &&
+      metadata.acceptance?.kind === "evidence_rule" &&
+      snapshot.reviewAt !== null &&
+      Date.parse(snapshot.reviewAt) <= now().getTime();
     const independentlyStated =
-      metadata.origin === "stated" &&
-      sources.some(
-        (source) => source.classification === "owner_statement" && source.actorType === "user",
-      );
+      (metadata.origin === "stated" &&
+        sources.some(
+          (source) => source.classification === "owner_statement" && source.actorType === "user",
+        )) ||
+      (metadata.selectionGeneration !== undefined && metadata.acceptance?.kind === "owner");
     const result = {
       sources,
       structuralAvailable,
       evidenceAvailable:
         structuralAvailable &&
-        (independentlyStated || (!supportStale && (!needsSupport || availableSupport))),
-      supportStale: !independentlyStated && supportStale,
+        (independentlyStated ||
+          (!supportStale && (ruleSupport ?? (!needsSupport || availableSupport)))),
+      supportStale: !independentlyStated && (supportStale || ruleSupport === false),
+      stale,
     };
     checked.set(snapshot.id, result);
     return result;
@@ -518,27 +585,16 @@ export function createKnowledgeAccess(now: () => Date) {
     revision: KnowledgeRevision,
     purpose: Purpose,
   ): Promise<KnowledgeRecord> {
-    const { sources, evidenceAvailable } = await disclose(tx, principal, revision, purpose);
+    const { sources, evidenceAvailable, stale } = await disclose(tx, principal, revision, purpose);
     const { snapshot, metadata, claimKey } = revision;
     const conflictRecordIds: string[] = [];
     if (claimKey && snapshot.status !== "superseded" && snapshot.status !== "expired") {
-      const candidates = await currentRevisions(tx).where(
-        and(
-          eq(knowledgeRecords.userId, principal.userId),
-          ne(knowledgeRecords.id, snapshot.id),
-          or(
-            sql`md5(${knowledgeRevisionMetadata.claimKey}) = md5(${claimKey})`,
-            isNull(knowledgeRevisionMetadata.revision),
-          ),
-        ),
-      );
+      const candidates = await knowledgeClaimRevisions(tx, principal.userId, claimKey, snapshot.id);
       const value = JSON.stringify(
         knowledgeClaimValue(knowledgeClaimContent(snapshot, metadata.generatedInference)),
       );
-      for (const row of candidates) {
-        const other = projectKnowledgeRevision(row);
+      for (const other of candidates) {
         if (
-          other.claimKey !== claimKey ||
           other.snapshot.status === "superseded" ||
           other.snapshot.status === "expired" ||
           !knowledgeValidityOverlaps(snapshot, other.snapshot) ||
@@ -568,6 +624,7 @@ export function createKnowledgeAccess(now: () => Date) {
           : snapshot.status,
       sources,
       evidenceAvailable,
+      stale,
       origin: metadata.origin,
       acceptance: metadata.acceptance,
       claimKey,

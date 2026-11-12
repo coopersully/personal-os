@@ -158,10 +158,15 @@ export const knowledgeSourceSchema = z
       "owner_statement",
       "agent_recorded_statement",
       "agent_observation",
+      "first_party_selection",
       "domain_record",
       "signed_inbound_message",
     ]),
-    evidence: knowledgeEvidenceSchema,
+    // First-party evidence is constructed only by the server, never admitted by a write schema.
+    evidence: z.discriminatedUnion("type", [
+      ...knowledgeEvidenceSchema.options,
+      z.object({ type: z.literal("first_party_selection"), id: idSchema }).strict(),
+    ]),
     actorType: z.enum(["user", "agent"]),
     actorId: idSchema,
     availability: z.literal("unavailable").optional(),
@@ -228,6 +233,7 @@ export const knowledgeRevisionMetadataSchema = z
     origin: knowledgeOriginSchema,
     acceptance: knowledgeAcceptanceSchema.nullable(),
     generatedInference: z.boolean(),
+    selectionGeneration: z.int().nonnegative().optional(),
     supersededBy: idSchema.nullable(),
     disputedBy: z.enum(["user", "agent"]).nullable(),
     inheritedRecordIds: z.array(idSchema),
@@ -264,6 +270,7 @@ export const knowledgeRecordSchema = knowledgeRecordSnapshotSchema.extend({
   claimKey: z.string().nullable(),
   conflictRecordIds: z.array(idSchema),
   evidenceAvailable: z.boolean(),
+  stale: z.boolean(),
   supersededBy: idSchema.nullable(),
 });
 export type KnowledgeRecord = z.infer<typeof knowledgeRecordSchema>;

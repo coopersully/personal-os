@@ -1051,6 +1051,13 @@
       "when": 1794348000004,
       "tag": "0140_knowledge_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1794348000005,
+      "tag": "0141_knowledge_learning",
+      "breakpoints": true
     }
   ]
 }

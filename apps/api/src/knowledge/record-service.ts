@@ -24,6 +24,7 @@ import {
   knowledgeReadInputSchema,
   knowledgeRecordSnapshotSchema,
   knowledgeValiditySchema,
+  preferenceKeyForClaim,
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
 import { auditValues } from "../audit.js";
@@ -37,12 +38,15 @@ import {
   type KnowledgeDerivation,
   type KnowledgeRevision,
   type KnowledgeTransaction,
+  knowledgeClaimRevisions,
   knowledgeReferences,
   knowledgeRevisionDerivations,
+  knowledgeValidityOverlaps,
   lockKnowledgeOwner,
   ownedKnowledgeRevision,
   preserveKnowledgeDisclosure,
 } from "./access.js";
+import { suppressSelectionLearning } from "./learning-evidence.js";
 
 type KnowledgeAccess = ReturnType<typeof createKnowledgeAccess>;
 type StoredReceipt = typeof knowledgeReceipts.$inferSelect;
@@ -441,6 +445,50 @@ export async function writeKnowledgeRevision(
       );
 }
 
+/** An explicit preference replaces overlapping automatic inference without rewriting its history. */
+export async function applyOwnerPreference(
+  tx: KnowledgeTransaction,
+  principal: Principal,
+  write: RevisionWrite,
+  at: Date,
+) {
+  const { claimKey, snapshot, metadata } = write;
+  if (
+    principal.actorType !== "user" ||
+    metadata.acceptance?.kind !== "owner" ||
+    !claimKey ||
+    !preferenceKeyForClaim(claimKey)
+  )
+    return;
+  await suppressSelectionLearning(tx, principal.userId, claimKey);
+  for (const other of await knowledgeClaimRevisions(tx, principal.userId, claimKey, snapshot.id)) {
+    if (
+      other.metadata.selectionGeneration === undefined ||
+      other.metadata.acceptance?.kind === "owner" ||
+      other.snapshot.status === "superseded" ||
+      other.snapshot.status === "expired" ||
+      !knowledgeValidityOverlaps(snapshot, other.snapshot)
+    )
+      continue;
+    await writeKnowledgeRevision(
+      tx,
+      principal,
+      {
+        snapshot: {
+          ...other.snapshot,
+          revision: other.snapshot.revision + 1,
+          status: "superseded",
+        },
+        metadata: { ...other.metadata, supersededBy: snapshot.id },
+        claimKey,
+        derivations: await knowledgeRevisionDerivations(tx, principal.userId, other),
+        newSources: [],
+      },
+      at,
+    );
+  }
+}
+
 export async function writeKnowledgeReceipt(
   tx: KnowledgeTransaction,
   principal: Principal,
@@ -507,6 +555,7 @@ export function createKnowledgeRecordService({ db, now }: { db: Database; now: (
         const at = now();
         const write = await prepareKnowledgeRevision({ tx, access, principal, input, at });
         await writeKnowledgeRevision(tx, principal, write, at);
+        await applyOwnerPreference(tx, principal, write, at);
         const receipt = await writeKnowledgeReceipt(
           tx,
           principal,

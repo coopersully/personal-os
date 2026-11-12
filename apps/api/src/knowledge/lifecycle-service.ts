@@ -18,7 +18,9 @@ import {
   preserveKnowledgeDisclosure,
   requireKnowledgeOwner,
 } from "./access.js";
+import { suppressSelectionLearning } from "./learning-evidence.js";
 import {
+  applyOwnerPreference,
   findKnowledgeReceipt,
   knowledgeRequestHash,
   knowledgeWriteScopes,
@@ -108,7 +110,9 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
               replaceEvidence: input.evidence !== undefined,
               asProposal:
                 principal.actorType === "agent" &&
-                (metadata.acceptance?.kind === "owner" || metadata.disputedBy === "user"),
+                (metadata.acceptance?.kind === "owner" ||
+                  metadata.disputedBy === "user" ||
+                  metadata.selectionGeneration !== undefined),
               input: {
                 mutationKey: input.mutationKey,
                 content: input.content,
@@ -132,7 +136,10 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
             write.metadata.disputedBy = null;
             break;
           case "supersede": {
-            if (principal.actorType === "agent" && metadata.acceptance?.kind === "owner")
+            if (
+              principal.actorType === "agent" &&
+              (metadata.acceptance?.kind === "owner" || metadata.selectionGeneration !== undefined)
+            )
               throw new AppError(
                 "forbidden",
                 "The account owner must supersede accepted knowledge.",
@@ -166,6 +173,12 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
         if (!current.hasSidecar)
           await saveKnowledgeSidecar(tx, principal.userId, current, derivations);
         await writeKnowledgeRevision(tx, principal, write, at);
+        if (principal.actorType === "user") {
+          if (input.action !== "confirm")
+            await suppressSelectionLearning(tx, principal.userId, current.claimKey);
+          if (input.action === "revise" || input.action === "confirm")
+            await applyOwnerPreference(tx, principal, write, at);
+        }
         const receipt = await writeKnowledgeReceipt(
           tx,
           principal,

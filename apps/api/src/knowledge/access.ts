@@ -4,6 +4,7 @@ import {
   goals,
   knowledgeDerivations,
   knowledgeForgetOperations,
+  knowledgeForgetReplayBindings,
   knowledgeOwnerEpochs,
   knowledgeRecords,
   knowledgeRevisionMetadata,
@@ -153,7 +154,17 @@ export async function assertForgetMutationKeyUnused(
         eq(knowledgeForgetOperations.mutationKey, mutationKey),
       ),
     );
-  if (forget) throw new AppError("conflict", "This mutation key was used for another request.");
+  const [repeat] = await tx
+    .select({ key: knowledgeForgetReplayBindings.mutationKey })
+    .from(knowledgeForgetReplayBindings)
+    .where(
+      and(
+        eq(knowledgeForgetReplayBindings.userId, userId),
+        eq(knowledgeForgetReplayBindings.mutationKey, mutationKey),
+      ),
+    );
+  if (forget || repeat)
+    throw new AppError("conflict", "This mutation key was used for another request.");
 }
 
 export async function readKnowledgeEpoch(tx: KnowledgeTransaction, userId: string) {
@@ -287,13 +298,23 @@ export async function knowledgeClaimRevisions(
   claimKey: string,
   exceptId?: string,
 ) {
+  const [, kind, subject] = JSON.parse(claimKey) as [string | null, string, string];
+  // Older structural keys persisted the submitted UUID casing. Match that
+  // field case-insensitively, then compare the full projected key below.
+  const storedKey = sql`CASE WHEN ${knowledgeRevisionMetadata.claimKey} IS JSON ARRAY
+    THEN ${knowledgeRevisionMetadata.claimKey}::jsonb END`;
+  const legacyStructural =
+    kind === "relationship" || kind === "goal" || kind === "entity_meaning"
+      ? sql`(${storedKey}->>1 = ${kind} AND lower(${storedKey}->>2) = ${subject})`
+      : undefined;
   const candidates = await currentRevisions(tx).where(
     and(
       eq(knowledgeRecords.userId, userId),
       exceptId ? ne(knowledgeRecords.id, exceptId) : undefined,
       or(
         sql`md5(${knowledgeRevisionMetadata.claimKey}) = md5(${claimKey})`,
-        isNull(knowledgeRevisionMetadata.revision),
+        isNull(knowledgeRevisionMetadata.claimKey),
+        legacyStructural,
       ),
     ),
   );
@@ -315,9 +336,10 @@ export function projectKnowledgeRevision(row: {
     snapshot,
     metadata,
     hasSidecar: row.metadata !== null,
-    claimKey: row.metadata
-      ? row.claimKey
-      : knowledgeClaimKey(snapshot.scope.workspace, snapshot.content),
+    claimKey: knowledgeClaimKey(
+      snapshot.scope.workspace,
+      knowledgeClaimContent(snapshot, metadata.generatedInference),
+    ),
   };
 }
 
@@ -400,7 +422,9 @@ export async function knowledgeRevisionDerivations(
 function copiedRecordIds(content: KnowledgeRecordSnapshot["content"], relatedRecordIds: string[]) {
   if (content.kind === "entity_meaning") return [content.value.recordId];
   if (content.kind === "decision" || content.kind === "inference")
-    return content.value.evidenceIds.filter((id) => relatedRecordIds.includes(id));
+    return content.value.evidenceIds.filter((id) =>
+      relatedRecordIds.some((relatedId) => relatedId.toLowerCase() === id.toLowerCase()),
+    );
   return [];
 }
 

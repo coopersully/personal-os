@@ -47,7 +47,7 @@ import {
   ownedKnowledgeRevision,
   preserveKnowledgeDisclosure,
 } from "./access.js";
-import { admitKnowledgeClaim } from "./forget-suppression.js";
+import { admitKnowledgeClaim, matchesKnowledgeForgetReplay } from "./forget-suppression.js";
 import { suppressSelectionLearning } from "./learning-evidence.js";
 
 type KnowledgeAccess = ReturnType<typeof createKnowledgeAccess>;
@@ -70,10 +70,12 @@ export function knowledgeRequestHash(principal: Principal, input: unknown) {
 
 export async function findKnowledgeReceipt(
   tx: KnowledgeTransaction,
-  userId: string,
+  principal: Principal,
   mutationKey: string,
   requestHash: string,
+  suppressionKey: Uint8Array | undefined,
 ) {
+  const { userId } = principal;
   const [receipt] = await tx
     .select()
     .from(knowledgeReceipts)
@@ -81,8 +83,24 @@ export async function findKnowledgeReceipt(
       and(eq(knowledgeReceipts.userId, userId), eq(knowledgeReceipts.mutationKey, mutationKey)),
     );
   await assertForgetMutationKeyUnused(tx, userId, mutationKey);
-  if (receipt && receipt.requestHash !== null && receipt.requestHash !== requestHash)
-    throw new AppError("conflict", "This mutation key was used for another request.");
+  if (!receipt) return;
+  if (
+    receipt.requestHash === null &&
+    principal.actorType !== "user" &&
+    receipt.actorId !== principal.actorId
+  )
+    throw new AppError("not_found", "The knowledge receipt was not found.");
+  const matches =
+    receipt.requestHash !== null
+      ? receipt.requestHash === requestHash
+      : matchesKnowledgeForgetReplay(
+          receipt.replayVerifier,
+          suppressionKey,
+          userId,
+          mutationKey,
+          requestHash,
+        );
+  if (!matches) throw new AppError("conflict", "This mutation key was used for another request.");
   return receipt;
 }
 
@@ -518,6 +536,7 @@ export async function writeKnowledgeReceipt(
     recordId: record.id,
     mutationKey: input.mutationKey,
     requestHash: input.requestHash,
+    replayVerifier: null,
     actorId: principal.actorId,
     privateProposal: input.privateProposal ?? false,
   };
@@ -573,18 +592,20 @@ export function createKnowledgeRecordService({
         await access.authorize(tx, principal, scopes);
         const prior = await findKnowledgeReceipt(
           tx,
-          principal.userId,
+          principal,
           input.mutationKey,
           requestHash,
+          suppressionKey,
         );
         if (prior) return presentKnowledgeReceipt(tx, access, principal, prior, input.purposes);
         const at = now();
         const write = await prepareKnowledgeRevision({ tx, access, principal, input, at });
         await admitKnowledgeClaim(tx, {
-          userId: principal.userId,
+          principal,
           claimKey: write.claimKey,
           key: suppressionKey,
           explicitReadd: principal.actorType === "user" && write.metadata.origin === "stated",
+          at,
         });
         await writeKnowledgeRevision(tx, principal, write, at);
         await applyOwnerPreference(tx, principal, write, at);

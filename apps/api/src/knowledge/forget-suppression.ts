@@ -1,8 +1,9 @@
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { knowledgeForgetSuppressions } from "@personal-os/database";
 import { and, eq, ne } from "drizzle-orm";
 import { AppError } from "../errors.js";
-import type { KnowledgeTransaction } from "./access.js";
+import type { Principal } from "../types.js";
+import { type KnowledgeTransaction, requireLiveKnowledgeHumanSession } from "./access.js";
 
 function fingerprint(key: Uint8Array, purpose: string, userId: string, claimKey?: string) {
   return createHmac("sha256", key)
@@ -16,6 +17,36 @@ export function knowledgeForgetKeyProof(key: Uint8Array, userId: string) {
 
 export function knowledgeForgetFingerprint(key: Uint8Array, userId: string, claimKey: string) {
   return fingerprint(key, "claim", userId, claimKey);
+}
+
+export function knowledgeForgetReplayVerifier(
+  key: Uint8Array,
+  userId: string,
+  mutationKey: string,
+  requestHash: string,
+) {
+  return fingerprint(
+    key,
+    "receipt-replay",
+    userId,
+    JSON.stringify([mutationKey.toLowerCase(), requestHash]),
+  );
+}
+
+export function matchesKnowledgeForgetReplay(
+  verifier: string | null,
+  key: Uint8Array | undefined,
+  userId: string,
+  mutationKey: string,
+  requestHash: string,
+) {
+  if (!validKnowledgeForgetKey(key) || verifier === null)
+    throw new AppError("service_unavailable", "The forgotten receipt cannot be verified.");
+  const expected = Buffer.from(
+    knowledgeForgetReplayVerifier(key, userId, mutationKey, requestHash),
+  );
+  const actual = Buffer.from(verifier);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
 export function validKnowledgeForgetKey(key: Uint8Array | undefined): key is Uint8Array {
@@ -69,23 +100,27 @@ export async function hasKnowledgeForgetSuppression(
 export async function admitKnowledgeClaim(
   tx: KnowledgeTransaction,
   {
-    userId,
+    principal,
     claimKey,
     key,
     explicitReadd,
+    at,
   }: {
-    userId: string;
+    principal: Principal;
     claimKey: string | null;
     key: Uint8Array | undefined;
     explicitReadd: boolean;
+    at: Date;
   },
 ) {
+  const { userId } = principal;
   if (!(await hasKnowledgeForgetSuppression(tx, userId, key, claimKey))) return;
   if (!explicitReadd || !claimKey || !validKnowledgeForgetKey(key))
     throw new AppError(
       "conflict",
       "Only the account owner can explicitly re-add forgotten knowledge.",
     );
+  await requireLiveKnowledgeHumanSession(tx, principal, at);
   await tx
     .delete(knowledgeForgetSuppressions)
     .where(

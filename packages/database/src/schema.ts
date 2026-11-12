@@ -6858,6 +6858,7 @@ export const knowledgeReceipts = pgTable(
     recordId: uuid("record_id").notNull(),
     mutationKey: uuid("mutation_key").notNull(),
     requestHash: text("request_hash"),
+    replayVerifier: text("replay_verifier"),
     actorId: uuid("actor_id"),
     privateProposal: boolean("private_proposal").notNull().default(false),
   },
@@ -7147,4 +7148,26 @@ export const knowledgeForgetSuppressions = pgTable(
     keyProof: text("key_proof").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.fingerprint] })],
+);
+
+/** Additional mutation keys for a repeated forget of an existing target. */
+export const knowledgeForgetReplayBindings = pgTable(
+  "knowledge_forget_replay_bindings",
+  {
+    userId: uuid("user_id").notNull(),
+    mutationKey: uuid("mutation_key").notNull(),
+    previewId: uuid("preview_id").notNull(),
+    ownerEpoch: bigint("owner_epoch", { mode: "number" }).notNull(),
+    operationId: uuid("operation_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.mutationKey] }),
+    index("knowledge_forget_replay_bindings_operation_idx").on(table.userId, table.operationId),
+    foreignKey({
+      name: "knowledge_forget_replay_bindings_operation_fk",
+      columns: [table.userId, table.operationId],
+      foreignColumns: [knowledgeForgetOperations.userId, knowledgeForgetOperations.id],
+    }).onDelete("cascade"),
+  ],
 );

@@ -4,6 +4,7 @@ import {
   type KnowledgeMutationResult,
   knowledgeClaimContent,
   knowledgeClaimKey,
+  knowledgeClaimValue,
   knowledgeLifecycleInputSchema,
 } from "@personal-os/domain";
 import { AppError } from "../errors.js";
@@ -73,9 +74,10 @@ export function createKnowledgeLifecycleService({
         await access.authorize(tx, principal, knowledgeWriteScopes);
         const prior = await findKnowledgeReceipt(
           tx,
-          principal.userId,
+          principal,
           input.mutationKey,
           requestHash,
+          suppressionKey,
         );
         if (prior) return presentKnowledgeReceipt(tx, access, principal, prior);
 
@@ -179,19 +181,25 @@ export function createKnowledgeLifecycleService({
             break;
           }
         }
-        if (input.action === "revise" || input.action === "restrict") {
-          const newClaim = write.claimKey !== current.claimKey || input.action === "revise";
-          if (newClaim)
-            await admitKnowledgeClaim(tx, {
-              userId: principal.userId,
-              claimKey: write.claimKey,
-              key: suppressionKey,
-              explicitReadd:
-                input.action === "revise" &&
-                principal.actorType === "user" &&
-                write.metadata.origin === "stated",
-            });
-        }
+        const newClaim =
+          write.snapshot.id !== snapshot.id ||
+          write.claimKey !== current.claimKey ||
+          (input.action === "revise" &&
+            JSON.stringify(knowledgeClaimValue(input.content)) !==
+              JSON.stringify(
+                knowledgeClaimValue(knowledgeClaimContent(snapshot, metadata.generatedInference)),
+              ));
+        if ((input.action === "revise" || input.action === "restrict") && newClaim)
+          await admitKnowledgeClaim(tx, {
+            principal,
+            claimKey: write.claimKey,
+            key: suppressionKey,
+            explicitReadd:
+              input.action === "revise" &&
+              principal.actorType === "user" &&
+              write.metadata.origin === "stated",
+            at,
+          });
         if (!current.hasSidecar)
           await saveKnowledgeSidecar(tx, principal.userId, current, derivations);
         await writeKnowledgeRevision(tx, principal, write, at);

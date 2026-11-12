@@ -14,6 +14,7 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  type KnowledgeLifecycleInput,
   type KnowledgeMutationInput,
   knowledgePreferenceClaimKey,
   knowledgePreferenceContent,
@@ -159,14 +160,15 @@ describe("knowledge forgetting", () => {
     const original = input(first);
     const receipt = knowledgeReceiptSchema.parse(await f.records.create(f.owner, original));
     const root = receipt.record;
-    await f.lifecycle.mutate(f.owner, {
+    const revision: KnowledgeLifecycleInput = {
       action: "revise",
       mutationKey: randomUUID(),
       recordId: root.id,
       expectedRevision: 1,
       content: input(corrected).content,
       evidence: input(corrected).evidence,
-    });
+    };
+    const revisionReceipt = await f.lifecycle.mutate(f.owner, revision);
     const copy = await f.save(copied, {
       evidence: [{ type: "domain_record", domain: "knowledge", id: root.id, revision: 2 }],
     });
@@ -174,7 +176,7 @@ describe("knowledge forgetting", () => {
       evidence: [{ type: "domain_record", domain: "knowledge", id: copy.id, revision: 1 }],
     });
     const independent = await f.save("independently observed", {
-      relatedRecordIds: [root.id, next.id],
+      relatedRecordIds: [root.id.toUpperCase(), next.id],
     });
     await f.lifecycle.mutate(f.owner, {
       action: "revise",
@@ -210,6 +212,17 @@ describe("knowledge forgetting", () => {
       recordId: root.id,
       outcome: "forgotten",
     });
+    expect(await f.lifecycle.mutate(f.owner, revision)).toEqual({
+      receiptId: revisionReceipt.receiptId,
+      recordId: root.id,
+      outcome: "forgotten",
+    });
+    await expect(
+      f.records.create(f.owner, { ...original, content: input("changed").content }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.lifecycle.mutate(f.owner, { ...revision, content: input("changed").content }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(await f.records.get(f.owner, { id: independent.id, purpose: "planning" })).toMatchObject(
       {
         content: independent.content,
@@ -235,8 +248,8 @@ describe("knowledge forgetting", () => {
       if (table === "knowledge_revisions" || table === "knowledge_revision_metadata") {
         const survivingRows = rows.filter((row) => row.record_id === independent.id);
         expect(survivingRows).toHaveLength(2);
-        expect(JSON.stringify(survivingRows)).not.toContain(root.id);
-        expect(JSON.stringify(survivingRows)).not.toContain(next.id);
+        expect(JSON.stringify(survivingRows).toLowerCase()).not.toContain(root.id);
+        expect(JSON.stringify(survivingRows).toLowerCase()).not.toContain(next.id);
       }
       if (table === "knowledge_receipts")
         expect(rows.find((row) => row.id === receipt.receiptId)?.request_hash).toBeNull();
@@ -314,9 +327,46 @@ describe("knowledge forgetting", () => {
     const { previewId, ownerEpoch } = await f.forget.preview(f.owner, {
       recordId: receipt.recordId,
     });
+    const { sourceEventId } = await f.learning.issueSelectionInteraction(f.owner);
+    const repeat = { previewId, ownerEpoch, mutationKey: sourceEventId };
+    const repeatedReceipt = await f.forget.forget(f.owner, repeat);
+    expect(repeatedReceipt).toMatchObject({ outcome: "forgotten", recordId: receipt.recordId });
+    expect(await f.forget.forget(f.owner, repeat)).toEqual(repeatedReceipt);
+    const other = await f.save("another live record");
+    const next = await f.forget.preview(f.owner, { recordId: other.id });
+    await expect(
+      f.forget.forget(f.owner, {
+        mutationKey: repeat.mutationKey,
+        previewId: next.previewId,
+        ownerEpoch: next.ownerEpoch,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.records.create(f.owner, input("unrelated write", { mutationKey: repeat.mutationKey })),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.learning.updateSettings(f.owner, {
+        mutationKey: repeat.mutationKey,
+        expectedRevision: 0,
+        automaticPreferenceAcceptance: false,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.learning.recordSelection(f.owner, {
+        sourceEventId,
+        key: "presentation.detail",
+        value: "concise",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await database.db.delete(users).where(eq(users.id, f.owner.userId));
     expect(
-      await f.forget.forget(f.owner, { previewId, ownerEpoch, mutationKey: randomUUID() }),
-    ).toMatchObject({ outcome: "forgotten", recordId: receipt.recordId });
+      (
+        await database.pool.query(
+          "SELECT * FROM knowledge_forget_replay_bindings WHERE user_id = $1",
+          [f.owner.userId],
+        )
+      ).rows,
+    ).toEqual([]);
     expect(f.ledger.append).toHaveBeenCalledTimes(1);
   });
 
@@ -421,6 +471,133 @@ describe("knowledge forgetting", () => {
         ])
       ).rows,
     ).toEqual([{ request_hash: null }]);
+  });
+
+  it.each([
+    "no sidecar",
+    "null claim sidecar",
+  ])("suppresses the declared legacy generated claim with %s and includes selection-derived copies", async (legacyShape) => {
+    const f = await fixture();
+    const key = "presentation.detail";
+    const { sourceEventId } = await f.learning.issueSelectionInteraction(f.owner);
+    const learned = knowledgeReceiptSchema.parse(
+      await f.learning.recordSelection(f.owner, { sourceEventId, key, value: "concise" }),
+    );
+    const request = input("legacy", {
+      content: knowledgePreferenceContent({ key, value: "detailed" }),
+      evidence: [],
+    });
+    const legacy = knowledgeReceiptSchema.parse(await f.records.create(f.agent, request)).record;
+    expect(legacy.content.kind).toBe("inference");
+    if (legacyShape === "no sidecar")
+      await database.db
+        .delete(knowledgeRevisionMetadata)
+        .where(eq(knowledgeRevisionMetadata.recordId, legacy.id));
+    else
+      await database.db
+        .update(knowledgeRevisionMetadata)
+        .set({ claimKey: null })
+        .where(eq(knowledgeRevisionMetadata.recordId, legacy.id));
+
+    const preview = await f.forget.preview(f.owner, { recordId: legacy.id });
+    expect(preview.dependentCopyCount).toBe(1);
+    expect(new Set(preview.affected.map(({ recordId }) => recordId))).toEqual(
+      new Set([legacy.id, learned.recordId]),
+    );
+    const { operationId } = await f.admit(legacy.id);
+    await f.forget.runOnce();
+    expect(await f.forget.status(f.owner, { operationId })).toMatchObject({ status: "completed" });
+    await expect(
+      f.records.create(f.agent, { ...request, mutationKey: randomUUID() }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      (
+        await database.pool.query("SELECT * FROM knowledge_selection_interactions WHERE id = $1", [
+          sourceEventId,
+        ])
+      ).rows,
+    ).toEqual([]);
+  });
+
+  it("keeps suppression on same-claim survivor edits and rechecks the session on re-add", async () => {
+    const f = await fixture();
+    const forgotten = await f.save("forgotten");
+    const survivor = await f.save("surviving");
+    const { operationId } = await f.admit(forgotten.id);
+    await f.forget.runOnce();
+    expect(await f.forget.status(f.owner, { operationId })).toMatchObject({ status: "completed" });
+    await f.lifecycle.mutate(f.owner, {
+      action: "revise",
+      mutationKey: randomUUID(),
+      recordId: survivor.id,
+      expectedRevision: 1,
+      content: survivor.content,
+      validity: { validFrom: null, validUntil: "2026-12-01T00:00:00Z" },
+    });
+    await expect(
+      f.records.create(f.agent, input("forgotten", { evidence: [] })),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.lifecycle.mutate(f.agent, {
+        action: "revise",
+        mutationKey: randomUUID(),
+        recordId: survivor.id,
+        expectedRevision: 2,
+        content: survivor.content,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const { sessionId: _, ...noSession } = f.owner;
+    await expect(f.records.create(noSession, input("explicit re-add"))).rejects.toMatchObject({
+      status: 403,
+    });
+    const replace: KnowledgeLifecycleInput = {
+      action: "revise",
+      mutationKey: randomUUID(),
+      recordId: survivor.id,
+      expectedRevision: 2,
+      content: input("explicit revised value").content,
+    };
+    await expect(f.lifecycle.mutate(noSession, replace)).rejects.toMatchObject({ status: 403 });
+    expect(await f.lifecycle.mutate(f.owner, replace)).toMatchObject({ outcome: "readable" });
+  });
+
+  it("cannot bypass structural suppression by changing the UUID case", async () => {
+    const f = await fixture();
+    const source = await f.save("source entity");
+    const request = input("meaning", {
+      evidence: [],
+      content: {
+        kind: "entity_meaning",
+        value: { recordId: source.id.toUpperCase(), meaning: "example", purpose: "planning" },
+      },
+    });
+    const memory = knowledgeReceiptSchema.parse(await f.records.create(f.agent, request)).record;
+    await database.db
+      .update(knowledgeRevisionMetadata)
+      .set({
+        claimKey: JSON.stringify([null, "entity_meaning", source.id.toUpperCase(), "planning"]),
+      })
+      .where(eq(knowledgeRevisionMetadata.recordId, memory.id));
+    const peer = await f.save("other meaning", {
+      content: {
+        kind: "entity_meaning",
+        value: { recordId: source.id, meaning: "other", purpose: "planning" },
+      },
+    });
+    expect(peer.conflictRecordIds).toContain(memory.id);
+    const { operationId } = await f.admit(memory.id);
+    await f.forget.runOnce();
+    expect(await f.forget.status(f.owner, { operationId })).toMatchObject({ status: "completed" });
+    await expect(
+      f.records.create(f.agent, {
+        ...request,
+        mutationKey: randomUUID(),
+        content: {
+          kind: "entity_meaning",
+          value: { recordId: source.id, meaning: "example", purpose: "planning" },
+        },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
   });
 
   it("persists capped retry delays and repairs a blocked operation", async () => {
@@ -673,6 +850,38 @@ describe("knowledge forgetting", () => {
       status: "completed",
     });
     expect(f.ledger.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start transport after an expired handoff is reclaimed", async () => {
+    const f = await fixture();
+    const record = await f.save("expired handoff");
+    const { operationId } = await f.admit(record.id);
+    const delayedDb = Object.create(f.config.db) as typeof f.config.db;
+    let transactions = 0;
+    delayedDb.transaction = async (run, config) => {
+      const count = ++transactions;
+      const result = await f.config.db.transaction(run, config);
+      if (count === 5) {
+        // Delay returning the committed handoff to the first worker.
+        f.advance(30_001);
+        expect(await f.forget.runOnce()).toBe(true);
+      }
+      return result;
+    };
+    const staleLedger = { append: vi.fn(async () => {}), readReceipt: vi.fn(async () => null) };
+    const staleWorker = createKnowledgeForgetService({
+      ...f.config,
+      db: delayedDb,
+      ledger: staleLedger,
+    });
+    expect(await staleWorker.runOnce()).toBe(true);
+    expect(staleLedger.readReceipt).not.toHaveBeenCalled();
+    expect(staleLedger.append).not.toHaveBeenCalled();
+    expect(f.ledger.append).toHaveBeenCalledTimes(1);
+    expect(await f.forget.status(f.owner, { operationId })).toEqual({
+      operationId,
+      status: "completed",
+    });
   });
 
   it("rejects an unverified ledger response and fails closed on missing or wrong suppression keys", async () => {

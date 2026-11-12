@@ -158,13 +158,13 @@ export function knowledgeClaimKey(
       return JSON.stringify([
         workspace,
         kind,
-        value.subjectId,
+        value.subjectId.toLowerCase(),
         normalizeKnowledgeIdentifier(value.relationship),
       ]);
     case "goal":
-      return JSON.stringify([workspace, kind, value.goalId]);
+      return JSON.stringify([workspace, kind, value.goalId.toLowerCase()]);
     case "entity_meaning":
-      return JSON.stringify([workspace, kind, value.recordId, value.purpose]);
+      return JSON.stringify([workspace, kind, value.recordId.toLowerCase(), value.purpose]);
     case "constraint":
       return JSON.stringify([
         workspace,
@@ -192,9 +192,9 @@ export function knowledgeClaimValue({ kind, value }: KnowledgeRecordSnapshot["co
     case "preference":
       return value.value;
     case "relationship":
-      return [value.objectId, value.direction];
+      return [value.objectId.toLowerCase(), value.direction];
     case "goal":
-      return value.goalId;
+      return value.goalId.toLowerCase();
     case "entity_meaning":
       return value.meaning;
     case "constraint":

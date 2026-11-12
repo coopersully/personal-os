@@ -6,6 +6,7 @@ import {
   knowledgeReceipts,
   knowledgeForgetOperations as operations,
   knowledgeForgetPreviews as previews,
+  knowledgeForgetReplayBindings as replays,
   knowledgeForgetTargets as targets,
 } from "@personal-os/database";
 import {
@@ -148,26 +149,34 @@ async function verifyLedger(
   ledger: KnowledgeDeletionLedger | undefined,
   entry: KnowledgeDeletionLedgerEntry,
   stopping: AbortSignal | undefined,
+  deadline: number,
+  now: () => Date,
 ) {
   if (!ledger || stopping?.aborted) return false;
+  const payload = structuredClone(entry);
+  const remaining = deadline - now().getTime();
+  if (remaining <= 0) return false;
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), ledgerTimeoutMs);
+  const timer = setTimeout(() => timeout.abort(), Math.min(ledgerTimeoutMs, remaining));
   const signal = stopping ? AbortSignal.any([stopping, timeout.signal]) : timeout.signal;
   let onAbort: (() => void) | undefined;
   const abort = new Promise<false>((resolve) => {
     onAbort = () => resolve(false);
     signal.addEventListener("abort", onAbort, { once: true });
   });
+  const canSend = () => !signal.aborted && now().getTime() < deadline;
   try {
     return await Promise.race([
       abort,
       (async () => {
+        if (!canSend()) return false;
         const previous = await ledger.readReceipt(entry.operationId, signal);
-        if (signal.aborted) return false;
+        if (!canSend()) return false;
         if (previous !== null) return validReceipt(entry, previous);
-        await ledger.append(structuredClone(entry), signal);
-        if (signal.aborted) return false;
-        return validReceipt(entry, await ledger.readReceipt(entry.operationId, signal));
+        await ledger.append(payload, signal);
+        if (!canSend()) return false;
+        const receipt = await ledger.readReceipt(entry.operationId, signal);
+        return canSend() && validReceipt(entry, receipt);
       })(),
     ]);
   } catch {
@@ -334,9 +343,25 @@ export function createKnowledgeForgetService({
           .from(operations)
           .where(and(eq(operations.userId, userId), eq(operations.mutationKey, input.mutationKey)));
         if (previous) {
-          if (previous.previewId !== input.previewId || previous.epoch !== input.ownerEpoch + 1)
+          if (
+            previous.previewId !== input.previewId.toLowerCase() ||
+            previous.epoch !== input.ownerEpoch + 1
+          )
             throw new AppError("conflict", "This mutation key was used for another request.");
           return operationReceipt(previous);
+        }
+        const [repeat] = await tx
+          .select()
+          .from(replays)
+          .where(and(eq(replays.userId, userId), eq(replays.mutationKey, input.mutationKey)));
+        if (repeat) {
+          if (
+            repeat.previewId !== input.previewId.toLowerCase() ||
+            repeat.ownerEpoch !== input.ownerEpoch
+          )
+            throw new AppError("conflict", "This mutation key was used for another request.");
+          const op = await ownedOperation(tx, userId, repeat.operationId);
+          return operationReceipt(op, repeat.recordId);
         }
         const [preview] = await tx
           .select()
@@ -345,7 +370,19 @@ export function createKnowledgeForgetService({
         if (!preview) throw new AppError("not_found", "The forget preview was not found.");
         await assertMutationKeyUnused(tx, userId, input.mutationKey);
         const erased = await priorErasure(tx, userId, preview.recordId);
-        if (erased) return operationReceipt(erased, preview.recordId);
+        if (erased) {
+          if (preview.epoch !== input.ownerEpoch)
+            throw new AppError("conflict", "The forget preview changed. Open a fresh preview.");
+          await tx.insert(replays).values({
+            userId,
+            mutationKey: input.mutationKey,
+            previewId: preview.id,
+            ownerEpoch: input.ownerEpoch,
+            operationId: erased.id,
+            recordId: preview.recordId,
+          });
+          return operationReceipt(erased, preview.recordId);
+        }
         const epoch = await readKnowledgeEpoch(tx, userId);
         if (preview.epoch !== input.ownerEpoch || epoch !== input.ownerEpoch)
           throw new AppError("conflict", "The forget preview changed. Open a fresh preview.");
@@ -450,7 +487,7 @@ export function createKnowledgeForgetService({
         await withLease(claimed, signal, async (tx, op) => {
           if (op.phase === "scrub") await scrubForgetBatch(tx, op);
         });
-        const entry = await withLease(claimed, signal, async (tx, op) => {
+        const handoff = await withLease(claimed, signal, async (tx, op) => {
           const match = and(eq(operations.userId, op.userId), eq(operations.id, op.id));
           if (op.phase !== "ledger") {
             await tx
@@ -459,11 +496,6 @@ export function createKnowledgeForgetService({
               .where(match);
             return;
           }
-          // Renew before transport, leaving time to record a 10-second attempt outcome.
-          await tx
-            .update(operations)
-            .set({ leaseUntil: new Date(now().getTime() + leaseMs) })
-            .where(match);
           const batch = await tx
             .select({ id: targets.recordId })
             .from(targets)
@@ -475,16 +507,33 @@ export function createKnowledgeForgetService({
               ),
             )
             .orderBy(asc(targets.recordId));
-          return {
+          const entry = {
             operationId: op.id,
             ownerId: op.userId,
             epoch: op.epoch,
             recordIds: batch.map(({ id }) => id),
             suppressionFingerprints: [...op.suppressionFingerprints],
           };
+          const at = now();
+          if (!op.leaseUntil || op.leaseUntil <= at || signal?.aborted) return;
+          const leaseUntil = at.getTime() + leaseMs;
+          await tx
+            .update(operations)
+            .set({ leaseUntil: new Date(leaseUntil) })
+            .where(match);
+          return { entry, leaseUntil };
         });
-        if (entry)
-          await deferOrComplete(claimed, signal, await verifyLedger(ledger, entry, signal));
+        const at = now().getTime();
+        if (handoff && handoff.leaseUntil - at >= ledgerTimeoutMs) {
+          const verified = await verifyLedger(
+            ledger,
+            handoff.entry,
+            signal,
+            Math.min(handoff.leaseUntil, at + ledgerTimeoutMs),
+            now,
+          );
+          await deferOrComplete(claimed, signal, verified);
+        }
       } catch {
         // Leave durable work eligible for repair and never surface a query's content or parameters.
         await deferOrComplete(claimed, signal, false).catch(() => {

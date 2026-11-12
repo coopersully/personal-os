@@ -363,6 +363,7 @@ export function createKnowledgeLearningService({
           );
         if (receipt)
           throw new AppError("conflict", "This interaction ID was used for another mutation.");
+        await assertForgetMutationKeyUnused(tx, userId, input.sourceEventId);
         const { generation } = await selectionSuppression(tx, userId, input.key);
         await tx
           .update(interactions)

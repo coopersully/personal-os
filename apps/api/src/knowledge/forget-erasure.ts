@@ -1,6 +1,7 @@
 import {
   auditEvents,
   knowledgeForgetSuppressions,
+  knowledgeReceipts,
   knowledgeRecords,
   knowledgeRelationships,
   knowledgeRevisionMetadata,
@@ -26,7 +27,7 @@ import {
   legacyKnowledgeCopiedRecordIds,
   projectKnowledgeRevision,
 } from "./access.js";
-import { knowledgeForgetFingerprint } from "./forget-suppression.js";
+import { knowledgeForgetFingerprint, knowledgeForgetReplayVerifier } from "./forget-suppression.js";
 
 export const knowledgeForgetBatchSize = 100;
 export type KnowledgeForgetOperation = typeof operations.$inferSelect;
@@ -79,9 +80,9 @@ async function supplementalEdges(tx: KnowledgeTransaction, userId: string) {
       const { snapshot, metadata, hasSidecar, claimKey } = projectKnowledgeRevision(row);
       const content = knowledgeClaimContent(snapshot, metadata.generatedInference);
       const ids = new Set(legacyKnowledgeCopiedRecordIds(snapshot));
+      if (claimKey && row.claimKey === null && preferenceKeyForClaim(claimKey))
+        preferenceClaims.push({ record_id: snapshot.id, claim_key: claimKey });
       if (!hasSidecar) {
-        if (claimKey && preferenceKeyForClaim(claimKey))
-          preferenceClaims.push({ record_id: snapshot.id, claim_key: claimKey });
         for (const { evidence } of snapshot.sources) {
           if (evidence.type === "domain_record" && evidence.domain === "knowledge")
             ids.add(evidence.id);
@@ -264,21 +265,40 @@ export async function eraseForgetBatch(
           ),
         ),
       );
-    // Older receipts did not store an actor. Recover its identity from the
-    // corresponding audit event before removing the old request hash.
+    const receipts = await tx
+      .select({
+        id: knowledgeReceipts.id,
+        mutationKey: knowledgeReceipts.mutationKey,
+        hash: knowledgeReceipts.requestHash,
+      })
+      .from(knowledgeReceipts)
+      .where(
+        and(eq(knowledgeReceipts.userId, op.userId), inArray(knowledgeReceipts.recordId, ids)),
+      );
+    const verifiers = receipts.flatMap(({ id, mutationKey, hash }) =>
+      hash === null
+        ? []
+        : [
+            {
+              id,
+              verifier: knowledgeForgetReplayVerifier(suppressionKey, op.userId, mutationKey, hash),
+            },
+          ],
+    );
+    // Preserve only a keyed verifier of the actor-bound digest. Older receipts
+    // also need their actor identity from the corresponding audit event.
     await tx.execute(sql`
       UPDATE knowledge_receipts r SET request_hash = NULL, private_proposal = false,
+        replay_verifier = v.verifier,
         actor_id = COALESCE(r.actor_id, (
           SELECT CASE WHEN pg_input_is_valid(a.actor_id, 'uuid') THEN a.actor_id::uuid END
           FROM audit_events a
           WHERE a.user_id = r.user_id AND a.entity_type = 'knowledge' AND a.entity_id = r.record_id
-            AND a.request_id = r.mutation_key::text
+            AND lower(a.request_id) = r.mutation_key::text
           ORDER BY a.created_at, a.id LIMIT 1
         ))
-      WHERE r.user_id = ${op.userId} AND r.record_id IN (${sql.join(
-        ids.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )})
+      FROM jsonb_to_recordset(${JSON.stringify(verifiers)}::jsonb) AS v(id uuid, verifier text)
+      WHERE r.user_id = ${op.userId} AND r.id = v.id
     `);
     await tx
       .update(auditEvents)
@@ -313,8 +333,8 @@ export async function eraseForgetBatch(
 function removedSource(source: KnowledgeSource, forgotten: Set<string>, selections: Set<string>) {
   const { evidence } = source;
   return evidence.type === "domain_record" && evidence.domain === "knowledge"
-    ? forgotten.has(evidence.id)
-    : evidence.type === "first_party_selection" && selections.has(evidence.id);
+    ? forgotten.has(evidence.id.toLowerCase())
+    : evidence.type === "first_party_selection" && selections.has(evidence.id.toLowerCase());
 }
 
 function stripEvidenceIds(
@@ -365,31 +385,39 @@ export async function scrubForgetBatch(tx: KnowledgeTransaction, op: KnowledgeFo
           .select({ id: targets.recordId })
           .from(targets)
           .where(and(eq(targets.userId, op.userId), eq(targets.operationId, op.id)))
-      ).map(({ id }) => id),
+      ).map(({ id }) => id.toLowerCase()),
     );
-    const selectionIds = new Set(op.deletedSelectionIds);
+    const selectionIds = new Set(op.deletedSelectionIds.map((id) => id.toLowerCase()));
     const removedSources = new Set<string>();
     const sourceRows = await tx
       .select({ source: knowledgeSources.source })
       .from(knowledgeSources)
       .where(and(eq(knowledgeSources.userId, op.userId), inArray(knowledgeSources.recordId, ids)));
     for (const { source } of sourceRows) {
-      if (removedSource(source, forgotten, selectionIds)) removedSources.add(source.id);
+      if (removedSource(source, forgotten, selectionIds))
+        removedSources.add(source.id.toLowerCase());
     }
     const revisions = await revisionPage(tx).where(
       and(eq(knowledgeRevisions.userId, op.userId), inArray(knowledgeRevisions.recordId, ids)),
     );
     for (const { snapshot } of revisions) {
       for (const source of snapshot.sources) {
-        if (removedSource(source, forgotten, selectionIds)) removedSources.add(source.id);
+        if (removedSource(source, forgotten, selectionIds))
+          removedSources.add(source.id.toLowerCase());
       }
     }
-    const removed = (id: string) =>
-      forgotten.has(id) || selectionIds.has(id) || removedSources.has(id);
+    const removed = (id: string) => {
+      const normalized = id.toLowerCase();
+      return (
+        forgotten.has(normalized) || selectionIds.has(normalized) || removedSources.has(normalized)
+      );
+    };
     for (const row of revisions) {
       const { snapshot, metadata, hasSidecar } = projectKnowledgeRevision(row);
       const sources = snapshot.sources.filter(({ id }) => !removed(id));
-      const relatedRecordIds = snapshot.relatedRecordIds.filter((id) => !forgotten.has(id));
+      const relatedRecordIds = snapshot.relatedRecordIds.filter(
+        (id) => !forgotten.has(id.toLowerCase()),
+      );
       let content = stripEvidenceIds(snapshot.content, removed);
       if (content.kind === "inference" && metadata.generatedInference) {
         const declared = knowledgeClaimContent(snapshot, true);
@@ -418,10 +446,12 @@ export async function scrubForgetBatch(tx: KnowledgeTransaction, op: KnowledgeFo
           .where(and(eq(knowledgeRevisions.userId, op.userId), eq(knowledgeRevisions.id, row.id)));
       }
       if (!hasSidecar) continue;
-      const inheritedRecordIds = metadata.inheritedRecordIds.filter((id) => !forgotten.has(id));
+      const inheritedRecordIds = metadata.inheritedRecordIds.filter(
+        (id) => !forgotten.has(id.toLowerCase()),
+      );
       const inheritedSourceIds = metadata.inheritedSourceIds.filter((id) => !removed(id));
       const supersededBy =
-        metadata.supersededBy && !forgotten.has(metadata.supersededBy)
+        metadata.supersededBy && !forgotten.has(metadata.supersededBy.toLowerCase())
           ? metadata.supersededBy
           : null;
       const evidenceIds = metadata.acceptance?.evidenceIds.filter((id) => !removed(id));
@@ -471,11 +501,18 @@ export async function scrubForgetBatch(tx: KnowledgeTransaction, op: KnowledgeFo
         UPDATE audit_events
         SET after = jsonb_set(after, '{sourceIds}', COALESCE((
           SELECT jsonb_agg(source.id) FROM jsonb_array_elements_text(after->'sourceIds') source(id)
-          WHERE NOT (${sourceIds}::jsonb ? source.id)
+          WHERE NOT (${sourceIds}::jsonb ? lower(source.id))
         ), '[]'::jsonb))
         WHERE user_id = ${op.userId} AND entity_type = 'knowledge'
           AND jsonb_typeof(after->'sourceIds') = 'array'
-          AND after->'sourceIds' ?| ARRAY(SELECT jsonb_array_elements_text(${sourceIds}::jsonb))
+          AND entity_id IN (${sql.join(
+            ids.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})
+          AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(after->'sourceIds') source(id)
+            WHERE ${sourceIds}::jsonb ? lower(source.id)
+          )
       `);
     }
   }

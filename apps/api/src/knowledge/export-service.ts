@@ -5,7 +5,7 @@ import {
   knowledgeExportInputSchema,
 } from "@personal-os/domain";
 import type { Principal } from "../types.js";
-import { findOwnedKnowledgeRevision, type KnowledgeRevision } from "./access.js";
+import { findOwnedKnowledgeRevision, projectKnowledgeRevision } from "./access.js";
 import { pageKnowledgeHistory } from "./history-page.js";
 import {
   createKnowledgeRetrievalSession,
@@ -22,31 +22,31 @@ export function createKnowledgeExportService(dependencies: KnowledgeRetrievalDep
         { operation: "export", ownerOnly: true, cursor: input.cursor },
         async (session) => {
           const { tx, access } = session;
-          let current: KnowledgeRevision | null = null;
-          const allowed = new Map<
-            KnowledgeRecord["purposes"][number],
-            "available" | "denied" | "unavailable"
-          >();
-          return pageKnowledgeHistory(session, principal.userId, undefined, async (revision) => {
-            if (current?.snapshot.id !== revision.snapshot.id) {
-              current = await findOwnedKnowledgeRevision(
-                tx,
-                principal.userId,
-                revision.snapshot.id,
-              );
-              allowed.clear();
-            }
-            if (!current) return { state: "denied" };
-
-            let missingSource = false;
-            for (const purpose of current.snapshot.purposes) {
-              if (!revision.snapshot.purposes.includes(purpose)) continue;
-              let state = allowed.get(purpose);
-              if (!state) {
-                state = (await access.retrievalDisclosure(tx, principal, current, purpose)).state;
-                allowed.set(purpose, state);
+          let currentId: string | null = null;
+          let allowed: KnowledgeRecord["purposes"] = [];
+          return pageKnowledgeHistory(session, principal.userId, undefined, async (row) => {
+            if (currentId !== row.recordId) {
+              currentId = row.recordId;
+              allowed = [];
+              const current = await findOwnedKnowledgeRevision(tx, principal.userId, row.recordId);
+              if (current) {
+                for (const purpose of current.snapshot.purposes) {
+                  const disclosure = await access.retrievalDisclosure(
+                    tx,
+                    principal,
+                    current,
+                    purpose,
+                  );
+                  if (disclosure.state !== "denied") allowed.push(purpose);
+                }
               }
-              if (state === "denied") continue;
+            }
+            if (!allowed.length) return { state: "denied_record" };
+
+            const revision = projectKnowledgeRevision(row);
+            let missingSource = false;
+            for (const purpose of allowed) {
+              if (!revision.snapshot.purposes.includes(purpose)) continue;
               const projection = await access.projectForRetrieval(tx, principal, revision, purpose);
               if (projection.state === "available") return projection;
               if (projection.state === "unavailable") missingSource = true;

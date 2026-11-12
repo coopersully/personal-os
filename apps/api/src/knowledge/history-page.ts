@@ -1,61 +1,76 @@
 import {
   type KnowledgePage,
   type KnowledgeRecord,
+  type KnowledgeRecordReference,
   knowledgeRetrievalMaxRecords,
 } from "@personal-os/domain";
+import { AppError } from "../errors.js";
 import {
-  type KnowledgeRevision,
+  hasMoreKnowledgeHistory,
+  type KnowledgeHistorySeek,
   ownedKnowledgeHistory,
-  projectKnowledgeRevision,
 } from "./access.js";
 import { type KnowledgeRetrievalSession, pageAvailability } from "./retrieval-session.js";
 
 type RevisionProjection =
-  | { state: "denied" | "unavailable" }
+  | { state: "denied" | "denied_record" | "unavailable" }
   | { state: "available"; record: KnowledgeRecord };
 
+type HistoryRow = Awaited<ReturnType<typeof ownedKnowledgeHistory>>[number];
 const scanLimit = 2 * knowledgeRetrievalMaxRecords;
 
-/** Read one lookahead. Sparse results can continue after the last examined row. */
+/** A continuation starts at the next revision whose disclosure has been verified. */
 export async function pageKnowledgeHistory(
   session: KnowledgeRetrievalSession,
   userId: string,
   recordId: string | undefined,
-  project: (revision: KnowledgeRevision) => Promise<RevisionProjection>,
+  project: (row: HistoryRow) => Promise<RevisionProjection>,
 ): Promise<KnowledgePage> {
   const cursor = session.historyCursor();
-  let after = cursor.after;
+  let seek: KnowledgeHistorySeek | null = cursor.start
+    ? { ...cursor.start, inclusive: true }
+    : null;
   const items: KnowledgeRecord[] = [];
   let unavailable = false;
-  let scanned = 0;
+  let remaining = scanLimit;
+  let deniedRecordId: string | null = null;
 
-  function page(hasMore: boolean): KnowledgePage {
+  function page(next?: KnowledgeRecordReference): KnowledgePage {
     return {
       schemaVersion: 1,
       items,
       epoch: session.epoch,
       state: pageAvailability(items, unavailable),
-      nextCursor: hasMore && after ? cursor.encode(after) : null,
+      nextCursor: next ? cursor.encode(next) : null,
     };
   }
 
-  while (scanned < scanLimit) {
-    const limit = Math.min(knowledgeRetrievalMaxRecords + 1, scanLimit - scanned + 1);
-    const rows = await ownedKnowledgeHistory(session.tx, userId, { recordId, after, limit });
+  while (remaining > 0) {
+    const limit = Math.min(knowledgeRetrievalMaxRecords + 1, remaining);
+    const rows = await ownedKnowledgeHistory(session.tx, userId, { recordId, seek, limit });
+    remaining -= rows.length;
     for (const row of rows) {
-      if (scanned === scanLimit) return page(true);
-      const projection = await project(projectKnowledgeRevision(row));
+      const position = { recordId: row.recordId, revision: row.revision };
+      if (row.recordId === deniedRecordId) continue;
+      const projection = await project(row);
       if (projection.state === "available") {
-        // The lookahead was not disclosed. Recheck it on the next page.
-        if (items.length === knowledgeRetrievalMaxRecords) return page(true);
+        if (items.length === knowledgeRetrievalMaxRecords) return page(position);
         items.push(projection.record);
       } else if (projection.state === "unavailable") {
         unavailable = true;
+      } else if (projection.state === "denied_record") {
+        deniedRecordId = row.recordId;
       }
-      after = { recordId: row.recordId, revision: row.revision };
-      scanned++;
     }
-    if (rows.length < limit) break;
+    if (rows.length < limit) return page();
+    const last = rows.at(-1);
+    if (!last) return page();
+    seek =
+      last.recordId === deniedRecordId
+        ? { beforeRecordId: last.recordId }
+        : { recordId: last.recordId, revision: last.revision, inclusive: false };
   }
-  return page(false);
+  if (await hasMoreKnowledgeHistory(session.tx, userId, recordId, seek))
+    throw new AppError("service_unavailable", "This memory page is temporarily unavailable.");
+  return page();
 }

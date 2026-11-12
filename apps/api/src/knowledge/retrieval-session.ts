@@ -36,7 +36,7 @@ const cursorLifetimeMs = 15 * 60 * 1000;
 const cursorCommon = { binding: z.string(), expiresAt: z.int() };
 const cursorPayload = z.union([
   z.object({ ...cursorCommon, candidates: z.string(), offset: z.int().positive() }).strict(),
-  z.object({ ...cursorCommon, position: knowledgeRecordReferenceSchema }).strict(),
+  z.object({ ...cursorCommon, start: knowledgeRecordReferenceSchema }).strict(),
 ]);
 
 function changed() {
@@ -140,10 +140,10 @@ export function createKnowledgeRetrievalSession({
           };
         },
         historyCursor() {
-          if (previous && !("position" in previous)) throw changed();
+          if (previous && !("start" in previous)) throw changed();
           return {
-            after: previous?.position ?? null,
-            encode: (position) => codec.encode({ binding, expiresAt, position }),
+            start: previous?.start ?? null,
+            encode: (start) => codec.encode({ binding, expiresAt, start }),
           };
         },
       });
@@ -162,7 +162,7 @@ export type KnowledgeRetrievalSession = {
   authorizedScopes: AccessScope[];
   cursor(candidates: string): { offset: number; encode(offset: number): string };
   historyCursor(): {
-    after: KnowledgeRecordReference | null;
+    start: KnowledgeRecordReference | null;
     encode(position: KnowledgeRecordReference): string;
   };
 };

@@ -239,8 +239,8 @@ export function createKnowledgeSearchService(dependencies: KnowledgeRetrievalDep
           );
           if (disclosure.state === "denied")
             throw new AppError("forbidden", "The memory history is unavailable for this purpose.");
-          return pageKnowledgeHistory(session, principal.userId, input.recordId, (revision) =>
-            access.projectForRetrieval(tx, principal, revision, input.purpose),
+          return pageKnowledgeHistory(session, principal.userId, input.recordId, (row) =>
+            access.projectForRetrieval(tx, principal, projectKnowledgeRevision(row), input.purpose),
           );
         },
       );

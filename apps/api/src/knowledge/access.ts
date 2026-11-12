@@ -32,7 +32,7 @@ import {
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -325,11 +325,35 @@ export function currentKnowledgeForRetrieval(
   );
 }
 
+export type KnowledgeHistorySeek =
+  | (KnowledgeRecordReference & { inclusive: boolean })
+  | { beforeRecordId: string };
+
+function knowledgeHistoryWhere(
+  userId: string,
+  recordId: string | undefined,
+  seek: KnowledgeHistorySeek | null,
+) {
+  let boundary: SQL | undefined;
+  if (seek && "beforeRecordId" in seek) {
+    boundary = lt(knowledgeRevisions.recordId, seek.beforeRecordId);
+  } else if (seek) {
+    const row = sql`(${knowledgeRevisions.recordId}, ${knowledgeRevisions.revision})`;
+    const position = sql`(${seek.recordId}::uuid, ${seek.revision}::integer)`;
+    boundary = seek.inclusive ? sql`${row} <= ${position}` : sql`${row} < ${position}`;
+  }
+  return and(
+    eq(knowledgeRevisions.userId, userId),
+    recordId ? eq(knowledgeRevisions.recordId, recordId) : undefined,
+    boundary,
+  );
+}
+
 /** Tombstones have no revision rows and cannot contribute to history or exports. */
 export function ownedKnowledgeHistory(
   tx: KnowledgeTransaction,
   userId: string,
-  options: { recordId?: string | undefined; after: KnowledgeRecordReference | null; limit: number },
+  options: { recordId: string | undefined; seek: KnowledgeHistorySeek | null; limit: number },
 ) {
   return tx
     .select({
@@ -346,18 +370,23 @@ export function ownedKnowledgeHistory(
         eq(knowledgeRevisionMetadata.revision, knowledgeRevisions.revision),
       ),
     )
-    .where(
-      and(
-        eq(knowledgeRevisions.userId, userId),
-        options.recordId ? eq(knowledgeRevisions.recordId, options.recordId) : undefined,
-        options.after
-          ? sql`(${knowledgeRevisions.recordId}, ${knowledgeRevisions.revision})
-          < (${options.after.recordId}::uuid, ${options.after.revision}::integer)`
-          : undefined,
-      ),
-    )
+    .where(knowledgeHistoryWhere(userId, options.recordId, options.seek))
     .orderBy(desc(knowledgeRevisions.recordId), desc(knowledgeRevisions.revision))
     .limit(options.limit);
+}
+
+export async function hasMoreKnowledgeHistory(
+  tx: KnowledgeTransaction,
+  userId: string,
+  recordId: string | undefined,
+  seek: KnowledgeHistorySeek | null,
+) {
+  const [remaining] = await tx
+    .select({ recordId: knowledgeRevisions.recordId })
+    .from(knowledgeRevisions)
+    .where(knowledgeHistoryWhere(userId, recordId, seek))
+    .limit(1);
+  return remaining !== undefined;
 }
 
 export async function knowledgeClaimRevisions(

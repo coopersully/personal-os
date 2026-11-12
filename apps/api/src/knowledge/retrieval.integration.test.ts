@@ -7,6 +7,7 @@ import {
   goals,
   knowledgeContextUses,
   knowledgeOwnerEpochs,
+  knowledgeRecords,
   knowledgeRevisionMetadata,
   knowledgeRevisions,
   migrateDatabase,
@@ -77,6 +78,28 @@ describe("purpose-bound memory retrieval", () => {
     await database?.close();
     await container?.stop();
   });
+
+  async function extendFixtureHistory(userId: string, recordId: string) {
+    const [first] = await database.db
+      .select({ snapshot: knowledgeRevisions.snapshot })
+      .from(knowledgeRevisions)
+      .where(eq(knowledgeRevisions.recordId, recordId));
+    if (!first) throw new Error("Expected the original fixture revision.");
+    await database.db.transaction(async (tx) => {
+      await tx.insert(knowledgeRevisions).values(
+        Array.from({ length: 101 }, (_, i) => ({
+          userId: userId,
+          recordId: recordId,
+          revision: i + 2,
+          snapshot: { ...first.snapshot, revision: i + 2 },
+        })),
+      );
+      await tx
+        .update(knowledgeRecords)
+        .set({ revision: 102 })
+        .where(eq(knowledgeRecords.id, recordId));
+    });
+  }
 
   async function fixture() {
     const userId = randomUUID();
@@ -813,6 +836,65 @@ describe("purpose-bound memory retrieval", () => {
         }),
       }),
     ]);
+  });
+
+  it("does not expose a continuation for more than 100 denied export revisions", async () => {
+    const f = await fixture();
+    const source = await f.save(
+      fact("available source", {
+        purposes: ["planning", "review", "recovery"],
+      }),
+    );
+    const copy = await f.save(
+      fact("denied copy fixture", {
+        evidence: [{ type: "domain_record", domain: "knowledge", id: source.id, revision: 1 }],
+      }),
+    );
+    await extendFixtureHistory(f.owner.userId, copy.id);
+    await f.lifecycle.mutate(f.owner, {
+      action: "restrict",
+      recordId: source.id,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      restrictions: { purposes: ["recovery"] },
+    });
+    const page = await f.exporter.exportPage(f.owner, {});
+    expect(page.nextCursor).toBeNull();
+    expect(page.state).toBe("available");
+    expect(page.items.map(({ id, revision }) => ({ id, revision }))).toEqual([
+      { id: source.id, revision: 2 },
+      { id: source.id, revision: 1 },
+    ]);
+    expect(JSON.stringify(page)).not.toContain("denied copy fixture");
+  });
+
+  it("reports unavailable when a bounded history scan cannot verify completion", async () => {
+    const f = await fixture();
+    const goalId = randomUUID();
+    await database.db
+      .insert(goals)
+      .values({ id: goalId, userId: f.owner.userId, title: "Retired goal" });
+    const record = await f.save(fact("unused", { content: { kind: "goal", value: { goalId } } }));
+    await extendFixtureHistory(f.owner.userId, record.id);
+    await f.lifecycle.mutate(f.owner, {
+      action: "revise",
+      recordId: record.id,
+      expectedRevision: 102,
+      mutationKey: randomUUID(),
+      content: fact("current independent detail").content,
+    });
+    await database.db.delete(goals).where(eq(goals.id, goalId));
+
+    await expect(f.exporter.exportPage(f.owner, {})).rejects.toMatchObject({
+      code: "service_unavailable",
+      status: 503,
+    });
+    await expect(
+      f.search.history(f.owner, { ...planning, recordId: record.id }),
+    ).rejects.toMatchObject({
+      code: "service_unavailable",
+      status: 503,
+    });
   });
 
   it("exports owner-only pages including permitted history and invalidates them after an epoch change", async () => {

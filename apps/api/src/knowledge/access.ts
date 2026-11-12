@@ -17,6 +17,7 @@ import {
 import {
   type AccessScope,
   type KnowledgeDerivationKind,
+  type KnowledgeQuery,
   type KnowledgeReadInput,
   type KnowledgeRecord,
   type KnowledgeRecordSnapshot,
@@ -30,7 +31,7 @@ import {
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
 } from "@personal-os/domain";
-import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -292,6 +293,59 @@ function currentRevisions(tx: KnowledgeTransaction) {
     );
 }
 
+/** Owner-scoped rows only; callers still project live disclosure before ranking. */
+export function currentKnowledgeForRetrieval(
+  tx: KnowledgeTransaction,
+  principal: Principal,
+  query: Pick<KnowledgeQuery, "purpose" | "workspace" | "kind">,
+  authorizedScopes: AccessScope[],
+) {
+  const snapshot = knowledgeRevisions.snapshot;
+  const workspace = sql`(${snapshot}->'scope'->>'workspace')`;
+  const kind = sql`(${snapshot}->'content'->>'kind')`;
+  const scopes = sql`${JSON.stringify(authorizedScopes)}::jsonb`;
+  return currentRevisions(tx).where(
+    and(
+      eq(knowledgeRecords.userId, principal.userId),
+      sql`${snapshot}->'purposes' @> ${JSON.stringify([query.purpose])}::jsonb`,
+      query.workspace
+        ? or(sql`${workspace} IS NULL`, sql`${workspace} = ${query.workspace}`)
+        : undefined,
+      query.kind ? sql`${kind} = ${query.kind}` : undefined,
+      principal.actorType === "agent"
+        ? and(
+            sql`${snapshot}->>'sensitivity' = 'standard'`,
+            sql`(${snapshot}->'requiredReadScopes') <@ ${scopes}`,
+            sql`(${workspace} IS NULL OR ${scopes} ? (${workspace} || ':read'))`,
+            authorizedScopes.includes("goals:read") ? undefined : sql`${kind} <> 'goal'`,
+          )
+        : undefined,
+    ),
+  );
+}
+
+/** Tombstones have no revision rows and cannot contribute to history or exports. */
+export function ownedKnowledgeHistory(tx: KnowledgeTransaction, userId: string, recordId?: string) {
+  return tx
+    .select(revisionSelection)
+    .from(knowledgeRevisions)
+    .leftJoin(
+      knowledgeRevisionMetadata,
+      and(
+        eq(knowledgeRevisionMetadata.userId, knowledgeRevisions.userId),
+        eq(knowledgeRevisionMetadata.recordId, knowledgeRevisions.recordId),
+        eq(knowledgeRevisionMetadata.revision, knowledgeRevisions.revision),
+      ),
+    )
+    .where(
+      and(
+        eq(knowledgeRevisions.userId, userId),
+        recordId ? eq(knowledgeRevisions.recordId, recordId) : undefined,
+      ),
+    )
+    .orderBy(asc(knowledgeRevisions.recordId), desc(knowledgeRevisions.revision));
+}
+
 export async function knowledgeClaimRevisions(
   tx: KnowledgeTransaction,
   userId: string,
@@ -443,10 +497,15 @@ type DisclosureProjection = {
 };
 type ReferenceState = { revision: KnowledgeRevision; projection: DisclosureProjection };
 
-function supportsClaim(reference: ReferenceState | undefined, expectedRevision?: number) {
+function supportsClaim(
+  reference: ReferenceState | undefined,
+  expectedRevision: number | undefined,
+  at: Date | undefined,
+) {
   return (
     reference?.projection.evidenceAvailable === true &&
     !reference.projection.stale &&
+    (!at || revisionIsCurrent(reference.revision.snapshot, at)) &&
     (expectedRevision === undefined || reference.revision.snapshot.revision === expectedRevision) &&
     !["disputed", "expired", "superseded"].includes(reference.revision.snapshot.status)
   );
@@ -492,7 +551,7 @@ export function createKnowledgeAccess(now: () => Date) {
     principal: Principal,
     required: AccessScope[],
   ) {
-    if (principal.actorType === "user") return;
+    if (principal.actorType === "user") return { scopes: [], connectionId: null };
     const [token] = await tx
       .select()
       .from(accessTokens)
@@ -505,6 +564,10 @@ export function createKnowledgeAccess(now: () => Date) {
         "forbidden",
         "This credential lacks the required knowledge or source scope.",
       );
+    return {
+      scopes: [...new Set(token.scopes.filter((scope) => principal.scopes.has(scope)))].sort(),
+      connectionId: token.authorizationConnectionId,
+    };
   }
 
   async function liveSource(
@@ -548,6 +611,7 @@ export function createKnowledgeAccess(now: () => Date) {
     purpose: Purpose,
     options: {
       pendingReceipt?: boolean;
+      retrieval?: boolean;
       ancestors?: ReadonlySet<string>;
       checked?: Map<string, DisclosureProjection>;
     } = {},
@@ -604,7 +668,7 @@ export function createKnowledgeAccess(now: () => Date) {
       const source = await findOwnedKnowledgeRevision(tx, principal.userId, id);
       if (!source) continue;
       try {
-        if (principal.actorType === "agent")
+        if (principal.actorType === "agent" || options.retrieval)
           preserveKnowledgeDisclosure({ ...snapshot, purposes: [purpose] }, source.snapshot);
         if (
           content.kind === "entity_meaning" &&
@@ -612,10 +676,19 @@ export function createKnowledgeAccess(now: () => Date) {
           !source.snapshot.purposes.includes(content.value.purpose)
         )
           throw new AppError("forbidden", "The entity source is unavailable for that purpose.");
-        const projection = await disclose(tx, principal, source, purpose, { ancestors, checked });
+        const projection = await disclose(tx, principal, source, purpose, {
+          ancestors,
+          checked,
+          ...(options.retrieval ? { retrieval: true } : {}),
+        });
         referenceStates.set(id, { revision: source, projection });
       } catch (error) {
-        if (principal.actorType === "agent" || !isKnowledgeDisclosureError(error)) throw error;
+        if (
+          principal.actorType === "agent" ||
+          options.retrieval ||
+          !isKnowledgeDisclosureError(error)
+        )
+          throw error;
       }
     }
 
@@ -628,10 +701,12 @@ export function createKnowledgeAccess(now: () => Date) {
       (id) => !activeEdges.some((edge) => edge.sourceRecordId === id),
     );
     const sources: KnowledgeSource[] = [];
+    const evidenceAt = options.retrieval ? now() : undefined;
     let availableSupport =
       activeEdges.some((edge) =>
-        supportsClaim(referenceStates.get(edge.sourceRecordId), edge.sourceRevision),
-      ) || implicitCopies.some((id) => supportsClaim(referenceStates.get(id)));
+        supportsClaim(referenceStates.get(edge.sourceRecordId), edge.sourceRevision, evidenceAt),
+      ) ||
+      implicitCopies.some((id) => supportsClaim(referenceStates.get(id), undefined, evidenceAt));
     let supportStale =
       activeEdges.some((edge) =>
         supportChanged(referenceStates.get(edge.sourceRecordId), edge.sourceRevision),
@@ -641,7 +716,7 @@ export function createKnowledgeAccess(now: () => Date) {
       let available: boolean;
       if (evidence.type === "domain_record" && evidence.domain === "knowledge") {
         const referenced = referenceStates.get(evidence.id);
-        available = supportsClaim(referenced, evidence.revision);
+        available = supportsClaim(referenced, evidence.revision, evidenceAt);
         supportStale ||= supportChanged(referenced, evidence.revision);
       } else {
         available = await liveSource(tx, principal.userId, evidence);
@@ -654,7 +729,12 @@ export function createKnowledgeAccess(now: () => Date) {
     const structuralAvailable =
       !missingGoal &&
       structuralIds.every((id) => referenceStates.get(id)?.projection.structuralAvailable === true);
-    if (principal.actorType === "agent" && !options.ancestors && !structuralAvailable)
+    if (
+      principal.actorType === "agent" &&
+      !options.ancestors &&
+      !structuralAvailable &&
+      !options.retrieval
+    )
       throw new AppError("not_found", "The knowledge source is unavailable.");
     const needsSupport = activeEdges.length > 0 || implicitCopies.length > 0 || sources.length > 0;
     const ruleSupport = await knowledgeSelectionSupport(tx, principal.userId, revision);
@@ -689,7 +769,23 @@ export function createKnowledgeAccess(now: () => Date) {
     revision: KnowledgeRevision,
     purpose: Purpose,
   ): Promise<KnowledgeRecord> {
-    const { sources, evidenceAvailable, stale } = await disclose(tx, principal, revision, purpose);
+    return presentProjection(
+      tx,
+      principal,
+      revision,
+      purpose,
+      await disclose(tx, principal, revision, purpose),
+    );
+  }
+
+  async function presentProjection(
+    tx: KnowledgeTransaction,
+    principal: Principal,
+    revision: KnowledgeRevision,
+    purpose: Purpose,
+    { sources, evidenceAvailable, stale }: DisclosureProjection,
+    retrieval = false,
+  ): Promise<KnowledgeRecord> {
     const { snapshot, metadata, claimKey } = revision;
     const conflictRecordIds: string[] = [];
     if (claimKey && snapshot.status !== "superseded" && snapshot.status !== "expired") {
@@ -709,7 +805,7 @@ export function createKnowledgeAccess(now: () => Date) {
           ) === value
         )
           continue;
-        if (await isDisclosable(tx, principal, other, purpose))
+        if (await isDisclosable(tx, principal, other, purpose, retrieval))
           conflictRecordIds.push(other.snapshot.id);
       }
     }
@@ -717,7 +813,7 @@ export function createKnowledgeAccess(now: () => Date) {
       ? await findOwnedKnowledgeRevision(tx, principal.userId, metadata.supersededBy)
       : null;
     const supersededBy =
-      replacement && (await isDisclosable(tx, principal, replacement, purpose))
+      replacement && (await isDisclosable(tx, principal, replacement, purpose, retrieval))
         ? replacement.snapshot.id
         : null;
     return {
@@ -742,17 +838,57 @@ export function createKnowledgeAccess(now: () => Date) {
     principal: Principal,
     revision: KnowledgeRevision,
     purpose: Purpose,
+    retrieval = false,
   ) {
     try {
-      await disclose(tx, principal, revision, purpose);
-      return true;
+      const projection = await disclose(tx, principal, revision, purpose, { retrieval });
+      return (
+        !retrieval ||
+        (projection.evidenceAvailable &&
+          !projection.stale &&
+          revisionIsCurrent(revision.snapshot, now()))
+      );
     } catch (error) {
       if (isKnowledgeDisclosureError(error)) return false;
       throw error;
     }
   }
 
-  return { authorize, disclose, goalAvailable, isDisclosable, liveSource, present };
+  async function projectForRetrieval(
+    tx: KnowledgeTransaction,
+    principal: Principal,
+    revision: KnowledgeRevision,
+    purpose: Purpose,
+  ): Promise<
+    { state: "denied" | "unavailable" } | { state: "available"; record: KnowledgeRecord }
+  > {
+    let projection: DisclosureProjection;
+    try {
+      projection = await disclose(tx, principal, revision, purpose, { retrieval: true });
+    } catch (error) {
+      if (isKnowledgeDisclosureError(error)) return { state: "denied" };
+      throw error;
+    }
+    if (!projection.evidenceAvailable) return { state: "unavailable" };
+    const record = await presentProjection(tx, principal, revision, purpose, projection, true);
+    if (
+      record.validUntil &&
+      Date.parse(record.validUntil) <= now().getTime() &&
+      (record.status === "active" || record.status === "proposed")
+    )
+      record.status = "expired";
+    return { state: "available", record };
+  }
+
+  return {
+    authorize,
+    disclose,
+    goalAvailable,
+    isDisclosable,
+    liveSource,
+    present,
+    projectForRetrieval,
+  };
 }
 
 function isKnowledgeDisclosureError(error: unknown) {
@@ -770,5 +906,15 @@ export function knowledgeValidityOverlaps(
   const end = (value: string | null) => (value ? Date.parse(value) : Number.POSITIVE_INFINITY);
   return (
     start(left.validFrom) < end(right.validUntil) && start(right.validFrom) < end(left.validUntil)
+  );
+}
+
+export function revisionIsCurrent(
+  revision: Pick<KnowledgeRecordSnapshot, "validFrom" | "validUntil">,
+  at: Date,
+) {
+  return (
+    (!revision.validFrom || Date.parse(revision.validFrom) <= at.getTime()) &&
+    (!revision.validUntil || Date.parse(revision.validUntil) > at.getTime())
   );
 }

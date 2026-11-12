@@ -282,11 +282,19 @@ export async function prepareKnowledgeRevision({
         (source.classification === "owner_statement" ||
           source.classification === "agent_recorded_statement"),
     );
+  // Editing a learned value's metadata confirms the same value and retains its provenance.
+  const retainedSelection =
+    retainSupport && principal.actorType === "user"
+      ? current.metadata.selectionGeneration
+      : undefined;
   const origin =
-    submitted.kind === "inference" || (principal.actorType === "agent" && !stated)
+    retainedSelection !== undefined ||
+    submitted.kind === "inference" ||
+    (principal.actorType === "agent" && !stated)
       ? "inferred"
       : "stated";
-  const generatedInference = origin === "inferred" && submitted.kind !== "inference";
+  const generatedInference =
+    origin === "inferred" && submitted.kind !== "inference" && retainedSelection === undefined;
   const content: KnowledgeRecordSnapshot["content"] = generatedInference
     ? {
         kind: "inference",
@@ -302,7 +310,7 @@ export async function prepareKnowledgeRevision({
   const privateProposal = principal.actorType === "agent" && input.sensitivity === "sensitive";
   const status =
     privateProposal ||
-    origin === "inferred" ||
+    (origin === "inferred" && retainedSelection === undefined) ||
     asProposal ||
     (snapshot !== undefined && principal.actorType === "agent")
       ? "proposed"
@@ -311,6 +319,7 @@ export async function prepareKnowledgeRevision({
     ...emptyKnowledgeMetadata,
     origin,
     generatedInference,
+    ...(retainedSelection === undefined ? {} : { selectionGeneration: retainedSelection }),
     acceptance:
       status === "active" && principal.actorType === "user"
         ? ownerKnowledgeAcceptance(principal, sources, at)

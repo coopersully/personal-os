@@ -172,9 +172,22 @@ describe("knowledge preference learning", () => {
     });
   });
 
-  it("requires fresh evidence after an explicit reset of owner rejection", async () => {
+  it.each([
+    "rule",
+    "owner",
+  ] as const)("requires fresh evidence after reset of a rejected %s acceptance", async (kind) => {
     const f = await fixture();
-    const accepted = await f.threeDays();
+    let accepted = await f.threeDays();
+    if (kind === "owner") {
+      accepted = knowledgeReceiptSchema.parse(
+        await f.lifecycle.mutate(f.human, {
+          action: "confirm",
+          recordId: accepted.id,
+          expectedRevision: accepted.revision,
+          mutationKey: randomUUID(),
+        }),
+      ).record;
+    }
     await f.lifecycle.mutate(f.human, {
       action: "dispute",
       recordId: accepted.id,
@@ -364,6 +377,31 @@ describe("knowledge preference learning", () => {
     });
   });
 
+  it("preserves inferred provenance when the owner edits validity without replacing evidence", async () => {
+    const f = await fixture();
+    const accepted = await f.threeDays();
+    const edited = knowledgeReceiptSchema.parse(
+      await f.lifecycle.mutate(f.human, {
+        action: "revise",
+        recordId: accepted.id,
+        expectedRevision: accepted.revision,
+        mutationKey: randomUUID(),
+        content: accepted.content,
+        validity: { validFrom: accepted.validFrom, validUntil: "2026-02-01T01:00:00Z" },
+      }),
+    ).record;
+    expect(edited).toMatchObject({
+      status: "active",
+      origin: "inferred",
+      content: accepted.content,
+      sources: accepted.sources,
+      acceptance: { kind: "owner", evidenceIds: accepted.sources.map(({ id }) => id) },
+      validUntil: "2026-02-01T01:00:00Z",
+      reviewAt: null,
+    });
+    expect(await f.read(accepted.id)).toEqual(edited);
+  });
+
   it("refreshes overdue format inference with three fresh supporting dates", async () => {
     const f = await fixture();
     const selectFormat = async () => {
@@ -449,23 +487,50 @@ describe("knowledge preference learning", () => {
     });
   });
 
-  it("does not auto-accept through a contrary proposal or allow callers to forge a selection source", async () => {
-    const f = await fixture();
+  async function agentFor(userId: string): Promise<Principal> {
     const actorId = randomUUID();
     const scopes = ["knowledge:read", "knowledge:write"] as const;
     await database.db.insert(accessTokens).values({
       id: actorId,
-      userId: f.human.userId,
+      userId,
       name: "Knowledge caller",
       tokenHash: hashToken(randomUUID()),
       scopes: [...scopes],
     });
-    const agent: Principal = {
+    return {
       actorType: "agent",
       actorId,
-      userId: f.human.userId,
+      userId,
       scopes: new Set(scopes),
     };
+  }
+
+  it("accepts after a contrary proposal's validity ends without reporting a conflict", async () => {
+    const f = await fixture();
+    const agent = await agentFor(f.human.userId);
+    const contrary = await f.records.create(agent, {
+      mutationKey: randomUUID(),
+      content: knowledgePreferenceContent({ key: "presentation.detail", value: "detailed" }),
+      scope: { workspace: null },
+      sensitivity: "standard",
+      purposes: ["planning"],
+      evidence: [],
+      relatedRecordIds: [],
+      validity: { validFrom: null, validUntil: "2026-01-03T01:00:00Z" },
+    });
+    const accepted = await f.threeDays();
+    expect(accepted).toMatchObject({
+      status: "active",
+      acceptance: { kind: "evidence_rule" },
+      validFrom: "2026-01-03T01:00:00.000Z",
+      conflictRecordIds: [],
+    });
+    expect(await f.read(contrary.recordId)).toMatchObject({ conflictRecordIds: [] });
+  });
+
+  it("does not auto-accept through a contrary proposal or allow callers to forge a selection source", async () => {
+    const f = await fixture();
+    const agent = await agentFor(f.human.userId);
     const contrary = {
       mutationKey: randomUUID(),
       content: knowledgePreferenceContent({ key: "presentation.detail", value: "detailed" }),
@@ -507,6 +572,34 @@ describe("knowledge preference learning", () => {
       relatedRecordIds: [],
     });
     expect(await f.learning.recordSelection(f.human, recorded.input)).toEqual(recorded.result);
+  });
+
+  it("returns a controlled conflict when a generic receipt already uses a pending interaction ID", async () => {
+    const f = await fixture();
+    const { sourceEventId } = await f.learning.issueSelectionInteraction(f.human);
+    await f.records.create(f.human, {
+      mutationKey: sourceEventId,
+      content: knowledgePreferenceContent({ key: "presentation.format", value: "bullets" }),
+      scope: { workspace: null },
+      sensitivity: "standard",
+      purposes: ["planning"],
+      evidence: [],
+      relatedRecordIds: [],
+    });
+    const epoch = await f.epoch();
+    await expect(
+      f.learning.recordSelection(f.human, {
+        sourceEventId,
+        key: "presentation.detail",
+        value: "concise",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await f.epoch()).toBe(epoch);
+    const [interaction] = await database.db
+      .select()
+      .from(knowledgeSelectionInteractions)
+      .where(eq(knowledgeSelectionInteractions.id, sourceEventId));
+    expect(interaction).toMatchObject({ occurredAt: null });
   });
 
   it("binds interaction admission to a live human session, strict input and one committed choice", async () => {

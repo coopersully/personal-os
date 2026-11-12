@@ -44,7 +44,9 @@ import {
   emptyKnowledgeMetadata,
   type KnowledgeTransaction,
   knowledgeClaimRevisions,
+  knowledgeRevisionDerivations,
   knowledgeSelectionSupport,
+  knowledgeValidityOverlaps,
   lockKnowledgeOwner,
   readKnowledgeEpoch,
   requireKnowledgeOwner,
@@ -137,8 +139,23 @@ async function evaluatePreference(
       snapshot.status !== "expired" &&
       (snapshot.validUntil === null || Date.parse(snapshot.validUntil) > at.getTime()),
   );
-  if (candidates.some(({ metadata }) => metadata.acceptance?.kind === "owner")) return;
   const current = candidates.find(({ metadata }) => metadata.selectionGeneration !== undefined);
+  const previousStart = current?.snapshot.validFrom;
+  const validity = {
+    validFrom:
+      previousStart && Date.parse(previousStart) > at.getTime() ? previousStart : at.toISOString(),
+    validUntil: current?.snapshot.validUntil ?? null,
+  };
+  const overlapping = candidates.filter(({ snapshot }) =>
+    knowledgeValidityOverlaps(validity, snapshot),
+  );
+  if (
+    overlapping.some(
+      ({ snapshot, metadata }) =>
+        snapshot.status === "active" && metadata.acceptance?.kind === "owner",
+    )
+  )
+    return;
   if (current?.metadata.disputedBy === "agent") return;
   if (suppression.suppressed && current?.snapshot.status !== "active") return;
   const evidence = await selectionEvidence(tx, userId, key, suppression.generation, at);
@@ -163,7 +180,7 @@ async function evaluatePreference(
         },
         metadata: current.metadata,
         claimKey,
-        derivations: [],
+        derivations: await knowledgeRevisionDerivations(tx, userId, current),
         newSources: [],
       };
       await writeKnowledgeRevision(tx, principal, write, at);
@@ -188,7 +205,7 @@ async function evaluatePreference(
   const selection = knowledgePreferenceSelectionSchema.parse({ key, value: evidence[0]?.value });
   const content = knowledgePreferenceContent(selection);
   const otherValue = JSON.stringify(content.value.value);
-  const conflicts = candidates.some(
+  const conflicts = overlapping.some(
     ({ snapshot, metadata }) =>
       snapshot.id !== current?.snapshot.id &&
       JSON.stringify(
@@ -236,7 +253,7 @@ async function evaluatePreference(
   const snapshot = {
     id: recordId,
     author: { actorId: principal.actorId, actorType: "user" as const },
-    requiredReadScopes: ["knowledge:read" as const],
+    requiredReadScopes: current?.snapshot.requiredReadScopes ?? ["knowledge:read" as const],
     schemaVersion: 1 as const,
     content,
     scope: { workspace: null },
@@ -244,12 +261,11 @@ async function evaluatePreference(
     purposes: [...selectionPurposes],
     confidence: 0,
     status: accepts ? ("active" as const) : ("proposed" as const),
-    validFrom: null,
-    validUntil: null,
+    ...validity,
     reviewAt: accepts ? new Date(at.getTime() + selectionReviewMs).toISOString() : null,
     revision: (current?.snapshot.revision ?? 0) + 1,
     sources,
-    relatedRecordIds: [],
+    relatedRecordIds: current?.snapshot.relatedRecordIds ?? [],
     createdAt: current?.snapshot.createdAt ?? at.toISOString(),
   };
   await writeKnowledgeRevision(
@@ -259,8 +275,8 @@ async function evaluatePreference(
       snapshot,
       metadata: {
         ...emptyKnowledgeMetadata,
-        inheritedRecordIds: [],
-        inheritedSourceIds: [],
+        inheritedRecordIds: current?.metadata.inheritedRecordIds ?? [],
+        inheritedSourceIds: current?.metadata.inheritedSourceIds ?? [],
         origin: "inferred",
         selectionGeneration: suppression.generation,
         acceptance: accepts
@@ -273,7 +289,7 @@ async function evaluatePreference(
           : null,
       },
       claimKey,
-      derivations: [],
+      derivations: current ? await knowledgeRevisionDerivations(tx, userId, current) : [],
       newSources: sources.filter(({ id }) => !knownIds.has(id)),
     },
     at,
@@ -328,6 +344,15 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
         const [interaction] = await tx.select().from(interactions).where(match).for("update");
         if (!interaction)
           throw new AppError("not_found", "The selection interaction was not found.");
+        const [receipt] = await tx
+          .select()
+          .from(knowledgeReceipts)
+          .where(
+            and(
+              eq(knowledgeReceipts.userId, userId),
+              eq(knowledgeReceipts.mutationKey, input.sourceEventId),
+            ),
+          );
         if (interaction.occurredAt) {
           if (interaction.key !== input.key || interaction.value !== input.value)
             throw new AppError(
@@ -335,23 +360,17 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
               "This interaction already recorded a different selection.",
             );
           // The committed event owns replay. Ignore an unrelated record mutation with the same key.
-          const [receipt] = await tx
-            .select()
-            .from(knowledgeReceipts)
-            .where(
-              and(
-                eq(knowledgeReceipts.userId, userId),
-                eq(knowledgeReceipts.mutationKey, input.sourceEventId),
-                eq(knowledgeReceipts.requestHash, requestHash),
-              ),
-            );
-          return receipt ? presentKnowledgeReceipt(tx, access, principal, receipt) : recorded;
+          return receipt?.requestHash === requestHash
+            ? presentKnowledgeReceipt(tx, access, principal, receipt)
+            : recorded;
         }
         if (at < interaction.issuedAt || at >= interaction.expiresAt)
           throw new AppError(
             "conflict",
             "This selection interaction is outside its admission window.",
           );
+        if (receipt)
+          throw new AppError("conflict", "This interaction ID was used for another mutation.");
         const { generation } = await selectionSuppression(tx, userId, input.key);
         await tx
           .update(interactions)
@@ -374,7 +393,7 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
         );
         await bumpKnowledgeEpoch(tx, userId);
         if (!revision) return recorded;
-        const receipt = await writeKnowledgeReceipt(
+        const selectionReceipt = await writeKnowledgeReceipt(
           tx,
           principal,
           {
@@ -384,7 +403,7 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
           },
           revision,
         );
-        return presentKnowledgeReceipt(tx, access, principal, receipt);
+        return presentKnowledgeReceipt(tx, access, principal, selectionReceipt);
       });
     },
 

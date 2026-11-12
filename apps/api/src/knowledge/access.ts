@@ -304,6 +304,7 @@ export function legacyKnowledgeCopiedRecordIds(snapshot: KnowledgeRecordSnapshot
 
 type DisclosureProjection = {
   sources: KnowledgeSource[];
+  structuralAvailable: boolean;
   evidenceAvailable: boolean;
   supportStale: boolean;
 };
@@ -489,7 +490,8 @@ export function createKnowledgeAccess(now: () => Date) {
     const missingGoal =
       content.kind === "goal" && !(await goalAvailable(tx, principal.userId, content.value.goalId));
     const structuralAvailable =
-      !missingGoal && structuralIds.every((id) => referenceStates.has(id));
+      !missingGoal &&
+      structuralIds.every((id) => referenceStates.get(id)?.projection.structuralAvailable === true);
     if (principal.actorType === "agent" && !options.ancestors && !structuralAvailable)
       throw new AppError("not_found", "The knowledge source is unavailable.");
     const needsSupport = activeEdges.length > 0 || implicitCopies.length > 0 || sources.length > 0;
@@ -500,6 +502,7 @@ export function createKnowledgeAccess(now: () => Date) {
       );
     const result = {
       sources,
+      structuralAvailable,
       evidenceAvailable:
         structuralAvailable &&
         (independentlyStated || (!supportStale && (!needsSupport || availableSupport))),

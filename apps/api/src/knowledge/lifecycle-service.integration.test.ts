@@ -431,6 +431,59 @@ describe("knowledge lifecycle", () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it("blocks relationship reads and replays after a required endpoint loses its canonical goal", async () => {
+    const { human, agent } = await fixture(["knowledge:read", "knowledge:write", "goals:read"]);
+    const [goal] = await database.db
+      .insert(goals)
+      .values({ userId: human.userId, title: "Canonical endpoint" })
+      .returning();
+    if (!goal) throw new Error("Goal fixture was not created.");
+    const endpoint = await save(
+      human,
+      input("Tuesday", {
+        content: { kind: "goal", value: { goalId: goal.id } },
+      }),
+    );
+    const other = await save(human, input("Friday"));
+    const request = input("Wednesday", {
+      evidence: [],
+      content: {
+        kind: "relationship",
+        value: {
+          subjectId: endpoint.recordId,
+          objectId: other.recordId,
+          relationship: "supports",
+          direction: "directed",
+        },
+      },
+    });
+    const owned = await save(human, request);
+    const agentRequest = { ...request, mutationKey: randomUUID() };
+    const contributed = await save(agent, agentRequest);
+    expect(await records().get(agent, { id: owned.recordId, purpose: "planning" })).toMatchObject({
+      status: "active",
+      evidenceAvailable: true,
+    });
+    expect(await records().create(agent, agentRequest)).toEqual(contributed);
+
+    await database.db.delete(goals).where(eq(goals.id, goal.id));
+    await expect(
+      records().get(agent, { id: endpoint.recordId, purpose: "planning" }),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    const outcomes = await Promise.allSettled([
+      records().get(human, { id: owned.recordId, purpose: "planning" }),
+      records().get(agent, { id: owned.recordId, purpose: "planning" }),
+      records().create(agent, agentRequest),
+    ]);
+    expect(outcomes).toMatchObject([
+      { status: "fulfilled", value: { status: "disputed", evidenceAvailable: false } },
+      { status: "rejected", reason: { status: 404 } },
+      { status: "rejected", reason: { status: 404 } },
+    ]);
+  });
+
   it("normalizes claim identifiers while retaining distinct typed values", async () => {
     const { human, agent } = await fixture();
     const first = await save(

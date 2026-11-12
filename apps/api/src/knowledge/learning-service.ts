@@ -8,8 +8,6 @@ import {
   knowledgeReceipts,
   knowledgeSelectionInteractions,
   knowledgeSources,
-  sessions,
-  users,
 } from "@personal-os/database";
 import {
   type KnowledgePreferenceKey,
@@ -34,11 +32,12 @@ import {
   localDateToIso,
   preferenceKeyForClaim,
 } from "@personal-os/domain";
-import { and, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
+  assertForgetMutationKeyUnused,
   bumpKnowledgeEpoch,
   createKnowledgeAccess,
   emptyKnowledgeMetadata,
@@ -47,10 +46,12 @@ import {
   knowledgeRevisionDerivations,
   knowledgeSelectionSupport,
   knowledgeValidityOverlaps,
-  lockKnowledgeOwner,
+  lockKnowledgeContent,
   readKnowledgeEpoch,
   requireKnowledgeOwner,
+  requireLiveKnowledgeHumanSession,
 } from "./access.js";
+import { hasKnowledgeForgetSuppression } from "./forget-suppression.js";
 import {
   selectionEvidence,
   selectionMinimumDates,
@@ -71,26 +72,6 @@ const interactions = knowledgeSelectionInteractions;
 const recorded = { outcome: "recorded" } as const;
 const selectionPurposes = ["planning", "review", "communication"] as const;
 
-async function liveHumanSession(tx: KnowledgeTransaction, principal: Principal, at: Date) {
-  requireKnowledgeOwner(principal);
-  if (!principal.sessionId || principal.actorId !== principal.userId)
-    throw new AppError("forbidden", "A signed-in human session is required.");
-  const [session] = await tx
-    .select({ sessionId: sessions.id, timeZone: users.planningTimezone })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(
-      and(
-        eq(sessions.id, principal.sessionId),
-        eq(sessions.userId, principal.userId),
-        gt(sessions.expiresAt, at),
-      ),
-    )
-    .for("share", { of: sessions });
-  if (!session) throw new AppError("forbidden", "A signed-in human session is required.");
-  return session;
-}
-
 async function readSettings(tx: KnowledgeTransaction, userId: string): Promise<KnowledgeSettings> {
   const [row] = await tx
     .select({
@@ -108,6 +89,7 @@ async function replayLearningMutation(
   mutationKey: string,
   requestHash: string,
 ) {
+  await assertForgetMutationKeyUnused(tx, userId, mutationKey);
   const [row] = await tx
     .select()
     .from(knowledgeLearningReceipts)
@@ -129,10 +111,12 @@ async function evaluatePreference(
   key: KnowledgePreferenceKey,
   enabled: boolean,
   at: Date,
+  suppressionKey: Uint8Array | undefined,
 ) {
   const { userId } = principal;
   const suppression = await selectionSuppression(tx, userId, key);
   const claimKey = knowledgePreferenceClaimKey(key);
+  if (await hasKnowledgeForgetSuppression(tx, userId, suppressionKey, claimKey)) return;
   const candidates = (await knowledgeClaimRevisions(tx, userId, claimKey)).filter(
     ({ snapshot }) =>
       snapshot.status !== "superseded" &&
@@ -297,15 +281,23 @@ async function evaluatePreference(
   return snapshot;
 }
 
-export function createKnowledgeLearningService({ db, now }: { db: Database; now: () => Date }) {
+export function createKnowledgeLearningService({
+  db,
+  now,
+  suppressionKey,
+}: {
+  db: Database;
+  now: () => Date;
+  suppressionKey?: Uint8Array;
+}) {
   const access = createKnowledgeAccess(now);
   return {
     async issueSelectionInteraction(principal: Principal): Promise<KnowledgeSelectionInteraction> {
       requireKnowledgeOwner(principal);
       return db.transaction(async (tx) => {
-        await lockKnowledgeOwner(tx, principal.userId);
+        await lockKnowledgeContent(tx, principal.userId);
         const issuedAt = now();
-        const { sessionId } = await liveHumanSession(tx, principal, issuedAt);
+        const { sessionId } = await requireLiveKnowledgeHumanSession(tx, principal, issuedAt);
         await tx
           .delete(interactions)
           .where(
@@ -333,9 +325,9 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
       const requestHash = knowledgeRequestHash(principal, { selection: input });
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeOwner(tx, userId);
+        await lockKnowledgeContent(tx, userId);
         const at = now();
-        const { sessionId, timeZone } = await liveHumanSession(tx, principal, at);
+        const { sessionId, timeZone } = await requireLiveKnowledgeHumanSession(tx, principal, at);
         const match = and(
           eq(interactions.id, input.sourceEventId),
           eq(interactions.userId, userId),
@@ -390,6 +382,7 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
           input.key,
           settings.automaticPreferenceAcceptance,
           at,
+          suppressionKey,
         );
         await bumpKnowledgeEpoch(tx, userId);
         if (!revision) return recorded;
@@ -410,8 +403,8 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
     async getSettings(principal: Principal): Promise<KnowledgeSettings> {
       requireKnowledgeOwner(principal);
       return db.transaction(async (tx) => {
-        await lockKnowledgeOwner(tx, principal.userId, "read");
-        await liveHumanSession(tx, principal, now());
+        await lockKnowledgeContent(tx, principal.userId, "read");
+        await requireLiveKnowledgeHumanSession(tx, principal, now());
         return readSettings(tx, principal.userId);
       });
     },
@@ -425,9 +418,9 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
       const requestHash = knowledgeRequestHash(principal, { settings: input });
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeOwner(tx, userId);
+        await lockKnowledgeContent(tx, userId);
         const at = now();
-        await liveHumanSession(tx, principal, at);
+        await requireLiveKnowledgeHumanSession(tx, principal, at);
         const current = await readSettings(tx, userId);
         if (await replayLearningMutation(tx, userId, input.mutationKey, requestHash))
           return current;
@@ -445,7 +438,14 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
             set: updated,
           });
         for (const key of knowledgePreferenceKeySchema.options)
-          await evaluatePreference(tx, principal, key, updated.automaticPreferenceAcceptance, at);
+          await evaluatePreference(
+            tx,
+            principal,
+            key,
+            updated.automaticPreferenceAcceptance,
+            at,
+            suppressionKey,
+          );
         await tx
           .insert(knowledgeLearningReceipts)
           .values({ userId, mutationKey: input.mutationKey, requestHash });
@@ -477,8 +477,8 @@ export function createKnowledgeLearningService({ db, now }: { db: Database; now:
       const requestHash = knowledgeRequestHash(principal, { reset: input });
       return db.transaction(async (tx) => {
         const { userId } = principal;
-        await lockKnowledgeOwner(tx, userId);
-        await liveHumanSession(tx, principal, now());
+        await lockKnowledgeContent(tx, userId);
+        await requireLiveKnowledgeHumanSession(tx, principal, now());
         const epoch = await readKnowledgeEpoch(tx, userId);
         if (await replayLearningMutation(tx, userId, input.mutationKey, requestHash))
           return { epoch };

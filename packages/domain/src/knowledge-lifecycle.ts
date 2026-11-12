@@ -60,14 +60,17 @@ export const knowledgePendingReviewReceiptSchema = z
     outcome: z.literal("pending_owner_review"),
   })
   .strict();
+export const knowledgeForgottenReceiptSchema = z
+  .object({ receiptId: idSchema, recordId: idSchema, outcome: z.literal("forgotten") })
+  .strict();
 export const knowledgeSaveResultSchema = z.discriminatedUnion("outcome", [
   knowledgeReceiptSchema,
   knowledgePendingReviewReceiptSchema,
+  knowledgeForgottenReceiptSchema,
 ]);
 export type KnowledgeSaveResult = z.infer<typeof knowledgeSaveResultSchema>;
 export const knowledgeMutationResultSchema = z.discriminatedUnion("outcome", [
   ...knowledgeSaveResultSchema.options,
-  z.object({ receiptId: idSchema, recordId: idSchema, outcome: z.literal("forgotten") }).strict(),
   z
     .object({
       receiptId: idSchema,
@@ -78,6 +81,46 @@ export const knowledgeMutationResultSchema = z.discriminatedUnion("outcome", [
     .strict(),
 ]);
 export type KnowledgeMutationResult = z.infer<typeof knowledgeMutationResultSchema>;
+
+export const knowledgeForgetPreviewInputSchema = z
+  .object({
+    recordId: idSchema,
+    cursor: z
+      .object({
+        previewId: idSchema,
+        ownerEpoch: z.int().nonnegative(),
+        recordId: idSchema,
+        revision: z.int().positive(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export const knowledgeForgetPreviewSchema = z
+  .object({
+    previewId: idSchema,
+    ownerEpoch: z.int().nonnegative(),
+    recordId: idSchema,
+    affected: z
+      .array(z.object({ recordId: idSchema, revision: z.int().positive() }).strict())
+      .max(50),
+    dependentCopyCount: z.int().nonnegative(),
+    historyCount: z.int().nonnegative(),
+    nextCursor: knowledgeForgetPreviewInputSchema.shape.cursor.unwrap().nullable(),
+  })
+  .strict();
+export const knowledgeForgetInputSchema = z
+  .object({ previewId: idSchema, ownerEpoch: z.int().nonnegative(), mutationKey: z.uuid() })
+  .strict();
+export const knowledgeForgetOperationInputSchema = z.object({ operationId: idSchema }).strict();
+export const knowledgeForgetStatusSchema = knowledgeForgetOperationInputSchema.extend({
+  status: z.enum(["pending", "blocked", "completed"]),
+});
+export type KnowledgeForgetPreviewInput = z.infer<typeof knowledgeForgetPreviewInputSchema>;
+export type KnowledgeForgetPreview = z.infer<typeof knowledgeForgetPreviewSchema>;
+export type KnowledgeForgetInput = z.infer<typeof knowledgeForgetInputSchema>;
+export type KnowledgeForgetOperationInput = z.infer<typeof knowledgeForgetOperationInputSchema>;
+export type KnowledgeForgetStatus = z.infer<typeof knowledgeForgetStatusSchema>;
 
 export const knowledgeDerivationKindSchema = z.enum([
   "source_record",

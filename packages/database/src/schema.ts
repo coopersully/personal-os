@@ -6857,7 +6857,8 @@ export const knowledgeReceipts = pgTable(
     userId: uuid("user_id").notNull(),
     recordId: uuid("record_id").notNull(),
     mutationKey: uuid("mutation_key").notNull(),
-    requestHash: text("request_hash").notNull(),
+    requestHash: text("request_hash"),
+    actorId: uuid("actor_id"),
     privateProposal: boolean("private_proposal").notNull().default(false),
   },
   (table) => [
@@ -7045,4 +7046,105 @@ export const knowledgeLearningReceipts = pgTable(
     requestHash: text("request_hash").notNull(),
   },
   (table) => [primaryKey({ columns: [table.userId, table.mutationKey] })],
+);
+
+/** The operation is both the durable worker outbox and its content-free receipt. */
+export const knowledgeForgetOperations = pgTable(
+  "knowledge_forget_operations",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id").notNull(),
+    previewId: uuid("preview_id").notNull(),
+    epoch: bigint("epoch", { mode: "number" }).notNull(),
+    mutationKey: uuid("mutation_key").notNull(),
+    status: text("status").$type<"pending" | "blocked" | "completed">().notNull(),
+    phase: text("phase").$type<"plan" | "erase" | "scrub" | "ledger">().notNull(),
+    scrubCursor: uuid("scrub_cursor"),
+    keyProof: text("key_proof").notNull(),
+    suppressionFingerprints: jsonb("suppression_fingerprints")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    deletedSelectionIds: jsonb("deleted_selection_ids").$type<string[]>().notNull().default([]),
+    failures: integer("failures").notNull().default(0),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    leaseId: uuid("lease_id"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("knowledge_forget_operations_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("knowledge_forget_operations_owner_key_idx").on(table.userId, table.mutationKey),
+    uniqueIndex("knowledge_forget_operations_active_owner_idx")
+      .on(table.userId)
+      .where(sql`${table.status} <> 'completed'`),
+    index("knowledge_forget_operations_due_idx")
+      .on(table.dueAt, table.id)
+      .where(sql`${table.status} = 'pending'`),
+    check(
+      "knowledge_forget_operations_status",
+      sql`${table.status} IN ('pending', 'blocked', 'completed')`,
+    ),
+    check(
+      "knowledge_forget_operations_phase",
+      sql`${table.phase} IN ('plan', 'erase', 'scrub', 'ledger')`,
+    ),
+    check(
+      "knowledge_forget_operations_lease",
+      sql`(${table.leaseId} IS NULL) = (${table.leaseUntil} IS NULL)`,
+    ),
+  ],
+);
+
+export const knowledgeForgetTargets = pgTable(
+  "knowledge_forget_targets",
+  {
+    userId: uuid("user_id").notNull(),
+    operationId: uuid("operation_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    erased: boolean("erased").notNull().default(false),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.recordId] }),
+    index("knowledge_forget_targets_work_idx").on(
+      table.userId,
+      table.operationId,
+      table.erased,
+      table.recordId,
+    ),
+    foreignKey({
+      name: "knowledge_forget_targets_operation_fk",
+      columns: [table.userId, table.operationId],
+      foreignColumns: [knowledgeForgetOperations.userId, knowledgeForgetOperations.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const knowledgeForgetPreviews = pgTable(
+  "knowledge_forget_previews",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id").notNull(),
+    epoch: bigint("epoch", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_forget_previews_owner_record_idx").on(table.userId, table.recordId),
+  ],
+);
+
+export const knowledgeForgetSuppressions = pgTable(
+  "knowledge_forget_suppressions",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fingerprint: text("fingerprint").notNull(),
+    keyProof: text("key_proof").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.fingerprint] })],
 );

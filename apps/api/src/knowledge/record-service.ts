@@ -31,6 +31,7 @@ import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
+  assertForgetMutationKeyUnused,
   bumpKnowledgeEpoch,
   createKnowledgeAccess,
   emptyKnowledgeMetadata,
@@ -42,10 +43,11 @@ import {
   knowledgeReferences,
   knowledgeRevisionDerivations,
   knowledgeValidityOverlaps,
-  lockKnowledgeOwner,
+  lockKnowledgeContent,
   ownedKnowledgeRevision,
   preserveKnowledgeDisclosure,
 } from "./access.js";
+import { admitKnowledgeClaim } from "./forget-suppression.js";
 import { suppressSelectionLearning } from "./learning-evidence.js";
 
 type KnowledgeAccess = ReturnType<typeof createKnowledgeAccess>;
@@ -78,7 +80,8 @@ export async function findKnowledgeReceipt(
     .where(
       and(eq(knowledgeReceipts.userId, userId), eq(knowledgeReceipts.mutationKey, mutationKey)),
     );
-  if (receipt && receipt.requestHash !== requestHash)
+  await assertForgetMutationKeyUnused(tx, userId, mutationKey);
+  if (receipt && receipt.requestHash !== null && receipt.requestHash !== requestHash)
     throw new AppError("conflict", "This mutation key was used for another request.");
   return receipt;
 }
@@ -90,6 +93,11 @@ export async function presentKnowledgeReceipt(
   receipt: StoredReceipt,
   purposes?: KnowledgeReadInput["purpose"][],
 ): Promise<KnowledgeSaveResult> {
+  if (receipt.requestHash === null) {
+    if (principal.actorType !== "user" && receipt.actorId !== principal.actorId)
+      throw new AppError("not_found", "The knowledge receipt was not found.");
+    return { receiptId: receipt.id, recordId: receipt.recordId, outcome: "forgotten" };
+  }
   const revision = await ownedKnowledgeRevision(tx, principal, receipt.recordId);
   const allowedPurposes = purposes ?? revision.snapshot.purposes;
   const purpose = allowedPurposes[0];
@@ -251,8 +259,8 @@ export async function prepareKnowledgeRevision({
     if (!snapshot?.relatedRecordIds.includes(id)) await reference(id);
   }
   if (submitted.kind === "relationship") {
-    await reference(submitted.value.subjectId);
-    await reference(submitted.value.objectId);
+    await reference(submitted.value.subjectId, "content_evidence");
+    await reference(submitted.value.objectId, "content_evidence");
   }
   if (submitted.kind === "goal") {
     await access.authorize(tx, principal, ["goals:read"]);
@@ -510,6 +518,7 @@ export async function writeKnowledgeReceipt(
     recordId: record.id,
     mutationKey: input.mutationKey,
     requestHash: input.requestHash,
+    actorId: principal.actorId,
     privateProposal: input.privateProposal ?? false,
   };
   await tx.insert(knowledgeReceipts).values(receipt);
@@ -534,13 +543,21 @@ export async function writeKnowledgeReceipt(
 }
 
 /** Storage and disclosure authority stay in the API, including exact retries. */
-export function createKnowledgeRecordService({ db, now }: { db: Database; now: () => Date }) {
+export function createKnowledgeRecordService({
+  db,
+  now,
+  suppressionKey,
+}: {
+  db: Database;
+  now: () => Date;
+  suppressionKey?: Uint8Array;
+}) {
   const access = createKnowledgeAccess(now);
   return {
     async get(principal: Principal, raw: KnowledgeReadInput) {
       const input = knowledgeReadInputSchema.parse(raw);
       return db.transaction(async (tx) => {
-        await lockKnowledgeOwner(tx, principal.userId, "read");
+        await lockKnowledgeContent(tx, principal.userId, "read");
         await access.authorize(tx, principal, ["knowledge:read"]);
         const record = await ownedKnowledgeRevision(tx, principal, input.id);
         return access.present(tx, principal, record, input.purpose);
@@ -550,7 +567,7 @@ export function createKnowledgeRecordService({ db, now }: { db: Database; now: (
       const input = knowledgeMutationInputSchema.parse(raw);
       const requestHash = knowledgeRequestHash(principal, input);
       return db.transaction(async (tx) => {
-        await lockKnowledgeOwner(tx, principal.userId);
+        await lockKnowledgeContent(tx, principal.userId);
         const scopes = [...knowledgeWriteScopes];
         if (input.scope.workspace) scopes.push(`${input.scope.workspace}:read`);
         await access.authorize(tx, principal, scopes);
@@ -563,6 +580,12 @@ export function createKnowledgeRecordService({ db, now }: { db: Database; now: (
         if (prior) return presentKnowledgeReceipt(tx, access, principal, prior, input.purposes);
         const at = now();
         const write = await prepareKnowledgeRevision({ tx, access, principal, input, at });
+        await admitKnowledgeClaim(tx, {
+          userId: principal.userId,
+          claimKey: write.claimKey,
+          key: suppressionKey,
+          explicitReadd: principal.actorType === "user" && write.metadata.origin === "stated",
+        });
         await writeKnowledgeRevision(tx, principal, write, at);
         await applyOwnerPreference(tx, principal, write, at);
         const receipt = await writeKnowledgeReceipt(

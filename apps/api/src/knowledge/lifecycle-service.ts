@@ -13,11 +13,12 @@ import {
   createKnowledgeAccess,
   type KnowledgeTransaction,
   knowledgeRevisionDerivations,
-  lockKnowledgeOwner,
+  lockKnowledgeContent,
   ownedKnowledgeRevision,
   preserveKnowledgeDisclosure,
   requireKnowledgeOwner,
 } from "./access.js";
+import { admitKnowledgeClaim } from "./forget-suppression.js";
 import { suppressSelectionLearning } from "./learning-evidence.js";
 import {
   applyOwnerPreference,
@@ -48,7 +49,15 @@ async function validateSupersession(
   }
 }
 
-export function createKnowledgeLifecycleService({ db, now }: { db: Database; now: () => Date }) {
+export function createKnowledgeLifecycleService({
+  db,
+  now,
+  suppressionKey,
+}: {
+  db: Database;
+  now: () => Date;
+  suppressionKey?: Uint8Array;
+}) {
   const access = createKnowledgeAccess(now);
   return {
     async mutate(
@@ -60,7 +69,7 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
         requireKnowledgeOwner(principal);
       const requestHash = knowledgeRequestHash(principal, input);
       return db.transaction(async (tx) => {
-        await lockKnowledgeOwner(tx, principal.userId);
+        await lockKnowledgeContent(tx, principal.userId);
         await access.authorize(tx, principal, knowledgeWriteScopes);
         const prior = await findKnowledgeReceipt(
           tx,
@@ -169,6 +178,19 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
             );
             break;
           }
+        }
+        if (input.action === "revise" || input.action === "restrict") {
+          const newClaim = write.claimKey !== current.claimKey || input.action === "revise";
+          if (newClaim)
+            await admitKnowledgeClaim(tx, {
+              userId: principal.userId,
+              claimKey: write.claimKey,
+              key: suppressionKey,
+              explicitReadd:
+                input.action === "revise" &&
+                principal.actorType === "user" &&
+                write.metadata.origin === "stated",
+            });
         }
         if (!current.hasSidecar)
           await saveKnowledgeSidecar(tx, principal.userId, current, derivations);

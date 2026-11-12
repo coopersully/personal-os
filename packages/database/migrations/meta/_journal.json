@@ -1058,6 +1058,13 @@
       "when": 1794348000005,
       "tag": "0141_knowledge_learning",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1794348000006,
+      "tag": "0142_knowledge_forgetting",
+      "breakpoints": true
     }
   ]
 }

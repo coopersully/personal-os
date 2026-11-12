@@ -3,12 +3,15 @@ import {
   type Database,
   goals,
   knowledgeDerivations,
+  knowledgeForgetOperations,
   knowledgeOwnerEpochs,
   knowledgeRecords,
   knowledgeRevisionMetadata,
   knowledgeRevisions,
   knowledgeSources,
+  sessions,
   textInboundClaims,
+  users,
 } from "@personal-os/database";
 import {
   type AccessScope,
@@ -26,7 +29,7 @@ import {
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
 } from "@personal-os/domain";
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import {
@@ -65,6 +68,38 @@ export function requireKnowledgeOwner(principal: Principal) {
     throw new AppError("forbidden", "This change requires the account owner.");
 }
 
+/** Caller has already acquired the owner knowledge lock. */
+export async function requireLiveKnowledgeHumanSession(
+  tx: KnowledgeTransaction,
+  principal: Principal,
+  at: Date,
+) {
+  requireKnowledgeOwner(principal);
+  if (!principal.sessionId || principal.actorId !== principal.userId)
+    throw new AppError("forbidden", "A signed-in human session is required.");
+  // Take the account row before the session so account deletion cannot wait
+  // on this session while a subsequent knowledge insert waits on the account.
+  const [owner] = await tx
+    .select({ timeZone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, principal.userId))
+    .for("key share");
+  if (!owner) throw new AppError("forbidden", "A signed-in human session is required.");
+  const [session] = await tx
+    .select({ sessionId: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, principal.sessionId),
+        eq(sessions.userId, principal.userId),
+        gt(sessions.expiresAt, at),
+      ),
+    )
+    .for("share");
+  if (!session) throw new AppError("forbidden", "A signed-in human session is required.");
+  return { ...session, timeZone: owner.timeZone };
+}
+
 export function lockKnowledgeOwner(
   tx: KnowledgeTransaction,
   userId: string,
@@ -74,6 +109,51 @@ export function lockKnowledgeOwner(
   return mode === "write"
     ? tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`)
     : tx.execute(sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${lockKey}, 0))`);
+}
+
+export async function assertKnowledgeContentAvailable(tx: KnowledgeTransaction, userId: string) {
+  const [active] = await tx
+    .select({ id: knowledgeForgetOperations.id })
+    .from(knowledgeForgetOperations)
+    .where(
+      and(
+        eq(knowledgeForgetOperations.userId, userId),
+        ne(knowledgeForgetOperations.status, "completed"),
+      ),
+    )
+    .limit(1);
+  if (active)
+    throw new AppError(
+      "service_unavailable",
+      "Memory is unavailable while forgetting is in progress.",
+    );
+}
+
+/** Every memory-content admission takes this lock before reading or writing. */
+export async function lockKnowledgeContent(
+  tx: KnowledgeTransaction,
+  userId: string,
+  mode: "read" | "write" = "write",
+) {
+  await lockKnowledgeOwner(tx, userId, mode);
+  await assertKnowledgeContentAvailable(tx, userId);
+}
+
+export async function assertForgetMutationKeyUnused(
+  tx: KnowledgeTransaction,
+  userId: string,
+  mutationKey: string,
+) {
+  const [forget] = await tx
+    .select({ id: knowledgeForgetOperations.id })
+    .from(knowledgeForgetOperations)
+    .where(
+      and(
+        eq(knowledgeForgetOperations.userId, userId),
+        eq(knowledgeForgetOperations.mutationKey, mutationKey),
+      ),
+    );
+  if (forget) throw new AppError("conflict", "This mutation key was used for another request.");
 }
 
 export async function readKnowledgeEpoch(tx: KnowledgeTransaction, userId: string) {

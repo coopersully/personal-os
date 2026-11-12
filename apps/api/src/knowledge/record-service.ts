@@ -1,105 +1,202 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
-  accessTokens,
   auditEvents,
   type Database,
-  goals,
+  knowledgeDerivations,
   knowledgeReceipts,
   knowledgeRecords,
   knowledgeRelationships,
+  knowledgeRevisionMetadata,
   knowledgeRevisions,
   knowledgeSources,
-  textInboundClaims,
 } from "@personal-os/database";
 import {
   type AccessScope,
   type KnowledgeMutationInput,
   type KnowledgeReadInput,
-  type KnowledgeReceipt,
-  type KnowledgeRecord,
+  type KnowledgeRecordSnapshot,
+  type KnowledgeRevisionMetadata,
+  type KnowledgeSaveResult,
   type KnowledgeSource,
+  knowledgeClaimKey,
   knowledgeMutationInputSchema,
   knowledgeReadInputSchema,
-  knowledgeRecordSchema,
+  knowledgeRecordSnapshotSchema,
+  knowledgeValiditySchema,
 } from "@personal-os/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
+import {
+  bumpKnowledgeEpoch,
+  createKnowledgeAccess,
+  emptyKnowledgeMetadata,
+  findOwnedKnowledgeRevision,
+  type KnowledgeDerivation,
+  type KnowledgeRevision,
+  type KnowledgeTransaction,
+  knowledgeReferences,
+  knowledgeRevisionDerivations,
+  lockKnowledgeOwner,
+  ownedKnowledgeRevision,
+  preserveKnowledgeDisclosure,
+} from "./access.js";
 
-type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
-/** Storage and disclosure authority stay in the API, including exact retries. */
-export function createKnowledgeRecordService({ db, now }: { db: Database; now: () => Date }) {
-  async function authorize(tx: Tx, principal: Principal, required: AccessScope[]) {
-    if (principal.actorType === "user") return;
-    // The current credential, not a saved principal or prior receipt, owns authorization.
-    const [token] = await tx
-      .select()
-      .from(accessTokens)
-      .where(and(eq(accessTokens.id, principal.actorId), eq(accessTokens.userId, principal.userId)))
-      .for("share");
-    if (!token || token.revokedAt || (token.expiresAt && token.expiresAt <= now()))
-      throw new AppError("forbidden", "The knowledge credential is no longer active.");
-    if (required.some((scope) => !principal.scopes.has(scope) || !token.scopes.includes(scope)))
-      throw new AppError(
-        "forbidden",
-        "This credential lacks the required knowledge or source scope.",
-      );
+type KnowledgeAccess = ReturnType<typeof createKnowledgeAccess>;
+type StoredReceipt = typeof knowledgeReceipts.$inferSelect;
+type RevisionWrite = {
+  snapshot: KnowledgeRecordSnapshot;
+  metadata: KnowledgeRevisionMetadata;
+  claimKey: string | null;
+  derivations: KnowledgeDerivation[];
+  newSources: KnowledgeSource[];
+};
+
+export const knowledgeWriteScopes: AccessScope[] = ["knowledge:read", "knowledge:write"];
+
+export function knowledgeRequestHash(principal: Principal, input: unknown) {
+  return createHash("sha256")
+    .update(JSON.stringify({ actorId: principal.actorId, input }))
+    .digest("hex");
+}
+
+export async function findKnowledgeReceipt(
+  tx: KnowledgeTransaction,
+  userId: string,
+  mutationKey: string,
+  requestHash: string,
+) {
+  const [receipt] = await tx
+    .select()
+    .from(knowledgeReceipts)
+    .where(
+      and(eq(knowledgeReceipts.userId, userId), eq(knowledgeReceipts.mutationKey, mutationKey)),
+    );
+  if (receipt && receipt.requestHash !== requestHash)
+    throw new AppError("conflict", "This mutation key was used for another request.");
+  return receipt;
+}
+
+export async function presentKnowledgeReceipt(
+  tx: KnowledgeTransaction,
+  access: KnowledgeAccess,
+  principal: Principal,
+  receipt: StoredReceipt,
+  purposes?: KnowledgeReadInput["purpose"][],
+): Promise<KnowledgeSaveResult> {
+  const revision = await ownedKnowledgeRevision(tx, principal, receipt.recordId);
+  const allowedPurposes = purposes ?? revision.snapshot.purposes;
+  const purpose = allowedPurposes[0];
+  if (!purpose) throw new AppError("forbidden", "The knowledge record has no permitted purpose.");
+  if (receipt.privateProposal) {
+    for (const currentPurpose of allowedPurposes)
+      await access.disclose(tx, principal, revision, currentPurpose, { pendingReceipt: true });
+    return { receiptId: receipt.id, recordId: receipt.recordId, outcome: "pending_owner_review" };
   }
-  async function owned(tx: Tx, principal: Principal, id: string): Promise<KnowledgeRecord> {
-    const [row] = await tx
-      .select({ snapshot: knowledgeRevisions.snapshot })
-      .from(knowledgeRecords)
-      .innerJoin(
-        knowledgeRevisions,
-        and(
-          eq(knowledgeRevisions.userId, knowledgeRecords.userId),
-          eq(knowledgeRevisions.recordId, knowledgeRecords.id),
-          eq(knowledgeRevisions.revision, knowledgeRecords.revision),
-        ),
-      )
-      .where(and(eq(knowledgeRecords.userId, principal.userId), eq(knowledgeRecords.id, id)));
-    if (!row) throw new AppError("not_found", "The knowledge record was not found.");
-    return knowledgeRecordSchema.parse(row.snapshot);
-  }
-  async function disclose(
-    tx: Tx,
-    principal: Principal,
-    record: KnowledgeRecord,
-    purpose: KnowledgeReadInput["purpose"],
-  ) {
-    const required: AccessScope[] = ["knowledge:read", ...record.requiredReadScopes];
-    if (record.content.kind === "goal") required.push("goals:read");
-    if (record.scope.workspace) required.push(`${record.scope.workspace}:read`);
-    for (const source of record.sources) {
-      if (source.evidence.type === "domain_record" && source.evidence.domain === "goals")
-        required.push("goals:read");
-      if (source.evidence.type === "signed_inbound_message") required.push("texting:read");
+  for (const currentPurpose of allowedPurposes.slice(1))
+    await access.disclose(tx, principal, revision, currentPurpose);
+  return {
+    receiptId: receipt.id,
+    recordId: receipt.recordId,
+    outcome: "readable",
+    record: await access.present(tx, principal, revision, purpose),
+  };
+}
+
+export function ownerKnowledgeAcceptance(
+  principal: Principal,
+  sources: KnowledgeSource[],
+  at: Date,
+): KnowledgeRevisionMetadata["acceptance"] {
+  return {
+    kind: "owner",
+    actorId: principal.actorId,
+    acceptedAt: at.toISOString(),
+    evidenceIds: sources.map((source) => source.id),
+  };
+}
+
+function uniqueDerivations(derivations: KnowledgeDerivation[]) {
+  const key = ({ sourceRecordId, sourceRevision, kind }: KnowledgeDerivation) =>
+    JSON.stringify([sourceRecordId, sourceRevision, kind]);
+  return [...new Map(derivations.map((edge) => [key(edge), edge])).values()];
+}
+
+async function assertReferenceAcyclic(
+  tx: KnowledgeTransaction,
+  userId: string,
+  source: KnowledgeRevision,
+  blockedId: string,
+) {
+  const visited = new Set<string>();
+  const queue = [source];
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    if (next.snapshot.id === blockedId)
+      throw new AppError("conflict", "Knowledge disclosure dependencies cannot form a cycle.");
+    if (visited.has(next.snapshot.id)) continue;
+    visited.add(next.snapshot.id);
+    const refs = knowledgeReferences(next);
+    for (const edge of await knowledgeRevisionDerivations(tx, userId, next))
+      refs.add(edge.sourceRecordId);
+    for (const id of refs) {
+      const reference = await findOwnedKnowledgeRevision(tx, userId, id);
+      if (reference) queue.push(reference);
     }
-    await authorize(tx, principal, required);
-    if (!record.purposes.includes(purpose))
-      throw new AppError("forbidden", "This record is unavailable for that purpose.");
-    if (principal.actorType === "agent" && record.sensitivity === "sensitive")
-      throw new AppError(
-        "forbidden",
-        "Sensitive knowledge requires owner review until disclosure settings are available.",
-      );
   }
-  function preserveDisclosure(input: KnowledgeMutationInput, source: KnowledgeRecord) {
-    if (
-      (source.scope.workspace && input.scope.workspace !== source.scope.workspace) ||
-      (source.sensitivity === "sensitive" && input.sensitivity !== "sensitive") ||
-      input.purposes.some((purpose) => !source.purposes.includes(purpose))
-    ) {
-      throw new AppError("forbidden", "A derived record cannot broaden source disclosure.");
+}
+
+export async function prepareKnowledgeRevision({
+  tx,
+  access,
+  principal,
+  input,
+  at,
+  current,
+  replaceEvidence = true,
+  asProposal = false,
+}: {
+  tx: KnowledgeTransaction;
+  access: KnowledgeAccess;
+  principal: Principal;
+  input: KnowledgeMutationInput;
+  at: Date;
+  current?: KnowledgeRevision;
+  replaceEvidence?: boolean;
+  asProposal?: boolean;
+}): Promise<RevisionWrite> {
+  const snapshot = current?.snapshot;
+  const requiredReadScopes = new Set<AccessScope>([
+    "knowledge:read",
+    ...(snapshot?.requiredReadScopes ?? []),
+  ]);
+  const inheritedEdges = current
+    ? await knowledgeRevisionDerivations(tx, principal.userId, current)
+    : [];
+  // Removed revisions leave their immutable source snapshots intact only while the record exists.
+  // A missing source is still represented by its evidence in the preceding revision.
+  const derivations = [...inheritedEdges];
+  const references = new Map<string, KnowledgeRevision>();
+  async function reference(id: string, kind?: KnowledgeDerivation["kind"], exactRevision?: number) {
+    let source = references.get(id);
+    if (!source) {
+      source = await ownedKnowledgeRevision(tx, principal, id);
+      if (snapshot) await assertReferenceAcyclic(tx, principal.userId, source, snapshot.id);
+      preserveKnowledgeDisclosure(input, source.snapshot);
+      for (const purpose of input.purposes) await access.disclose(tx, principal, source, purpose);
+      for (const scope of source.snapshot.requiredReadScopes) requiredReadScopes.add(scope);
+      references.set(id, source);
     }
+    if (exactRevision !== undefined && source.snapshot.revision !== exactRevision)
+      throw new AppError("conflict", "The knowledge source revision changed.");
+    if (kind)
+      derivations.push({ sourceRecordId: id, sourceRevision: source.snapshot.revision, kind });
+    return source;
   }
-  async function resolveEvidence(
-    tx: Tx,
-    principal: Principal,
-    input: KnowledgeMutationInput,
-  ): Promise<KnowledgeSource[]> {
-    const sources: KnowledgeSource[] = [];
+
+  if (input.scope.workspace) requiredReadScopes.add(`${input.scope.workspace}:read`);
+  const newSources: KnowledgeSource[] = [];
+  if (replaceEvidence) {
     for (const evidence of input.evidence) {
       let classification: KnowledgeSource["classification"];
       if (evidence.type === "statement") {
@@ -110,41 +207,25 @@ export function createKnowledgeRecordService({ db, now }: { db: Database; now: (
           );
         classification =
           principal.actorType === "user" ? "owner_statement" : "agent_recorded_statement";
-      } else if (evidence.type === "observation") classification = "agent_observation";
-      else if (evidence.type === "signed_inbound_message") {
-        await authorize(tx, principal, ["texting:read"]);
-        const [claim] = await tx
-          .select()
-          .from(textInboundClaims)
-          .where(
-            and(
-              eq(textInboundClaims.userId, principal.userId),
-              eq(textInboundClaims.messageId, evidence.id),
-            ),
-          );
-        if (!claim)
+      } else if (evidence.type === "observation") {
+        classification = "agent_observation";
+      } else if (evidence.type === "signed_inbound_message") {
+        await access.authorize(tx, principal, ["texting:read"]);
+        if (!(await access.liveSource(tx, principal.userId, evidence)))
           throw new AppError("forbidden", "The source is not a verified owned inbound message.");
+        requiredReadScopes.add("texting:read");
         classification = "signed_inbound_message";
       } else {
-        if (evidence.domain === "knowledge") {
-          const source = await owned(tx, principal, evidence.id);
-          preserveDisclosure(input, source);
-          for (const purpose of input.purposes) await disclose(tx, principal, source, purpose);
-          if (source.revision !== evidence.revision)
-            throw new AppError("conflict", "The knowledge source revision changed.");
-        } else {
-          await authorize(tx, principal, ["goals:read"]);
-          const [goal] = await tx
-            .select()
-            .from(goals)
-            .where(and(eq(goals.userId, principal.userId), eq(goals.id, evidence.id)));
-          if (!goal) throw new AppError("not_found", "The source goal was not found.");
-          // Goals have no public revision contract yet; do not manufacture one.
+        if (evidence.domain === "goals") {
+          await access.authorize(tx, principal, ["goals:read"]);
+          if (!(await access.goalAvailable(tx, principal.userId, evidence.id)))
+            throw new AppError("not_found", "The source goal was not found.");
           throw new AppError("invalid_request", "Goal revision sources are not supported yet.");
         }
+        await reference(evidence.id, "source_record", evidence.revision);
         classification = "domain_record";
       }
-      sources.push({
+      newSources.push({
         id: randomUUID(),
         classification,
         evidence,
@@ -152,192 +233,302 @@ export function createKnowledgeRecordService({ db, now }: { db: Database; now: (
         actorId: principal.actorId,
       });
     }
-    return sources;
   }
+  const sources = replaceEvidence || asProposal ? newSources : (snapshot?.sources ?? []);
+
+  for (const id of input.relatedRecordIds) {
+    // An unchanged link is covered by the inherited disclosure policy, including unavailable sources.
+    if (!snapshot?.relatedRecordIds.includes(id)) await reference(id);
+  }
+  const { content: submitted } = input;
+  if (submitted.kind === "relationship") {
+    await reference(submitted.value.subjectId);
+    await reference(submitted.value.objectId);
+  }
+  if (submitted.kind === "goal") {
+    await access.authorize(tx, principal, ["goals:read"]);
+    if (!(await access.goalAvailable(tx, principal.userId, submitted.value.goalId)))
+      throw new AppError("not_found", "The canonical goal was not found.");
+    requiredReadScopes.add("goals:read");
+  }
+  if (submitted.kind === "entity_meaning") {
+    const { recordId, purpose } = submitted.value;
+    const source = await reference(recordId, "entity_meaning");
+    await access.disclose(tx, principal, source, purpose);
+  }
+  if (submitted.kind === "decision" || submitted.kind === "inference") {
+    for (const id of submitted.value.evidenceIds) {
+      if (sources.some((source) => source.id === id)) continue;
+      if (!input.relatedRecordIds.includes(id))
+        throw new AppError("invalid_request", "Evidence must name an owned related record.");
+      await reference(id, "content_evidence");
+    }
+  }
+
+  const stated =
+    replaceEvidence &&
+    sources.some(
+      (source) =>
+        source.actorId === principal.actorId &&
+        (source.classification === "owner_statement" ||
+          source.classification === "agent_recorded_statement"),
+    );
+  const origin =
+    submitted.kind === "inference" || (principal.actorType === "agent" && !stated)
+      ? "inferred"
+      : "stated";
+  const generatedInference = origin === "inferred" && submitted.kind !== "inference";
+  const content: KnowledgeRecordSnapshot["content"] = generatedInference
+    ? {
+        kind: "inference",
+        value: {
+          subject: "owner",
+          proposition: JSON.stringify(submitted),
+          uncertainty: "Agent interpretation; not confirmed by the owner.",
+          evidenceIds: sources.map((source) => source.id),
+          reviewCondition: "Explicit owner review required.",
+        },
+      }
+    : submitted;
+  const privateProposal = principal.actorType === "agent" && input.sensitivity === "sensitive";
+  const status =
+    privateProposal ||
+    origin === "inferred" ||
+    asProposal ||
+    (snapshot !== undefined && principal.actorType === "agent")
+      ? "proposed"
+      : "active";
+  const metadata: KnowledgeRevisionMetadata = {
+    ...emptyKnowledgeMetadata,
+    origin,
+    generatedInference,
+    acceptance:
+      status === "active" && principal.actorType === "user"
+        ? ownerKnowledgeAcceptance(principal, sources, at)
+        : null,
+    inheritedRecordIds: current ? [...knowledgeReferences(current)] : [],
+    inheritedSourceIds:
+      current && !asProposal
+        ? [
+            ...new Set([
+              ...current.metadata.inheritedSourceIds,
+              ...current.snapshot.sources
+                .filter(
+                  (source) =>
+                    source.evidence.type === "signed_inbound_message" ||
+                    source.evidence.type === "domain_record",
+                )
+                .map((source) => source.id),
+            ]),
+          ]
+        : [],
+  };
+
+  if (asProposal && snapshot) {
+    metadata.inheritedRecordIds.push(snapshot.id);
+    derivations.push({
+      sourceRecordId: snapshot.id,
+      sourceRevision: snapshot.revision,
+      kind: "revision_proposal",
+    });
+  }
+  const validity = input.validity ??
+    (submitted.kind === "constraint" || submitted.kind === "routine" ? submitted.value : null) ??
+    snapshot ?? { validFrom: null, validUntil: null };
+  const dates = knowledgeValiditySchema.parse({
+    validFrom: validity.validFrom,
+    validUntil: validity.validUntil,
+  });
+  const record = knowledgeRecordSnapshotSchema.parse({
+    author: { actorId: principal.actorId, actorType: principal.actorType },
+    requiredReadScopes: [...requiredReadScopes].sort(),
+    ...dates,
+    reviewAt: null,
+    id: asProposal ? randomUUID() : (snapshot?.id ?? randomUUID()),
+    schemaVersion: 1,
+    content,
+    scope: input.scope,
+    sensitivity: input.sensitivity,
+    purposes: input.purposes,
+    confidence: stated ? 1 : 0,
+    status,
+    revision: asProposal ? 1 : (snapshot?.revision ?? 0) + 1,
+    sources,
+    relatedRecordIds: input.relatedRecordIds,
+    createdAt: asProposal ? at.toISOString() : (snapshot?.createdAt ?? at.toISOString()),
+  });
   return {
-    async get(principal: Principal, raw: KnowledgeReadInput): Promise<KnowledgeRecord> {
+    snapshot: record,
+    metadata,
+    claimKey: knowledgeClaimKey(input.scope.workspace, submitted),
+    derivations: uniqueDerivations(derivations),
+    newSources,
+  };
+}
+
+export async function saveKnowledgeSidecar(
+  tx: KnowledgeTransaction,
+  userId: string,
+  { snapshot, metadata, claimKey }: KnowledgeRevision,
+  derivations: KnowledgeDerivation[] = [],
+) {
+  await tx
+    .insert(knowledgeRevisionMetadata)
+    .values({ userId, recordId: snapshot.id, revision: snapshot.revision, metadata, claimKey });
+  for (const edge of derivations) {
+    const [source] = await tx
+      .select({ id: knowledgeRevisions.id })
+      .from(knowledgeRevisions)
+      .where(
+        and(
+          eq(knowledgeRevisions.userId, userId),
+          eq(knowledgeRevisions.recordId, edge.sourceRecordId),
+          eq(knowledgeRevisions.revision, edge.sourceRevision),
+        ),
+      );
+    if (source)
+      await tx
+        .insert(knowledgeDerivations)
+        .values({
+          ...edge,
+          userId,
+          recordId: snapshot.id,
+          revision: snapshot.revision,
+        })
+        .onConflictDoNothing();
+  }
+}
+
+export async function writeKnowledgeRevision(
+  tx: KnowledgeTransaction,
+  principal: Principal,
+  write: RevisionWrite,
+  at: Date,
+) {
+  const { snapshot, metadata, claimKey, derivations, newSources } = write;
+  const { userId } = principal;
+  const { id: recordId, revision } = snapshot;
+  if (revision === 1) {
+    await tx.insert(knowledgeRecords).values({ id: recordId, userId, revision, createdAt: at });
+  } else {
+    await tx
+      .update(knowledgeRecords)
+      .set({ revision })
+      .where(and(eq(knowledgeRecords.userId, userId), eq(knowledgeRecords.id, recordId)));
+    await tx
+      .delete(knowledgeRelationships)
+      .where(
+        and(
+          eq(knowledgeRelationships.userId, userId),
+          eq(knowledgeRelationships.recordId, recordId),
+        ),
+      );
+  }
+  await tx.insert(knowledgeRevisions).values({ userId, recordId, revision, snapshot });
+  await saveKnowledgeSidecar(
+    tx,
+    userId,
+    { snapshot, metadata, claimKey, hasSidecar: true },
+    derivations,
+  );
+  if (newSources.length)
+    await tx
+      .insert(knowledgeSources)
+      .values(newSources.map((source) => ({ id: source.id, userId, recordId, source })));
+  if (snapshot.relatedRecordIds.length)
+    await tx
+      .insert(knowledgeRelationships)
+      .values(
+        snapshot.relatedRecordIds.map((relatedRecordId) => ({ userId, recordId, relatedRecordId })),
+      );
+}
+
+export async function writeKnowledgeReceipt(
+  tx: KnowledgeTransaction,
+  principal: Principal,
+  input: { mutationKey: string; requestHash: string; action: string; privateProposal?: boolean },
+  record: KnowledgeRecordSnapshot,
+) {
+  const receipt = {
+    id: randomUUID(),
+    userId: principal.userId,
+    recordId: record.id,
+    mutationKey: input.mutationKey,
+    requestHash: input.requestHash,
+    privateProposal: input.privateProposal ?? false,
+  };
+  await tx.insert(knowledgeReceipts).values(receipt);
+  await tx.insert(auditEvents).values(
+    auditValues({
+      action: `knowledge.${input.action}`,
+      entityType: "knowledge",
+      entityId: record.id,
+      principal,
+      requestId: input.mutationKey,
+      before: null,
+      after: {
+        revision: record.revision,
+        status: record.status,
+        receiptId: receipt.id,
+        policy: "approved_rule",
+        sourceIds: record.sources.map((source) => source.id),
+      },
+    }),
+  );
+  return receipt;
+}
+
+/** Storage and disclosure authority stay in the API, including exact retries. */
+export function createKnowledgeRecordService({ db, now }: { db: Database; now: () => Date }) {
+  const access = createKnowledgeAccess(now);
+  return {
+    async get(principal: Principal, raw: KnowledgeReadInput) {
       const input = knowledgeReadInputSchema.parse(raw);
       return db.transaction(async (tx) => {
-        await authorize(tx, principal, ["knowledge:read"]);
-        const record = await owned(tx, principal, input.id);
-        await disclose(tx, principal, record, input.purpose);
-        return record;
+        await lockKnowledgeOwner(tx, principal.userId, "read");
+        await access.authorize(tx, principal, ["knowledge:read"]);
+        const record = await ownedKnowledgeRevision(tx, principal, input.id);
+        return access.present(tx, principal, record, input.purpose);
       });
     },
-    async create(principal: Principal, raw: KnowledgeMutationInput): Promise<KnowledgeReceipt> {
+    async create(principal: Principal, raw: KnowledgeMutationInput): Promise<KnowledgeSaveResult> {
       const input = knowledgeMutationInputSchema.parse(raw);
-      const requestHash = createHash("sha256")
-        .update(JSON.stringify({ actorId: principal.actorId, input }))
-        .digest("hex");
+      const requestHash = knowledgeRequestHash(principal, input);
       return db.transaction(async (tx) => {
-        // All knowledge admissions use owner lock -> credential -> identity/revision rows.
-        await tx.execute(
-          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`knowledge:${principal.userId}`}, 0))`,
-        );
-        await authorize(tx, principal, [
-          "knowledge:read",
-          "knowledge:write",
-          ...(input.scope.workspace ? [`${input.scope.workspace}:read` as AccessScope] : []),
-        ]);
-        const [prior] = await tx
-          .select()
-          .from(knowledgeReceipts)
-          .where(
-            and(
-              eq(knowledgeReceipts.userId, principal.userId),
-              eq(knowledgeReceipts.mutationKey, input.mutationKey),
-            ),
-          );
-        if (prior) {
-          if (prior.requestHash !== requestHash)
-            throw new AppError("conflict", "This mutation key was used for another request.");
-          const record = await owned(tx, principal, prior.recordId);
-          for (const purpose of input.purposes) await disclose(tx, principal, record, purpose);
-          return { receiptId: prior.id, record };
-        }
-        const sources = await resolveEvidence(tx, principal, input);
-        for (const id of input.relatedRecordIds) {
-          const related = await owned(tx, principal, id);
-          preserveDisclosure(input, related);
-          for (const purpose of input.purposes) await disclose(tx, principal, related, purpose);
-        }
-        if (input.content.kind === "relationship") {
-          for (const id of [input.content.value.subjectId, input.content.value.objectId]) {
-            const related = await owned(tx, principal, id);
-            preserveDisclosure(input, related);
-            for (const purpose of input.purposes) await disclose(tx, principal, related, purpose);
-          }
-        }
-        if (input.content.kind === "goal") {
-          await authorize(tx, principal, ["goals:read"]);
-          const [goal] = await tx
-            .select()
-            .from(goals)
-            .where(
-              and(eq(goals.userId, principal.userId), eq(goals.id, input.content.value.goalId)),
-            );
-          if (!goal) throw new AppError("not_found", "The canonical goal was not found.");
-        }
-        if (input.content.kind === "entity_meaning") {
-          const source = await owned(tx, principal, input.content.value.recordId);
-          preserveDisclosure(input, source);
-          await disclose(tx, principal, source, input.content.value.purpose);
-        }
-        const stated = sources.some((source) =>
-          ["owner_statement", "agent_recorded_statement"].includes(source.classification),
-        );
-        // Evidence and signed messages never turn an agent's interpretation into a user fact.
-        const inferred = principal.actorType === "agent" && !stated;
-        const content: KnowledgeRecord["content"] =
-          inferred && input.content.kind !== "inference"
-            ? {
-                kind: "inference",
-                value: {
-                  subject: "owner",
-                  proposition: JSON.stringify(input.content),
-                  uncertainty: "Agent interpretation; not confirmed by the owner.",
-                  evidenceIds: sources.map((source) => source.id),
-                  reviewCondition: "Explicit owner review required.",
-                },
-              }
-            : input.content;
-        if (content.kind === "decision" || content.kind === "inference") {
-          if (
-            content.value.evidenceIds.some(
-              (id) =>
-                !input.relatedRecordIds.includes(id) && !sources.some((source) => source.id === id),
-            )
-          )
-            throw new AppError("invalid_request", "Evidence must name an owned related record.");
-        }
-        const requiredReadScopes = new Set<AccessScope>(["knowledge:read"]);
-        if (input.scope.workspace) requiredReadScopes.add(`${input.scope.workspace}:read`);
-        if (input.content.kind === "goal") requiredReadScopes.add("goals:read");
-        const referenceIds = new Set(input.relatedRecordIds);
-        for (const source of sources) {
-          if (source.evidence.type === "signed_inbound_message")
-            requiredReadScopes.add("texting:read");
-          if (source.evidence.type === "domain_record" && source.evidence.domain === "knowledge")
-            referenceIds.add(source.evidence.id);
-        }
-        if (input.content.kind === "relationship") {
-          referenceIds.add(input.content.value.subjectId);
-          referenceIds.add(input.content.value.objectId);
-        }
-        if (input.content.kind === "entity_meaning") referenceIds.add(input.content.value.recordId);
-        for (const id of referenceIds) {
-          const source = await owned(tx, principal, id);
-          for (const scope of source.requiredReadScopes) requiredReadScopes.add(scope);
-        }
-        const record = knowledgeRecordSchema.parse({
-          author: { actorId: principal.actorId, actorType: principal.actorType },
-          requiredReadScopes: [...requiredReadScopes].sort(),
-          validFrom: null,
-          validUntil: null,
-          reviewAt: null,
-          id: randomUUID(),
-          schemaVersion: 1,
-          content,
-          scope: input.scope,
-          sensitivity: input.sensitivity,
-          purposes: input.purposes,
-          confidence: stated ? 1 : 0,
-          status: inferred || content.kind === "inference" ? "proposed" : "active",
-          revision: 1,
-          sources,
-          relatedRecordIds: input.relatedRecordIds,
-          createdAt: now().toISOString(),
-        });
-        for (const purpose of input.purposes) await disclose(tx, principal, record, purpose);
-        await tx
-          .insert(knowledgeRecords)
-          .values({ id: record.id, userId: principal.userId, revision: 1, createdAt: now() });
-        await tx
-          .insert(knowledgeRevisions)
-          .values({ userId: principal.userId, recordId: record.id, revision: 1, snapshot: record });
-        if (sources.length)
-          await tx.insert(knowledgeSources).values(
-            sources.map((source) => ({
-              id: source.id,
-              userId: principal.userId,
-              recordId: record.id,
-              source,
-            })),
-          );
-        if (input.relatedRecordIds.length)
-          await tx.insert(knowledgeRelationships).values(
-            input.relatedRecordIds.map((relatedRecordId) => ({
-              userId: principal.userId,
-              recordId: record.id,
-              relatedRecordId,
-            })),
-          );
-        const receiptId = randomUUID();
-        await tx.insert(knowledgeReceipts).values({
-          id: receiptId,
-          userId: principal.userId,
-          recordId: record.id,
-          mutationKey: input.mutationKey,
+        await lockKnowledgeOwner(tx, principal.userId);
+        const scopes = [...knowledgeWriteScopes];
+        if (input.scope.workspace) scopes.push(`${input.scope.workspace}:read`);
+        await access.authorize(tx, principal, scopes);
+        const prior = await findKnowledgeReceipt(
+          tx,
+          principal.userId,
+          input.mutationKey,
           requestHash,
-        });
-        await tx.insert(auditEvents).values(
-          auditValues({
-            action: "knowledge.created",
-            entityType: "knowledge",
-            entityId: record.id,
-            principal,
-            requestId: input.mutationKey,
-            before: null,
-            after: {
-              revision: record.revision,
-              status: record.status,
-              receiptId,
-              policy: "approved_rule",
-              sourceIds: sources.map((source) => source.id),
-            },
-          }),
         );
-        return { receiptId, record };
+        if (prior) return presentKnowledgeReceipt(tx, access, principal, prior, input.purposes);
+        const at = now();
+        const write = await prepareKnowledgeRevision({ tx, access, principal, input, at });
+        await writeKnowledgeRevision(tx, principal, write, at);
+        const receipt = await writeKnowledgeReceipt(
+          tx,
+          principal,
+          {
+            action: "created",
+            mutationKey: input.mutationKey,
+            requestHash,
+            privateProposal: principal.actorType === "agent" && input.sensitivity === "sensitive",
+          },
+          write.snapshot,
+        );
+        const result = await presentKnowledgeReceipt(
+          tx,
+          access,
+          principal,
+          receipt,
+          input.purposes,
+        );
+        await bumpKnowledgeEpoch(tx, principal.userId);
+        return result;
       });
     },
   };

@@ -19,6 +19,7 @@ import {
 import {
   type AccessScope,
   type KnowledgeMutationInput,
+  knowledgePendingReviewReceiptSchema,
   knowledgeReceiptSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -360,7 +361,7 @@ describe.sequential("persistent scoped knowledge", () => {
         },
       ],
     });
-    const saved = await api.saveKnowledge(request);
+    const saved = knowledgeReceiptSchema.parse(await api.saveKnowledge(request));
     expect(saved.record.content).toEqual(request.content);
     expect(saved.record.sources[0]?.evidence).toEqual(request.evidence[0]);
   });
@@ -443,7 +444,8 @@ describe.sequential("persistent scoped knowledge", () => {
       ).toHaveLength(1);
       const revisions = await database.db.select().from(knowledgeRevisions);
       expect(revisions).toHaveLength(1);
-      expect(revisions[0]?.snapshot).toEqual(receipt.record);
+      expect(receipt.record).toMatchObject(revisions[0]?.snapshot ?? {});
+      expect(revisions[0]?.snapshot).not.toHaveProperty("origin");
     } finally {
       await client.close();
       await server.close();
@@ -525,4 +527,33 @@ describe.sequential("persistent scoped knowledge", () => {
       await server.close();
     }
   }, 20_000);
+  it("returns a private pending receipt through registered MCP and the typed client", async () => {
+    const f = await fixture();
+    const apiApp = app();
+    const api = createApiClient({
+      baseUrl: "https://api.example.com",
+      token: f.token,
+      fetch: (url, init) => Promise.resolve(apiApp.request(String(url), init)),
+    });
+    const server = createPersonalOsMcpServer({ api, scopes: f.agent.scopes, timeZone: "UTC" });
+    const client = new Client({ name: "knowledge-private-proposal", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const request = input({ sensitivity: "sensitive", evidence: [] });
+      const saved = await client.callTool({ name: "save_knowledge", arguments: request });
+      expect(saved.isError, JSON.stringify(saved)).not.toBe(true);
+      const receipt = knowledgePendingReviewReceiptSchema.parse(
+        (saved.structuredContent as { result: unknown })?.result,
+      );
+      expect(JSON.stringify(saved)).not.toContain("Tuesday");
+      expect(await api.saveKnowledge(request)).toEqual(receipt);
+      await expect(
+        api.getKnowledge({ id: receipt.recordId, purpose: "planning" }),
+      ).rejects.toMatchObject({ status: 403 });
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

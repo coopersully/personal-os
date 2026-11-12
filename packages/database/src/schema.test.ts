@@ -535,7 +535,35 @@ describe("database schema contracts", () => {
       "0137_native_push",
       "0138_finance_host_instruction_receipts",
       "0139_persistent_knowledge_recovery",
+      "0140_knowledge_lifecycle",
     ]);
+  });
+
+  it("binds Knowledge provenance and both ends of a derivation to owned revisions", () => {
+    const metadata = getTableConfig(requiredTable("knowledgeRevisionMetadata"));
+    const derivations = getTableConfig(requiredTable("knowledgeDerivations"));
+    const columns = (table: typeof derivations) =>
+      table.foreignKeys.map((key) => {
+        const { columns, foreignColumns } = key.reference();
+        return [columns.map((column) => column.name), foreignColumns.map((column) => column.name)];
+      });
+    expect(columns(metadata)).toEqual([
+      [
+        ["user_id", "record_id", "revision"],
+        ["user_id", "record_id", "revision"],
+      ],
+    ]);
+    expect(columns(derivations)).toEqual([
+      [
+        ["user_id", "record_id", "revision"],
+        ["user_id", "record_id", "revision"],
+      ],
+      [
+        ["user_id", "source_record_id", "source_revision"],
+        ["user_id", "record_id", "revision"],
+      ],
+    ]);
+    expect(derivations.foreignKeys.map((key) => key.onDelete)).toEqual(["cascade", "cascade"]);
   });
 
   it("keeps issued Finance prompts immutable by identity and attached to the schedule owner", async () => {

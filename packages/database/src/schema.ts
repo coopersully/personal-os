@@ -6793,7 +6793,9 @@ export const knowledgeRevisions = pgTable(
     userId: uuid("user_id").notNull(),
     recordId: uuid("record_id").notNull(),
     revision: integer("revision").notNull(),
-    snapshot: jsonb("snapshot").$type<import("@personal-os/domain").KnowledgeRecord>().notNull(),
+    snapshot: jsonb("snapshot")
+      .$type<import("@personal-os/domain").KnowledgeRecordSnapshot>()
+      .notNull(),
   },
   (table) => [
     uniqueIndex("knowledge_revisions_owner_record_revision_idx").on(
@@ -6854,6 +6856,7 @@ export const knowledgeReceipts = pgTable(
     recordId: uuid("record_id").notNull(),
     mutationKey: uuid("mutation_key").notNull(),
     requestHash: text("request_hash").notNull(),
+    privateProposal: boolean("private_proposal").notNull().default(false),
   },
   (table) => [
     uniqueIndex("knowledge_receipts_owner_key_idx").on(table.userId, table.mutationKey),
@@ -6861,5 +6864,95 @@ export const knowledgeReceipts = pgTable(
       columns: [table.userId, table.recordId],
       foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
     }).onDelete("cascade"),
+  ],
+);
+
+/** Revision-keyed provenance projects legacy snapshots without altering their content. */
+export const knowledgeRevisionMetadata = pgTable(
+  "knowledge_revision_metadata",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    claimKey: text("claim_key"),
+    metadata: jsonb("metadata")
+      .$type<import("@personal-os/domain").KnowledgeRevisionMetadata>()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.recordId, table.revision] }),
+    foreignKey({
+      name: "knowledge_revision_metadata_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_revision_metadata_owner_claim_idx").on(
+      table.userId,
+      sql`md5(${table.claimKey})`,
+    ),
+  ],
+);
+
+export const knowledgeOwnerEpochs = pgTable(
+  "knowledge_owner_epochs",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    epoch: bigint("epoch", { mode: "number" }).notNull(),
+  },
+  (table) => [check("knowledge_owner_epochs_positive", sql`${table.epoch} > 0`)],
+);
+
+/** A source can be a copied dependency of many revisions. Ordinary links are kept separately. */
+export const knowledgeDerivations = pgTable(
+  "knowledge_derivations",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    sourceRecordId: uuid("source_record_id").notNull(),
+    sourceRevision: integer("source_revision").notNull(),
+    kind: text("kind").$type<import("@personal-os/domain").KnowledgeDerivationKind>().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.userId,
+        table.recordId,
+        table.revision,
+        table.sourceRecordId,
+        table.sourceRevision,
+        table.kind,
+      ],
+    }),
+    foreignKey({
+      name: "knowledge_derivations_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "knowledge_derivations_source_revision_fk",
+      columns: [table.userId, table.sourceRecordId, table.sourceRevision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_derivations_owner_source_idx").on(table.userId, table.sourceRecordId),
+    check(
+      "knowledge_derivations_kind_check",
+      sql`${table.kind} IN ('source_record', 'entity_meaning', 'content_evidence', 'revision_proposal')`,
+    ),
+    check("knowledge_derivations_no_self", sql`${table.recordId} <> ${table.sourceRecordId}`),
   ],
 );

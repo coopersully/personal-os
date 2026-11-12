@@ -164,39 +164,79 @@ export const knowledgeSourceSchema = z
     evidence: knowledgeEvidenceSchema,
     actorType: z.enum(["user", "agent"]),
     actorId: idSchema,
+    availability: z.literal("unavailable").optional(),
   })
   .strict();
 export type KnowledgeSource = z.infer<typeof knowledgeSourceSchema>;
+export const knowledgeValiditySchema = z
+  .object({ validFrom: isoDateTimeSchema.nullable(), validUntil: isoDateTimeSchema.nullable() })
+  .strict()
+  .refine(
+    ({ validFrom, validUntil }) =>
+      !validFrom || !validUntil || Date.parse(validFrom) < Date.parse(validUntil),
+    { path: ["validUntil"], message: "Validity must end after it begins." },
+  );
+
+export const knowledgeWriteContentSchema = knowledgeContentSchema.refine(
+  (content) =>
+    new TextEncoder().encode(JSON.stringify(content.value)).byteLength <= knowledgeValueMaxBytes,
+  { path: ["value"], message: "Knowledge value exceeds 8 KiB." },
+);
+export const knowledgeEvidenceListSchema = z.array(knowledgeEvidenceSchema).max(20);
+export const knowledgeRelatedIdsSchema = z
+  .array(idSchema)
+  .max(20)
+  .refine((ids) => new Set(ids).size === ids.length, { message: "Relationships must be unique." });
+export const knowledgeSensitivitySchema = z.enum(["standard", "sensitive"]);
+export const knowledgePurposesSchema = z.array(knowledgePurposeSchema).min(1).max(6);
 export const knowledgeMutationInputSchema = z
   .object({
-    content: knowledgeContentSchema,
+    content: knowledgeWriteContentSchema,
     scope: knowledgeScopeSchema,
-    sensitivity: z.enum(["standard", "sensitive"]).default("standard"),
-    purposes: z.array(knowledgePurposeSchema).min(1).max(6),
-    evidence: z.array(knowledgeEvidenceSchema).max(20).default([]),
-    relatedRecordIds: z.array(idSchema).max(20).default([]),
+    sensitivity: knowledgeSensitivitySchema.default("standard"),
+    purposes: knowledgePurposesSchema,
+    evidence: knowledgeEvidenceListSchema.default([]),
+    relatedRecordIds: knowledgeRelatedIdsSchema.default([]),
+    validity: knowledgeValiditySchema.optional(),
     mutationKey: z.uuid(),
   })
-  .strict()
-  .superRefine((input, context) => {
-    if (
-      new TextEncoder().encode(JSON.stringify(input.content.value)).byteLength >
-      knowledgeValueMaxBytes
-    )
-      context.addIssue({
-        code: "custom",
-        path: ["content", "value"],
-        message: "Knowledge value exceeds 8 KiB.",
-      });
-    if (new Set(input.relatedRecordIds).size !== input.relatedRecordIds.length)
-      context.addIssue({
-        code: "custom",
-        path: ["relatedRecordIds"],
-        message: "Relationships must be unique.",
-      });
-  });
+  .strict();
 export type KnowledgeMutationInput = z.infer<typeof knowledgeMutationInputSchema>;
-export const knowledgeRecordSchema = z
+
+export const knowledgeAcceptanceSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("owner"),
+      actorId: idSchema,
+      acceptedAt: isoDateTimeSchema,
+      evidenceIds: z.array(idSchema).max(20),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("evidence_rule"),
+      ruleVersion: z.string().min(1),
+      acceptedAt: isoDateTimeSchema,
+      evidenceIds: z.array(idSchema).min(1).max(20),
+    })
+    .strict(),
+]);
+export const knowledgeOriginSchema = z.enum(["stated", "inferred"]);
+export const knowledgeRevisionMetadataSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    origin: knowledgeOriginSchema,
+    acceptance: knowledgeAcceptanceSchema.nullable(),
+    generatedInference: z.boolean(),
+    supersededBy: idSchema.nullable(),
+    disputedBy: z.enum(["user", "agent"]).nullable(),
+    inheritedRecordIds: z.array(idSchema),
+    inheritedSourceIds: z.array(idSchema),
+  })
+  .strict();
+export type KnowledgeRevisionMetadata = z.infer<typeof knowledgeRevisionMetadataSchema>;
+
+export const knowledgeRecordSnapshotSchema = z
   .object({
     id: idSchema,
     author: z.object({ actorId: idSchema, actorType: z.enum(["user", "agent"]) }).strict(),
@@ -217,12 +257,26 @@ export const knowledgeRecordSchema = z
     createdAt: isoDateTimeSchema,
   })
   .strict();
+export type KnowledgeRecordSnapshot = z.infer<typeof knowledgeRecordSnapshotSchema>;
+export const knowledgeRecordSchema = knowledgeRecordSnapshotSchema.extend({
+  origin: knowledgeOriginSchema,
+  acceptance: knowledgeAcceptanceSchema.nullable(),
+  claimKey: z.string().nullable(),
+  conflictRecordIds: z.array(idSchema),
+  evidenceAvailable: z.boolean(),
+  supersededBy: idSchema.nullable(),
+});
 export type KnowledgeRecord = z.infer<typeof knowledgeRecordSchema>;
 export const knowledgeReadInputSchema = z
   .object({ id: idSchema, purpose: knowledgePurposeSchema })
   .strict();
 export type KnowledgeReadInput = z.infer<typeof knowledgeReadInputSchema>;
 export const knowledgeReceiptSchema = z
-  .object({ receiptId: idSchema, record: knowledgeRecordSchema })
+  .object({
+    receiptId: idSchema,
+    recordId: idSchema,
+    outcome: z.literal("readable"),
+    record: knowledgeRecordSchema,
+  })
   .strict();
 export type KnowledgeReceipt = z.infer<typeof knowledgeReceiptSchema>;

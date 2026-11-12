@@ -10,6 +10,9 @@ const original = "0130_persistent_knowledge";
 const finance = "0130_finance_provider_account_identity";
 const branding = "0131_finance_institution_branding";
 const recovery = "0132_persistent_knowledge_recovery";
+const mainWatermark = 1794348000002;
+const recoveryWatermark = 1794348000003;
+const lifecycleWatermark = 1794348000004;
 const tables = [
   "knowledge_records",
   "knowledge_revisions",
@@ -106,7 +109,7 @@ describe.sequential("append-only Knowledge migration recovery", () => {
 
   it("recovers after current main without inventing either skipped Memory receipt", async () => {
     const latest = "0139_persistent_knowledge_recovery";
-    await history([original, recovery, latest], Number.POSITIVE_INFINITY);
+    await history([original, recovery, latest], mainWatermark);
     const before = await ledger();
     expect(before.at(-1)?.created_at).toBe("1794348000002");
     expect(await tableCount()).toBe(0);
@@ -118,23 +121,27 @@ describe.sequential("append-only Knowledge migration recovery", () => {
     ]);
     const after = await ledger();
     expect(after.slice(0, before.length)).toEqual(before);
-    expect(after.slice(before.length)).toEqual([
-      {
-        hash: createHash("sha256")
-          .update(await readFile(join(folder, `${latest}.sql`)))
-          .digest("hex"),
-        created_at: "1794348000003",
-      },
-    ]);
+    const journal = JSON.parse(await readFile(join(folder, "meta/_journal.json"), "utf8")) as {
+      entries: Array<{ tag: string; when: number }>;
+    };
+    const appended = journal.entries.filter((entry) => entry.when > mainWatermark);
+    expect(appended[0]).toMatchObject({ tag: latest, when: recoveryWatermark });
+    expect(after.slice(before.length)).toEqual(
+      await Promise.all(
+        appended.map(async ({ tag, when }) => ({
+          hash: createHash("sha256")
+            .update(await readFile(join(folder, `${tag}.sql`)))
+            .digest("hex"),
+          created_at: String(when),
+        })),
+      ),
+    );
     await migrateDatabase(database.db, folder);
     expect(await ledger()).toEqual(after);
   }, 120_000);
 
   it("refuses partial Knowledge state after current main without advancing history", async () => {
-    await history(
-      [original, recovery, "0139_persistent_knowledge_recovery"],
-      Number.POSITIVE_INFINITY,
-    );
+    await history([original, recovery, "0139_persistent_knowledge_recovery"], mainWatermark);
     await database.pool.query(
       "CREATE TABLE knowledge_records(sentinel text); INSERT INTO knowledge_records VALUES('preserve')",
     );
@@ -144,6 +151,39 @@ describe.sequential("append-only Knowledge migration recovery", () => {
     expect((await database.pool.query("SELECT sentinel FROM knowledge_records")).rows).toEqual([
       { sentinel: "preserve" },
     ]);
+  }, 120_000);
+
+  it("preserves immutable legacy snapshots when adding lifecycle storage", async () => {
+    await history([], recoveryWatermark);
+    const owner = await user();
+    const id = randomUUID();
+    const originalSnapshot = { content: { kind: "fact", value: { preserved: "Café" } } };
+    await database.pool.query("INSERT INTO knowledge_records(id,user_id) VALUES($1,$2)", [
+      id,
+      owner,
+    ]);
+    await database.pool.query(
+      "INSERT INTO knowledge_revisions(user_id,record_id,revision,snapshot) VALUES($1,$2,1,$3)",
+      [owner, id, originalSnapshot],
+    );
+    await database.pool.query(
+      "INSERT INTO knowledge_receipts(user_id,record_id,mutation_key,request_hash) VALUES($1,$2,$3,'preserved')",
+      [owner, id, randomUUID()],
+    );
+    const before = await ledger();
+    await history([], lifecycleWatermark);
+    expect((await ledger()).slice(0, before.length)).toEqual(before);
+    expect((await ledger()).at(-1)?.created_at).toBe(String(lifecycleWatermark));
+    expect((await database.pool.query("SELECT snapshot FROM knowledge_revisions")).rows).toEqual([
+      { snapshot: originalSnapshot },
+    ]);
+    expect(
+      (await database.pool.query("SELECT private_proposal, request_hash FROM knowledge_receipts"))
+        .rows,
+    ).toEqual([{ private_proposal: false, request_hash: "preserved" }]);
+    expect((await database.pool.query("SELECT * FROM knowledge_revision_metadata")).rows).toEqual(
+      [],
+    );
   }, 120_000);
 
   it("preserves the published common journal prefix in its original array order", async () => {

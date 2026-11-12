@@ -18,6 +18,7 @@ import {
   type AccessScope,
   type KnowledgeMutationInput,
   knowledgeMutationInputSchema,
+  knowledgeReceiptSchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
@@ -30,6 +31,8 @@ describe.sequential("persistent scoped knowledge", () => {
   let database: DatabaseClient;
   const now = () => new Date("2026-10-25T12:00:00Z");
   const service = () => createKnowledgeRecordService({ db: database.db, now });
+  const save = async (principal: Principal, request: KnowledgeMutationInput) =>
+    knowledgeReceiptSchema.parse(await service().create(principal, request));
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
@@ -96,11 +99,11 @@ describe.sequential("persistent scoped knowledge", () => {
       .update(accessTokens)
       .set({ expiresAt: new Date(now().getTime() + 60_000) })
       .where(eq(accessTokens.id, f.agent.actorId));
-    const saved = await service().create(f.agent, request);
+    const saved = await save(f.agent, request);
     expect(await service().get(f.agent, { id: saved.record.id, purpose: "planning" })).toEqual(
       saved.record,
     );
-    expect(await service().create(f.agent, request)).toEqual(saved);
+    expect(await save(f.agent, request)).toEqual(saved);
     const before = await persistedKnowledge();
 
     await database.db
@@ -110,19 +113,16 @@ describe.sequential("persistent scoped knowledge", () => {
     await expect(
       service().get(f.agent, { id: saved.record.id, purpose: "planning" }),
     ).rejects.toMatchObject({ status: 403 });
-    await expect(service().create(f.agent, request)).rejects.toMatchObject({ status: 403 });
+    await expect(save(f.agent, request)).rejects.toMatchObject({ status: 403 });
     expect(await persistedKnowledge()).toEqual(before);
   });
   it("rejects duplicate related IDs before persisting any knowledge or audit changes", async () => {
     const f = await fixture();
-    const related = await service().create(f.human, input());
+    const related = await save(f.human, input());
     const before = await persistedKnowledge();
 
     await expect(
-      service().create(
-        f.human,
-        input({ relatedRecordIds: [related.record.id, related.record.id] }),
-      ),
+      save(f.human, input({ relatedRecordIds: [related.record.id, related.record.id] })),
     ).rejects.toMatchObject({
       issues: [
         {
@@ -136,10 +136,10 @@ describe.sequential("persistent scoped knowledge", () => {
   it("records_user_fact_and_rejects_forged_source", async () => {
     const f = await fixture(),
       request = input();
-    const saved = await service().create(f.human, request);
+    const saved = await save(f.human, request);
     expect(saved.record.status).toBe("active");
     expect(saved.record.sources[0]?.classification).toBe("owner_statement");
-    expect((await service().create(f.human, request)).receiptId).toBe(saved.receiptId);
+    expect((await save(f.human, request)).receiptId).toBe(saved.receiptId);
     expect(await service().get(f.human, { id: saved.record.id, purpose: "planning" })).toEqual(
       saved.record,
     );
@@ -148,10 +148,7 @@ describe.sequential("persistent scoped knowledge", () => {
       service().get(other.human, { id: saved.record.id, purpose: "planning" }),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      service().create(
-        f.human,
-        input({ evidence: [{ type: "signed_inbound_message", id: randomUUID() }] }),
-      ),
+      save(f.human, input({ evidence: [{ type: "signed_inbound_message", id: randomUUID() }] })),
     ).rejects.toMatchObject({ status: 403 });
     expect(await database.db.select().from(knowledgeRevisions)).toHaveLength(1);
     expect(await database.db.select().from(knowledgeSources)).toHaveLength(1);
@@ -168,24 +165,22 @@ describe.sequential("persistent scoped knowledge", () => {
   it("deduplicates concurrent retries and conflicts on changed payload", async () => {
     const f = await fixture(),
       request = input();
-    const receipts = await Promise.all(
-      Array.from({ length: 4 }, () => service().create(f.human, request)),
-    );
+    const receipts = await Promise.all(Array.from({ length: 4 }, () => save(f.human, request)));
     expect(new Set(receipts.map((receipt) => receipt.receiptId)).size).toBe(1);
     expect(await database.db.select().from(knowledgeRecords)).toHaveLength(1);
-    await expect(
-      service().create(f.human, { ...request, purposes: ["review"] }),
-    ).rejects.toMatchObject({ status: 409 });
+    await expect(save(f.human, { ...request, purposes: ["review"] })).rejects.toMatchObject({
+      status: 409,
+    });
   });
   it("keeps agent interpretations proposed and external statements explicitly attributed", async () => {
     const f = await fixture();
-    const inferred = await service().create(f.agent, input({ evidence: [] }));
+    const inferred = await save(f.agent, input({ evidence: [] }));
     expect(inferred.record).toMatchObject({
       content: { kind: "inference" },
       status: "proposed",
       confidence: 0,
     });
-    const stated = await service().create(
+    const stated = await save(
       f.agent,
       input({
         evidence: [
@@ -202,7 +197,7 @@ describe.sequential("persistent scoped knowledge", () => {
       status: "active",
       sources: [{ classification: "agent_recorded_statement", actorId: f.agent.actorId }],
     });
-    await expect(service().create(f.agent, input())).rejects.toMatchObject({ status: 400 });
+    await expect(save(f.agent, input())).rejects.toMatchObject({ status: 400 });
     await expect(
       service().create(
         f.agent,
@@ -211,7 +206,7 @@ describe.sequential("persistent scoped knowledge", () => {
           sensitivity: "sensitive",
         }),
       ),
-    ).rejects.toMatchObject({ status: 403 });
+    ).resolves.toMatchObject({ outcome: "pending_owner_review" });
   });
   it.each<AccessScope[]>([
     ["knowledge:read"],
@@ -219,14 +214,14 @@ describe.sequential("persistent scoped knowledge", () => {
     ["tasks:write"],
   ])("does not expand existing grants (%j)", async (...scopes) => {
     const f = await fixture(scopes);
-    await expect(service().create(f.agent, input({ evidence: [] }))).rejects.toMatchObject({
+    await expect(save(f.agent, input({ evidence: [] }))).rejects.toMatchObject({
       status: 403,
     });
   });
   it("checks purpose, workspace, live scope narrowing and revoked credentials before retries", async () => {
     const f = await fixture(["knowledge:read", "knowledge:write", "finances:read"]),
       request = input({ scope: { workspace: "finances" }, evidence: [] });
-    const saved = await service().create(f.agent, request);
+    const saved = await save(f.agent, request);
     await expect(
       service().get(f.agent, { id: saved.record.id, purpose: "communication" }),
     ).rejects.toMatchObject({ status: 403 });
@@ -237,7 +232,7 @@ describe.sequential("persistent scoped knowledge", () => {
     await expect(
       service().get(f.agent, { id: saved.record.id, purpose: "planning" }),
     ).rejects.toMatchObject({ status: 403 });
-    await expect(service().create(f.agent, request)).rejects.toMatchObject({ status: 403 });
+    await expect(save(f.agent, request)).rejects.toMatchObject({ status: 403 });
     await database.db
       .update(accessTokens)
       .set({ revokedAt: now() })
@@ -249,13 +244,13 @@ describe.sequential("persistent scoped knowledge", () => {
   it("rejects cross-owner relations and stale or inaccessible source revisions", async () => {
     const f = await fixture(),
       other = await fixture();
-    const own = await service().create(f.human, input()),
-      foreign = await service().create(other.human, input());
+    const own = await save(f.human, input()),
+      foreign = await save(other.human, input());
     await expect(
-      service().create(f.human, input({ relatedRecordIds: [foreign.record.id] })),
+      save(f.human, input({ relatedRecordIds: [foreign.record.id] })),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      service().create(
+      save(
         f.human,
         input({
           evidence: [
@@ -265,7 +260,7 @@ describe.sequential("persistent scoped knowledge", () => {
       ),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
-      service().create(
+      save(
         f.human,
         input({
           evidence: [
@@ -274,20 +269,20 @@ describe.sequential("persistent scoped knowledge", () => {
         }),
       ),
     ).rejects.toMatchObject({ status: 404 });
-    const linked = await service().create(f.human, input({ relatedRecordIds: [own.record.id] }));
+    const linked = await save(f.human, input({ relatedRecordIds: [own.record.id] }));
     expect(linked.record.relatedRecordIds).toEqual([own.record.id]);
     expect(await database.db.select().from(knowledgeRelationships)).toHaveLength(1);
   });
   it("preserves source disclosure on derived knowledge and rechecks inherited scopes", async () => {
     const f = await fixture(["knowledge:read", "knowledge:write", "finances:read"]);
-    const source = await service().create(
+    const source = await save(
       f.human,
       input({ scope: { workspace: "finances" }, purposes: ["planning"] }),
     );
     await expect(
-      service().create(f.human, input({ relatedRecordIds: [source.record.id] })),
+      save(f.human, input({ relatedRecordIds: [source.record.id] })),
     ).rejects.toMatchObject({ status: 403 });
-    const derived = await service().create(
+    const derived = await save(
       f.agent,
       input({
         scope: { workspace: "finances" },
@@ -304,7 +299,7 @@ describe.sequential("persistent scoped knowledge", () => {
       service().get(f.agent, { id: derived.record.id, purpose: "planning" }),
     ).rejects.toMatchObject({ status: 403 });
     await expect(
-      service().create(
+      save(
         f.human,
         input({
           scope: { workspace: "finances" },
@@ -319,9 +314,9 @@ describe.sequential("persistent scoped knowledge", () => {
   it("persists owned relationship endpoints and rejects foreign or broader disclosure", async () => {
     const f = await fixture();
     const other = await fixture();
-    const subject = await service().create(f.human, input({ scope: { workspace: "finances" } }));
-    const object = await service().create(f.human, input({ scope: { workspace: "finances" } }));
-    const foreign = await service().create(other.human, input());
+    const subject = await save(f.human, input({ scope: { workspace: "finances" } }));
+    const object = await save(f.human, input({ scope: { workspace: "finances" } }));
+    const foreign = await save(other.human, input());
     const content: KnowledgeMutationInput["content"] = {
       kind: "relationship",
       value: {
@@ -336,13 +331,13 @@ describe.sequential("persistent scoped knowledge", () => {
       scope: { workspace: "finances" },
       relatedRecordIds: [subject.record.id, object.record.id],
     });
-    const saved = await service().create(f.human, request);
+    const saved = await save(f.human, request);
     expect(saved.record.content).toEqual(content);
     expect(saved.record.relatedRecordIds).toEqual(request.relatedRecordIds);
     expect(await service().get(f.human, { id: saved.record.id, purpose: "planning" })).toEqual(
       saved.record,
     );
-    expect(await service().create(f.human, request)).toEqual(saved);
+    expect(await save(f.human, request)).toEqual(saved);
     const relationships = await database.db
       .select()
       .from(knowledgeRelationships)
@@ -355,7 +350,7 @@ describe.sequential("persistent scoped knowledge", () => {
     // Omit relatedRecordIds so content endpoints must enforce ownership themselves.
     for (const endpoint of ["subjectId", "objectId"] as const) {
       await expect(
-        service().create(
+        save(
           f.human,
           input({
             content: { ...content, value: { ...content.value, [endpoint]: foreign.record.id } },
@@ -364,7 +359,7 @@ describe.sequential("persistent scoped knowledge", () => {
         ),
       ).rejects.toMatchObject({ status: 404 });
     }
-    await expect(service().create(f.human, input({ content }))).rejects.toMatchObject({
+    await expect(save(f.human, input({ content }))).rejects.toMatchObject({
       status: 403,
     });
     expect(await persistedKnowledge()).toEqual(before);
@@ -377,16 +372,16 @@ describe.sequential("persistent scoped knowledge", () => {
       .values({ userId: f.human.userId, title: "Plan weekly meals" })
       .returning();
     if (!goal) throw new Error("Goal fixture was not created.");
-    const source = await service().create(
+    const source = await save(
       f.human,
       input({ content: { kind: "goal", value: { goalId: goal.id } } }),
     );
-    const foreign = await service().create(other.human, input());
+    const foreign = await save(other.human, input());
     const content: KnowledgeMutationInput["content"] = {
       kind: "entity_meaning",
       value: { recordId: source.record.id, meaning: "Weekly planning intent", purpose: "planning" },
     };
-    const saved = await service().create(f.human, input({ content }));
+    const saved = await save(f.human, input({ content }));
     expect(saved.record.content).toEqual(content);
     expect(saved.record.scope).toEqual({ workspace: null });
     expect(saved.record.requiredReadScopes).toEqual(["goals:read", "knowledge:read"]);
@@ -414,16 +409,16 @@ describe.sequential("persistent scoped knowledge", () => {
       service().get(f.human, { id: saved.record.id, purpose: "review" }),
     ).rejects.toMatchObject({ status: 403 });
     await expect(
-      service().create(
+      save(
         f.human,
         input({ content: { ...content, value: { ...content.value, purpose: "review" } } }),
       ),
     ).rejects.toMatchObject({ status: 403 });
     await expect(
-      service().create(f.human, input({ content, purposes: ["planning", "review"] })),
+      save(f.human, input({ content, purposes: ["planning", "review"] })),
     ).rejects.toMatchObject({ status: 403 });
     await expect(
-      service().create(
+      save(
         f.human,
         input({
           content: { ...content, value: { ...content.value, recordId: foreign.record.id } },
@@ -477,8 +472,8 @@ describe.sequential("persistent scoped knowledge", () => {
   });
   it("cascades owner deletion through content, sources, relations and receipts", async () => {
     const f = await fixture(),
-      first = await service().create(f.human, input());
-    await service().create(f.human, input({ relatedRecordIds: [first.record.id] }));
+      first = await save(f.human, input());
+    await save(f.human, input({ relatedRecordIds: [first.record.id] }));
     await database.db.delete(users).where(eq(users.id, f.human.userId));
     for (const table of [
       knowledgeRecords,

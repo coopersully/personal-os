@@ -21,6 +21,7 @@ import {
   knowledgeClaimContent,
   knowledgeClaimKey,
   knowledgeClaimValue,
+  knowledgeContentSchema,
   knowledgeRecordSnapshotSchema,
   knowledgeRevisionMetadataSchema,
 } from "@personal-os/domain";
@@ -99,6 +100,36 @@ export function preserveKnowledgeDisclosure(input: Disclosure, source: Disclosur
   }
 }
 
+/** Recognize the old writer's envelope for restriction checks only. */
+function hasLegacyGeneratedEnvelope(snapshot: KnowledgeRecordSnapshot) {
+  const { author, content, sources } = snapshot;
+  if (
+    author.actorType !== "agent" ||
+    content.kind !== "inference" ||
+    sources.some((source) => source.classification === "agent_recorded_statement")
+  )
+    return false;
+  const { subject, proposition, uncertainty, reviewCondition, evidenceIds } = content.value;
+  if (
+    subject !== "owner" ||
+    uncertainty !== "Agent interpretation; not confirmed by the owner." ||
+    reviewCondition !== "Explicit owner review required." ||
+    evidenceIds.length !== sources.length ||
+    evidenceIds.some((id, index) => id !== sources[index]?.id)
+  )
+    return false;
+  try {
+    const parsed = knowledgeContentSchema.safeParse(JSON.parse(proposition));
+    return (
+      parsed.success &&
+      parsed.data.kind !== "inference" &&
+      JSON.stringify(parsed.data) === proposition
+    );
+  } catch {
+    return false;
+  }
+}
+
 function legacyMetadata(snapshot: KnowledgeRecordSnapshot): KnowledgeRevisionMetadata {
   const origin =
     snapshot.content.kind === "inference" ||
@@ -106,20 +137,30 @@ function legacyMetadata(snapshot: KnowledgeRecordSnapshot): KnowledgeRevisionMet
       !snapshot.sources.some((source) => source.classification === "agent_recorded_statement"))
       ? "inferred"
       : "stated";
+  const statementIds = snapshot.sources
+    .filter(
+      (source) =>
+        source.classification === "owner_statement" &&
+        source.actorType === "user" &&
+        source.actorId === snapshot.author.actorId,
+    )
+    .map((source) => source.id);
   return {
     ...emptyKnowledgeMetadata,
+    generatedInference: hasLegacyGeneratedEnvelope(snapshot),
     inheritedRecordIds: [],
     inheritedSourceIds: [],
     origin,
     acceptance:
-      snapshot.status === "active" && origin === "stated" && snapshot.author.actorType === "user"
+      snapshot.status === "active" &&
+      origin === "stated" &&
+      snapshot.author.actorType === "user" &&
+      statementIds.length > 0
         ? {
             kind: "owner",
             actorId: snapshot.author.actorId,
             acceptedAt: snapshot.createdAt,
-            evidenceIds: snapshot.sources
-              .filter((source) => source.classification === "owner_statement")
-              .map((source) => source.id),
+            evidenceIds: statementIds,
           }
         : null,
   };
@@ -200,6 +241,10 @@ export function knowledgeReferences(revision: KnowledgeRevision) {
   const { snapshot, metadata } = revision;
   const content = knowledgeClaimContent(snapshot, metadata.generatedInference);
   const referenced = new Set([...snapshot.relatedRecordIds, ...metadata.inheritedRecordIds]);
+  for (const source of snapshot.sources) {
+    if (source.evidence.type === "domain_record" && source.evidence.domain === "knowledge")
+      referenced.add(source.evidence.id);
+  }
   if (content.kind === "relationship") {
     referenced.add(content.value.subjectId);
     referenced.add(content.value.objectId);
@@ -244,13 +289,40 @@ export async function knowledgeRevisionDerivations(
   return edges;
 }
 
-/** Older implicit copies have an owned target ID but did not record a source revision. */
-export function legacyKnowledgeCopiedRecordIds(snapshot: KnowledgeRecordSnapshot): string[] {
-  const { content } = snapshot;
+function copiedRecordIds(content: KnowledgeRecordSnapshot["content"], relatedRecordIds: string[]) {
   if (content.kind === "entity_meaning") return [content.value.recordId];
   if (content.kind === "decision" || content.kind === "inference")
-    return content.value.evidenceIds.filter((id) => snapshot.relatedRecordIds.includes(id));
+    return content.value.evidenceIds.filter((id) => relatedRecordIds.includes(id));
   return [];
+}
+
+/** Older implicit copies have an owned target ID but did not record a source revision. */
+export function legacyKnowledgeCopiedRecordIds(snapshot: KnowledgeRecordSnapshot): string[] {
+  const content = knowledgeClaimContent(snapshot, hasLegacyGeneratedEnvelope(snapshot));
+  return copiedRecordIds(content, snapshot.relatedRecordIds);
+}
+
+type DisclosureProjection = {
+  sources: KnowledgeSource[];
+  evidenceAvailable: boolean;
+  supportStale: boolean;
+};
+type ReferenceState = { revision: KnowledgeRevision; projection: DisclosureProjection };
+
+function supportsClaim(reference: ReferenceState | undefined, expectedRevision?: number) {
+  return (
+    reference?.projection.evidenceAvailable === true &&
+    (expectedRevision === undefined || reference.revision.snapshot.revision === expectedRevision) &&
+    !["disputed", "expired", "superseded"].includes(reference.revision.snapshot.status)
+  );
+}
+
+function supportChanged(reference: ReferenceState | undefined, expectedRevision?: number) {
+  return (
+    reference !== undefined &&
+    (reference.projection.supportStale ||
+      (expectedRevision !== undefined && reference.revision.snapshot.revision !== expectedRevision))
+  );
 }
 
 export function createKnowledgeAccess(now: () => Date) {
@@ -314,9 +386,9 @@ export function createKnowledgeAccess(now: () => Date) {
     options: {
       pendingReceipt?: boolean;
       ancestors?: ReadonlySet<string>;
-      checked?: Map<string, { sources: KnowledgeSource[]; evidenceAvailable: boolean }>;
+      checked?: Map<string, DisclosureProjection>;
     } = {},
-  ): Promise<{ sources: KnowledgeSource[]; evidenceAvailable: boolean }> {
+  ): Promise<DisclosureProjection> {
     const { snapshot, metadata } = revision;
     if (options.ancestors?.has(snapshot.id))
       throw new AppError("conflict", "Knowledge disclosure dependencies cannot form a cycle.");
@@ -350,46 +422,88 @@ export function createKnowledgeAccess(now: () => Date) {
             ),
           )
       : [];
-    const sources = new Map<string, KnowledgeSource>();
     const references = knowledgeReferences(revision);
-    let missingEvidence = inherited.length < metadata.inheritedSourceIds.length;
-    for (const id of legacyKnowledgeCopiedRecordIds(snapshot)) {
-      const source = await findOwnedKnowledgeRevision(tx, principal.userId, id);
-      missingEvidence ||= !source;
-    }
-    for (const source of [...snapshot.sources, ...inherited.map((row) => row.source)]) {
+    for (const { source } of inherited) {
       if (source.evidence.type === "domain_record" && source.evidence.domain === "knowledge")
         references.add(source.evidence.id);
-      const available = await liveSource(tx, principal.userId, source.evidence);
-      sources.set(source.id, available ? source : { ...source, availability: "unavailable" });
-      missingEvidence ||= !available;
     }
     const edges = await knowledgeRevisionDerivations(tx, principal.userId, revision);
-    for (const edge of edges) {
-      references.add(edge.sourceRecordId);
-      const source = await findOwnedKnowledgeRevision(tx, principal.userId, edge.sourceRecordId);
-      missingEvidence ||= source?.snapshot.revision !== edge.sourceRevision;
+    for (const edge of edges) references.add(edge.sourceRecordId);
+
+    const structuralIds =
+      content.kind === "relationship"
+        ? [content.value.subjectId, content.value.objectId]
+        : content.kind === "entity_meaning"
+          ? [content.value.recordId]
+          : [];
+    const referenceStates = new Map<string, ReferenceState>();
+    for (const id of references) {
+      const source = await findOwnedKnowledgeRevision(tx, principal.userId, id);
+      if (!source) continue;
+      try {
+        if (principal.actorType === "agent")
+          preserveKnowledgeDisclosure({ ...snapshot, purposes: [purpose] }, source.snapshot);
+        if (
+          content.kind === "entity_meaning" &&
+          content.value.recordId === id &&
+          !source.snapshot.purposes.includes(content.value.purpose)
+        )
+          throw new AppError("forbidden", "The entity source is unavailable for that purpose.");
+        const projection = await disclose(tx, principal, source, purpose, { ancestors, checked });
+        referenceStates.set(id, { revision: source, projection });
+      } catch (error) {
+        if (principal.actorType === "agent" || !isKnowledgeDisclosureError(error)) throw error;
+      }
+    }
+
+    // Historical sources keep their live disclosure restrictions. Only this
+    // revision's supporting sources decide whether the claim remains eligible.
+    const activeEdges = edges.filter(
+      (edge) => edge.kind !== "revision_proposal" || metadata.acceptance?.kind !== "owner",
+    );
+    const implicitCopies = copiedRecordIds(content, snapshot.relatedRecordIds).filter(
+      (id) => !activeEdges.some((edge) => edge.sourceRecordId === id),
+    );
+    const sources: KnowledgeSource[] = [];
+    let availableSupport =
+      activeEdges.some((edge) =>
+        supportsClaim(referenceStates.get(edge.sourceRecordId), edge.sourceRevision),
+      ) || implicitCopies.some((id) => supportsClaim(referenceStates.get(id)));
+    let supportStale =
+      activeEdges.some((edge) =>
+        supportChanged(referenceStates.get(edge.sourceRecordId), edge.sourceRevision),
+      ) || implicitCopies.some((id) => supportChanged(referenceStates.get(id)));
+    for (const source of snapshot.sources) {
+      const evidence = source.evidence;
+      let available: boolean;
+      if (evidence.type === "domain_record" && evidence.domain === "knowledge") {
+        const referenced = referenceStates.get(evidence.id);
+        available = supportsClaim(referenced, evidence.revision);
+        supportStale ||= supportChanged(referenced, evidence.revision);
+      } else {
+        available = await liveSource(tx, principal.userId, evidence);
+      }
+      availableSupport ||= available;
+      sources.push(available ? source : { ...source, availability: "unavailable" });
     }
     const missingGoal =
       content.kind === "goal" && !(await goalAvailable(tx, principal.userId, content.value.goalId));
-    if (principal.actorType === "agent" && (missingGoal || missingEvidence))
+    const structuralAvailable =
+      !missingGoal && structuralIds.every((id) => referenceStates.has(id));
+    if (principal.actorType === "agent" && !options.ancestors && !structuralAvailable)
       throw new AppError("not_found", "The knowledge source is unavailable.");
-    for (const id of references) {
-      try {
-        const source = await findOwnedKnowledgeRevision(tx, principal.userId, id);
-        if (!source) throw new AppError("not_found", "The knowledge source is unavailable.");
-        if (principal.actorType === "agent")
-          preserveKnowledgeDisclosure({ ...snapshot, purposes: [purpose] }, source.snapshot);
-        const projection = await disclose(tx, principal, source, purpose, { ancestors, checked });
-        missingEvidence ||= !projection.evidenceAvailable;
-      } catch (error) {
-        if (principal.actorType === "agent" || !isKnowledgeDisclosureError(error)) throw error;
-        missingEvidence = true;
-      }
-    }
+    const needsSupport = activeEdges.length > 0 || implicitCopies.length > 0 || sources.length > 0;
+    const independentlyStated =
+      metadata.origin === "stated" &&
+      sources.some(
+        (source) => source.classification === "owner_statement" && source.actorType === "user",
+      );
     const result = {
-      sources: snapshot.sources.map((source) => sources.get(source.id) ?? source),
-      evidenceAvailable: !missingEvidence && !missingGoal,
+      sources,
+      evidenceAvailable:
+        structuralAvailable &&
+        (independentlyStated || (!supportStale && (!needsSupport || availableSupport))),
+      supportStale: !independentlyStated && supportStale,
     };
     checked.set(snapshot.id, result);
     return result;
@@ -445,6 +559,10 @@ export function createKnowledgeAccess(now: () => Date) {
         : null;
     return {
       ...snapshot,
+      status:
+        !evidenceAvailable && (snapshot.status === "active" || snapshot.status === "proposed")
+          ? "disputed"
+          : snapshot.status,
       sources,
       evidenceAvailable,
       origin: metadata.origin,

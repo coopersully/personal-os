@@ -18,6 +18,7 @@ import {
   type KnowledgeRevisionMetadata,
   type KnowledgeSaveResult,
   type KnowledgeSource,
+  knowledgeClaimContent,
   knowledgeClaimKey,
   knowledgeMutationInputSchema,
   knowledgeReadInputSchema,
@@ -170,12 +171,17 @@ export async function prepareKnowledgeRevision({
     "knowledge:read",
     ...(snapshot?.requiredReadScopes ?? []),
   ]);
+  const { content: submitted } = input;
+  const retainSupport =
+    current !== undefined &&
+    !replaceEvidence &&
+    !asProposal &&
+    JSON.stringify(knowledgeClaimContent(current.snapshot, current.metadata.generatedInference)) ===
+      JSON.stringify(submitted);
   const inheritedEdges = current
     ? await knowledgeRevisionDerivations(tx, principal.userId, current)
     : [];
-  // Removed revisions leave their immutable source snapshots intact only while the record exists.
-  // A missing source is still represented by its evidence in the preceding revision.
-  const derivations = [...inheritedEdges];
+  const derivations = retainSupport ? [...inheritedEdges] : [];
   const references = new Map<string, KnowledgeRevision>();
   async function reference(id: string, kind?: KnowledgeDerivation["kind"], exactRevision?: number) {
     let source = references.get(id);
@@ -234,13 +240,12 @@ export async function prepareKnowledgeRevision({
       });
     }
   }
-  const sources = replaceEvidence || asProposal ? newSources : (snapshot?.sources ?? []);
+  const sources = retainSupport ? (snapshot?.sources ?? []) : newSources;
 
   for (const id of input.relatedRecordIds) {
     // An unchanged link is covered by the inherited disclosure policy, including unavailable sources.
     if (!snapshot?.relatedRecordIds.includes(id)) await reference(id);
   }
-  const { content: submitted } = input;
   if (submitted.kind === "relationship") {
     await reference(submitted.value.subjectId);
     await reference(submitted.value.objectId);
@@ -306,22 +311,15 @@ export async function prepareKnowledgeRevision({
       status === "active" && principal.actorType === "user"
         ? ownerKnowledgeAcceptance(principal, sources, at)
         : null,
-    inheritedRecordIds: current ? [...knowledgeReferences(current)] : [],
-    inheritedSourceIds:
-      current && !asProposal
-        ? [
-            ...new Set([
-              ...current.metadata.inheritedSourceIds,
-              ...current.snapshot.sources
-                .filter(
-                  (source) =>
-                    source.evidence.type === "signed_inbound_message" ||
-                    source.evidence.type === "domain_record",
-                )
-                .map((source) => source.id),
-            ]),
-          ]
-        : [],
+    inheritedRecordIds: current
+      ? [
+          ...new Set([
+            ...knowledgeReferences(current),
+            ...inheritedEdges.map((edge) => edge.sourceRecordId),
+          ]),
+        ]
+      : [],
+    inheritedSourceIds: current && !asProposal ? current.metadata.inheritedSourceIds : [],
   };
 
   if (asProposal && snapshot) {

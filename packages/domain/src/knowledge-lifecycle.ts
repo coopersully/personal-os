@@ -12,6 +12,7 @@ import {
   knowledgeValiditySchema,
   knowledgeWriteContentSchema,
 } from "./knowledge.js";
+import { unicodeCaseFold } from "./unicode-case-folding.js";
 
 const mutationIdentity = {
   recordId: idSchema,
@@ -87,7 +88,7 @@ export const knowledgeDerivationKindSchema = z.enum([
 export type KnowledgeDerivationKind = z.infer<typeof knowledgeDerivationKindSchema>;
 
 export function normalizeKnowledgeIdentifier(value: string): string {
-  return value.trim().replace(/\s+/gu, " ").toLowerCase().replaceAll("ς", "σ").normalize("NFC");
+  return unicodeCaseFold(value.trim().replace(/\s+/gu, " ").normalize("NFC")).normalize("NFC");
 }
 
 export function knowledgeClaimKey(

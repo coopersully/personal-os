@@ -260,9 +260,13 @@ describe("knowledge lifecycle", () => {
     ).toMatchObject({
       sources: [{ actorId: agent.actorId }],
     });
-    await expect(
-      records().get(reader, { id: copied.record.id, purpose: "planning" }),
-    ).rejects.toMatchObject({ status: 404 });
+    expect(
+      await records().get(reader, { id: copied.record.id, purpose: "planning" }),
+    ).toMatchObject({
+      status: "active",
+      evidenceAvailable: true,
+      sources: [{ classification: "owner_statement" }, { availability: "unavailable" }],
+    });
   });
 
   it("rejects wrong-owner mutations, supersession cycles and changed-key reuse", async () => {
@@ -478,5 +482,247 @@ describe("knowledge lifecycle", () => {
       revision: 2,
       sensitivity: "sensitive",
     });
+  });
+  it("keeps a confirmed replacement usable after its predecessor is superseded", async () => {
+    const { human, agent } = await fixture();
+    const before = await save(human, input("Tuesday"));
+    const proposal = await lifecycle().mutate(agent, {
+      action: "revise",
+      recordId: before.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: input("Wednesday").content,
+    });
+    await lifecycle().mutate(human, {
+      action: "confirm",
+      recordId: proposal.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+    });
+    await lifecycle().mutate(human, {
+      action: "supersede",
+      recordId: before.recordId,
+      expectedRevision: 1,
+      replacementId: proposal.recordId,
+      mutationKey: randomUUID(),
+    });
+    expect(
+      await records().get(agent, { id: proposal.recordId, purpose: "planning" }),
+    ).toMatchObject({
+      status: "active",
+      origin: "inferred",
+      evidenceAvailable: true,
+    });
+  });
+
+  it("disputes upstream corrections and lets new evidence restore support", async () => {
+    const { human, agent } = await fixture();
+    const source = await save(human, input("Tuesday"));
+    const evidence = (revision: number) => ({
+      type: "domain_record" as const,
+      domain: "knowledge" as const,
+      id: source.recordId,
+      revision,
+    });
+    const derived = await save(agent, input("Wednesday", { evidence: [evidence(1)] }));
+    const descendant = await save(
+      agent,
+      input("Thursday", {
+        evidence: [
+          { type: "domain_record", domain: "knowledge", id: derived.recordId, revision: 1 },
+        ],
+      }),
+    );
+    await lifecycle().mutate(human, {
+      action: "revise",
+      recordId: source.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: input("Friday").content,
+    });
+    for (const id of [derived.recordId, descendant.recordId]) {
+      expect(await records().get(human, { id, purpose: "planning" })).toMatchObject({
+        status: "disputed",
+        evidenceAvailable: false,
+      });
+      expect(await records().get(agent, { id, purpose: "planning" })).toMatchObject({
+        status: "disputed",
+        evidenceAvailable: false,
+      });
+    }
+    const revised = await lifecycle().mutate(agent, {
+      action: "revise",
+      recordId: derived.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: input("Wednesday").content,
+      evidence: [evidence(2)],
+    });
+    expect(revised).toMatchObject({
+      record: {
+        revision: 2,
+        status: "proposed",
+        evidenceAvailable: true,
+        sources: [{ evidence: evidence(2) }],
+      },
+    });
+    expect(
+      await database.db
+        .select()
+        .from(knowledgeDerivations)
+        .where(eq(knowledgeDerivations.recordId, derived.recordId)),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ revision: 1, sourceRevision: 1 }),
+        expect.objectContaining({ revision: 2, sourceRevision: 2 }),
+      ]),
+    );
+    await lifecycle().mutate(human, {
+      action: "restrict",
+      recordId: source.recordId,
+      expectedRevision: 2,
+      mutationKey: randomUUID(),
+      restrictions: { purposes: ["planning"] },
+    });
+    await expect(
+      records().get(agent, { id: derived.recordId, purpose: "review" }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("keeps a claim with remaining support eligible and disputes it after the last support is removed", async () => {
+    const { human, agent } = await fixture();
+    const first = await save(human, input("Tuesday"));
+    const second = await save(human, input("Friday"));
+    const request = input("Wednesday", {
+      evidence: [first, second].map(({ recordId }) => ({
+        type: "domain_record",
+        domain: "knowledge",
+        id: recordId,
+        revision: 1,
+      })),
+    });
+    const derived = await save(agent, request);
+    await database.db.delete(knowledgeRecords).where(eq(knowledgeRecords.id, first.recordId));
+    expect(await records().get(agent, { id: derived.recordId, purpose: "planning" })).toMatchObject(
+      {
+        status: "proposed",
+        evidenceAvailable: true,
+        sources: [{ availability: "unavailable" }, { evidence: { id: second.recordId } }],
+      },
+    );
+    await database.db.delete(knowledgeRecords).where(eq(knowledgeRecords.id, second.recordId));
+    expect(await records().create(agent, request)).toMatchObject({
+      record: { status: "disputed", evidenceAvailable: false },
+    });
+  });
+
+  it("enforces current restrictions on legacy generated entity and relationship references", async () => {
+    const { human, agent } = await fixture();
+    const source = await save(human, input("Tuesday"));
+    const other = await save(human, input("Friday"));
+    const requests = [
+      input("Wednesday", {
+        evidence: [],
+        content: {
+          kind: "entity_meaning",
+          value: { recordId: source.recordId, meaning: "Work planning", purpose: "planning" },
+        },
+      }),
+      input("Wednesday", {
+        evidence: [],
+        content: {
+          kind: "relationship",
+          value: {
+            subjectId: source.recordId,
+            objectId: other.recordId,
+            relationship: "supports",
+            direction: "directed",
+          },
+        },
+      }),
+    ];
+    for (const request of requests) {
+      const copy = await save(agent, request);
+      await database.db
+        .delete(knowledgeDerivations)
+        .where(eq(knowledgeDerivations.recordId, copy.recordId));
+      await database.db
+        .delete(knowledgeRevisionMetadata)
+        .where(eq(knowledgeRevisionMetadata.recordId, copy.recordId));
+    }
+    await lifecycle().mutate(human, {
+      action: "restrict",
+      recordId: source.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      restrictions: { sensitivity: "sensitive" },
+    });
+    for (const request of requests)
+      await expect(records().create(agent, request)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("checks live goals referenced in legacy generated envelopes", async () => {
+    const { human, agent } = await fixture(["knowledge:read", "knowledge:write", "goals:read"]);
+    const [goal] = await database.db
+      .insert(goals)
+      .values({ userId: human.userId, title: "Canonical goal" })
+      .returning();
+    if (!goal) throw new Error("Goal fixture was not created.");
+    const request = input("Tuesday", {
+      evidence: [],
+      content: { kind: "goal", value: { goalId: goal.id } },
+    });
+    const copy = await save(agent, request);
+    await database.db
+      .delete(knowledgeRevisionMetadata)
+      .where(eq(knowledgeRevisionMetadata.recordId, copy.recordId));
+    await database.db.delete(goals).where(eq(goals.id, goal.id));
+    expect(await records().get(human, { id: copy.recordId, purpose: "planning" })).toMatchObject({
+      status: "disputed",
+      evidenceAvailable: false,
+    });
+    await expect(records().create(agent, request)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("does not attribute a correction to the old wording or invent legacy acceptance", async () => {
+    const { human } = await fixture();
+    const old = await save(human, input("Tuesday"));
+    const revised = await lifecycle().mutate(human, {
+      action: "revise",
+      recordId: old.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: input("Wednesday").content,
+    });
+    expect(revised).toMatchObject({
+      record: { sources: [], acceptance: { kind: "owner", evidenceIds: [] } },
+    });
+    const history = await database.db
+      .select()
+      .from(knowledgeRevisions)
+      .where(eq(knowledgeRevisions.recordId, old.recordId));
+    expect(history.find((row) => row.revision === 1)?.snapshot.sources).toEqual(old.record.sources);
+    const unproven = await save(human, input("Friday", { evidence: [] }));
+    await database.db
+      .delete(knowledgeRevisionMetadata)
+      .where(eq(knowledgeRevisionMetadata.recordId, unproven.recordId));
+    expect(
+      await records().get(human, { id: unproven.recordId, purpose: "planning" }),
+    ).toMatchObject({
+      origin: "stated",
+      acceptance: null,
+    });
+  });
+
+  it("uses Unicode full case folding for identifiers only", async () => {
+    const { human } = await fixture();
+    const content = (subject: string, value: string) => ({
+      kind: "fact" as const,
+      value: { subject, predicate: "description", value: { type: "string" as const, value } },
+    });
+    const first = await save(human, input("Tuesday", { content: content("Straße", "Straße") }));
+    const second = await save(human, input("Tuesday", { content: content("STRASSE", "STRASSE") }));
+    expect(second.record.claimKey).toEqual(first.record.claimKey);
+    expect(second.record.conflictRecordIds).toEqual([first.recordId]);
   });
 });

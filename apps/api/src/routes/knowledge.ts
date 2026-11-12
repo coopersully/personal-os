@@ -1,4 +1,5 @@
 import {
+  activeKnowledgeForgetOperationsSchema,
   knowledgeContextExplanationSchema,
   knowledgeContextPackSchema,
   knowledgeExplainInputSchema,
@@ -121,6 +122,15 @@ export function registerKnowledgeRoutes({
       ),
     );
   });
+  app.post("/v1/knowledge/search", async (context) => {
+    const input = await parseBody(context, knowledgeQuerySchema);
+    return context.json(
+      parseKnowledgeResponse(
+        knowledgePageSchema,
+        await search.search(context.get("principal"), input),
+      ),
+    );
+  });
   app.post("/v1/knowledge/context", async (context) => {
     const input = await parseBody(context, knowledgeQuerySchema);
     return context.json(
@@ -203,6 +213,15 @@ export function registerKnowledgeRoutes({
       await forget.forget(context.get("principal"), input),
     );
     return context.json(result, result.outcome === "pending_erasure" ? 202 : 200);
+  });
+  app.get("/v1/knowledge/operations", requireHuman, async (context) => {
+    empty.parse(queryParameters(context));
+    return context.json(
+      parseKnowledgeResponse(
+        activeKnowledgeForgetOperationsSchema,
+        await forget.active(context.get("principal")),
+      ),
+    );
   });
   app.get("/v1/knowledge/operations/:id", async (context) => {
     const input = knowledgeForgetOperationInputSchema.parse(

@@ -514,6 +514,12 @@ describe.sequential("registered memory lifecycle", () => {
     expect(
       await f.owner.getKnowledgeForgetStatus({ operationId: pending.operationId }),
     ).toMatchObject({ status: "pending" });
+    expect(await f.owner.listActiveKnowledgeForgetOperations()).toEqual([
+      { operationId: pending.operationId, status: "pending" },
+    ]);
+    await expect(reader.api.listActiveKnowledgeForgetOperations()).rejects.toMatchObject({
+      status: 403,
+    });
     expect(await f.owner.forgetKnowledge(request)).toEqual(pending);
     await expect(f.owner.searchKnowledge(planning)).rejects.toMatchObject({ status: 503 });
     for (const read of [

@@ -11,6 +11,7 @@ import {
   knowledgeForgetTargets as targets,
 } from "@personal-os/database";
 import {
+  activeKnowledgeForgetOperationsSchema,
   type KnowledgeForgetInput,
   type KnowledgeForgetOperationInput,
   type KnowledgeForgetPreview,
@@ -435,6 +436,25 @@ export function createKnowledgeForgetService({
           }),
         );
         return operationReceipt(op);
+      });
+    },
+
+    async active(principal: Principal) {
+      requireKnowledgeOwner(principal);
+      return db.transaction(async (tx) => {
+        await lockKnowledgeOwner(tx, principal.userId, "read");
+        await requireLiveKnowledgeHumanSession(tx, principal, now());
+        const rows = await tx
+          .select({ operationId: operations.id, status: operations.status })
+          .from(operations)
+          .where(
+            and(
+              eq(operations.userId, principal.userId),
+              or(eq(operations.status, "pending"), eq(operations.status, "blocked")),
+            ),
+          )
+          .limit(1);
+        return activeKnowledgeForgetOperationsSchema.parse(rows);
       });
     },
 

@@ -208,7 +208,8 @@ Deleted content is absent. Sources are references/allowed excerpts, not a bulk e
 Use a dedicated Memory entry in existing account settings, not a new workspace or navigation redesign.
 Responsive web serves browser/desktop; native mobile uses the same API and dedicated screen.
 Views: accepted context, inferred/proposed items needing review, and conflicts. Search and filters
-support type/workspace/status. A row shows readable content, stated/inferred origin and relevant
+support type/workspace/status. Typed clients send private search input in a strict
+JSON body to `POST /v1/knowledge/search`; the legacy GET endpoint stays available. A row shows readable content, stated/inferred origin and relevant
 freshness; detail reveals source, contributing agent, acceptance reason, history and permitted use.
 
 Actions: add, edit, confirm/reject, resolve a conflict, change use restrictions, export, and preview/
@@ -274,7 +275,9 @@ Revoking the contributing credential alone does not erase evidence or account-ow
 
 Forget is a durable operation, not an in-memory request. Commit a pending operation and erasure
 outbox entry, then immediately deny memory-content reads and writes for that owner during erasure.
-Status reads remain available without bodies. A resumable worker computes the derivation closure
+Status reads remain available without memory bodies.
+`GET /v1/knowledge/operations` lists the signed-in owner's active operation by opaque
+ID and status so reopening Settings or refreshing can recover erasure controls. A resumable worker computes the derivation closure
 and erases at most 100 records per transaction; preview pages expose 50 IDs/revisions plus counts.
 This owner-level temporary fence prevents concurrent derivations and stale context access. A stale
 preview conflicts before admission. Ordinary independent records become available again at completion.

@@ -124,6 +124,10 @@ export const knowledgeForgetOperationInputSchema = z.object({ operationId: idSch
 export const knowledgeForgetStatusSchema = knowledgeForgetOperationInputSchema.extend({
   status: z.enum(["pending", "blocked", "completed"]),
 });
+// The owner-level erasure fence permits at most one active operation.
+export const activeKnowledgeForgetOperationsSchema = z
+  .array(knowledgeForgetOperationInputSchema.extend({ status: z.enum(["pending", "blocked"]) }))
+  .max(1);
 export type KnowledgeForgetPreviewInput = z.infer<typeof knowledgeForgetPreviewInputSchema>;
 export type KnowledgeForgetPreview = z.infer<typeof knowledgeForgetPreviewSchema>;
 export type KnowledgeForgetInput = z.infer<typeof knowledgeForgetInputSchema>;

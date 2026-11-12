@@ -18,21 +18,57 @@ it("redacts invalid service output and preserves request validation errors", asy
     recordId: id,
     privateContent: "synthetic private value",
   }));
+  const search = vi.fn(async () => ({
+    schemaVersion: 1 as const,
+    items: [],
+    state: "available" as const,
+    epoch: 1,
+    nextCursor: null,
+  }));
+  const active = vi.fn(async () => [{ operationId: id, status: "pending" as const }]);
   type Routes = Parameters<typeof registerKnowledgeRoutes>[0];
   registerKnowledgeRoutes({
     app,
     knowledge: { create, get: vi.fn() },
     lifecycle: {} as Routes["lifecycle"],
-    forget: {} as Routes["forget"],
+    forget: {
+      active,
+      preview: vi.fn(),
+      forget: vi.fn(),
+      status: vi.fn(),
+      retry: vi.fn(),
+      runOnce: vi.fn(),
+    },
     forgettingConfigured: false,
     learning: {} as Routes["learning"],
-    search: {} as Routes["search"],
+    search: { search, history: vi.fn() },
     context: {} as Routes["context"],
     export: {} as Routes["export"],
   });
   function save(body: unknown) {
     return app.request("/v1/knowledge", { method: "POST", body: JSON.stringify(body) });
   }
+
+  const privateSearch = await app.request("/v1/knowledge/search", {
+    method: "POST",
+    body: JSON.stringify({ purpose: "planning", text: "synthetic private search" }),
+  });
+  expect(privateSearch.status).toBe(200);
+  expect(search).toHaveBeenCalledWith(expect.anything(), {
+    purpose: "planning",
+    text: "synthetic private search",
+  });
+  expect(
+    (
+      await app.request("/v1/knowledge/search", {
+        method: "POST",
+        body: JSON.stringify({ purpose: "planning", unknown: true }),
+      })
+    ).status,
+  ).toBe(400);
+  const operations = await app.request("/v1/knowledge/operations");
+  expect(operations.status).toBe(200);
+  expect(await operations.json()).toEqual([{ operationId: id, status: "pending" }]);
 
   const invalidInput = await save({ privateContent: true });
   expect(invalidInput.status).toBe(400);

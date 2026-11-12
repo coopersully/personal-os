@@ -1,4 +1,5 @@
 import {
+  activeKnowledgeForgetOperationsSchema,
   type KnowledgeExplainInput,
   type KnowledgeExportInput,
   type KnowledgeForgetInput,
@@ -34,18 +35,6 @@ const json = (method: "POST" | "PATCH", value: unknown): RequestInit => ({
   body: JSON.stringify(value),
 });
 
-function searchParameters({ entityRefs, timeWindow, ...scalars }: KnowledgeQuery) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(scalars))
-    if (value !== undefined) params.set(key, String(value));
-  for (const id of entityRefs ?? []) params.append("entityRefs", id);
-  if (timeWindow) {
-    params.set("from", timeWindow.from);
-    params.set("to", timeWindow.to);
-  }
-  return params;
-}
-
 /** Thin authenticated transport for purpose-bound account knowledge. */
 export function createKnowledgeApiClient(
   request: <T>(path: string, init?: RequestInit) => Promise<T>,
@@ -73,6 +62,11 @@ export function createKnowledgeApiClient(
         await request(`${knowledgePath}/forget`, json("POST", input)),
       );
     },
+    async listActiveKnowledgeForgetOperations() {
+      return activeKnowledgeForgetOperationsSchema.parse(
+        await request(`${knowledgePath}/operations`),
+      );
+    },
     async getKnowledgeForgetStatus({ operationId }: KnowledgeForgetOperationInput) {
       return knowledgeForgetStatusSchema.parse(await request(operationPath(operationId)));
     },
@@ -83,7 +77,7 @@ export function createKnowledgeApiClient(
     },
     async searchKnowledge(input: KnowledgeQuery) {
       return knowledgePageSchema.parse(
-        await request(`${knowledgePath}?${searchParameters(input)}`),
+        await request(`${knowledgePath}/search`, json("POST", input)),
       );
     },
     async getKnowledgeHistory({ recordId, purpose, cursor }: KnowledgeHistoryInput) {

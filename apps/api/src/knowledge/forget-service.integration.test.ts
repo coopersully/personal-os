@@ -561,6 +561,94 @@ describe("knowledge forgetting", () => {
     expect(await f.lifecycle.mutate(f.owner, replace)).toMatchObject({ outcome: "readable" });
   });
 
+  it("checks agent decision reason changes while allowing a metadata-only edit", async () => {
+    const f = await fixture();
+    const decision = (reason: string) => ({
+      kind: "decision" as const,
+      value: { subject: "Independent decision", option: "Keep", reason, evidenceIds: [] },
+    });
+    const erased = decision(randomUUID());
+    const root = await f.save("owner decision", { content: erased });
+    const original = decision("Surviving reason");
+    const peer = knowledgeReceiptSchema.parse(
+      await f.records.create(
+        f.agent,
+        input("agent decision", {
+          content: original,
+          evidence: [],
+        }),
+      ),
+    ).record;
+    const { operationId } = await f.admit(root.id);
+    await f.forget.runOnce();
+    expect(await f.forget.status(f.owner, { operationId })).toMatchObject({ status: "completed" });
+
+    expect(
+      await f.lifecycle.mutate(f.agent, {
+        action: "revise",
+        mutationKey: randomUUID(),
+        recordId: peer.id,
+        expectedRevision: 1,
+        content: original,
+        validity: { validFrom: null, validUntil: "2026-12-01T00:00:00Z" },
+      }),
+    ).toMatchObject({ outcome: "readable", record: { revision: 2 } });
+    await expect(
+      f.lifecycle.mutate(f.agent, {
+        action: "revise",
+        mutationKey: randomUUID(),
+        recordId: peer.id,
+        expectedRevision: 2,
+        content: erased,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.lifecycle.mutate(f.agent, {
+        action: "revise",
+        mutationKey: randomUUID(),
+        recordId: peer.id,
+        expectedRevision: 2,
+        content: original,
+        evidence: [
+          {
+            type: "statement",
+            wording: erased.value.reason,
+            sessionRef: "session-ref",
+            messageRef: "message-ref",
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await f.records.get(f.owner, { id: peer.id, purpose: "planning" })).toMatchObject({
+      revision: 2,
+    });
+  });
+
+  it("rejects committed recorded-only selection IDs for both forget paths", async () => {
+    const f = await fixture();
+    const root = await f.save("first record");
+    const peer = await f.save("second record");
+    const { operationId } = await f.admit(root.id);
+    await f.forget.runOnce();
+    expect(await f.forget.status(f.owner, { operationId })).toMatchObject({ status: "completed" });
+    await f.save("explicit preference", {
+      content: knowledgePreferenceContent({ key: "presentation.detail", value: "concise" }),
+    });
+    const { sourceEventId } = await f.learning.issueSelectionInteraction(f.owner);
+    const selection = { sourceEventId, key: "presentation.detail", value: "concise" } as const;
+    expect(await f.learning.recordSelection(f.owner, selection)).toEqual({ outcome: "recorded" });
+    for (const recordId of [root.id, peer.id]) {
+      const { previewId, ownerEpoch } = await f.forget.preview(f.owner, { recordId });
+      await expect(
+        f.forget.forget(f.owner, { previewId, ownerEpoch, mutationKey: sourceEventId }),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    expect(await f.learning.recordSelection(f.owner, selection)).toEqual({ outcome: "recorded" });
+    expect(await f.records.get(f.owner, { id: peer.id, purpose: "planning" })).toMatchObject({
+      revision: 1,
+    });
+  });
+
   it("cannot bypass structural suppression by changing the UUID case", async () => {
     const f = await fixture();
     const source = await f.save("source entity");

@@ -181,15 +181,29 @@ export function createKnowledgeLifecycleService({
             break;
           }
         }
-        const newClaim =
-          write.snapshot.id !== snapshot.id ||
-          write.claimKey !== current.claimKey ||
-          (input.action === "revise" &&
-            JSON.stringify(knowledgeClaimValue(input.content)) !==
-              JSON.stringify(
-                knowledgeClaimValue(knowledgeClaimContent(snapshot, metadata.generatedInference)),
-              ));
-        if ((input.action === "revise" || input.action === "restrict") && newClaim)
+        let contentChanged = false;
+        if (input.action === "revise") {
+          const previous = knowledgeClaimContent(snapshot, metadata.generatedInference);
+          if (principal.actorType === "agent") {
+            // Claim values omit decision reasons. Agent writes also need to
+            // recheck suppression when they replace source evidence.
+            contentChanged =
+              JSON.stringify(input.content) !== JSON.stringify(previous) ||
+              (input.evidence !== undefined &&
+                JSON.stringify(input.evidence) !==
+                  JSON.stringify(snapshot.sources.map((source) => source.evidence)));
+          } else {
+            contentChanged =
+              JSON.stringify(knowledgeClaimValue(input.content)) !==
+              JSON.stringify(knowledgeClaimValue(previous));
+          }
+        }
+        if (
+          (input.action === "revise" || input.action === "restrict") &&
+          (write.snapshot.id !== snapshot.id ||
+            write.claimKey !== current.claimKey ||
+            contentChanged)
+        )
           await admitKnowledgeClaim(tx, {
             principal,
             claimKey: write.claimKey,

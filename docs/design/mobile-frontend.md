@@ -93,6 +93,30 @@ active chips and effective sorting/grouping beside results. Preserve fixed desti
 distinguish filter reset from view reset, and make saved defaults explicit. See the detailed form
 contract for geometry, state and reset behavior. Do not scatter configuration through result lists.
 
+## Account health presentation
+
+Finance account lists and detail screens omit the default Plaid source label; other providers
+remain explicit. Update times are relative (for example, “10 min ago” or “3 days ago”) and
+refresh while visible. Use semantic warning yellow for stale/retrying or missing synchronization,
+and destructive red for blocked/reconnect-needed accounts. Keep status text alongside color;
+manual accounts are not synchronization failures. Account lists keep health styling separate
+from institution identity and balances.
+
+## Record quick actions
+
+Today task rows and Tasks rows expose native long-press menus with Complete/Reopen,
+Defer 1 hour, Defer to tomorrow, Defer 1 week, Cancel task and Move to Trash as applicable.
+Tasks retains Select in this menu for bulk operations. Read-only records expose no mutations;
+Trash offers Restore. Cancel and Trash require confirmation. Deferral uses the existing account-
+timezone shortcuts: one elapsed hour, or 9 a.m. tomorrow/seven calendar days from today.
+Confirmed mutations refresh both Today and Tasks and use Sonner, including undo for lifecycle actions.
+
+Finance transaction rows offer View and Edit through long-press. Plan category rows offer View
+transactions, Rename category and Change icon. Name/icon customizations are account-backed display
+preferences keyed by the original category, preserving budget IDs and transaction matching. Plan and
+its category detail use those customizations; they do not rename provider taxonomy or recategorize
+transactions. Concurrent preference changes require reopening the editor before another save.
+
 ## Accessibility and verification
 
 Preserve Dynamic Type, meaningful accessible labels, checked/selected/disabled states, keyboard
@@ -114,7 +138,10 @@ menu content follows its light/dark menu appearance. Keep enabled text/glyphs at
 and disabled buttons visibly present with a distinct disabled state. Inspect both appearances
 and the editor header, floating Save and native popup together. Retain native glass rendering.
 
-Menu text and icons share the same semantic color, including destructive red. UIImage menu
+Menu text and icons share the same semantic color, including destructive red. Dropdown action and
+choice glyphs are 16 points alongside 17-point labels; the workspace selector uses 18-point glyphs.
+Native menu artwork is single-resolution at its intended point size because UIKit extracts its
+original pixels and can ignore SwiftUI frame modifiers. UIImage menu
 assets preserve original pixels, so use generated semantic-color assets when template tint is
 unavailable. Reuse the exact Trash/Archive glyphs from their destination pages. Cancel record
 uses the cancel glyph; never substitute a disconnected-link icon. Ordinary actions and their
@@ -321,3 +348,66 @@ stay neutral and workspace subtrees retain their own accent. Routine pull refres
 spinner, silent success and one Sonner error, following Cooper's explicit preference. Native-stack
 controllers own status-bar contrast, including Today sky overrides; generated iOS configuration
 must enable controller-based status-bar appearance rather than suppress framework warnings.
+
+## Ritual settings and lock-screen progress
+
+Morning and Evening share a compact Schedule section and a numbered Steps list. Each step shows
+its name, response style, repeat days, and optional status. Tapping opens one focused sheet with
+Name, Step type, Optional, Repeat, and Position. Reordering preserves step identity; removal
+requires confirmation and cannot remove the final step. Done returns to the unsaved routine;
+the routine Save commits the draft. Avoid a separate configuration card for every step.
+
+The intended lock-screen experience shows unfinished routine steps, removes only server-confirmed
+answers, and ends when finished. Tapping opens the current ritual in nohmi. Keep the visible
+preview to three steps plus the remaining count and a circular completion gauge, with all steps
+available in the app. Its sky gradient uses the ritual’s scheduled local time so it can render
+without a weather fetch.
+The lock-screen card pairs the ritual title and remaining count above the step list. Today at a
+Glance shows a glass shortcut inside the sky header while a Morning or Evening ritual is active,
+with a sun or moon icon and a secondary ritual label. The shortcut
+opens the same current ritual screen. The ritual
+screen extends the Today sky behind the entire checklist. Rounded glass task rows use
+completion circles. A ring beside the title and weather description tracks confirmed steps. The last saved step automatically
+finishes the ritual, with a retry available if completion fails. Glass task rows show a completion circle. Answerable rows show their input type and open a sheet
+where the user enters and submits an answer. The Today shortcut leads with the remaining step count.
+Respect dismissed activities, disabled OS permissions, snooze, expiry, account boundaries, and
+iOS's eight-hour active limit; do not promise indefinite display or guaranteed background timing.
+
+The local implementation starts/updates an ActivityKit Live Activity when the signed-in native
+app observes an active occurrence. On iOS 26+, it also hands the next four occurrences (including a
+confirmed snooze deadline) to ActivityKit for scheduled starts while the app is closed. Opening
+nohmi refreshes this bounded schedule; changes made elsewhere are reconciled on the next open.
+Older iOS versions support foreground starts only. Expo Go cannot run the native extension.
+Cross-device updates while suspended and replenishment without reopening need APNs delivery and
+are not implemented. OS acceptance and simulator builds are not proof of signed-device delivery.
+
+### Ritual Live Activity external boundary
+
+- Owner/capability: mobile rituals projects existing authenticated API occurrences into
+  `expo-widgets` / ActivityKit; the API remains the authority for answers and completion.
+- Configuration/authority: the Expo widgets plugin generates the extension and app-group
+  entitlement. A signed device build and OS Live Activity permission are required. Expo Go cannot
+  exercise the extension. Never put API credentials in the widget payload.
+- Transport: the existing authenticated HTTPS ritual API; the local ActivityKit bridge has no new
+  network endpoint. APNs push-to-start/token registration and backend delivery are absent.
+  The bounded `expo-widgets@58.0.27` patch exposes native iOS 26 scheduling until upstream supports
+  it; remove the patch when equivalent upstream scheduling is available and verified.
+- Time/capacity: foreground refresh is 30 seconds; native content is bounded to three truncated
+  labels and a count. `expiresAt` is the stale date. iOS owns lifetime and dismissal.
+- Commit/delivery: only confirmed ritual responses enter the shared cache and activity projection.
+  Native operations serialize; duplicate activities are ended, and one start attempt per occurrence
+  per mounted session avoids repeatedly recreating a dismissed activity. Pending native schedules
+  reconcile by occurrence URL and serialized content, retaining unchanged entries and cancelling
+  removed/changed ones before replacement. ActivityKit owns the durable future handoff; no JS timer
+  is used to wake a suspended app. SecureStore records the native schedule owner, so offline launches
+  preserve that owner's schedules. Confirmed sign-out or an owner change cancels both pending and
+  active activities before authorizing the next owner's native operations.
+- Recovery/observation: foreground refresh reconciles saved API state. Native failures use Sonner;
+  the in-app ritual remains usable. Authentication boundary changes clear activities before the next
+  owner can start one. API errors retain last confirmed data, never invented completion.
+- Evidence: projection tests cover incomplete/invalid answers, terminal/snoozed/expired states and
+  bounded content. The ARM64 Release simulator build (including the extension) compiles and launches
+  to sign-in. Simulator builds use ad-hoc signing so Keychain and app-group entitlements work;
+  disabling signing produces an unusable authentication/container boundary. Simulator extension
+  rendering, signed-device permissions and actual background
+  scheduling/push delivery require separate native evidence before release claims.

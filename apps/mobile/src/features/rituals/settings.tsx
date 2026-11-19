@@ -12,7 +12,7 @@ import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Share, Text, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -22,9 +22,11 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { SheetHeader } from "../../components/sheet-header";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls";
+import { prototypeParameter } from "../prototype/parameters";
 import { useSettingsRefresh } from "../settings/data";
 import { DaySelection } from "./day-selection";
 
@@ -137,6 +139,7 @@ function RitualHome() {
           />
         );
       })}
+      <Action onPress={() => router.push("/ritual")}>Open current ritual</Action>
       <Action onPress={() => router.push("/settings/rituals/history")}>History</Action>
       <Action disabled={pending} onPress={() => void action()}>
         Export ritual data
@@ -234,6 +237,7 @@ function RitualEditor({
   const { state, session } = useAuth();
   const [baseline] = useState(() => initialDraft(kind, definition));
   const [draft, setDraft] = useState(baseline);
+  const [editingStep, setEditingStep] = useState<string | null>(() => prototypeParameter("step"));
   const [revision, setRevision] = useState(definition?.revision ?? 0);
   const [pending, setPending] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -253,7 +257,7 @@ function RitualEditor({
       steps: current.steps.map((step, i) => (i === index ? { ...step, ...patch } : step)),
     }));
   };
-  const moveStep = (stepId: string, offset: -1 | 1) => {
+  const moveStep = (stepId: string, offset: number) => {
     if (lock.current) return;
     setDraft((current) => {
       const index = current.steps.findIndex((step) => step.id === stepId);
@@ -262,8 +266,8 @@ function RitualEditor({
         neighbor = current.steps[target];
       if (!step || !neighbor) return current;
       const steps = [...current.steps];
-      steps[index] = neighbor;
-      steps[target] = step;
+      steps.splice(index, 1);
+      steps.splice(target, 0, step);
       return { ...current, steps };
     });
   };
@@ -327,115 +331,206 @@ function RitualEditor({
         }}
       />
       <Screen>
-        <Section title="Identity">
+        <Section title="Schedule">
           <Field
             disabled={pending}
             label="Title"
             value={draft.title}
             onChange={(title) => change({ title })}
           />
-        </Section>
-        <Section title="State">
+
           <ToggleRow
             label="Enabled"
             value={draft.enabled}
             onChange={(enabled) => change({ enabled })}
             disabled={pending}
           />
+
+          <View style={{ paddingHorizontal: 16 }}>
+            <PlanningPicker
+              disabled={pending}
+              mode="time"
+              timeZone={state.user?.planningTimezone ?? "UTC"}
+              label="Starts at"
+              value={draft.time}
+              onChange={(time) => change({ time })}
+            />
+          </View>
+          <View style={{ paddingHorizontal: 16 }}>
+            <PlanningPicker
+              disabled={pending}
+              mode="time"
+              optional
+              timeZone={state.user?.planningTimezone ?? "UTC"}
+              label="Reminder"
+              value={draft.reminderTime}
+              onChange={(reminderTime) => change({ reminderTime })}
+            />
+          </View>
+          {!state.user?.planningTimezone && (
+            <Text style={{ color: t.secondary }}>
+              Set a timezone in Profile to save your ritual.
+            </Text>
+          )}
         </Section>
-        <Section title="Planning">
-          <PlanningPicker
-            disabled={pending}
-            mode="time"
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="Time"
-            value={draft.time}
-            onChange={(time) => change({ time })}
-          />
-          <PlanningPicker
-            disabled={pending}
-            mode="time"
-            optional
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="Reminder time (optional)"
-            value={draft.reminderTime}
-            onChange={(reminderTime) => change({ reminderTime })}
-          />
-          <Text style={{ color: t.secondary }}>
-            Uses your Profile timezone:{" "}
-            {state.user?.planningTimezone ?? "Set a timezone in Profile"}
-          </Text>
-        </Section>
-        {draft.steps.map((step, index) => (
-          <Section key={step.id} title={`Step ${index + 1}`}>
-            <Field
+        <Section title="Steps">
+          {draft.steps.map((step, index) => (
+            <Pressable
+              key={step.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit step ${index + 1}: ${step.label || "New step"}`}
               disabled={pending}
-              label={`Step ${index + 1}`}
-              value={step.label}
-              onChange={(label) => stepChange(index, { label })}
-            />
-            <EnumChoice
-              disabled={pending}
-              label="Step type"
-              value={step.kind}
-              options={["checkbox", "short_text", "time", "date", "number", "multiple_choice"].map(
-                (value) => ({
-                  label: value
-                    .split("_")
-                    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-                    .join(" "),
-                  value,
-                }),
-              )}
-              onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
-            />
-            <ToggleRow
-              label={`Step ${index + 1} optional`}
-              value={step.optional ?? false}
-              onChange={(optional) => stepChange(index, { optional })}
-              disabled={pending}
-            />
-            <DaySelection
-              disabled={pending}
-              label={`Step ${index + 1} days`}
-              value={step.days}
-              onChange={(days) => stepChange(index, { days })}
-            />
-            {step.kind === "multiple_choice" && (
-              <Field
-                disabled={pending}
-                label={`Step ${index + 1} options (one per line)`}
-                multiline
-                value={step.options?.join("\n") ?? ""}
-                onChange={(value) => stepChange(index, { options: value.split("\n") })}
-              />
-            )}
-            <View style={{ flexDirection: "row", gap: 16 }}>
-              <Action disabled={pending || index === 0} onPress={() => moveStep(step.id, -1)}>
-                Move step {index + 1} up
-              </Action>
-              <Action
-                disabled={pending || index === draft.steps.length - 1}
-                onPress={() => moveStep(step.id, 1)}
-              >
-                Move step {index + 1} down
-              </Action>
-            </View>
-            <Action
-              disabled={pending}
-              onPress={() => change({ steps: draft.steps.filter((_, i) => i !== index) })}
+              onPress={() => setEditingStep(step.id)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                padding: 16,
+              }}
             >
-              Remove step
-            </Action>
-          </Section>
-        ))}
+              <Text style={{ color: t.secondary, width: 24, fontSize: 15 }}>{index + 1}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: t.ink, fontSize: 17 }}>{step.label || "New step"}</Text>
+                <Text style={{ color: t.secondary, fontSize: 13, marginTop: 4 }}>
+                  {step.kind === "checkbox"
+                    ? "Check off"
+                    : step.kind === "short_text"
+                      ? "Write an answer"
+                      : step.kind === "multiple_choice"
+                        ? "Choose an answer"
+                        : `Enter a ${step.kind}`}{" "}
+                  ·{" "}
+                  {step.days?.length && step.days.length < 7
+                    ? step.days
+                        .map((day) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][day])
+                        .join(", ")
+                    : "Every day"}
+                  {step.optional ? " · Optional" : ""}
+                </Text>
+              </View>
+              <Icon name="chevron" color={t.secondary} size={16} />
+            </Pressable>
+          ))}
+        </Section>
+        {draft.steps.map((step, index) =>
+          editingStep === step.id ? (
+            <Modal
+              key={step.id}
+              visible
+              presentationStyle="formSheet"
+              animationType="slide"
+              onRequestClose={() => setEditingStep(null)}
+            >
+              <View style={{ flex: 1, backgroundColor: t.canvas }}>
+                <SheetHeader
+                  title={`Step ${index + 1}`}
+                  label="Done"
+                  onClose={() => setEditingStep(null)}
+                />
+                <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 48 }}>
+                  <Section title="Details">
+                    <Field
+                      disabled={pending}
+                      label="Name"
+                      value={step.label}
+                      onChange={(label) => stepChange(index, { label })}
+                    />
+                    <EnumChoice
+                      disabled={pending}
+                      label="Step type"
+                      value={step.kind}
+                      options={[
+                        "checkbox",
+                        "short_text",
+                        "time",
+                        "date",
+                        "number",
+                        "multiple_choice",
+                      ].map((value) => ({
+                        label: (
+                          {
+                            checkbox: "Check off",
+                            short_text: "Text answer",
+                            time: "Time",
+                            date: "Date",
+                            number: "Number",
+                            multiple_choice: "Choose an answer",
+                          } as Record<string, string>
+                        )[value],
+                        value,
+                      }))}
+                      onChange={(value) => stepChange(index, { kind: value as RitualStep["kind"] })}
+                    />
+                    <ToggleRow
+                      label="Optional"
+                      value={step.optional ?? false}
+                      onChange={(optional) => stepChange(index, { optional })}
+                      disabled={pending}
+                    />
+                    <DaySelection
+                      disabled={pending}
+                      label="Repeat"
+                      value={step.days}
+                      onChange={(days) => stepChange(index, { days })}
+                    />
+                    {step.kind === "multiple_choice" && (
+                      <Field
+                        disabled={pending}
+                        label="Choices (one per line)"
+                        multiline
+                        value={step.options?.join("\n") ?? ""}
+                        onChange={(value) => stepChange(index, { options: value.split("\n") })}
+                      />
+                    )}
+                    <EnumChoice
+                      label="Position"
+                      value={String(index)}
+                      disabled={pending}
+                      options={draft.steps.map((_item, position) => ({
+                        label: `${position + 1} of ${draft.steps.length}`,
+                        value: String(position),
+                      }))}
+                      onChange={(value) => moveStep(step.id, Number(value) - index)}
+                    />
+                    <Action
+                      destructive
+                      disabled={pending || draft.steps.length === 1}
+                      onPress={() =>
+                        Alert.alert(
+                          "Remove step?",
+                          `Remove “${step.label || "New step"}” from this ritual?`,
+                          [
+                            { text: "Keep step", style: "cancel" },
+                            {
+                              text: "Remove",
+                              style: "destructive",
+                              onPress: () => {
+                                if (lock.current) return;
+                                change({
+                                  steps: draft.steps.filter((item) => item.id !== step.id),
+                                });
+                                setEditingStep(null);
+                              },
+                            },
+                          ],
+                        )
+                      }
+                    >
+                      Remove step
+                    </Action>
+                  </Section>
+                </ScrollView>
+              </View>
+            </Modal>
+          ) : null,
+        )}
         <Action
           disabled={pending || draft.steps.length >= 20}
-          onPress={() =>
-            change({
-              steps: [...draft.steps, { id: randomUUID(), label: "", kind: "checkbox" }],
-            })
-          }
+          onPress={() => {
+            const id = randomUUID();
+            change({ steps: [...draft.steps, { id, label: "", kind: "checkbox" }] });
+            setEditingStep(id);
+          }}
         >
           Add step
         </Action>

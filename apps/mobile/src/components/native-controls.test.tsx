@@ -121,6 +121,8 @@ vi.mock("@expo/ui/swift-ui", async () => {
   );
   return {
     Host: Box,
+    RNHostView: Box,
+    ContextMenu: Object.assign(Box, { Trigger: Box, Items: Box }),
     HStack: Box,
     VStack: Box,
     ZStack: Box,
@@ -350,7 +352,7 @@ it("puts destructive native actions last with matching colored icon assets", () 
   );
   expect(screen.getAllByRole("img")[1]).toHaveAttribute(
     "src",
-    expect.stringContaining("TrashMenuDestructiveLight.png"),
+    expect.stringContaining("trash-destructiveLight.png"),
   );
   fireEvent.click(screen.getByRole("button", { name: /Move to Trash/ }));
   expect(trash).toHaveBeenCalledOnce();
@@ -374,7 +376,7 @@ it("puts destructive native actions last with matching colored icon assets", () 
   );
   expect(screen.getAllByRole("img")[1]).toHaveAttribute(
     "src",
-    expect.stringContaining("TrashMenuDestructiveDark.png"),
+    expect.stringContaining("trash-destructiveDark.png"),
   );
   expect(screen.getByRole("button", { name: /Move to Trash/ })).toBeDisabled();
   h.assetsReady = false;
@@ -478,4 +480,26 @@ it("hosts stacked high-contrast feedback only on the active screen layer", () =>
   h.path = "/tasks";
   rerender(<AppToaster editor />);
   expect(screen.queryByTestId("toaster")).not.toBeInTheDocument();
+});
+
+it("wraps a row in the native context menu and preserves its tap action", () => {
+  const open = vi.fn();
+  const complete = vi.fn();
+  render(
+    <RowActions
+      label="Task actions"
+      actions={[{ id: "complete", label: "Complete", icon: "save", onPress: complete }]}
+    >
+      {() => (
+        <button type="button" onClick={open}>
+          Task row
+        </button>
+      )}
+    </RowActions>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Task row" }));
+  expect(open).toHaveBeenCalledOnce();
+  expect(complete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /Complete/ }));
+  expect(complete).toHaveBeenCalledOnce();
 });

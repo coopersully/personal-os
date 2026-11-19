@@ -15,6 +15,7 @@ import { SettingLabel, SettingValue } from "../../components/settings-row-conten
 import { SheetHeader } from "../../components/sheet-header";
 import { type EntityKind, entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
 import { listTint } from "./list-presentation";
 import { matchingOptions } from "./presentation";
 import { type Option, SearchField, State, styles } from "./ui";
@@ -40,7 +41,7 @@ export function SearchableChoice({
   const t = useTheme();
   const accent = useSettingsAccent();
   const leadingIcon = entity ? entityDictionary[entity].icon : icon;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => !disabled && prototypeParameter("choice") === label);
   const [search, setSearch] = useState("");
   const close = () => {
     setOpen(false);

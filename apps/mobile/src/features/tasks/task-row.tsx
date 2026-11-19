@@ -6,6 +6,7 @@ import { useAuth } from "../auth/context";
 import { isPastDue } from "./due-date";
 import { isOpen } from "./logic";
 import { taskMetadata } from "./presentation";
+import { TaskQuickActions } from "./quick-actions";
 import { groupEdges, styles } from "./ui";
 export function TaskRow({
   item,
@@ -34,94 +35,99 @@ export function TaskRow({
   const { state } = useAuth();
   const metadata = taskMetadata(item, state.user?.planningTimezone);
   return (
-    <View
-      style={[
-        styles.row,
-        { alignItems: "flex-start", paddingVertical: spacing.lg, gap: spacing.xs },
-        groupEdges(first, last),
-        {
-          backgroundColor: marked
-            ? `${workspaceColor(t, "tasks")}22`
-            : overdue
-              ? `${t.destructive}0D`
-              : t.surface,
-          borderBottomColor: t.line,
-          borderBottomWidth: last ? 0 : 0.5,
-        },
-      ]}
-    >
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityLabel={`${selecting ? "Select" : done ? "Reopen" : "Complete"} ${item.record.title}`}
-        accessibilityState={{
-          checked: selecting ? marked : done,
-          disabled: pending || (!selecting && (item.readOnly || !!item.deletedAt)),
-        }}
-        hitSlop={{ left: 8 }}
-        disabled={pending || (!selecting && (item.readOnly || !!item.deletedAt))}
-        onPress={() => (selecting ? onSelect() : onComplete())}
-        style={{
-          minWidth: 36,
-          minHeight: 44,
-          justifyContent: "flex-start",
-          alignItems: "flex-start",
-        }}
-      >
+    <TaskQuickActions item={item} onSelect={onSelect} disabled={pending}>
+      {(onLongPress) => (
         <View
-          style={{
-            width: 25,
-            height: 25,
-            borderRadius: 13,
-            borderWidth: 1.5,
-            borderColor: done || marked ? workspaceColor(t, "tasks") : t.secondary,
-            backgroundColor: done || marked ? workspaceColor(t, "tasks") : "transparent",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
+          style={[
+            styles.row,
+            { alignItems: "flex-start", paddingVertical: spacing.lg, gap: spacing.xs },
+            groupEdges(first, last),
+            {
+              backgroundColor: marked
+                ? `${workspaceColor(t, "tasks")}22`
+                : overdue
+                  ? `${t.destructive}0D`
+                  : t.surface,
+              borderBottomColor: t.line,
+              borderBottomWidth: last ? 0 : 0.5,
+            },
+          ]}
         >
-          {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
-        </View>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
-        onPress={() => (selecting ? onSelect() : onOpen())}
-        onLongPress={onSelect}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          minHeight: 44,
-          justifyContent: "flex-start",
-          gap: spacing.xs,
-        }}
-      >
-        <Text
-          style={{
-            color: t.ink,
-            fontSize: 17,
-            textDecorationLine: done ? "line-through" : "none",
-          }}
-        >
-          {item.record.title}
-        </Text>
-        {metadata.length > 0 && (
-          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
-            {metadata.map((part, index) => (
-              <Text
-                key={part}
-                style={
-                  part.startsWith("Due ") && overdue
-                    ? { color: t.destructive, fontWeight: "600" }
-                    : undefined
-                }
-              >
-                {index > 0 ? " · " : ""}
-                {part.startsWith("Due ") && overdue ? part.replace("Due ", "Overdue · ") : part}
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel={`${selecting ? "Select" : done ? "Reopen" : "Complete"} ${item.record.title}`}
+            accessibilityState={{
+              checked: selecting ? marked : done,
+              disabled: pending || (!selecting && (item.readOnly || !!item.deletedAt)),
+            }}
+            hitSlop={{ left: 8 }}
+            disabled={pending || (!selecting && (item.readOnly || !!item.deletedAt))}
+            onPress={() => (selecting ? onSelect() : onComplete())}
+            style={{
+              minWidth: 36,
+              minHeight: 44,
+              justifyContent: "flex-start",
+              alignItems: "flex-start",
+            }}
+          >
+            <View
+              style={{
+                width: 25,
+                height: 25,
+                borderRadius: 13,
+                borderWidth: 1.5,
+                borderColor: done || marked ? workspaceColor(t, "tasks") : t.secondary,
+                backgroundColor: done || marked ? workspaceColor(t, "tasks") : "transparent",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
+            </View>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
+            onPress={() => (selecting ? onSelect() : onOpen())}
+            onLongPress={onLongPress}
+            style={{
+              flex: 1,
+              flexBasis: 0,
+              minWidth: 0,
+              minHeight: 44,
+              justifyContent: "flex-start",
+              gap: spacing.xs,
+            }}
+          >
+            <Text
+              style={{
+                color: t.ink,
+                fontSize: 17,
+                textDecorationLine: done ? "line-through" : "none",
+              }}
+            >
+              {item.record.title}
+            </Text>
+            {metadata.length > 0 && (
+              <Text style={{ color: t.secondary, fontSize: 12 }}>
+                {metadata.map((part, index) => (
+                  <Text
+                    key={part}
+                    style={
+                      part.startsWith("Due ") && overdue
+                        ? { color: t.destructive, fontWeight: "600" }
+                        : undefined
+                    }
+                  >
+                    {index > 0 ? " · " : ""}
+                    {part.startsWith("Due ") && overdue ? part.replace("Due ", "Overdue · ") : part}
+                  </Text>
+                ))}
               </Text>
-            ))}
-          </Text>
-        )}
-      </Pressable>
-    </View>
+            )}
+          </Pressable>
+        </View>
+      )}
+    </TaskQuickActions>
   );
 }

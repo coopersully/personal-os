@@ -49,6 +49,15 @@ Use the shared [feedback rubric](../feedback.md) for every operation.
   tasks and reminders, Calendar owns event timing and calendar selection, and Mail owns
   new-mail alerts and account selection. Finances shows its unsupported desktop-alert state
   until that capability exists.
+- On iPhone, locally scheduled workspace alerts use the workspace artwork as the leading
+  avatar with a small nohmi badge when iOS accepts the communication layout. Center the
+  glyph at its original proportions on a pale background, with room for the circular crop
+  and badge. Standard alerts with an icon attachment provide a fallback. Native settings
+  can send local previews for Tasks, Finances, Calendar, Mail, and Today, each with a distinct
+  short sound. Task and reminder due alerts use the Tasks appearance. Reserve app audio for
+  delivered alerts and ritual completion.
+- Live Finance push alerts have a separate opt-in and use the native push delivery contract.
+  Local workspace previews exercise local scheduling. Finance SMS remains a separate channel.
 - Wallpaper board URLs are drafts until confirmed saved; failure preserves the
   typed URL, field correction, and Save board action. Other direct preferences
   roll back to their saved value when an update fails.

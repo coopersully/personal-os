@@ -6,6 +6,7 @@ import {
 } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
 export const unstable_settings = { anchor: "index" };
+
 export default function SettingsLayout() {
   const t = useTheme();
   const path = usePathname();

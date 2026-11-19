@@ -4,6 +4,7 @@ import { Icon } from "../../components/icons";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { useTheme } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
 
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export function DaySelection({
@@ -20,7 +21,9 @@ export function DaySelection({
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
   const t = useTheme();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(
+    () => !disabled && prototypeParameter("panel") === "repeat",
+  );
   const selected = value ?? [0, 1, 2, 3, 4, 5, 6];
   return (
     <View>

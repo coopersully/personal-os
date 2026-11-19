@@ -17,6 +17,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { useSettingsAccent, useSettingsAccentColor } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
+import { requestPrototypeConfirmation } from "../prototype/confirmation";
 
 export function Action({
   label,
@@ -390,7 +391,9 @@ export function FormBody({ children }: PropsWithChildren) {
   );
 }
 export function confirm(title: string, message: string, accept: () => void, destructive = false) {
-  if (Platform.OS === "web") {
+  if (Platform.OS === "web" && process.env.EXPO_PUBLIC_MOBILE_PROTOTYPE === "1") {
+    requestPrototypeConfirmation(title, message, accept, destructive);
+  } else if (Platform.OS === "web") {
     if (globalThis.confirm(`${title}\n\n${message}`)) accept();
   } else
     Alert.alert(title, message, [

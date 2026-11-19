@@ -3,6 +3,7 @@ import { type InfiniteData, keepPreviousData, useInfiniteQuery } from "@tanstack
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, TextInput } from "react-native";
+import { RowActions } from "../../components/row-actions";
 import { radius, spacing, useTheme } from "../../theme";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useSpending } from "./data";
@@ -124,22 +125,48 @@ export function Transactions({
             <Copy secondary>No transactions in this view.</Copy>
           ) : (
             rows.map((item) => (
-              <FinanceRow
+              <RowActions
                 key={item.id}
-                title={item.merchant}
-                icon={categoryIcon(item.category ?? "Uncategorized")}
-                subtitle={[
-                  formatLocalDate(item.date),
-                  item.category ?? "Uncategorized",
-                  item.pending ? "Pending" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
-                onPress={() =>
-                  router.push({ pathname: "/finance-transaction", params: { id: item.id } })
-                }
-              />
+                label={`Actions for ${item.merchant}`}
+                actions={[
+                  {
+                    id: "view",
+                    label: "View transaction",
+                    icon: "receipt",
+                    onPress: () =>
+                      router.push({ pathname: "/finance-transaction", params: { id: item.id } }),
+                  },
+                  {
+                    id: "edit",
+                    label: "Edit transaction",
+                    icon: "edit",
+                    onPress: () =>
+                      router.push({
+                        pathname: "/finance-transaction-edit",
+                        params: { id: item.id },
+                      }),
+                  },
+                ]}
+              >
+                {(onLongPress) => (
+                  <FinanceRow
+                    onLongPress={onLongPress}
+                    title={item.merchant}
+                    icon={categoryIcon(item.category ?? "Uncategorized")}
+                    subtitle={[
+                      formatLocalDate(item.date),
+                      item.category ?? "Uncategorized",
+                      item.pending ? "Pending" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
+                    onPress={() =>
+                      router.push({ pathname: "/finance-transaction", params: { id: item.id } })
+                    }
+                  />
+                )}
+              </RowActions>
             ))
           )}
           {query.hasNextPage && !query.isPlaceholderData && (

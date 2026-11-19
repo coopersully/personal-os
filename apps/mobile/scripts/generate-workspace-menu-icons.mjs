@@ -27,7 +27,7 @@ try {
           // biome-ignore lint/performance/noDynamicNamespaceImportAccess: canonical registry used at build time only.
           createElement(registry[`${glyph}Icon`], {
             weight: filled ? "Filled" : "Outline",
-            color: filled ? palette[id] : palette.neutral,
+            color: filled ? palette[id] : palette.index,
           }),
         );
         await page.setContent(

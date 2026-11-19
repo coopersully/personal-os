@@ -164,6 +164,7 @@ describe.sequential("Finance preferences and migration-time access", () => {
       {
         expectedRevision: 7,
         preferences: {
+          financeCategoryAppearance: [{ category: "Groceries", name: "Food", icon: "groceries" }],
           financeManualVisibility: "hide",
           financeSpendingView: "rhythm",
           financeSpendingGrouping: "categories",
@@ -177,6 +178,9 @@ describe.sequential("Finance preferences and migration-time access", () => {
       context(legacyId),
     );
     expect(saved.revision).toBe(8);
+    expect(saved.preferences).toMatchObject({
+      financeCategoryAppearance: [{ category: "Groceries", name: "Food", icon: "groceries" }],
+    });
     expect(await settings.get(legacyId, "finances")).toEqual(saved);
     const partial = await settings.update(
       "finances",

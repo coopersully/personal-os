@@ -1,0 +1,134 @@
+diff --git a/build/Widgets.d.ts b/build/Widgets.d.ts
+index fb37d5dd61d34768907ac397d4a6ddfce675bccb..57b55613a5c4531dd429f6f4568734b33b5de71c 100644
+--- a/build/Widgets.d.ts
++++ b/build/Widgets.d.ts
+@@ -99,6 +99,7 @@ export declare class LiveActivityFactory<T extends object = object> {
+      * Returns all currently active instances of this Live Activity type.
+      * @platform ios
+      */
++    syncScheduled(entries: { props: T; url: string; start: number; stale: number }[]): Promise<boolean>;
+     getInstances(): LiveActivity<T>[];
+ }
+ /**
+diff --git a/build/Widgets.js b/build/Widgets.js
+index cc1efce0ce87337ac55d41a66659048c26698870..1c4b33fbaf82ffb56502d0868aefe2774cc84a85 100644
+--- a/build/Widgets.js
++++ b/build/Widgets.js
+@@ -131,7 +131,10 @@ import ExpoWidgetsModule from './ExpoWidgets';
+     /**
+    * Returns all currently active instances of this Live Activity type.
+    * @platform ios
+-   */ getInstances() {
++   */ syncScheduled(entries) {
++        return this.nativeLiveActivityFactory.syncScheduled(JSON.stringify(entries.map(entry => ({ ...entry, props: JSON.stringify(entry.props) }))));
++    }
++    getInstances() {
+         return this.nativeLiveActivityFactory.getInstances().map((instance)=>new LiveActivity(instance));
+     }
+ }
+diff --git a/build/Widgets.types.d.ts b/build/Widgets.types.d.ts
+index 4c474bb2730376c8e182159c096a6031da4864de..8554e897dfc29def16e6bfdf52c3c9e2133c6b29 100644
+--- a/build/Widgets.types.d.ts
++++ b/build/Widgets.types.d.ts
+@@ -307,6 +307,7 @@ export declare class NativeLiveActivityFactory extends SharedObject {
+     constructor(name: string, layout: string);
+     start(props?: string, url?: string, staleDate?: number): NativeLiveActivity;
+     getInstances(): NativeLiveActivity[];
++  syncScheduled(entries: string): Promise<boolean>;
+ }
+ export declare class NativeLiveActivity extends SharedObject<LiveActivityEvents> {
+     getId(): string;
+diff --git a/ios/LiveActivityFactory.swift b/ios/LiveActivityFactory.swift
+index 29e4f1566d188665e301d32bc1ad85640f83e68c..c7fed494d1f03eb3a2eb97affead15de26629492 100644
+--- a/ios/LiveActivityFactory.swift
++++ b/ios/LiveActivityFactory.swift
+@@ -36,6 +36,47 @@ final class LiveActivityFactory: SharedObject {
+     }
+   }
+ 
++  // Reconcile scheduled content without recreating unchanged pending activities.
++  // ActivityKit owns the durable handoff, including while the app is terminated.
++  func syncScheduled(_ encoded: String) async throws -> Bool {
++    guard #available(iOS 26.0, *) else { return false }
++    struct Entry: Decodable {
++      let props: String
++      let url: String
++      let start: Double
++      let stale: Double
++    }
++    let entries = try JSONDecoder().decode([Entry].self, from: Data(encoded.utf8))
++    let desired = entries.filter { $0.start / 1000 > Date().timeIntervalSince1970 }
++    var retained = Set<String>()
++    for activity in Activity<LiveActivityAttributes>.activities
++      where activity.content.state.name == name && activity.activityState == .pending {
++      if let entry = desired.first(where: { $0.url == activity.attributes.url }),
++        activity.content.state.props == entry.props,
++        activity.content.staleDate == Date(timeIntervalSince1970: entry.stale / 1000),
++        !retained.contains(entry.url) {
++        retained.insert(entry.url)
++      } else {
++        await activity.end(nil, dismissalPolicy: .immediate)
++      }
++    }
++    for entry in desired where !retained.contains(entry.url) {
++      guard ActivityAuthorizationInfo().areActivitiesEnabled else {
++        throw LiveActivitiesNotSupportedException()
++      }
++      let state = LiveActivityAttributes.ContentState(name: name, props: entry.props)
++      _ = try Activity.request(
++        attributes: LiveActivityAttributes(url: entry.url),
++        content: .init(state: state, staleDate: Date(timeIntervalSince1970: entry.stale / 1000)),
++        pushType: nil,
++        style: .standard,
++        alertConfiguration: .init(title: "nohmi", body: "Your ritual is ready.", sound: .default),
++        start: Date(timeIntervalSince1970: entry.start / 1000)
++      )
++    }
++    return true
++  }
++
+   func getInstances() throws -> [LiveActivity] {
+     let activities = Activity<LiveActivityAttributes>.activities
+       // Filter LiveActivity instances for activities that don't match the factory's name.
+diff --git a/ios/WidgetsModule.swift b/ios/WidgetsModule.swift
+index 285136b3774e531b35c1a3e832506f93f61654be..434225c7a0b2cec390ba1e69ab71b368ddfbfb78 100644
+--- a/ios/WidgetsModule.swift
++++ b/ios/WidgetsModule.swift
+@@ -94,6 +94,10 @@ public final class WidgetsModule: Module {
+         return try liveActivity.start(props: props, url: url, staleDate: staleDate)
+       }
+ 
++      AsyncFunction("syncScheduled") { (liveActivity: LiveActivityFactory, entries: String) in
++        try await liveActivity.syncScheduled(entries)
++      }
++
+       Function("getInstances") { (liveActivity: LiveActivityFactory) in
+         try liveActivity.getInstances()
+       }
+diff --git a/src/Widgets.ts b/src/Widgets.ts
+index 814b3120b254aaea5ccefab0ab52804ca48ecaf8..9fa2628896155f7f1770fa031cd4c4a2b7b88024 100644
+--- a/src/Widgets.ts
++++ b/src/Widgets.ts
+@@ -208,6 +208,10 @@ export class LiveActivityFactory<T extends object = object> {
+    * Returns all currently active instances of this Live Activity type.
+    * @platform ios
+    */
++  syncScheduled(entries: { props: T; url: string; start: number; stale: number }[]): Promise<boolean> {
++    return this.nativeLiveActivityFactory.syncScheduled(JSON.stringify(entries.map(entry => ({ ...entry, props: JSON.stringify(entry.props) }))));
++  }
++
+   getInstances() {
+     return this.nativeLiveActivityFactory
+       .getInstances()
+diff --git a/src/Widgets.types.ts b/src/Widgets.types.ts
+index 690d0695c726dd4f260ba3aeb4edb82b9a72cd39..3f0628e59510340ffabda51c6d287bafeaa29a3d 100644
+--- a/src/Widgets.types.ts
++++ b/src/Widgets.types.ts
+@@ -337,6 +337,7 @@ export declare class NativeLiveActivityFactory extends SharedObject {
+   constructor(name: string, layout: string);
+   start(props?: string, url?: string, staleDate?: number): NativeLiveActivity;
+   getInstances(): NativeLiveActivity[];
++  syncScheduled(entries: string): Promise<boolean>;
+ }
+ 
+ export declare class NativeLiveActivity extends SharedObject<LiveActivityEvents> {

@@ -60,7 +60,7 @@ export function Screen({
               <ScrollView
                 bounces={bounces}
                 refreshControl={
-                  onRefresh ? (
+                  onRefresh && Platform.OS !== "web" ? (
                     <PageRefreshControl onRefresh={onRefresh} offset={headerInset} />
                   ) : undefined
                 }

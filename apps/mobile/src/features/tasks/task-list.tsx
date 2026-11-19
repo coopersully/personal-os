@@ -8,6 +8,7 @@ import { FloatingAdd } from "../../components/floating-add";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
 import { ActiveFilters } from "./active-filters";
 import {
   actWithUndo,
@@ -59,7 +60,7 @@ export function TaskListScreen({
     return () => clearTimeout(timer);
   }, [search]);
   const [filters, setFilters] = useState<Partial<TaskWorkspaceQuery>>(initialFilters);
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(() => prototypeParameter("panel") === "filters");
   const [selected, setSelected] = useState<string[]>([]);
   const action = useTaskAction();
   const query = {

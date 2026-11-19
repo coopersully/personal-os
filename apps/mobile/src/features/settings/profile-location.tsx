@@ -14,6 +14,7 @@ import { Icon } from "../../components/icons";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
 import { useTheme } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
 import { Action, SearchField, State, styles } from "../tasks/ui";
 import { useSettingsResource } from "./data";
 export function ProfileLocation({
@@ -24,7 +25,7 @@ export function ProfileLocation({
   onChange: (location: HomeLocation | null) => void;
 }) {
   const t = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => prototypeParameter("panel") === "location");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {

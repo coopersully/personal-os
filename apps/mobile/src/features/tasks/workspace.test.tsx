@@ -46,6 +46,8 @@ const h = vi.hoisted(() => ({
   listTaskProjects: vi.fn(),
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
+  updateTask: vi.fn(),
+  updateReminder: vi.fn(),
   completeTask: vi.fn(),
   reopenTask: vi.fn(),
   trashTask: vi.fn(),
@@ -178,6 +180,8 @@ beforeEach(() => {
     return { revision: 4, preferences: h.preferences };
   });
   for (const operation of [
+    h.updateTask,
+    h.updateReminder,
     h.completeTask,
     h.reopenTask,
     h.trashTask,
@@ -309,6 +313,7 @@ it("keeps failed bulk items selected and offers Undo only for confirmed changes"
     .mockResolvedValueOnce({ id: "two", revision: 7 });
   show();
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select Task two" }));
   fireEvent.click(screen.getByRole("button", { name: "Complete" }));
   await waitFor(() =>
@@ -325,6 +330,7 @@ it("does not report success if every selected mutation fails", async () => {
   h.completeTask.mockRejectedValue(new Error("offline"));
   show();
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("button", { name: "Complete" }));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.success).not.toHaveBeenCalled();
@@ -335,6 +341,7 @@ it("does not report success if every selected mutation fails", async () => {
 it("confirms trash and exposes a guarded restore through Undo", async () => {
   show();
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   vi.mocked(globalThis.confirm).mockReturnValueOnce(false);
   fireEvent.click(screen.getByRole("button", { name: "Trash" }));
   expect(h.trashTask).not.toHaveBeenCalled();
@@ -355,12 +362,14 @@ it("disables direct changes to read-only records while keeping details accessibl
     expect.objectContaining({ params: expect.objectContaining({ readOnly: "1" }) }),
   );
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
 });
 it("restores trashed selections and never adds new items from Trash", async () => {
   h.items = [{ ...task("one"), deletedAt: "2026-11-01T12:00:00Z" }];
   show({ standalone: true, scope: { view: "trash" } });
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("button", { name: "Restore" }));
   await waitFor(() => expect(h.restoreTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
   expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
@@ -373,6 +382,7 @@ it("reopens completed selections and uses check glyphs inside the existing circl
     screen.getByRole("checkbox", { name: "Reopen Task one" }).querySelector('[data-icon="save"]'),
   ).not.toBeNull();
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
   await waitFor(() => expect(h.reopenTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
 });
@@ -639,6 +649,7 @@ it("reopens a completed selection and reports a rejected Undo without claiming s
   h.items = [task("one", { lifecycle: "completed", completedAt: "2026-11-06T12:00:00Z" })];
   show({ scope: { view: "history" } });
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
   await waitFor(() => expect(h.reopenTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
   await waitFor(() => expect(h.success).toHaveBeenCalled());
@@ -652,6 +663,7 @@ it("limits batch controls to compatible selections and supports deselecting indi
   h.items = [task("one"), { ...task("two"), readOnly: true }];
   show();
   fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("button", { name: "Open task: Task two" }));
   expect(screen.getByText("2 selected")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
@@ -967,4 +979,32 @@ it("reviews an unavailable saved capture list and explicitly empty row details w
     expect.stringContaining("saved On; your draft Off"),
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
+});
+
+it.each([
+  "Defer 1 hour",
+  "Defer to tomorrow",
+  "Defer 1 week",
+])("offers %s directly from a task long-press", async (label) => {
+  show();
+  fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  await waitFor(() =>
+    expect(h.updateTask).toHaveBeenCalledWith("one", {
+      expectedRevision: 1,
+      dueAt: expect.any(String),
+    }),
+  );
+  expect(h.success).toHaveBeenCalled();
+  expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+});
+it("confirms cancellation from the row menu", async () => {
+  show();
+  fireEvent.contextMenu(await loaded());
+  vi.mocked(globalThis.confirm).mockReturnValueOnce(false);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel task" }));
+  expect(h.cancelTask).not.toHaveBeenCalled();
+  fireEvent.contextMenu(await loaded());
+  fireEvent.click(screen.getByRole("button", { name: "Cancel task" }));
+  await waitFor(() => expect(h.cancelTask).toHaveBeenCalledWith("one", { expectedRevision: 1 }));
 });

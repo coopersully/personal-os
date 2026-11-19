@@ -56,7 +56,12 @@ it("offers Sonner Undo only after acceptance and consumes it once", async () => 
   expect(undo).toHaveBeenCalledExactlyOnceWith(8);
   expect(mocks.success).toHaveBeenLastCalledWith("Action undone", { id: "toast" });
   expect(mocks.refresh).toHaveBeenCalledTimes(2);
-  expect(mocks.invalidateQueries).toHaveBeenCalledTimes(2);
+  expect(mocks.invalidateQueries.mock.calls).toEqual([
+    [{ queryKey: ["today"] }],
+    [{ queryKey: ["tasks"], refetchType: "none" }],
+    [{ queryKey: ["today"] }],
+    [{ queryKey: ["tasks"], refetchType: "none" }],
+  ]);
 });
 it("reports failed reversals through Sonner without claiming success", async () => {
   const { result } = renderHook(() => useTaskAction());

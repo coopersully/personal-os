@@ -1,0 +1,82 @@
+diff --git a/ios/ExpoNotifications/Notifications/Scheduling/SchedulerModule.swift b/ios/ExpoNotifications/Notifications/Scheduling/SchedulerModule.swift
+index bd35ec37b046b0b4a68a4501edf527287c3eba5e..8317d12b83d440fc2c20def0ed893e74a1229cd6 100644
+--- a/ios/ExpoNotifications/Notifications/Scheduling/SchedulerModule.swift
++++ b/ios/ExpoNotifications/Notifications/Scheduling/SchedulerModule.swift
+@@ -1,6 +1,7 @@
+ //  Copyright © 2024 650 Industries. All rights reserved.
+ 
+ import ExpoModulesCore
++import Intents
+ import UIKit
+ import MachO
+ 
+@@ -130,13 +131,68 @@ open class SchedulerModule: Module {
+         "Make sure the sound file (e.g. 'custom_sound.wav') is included in the expo-notifications config plugin sounds array in app config."
+       )
+     }
++    let standardContent = content.toUNMutableNotificationContent()
+     return try UNNotificationRequest(
+       identifier: identifier,
+-      content: content.toUNMutableNotificationContent(),
++      content: workspaceAvatarContent(standardContent),
+       trigger: triggerFromParams(triggerInput, appContext: appContext)
+     )
+   }
+ 
++  // Only nohmi's explicitly marked workspace alerts opt into the avatar layout.
++  private func workspaceAvatarContent(_ content: UNMutableNotificationContent) -> UNNotificationContent {
++    guard let workspace = content.userInfo["workspace"] as? String,
++          content.threadIdentifier == "personal-os-\(workspace)",
++          let icon = content.attachments.first(where: { $0.identifier == workspace }),
++          let artwork = UIImage(contentsOfFile: icon.url.path),
++          let imageData = workspaceAvatarImage(artwork) else {
++      return content
++    }
++
++    let sender = INPerson(
++      personHandle: INPersonHandle(value: "nohmi-workspace-\(workspace)", type: .unknown),
++      nameComponents: nil,
++      displayName: content.title,
++      image: INImage(imageData: imageData),
++      contactIdentifier: nil,
++      customIdentifier: nil
++    )
++    let intent = INSendMessageIntent(
++      recipients: nil,
++      outgoingMessageType: .outgoingMessageText,
++      content: nil,
++      speakableGroupName: nil,
++      conversationIdentifier: content.threadIdentifier,
++      serviceName: nil,
++      sender: sender,
++      attachments: nil
++    )
++    return (try? content.updating(from: intent)) ?? content
++  }
++
++  private func workspaceAvatarImage(_ artwork: UIImage) -> Data? {
++    guard artwork.size.width > 0, artwork.size.height > 0 else { return nil }
++    let side: CGFloat = 160
++    let bounds = CGRect(x: 0, y: 0, width: side, height: side)
++    let scale = side * 0.54 / max(artwork.size.width, artwork.size.height)
++    let size = CGSize(width: artwork.size.width * scale, height: artwork.size.height * scale)
++    let inset = CGRect(
++      x: (side - size.width) / 2,
++      y: (side - size.height) / 2,
++      width: size.width,
++      height: size.height
++    )
++    let format = UIGraphicsImageRendererFormat()
++    format.scale = 1
++    format.opaque = true
++    return UIGraphicsImageRenderer(size: bounds.size, format: format).pngData { context in
++      // iOS masks this square to a circle and overlays the app badge at the lower right.
++      UIColor(red: 0.96, green: 0.97, blue: 0.99, alpha: 1).setFill()
++      context.fill(bounds)
++      artwork.draw(in: inset)
++    }
++  }
++
+   open func cancelScheduledNotification(_ identifier: String) {
+     UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
+   }

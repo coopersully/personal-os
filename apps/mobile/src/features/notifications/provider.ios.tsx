@@ -19,15 +19,25 @@ import { FinancePushProvider, FinancePushSettings } from "./finance-push-provide
 import { loadAlertItems } from "./load-items";
 import { alertTarget, notificationChanges, notificationPrefix, planAlerts } from "./plan";
 
+import {
+  type NotificationWorkspace,
+  workspaceAlertAppearance,
+  workspaceAlertNames,
+} from "./workspaces.ios";
+
 // No critical/time-sensitive entitlement, badge inflation, or foreground interruption.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-    shouldShowBanner: false,
-    shouldShowList: true,
-  }),
+  handleNotification: async (notification) => {
+    const isTest = notification.request.content.data?.workspaceTest === true;
+    return {
+      shouldPlaySound: isTest,
+      shouldSetBadge: false,
+      shouldShowBanner: isTest,
+      shouldShowList: true,
+    };
+  },
 });
+const workspaceAvatarVersion = 2;
 let queue: Promise<unknown> = Promise.resolve();
 function serial<T>(job: () => Promise<T>): Promise<T> {
   const result = queue.then(job, job);
@@ -37,10 +47,11 @@ function serial<T>(job: () => Promise<T>): Promise<T> {
 const Context = createContext<{
   enabled: boolean;
   pending: boolean;
+  canTest: boolean;
   status: string;
   setEnabled: (value: boolean) => void;
   refresh: () => void;
-  test: () => void;
+  test: (workspace: NotificationWorkspace) => void;
 } | null>(null);
 const permitted = (p: Notifications.NotificationPermissionsStatus) =>
   p.granted || p.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
@@ -94,29 +105,34 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     const existing = await Notifications.getAllScheduledNotificationsAsync();
     const changes = notificationChanges(
       desired,
-      existing.map((request) => ({
-        identifier: request.identifier,
-        dueAt: request.content.data?.dueAt,
-      })),
+      existing
+        .filter((request) => request.content.data?.workspaceTest !== true)
+        .map((request) => ({
+          identifier: request.identifier,
+          dueAt:
+            request.content.data?.workspace === "tasks" &&
+            request.content.data.workspaceAvatar === workspaceAvatarVersion
+              ? request.content.data.dueAt
+              : undefined,
+        })),
     );
     for (const identifier of changes.cancel) {
       if (ownerRef.current !== id || !enabledRef.current) return;
       await Notifications.cancelScheduledNotificationAsync(identifier);
     }
+    const appearance = changes.schedule.length ? await workspaceAlertAppearance("tasks") : null;
     for (const alert of changes.schedule) {
       if (ownerRef.current !== id || !enabledRef.current) return;
       if (Date.parse(alert.dueAt) <= Date.now()) continue;
       await Notifications.scheduleNotificationAsync({
         identifier: alert.identifier,
         content: {
-          title: "nohmi",
+          ...appearance,
           body:
             alert.kind === "task"
               ? "A task is due. Open nohmi to review it."
               : "A reminder is due. Open nohmi to review it.",
-          sound: "default",
-          data: { ...alert },
-          threadIdentifier: "personal-os-tasks",
+          data: { ...alert, workspace: "tasks", workspaceAvatar: workspaceAvatarVersion },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -232,24 +248,31 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     <Context.Provider
       value={{
         enabled,
+        canTest: !!owner,
         pending,
         status,
         setEnabled: (value) => void change(value),
-        test: () => {
-          if (!owner || !enabledRef.current) return;
+        test: (workspace) => {
+          if (!owner) return;
           const id = toast.loading("Scheduling test alert…");
           void serial(async () => {
-            if (ownerRef.current !== owner || !enabledRef.current)
-              throw new Error("Your notification settings changed.");
-            if (!permitted(await Notifications.getPermissionsAsync()))
+            if (ownerRef.current !== owner) throw new Error("Your account changed.");
+            let permission = await Notifications.getPermissionsAsync();
+            if (!permitted(permission) && permission.canAskAgain) {
+              permission = await Notifications.requestPermissionsAsync({
+                ios: { allowAlert: true, allowSound: true, allowBadge: false },
+              });
+            }
+            if (!permitted(permission))
               throw new Error("Allow notifications in iOS Settings first.");
+            const appearance = await workspaceAlertAppearance(workspace);
+            if (ownerRef.current !== owner) throw new Error("Your account changed.");
             await Notifications.scheduleNotificationAsync({
-              identifier: `${notificationPrefix}${owner}.test`,
+              identifier: `${notificationPrefix}${owner}.test.${workspace}`,
               content: {
-                title: "nohmi",
-                body: "Your test notification.",
-                sound: "default",
-                data: { owner },
+                ...appearance,
+                body: "This is a test notification.",
+                data: { owner, workspace, workspaceTest: true },
               },
               trigger: {
                 type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -258,11 +281,19 @@ export function NotificationProvider({ children }: PropsWithChildren) {
             });
           })
             .then(() =>
-              toast.success("Test scheduled for 5 seconds. Background nohmi to check the banner.", {
+              toast.success("Test notification scheduled for 5 seconds.", {
                 id,
               }),
             )
-            .catch(() => toast.error("Couldn’t schedule a test notification.", { id }));
+            .catch((error) =>
+              toast.error(
+                error instanceof Error &&
+                  error.message === "Allow notifications in iOS Settings first."
+                  ? error.message
+                  : "Couldn’t schedule a test notification.",
+                { id },
+              ),
+            );
         },
         refresh: () => {
           if (!owner) return;
@@ -295,9 +326,15 @@ export function NotificationSettings() {
           {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
           reopen nohmi. Focus and Scheduled Summary may delay delivery.
         </Text>
-        {state.enabled && (
-          <Action label="Send test notification" disabled={state.pending} onPress={state.test} />
-        )}
+        {state.canTest &&
+          (Object.keys(workspaceAlertNames) as NotificationWorkspace[]).map((workspace) => (
+            <Action
+              key={workspace}
+              label={`Test ${workspaceAlertNames[workspace]} notification`}
+              disabled={state.pending}
+              onPress={() => state.test(workspace)}
+            />
+          ))}
         {state.enabled && (
           <Action
             label="Refresh device schedule"

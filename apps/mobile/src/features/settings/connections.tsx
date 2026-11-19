@@ -105,7 +105,6 @@ function Connections({ detailId }: { detailId?: string } = {}) {
           {accounts.data?.length === 0 && <State empty="No connected accounts." />}
           {accounts.data?.map((account) => (
             <View key={account.id}>
-              {" "}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Account ${account.label}, ${account.email ?? account.provider}`}

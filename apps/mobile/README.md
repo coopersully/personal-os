@@ -284,3 +284,11 @@ notification injection establishes routing only. A signed production build on a 
 is required to establish the actual production APNs registration/delivery path. Native permission
 requests can await human action; device token acquisition has a 15-second deadline; network and native token failures keep opt-in unsuccessful and
 are retried by explicit action or subsequent foreground synchronization for saved consent.
+
+### Simulator design catalog
+
+Build with `EXPO_PUBLIC_MOBILE_PROTOTYPE=1 pnpm --filter @personal-os/mobile build:simulator`.
+After installing that build on the simulator, sign in to a QA account and open
+`personal-os://prototype`. The catalog opens the actual route using that account's data.
+Record-specific screens open through their parent flows, which supply their record IDs.
+Use a QA account for interactions that save changes.

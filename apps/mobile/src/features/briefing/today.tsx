@@ -3,11 +3,14 @@ import {
   localDateTimeToUtc,
   localDateToIso,
   parseLocalDate,
+  ritualShouldPresent,
   type TaskWorkspaceItem,
 } from "@personal-os/domain";
+import Constants from "expo-constants";
 import { type Href, router, Stack } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { GlassSurface } from "../../components/glass-surface";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -23,11 +26,15 @@ import {
   formatLocalDate,
   formatMoney,
 } from "../finances/presentation";
+import { remainingRitualSteps } from "../rituals/activity-state";
+import { useCurrentRitual } from "../rituals/current-query";
+import { TaskQuickActions } from "../tasks/quick-actions";
 import { useTodayData } from "./live-data";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
 
 type Row = {
+  task?: TaskWorkspaceItem;
   id: string;
   title: string;
   subtitle: string;
@@ -49,11 +56,10 @@ function taskRow(item: TaskWorkspaceItem, timezone: string, now: Date, upcoming 
       }).format(new Date(due))
     : "No due date";
   return {
+    task: item,
     id: `${item.kind}:${item.record.id}`,
     title: item.record.title,
-    subtitle: `${overdue ? "Overdue" : item.kind === "reminder" ? "Reminder" : "Task"}${item.record.priority === "high" ? " · High priority" : ""}`,
-    value: when,
-    tone: overdue ? "incorrect" : undefined,
+    subtitle: `${overdue ? "Overdue" : item.kind === "reminder" ? "Reminder" : "Task"}${item.record.priority === "high" ? " · High priority" : ""} · ${when}`,
     icon: item.kind === "reminder" ? "clock" : "tasks",
     workspace: "tasks",
     at: due ?? undefined,
@@ -94,17 +100,27 @@ function BriefSection({
         }}
       >
         {rows.length ? (
-          rows.map((row) => (
-            <RecordRow
-              key={row.id}
-              title={row.title}
-              subtitle={row.subtitle}
-              value={row.value}
-              valueTone={row.tone}
-              leading={<Icon name={row.icon} color={workspaceColor(t, row.workspace)} />}
-              onPress={() => router.push(row.href)}
-            />
-          ))
+          rows.map((row) => {
+            const content = (onLongPress?: () => void) => (
+              <RecordRow
+                key={row.id}
+                title={row.title}
+                subtitle={row.subtitle}
+                value={row.value}
+                valueTone={row.tone}
+                leading={<Icon name={row.icon} color={workspaceColor(t, row.workspace)} />}
+                onPress={() => router.push(row.href)}
+                onLongPress={onLongPress}
+              />
+            );
+            return row.task ? (
+              <TaskQuickActions key={row.id} item={row.task}>
+                {content}
+              </TaskQuickActions>
+            ) : (
+              content()
+            );
+          })
         ) : (
           <Text
             style={{
@@ -134,6 +150,10 @@ export default function TodayHome() {
   const [heroVisible, setLocalHeroVisible] = useState(true);
   const data = useTodayData();
   const { timezone, now } = data;
+  const { query: ritualQuery } = useCurrentRitual();
+  const ritual = ritualQuery.data?.current ?? null;
+  const activeRitual = ritual && ritualShouldPresent(ritual, now.toISOString()) ? ritual : null;
+  const stepsLeft = activeRitual ? remainingRitualSteps(activeRitual).length : 0;
   if (!timezone)
     return (
       <Screen chrome>
@@ -299,7 +319,9 @@ export default function TodayHome() {
     >
       <Stack.Screen
         options={{
-          statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
+          ...(Constants.executionEnvironment !== "storeClient" && {
+            statusBarStyle: (heroVisible ? atmosphere.sky.chromeDark : t.dark) ? "light" : "dark",
+          }),
         }}
       />
       <View style={{ flexGrow: 1 }}>
@@ -348,6 +370,35 @@ export default function TodayHome() {
               {atmosphere.sky.source === "time" ? " · Use local weather" : ""}
             </Text>
           </Pressable>
+          {activeRitual && (
+            <GlassSurface
+              style={{
+                overflow: "hidden",
+                borderRadius: radius.panel,
+                paddingHorizontal: spacing.md,
+              }}
+            >
+              <RecordRow
+                colors={atmosphere.sky}
+                title={
+                  stepsLeft === 0
+                    ? "Finish your ritual"
+                    : `Complete ${stepsLeft} remaining ${stepsLeft === 1 ? "step" : "steps"}`
+                }
+                subtitle={
+                  activeRitual.definition.kind === "night" ? "Evening ritual" : "Morning ritual"
+                }
+                leading={
+                  <Icon
+                    name={activeRitual.definition.kind === "night" ? "moon" : "today"}
+                    color={atmosphere.sky.ink}
+                  />
+                }
+                centered
+                onPress={() => router.push("/ritual")}
+              />
+            </GlassSurface>
+          )}
         </View>
         <View
           style={{

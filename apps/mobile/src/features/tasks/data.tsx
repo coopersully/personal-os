@@ -90,6 +90,7 @@ export function useTaskResources() {
 export function useTaskAction() {
   const client = useQueryClient();
   const refresh = async () => {
+    await client.invalidateQueries({ queryKey: ["today"] });
     // Native editor sheets remain mounted while dismissing. Mark their snapshots stale,
     // but do not refetch a just-trashed record until the editor is opened again.
     await client.invalidateQueries({ queryKey: ["tasks"], refetchType: "none" });

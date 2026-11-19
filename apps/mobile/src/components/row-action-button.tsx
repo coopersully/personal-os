@@ -10,6 +10,7 @@ export type RowAction = {
   destructive?: boolean;
 };
 export type RowActionsProps = {
+  children?: (onLongPress?: () => void) => import("react").ReactNode;
   placement?: "card" | "header";
   label: string;
   actions: readonly RowAction[];

@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { Stack } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -6,8 +7,13 @@ import { AppToaster } from "../components/app-toaster";
 import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
 import { NotificationProvider } from "../features/notifications/provider";
+import { prototypeEnabled } from "../features/prototype/catalog";
+import { PrototypeConfirmation } from "../features/prototype/confirmation";
+import { RitualActivityProvider } from "../features/rituals/activity-provider";
 import { MobileDataProvider } from "../features/tasks/data";
 import { useTheme } from "../theme";
+
+export const unstable_settings = { anchor: "(workspaces)" };
 
 export default function RootLayout() {
   return (
@@ -17,6 +23,7 @@ export default function RootLayout() {
           <AuthenticatedLayout />
         </NotificationProvider>
         <AppToaster />
+        {prototypeEnabled && <PrototypeConfirmation />}
       </AuthProvider>
     </GestureHandlerRootView>
   );
@@ -57,10 +64,14 @@ function AuthenticatedLayout() {
   return (
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>
+        <RitualActivityProvider />
         <Stack
           screenOptions={{
             headerTintColor: t.ink,
-            statusBarStyle: t.dark ? "light" : "dark",
+            // Expo Go does not enable view-controller-based status bar styling.
+            ...(Constants.executionEnvironment !== "storeClient" && {
+              statusBarStyle: t.dark ? "light" : "dark",
+            }),
             headerUserInterfaceStyle: t.dark ? "dark" : "light",
             headerStyle: { backgroundColor: t.canvas },
             contentStyle: { backgroundColor: t.canvas },
@@ -73,6 +84,10 @@ function AuthenticatedLayout() {
           </Stack.Protected>
           <Stack.Protected guard={state.status === "signedIn"}>
             <Stack.Screen name="(workspaces)" options={{ headerShown: false, title: "today" }} />
+            <Stack.Protected guard={prototypeEnabled}>
+              <Stack.Screen name="prototype" options={{ title: "Mobile prototype" }} />
+            </Stack.Protected>
+            <Stack.Screen name="ritual" options={{ title: "Ritual" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
             <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
             <Stack.Screen

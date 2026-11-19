@@ -8,6 +8,8 @@ import { AppToaster } from "../../components/app-toaster";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
+import { useCategoryAppearance } from "./category-appearance";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
@@ -38,7 +40,8 @@ function useBudgetCategory() {
 }
 export function FinanceBudgetCategoryScreen() {
   const { query, item, valid } = useBudgetCategory();
-  const [editing, setEditing] = useState(false);
+  const { appearance } = useCategoryAppearance();
+  const [editing, setEditing] = useState(() => prototypeParameter("panel") === "limit");
   if (!valid)
     return (
       <FinanceScreen title="Category budget">
@@ -46,7 +49,7 @@ export function FinanceBudgetCategoryScreen() {
       </FinanceScreen>
     );
   return (
-    <FinanceScreen title={item?.budget.category ?? "Category budget"}>
+    <FinanceScreen title={item ? appearance(item.budget.category).name : "Category budget"}>
       <ReadState query={query}>
         {item ? (
           <>
@@ -61,7 +64,7 @@ export function FinanceBudgetCategoryScreen() {
                 <FinanceRow
                   centered
                   title="Monthly limit"
-                  icon={categoryIcon(item.budget.category)}
+                  icon={appearance(item.budget.category).icon}
                   value={formatMoney(item.budget.limit, "USD")}
                   valueTone={item.budget.limit <= 0 ? "incorrect" : undefined}
                   onPress={() => setEditing(true)}

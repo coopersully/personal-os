@@ -67,9 +67,9 @@ export function EnumChoice(props: EnumChoiceProps) {
                     gap: spacing.md,
                   }}
                 >
-                  {option.icon && <Icon name={option.icon} color={t.secondary} />}
+                  {option.icon && <Icon name={option.icon} color={t.ink} size={16} />}
                   <Text style={{ flex: 1, color: t.ink, fontSize: 17 }}>{option.label}</Text>
-                  {option.value === value && <Icon name="save" color={t.ink} />}
+                  {option.value === value && <Icon name="save" color={t.ink} size={16} />}
                 </Pressable>
               ))}
             </ScrollView>

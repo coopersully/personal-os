@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
 import { Card, Copy } from "./ui";
 
 /** Calculation disclosure stays separate from the metric's destination. */
@@ -23,7 +24,7 @@ export function OverviewMetric({
   details: ReactNode;
   onPress: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => prototypeParameter("metric") === label);
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (

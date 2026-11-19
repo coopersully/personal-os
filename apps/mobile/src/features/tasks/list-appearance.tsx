@@ -4,6 +4,7 @@ import { Modal, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Icon, type IconName } from "../../components/icons";
 import { useTheme } from "../../theme";
+import { prototypeParameter } from "../prototype/parameters";
 import { Action, Field, FormBody, Section, styles } from "./ui";
 export const listIcons: Record<TaskListIcon, IconName> = {
   list: "views",
@@ -36,7 +37,7 @@ export function ListAppearance({
   onChange: (icon: TaskListIcon, color: string) => void;
 }) {
   const t = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => prototypeParameter("panel") === "list-appearance");
   const [draftIcon, setIcon] = useState(icon);
   const [draftColor, setColor] = useState(color);
   const valid = draftColor === color || !draftColor || /^#[0-9a-f]{6}$/i.test(draftColor);

@@ -4,6 +4,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import RootLayout from "../app/_layout";
 
+vi.mock("expo-constants", () => ({ default: { executionEnvironment: "standalone" } }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

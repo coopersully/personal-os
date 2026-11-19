@@ -91,7 +91,7 @@ export function WorkspacePicker({ selected, options }: WorkspacePickerProps) {
                 }
                 modifiers={[
                   resizable(),
-                  frame({ width: 23, height: 23 }),
+                  frame({ width: 18, height: 18 }),
                   frame({ width: 38, height: 52 }),
                 ]}
               />

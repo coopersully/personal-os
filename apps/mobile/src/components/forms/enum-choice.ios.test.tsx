@@ -24,6 +24,7 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => ({
   accessibilityLabel: (value: string) => ({ name: "label", value }),
   disabled: (value: boolean) => ({ name: "disabled", value }),
   frame: () => ({}),
+  foregroundStyle: () => ({}),
   resizable: () => ({}),
   pickerStyle: () => ({}),
   tag: (value: string) => ({ name: "tag", value }),

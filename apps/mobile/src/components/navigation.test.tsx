@@ -15,6 +15,7 @@ import { WorkspaceAddButton } from "./workspace-add-button";
 import { WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
 
+vi.mock("expo-constants", () => ({ default: { executionEnvironment: "standalone" } }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("../features/briefing/sky-context", () => ({
   TodaySkyProvider: ({ children }: PropsWithChildren) => <>{children}</>,

@@ -2,6 +2,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
+import { browserFixtures, fixtureFetch, fixtureStorage } from "../prototype/fixtures";
 import { createSession, resolveApiOrigin, type SessionState } from "./session";
 import { sessionStorage } from "./storage";
 
@@ -20,8 +21,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [session] = useState(() =>
     createSession({
       origin: mobileApiOrigin,
-      storage: sessionStorage(mobileApiOrigin),
-      fetch: expoFetch,
+      storage: browserFixtures ? fixtureStorage : sessionStorage(mobileApiOrigin),
+      fetch: browserFixtures ? fixtureFetch : expoFetch,
       onChange: setState,
     }),
   );

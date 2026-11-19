@@ -5,6 +5,7 @@ import { toast } from "sonner-native";
 import { RowActions } from "../../components/row-actions";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { AccountPreferences } from "./account-preferences";
+import { accountHealth, relativeAccountUpdate, useAccountClock } from "./account-presentation";
 import { categoryIcon } from "./category-presentation";
 import { useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
@@ -15,6 +16,7 @@ import { TransactionNotes } from "./transaction-notes";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
 
 export function FinanceAccountScreen() {
+  const now = useAccountClock();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session } = useAuth();
   const comparisonActive = useRef(false);
@@ -27,6 +29,7 @@ export function FinanceAccountScreen() {
   }, []);
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const account = query.data?.accounts.find((item) => item.id === id);
+  const health = account ? accountHealth(account) : undefined;
   const duplicates = query.data?.accountSemantics?.possibleDuplicateGroups?.some((group) =>
     group.accountIds.includes(id),
   );
@@ -75,17 +78,19 @@ export function FinanceAccountScreen() {
               <InstitutionLogo account={account} />
             </Metric>
             <Card rows>
-              <FinanceRow
-                centered
-                title="Source"
-                value={financeLabel(account.provider)}
-                icon="finances"
-              />
+              {account.provider !== "plaid" && (
+                <FinanceRow
+                  centered
+                  title="Source"
+                  value={financeLabel(account.provider)}
+                  icon="finances"
+                />
+              )}
               <FinanceRow
                 centered
                 title="Status"
-                value={financeLabel(account.status)}
-                valueTone={account.status === "needs_reauth" ? "attention" : undefined}
+                value={health?.label}
+                valueTone={health?.tone}
                 accessibilityHint={
                   account.status === "needs_reauth"
                     ? "Reconnect this account to refresh its data."
@@ -96,18 +101,8 @@ export function FinanceAccountScreen() {
               <FinanceRow
                 centered
                 title="Updated"
-                valueTone={
-                  account.status !== "manual" &&
-                  (!account.lastSyncedAt ||
-                    (account.synchronization && account.synchronization.state !== "current"))
-                    ? "attention"
-                    : undefined
-                }
-                value={
-                  account.lastSyncedAt
-                    ? new Date(account.lastSyncedAt).toLocaleString()
-                    : "Not synced"
-                }
+                valueTone={health?.tone}
+                value={relativeAccountUpdate(account.lastSyncedAt, now)}
                 icon="clock"
               />
               {duplicates ? (

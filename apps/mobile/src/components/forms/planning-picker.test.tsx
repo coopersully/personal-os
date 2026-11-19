@@ -111,3 +111,20 @@ it("closes an opened native time picker with Done without changing the retained 
   expect(screen.getByRole("button", { name: /Time, .*8:00/ })).toBeVisible();
   expect(change).not.toHaveBeenCalled();
 });
+
+it("commits the displayed default time when Done is pressed without moving the wheel", () => {
+  const change = vi.fn();
+  render(
+    <PlanningPicker
+      label="Time"
+      value=""
+      mode="time"
+      timeZone="America/New_York"
+      onChange={change}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Time, Not set" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(change).toHaveBeenCalledWith("12:00");
+  expect(screen.queryByText("Pick date")).toBeNull();
+});

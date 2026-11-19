@@ -14,7 +14,11 @@
       "buildNumber": "10",
       "appleTeamId": "7J7HDVDCKQ",
       "supportsTablet": false,
+      "entitlements": {
+        "com.apple.developer.usernotifications.communication": true
+      },
       "infoPlist": {
+        "NSUserActivityTypes": ["INSendMessageIntent"],
         "ITSAppUsesNonExemptEncryption": false,
         "UIViewControllerBasedStatusBarAppearance": true
       }
@@ -23,14 +27,28 @@
       "bundler": "metro",
       "favicon": "./assets/favicon.png"
     },
-    "platforms": ["ios", "web"],
+    "platforms": [
+      "ios",
+      "web"
+    ],
     "plugins": [
       "expo-router",
       "expo-image",
       "expo-font",
       "expo-secure-store",
       "expo-asset",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/notification-sounds/tasks.wav",
+            "./assets/notification-sounds/finances.wav",
+            "./assets/notification-sounds/calendar.wav",
+            "./assets/notification-sounds/mail.wav",
+            "./assets/notification-sounds/index.wav"
+          ]
+        }
+      ],
       [
         "expo-location",
         {
@@ -39,6 +57,15 @@
           "locationAlwaysPermission": false,
           "locationFullAccuracyPermission": false,
           "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      "expo-widgets",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
         }
       ]
     ],

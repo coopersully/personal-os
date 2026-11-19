@@ -39,6 +39,7 @@ vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {
     ...native,
+    Platform: { ...native.Platform, OS: "ios" },
     Animated: { View: native.View },
     RefreshControl: ({ refreshing, onRefresh }: { refreshing: boolean; onRefresh: () => void }) => (
       <button

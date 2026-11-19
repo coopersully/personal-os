@@ -86,6 +86,8 @@ export function Card({
 export function FinanceRow({
   title,
   subtitle,
+  status,
+  statusTone,
   value,
   icon = "receipt",
   leading,
@@ -93,9 +95,12 @@ export function FinanceRow({
   valueTone,
   accessibilityHint,
   onPress,
+  onLongPress,
 }: {
   title: string;
   subtitle?: string;
+  status?: string;
+  statusTone?: "attention" | "incorrect";
   value?: string;
   icon?: IconName;
   leading?: ReactNode;
@@ -103,18 +108,35 @@ export function FinanceRow({
   valueTone?: "attention" | "incorrect";
   accessibilityHint?: string;
   onPress?: () => void;
+  onLongPress?: () => void;
 }) {
   const t = useTheme();
   return (
     <RecordRow
       title={title}
       subtitle={subtitle}
+      status={status}
+      statusTone={statusTone}
       value={value}
       centered={centered}
       valueTone={valueTone}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
-      leading={leading ?? <Icon name={icon} color={workspaceColor(t, "finances")} />}
+      onLongPress={onLongPress}
+      leading={
+        leading ?? (
+          <Icon
+            name={icon}
+            color={
+              valueTone === "incorrect"
+                ? t.destructive
+                : valueTone === "attention"
+                  ? t.warning
+                  : workspaceColor(t, "finances")
+            }
+          />
+        )
+      }
     />
   );
 }

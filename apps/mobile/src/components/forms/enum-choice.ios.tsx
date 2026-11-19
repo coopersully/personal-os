@@ -2,6 +2,7 @@ import { Host, HStack, Image, Menu, Picker, RNHostView, Text } from "@expo/ui/sw
 import {
   accessibilityLabel,
   disabled,
+  foregroundStyle,
   frame,
   pickerStyle,
   resizable,
@@ -66,10 +67,10 @@ export function EnumChoice(props: EnumChoiceProps) {
               {option.icon && enumMenuIcons[option.icon] && assets?.[index]?.localUri && (
                 <Image
                   uiImage={assets[index].localUri ?? undefined}
-                  modifiers={[resizable(), frame({ width: 20, height: 20 })]}
+                  modifiers={[resizable(), frame({ width: 16, height: 16 })]}
                 />
               )}
-              <Text>{option.label}</Text>
+              <Text modifiers={[foregroundStyle(t.ink)]}>{option.label}</Text>
             </HStack>
           ))}
         </Picker>

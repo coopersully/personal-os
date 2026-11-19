@@ -31,7 +31,13 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   app: undefined as undefined | ((value: string) => void),
   response: undefined as undefined | ((value: unknown) => void),
-  handler: undefined as undefined | { handleNotification: () => Promise<unknown> },
+  handler: undefined as
+    | undefined
+    | {
+        handleNotification: (notification: {
+          request: { content: { data: Record<string, unknown> } };
+        }) => Promise<unknown>;
+      },
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
@@ -48,6 +54,16 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({ state: h.state, session: { api: () => ({ listTaskWorkspace: h.list }) } }),
+}));
+vi.mock("../../components/workspace-menu-assets", () => ({
+  workspaceMenuAssets: { "light-tasks-filled": 1, "light-finances-filled": 2 },
+}));
+vi.mock("expo-asset", () => ({
+  Asset: {
+    fromModule: (id: number) => ({
+      downloadAsync: async () => ({ localUri: `file:///workspace-${id}.png` }),
+    }),
+  },
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
 vi.mock("expo-secure-store", () => ({ getItemAsync: h.getItem, setItemAsync: h.setItem }));
@@ -109,7 +125,7 @@ const request = (owner: string, suffix = "task.one") => ({
   content: { data: { owner, kind: "task", id: "one" } },
 });
 it("uses quiet foreground presentation and renders nothing without the provider", async () => {
-  expect(await h.handler?.handleNotification()).toEqual({
+  expect(await h.handler?.handleNotification({ request: { content: { data: {} } } })).toEqual({
     shouldPlaySound: false,
     shouldSetBadge: false,
     shouldShowBanner: false,
@@ -200,7 +216,7 @@ it("clears previous-account alerts while preserving unrelated notifications, the
   expect(h.cancel).toHaveBeenCalledWith(own.identifier);
   expect(h.dismiss).toHaveBeenCalledWith(own.identifier);
   expect(h.setItem).toHaveBeenLastCalledWith("personal-os.due-alerts.v1.owner", "disabled");
-  expect(screen.queryByRole("button", { name: "Send test notification" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Test Tasks notification" })).toBeInTheDocument();
 });
 it("restores provisional permission and refreshes on foreground and completed mutations", async () => {
   h.getItem.mockResolvedValue("enabled");
@@ -285,21 +301,38 @@ it("confirms test scheduling without claiming a banner was delivered", async () 
   h.getItem.mockResolvedValue("enabled");
   render(view());
   await waitFor(() => expect(toggle()).toBeChecked());
-  fireEvent.click(screen.getByRole("button", { name: "Send test notification" }));
+  fireEvent.click(screen.getByRole("button", { name: "Test Tasks notification" }));
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith(
-      "Test scheduled for 5 seconds. Background nohmi to check the banner.",
-      { id: "notification-toast" },
-    ),
+    expect(h.success).toHaveBeenCalledWith("Test notification scheduled for 5 seconds.", {
+      id: "notification-toast",
+    }),
   );
   expect(h.schedule).toHaveBeenCalledWith(
     expect.objectContaining({
-      identifier: "personal-os.due.owner.test",
-      content: expect.objectContaining({ data: { owner: "owner" } }),
+      identifier: "personal-os.due.owner.test.tasks",
+      content: expect.objectContaining({
+        title: "Tasks",
+        sound: "tasks.wav",
+        attachments: [{ identifier: "tasks", url: "file:///workspace-1.png", type: null }],
+        data: { owner: "owner", workspace: "tasks", workspaceTest: true },
+      }),
     }),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Test Finances notification" }));
+  await waitFor(() =>
+    expect(h.schedule).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identifier: "personal-os.due.owner.test.finances",
+        content: expect.objectContaining({
+          title: "Finances",
+          sound: "finances.wav",
+          attachments: [{ identifier: "finances", url: "file:///workspace-2.png", type: null }],
+        }),
+      }),
+    ),
+  );
   h.schedule.mockRejectedValue(new Error("OS unavailable"));
-  fireEvent.click(screen.getByRole("button", { name: "Send test notification" }));
+  fireEvent.click(screen.getByRole("button", { name: "Test Finances notification" }));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t schedule a test notification.", {
       id: "notification-toast",
@@ -329,9 +362,9 @@ it("rejects test scheduling after permission is revoked without reporting delive
   render(view());
   await waitFor(() => expect(toggle()).toBeChecked());
   h.permission = { granted: false, canAskAgain: false, ios: { status: 0 } };
-  fireEvent.click(screen.getByRole("button", { name: "Send test notification" }));
+  fireEvent.click(screen.getByRole("button", { name: "Test Finances notification" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t schedule a test notification.", {
+    expect(h.error).toHaveBeenCalledWith("Allow notifications in iOS Settings first.", {
       id: "notification-toast",
     }),
   );

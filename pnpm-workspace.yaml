@@ -51,3 +51,7 @@ packageExtensions:
   vaul:
     peerDependencies:
       '@types/react': '*'
+
+patchedDependencies:
+  expo-notifications@58.1.8: patches/expo-notifications@58.1.8.patch
+  expo-widgets@58.0.27: patches/expo-widgets@58.0.27.patch

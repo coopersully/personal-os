@@ -17,6 +17,7 @@ describe("workspace settings contracts", () => {
     });
     expect(getDefaultWorkspacePreferences("finances")).toEqual({
       includeArchivedInSearch: true,
+      financeCategoryAppearance: [],
       financeTransactionView: "table",
       financeManualVisibility: "auto",
       financeSpendingView: "list",
@@ -132,4 +133,25 @@ it("preserves explicit manual visibility with revisioned omitted-field updates",
       preferences: { financeManualVisibility: "show" },
     }).preferences,
   ).toEqual({ financeManualVisibility: "show" });
+});
+
+it("persists category presentation independently of matching identity and validates patches", () => {
+  const preferences = {
+    financeCategoryAppearance: [{ category: "Groceries", name: "Food", icon: "dining" }],
+  };
+  expect(
+    workspaceSettingsUpdateSchemas.finances.parse({ expectedRevision: 2, preferences }).preferences,
+  ).toEqual(preferences);
+  expect(
+    workspaceSettingsUpdateSchemas.finances.parse({ expectedRevision: 2, preferences: {} })
+      .preferences,
+  ).toEqual({});
+  for (const entries of [
+    [{ category: "Groceries", icon: "invalid" }],
+    [{ category: "Groceries", name: " " }],
+    [{ category: "Groceries" }, { category: "Groceries" }],
+  ])
+    expect(
+      workspacePreferenceSchemas.finances.safeParse({ financeCategoryAppearance: entries }).success,
+    ).toBe(false);
 });

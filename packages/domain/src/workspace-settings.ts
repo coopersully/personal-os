@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { financeGroupIconSchema } from "./finance/appearance.js";
 
 export const workspaceSchema = z.enum(["calendar", "tasks", "mail", "finances"]);
 export type Workspace = z.infer<typeof workspaceSchema>;
@@ -72,6 +73,22 @@ export const workspacePreferenceSchemas = {
   finances: z
     .object({
       ...common,
+      financeCategoryAppearance: z
+        .array(
+          z
+            .object({
+              category: z.string().trim().min(1).max(120),
+              name: z.string().trim().min(1).max(120).optional(),
+              icon: financeGroupIconSchema.optional(),
+            })
+            .strict(),
+        )
+        .max(200)
+        .refine(
+          (entries) => new Set(entries.map((entry) => entry.category)).size === entries.length,
+          "Choose each category once.",
+        )
+        .default([]),
       financeTransactionView: financeTransactionViewPreferenceSchema.default("table"),
       financeManualVisibility: z.enum(["auto", "show", "hide"]).default("auto"),
       financeSpendingView: z.enum(["bubbles", "list", "trends", "rhythm"]).default("list"),

@@ -375,6 +375,8 @@ streak intact; skipped or missed scheduled days break it. Optional answers never
 and days with no scheduled steps neither add to nor break it. Streaks use retained history;
 an unrecorded scheduled day interrupts continuity. For unrecorded dates, use the current weekday
 schedule; recorded daily snapshots remain authoritative. Deleting history can reduce a streak.
+On mobile, confirmed completion rolls the streak up by one with a short chime, then closes
+the ritual. With Reduce Motion enabled, show the updated count without rolling the digits.
 
 Keep the streak alongside a compact rolling seven-day completion strip at the top of the main
 ritual. Each morning/evening strip ends on that occurrence's scheduled local date, including

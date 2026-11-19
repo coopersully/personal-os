@@ -1,12 +1,20 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
+import { prototypeParameter } from "../prototype/parameters";
+import { accountHealth, relativeAccountUpdate, useAccountClock } from "./account-presentation";
 import { useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
-import { formatMoney } from "./presentation";
+import { financeLabel, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Segments } from "./ui";
 
 export function FinanceAccountsScreen() {
-  const [tab, setTab] = useState<"Cash" | "Investments" | "Debt" | "Other">("Cash");
+  const now = useAccountClock();
+  const [tab, setTab] = useState<"Cash" | "Investments" | "Debt" | "Other">(() => {
+    const preview = prototypeParameter("accountTab");
+    return preview === "Debt" || preview === "Investments" || preview === "Other"
+      ? preview
+      : "Cash";
+  });
   const { accountSearch = "" } = useLocalSearchParams<{ accountSearch?: string }>();
   const search = accountSearch.trim();
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
@@ -36,31 +44,39 @@ export function FinanceAccountsScreen() {
         )}
         {!!visible.length && (
           <Card rows>
-            {visible.map((account) => (
-              <FinanceRow
-                key={account.id}
-                title={account.name}
-                subtitle={[
-                  account.institution,
-                  account.accountMask ? `••${account.accountMask}` : null,
-                  account.status === "needs_reauth"
-                    ? "Reconnect needed"
-                    : account.status === "manual"
-                      ? "Manual"
-                      : account.lastSyncedAt
-                        ? `Updated ${new Date(account.lastSyncedAt).toLocaleDateString()}`
+            {visible.map((account) => {
+              const health = accountHealth(account);
+              return (
+                <FinanceRow
+                  key={account.id}
+                  title={account.name}
+                  subtitle={[
+                    account.institution,
+                    account.accountMask ? `••${account.accountMask}` : null,
+                    account.provider !== "plaid" ? financeLabel(account.provider) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  status={[
+                    health.tone ? health.label : null,
+                    account.lastSyncedAt
+                      ? `Updated ${relativeAccountUpdate(account.lastSyncedAt, now)}`
+                      : health.tone || account.status === "manual"
+                        ? null
                         : "Not synced",
-                  !account.includeInPlanning ? "Excluded from planning" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                value={formatMoney(account.balance, account.currencyCode)}
-                leading={<InstitutionLogo account={account} />}
-                onPress={() =>
-                  router.push({ pathname: "/finance-account", params: { id: account.id } })
-                }
-              />
-            ))}
+                    !account.includeInPlanning ? "Excluded from planning" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  statusTone={health.tone}
+                  value={formatMoney(account.balance, account.currencyCode)}
+                  leading={<InstitutionLogo account={account} />}
+                  onPress={() =>
+                    router.push({ pathname: "/finance-account", params: { id: account.id } })
+                  }
+                />
+              );
+            })}
           </Card>
         )}
       </ReadState>

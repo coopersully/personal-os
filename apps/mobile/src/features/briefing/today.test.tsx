@@ -4,6 +4,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TodayHome from "../../app/(workspaces)/index";
 
+vi.mock("expo-constants", () => ({ default: { executionEnvironment: "standalone" } }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -15,7 +16,10 @@ const h = vi.hoisted(() => ({
   location: vi.fn(),
   hero: vi.fn(),
   busy: false,
+  updateTask: vi.fn(),
+  run: vi.fn((_label: string, action: () => unknown) => action()),
   skySource: "time",
+  ritual: null as unknown,
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
@@ -37,6 +41,9 @@ vi.mock("react-native", async () => {
   };
 });
 vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
+vi.mock("../../components/glass-surface", () => ({
+  GlassSurface: ({ children }: PropsWithChildren) => children,
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, onScroll }: PropsWithChildren<{ onScroll?: (event: unknown) => void }>) => (
@@ -68,7 +75,16 @@ vi.mock("../../components/workspace-header-inset", async () => {
     WorkspaceHeroVisibility: createContext({ current: h.hero }),
   };
 });
+vi.mock("../tasks/data", () => ({
+  useTaskApi: () => ({ updateTask: h.updateTask }),
+  useTaskAction: () => ({ pending: false, run: h.run }),
+  isOpen: () => true,
+}));
+
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
+vi.mock("../rituals/current-query", () => ({
+  useCurrentRitual: () => ({ query: { data: { current: h.ritual } } }),
+}));
 vi.mock("./live-data", () => ({ useTodayData: () => h.data }));
 vi.mock("./sky-context", () => ({
   useTodaySky: () => ({
@@ -104,6 +120,7 @@ beforeEach(() => {
   h.data = data();
   h.busy = false;
   h.skySource = "time";
+  h.ritual = null;
 });
 afterEach(cleanup);
 it("opens timezone settings before rendering date-scoped content", () => {
@@ -259,8 +276,7 @@ it("keeps undated reminders actionable and preserves read-only entity navigation
     }),
   };
   render(<TodayHome />);
-  expect(screen.getByText("Reminder · High priority")).toBeVisible();
-  expect(screen.getByText("No due date")).toBeVisible();
+  expect(screen.getByText("Reminder · High priority · No due date")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Check the renewal/ }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-editor",
@@ -390,4 +406,58 @@ it("opens one review directly and links confirmed transaction activity to the sa
   });
 });
 
-vi.mock("../auth/context", () => ({ useOptionalAuth: () => null }));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({ state: { user: { planningTimezone: "UTC" } } }),
+}));
+
+it("defers an overdue Today task through its long-press menu without opening the editor", () => {
+  h.data = {
+    ...data(),
+    tasks: query({
+      items: [
+        {
+          kind: "task",
+          readOnly: false,
+          record: {
+            id: "late",
+            revision: 4,
+            title: "Overdue task",
+            dueAt: "2026-11-01T12:00:00Z",
+            priority: "medium",
+          },
+        },
+      ],
+      total: 1,
+    }),
+  };
+  render(<TodayHome />);
+  fireEvent.contextMenu(screen.getByRole("button", { name: /Overdue task/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Defer 1 hour" }));
+  expect(h.updateTask).toHaveBeenCalledWith("late", {
+    expectedRevision: 4,
+    dueAt: expect.any(String),
+  });
+  expect(h.push).not.toHaveBeenCalled();
+});
+
+it.each(["Morning ritual", "Evening ritual"])("opens the active %s from Today", (title) => {
+  h.ritual = {
+    status: "pending",
+    dueAt: "2026-11-09T11:00:00Z",
+    expiresAt: "2026-11-09T13:00:00Z",
+    snoozedUntil: null,
+    responses: [],
+    definition: {
+      title,
+      kind: title.startsWith("Evening") ? "night" : "morning",
+      steps: [{ id: "water", kind: "checkbox", label: "Drink water" }],
+    },
+  };
+  const view = render(<TodayHome />);
+  fireEvent.click(screen.getByRole("button", { name: /Complete 1 remaining step/ }));
+  expect(h.push).toHaveBeenCalledWith("/ritual");
+  h.ritual = { ...(h.ritual as object), status: "completed" };
+  view.rerender(<TodayHome />);
+  expect(screen.queryByRole("button", { name: /Complete 1 remaining step/ })).toBeNull();
+});

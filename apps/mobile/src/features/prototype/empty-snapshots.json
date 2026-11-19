@@ -1,0 +1,2800 @@
+{
+  "/v1/finances/accounts": {
+    "accounts": [],
+    "accountSemantics": {
+      "excludedAccountIds": [],
+      "possibleDuplicateGroups": [],
+      "trustworthy": false,
+      "unresolvedOwnershipAccountIds": []
+    },
+    "balances": {
+      "cash": {
+        "amount": null,
+        "currency": null,
+        "issues": [
+          {
+            "reason": "no_accounts",
+            "accountIds": []
+          }
+        ]
+      },
+      "investments": {
+        "amount": null,
+        "currency": null,
+        "issues": [
+          {
+            "reason": "no_accounts",
+            "accountIds": []
+          }
+        ]
+      },
+      "debt": {
+        "amount": null,
+        "currency": null,
+        "issues": [
+          {
+            "reason": "no_accounts",
+            "accountIds": []
+          }
+        ]
+      },
+      "otherAssets": {
+        "amount": null,
+        "currency": null,
+        "issues": [
+          {
+            "reason": "no_accounts",
+            "accountIds": []
+          }
+        ]
+      },
+      "netWorth": {
+        "amount": null,
+        "currency": null,
+        "issues": [
+          {
+            "reason": "no_accounts",
+            "accountIds": []
+          }
+        ]
+      }
+    },
+    "totals": {
+      "cash": 0,
+      "debt": 0,
+      "investments": 0,
+      "netWorth": 0,
+      "otherAssets": 0
+    }
+  },
+  "/v1/finances/transactions": {
+    "items": [],
+    "nextCursor": null
+  },
+  "/v1/finances/activity": {
+    "entries": [],
+    "nextCursor": null,
+    "capabilities": {
+      "financialActions": {
+        "state": "available",
+        "scope": "committed_candidate_effects"
+      },
+      "humanDecisions": {
+        "state": "available"
+      }
+    },
+    "coverage": {
+      "state": "partial",
+      "reasons": [
+        "financial_actions_outside_committed_candidate_receipts_not_projected",
+        "historical_decisions_without_causal_message_not_projected"
+      ]
+    }
+  },
+  "/v1/finances/budget-plans": {
+    "changes": [],
+    "communication": {
+      "headline": "No budget exists yet.",
+      "optionalDetails": [],
+      "requiredDisclosures": []
+    },
+    "data": null,
+    "outcome": "completed",
+    "remainingWork": {
+      "categories": [],
+      "count": 0
+    },
+    "schemaVersion": 1,
+    "planContext": {
+      "month": "2026-11",
+      "timezone": "America/New_York",
+      "state": "missing",
+      "recovery": "create_proposal",
+      "current": null,
+      "previous": null,
+      "upcoming": null
+    },
+    "approvalReadiness": {
+      "budgetVersionId": null,
+      "currentProfileVersionId": null,
+      "latestBudgetVersionId": null,
+      "ready": false,
+      "code": "no_budget",
+      "recovery": "create_proposal",
+      "message": "Create a budget proposal before approving."
+    }
+  },
+  "/v1/finances/goals": {
+    "changes": [],
+    "communication": {
+      "headline": "Found 0 financial goals.",
+      "optionalDetails": [],
+      "requiredDisclosures": []
+    },
+    "data": [],
+    "outcome": "completed",
+    "remainingWork": {
+      "categories": [],
+      "count": 0
+    },
+    "schemaVersion": 1
+  },
+  "/v1/finances/recurring-schedules": [],
+  "/v1/finances/categories": {
+    "categories": [
+      {
+        "color": null,
+        "group": "Essential",
+        "id": "7be97a2d-95e4-8168-8a01-4f536246a2be",
+        "isSystem": true,
+        "name": "Bills & Utilities",
+        "slug": "bills"
+      },
+      {
+        "color": null,
+        "group": "Essential",
+        "id": "0d2c82bb-9df4-86c7-8537-94f432e6e365",
+        "isSystem": true,
+        "name": "Housing",
+        "slug": "housing"
+      },
+      {
+        "color": null,
+        "group": "Essential",
+        "id": "f1114b9b-7c43-8cc5-81f6-c9c2ea008da4",
+        "isSystem": true,
+        "name": "Insurance",
+        "slug": "insurance"
+      },
+      {
+        "color": null,
+        "group": "Essential",
+        "id": "536f2661-b9b8-8a87-8cf8-a54d02c66105",
+        "isSystem": true,
+        "name": "Taxes",
+        "slug": "taxes"
+      },
+      {
+        "color": null,
+        "group": "Financial",
+        "id": "8d1ed6dd-414b-8207-81bb-5d0eec0fa52c",
+        "isSystem": true,
+        "name": "Income",
+        "slug": "income"
+      },
+      {
+        "color": null,
+        "group": "Financial",
+        "id": "96a67aeb-4002-8e3a-836f-0f5db073d681",
+        "isSystem": true,
+        "name": "Investments",
+        "slug": "investments"
+      },
+      {
+        "color": null,
+        "group": "Financial",
+        "id": "bbb55e4e-438f-8c9b-8f1f-20d95c6f087a",
+        "isSystem": true,
+        "name": "Transfers",
+        "slug": "transfers"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "0ffdaf2e-cfa1-8397-8301-d080203faf03",
+        "isSystem": true,
+        "name": "Auto & Transport",
+        "slug": "transport"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "0e95f5a7-345d-8b02-8256-bf76ccf1fb5b",
+        "isSystem": true,
+        "name": "Cash & ATM",
+        "slug": "cash"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "5fb41454-7b85-8497-82a6-94508f39b15f",
+        "isSystem": true,
+        "name": "Dining",
+        "slug": "dining"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "2001752a-d6ac-8777-8315-f4b4d86eaccf",
+        "isSystem": true,
+        "name": "Education",
+        "slug": "education"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "8a320a01-ea91-8fc8-8f96-f30a710536cf",
+        "isSystem": true,
+        "name": "Entertainment",
+        "slug": "entertainment"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "3f2fe22f-7062-8b41-8cf1-adc43f92c508",
+        "isSystem": true,
+        "name": "Fees",
+        "slug": "fees"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "4c6b31d8-1244-81ff-80d5-76d83b32c346",
+        "isSystem": true,
+        "name": "Gifts & Donations",
+        "slug": "gifts"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "aeae6d59-c561-8dd3-8db8-f00932265bb6",
+        "isSystem": true,
+        "name": "Groceries",
+        "slug": "groceries"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "e0dd2dac-642c-8708-802a-82a7f226ebd6",
+        "isSystem": true,
+        "name": "Health",
+        "slug": "health"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "41b422ac-a5af-8753-8ab5-8129bec9028e",
+        "isSystem": true,
+        "name": "Personal Care",
+        "slug": "personal-care"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "4f4d98aa-92b1-872c-8290-c058ab2c623a",
+        "isSystem": true,
+        "name": "Shopping",
+        "slug": "shopping"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "894af41c-c9a0-8d4c-8269-aaa71da11d5f",
+        "isSystem": true,
+        "name": "Subscriptions",
+        "slug": "subscriptions"
+      },
+      {
+        "color": null,
+        "group": "Spending",
+        "id": "73461385-7430-8776-88a4-80949adc359b",
+        "isSystem": true,
+        "name": "Travel",
+        "slug": "travel"
+      }
+    ]
+  },
+  "/v1/finances/review": {
+    "reviews": []
+  },
+  "/v1/finances/budgets/status": {
+    "budgets": []
+  },
+  "/v1/finances/conversation/unread": {
+    "unreadCount": "0",
+    "readThroughSequence": "0",
+    "latestAgentSequence": "0"
+  },
+  "/v1/task-lists": {
+    "items": [
+      {
+        "archivedAt": null,
+        "availability": "active",
+        "color": null,
+        "createdAt": "2026-11-11T15:25:46.571Z",
+        "deletedAt": null,
+        "description": null,
+        "icon": "list",
+        "id": "63f573d8-e682-475f-9bf0-3396c0e5e75d",
+        "kind": "inbox",
+        "name": "Inbox",
+        "revision": 1,
+        "source": {
+          "accountId": null,
+          "provider": "local",
+          "remoteId": "63f573d8-e682-475f-9bf0-3396c0e5e75d",
+          "revision": "1",
+          "sourceType": "task_list"
+        },
+        "updatedAt": "2026-11-11T15:25:46.571Z"
+      }
+    ],
+    "nextCursor": null
+  },
+  "/v1/task-projects": {
+    "items": [],
+    "nextCursor": null
+  },
+  "/v1/finances/recurring-occurrences": {
+    "from": "2026-11-12",
+    "to": "2026-12-12",
+    "occurrences": [],
+    "matchEvents": [],
+    "unavailableSources": []
+  },
+  "/v1/finances/conversation/messages": {
+    "messages": [],
+    "nextCursor": null
+  },
+  "/v1/finances/conversation/readiness": {
+    "readiness": {
+      "registrationState": "missing",
+      "connectionState": "missing",
+      "messageCapability": "unverified",
+      "historyReadable": true,
+      "messageProtocolVersion": "1",
+      "canSend": false,
+      "reason": "registration_missing",
+      "recovery": "register_host"
+    }
+  },
+  "/v1/workspaces/tasks/settings": {
+    "workspace": "tasks",
+    "revision": 0,
+    "preferences": {
+      "includeArchivedInSearch": true,
+      "taskSort": "default",
+      "taskGroup": "none",
+      "taskRowDetails": ["estimate"],
+      "taskContainerSort": "updated",
+      "pinnedListIds": [],
+      "pinnedProjectIds": [],
+      "defaultCaptureListId": null,
+      "showCompletedTasks": false
+    }
+  },
+  "/v1/workspaces/mail/settings": {
+    "workspace": "mail",
+    "revision": 0,
+    "preferences": {
+      "includeArchivedInSearch": true,
+      "mailConversationLayout": "split",
+      "mailListDensity": "comfortable",
+      "mailListWidth": 34
+    }
+  },
+  "/v1/workspaces/calendar/settings": {
+    "workspace": "calendar",
+    "revision": 0,
+    "preferences": {
+      "includeArchivedInSearch": true,
+      "calendarView": "auto",
+      "showWeekends": true,
+      "autoFollowToday": true,
+      "snapToFollow": true,
+      "followSnapSensitivity": "balanced",
+      "weekStartsOn": "sunday",
+      "defaultEventDurationMinutes": 60
+    }
+  },
+  "/v1/workspaces/finances/settings": {
+    "workspace": "finances",
+    "revision": 0,
+    "preferences": {
+      "includeArchivedInSearch": true,
+      "financeCategoryAppearance": [],
+      "financeTransactionView": "table",
+      "financeManualVisibility": "auto",
+      "financeSpendingView": "list",
+      "financeSpendingGrouping": "auto",
+      "financeSpendingIncludePending": true,
+      "financeSpendingIncludeUncategorized": true,
+      "financeSpendingBasis": "personal_cost",
+      "financeSpendingSubtractRefunds": true,
+      "financeSpendingPeriod": "week",
+      "financeTransactionGroup": "none",
+      "spendAccountIds": null,
+      "cashAccountIds": null,
+      "investmentAccountIds": null
+    }
+  },
+  "/v1/goals": {
+    "goals": []
+  },
+  "/v1/motives": {
+    "motives": []
+  },
+  "/v1/connectors": {
+    "accounts": []
+  },
+  "/v1/calendars": {
+    "calendars": [
+      {
+        "accountId": "f5000000-0000-4000-8000-00000000000a",
+        "color": "#5B6CFF",
+        "id": "f5000000-0000-4000-8000-000000000014",
+        "isPrimary": true,
+        "isSelected": true,
+        "isWritable": true,
+        "lastSyncedAt": null,
+        "name": "Personal",
+        "provider": "local",
+        "timezone": "America/New_York",
+        "source": {
+          "accountLabel": "Personal",
+          "health": {
+            "message": null,
+            "nextSyncAt": null,
+            "recovery": null,
+            "state": "ready"
+          },
+          "remoteCalendarId": "f5000000-0000-4000-8000-000000000001",
+          "syncError": null,
+          "syncStatus": "idle"
+        }
+      }
+    ]
+  },
+  "/v1/calendars/status": {
+    "status": {
+      "asOf": "2026-11-12T15:49:15.363Z",
+      "authority": {
+        "approvedRule": [],
+        "automatic": ["inspect", "assess"],
+        "individualApproval": [
+          "create_event",
+          "move_event",
+          "resize_event",
+          "trash_event",
+          "restore_event"
+        ],
+        "unavailable": [
+          "rsvp",
+          "invite",
+          "cancel_attended_event",
+          "book_travel",
+          "send_correspondence"
+        ]
+      },
+      "backlog": {
+        "actionable": null,
+        "ambiguousEffects": null,
+        "awaitingApproval": null,
+        "awaitingInput": null,
+        "blocked": 1,
+        "failed": null,
+        "openFindings": null
+      },
+      "health": [
+        {
+          "dimension": "source_trust",
+          "evidenceFindingIds": [],
+          "signal": "healthy",
+          "summary": "All selected calendar sources are current and complete."
+        },
+        {
+          "dimension": "hard_conflicts",
+          "evidenceFindingIds": [],
+          "signal": "healthy",
+          "summary": "No direct timed busy-event conflicts were found."
+        },
+        {
+          "dimension": "buffer_and_travel",
+          "evidenceFindingIds": [],
+          "signal": "unknown",
+          "summary": "Travel feasibility is not calculated in this release."
+        },
+        {
+          "dimension": "protected_time",
+          "evidenceFindingIds": [],
+          "signal": "unknown",
+          "summary": "This health dimension is not calculated in release 1.0.0."
+        },
+        {
+          "dimension": "meeting_load",
+          "evidenceFindingIds": [],
+          "signal": "unknown",
+          "summary": "This health dimension is not calculated in release 1.0.0."
+        },
+        {
+          "dimension": "out_of_hours",
+          "evidenceFindingIds": [],
+          "signal": "unknown",
+          "summary": "This health dimension is not calculated in release 1.0.0."
+        },
+        {
+          "dimension": "breaks_and_recovery",
+          "evidenceFindingIds": [],
+          "signal": "unknown",
+          "summary": "This health dimension is not calculated in release 1.0.0."
+        },
+        {
+          "dimension": "schedule_volatility",
+          "evidenceFindingIds": [],
+          "signal": "unknown",
+          "summary": "This health dimension is not calculated in release 1.0.0."
+        }
+      ],
+      "latestReview": null,
+      "lifecycle": "never_maintained",
+      "readiness": "setup_required",
+      "setupBlockers": ["Activate a Calendar profile before relying on stewardship assessments."],
+      "sources": [
+        {
+          "accountId": "f5000000-0000-4000-8000-00000000000a",
+          "calendarId": "f5000000-0000-4000-8000-000000000014",
+          "completeness": "complete",
+          "evidenceCutoff": "2026-11-12T15:49:15.363Z",
+          "lastSyncedAt": null,
+          "provider": "local",
+          "readable": true,
+          "reason": null,
+          "recovery": null,
+          "state": "current",
+          "writable": true
+        }
+      ],
+      "validNextOperations": ["assess_calendar"]
+    }
+  },
+  "/v1/mailboxes": {
+    "mailboxes": []
+  },
+  "/v1/mail/rules": {
+    "rules": []
+  },
+  "/v1/mail/setup-context": {
+    "setup": {
+      "accounts": [],
+      "automation": {
+        "executionLimitPerRun": 6,
+        "failedCount": 0,
+        "inProgressCount": 0,
+        "lastCompletedAt": null,
+        "oldestDueAt": null,
+        "pendingCount": 0,
+        "reconciliationCount": 0
+      },
+      "commitmentIntake": {
+        "automaticCreationEnabled": false,
+        "previewOnlyCount": 0,
+        "serverVerifiedCount": 0
+      },
+      "safety": {
+        "delayedRetentionAutomation": true,
+        "permanentDeletion": false,
+        "providerFilterCreation": false,
+        "spamClassification": false,
+        "unsubscribeAutomation": false
+      }
+    }
+  },
+  "/v1/mail/counts": {
+    "counts": {
+      "all": 0,
+      "unread": 0,
+      "starred": 0,
+      "snoozed": 0,
+      "sent": 0,
+      "drafts": 0
+    }
+  },
+  "/v1/sessions": {
+    "sessions": [
+      {
+        "createdAt": "2026-11-12T15:49:14.885Z",
+        "expiresAt": "2026-12-12T15:49:14.884Z",
+        "id": "edc92dd9-5f59-4e83-b720-657aaee71734",
+        "isCurrent": true,
+        "ipAddress": null,
+        "lastSeenAt": "2026-11-12T15:49:15.469Z",
+        "userAgent": "Python-urllib/3.14"
+      },
+      {
+        "createdAt": "2026-11-12T15:48:47.469Z",
+        "expiresAt": "2026-12-12T15:48:47.458Z",
+        "id": "b37e31ef-b0a9-47be-bc6a-b93a8464eadf",
+        "isCurrent": false,
+        "ipAddress": null,
+        "lastSeenAt": "2026-11-12T15:48:51.822Z",
+        "userAgent": "Python-urllib/3.14"
+      }
+    ]
+  },
+  "/v1/audit": {
+    "events": []
+  },
+  "/v1/access-tokens": {
+    "tokens": []
+  },
+  "/v1/oauth/clients": {
+    "clients": []
+  },
+  "/v1/x-bookmarks/account": {
+    "account": null
+  },
+  "/v1/texting": {
+    "connection": {
+      "consentEpoch": 0,
+      "country": null,
+      "id": null,
+      "maskedPhoneNumber": null,
+      "providerReady": false,
+      "senderPhoneNumber": null,
+      "state": null,
+      "verifiedAt": null
+    }
+  },
+  "/v1/texting/notifications": {
+    "capability": "unavailable",
+    "reason": "delivery_not_enabled",
+    "timeZone": "America/New_York",
+    "preferences": [],
+    "effective": {
+      "enabled": true,
+      "quietMode": "window",
+      "quietStartMinute": 1320,
+      "quietEndMinute": 480,
+      "reminderDays": 7,
+      "detail": "context"
+    },
+    "intents": [],
+    "attempts": []
+  },
+  "/v1/agent-accounts": {
+    "accounts": [],
+    "connections": []
+  },
+  "/v1/assistant/execution-policy": {
+    "settings": {
+      "reviewBypassEnabled": false,
+      "version": 1
+    }
+  },
+  "/v1/assistant/context": {
+    "context": {
+      "agentAccount": null,
+      "access": {
+        "grantedScopes": [
+          "audit:read",
+          "automations:read",
+          "automations:write",
+          "bookmarks:read",
+          "calendar:read",
+          "calendar:write",
+          "finances:maintain",
+          "finances:read",
+          "finances:write",
+          "goals:read",
+          "goals:write",
+          "mail:read",
+          "mail:write",
+          "reminders:read",
+          "reminders:write",
+          "tasks:read",
+          "tasks:write",
+          "texting:read",
+          "texting:write",
+          "tracking:read",
+          "tracking:write"
+        ]
+      },
+      "generatedAt": "2026-11-12T15:49:15.588Z",
+      "identity": {
+        "actorType": "user",
+        "displayName": "Taylor Reed",
+        "userId": "f5000000-0000-4000-8000-000000000001"
+      },
+      "links": {
+        "activity": "http://127.0.0.1:53277/activity",
+        "agentAccess": "http://127.0.0.1:53277/settings?section=workspace-access",
+        "approvals": "http://127.0.0.1:53277/reviews",
+        "recovery": "http://127.0.0.1:53277/settings?section=connections",
+        "today": "http://127.0.0.1:53277/today"
+      },
+      "readiness": {
+        "domains": [
+          {
+            "approvedProfileApproval": null,
+            "approvedProfileStatus": null,
+            "approvedProfileVersion": null,
+            "canRead": true,
+            "canWrite": true,
+            "domain": "mail",
+            "pendingDraftVersion": null,
+            "profileStatus": null,
+            "profileVersion": null
+          },
+          {
+            "approvedProfileApproval": null,
+            "approvedProfileStatus": null,
+            "approvedProfileVersion": null,
+            "canRead": true,
+            "canWrite": true,
+            "domain": "calendar",
+            "pendingDraftVersion": null,
+            "profileStatus": null,
+            "profileVersion": null
+          },
+          {
+            "approvedProfileApproval": null,
+            "approvedProfileStatus": null,
+            "approvedProfileVersion": null,
+            "canRead": true,
+            "canWrite": true,
+            "domain": "reminders",
+            "pendingDraftVersion": null,
+            "profileStatus": null,
+            "profileVersion": null
+          },
+          {
+            "approvedProfileApproval": null,
+            "approvedProfileStatus": null,
+            "approvedProfileVersion": null,
+            "canRead": true,
+            "canWrite": true,
+            "domain": "tasks",
+            "pendingDraftVersion": null,
+            "profileStatus": null,
+            "profileVersion": null
+          },
+          {
+            "approvedProfileApproval": null,
+            "approvedProfileStatus": null,
+            "approvedProfileVersion": null,
+            "canRead": true,
+            "canWrite": true,
+            "domain": "finances",
+            "pendingDraftVersion": null,
+            "profileStatus": null,
+            "profileVersion": null
+          },
+          {
+            "approvedProfileApproval": null,
+            "approvedProfileStatus": null,
+            "approvedProfileVersion": null,
+            "canRead": true,
+            "canWrite": true,
+            "domain": "goals",
+            "pendingDraftVersion": null,
+            "profileStatus": null,
+            "profileVersion": null
+          }
+        ]
+      },
+      "time": {
+        "timestamp": "2026-11-12T15:49:15.588Z",
+        "timezone": "America/New_York"
+      }
+    }
+  },
+  "/v1/assistant/setup-status": {
+    "setup": {
+      "domains": [
+        {
+          "approvedProfileApproval": null,
+          "approvedProfileStatus": null,
+          "approvedProfileVersion": null,
+          "canRead": true,
+          "canWrite": true,
+          "domain": "mail",
+          "pendingDraftVersion": null,
+          "profileStatus": null,
+          "profileVersion": null
+        },
+        {
+          "approvedProfileApproval": null,
+          "approvedProfileStatus": null,
+          "approvedProfileVersion": null,
+          "canRead": true,
+          "canWrite": true,
+          "domain": "calendar",
+          "pendingDraftVersion": null,
+          "profileStatus": null,
+          "profileVersion": null
+        },
+        {
+          "approvedProfileApproval": null,
+          "approvedProfileStatus": null,
+          "approvedProfileVersion": null,
+          "canRead": true,
+          "canWrite": true,
+          "domain": "reminders",
+          "pendingDraftVersion": null,
+          "profileStatus": null,
+          "profileVersion": null
+        },
+        {
+          "approvedProfileApproval": null,
+          "approvedProfileStatus": null,
+          "approvedProfileVersion": null,
+          "canRead": true,
+          "canWrite": true,
+          "domain": "tasks",
+          "pendingDraftVersion": null,
+          "profileStatus": null,
+          "profileVersion": null
+        },
+        {
+          "approvedProfileApproval": null,
+          "approvedProfileStatus": null,
+          "approvedProfileVersion": null,
+          "canRead": true,
+          "canWrite": true,
+          "domain": "finances",
+          "pendingDraftVersion": null,
+          "profileStatus": null,
+          "profileVersion": null
+        },
+        {
+          "approvedProfileApproval": null,
+          "approvedProfileStatus": null,
+          "approvedProfileVersion": null,
+          "canRead": true,
+          "canWrite": true,
+          "domain": "goals",
+          "pendingDraftVersion": null,
+          "profileStatus": null,
+          "profileVersion": null
+        }
+      ]
+    }
+  },
+  "/v1/assistant/setup-plan": {
+    "plan": {
+      "access": {
+        "canRead": false,
+        "canWrite": false
+      },
+      "connection": {
+        "lastObservedAt": null,
+        "observed": false
+      },
+      "currentStepId": "connect_agent",
+      "domain": "mail",
+      "nextAction": "Connect an MCP-compatible host to nohmi.",
+      "profile": {
+        "approval": null,
+        "approvedStatus": null,
+        "approvedVersion": null,
+        "pendingDraftVersion": null,
+        "status": null,
+        "version": null
+      },
+      "progress": {
+        "completed": 0,
+        "total": 4
+      },
+      "protocolVersion": "1.0",
+      "selectedStepId": "connect_agent",
+      "status": "needs_connection",
+      "steps": [
+        {
+          "completionEvidence": [],
+          "description": "Authorize one MCP host so nohmi can identify its actual scoped authority.",
+          "id": "connect_agent",
+          "instructions": [
+            "Connect the host to the nohmi MCP URL and complete OAuth when the host supports it.",
+            "Do not request provider credentials; they remain inside nohmi."
+          ],
+          "order": 1,
+          "owner": "person",
+          "requiredTools": [],
+          "state": "current",
+          "title": "Connect an agent",
+          "userAction": "Connect an MCP-compatible agent host to nohmi."
+        },
+        {
+          "completionEvidence": [],
+          "description": "Inspect existing nohmi material, infer useful defaults, and ask only about unresolved preferences.",
+          "id": "learn_preferences",
+          "instructions": [
+            "Read the existing Mail profile before asking questions.",
+            "Inspect connected account identity, mailbox roles, freshness, and a bounded summary sample; read bodies only when summaries are insufficient.",
+            "Infer source meanings and signal-versus-noise preferences, then ask only about unresolved choices.",
+            "Save a draft profile before proposing any executable rule."
+          ],
+          "order": 2,
+          "owner": "agent",
+          "requiredTools": [
+            "get_domain_profile",
+            "get_mail_setup_context",
+            "list_mail",
+            "save_domain_profile"
+          ],
+          "state": "blocked",
+          "title": "Learn mail preferences",
+          "userAction": null
+        },
+        {
+          "completionEvidence": [],
+          "description": "Show what the guidance covers, preview consequential behavior, and preserve the approval boundary.",
+          "id": "review_guidance",
+          "instructions": [
+            "Summarize the exact accounts, categories, retention choices, and exceptions covered by the draft.",
+            "Preview each proposed Mail rule against its bounded recent window and disclose truncation.",
+            "Leave rules disabled until the signed-in person reviews and activates them in Settings."
+          ],
+          "order": 3,
+          "owner": "person",
+          "requiredTools": [],
+          "state": "blocked",
+          "title": "Review the proposed guidance",
+          "userAction": null
+        },
+        {
+          "completionEvidence": [],
+          "description": "nohmi confirms setup from observed connection and guidance state.",
+          "id": "complete",
+          "instructions": [
+            "Call get_ilo_setup again after saving or approval to verify the terminal state.",
+            "Report active versus draft behavior and any remaining human-only boundary."
+          ],
+          "order": 4,
+          "owner": "ilo",
+          "requiredTools": ["get_ilo_setup"],
+          "state": "blocked",
+          "title": "Confirm setup",
+          "userAction": null
+        }
+      ]
+    }
+  },
+  "/v1/assistant/connection-guide": {
+    "guide": {
+      "domains": [
+        {
+          "domain": "mail",
+          "readScope": "mail:read",
+          "support": "executable_rules",
+          "writeScope": "mail:write"
+        },
+        {
+          "domain": "calendar",
+          "readScope": "calendar:read",
+          "support": "profile_and_attention",
+          "writeScope": "calendar:write"
+        },
+        {
+          "domain": "reminders",
+          "readScope": "reminders:read",
+          "support": "profile_and_attention",
+          "writeScope": "reminders:write"
+        },
+        {
+          "domain": "tasks",
+          "readScope": "tasks:read",
+          "support": "profile_and_attention",
+          "writeScope": "tasks:write"
+        },
+        {
+          "domain": "finances",
+          "readScope": "finances:read",
+          "support": "profile_and_attention",
+          "writeScope": "finances:write"
+        },
+        {
+          "domain": "goals",
+          "readScope": "goals:read",
+          "support": "profile_and_attention",
+          "writeScope": "goals:write"
+        }
+      ],
+      "mcpUrl": "http://127.0.0.1:53277/mcp",
+      "skill": {
+        "displayName": "nohmi Guided Setup",
+        "installPrompt": "Install the ilo-setup skill from http://127.0.0.1:53277/skills/ilo-setup/v0.2.1/SKILL.md.",
+        "invocation": "$ilo-setup",
+        "name": "ilo-setup",
+        "revision": "v0.2.1",
+        "setupPrompt": "Set up nohmi for me. Start with get_ilo_context, then call get_ilo_setup and do the work it assigns before asking me for input.",
+        "sourceUrl": "http://127.0.0.1:53277/skills/ilo-setup/v0.2.1/SKILL.md",
+        "version": "0.2.1"
+      }
+    }
+  },
+  "/v1/assistant/work-items": {
+    "filteredTotal": 0,
+    "items": [],
+    "nextCursor": null,
+    "snapshotAt": "2026-11-12T15:49:15.636Z",
+    "summary": {
+      "byDomain": {
+        "calendar": 0,
+        "finances": 0,
+        "mail": 0,
+        "tasks": 0
+      },
+      "byKind": {
+        "attention": 0,
+        "review": 0
+      },
+      "total": 0
+    },
+    "unavailableDomains": []
+  },
+  "/v1/assistant/profiles/tasks": {
+    "profile": null
+  },
+  "/v1/assistant/profiles/mail": {
+    "profile": null
+  },
+  "/v1/assistant/profiles/calendar": {
+    "profile": null
+  },
+  "/v1/assistant/profiles/finances": {
+    "profile": null
+  },
+  "/v1/finances/onboarding": {
+    "existingAccess": false,
+    "source": {
+      "state": "missing",
+      "summary": "Include an account or manual source to continue.",
+      "recoveryHref": "/finances/accounts"
+    },
+    "contextReview": "reviewed",
+    "questions": [
+      {
+        "questionId": "profile:location",
+        "label": "Where do you live for tax and cost-of-living purposes?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": false
+      },
+      {
+        "questionId": "profile:household_size",
+        "label": "How many people are in your financial household, including you?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": false
+      },
+      {
+        "questionId": "profile:monthly_take_home",
+        "label": "What is your expected monthly take-home income?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": false
+      },
+      {
+        "questionId": "profile:liquid_reserves",
+        "label": "About how much do you currently have in liquid cash reserves?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": false
+      },
+      {
+        "questionId": "profile:income_stability",
+        "label": "Is your income stable, variable, seasonal, or unknown?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": false
+      },
+      {
+        "questionId": "profile:debts",
+        "label": "Which debts and minimum monthly payments should this plan consider?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": true
+      },
+      {
+        "questionId": "planning:obligations",
+        "label": "Which bills and debt minimums must this plan cover, and when are they due?",
+        "answerSummary": null,
+        "disposition": "unreviewed",
+        "allowsNone": true
+      },
+      {
+        "questionId": "profile:goals",
+        "label": "Which financial goals and priorities should nohmi consider?",
+        "disposition": "unreviewed",
+        "answerSummary": null,
+        "allowsNone": true
+      }
+    ],
+    "displayPreferences": {
+      "summary": [
+        "Transactions: Table; grouping: None.",
+        "Spending: List; grouping: Automatic; period: This week.",
+        "Pending: included; uncategorized: included.",
+        "Basis: Personal cost; refunds: subtracted.",
+        "Manual creation controls: Automatic.",
+        "Spending accounts: all eligible accounts."
+      ],
+      "reviewed": false
+    },
+    "manualVisibility": "auto",
+    "automation": {
+      "registrationCount": 0,
+      "authorizedRegistrationWithCadence": false,
+      "chatVerification": "pending",
+      "canSendChat": false,
+      "historyAvailable": true
+    },
+    "revision": 0,
+    "completedAt": null,
+    "automationChoice": null
+  },
+  "/v1/finances/profile": {
+    "profile": null
+  },
+  "/v1/finances/profile/current": {
+    "changes": [],
+    "communication": {
+      "headline": "No financial profile exists yet.",
+      "optionalDetails": [],
+      "requiredDisclosures": []
+    },
+    "data": null,
+    "outcome": "completed",
+    "remainingWork": {
+      "categories": [],
+      "count": 0
+    },
+    "schemaVersion": 1
+  },
+  "/v1/finances/wealth": {
+    "wealth": {
+      "cash": 0,
+      "debt": 0,
+      "investments": 0,
+      "netWorth": 0,
+      "otherAssets": 0,
+      "accountSemantics": {
+        "excludedAccountIds": [],
+        "possibleDuplicateGroups": [],
+        "trustworthy": false,
+        "unresolvedOwnershipAccountIds": []
+      },
+      "annualIncome": 0,
+      "incomeBasis": "none",
+      "monthlyIncome": 0,
+      "plannedThisMonth": 0,
+      "monthlyPlanRemaining": null,
+      "observedAnnualIncome": 0,
+      "statedAnnualIncome": null
+    }
+  },
+  "/v1/finances/playbook": {
+    "assessment": {
+      "asOf": "2026-11-12T15:49:15.862Z",
+      "blockers": [
+        "Complete the financial profile before relying on personalized priorities.",
+        "Verify monthly take-home income and its stability.",
+        "Establish a reserve target from essential outflows and income stability before assessing readiness.",
+        "Review insurance and risk coverage before treating surplus as investable."
+      ],
+      "nextActions": [
+        "Capture available employer retirement match once cash flow and required reserves are sound.",
+        "Invest remaining long-term surplus in a diversified, low-cost, tax-aware way matched to horizon and risk capacity."
+      ],
+      "readiness": "not_ready",
+      "uncertainty": [
+        "Tax obligations and retirement rules cannot be assessed without jurisdiction."
+      ],
+      "playbookVersion": "1.0.0"
+    },
+    "playbook": {
+      "id": "nohmi-finance",
+      "version": "1.0.0",
+      "owner": "nohmi-finance",
+      "status": "approved",
+      "defaultBias": "healthy_wealth_building",
+      "steps": [
+        {
+          "id": "cash_flow",
+          "rank": 1,
+          "title": "Stabilize cash flow",
+          "why": "A plan cannot compound if ordinary bills do not clear.",
+          "actions": [
+            "Verify recurring income and essential outflows.",
+            "Keep the monthly plan balanced and observable."
+          ]
+        },
+        {
+          "id": "reserve",
+          "rank": 2,
+          "title": "Build emergency reserves",
+          "why": "Liquidity prevents routine shocks from becoming expensive debt or forced sales.",
+          "actions": [
+            "Set a reserve floor from essential outflows and income stability.",
+            "Hold near-term reserves in appropriate cash or short-duration vehicles."
+          ]
+        },
+        {
+          "id": "taxes",
+          "rank": 3,
+          "title": "Reserve for tax obligations",
+          "why": "Known tax liabilities are real obligations, not investable surplus.",
+          "actions": [
+            "Separate estimated taxes and withholding gaps from discretionary cash.",
+            "Refresh jurisdiction-specific rules before using a current limit or deadline."
+          ]
+        },
+        {
+          "id": "risk",
+          "rank": 4,
+          "title": "Close insurance and risk gaps",
+          "why": "A catastrophic loss can dominate years of investment returns.",
+          "actions": [
+            "Check health, disability, life, property, and liability coverage against dependents and earning power.",
+            "Escalate regulated or coverage-specific conclusions to a qualified professional."
+          ]
+        },
+        {
+          "id": "debt",
+          "rank": 5,
+          "title": "Remove costly debt",
+          "why": "High-cost interest is a reliable drag and can exceed uncertain investment returns.",
+          "actions": [
+            "Pay required minimums first.",
+            "Prioritize high-cost balances unless a documented constraint changes the order."
+          ]
+        },
+        {
+          "id": "retirement",
+          "rank": 6,
+          "title": "Capture retirement advantages",
+          "why": "Employer matches and tax-advantaged capacity are valuable, subject to current rules.",
+          "actions": [
+            "Capture available employer match when cash stability permits.",
+            "Verify current contribution limits and eligibility before recommending a numeric maximum."
+          ]
+        },
+        {
+          "id": "invest",
+          "rank": 7,
+          "title": "Invest diversified long-term surplus",
+          "why": "Long-horizon wealth benefits from regular, low-cost, diversified exposure matched to capacity and horizon.",
+          "actions": [
+            "Assign money to goals by horizon before selecting investments.",
+            "Control fees, concentration, taxes, and unnecessary trading."
+          ]
+        },
+        {
+          "id": "life",
+          "rank": 8,
+          "title": "Protect a sustainable good life",
+          "why": "A plan is successful when it funds resilience and meaningful life, not only a larger balance.",
+          "actions": [
+            "Reserve room for flexible spending and valued goals.",
+            "Review when facts or goals change, not merely because markets moved."
+          ]
+        }
+      ],
+      "researchSources": [
+        {
+          "id": "investor-build-wealth",
+          "title": "Build Wealth Over Time Through Saving and Investing",
+          "url": "https://www.investor.gov/build-wealth-over-time-through-saving-and-investing",
+          "observedAt": "2026-08-30T00:00:00.000Z",
+          "scope": "Emergency savings, high-interest debt, regular investing, retirement accounts, diversification, and fraud warnings.",
+          "stability": "stable"
+        },
+        {
+          "id": "irs-retirement-contributions",
+          "title": "IRS Retirement Topics: Contributions",
+          "url": "https://www.irs.gov/retirement-plans/plan-participant-employee/retirement-topics-contributions",
+          "observedAt": "2026-08-30T00:00:00.000Z",
+          "scope": "Contribution limits and plan rules are time-sensitive and must be rechecked for the applicable tax year.",
+          "stability": "time_sensitive"
+        },
+        {
+          "id": "cfp-standards",
+          "title": "CFP Board Code of Ethics and Standards of Conduct",
+          "url": "https://www.cfp.net/ethics/code-of-ethics-and-standards-of-conduct",
+          "observedAt": "2026-08-30T00:00:00.000Z",
+          "scope": "Client-first care, prudence, diligence, disclosure, implementation, monitoring, and updating.",
+          "stability": "stable"
+        }
+      ],
+      "webResearchPolicy": {
+        "useNativeSearchWhen": [
+          "A recommendation depends on current tax law, contribution limits, deadlines, rates, insurance rules, or product facts.",
+          "The user's jurisdiction or situation makes a stable rule insufficient.",
+          "The agent needs direct quotes, links, or precise current source attribution."
+        ],
+        "neverClaimResearchWithoutEvidence": true,
+        "prefer": [
+          "Primary government and regulator sources",
+          "The user's plan documents and authenticated account evidence"
+        ],
+        "record": [
+          "Source identity and URL",
+          "Research date, scope, and whether the fact is stable or time-sensitive"
+        ]
+      }
+    }
+  },
+  "/v1/finances/budget-status": {
+    "changes": [],
+    "communication": {
+      "headline": "There is no approved budget for 2026-11.",
+      "optionalDetails": [],
+      "requiredDisclosures": []
+    },
+    "data": null,
+    "outcome": "completed",
+    "remainingWork": {
+      "categories": [],
+      "count": 0
+    },
+    "schemaVersion": 1,
+    "planContext": {
+      "month": "2026-11",
+      "timezone": "America/New_York",
+      "state": "missing",
+      "recovery": "create_proposal",
+      "current": null,
+      "previous": null,
+      "upcoming": null
+    }
+  },
+  "/v1/finances/status": {
+    "status": {
+      "asOf": "2026-11-12T15:49:15.883Z",
+      "domain": "finances",
+      "state": "needs_input",
+      "freshness": {
+        "observedAt": "2026-11-12T15:49:15.883Z",
+        "state": "unavailable",
+        "blockers": []
+      },
+      "work": {
+        "actionable": 0,
+        "awaitingApproval": 0,
+        "awaitingInput": 5,
+        "blocked": 0,
+        "oldestOutstandingAt": null
+      },
+      "activeRun": null,
+      "details": {
+        "accountRoles": {
+          "missingInputs": ["account_roles"],
+          "state": "unavailable"
+        },
+        "accounts": {
+          "blocked": 0,
+          "current": 0,
+          "items": [],
+          "providerItems": [],
+          "retrying": 0,
+          "stale": 0,
+          "tracked": 0
+        },
+        "activeGoals": [],
+        "activeMotives": [],
+        "budget": {
+          "approved": false,
+          "planContext": {
+            "month": "2026-11",
+            "timezone": "America/New_York",
+            "state": "missing",
+            "recovery": "create_proposal",
+            "current": null,
+            "previous": null,
+            "upcoming": null
+          },
+          "categoryLimitTotal": null,
+          "month": "2026-11",
+          "total": null
+        },
+        "cashFlow": {
+          "net": null,
+          "projectedLowestBalance": null,
+          "projectedLowestBalanceDate": null,
+          "reserveRunwayMonths": null
+        },
+        "closeReadiness": {
+          "missingProvenance": 0,
+          "possibleDuplicates": 0,
+          "ready": true,
+          "reconciledThrough": null,
+          "unansweredExceptions": 0,
+          "uncategorized": 0,
+          "unmatchedTransfers": 0
+        },
+        "evidence": {
+          "cutoff": null,
+          "current": false
+        },
+        "health": {
+          "confidence": "insufficient",
+          "confidenceEvidence": [
+            "0 account(s) tracked",
+            "0 account(s) have usable balances",
+            "0 account(s) are not current"
+          ],
+          "dimensions": {
+            "borrow": {
+              "evidence": [
+                {
+                  "label": "Total debt",
+                  "source": "accounts",
+                  "value": 0
+                }
+              ],
+              "missingInputs": ["current_account_evidence", "account_roles"],
+              "nextAction": null,
+              "rating": "unknown",
+              "trend": "unknown"
+            },
+            "goals": {
+              "evidence": [
+                {
+                  "label": "Active goals",
+                  "source": "goals",
+                  "value": 0
+                }
+              ],
+              "missingInputs": ["active_goals"],
+              "nextAction": "Add an active financial goal.",
+              "rating": "unknown",
+              "trend": "unknown"
+            },
+            "invest": {
+              "evidence": [
+                {
+                  "label": "Allocation visible",
+                  "source": "accounts",
+                  "value": "unknown"
+                }
+              ],
+              "missingInputs": [
+                "current_account_evidence",
+                "investment_allocation",
+                "account_roles"
+              ],
+              "nextAction": "Provide allocation evidence before assessing investments.",
+              "rating": "unknown",
+              "trend": "unknown"
+            },
+            "plan": {
+              "evidence": [
+                {
+                  "label": "Approved budget",
+                  "source": "budget",
+                  "value": null
+                }
+              ],
+              "missingInputs": ["current_account_evidence", "approved_budget", "account_roles"],
+              "nextAction": "Approve a monthly budget.",
+              "rating": "unknown",
+              "trend": "unknown"
+            },
+            "save": {
+              "evidence": [
+                {
+                  "label": "Emergency reserve months",
+                  "source": "accounts_and_income",
+                  "value": null
+                }
+              ],
+              "missingInputs": [
+                "current_account_evidence",
+                "monthly_income_or_cash_balance",
+                "account_roles"
+              ],
+              "nextAction": null,
+              "rating": "unknown",
+              "trend": "unknown"
+            },
+            "spend": {
+              "evidence": [
+                {
+                  "label": "Forecast-to-budget ratio",
+                  "source": "budget_and_ledger",
+                  "value": null
+                }
+              ],
+              "missingInputs": ["current_account_evidence", "approved_budget", "account_roles"],
+              "nextAction": null,
+              "rating": "unknown",
+              "trend": "unknown"
+            }
+          },
+          "missingInputs": [
+            "accounts",
+            "current_account_evidence",
+            "approved_budget",
+            "monthly_income",
+            "account_roles"
+          ],
+          "month": {
+            "approvedBudget": null,
+            "forecastSpending": null,
+            "postedSpending": null,
+            "rating": "unknown"
+          }
+        },
+        "income": {
+          "monthly": null,
+          "observed": {
+            "asOf": null,
+            "basis": "missing",
+            "confidence": null,
+            "sourceRefs": [],
+            "value": null
+          },
+          "stated": {
+            "asOf": null,
+            "basis": "missing",
+            "confidence": null,
+            "sourceRefs": [],
+            "value": null
+          }
+        },
+        "interview": [
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-e1508266ab40",
+            "expectedAnswer": [],
+            "prompt": "What reliable monthly take-home income should this plan use?",
+            "sourceRefs": [],
+            "why": "A first budget needs a monthly income baseline."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-565fd688a381",
+            "expectedAnswer": [],
+            "prompt": "What is your monthly housing cost?",
+            "sourceRefs": [],
+            "why": "Housing is needed to assess available budget capacity."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-58c56bd41bcd",
+            "expectedAnswer": [],
+            "prompt": "How many people does this budget support?",
+            "sourceRefs": [],
+            "why": "Household size makes spending and goal recommendations comparable."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-74579869e089",
+            "expectedAnswer": [],
+            "prompt": "Which recurring bills or obligations should the plan reserve for?",
+            "sourceRefs": [],
+            "why": "Recurring obligations are needed before allocating available income."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-4d2ade7e15af",
+            "expectedAnswer": [],
+            "prompt": "Which financial goal should this budget prioritize first?",
+            "sourceRefs": [],
+            "why": "A first budget needs one goal priority to guide tradeoffs."
+          }
+        ],
+        "ledger": {
+          "candidateTransfers": 0,
+          "missingProvenance": 0,
+          "pendingTransactions": 0,
+          "possibleDuplicates": 0
+        },
+        "month": {
+          "forecast": null,
+          "spending": null
+        },
+        "latestReview": null,
+        "missingFacts": [
+          "reliable_monthly_income",
+          "monthly_housing_cost",
+          "household_size",
+          "recurring_obligations",
+          "goal_priority"
+        ],
+        "plan": {
+          "budgetVariance": null,
+          "capacity": null,
+          "overAllocated": false
+        },
+        "prioritizedGoals": [],
+        "proposals": [],
+        "questions": [
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-e1508266ab40",
+            "expectedAnswer": [],
+            "prompt": "What reliable monthly take-home income should this plan use?",
+            "sourceRefs": [],
+            "why": "A first budget needs a monthly income baseline."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-565fd688a381",
+            "expectedAnswer": [],
+            "prompt": "What is your monthly housing cost?",
+            "sourceRefs": [],
+            "why": "Housing is needed to assess available budget capacity."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-58c56bd41bcd",
+            "expectedAnswer": [],
+            "prompt": "How many people does this budget support?",
+            "sourceRefs": [],
+            "why": "Household size makes spending and goal recommendations comparable."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-74579869e089",
+            "expectedAnswer": [],
+            "prompt": "Which recurring bills or obligations should the plan reserve for?",
+            "sourceRefs": [],
+            "why": "Recurring obligations are needed before allocating available income."
+          },
+          {
+            "actionKind": "budget_plan",
+            "choices": [],
+            "id": "00000000-0000-4000-8000-4d2ade7e15af",
+            "expectedAnswer": [],
+            "prompt": "Which financial goal should this budget prioritize first?",
+            "sourceRefs": [],
+            "why": "A first budget needs one goal priority to guide tradeoffs."
+          }
+        ],
+        "reimbursements": {
+          "anomalies": 0,
+          "expected": 0,
+          "needsInput": 0,
+          "open": 0,
+          "overdue": 0,
+          "outstanding": 0,
+          "received": 0,
+          "unresolved": 0,
+          "unmatchedCredits": 0
+        },
+        "reviewMode": {
+          "reviewBypassEnabled": false
+        },
+        "review": {
+          "coverage": {
+            "scope": {
+              "type": "all_outstanding"
+            },
+            "complete": true,
+            "flaggedTransactions": 0,
+            "outstandingReviewRows": 0,
+            "transactionsWithOutstandingReviews": 0
+          },
+          "byReason": {},
+          "total": 0
+        },
+        "rulebookVersion": "sha256:b4571b9542c6eac9900b5063e0d40131206badcbddcc259ac47b6d5d39c9548e",
+        "wealth": {
+          "cash": null,
+          "debt": null,
+          "investments": null,
+          "netWorth": null,
+          "otherAssets": null
+        }
+      },
+      "validNextOperations": [
+        {
+          "operation": "answer_finance_question",
+          "label": "Answer Finance question",
+          "href": "/finances"
+        }
+      ],
+      "recommendedNextOperation": {
+        "operation": "answer_finance_question",
+        "label": "Answer Finance question",
+        "href": "/finances"
+      }
+    }
+  },
+  "/v1/tasks": {
+    "items": [],
+    "nextCursor": null
+  },
+  "/v1/reminders": {
+    "items": [],
+    "nextCursor": null
+  },
+  "/v1/task-workspace": {
+    "items": [],
+    "nextCursor": null,
+    "total": 0
+  },
+  "/v1/mail/threads": {
+    "threads": []
+  },
+  "/v1/daily-brief": {
+    "brief": {
+      "allDay": [],
+      "anytime": [],
+      "capacity": {
+        "availableMinutes": 371,
+        "busyMinutes": 0,
+        "flexibleTaskMinutes": 0,
+        "overcommitted": false,
+        "scheduledTaskMinutes": 0,
+        "workdayEndsAt": "2026-11-12T22:00:00.000Z",
+        "workdayStartsAt": "2026-11-12T14:00:00.000Z"
+      },
+      "generatedAt": "2026-11-12T15:49:15.960Z",
+      "laterToday": [],
+      "next": null,
+      "now": [],
+      "overdue": [],
+      "recommendedTasks": [],
+      "timeZone": "America/New_York",
+      "tasks": [],
+      "completedTasks": [],
+      "today": [],
+      "tomorrow": []
+    }
+  },
+  "/v1/me": {
+    "user": {
+      "accentColor": "#c7d23c",
+      "createdAt": "2026-09-27T15:25:46.401Z",
+      "displayName": "Taylor Reed",
+      "email": "qa+empty@nohmi.test",
+      "emailVerified": true,
+      "id": "f5000000-0000-4000-8000-000000000001",
+      "setup": {
+        "completedAt": "2026-10-12T15:25:46.401Z",
+        "currentStep": "ready",
+        "dismissedAt": null,
+        "selectedWorkspaces": ["calendar", "tasks", "mail", "finances"],
+        "startedAt": "2026-10-12T15:10:46.401Z",
+        "status": "complete"
+      },
+      "theme": "system",
+      "planningTimezone": "America/New_York",
+      "homeLocation": {
+        "label": "New York, NY",
+        "timezone": "America/New_York",
+        "coordinates": {
+          "latitude": 40.7128,
+          "longitude": -74.006
+        }
+      },
+      "workdayEndMinute": 1020,
+      "workdayStartMinute": 540,
+      "updatedAt": "2026-11-11T15:25:46.401Z",
+      "canManageInvitations": false
+    }
+  },
+  "/v1/finances/configuration": {
+    "execution": {
+      "state": "loaded",
+      "value": null
+    },
+    "profile": {
+      "state": "loaded",
+      "value": null
+    },
+    "preferences": {
+      "state": "loaded",
+      "value": {
+        "workspace": "finances",
+        "revision": 0,
+        "preferences": {
+          "includeArchivedInSearch": true,
+          "financeCategoryAppearance": [],
+          "financeTransactionView": "table",
+          "financeManualVisibility": "auto",
+          "financeSpendingView": "list",
+          "financeSpendingGrouping": "auto",
+          "financeSpendingIncludePending": true,
+          "financeSpendingIncludeUncategorized": true,
+          "financeSpendingBasis": "personal_cost",
+          "financeSpendingSubtractRefunds": true,
+          "financeSpendingPeriod": "week",
+          "financeTransactionGroup": "none",
+          "spendAccountIds": null,
+          "cashAccountIds": null,
+          "investmentAccountIds": null
+        }
+      }
+    },
+    "income": {
+      "state": "loaded",
+      "value": null
+    },
+    "budget": {
+      "state": "loaded",
+      "value": null
+    },
+    "accounts": {
+      "state": "loaded",
+      "value": {
+        "accounts": [],
+        "accountSemantics": {
+          "excludedAccountIds": [],
+          "possibleDuplicateGroups": [],
+          "trustworthy": false,
+          "unresolvedOwnershipAccountIds": []
+        },
+        "balances": {
+          "cash": {
+            "amount": null,
+            "currency": null,
+            "issues": [
+              {
+                "reason": "no_accounts",
+                "accountIds": []
+              }
+            ]
+          },
+          "investments": {
+            "amount": null,
+            "currency": null,
+            "issues": [
+              {
+                "reason": "no_accounts",
+                "accountIds": []
+              }
+            ]
+          },
+          "debt": {
+            "amount": null,
+            "currency": null,
+            "issues": [
+              {
+                "reason": "no_accounts",
+                "accountIds": []
+              }
+            ]
+          },
+          "otherAssets": {
+            "amount": null,
+            "currency": null,
+            "issues": [
+              {
+                "reason": "no_accounts",
+                "accountIds": []
+              }
+            ]
+          },
+          "netWorth": {
+            "amount": null,
+            "currency": null,
+            "issues": [
+              {
+                "reason": "no_accounts",
+                "accountIds": []
+              }
+            ]
+          }
+        },
+        "totals": {
+          "cash": 0,
+          "debt": 0,
+          "investments": 0,
+          "netWorth": 0,
+          "otherAssets": 0
+        }
+      }
+    },
+    "guidance": {
+      "state": "loaded",
+      "value": {
+        "accountSources": [],
+        "alertSummary": {
+          "open": 0,
+          "warnings": 0
+        },
+        "asOf": "2026-11-12T15:49:15.988Z",
+        "budgetSummary": {
+          "count": 0,
+          "month": "2026-11",
+          "planned": 0
+        },
+        "cashflowSummary": {
+          "financialProfileConfigured": false,
+          "incomeStreams": 0,
+          "recurringNeedsReview": 0,
+          "recurringObligations": 0
+        },
+        "guidance": {
+          "approval": null,
+          "approvedProfile": null,
+          "draftNotice": null,
+          "draftProposal": null
+        },
+        "humanOnlyActions": ["provider_authorization"],
+        "ledgerHealth": {
+          "asOf": "2026-11-12T15:49:15.988Z",
+          "balanceOnlyAccounts": 0,
+          "candidateTransfers": 0,
+          "missingProvenance": 0,
+          "pendingTransactions": 0,
+          "possibleDuplicates": 0,
+          "staleAccounts": 0,
+          "unresolvedReviews": 0
+        },
+        "reviewSummary": {
+          "count": 0,
+          "reasons": {
+            "ambiguous_merchant": 0,
+            "amount_changed": 0,
+            "low_confidence": 0,
+            "one_time": 0,
+            "possible_duplicate": 0,
+            "possible_reimbursement": 0,
+            "possible_transfer": 0,
+            "refund_or_reversal": 0,
+            "unknown_merchant": 0
+          }
+        },
+        "suggestedWorkflows": [
+          {
+            "available": true,
+            "key": "capture_preferences",
+            "policy": "preview",
+            "summary": "Interview for durable guidance and save a draft profile. Activation requires owner approval, or explicit finances:execute authority with enabled review bypass; agent activation records agent_self_approval.",
+            "unavailableReason": null
+          },
+          {
+            "available": false,
+            "key": "categorization_review",
+            "policy": "preview",
+            "summary": "Inspect ledger evidence and prepare category proposals for a signed-in person to apply in Finance.",
+            "unavailableReason": "No categorization cases currently need review."
+          },
+          {
+            "available": false,
+            "key": "recurring_review",
+            "policy": "read_only",
+            "summary": "Review inferred bills and subscriptions, then direct a signed-in person to Finance for status changes.",
+            "unavailableReason": "No inferred recurring obligations currently need review."
+          },
+          {
+            "available": false,
+            "key": "alert_review",
+            "policy": "read_only",
+            "summary": "Inspect alert evidence, then direct a signed-in person to Finance to resolve or dismiss it.",
+            "unavailableReason": "No Finance alerts are currently open."
+          },
+          {
+            "available": false,
+            "key": "monthly_review",
+            "policy": "read_only",
+            "summary": "Review ledger health, budgets, cash flow, and unresolved decisions before summarizing the month.",
+            "unavailableReason": "Add a Finance account in nohmi before running a monthly review."
+          }
+        ]
+      }
+    },
+    "capabilities": {
+      "budget": {
+        "state": "needs_input",
+        "reason": "Create a budget from your income, expenses, and priorities.",
+        "href": "/finances/setup?section=budget",
+        "action": "Set up your budget"
+      },
+      "cashflow": {
+        "state": "ready",
+        "reason": null,
+        "href": null,
+        "action": null
+      },
+      "wealth": {
+        "state": "ready",
+        "reason": null,
+        "href": null,
+        "action": null
+      }
+    }
+  },
+  "/v1/finances/recurring": {
+    "recurring": []
+  },
+  "/v1/finances/spending": {
+    "spending": {
+      "referenceRevision": "e6f4447e981f39da6ffadb56e17729c99743fe2132d77f502f4437e74a7bdd87",
+      "monthlyBudget": {
+        "state": "unavailable",
+        "reason": "baseline_missing",
+        "qualificationRequired": true
+      },
+      "schemaVersion": 1,
+      "snapshot": {
+        "schemaVersion": 1,
+        "scope": {
+          "from": "2026-11-01",
+          "through": "2026-11-30",
+          "timezone": "America/New_York",
+          "accountIds": null,
+          "categoryIds": null,
+          "basis": "personal_cost",
+          "includePending": true,
+          "subtractRefunds": true
+        },
+        "asOf": "2026-11-12T15:49:30.824Z",
+        "coverage": "unknown",
+        "contributions": [],
+        "bins": [
+          {
+            "date": "2026-11-01",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-01",
+                "through": "2026-11-01",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-02",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-02",
+                "through": "2026-11-02",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-03",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-03",
+                "through": "2026-11-03",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-04",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-04",
+                "through": "2026-11-04",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-05",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-05",
+                "through": "2026-11-05",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-06",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-06",
+                "through": "2026-11-06",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-07",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-07",
+                "through": "2026-11-07",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-08",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-08",
+                "through": "2026-11-08",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-09",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-09",
+                "through": "2026-11-09",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-10",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-10",
+                "through": "2026-11-10",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-11",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-11",
+                "through": "2026-11-11",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-12",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": true,
+            "future": false,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-12",
+                "through": "2026-11-12",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-13",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-13",
+                "through": "2026-11-13",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-14",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-14",
+                "through": "2026-11-14",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-15",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-15",
+                "through": "2026-11-15",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-16",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-16",
+                "through": "2026-11-16",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-17",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-17",
+                "through": "2026-11-17",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-18",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-18",
+                "through": "2026-11-18",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-19",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-19",
+                "through": "2026-11-19",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-20",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-20",
+                "through": "2026-11-20",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-21",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-21",
+                "through": "2026-11-21",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-22",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-22",
+                "through": "2026-11-22",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-23",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-23",
+                "through": "2026-11-23",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-24",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-24",
+                "through": "2026-11-24",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-25",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-25",
+                "through": "2026-11-25",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-26",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-26",
+                "through": "2026-11-26",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-27",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-27",
+                "through": "2026-11-27",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-28",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-28",
+                "through": "2026-11-28",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-29",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-29",
+                "through": "2026-11-29",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          },
+          {
+            "date": "2026-11-30",
+            "netCents": 0,
+            "positiveAreaCents": 0,
+            "negativeAdjustmentCents": 0,
+            "pendingCents": 0,
+            "coverage": "unknown",
+            "provisional": false,
+            "future": true,
+            "drillDown": {
+              "scope": {
+                "from": "2026-11-30",
+                "through": "2026-11-30",
+                "timezone": "America/New_York",
+                "accountIds": null,
+                "categoryIds": null,
+                "basis": "personal_cost",
+                "includePending": true,
+                "subtractRefunds": true
+              },
+              "contributionIds": [],
+              "transactionIds": []
+            }
+          }
+        ],
+        "netCents": 0,
+        "positiveAreaCents": 0,
+        "negativeAdjustmentCents": 0,
+        "qualifications": [],
+        "budgetComparison": {
+          "status": "unavailable",
+          "reason": "historical_budget_not_resolved"
+        }
+      },
+      "effectiveGrouping": "categories",
+      "groupingFallback": null,
+      "groups": [],
+      "positiveAreaCents": 0,
+      "negativeAdjustmentCents": 0,
+      "excludedUncategorizedCents": 0,
+      "accounts": [],
+      "categories": [],
+      "transactions": [],
+      "source": {
+        "freshness": "unknown",
+        "lastSyncedAt": null,
+        "reasons": ["historical_coverage_not_certified"]
+      },
+      "currency": {
+        "supported": "USD",
+        "unsupported": []
+      }
+    }
+  }
+}

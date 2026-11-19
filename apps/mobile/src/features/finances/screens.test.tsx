@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
 import TodayHome from "../briefing/today";
+import { relativeAccountUpdate } from "./account-presentation";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
 import { FinanceBudgetCategoryScreen, FinanceBudgetEditor } from "./budget-category";
@@ -76,6 +77,8 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "save"),
   api: {
+    getWorkspaceSettings: vi.fn().mockResolvedValue({ revision: 1, preferences: {} }),
+    updateWorkspaceSettings: vi.fn(),
     listTaskWorkspace: vi.fn(),
     listFinanceAccounts: vi.fn(),
     getFinanceSpending: vi.fn(),
@@ -103,6 +106,7 @@ const h = vi.hoisted(() => ({
     updateFinanceTransaction: vi.fn(),
   },
 }));
+vi.mock("expo-constants", () => ({ default: { executionEnvironment: "standalone" } }));
 vi.mock("react-native", () => {
   const Box = ({
     children,
@@ -128,7 +132,7 @@ vi.mock("react-native", () => {
   return {
     Linking: { openURL: h.openURL },
     StyleSheet: {
-      create: (value: unknown) => value,
+      create: <T,>(value: T) => value,
       absoluteFill: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
     },
     AppState: {
@@ -192,11 +196,13 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityState,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityState?: { selected?: boolean };
@@ -207,6 +213,10 @@ vi.mock("react-native", () => {
         aria-pressed={accessibilityState?.selected}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onLongPress?.();
+        }}
       >
         {children}
       </button>
@@ -243,7 +253,10 @@ vi.mock("../../components/icons", () => ({
 vi.mock("../../components/glass-surface", () => ({
   GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  useSafeAreaInsets: () => ({ bottom: 0 }),
+}));
 vi.mock("../auth/context", () => ({
   mobileAppOrigin: "https://nohmi.example",
   useOptionalAuth: () => null,
@@ -317,6 +330,8 @@ function mount(node: ReactNode) {
   return { ...view, client };
 }
 beforeEach(() => {
+  h.api.getWorkspaceSettings.mockResolvedValue({ revision: 1, preferences: {} });
+  h.api.updateWorkspaceSettings.mockReset();
   vi.clearAllMocks();
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
@@ -2644,7 +2659,7 @@ it("builds Today from owner-scoped live reads and opens canonical details", asyn
   const view = mount(<TodayHome />);
   expect(await screen.findByText("Send the proposal")).toBeTruthy();
   expect(screen.getByText("7 to-do")).toBeTruthy();
-  expect(screen.getByText("Overdue · High priority")).toBeTruthy();
+  expect(screen.getByText(/^Overdue · High priority · /)).toBeTruthy();
   expect(h.api.listTaskWorkspace).toHaveBeenCalledWith({
     view: "today",
     status: "open",
@@ -3417,7 +3432,9 @@ it.each([
   });
   mount(<FinanceAccountScreen />);
   await screen.findByText("••4321");
-  expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
+  expect(screen.getByText(relativeAccountUpdate(synced))).toBeTruthy();
+  expect(screen.queryByText("Source")).toBeNull();
+  expect(screen.queryByText(/Plaid/i)).toBeNull();
   if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
 });
 
@@ -3845,4 +3862,86 @@ it.each([
   );
   expect(screen.queryByText(transaction.merchant)).toBeNull();
   expect(screen.getByLabelText("Loading finance data")).toBeTruthy();
+});
+
+it("opens transactions from a Plan category long-press", async () => {
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  mount(<FinancePlanScreen />);
+  fireEvent.contextMenu(await screen.findByRole("button", { name: /Groceries, .* spent/ }));
+  fireEvent.click(screen.getByRole("button", { name: "View transactions" }));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-budget-category",
+    params: { id: "budget-1", month: "2026-11" },
+  });
+});
+it("persists a category display name without changing budget identity", async () => {
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  h.api.updateWorkspaceSettings.mockImplementation(async (_workspace, input) => ({
+    revision: 2,
+    preferences: input.preferences,
+  }));
+  mount(<FinancePlanScreen />);
+  fireEvent.contextMenu(await screen.findByRole("button", { name: /Groceries, .* spent/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Rename category" }));
+  fireEvent.change(await screen.findByLabelText("Category name"), {
+    target: { value: "Food at home" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save category" }));
+  await screen.findByRole("button", { name: /Food at home, .* spent/ });
+  expect(h.api.updateWorkspaceSettings).toHaveBeenCalledWith("finances", {
+    expectedRevision: 1,
+    preferences: { financeCategoryAppearance: [{ category: "Groceries", name: "Food at home" }] },
+  });
+  expect(h.success).toHaveBeenCalledWith("Category updated", { id: "save" });
+  expect(screen.queryByText("Category updated")).toBeNull();
+  expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
+});
+it("preserves a rejected category draft and reports failure through Sonner", async () => {
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  h.api.updateWorkspaceSettings.mockRejectedValue(new Error("offline"));
+  mount(<FinancePlanScreen />);
+  fireEvent.contextMenu(await screen.findByRole("button", { name: /Groceries, .* spent/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Rename category" }));
+  fireEvent.change(await screen.findByLabelText("Category name"), { target: { value: "Food" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save category" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(screen.getByLabelText("Category name")).toHaveProperty("value", "Food");
+  expect(h.success).not.toHaveBeenCalled();
+});
+it("offers the transaction editor from a transaction long-press", async () => {
+  mount(<Transactions />);
+  fireEvent.contextMenu(await screen.findByText("Corner market"));
+  fireEvent.click(screen.getByRole("button", { name: "Edit transaction" }));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { id: transaction.id },
+  });
+});
+
+it("persists the chosen category icon", async () => {
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  h.api.updateWorkspaceSettings.mockImplementation(async (_workspace, input) => ({
+    revision: 2,
+    preferences: input.preferences,
+  }));
+  mount(<FinancePlanScreen />);
+  fireEvent.contextMenu(await screen.findByRole("button", { name: /Groceries, .* spent/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Change icon" }));
+  fireEvent.click(await screen.findByLabelText("dining icon"));
+  fireEvent.click(screen.getByRole("button", { name: "Save category" }));
+  await waitFor(() =>
+    expect(h.api.updateWorkspaceSettings).toHaveBeenCalledWith("finances", {
+      expectedRevision: 1,
+      preferences: { financeCategoryAppearance: [{ category: "Groceries", icon: "dining" }] },
+    }),
+  );
+  expect(h.success).toHaveBeenCalledWith("Category updated", { id: "save" });
 });

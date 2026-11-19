@@ -41,6 +41,7 @@ import type {
   FinanceHumanWorkRef,
   FinanceInstitutionBranding,
   FinanceProvider,
+  FinancesWorkspacePreferences,
   GoogleConnectionService,
   HomeLocation,
   LegacyMailRuleAction,
@@ -5683,6 +5684,10 @@ export const financesWorkspaceSettings = pgTable(
     spendAccountIds: uuid("spend_account_ids").array(),
     cashAccountIds: uuid("cash_account_ids").array(),
     investmentAccountIds: uuid("investment_account_ids").array(),
+    financeCategoryAppearance: jsonb("finance_category_appearance")
+      .$type<FinancesWorkspacePreferences["financeCategoryAppearance"]>()
+      .notNull()
+      .default([]),
     financeTransactionView: text("finance_transaction_view").notNull().default("table"),
     financeTransactionGroup: text("finance_transaction_group").notNull().default("none"),
     financeManualVisibility: text("finance_manual_visibility").notNull().default("auto"),

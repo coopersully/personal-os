@@ -8,11 +8,14 @@ import { registerAgentAccountTools } from "./tools/agent-account.js";
 import { registerAssistantTools } from "./tools/assistant.js";
 import { registerCalendarEventTools, registerCalendarListTools } from "./tools/calendar.js";
 import { registerCalendarManagementTools } from "./tools/calendar-management.js";
+import { registerFinanceAgentChatTools } from "./tools/finance-agent-chat.js";
+import { registerFinanceAttentionTools } from "./tools/finance-attention.js";
 import { registerFinanceReviewBacklogTools } from "./tools/finance-review-backlog.js";
 import { registerFinanceTools } from "./tools/finances.js";
 import { registerFinanceManagementTools } from "./tools/finances-management.js";
 import { registerFinancePolicyManagementTools } from "./tools/finances-policy-management.js";
 import { registerFinanceStewardshipTools } from "./tools/finances-stewardship.js";
+import { registerKnowledgeTools } from "./tools/knowledge.js";
 import { registerMailTools } from "./tools/mail.js";
 import { registerMailManagementTools } from "./tools/mail-management.js";
 import { registerMailStewardshipTools } from "./tools/mail-stewardship.js";
@@ -52,7 +55,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
     {
       maxToolInputElements: 10_000,
       instructions:
-        "Call get_ilo_context first. Inspect authoritative state before proposing changes, use preview tools before consequential commits, and verify mutations from returned state or activity. nohmi's API remains the authority for access and policy.",
+        "Call get_ilo_context first; with memory access it includes the memory core. Inspect authoritative state before proposing changes, use preview tools before consequential commits, and verify mutations from returned state or activity. nohmi's API remains the authority for access and policy.",
     },
   );
   const tools = createPersonalOsToolSurface(server, {
@@ -75,6 +78,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerAgentAccountTools(tools, options.api);
   registerAssistantTools(tools, options.api);
   registerPlanningTools(tools, options.api);
+  registerKnowledgeTools(tools, options.api);
   registerCalendarListTools(tools, options.api);
   registerCalendarManagementTools(tools, options.api);
   registerCalendarEventTools(tools, options.api);
@@ -84,6 +88,8 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerMailStewardshipTools(tools, options.api);
   registerFinanceTools(tools, options.api);
   registerFinanceReviewBacklogTools(tools, options.api);
+  registerFinanceAttentionTools(tools, options.api);
+  registerFinanceAgentChatTools(tools, options.api);
   registerFinanceManagementTools(tools, options.api);
   registerWorkspaceRecoveryTools(tools, options.api);
   registerWorkspaceNotificationTools(tools, options.api);

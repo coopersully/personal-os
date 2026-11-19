@@ -33,6 +33,7 @@ import type {
   ConnectorSyncStatus,
   ConnectorSyncTriggerReason,
   DomainProfile,
+  FinanceAttentionSnapshot,
   FinanceBudgetPolicyEvaluation,
   FinanceBudgetPolicyEvaluationInput,
   FinanceBudgetPolicyPlanSnapshot,
@@ -2986,6 +2987,7 @@ export const financeTransactionRelationships = pgTable(
 export const financeClassificationDecisions = pgTable(
   "finance_classification_decisions",
   {
+    retractedAt: timestamp("retracted_at", { withTimezone: true }),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -6434,6 +6436,7 @@ export const financeReviewBatchRuns = pgTable(
     ...timestamps,
   },
   (table) => [
+    uniqueIndex("finance_review_batch_runs_owner_id_idx").on(table.userId, table.id),
     uniqueIndex("finance_review_batch_runs_owner_key_unique").on(
       table.userId,
       table.idempotencyKey,
@@ -6775,5 +6778,593 @@ export const financeHostInstructionReceipts = pgTable(
       "finance_host_instruction_receipts_text_check",
       sql`length(${table.text}) BETWEEN 1 AND 20000`,
     ),
+  ],
+);
+
+/** Append-only approved scope decisions. They never resolve or delete ledger history. */
+export const financeBudgetStartPolicies = pgTable(
+  "finance_budget_start_policies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    firstMonth: text("first_month"),
+    timezone: text("timezone").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    approvedBy: text("approved_by").notNull(),
+    previewId: uuid("preview_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_budget_start_owner_revision").on(table.userId, table.revision),
+    uniqueIndex("finance_budget_start_preview").on(table.previewId),
+    check("finance_budget_start_revision_positive", sql`${table.revision} > 0`),
+    check(
+      "finance_budget_start_month_valid",
+      sql`${table.firstMonth} IS NULL OR ${table.firstMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
+  ],
+);
+export const financeBudgetStartPreviews = pgTable(
+  "finance_budget_start_previews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    attention: jsonb("attention").$type<FinanceAttentionSnapshot>().notNull(),
+    projectedAttention: jsonb("projected_attention").$type<FinanceAttentionSnapshot>(),
+    firstMonth: text("first_month"),
+    timezone: text("timezone").notNull(),
+    expectedPolicyRevision: integer("expected_policy_revision").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_budget_start_preview_owner_key").on(table.userId, table.idempotencyKey),
+    check("finance_budget_start_preview_revision", sql`${table.expectedPolicyRevision} >= 0`),
+    check("finance_budget_start_preview_actor", sql`${table.actorType} IN ('user', 'agent')`),
+    check(
+      "finance_budget_start_preview_month",
+      sql`${table.firstMonth} IS NULL OR ${table.firstMonth} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`,
+    ),
+  ],
+);
+
+/** Durable source-refresh intent; the existing Item scheduler owns provider transport. */
+export const financeEvidenceRefreshRequests = pgTable(
+  "finance_evidence_refresh_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    period: text("period").notNull(),
+    timezone: text("timezone").notNull(),
+    sources: jsonb("sources")
+      .$type<
+        Array<{
+          accountId: string;
+          accountRevision: string;
+          itemId: string | null;
+          providerAccountId: string | null;
+        }>
+      >()
+      .notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+    nextObservationAt: timestamp("next_observation_at", { withTimezone: true }).notNull(),
+    result: jsonb("result")
+      .$type<import("@personal-os/domain").FinanceEvidenceRefresh>()
+      .default(sql`NULL`),
+  },
+  (table) => [
+    uniqueIndex("finance_evidence_refresh_owner_key").on(table.userId, table.idempotencyKey),
+    index("finance_evidence_refresh_pending")
+      .on(table.nextObservationAt)
+      .where(sql`${table.result} IS NULL`),
+  ],
+);
+
+/** Explicit signed opening statements are facts, never fabricated ledger transactions. */
+export const financeOpeningStatements = pgTable(
+  "finance_opening_statements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id").notNull(),
+    month: text("month").notNull(),
+    revision: integer("revision").notNull(),
+    accountRevision: text("account_revision").notNull(),
+    timezone: text("timezone").notNull(),
+    signedOpeningBalanceCents: bigint("signed_opening_balance_cents", { mode: "number" }).notNull(),
+    currencyCode: text("currency_code").notNull(),
+    actorId: uuid("actor_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "finance_opening_statement_account_owner",
+      columns: [table.userId, table.accountId],
+      foreignColumns: [financeAccounts.userId, financeAccounts.id],
+    }).onDelete("cascade"),
+    uniqueIndex("finance_opening_statement_owner_key").on(table.userId, table.idempotencyKey),
+    uniqueIndex("finance_opening_statement_revision").on(
+      table.userId,
+      table.accountId,
+      table.month,
+      table.revision,
+    ),
+    check("finance_opening_statement_owner_actor", sql`${table.actorId} = ${table.userId}`),
+    check("finance_opening_statement_positive_revision", sql`${table.revision} > 0`),
+  ],
+);
+
+/** Immutable before/after effect evidence; corrections append rather than erasing receipts. */
+export const financeReviewBatchEffects = pgTable(
+  "finance_review_batch_effects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => financeReviewBatchRuns.id, { onDelete: "cascade" }),
+    outcomeIndex: integer("outcome_index").notNull(),
+    before: jsonb("before").$type<unknown>().notNull(),
+    after: jsonb("after").$type<unknown>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    // Whose authority applied this effect. Null predates the column and is never an agent's.
+    appliedByActorType: text("applied_by_actor_type").$type<"user" | "agent">(),
+    appliedByActorId: text("applied_by_actor_id"),
+  },
+  (table) => [
+    uniqueIndex("finance_batch_effect_unique").on(table.batchId, table.outcomeIndex),
+    check(
+      "finance_review_batch_effects_applied_by_actor_type_check",
+      sql`${table.appliedByActorType} IN ('user','agent')`,
+    ),
+  ],
+);
+export const financeReviewBatchCorrections = pgTable(
+  "finance_review_batch_corrections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => financeReviewBatchRuns.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").notNull(),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    authorizationConnectionId: uuid("authorization_connection_id"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    outcomeIndexes: jsonb("outcome_indexes").$type<number[]>().notNull(),
+    outcomes: jsonb("outcomes").$type<unknown[]>().notNull().default([]),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("finance_batch_correction_owner_key").on(table.userId, table.idempotencyKey),
+  ],
+);
+
+/** Exact owner approval is a bounded durable handoff, never a standing agent grant. */
+export const financeReviewBatchApprovals = pgTable(
+  "finance_review_batch_approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    approvedBy: uuid("approved_by").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    state: text("state")
+      .$type<
+        | "pending"
+        | "running"
+        | "completed"
+        | "completed_with_exceptions"
+        | "cancelled"
+        | "expired"
+        | "blocked"
+      >()
+      .notNull()
+      .default("pending"),
+    claimId: uuid("claim_id"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    failureCode: text("failure_code"),
+    attempts: integer("attempts").notNull().default(0),
+    failures: integer("failures").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_batch_approval_once_idx").on(table.userId, table.batchId),
+    index("finance_batch_approval_due_idx").on(table.state, table.nextAttemptAt),
+    foreignKey({
+      name: "finance_batch_approval_batch_fk",
+      columns: [table.userId, table.batchId],
+      foreignColumns: [financeReviewBatchRuns.userId, financeReviewBatchRuns.id],
+    }).onDelete("cascade"),
+    check(
+      "finance_review_batch_approvals_state_check",
+      sql`${table.state} IN ('pending','running','completed','completed_with_exceptions','cancelled','expired','blocked')`,
+    ),
+    check("finance_review_batch_approvals_attempts_check", sql`${table.attempts} >= 0`),
+    check("finance_review_batch_approvals_failures_check", sql`${table.failures} >= 0`),
+    check("finance_batch_approval_owner", sql`${table.approvedBy} = ${table.userId}`),
+    check("finance_batch_approval_expiry", sql`${table.expiresAt} > ${table.approvedAt}`),
+  ],
+);
+
+/** The owner's durable "no" to a published card. The target row is never rewritten. */
+export const financeDecisionDeclines = pgTable(
+  "finance_decision_declines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    targetKind: text("target_kind")
+      .$type<"review_batch" | "budget_start_preview" | "review_batch_undo">()
+      .notNull(),
+    targetId: uuid("target_id").notNull(),
+    declinedBy: uuid("declined_by").notNull(),
+    declinedAt: timestamp("declined_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("finance_decision_decline_once_idx").on(
+      table.userId,
+      table.targetKind,
+      table.targetId,
+    ),
+    check(
+      "finance_decision_declines_target_kind_check",
+      sql`${table.targetKind} IN ('review_batch','budget_start_preview','review_batch_undo')`,
+    ),
+    check("finance_decision_decline_owner", sql`${table.declinedBy} = ${table.userId}`),
+  ],
+);
+
+/** Stable account-owned knowledge identity; content lives in immutable revisions. */
+export const knowledgeRecords = pgTable(
+  "knowledge_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When the current revision was written; record-state changes (tags, trash) leave it. */
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Trash is a record state, not a revision status; all three columns move together. */
+    trashedAt: timestamp("trashed_at", { withTimezone: true }),
+    trashGroupId: uuid("trash_group_id"),
+    statusBeforeTrash: text("status_before_trash"),
+    /** Counts every Trash and restore transition, so Delete now confirms one exact Trash state. */
+    trashVersion: integer("trash_version").notNull().default(0),
+    /** The latest content revision was written by the person, or the person confirmed it. */
+    ownerHeld: boolean("owner_held").notNull().default(false),
+    /** Person-only override; `blocked` hides the record from every agent read. */
+    agentAccess: text("agent_access").$type<"allowed" | "blocked">().notNull().default("allowed"),
+    core: boolean("core").notNull().default(false),
+    lastConfirmedAt: timestamp("last_confirmed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("knowledge_records_owner_id_idx").on(table.userId, table.id),
+    check("knowledge_records_agent_access", sql`${table.agentAccess} IN ('allowed', 'blocked')`),
+    check("knowledge_records_trash_version", sql`${table.trashVersion} >= 0`),
+    check(
+      "knowledge_records_status_before_trash",
+      sql`${table.statusBeforeTrash} IN ('proposed', 'active', 'disputed', 'superseded', 'archived', 'expired')`,
+    ),
+    index("knowledge_records_trashed_idx")
+      .on(table.trashedAt)
+      .where(sql`${table.trashedAt} IS NOT NULL`),
+    check(
+      "knowledge_records_trash_state",
+      sql`(${table.trashedAt} IS NULL) = (${table.trashGroupId} IS NULL) AND (${table.trashedAt} IS NULL) = (${table.statusBeforeTrash} IS NULL)`,
+    ),
+  ],
+);
+export const knowledgeRevisions = pgTable(
+  "knowledge_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    snapshot: jsonb("snapshot")
+      .$type<import("@personal-os/domain").KnowledgeRecordSnapshot>()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_revisions_owner_record_revision_idx").on(
+      table.userId,
+      table.recordId,
+      table.revision,
+    ),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const knowledgeSources = pgTable(
+  "knowledge_sources",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    source: jsonb("source").$type<import("@personal-os/domain").KnowledgeSource>().notNull(),
+  },
+  (table) => [
+    index("knowledge_sources_owner_record_idx").on(table.userId, table.recordId),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+  ],
+);
+export const knowledgeRelationships = pgTable(
+  "knowledge_relationships",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    relatedRecordId: uuid("related_record_id").notNull(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_relationships_pair_idx").on(
+      table.userId,
+      table.recordId,
+      table.relatedRecordId,
+    ),
+    index("knowledge_relationships_owner_related_idx").on(table.userId, table.relatedRecordId),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.relatedRecordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+  ],
+);
+/** Owner-scoped canonical memory tags. A merged tag keeps its row so undo can restore it. */
+export const knowledgeTags = pgTable(
+  "knowledge_tags",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_tags_owner_name_idx").on(table.userId, table.name),
+    uniqueIndex("knowledge_tags_owner_id_idx").on(table.userId, table.id),
+  ],
+);
+/** Record tags are record state, not revision content; purge removes them with the record. */
+export const knowledgeRecordTags = pgTable(
+  "knowledge_record_tags",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    tagId: uuid("tag_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.recordId, table.tagId] }),
+    foreignKey({
+      columns: [table.userId, table.recordId],
+      foreignColumns: [knowledgeRecords.userId, knowledgeRecords.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.tagId],
+      foreignColumns: [knowledgeTags.userId, knowledgeTags.id],
+    }).onDelete("cascade"),
+    index("knowledge_record_tags_owner_tag_idx").on(table.userId, table.tagId),
+  ],
+);
+/**
+ * One merge of tag `from_name` into a canonical tag. `record_ids` carried `from` at merge time;
+ * `kept_into_record_ids` already carried the target too, so undo leaves the target on them.
+ * `carried_aliases` resolved to `from` before the merge and are restored to it on undo.
+ */
+export const knowledgeTagMerges = pgTable(
+  "knowledge_tag_merges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    fromName: text("from_name").notNull(),
+    intoTagId: uuid("into_tag_id").notNull(),
+    actorType: text("actor_type").$type<"user" | "agent">().notNull(),
+    actorId: uuid("actor_id").notNull(),
+    recordIds: uuid("record_ids").array().notNull(),
+    keptIntoRecordIds: uuid("kept_into_record_ids").array().notNull(),
+    /** Aliases of `from` this merge re-pointed to the target; undo points them back. */
+    carriedAliases: text("carried_aliases").array().notNull(),
+    mutationKey: uuid("mutation_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    undoMutationKey: uuid("undo_mutation_key"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("knowledge_tag_merges_owner_id_idx").on(table.userId, table.id),
+    uniqueIndex("knowledge_tag_merges_owner_key_idx").on(table.userId, table.mutationKey),
+    uniqueIndex("knowledge_tag_merges_owner_undo_key_idx").on(table.userId, table.undoMutationKey),
+    foreignKey({
+      columns: [table.userId, table.intoTagId],
+      foreignColumns: [knowledgeTags.userId, knowledgeTags.id],
+    }).onDelete("cascade"),
+    check("knowledge_tag_merges_actor_check", sql`${table.actorType} IN ('user', 'agent')`),
+    check(
+      "knowledge_tag_merges_undo_state",
+      sql`(${table.undoneAt} IS NULL) = (${table.undoMutationKey} IS NULL)`,
+    ),
+  ],
+);
+/** A merged tag name resolving to its canonical tag; never across owners. */
+export const knowledgeTagAliases = pgTable(
+  "knowledge_tag_aliases",
+  {
+    userId: uuid("user_id").notNull(),
+    alias: text("alias").notNull(),
+    tagId: uuid("tag_id").notNull(),
+    mergeId: uuid("merge_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.alias] }),
+    foreignKey({
+      columns: [table.userId, table.tagId],
+      foreignColumns: [knowledgeTags.userId, knowledgeTags.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.userId, table.mergeId],
+      foreignColumns: [knowledgeTagMerges.userId, knowledgeTagMerges.id],
+    }).onDelete("cascade"),
+  ],
+);
+/** Operational receipts retain hashes and references, never knowledge values. They outlive
+ * a purged record so a retried mutation stays content-free. */
+export const knowledgeReceipts = pgTable(
+  "knowledge_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id").notNull(),
+    mutationKey: uuid("mutation_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    actorId: uuid("actor_id").notNull(),
+  },
+  (table) => [uniqueIndex("knowledge_receipts_owner_key_idx").on(table.userId, table.mutationKey)],
+);
+
+/** Content-free remains of a purged record, so references read as forgotten. */
+export const knowledgeTombstones = pgTable(
+  "knowledge_tombstones",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordId: uuid("record_id").notNull(),
+    trashedAt: timestamp("trashed_at", { withTimezone: true }).notNull(),
+    purgedAt: timestamp("purged_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.recordId] })],
+);
+
+/** Revision-keyed provenance projects legacy snapshots without altering their content. */
+export const knowledgeRevisionMetadata = pgTable(
+  "knowledge_revision_metadata",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    claimKey: text("claim_key"),
+    metadata: jsonb("metadata")
+      .$type<import("@personal-os/domain").KnowledgeRevisionMetadata>()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.recordId, table.revision] }),
+    foreignKey({
+      name: "knowledge_revision_metadata_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_revision_metadata_owner_claim_idx").on(
+      table.userId,
+      sql`md5(${table.claimKey})`,
+    ),
+  ],
+);
+
+export const knowledgeOwnerEpochs = pgTable(
+  "knowledge_owner_epochs",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    epoch: bigint("epoch", { mode: "number" }).notNull(),
+  },
+  (table) => [check("knowledge_owner_epochs_positive", sql`${table.epoch} > 0`)],
+);
+
+/** A source can be a copied dependency of many revisions. Ordinary links are kept separately. */
+export const knowledgeDerivations = pgTable(
+  "knowledge_derivations",
+  {
+    userId: uuid("user_id").notNull(),
+    recordId: uuid("record_id").notNull(),
+    revision: integer("revision").notNull(),
+    sourceRecordId: uuid("source_record_id").notNull(),
+    sourceRevision: integer("source_revision").notNull(),
+    kind: text("kind").$type<import("@personal-os/domain").KnowledgeDerivationKind>().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.userId,
+        table.recordId,
+        table.revision,
+        table.sourceRecordId,
+        table.sourceRevision,
+        table.kind,
+      ],
+    }),
+    foreignKey({
+      name: "knowledge_derivations_revision_fk",
+      columns: [table.userId, table.recordId, table.revision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "knowledge_derivations_source_revision_fk",
+      columns: [table.userId, table.sourceRecordId, table.sourceRevision],
+      foreignColumns: [
+        knowledgeRevisions.userId,
+        knowledgeRevisions.recordId,
+        knowledgeRevisions.revision,
+      ],
+    }).onDelete("cascade"),
+    index("knowledge_derivations_owner_source_idx").on(table.userId, table.sourceRecordId),
+    check(
+      "knowledge_derivations_kind_check",
+      sql`${table.kind} IN ('source_record', 'entity_meaning', 'content_evidence', 'revision_proposal')`,
+    ),
+    check("knowledge_derivations_no_self", sql`${table.recordId} <> ${table.sourceRecordId}`),
   ],
 );

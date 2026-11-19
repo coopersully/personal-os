@@ -77,11 +77,11 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "save"),
   api: {
-    getWorkspaceSettings: vi.fn().mockResolvedValue({ revision: 1, preferences: {} }),
     updateWorkspaceSettings: vi.fn(),
     listTaskWorkspace: vi.fn(),
     listFinanceAccounts: vi.fn(),
     getFinanceSpending: vi.fn(),
+    getWorkspaceSettings: vi.fn(),
     listFinanceActivity: vi.fn(),
     listFinanceTransactions: vi.fn(),
     listFinanceSpendingTransactions: vi.fn(),
@@ -245,7 +245,9 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("../../components/screen", () => ({
-  Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
+  Screen: ({ children, tabBar }: PropsWithChildren<{ tabBar?: boolean }>) => (
+    <main data-tab-bar={String(!!tabBar)}>{children}</main>
+  ),
 }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <span data-icon={name} />,
@@ -349,6 +351,12 @@ beforeEach(() => {
     },
   });
   h.api.getFinanceSpending.mockResolvedValue(spending);
+  // The week starts on Monday here, as these tests' fixed dates assume.
+  h.api.getWorkspaceSettings.mockImplementation(async (workspace: string) => ({
+    workspace,
+    revision: 1,
+    preferences: workspace === "calendar" ? { weekStartsOn: "monday" } : {},
+  }));
   h.api.listFinanceActivity.mockResolvedValue({ entries: [], nextCursor: null });
   h.api.listFinanceTransactions.mockResolvedValue({ items: [transaction], nextCursor: null });
   h.api.listFinanceSpendingTransactions.mockResolvedValue({
@@ -372,16 +380,19 @@ beforeEach(() => {
   h.api.resolveFinanceReview.mockResolvedValue({ applied: true, transaction });
 });
 afterEach(cleanup);
+// Only the five Finances tab pages ask the shared screen to clear the native tab bar.
+const tabBar = () => screen.getByRole("main").getAttribute("data-tab-bar");
 it("shows real amounts and source qualifications without a duplicate review read", async () => {
   mount(<FinanceOverviewScreen />);
   expect(await screen.findByText("$42.00")).toBeTruthy();
+  expect(tabBar()).toBe("true");
   expect(screen.getByText("Partial total")).toBeTruthy();
   expect(screen.queryByText(/Your share of spending/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "About spent this month" }));
   expect(screen.getByText(/Your share of spending/)).toBeTruthy();
   expect(screen.getByText(/Only part of this month/)).toBeTruthy();
   expect(screen.getByText("Some sources need an update.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Close information" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByText(/Your share of spending/)).toBeNull();
   expect(h.api.getFinanceReviewQueue).not.toHaveBeenCalled();
 });
@@ -403,6 +414,7 @@ it("keeps mixed currency totals out of overview", async () => {
 it("opens accounts and keeps search in the shared header", async () => {
   const view = mount(<FinanceAccountsScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Everyday checking/ }));
+  expect(tabBar()).toBe("true");
   expect(h.push).toHaveBeenCalledWith({ pathname: "/finance-account", params: { id: account.id } });
   expect(screen.queryByLabelText("Search accounts")).toBeNull();
   h.params = { accountSearch: "missing" };
@@ -417,6 +429,7 @@ it("preserves the exact spending reference for category drill-down", async () =>
   mount(<FinanceSpendingScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Groceries/ }));
   await screen.findByText("Corner market");
+  expect(tabBar()).toBe("true");
   expect(h.api.listFinanceSpendingTransactions).toHaveBeenCalledWith(
     expect.objectContaining({
       referenceRevision: revision,
@@ -447,6 +460,7 @@ it("loads subsequent transaction pages only on request", async () => {
 it("uses canonical budget, cash flow and wealth reads", async () => {
   mount(<FinancePlanScreen />);
   await screen.findByText("No budget proposal yet.");
+  expect(tabBar()).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Cash flow" }));
   await screen.findByText("No scheduled income or bills in the next 30 days.");
   fireEvent.click(screen.getByRole("button", { name: "Wealth" }));
@@ -455,8 +469,10 @@ it("uses canonical budget, cash flow and wealth reads", async () => {
 it("shows the existing conversation and recorded activity without creating new records", async () => {
   mount(<FinanceAssistantScreen />);
   await screen.findByText("No transaction reviews waiting.");
+  expect(tabBar()).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
   await screen.findByText("Your Finance conversation will appear here.");
+  expect(tabBar()).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Activity" }));
   await screen.findByText("No recorded activity yet.");
 });
@@ -648,11 +664,16 @@ it("shows transaction notes, splits, and provenance with the USD default", async
       pending: true,
       notes: "Shared lunch",
       categoryRationale: "Confirmed by owner",
-      allocations: [{ id: "split", treatment: "personal", state: "active", amount: 20 }],
+      allocations: [
+        { id: "split", treatment: "personal", state: "active", amount: 20, allocationOrder: 0 },
+        { id: "rest", treatment: "reimbursable", state: "active", amount: 5, allocationOrder: 1 },
+      ],
     },
   });
   mount(<FinanceTransactionScreen />);
   await screen.findByText("Shared lunch");
+  // A detail route opens above the tabs, so it must not reserve tab-bar space.
+  expect(tabBar()).toBe("false");
   expect(screen.getByText("Pending")).toBeTruthy();
   expect(screen.getByText("Confirmed by owner")).toBeTruthy();
   expect(screen.getByText("Personal")).toBeTruthy();
@@ -744,6 +765,46 @@ it("opens canonical transaction details from a review", async () => {
     pathname: "/finance-transaction",
     params: { id: transaction.id },
   });
+});
+it("names provider-coded categories as words on review cards and budget rows", async () => {
+  h.api.getFinanceReviewQueue.mockResolvedValue([
+    {
+      id: "review",
+      rationale: null,
+      reason: "unknown_merchant",
+      transaction: { ...transaction, category: "MEDICAL" },
+    },
+    {
+      id: "suggested",
+      rationale: null,
+      reason: "unknown_merchant",
+      suggestedCategory: { id: "c", name: "ENTERTAINMENT" },
+      transaction: { ...transaction, id: "transaction-2", merchant: "Cinema", category: null },
+    },
+  ]);
+  const view = mount(<FinanceAssistantScreen />);
+  expect((await screen.findByRole("button", { name: /^Corner market/ })).textContent).toContain(
+    "Medical",
+  );
+  expect(screen.getByRole("button", { name: /^Cinema/ }).textContent).toContain("Entertainment");
+  expect(screen.queryByText(/MEDICAL|ENTERTAINMENT/)).toBeNull();
+  view.unmount();
+  h.api.getFinanceBudgetStatus.mockResolvedValueOnce([
+    { budget: { id: "one", category: "RENT_AND_UTILITIES", limit: 100 }, spent: 20, remaining: 80 },
+  ]);
+  mount(<FinancePlanScreen />);
+  expect(await screen.findByText("Rent And Utilities")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Rent And Utilities, \$20\.00 spent/ })).toBeTruthy();
+  expect(screen.queryByText(/RENT_AND_UTILITIES/)).toBeNull();
+});
+it("titles a budget category page with words for a provider-coded category", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: { ...categoryBudget, category: "TRANSPORTATION" }, spent: 42, remaining: 558 },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  expect(await screen.findByText("Transportation")).toBeTruthy();
+  expect(screen.queryByText("TRANSPORTATION")).toBeNull();
 });
 it("paginates recorded activity with its authoritative cursor", async () => {
   h.params = { view: "Activity" };
@@ -1115,6 +1176,11 @@ it("keeps Assistant shortcuts on their matching canonical view", async () => {
   await screen.findByText("No recorded activity yet.");
   expect(h.setParams).toHaveBeenLastCalledWith({ view: "Activity" });
 });
+it("opens Finance automations from the Assistant", async () => {
+  mount(<FinanceAssistantScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Automations/ }));
+  expect(h.push).toHaveBeenLastCalledWith("/finance-automations");
+});
 it("resets the spending drill-down when changing period and opens full transaction details", async () => {
   mount(<FinanceSpendingScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Groceries/ }));
@@ -1125,9 +1191,9 @@ it("resets the spending drill-down when changing period and opens full transacti
   });
   fireEvent.click(screen.getByRole("button", { name: /All categories/ }));
   expect(screen.queryByText(/Spending contribution:/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "This month" }));
+  fireEvent.click(screen.getByRole("button", { name: "Month" }));
   expect(h.setParams).toHaveBeenLastCalledWith({ period: "month" });
-  fireEvent.click(screen.getByRole("button", { name: "This week" }));
+  fireEvent.click(screen.getByRole("button", { name: "Week" }));
   expect(h.setParams).toHaveBeenLastCalledWith({ period: "week" });
 });
 it("preserves actionable source and planning state across account groups", async () => {
@@ -1400,7 +1466,7 @@ it("keeps healthy overview cards quiet and opens account explanations without na
   expect(screen.getByText("Included accounts")).toBeTruthy();
   expect(screen.getByText("Everyday checking")).toBeTruthy();
   expect(h.navigate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Close information" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(screen.getByRole("button", { name: /^Cash,/ }));
   expect(h.navigate).toHaveBeenCalledWith("/finances/accounts");
 });
@@ -1671,6 +1737,36 @@ it("opens structured Finance chat references in native details", async () => {
   });
 });
 
+it("omits chat references this build cannot open while keeping the message and its other links", async () => {
+  h.params = { view: "Conversation" };
+  h.api.getFinanceConversationHistory.mockResolvedValue({
+    messages: [
+      {
+        id: "reply",
+        authorKind: "agent",
+        text: "Start budgeting in November?",
+        createdAt: "2026-11-09T12:00:00Z",
+        recordRefs: [
+          { kind: "budget_start_preview", id: "start-1" },
+          { kind: "review_batch_undo", id: "undo-1" },
+          { kind: "account", id: "account-1" },
+        ],
+      },
+    ],
+    nextCursor: null,
+  });
+  mount(<FinanceAssistantScreen />);
+  expect(await screen.findByText("Start budgeting in November?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "View account" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-account",
+    params: { id: "account-1" },
+  });
+  expect(h.push).toHaveBeenCalledTimes(1);
+  for (const label of ["Review starting month", "Review correction"])
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+});
+
 it("shows the review action before its evidence and links the saved counterpart", async () => {
   const evidence = "Two posted entries show equal and opposite movement between owned accounts.";
   h.params = { kind: "review_batch", id: "batch-1" };
@@ -1920,7 +2016,19 @@ it.each([
     matching
       ? {
           state: "available",
-          question: { prompt: "Was this purchase reimbursed?", transactionId: null },
+          // The API always names the transaction a contextual question is about.
+          question: {
+            id: "reference-1",
+            prompt: "Was this purchase reimbursed?",
+            status: "answered",
+            transactionId: transaction.id,
+            transaction: {
+              merchant: transaction.merchant,
+              date: transaction.date,
+              amountCents: 4200,
+              currencyCode: "USD",
+            },
+          },
         }
       : { state: "unavailable" },
   );
@@ -1928,15 +2036,13 @@ it.each([
   if (!matching) {
     await screen.findByText("Reference unavailable.");
     expect(screen.queryByRole("button", { name: "View transaction" })).toBeNull();
-  } else if (kind === "review_case") {
+  } else {
+    if (kind === "contextual_question") await screen.findByText("Was this purchase reimbursed?");
     fireEvent.click(await screen.findByRole("button", { name: "View transaction" }));
     expect(h.push).toHaveBeenCalledWith({
       pathname: "/finance-transaction",
       params: { id: transaction.id },
     });
-  } else {
-    await screen.findByText("Was this purchase reimbursed?");
-    expect(screen.queryByRole("button", { name: "View transaction" })).toBeNull();
   }
   if (kind === "review_case")
     expect(h.api.getFinanceReviewQueue).toHaveBeenCalledWith(1, "reference-1");
@@ -2198,7 +2304,7 @@ it("keeps the accessible circular Send action inside the message field", async (
   expect(send).toBeEnabled();
 });
 
-it("opens the exact duplicate account comparison on the signed-in web origin", async () => {
+it("reviews a possible duplicate account in the app instead of the browser", async () => {
   const { FinanceAccountScreen } = await import("./details");
   h.params = { id: account.id };
   const existing = await h.api.listFinanceAccounts();
@@ -2210,84 +2316,12 @@ it("opens the exact duplicate account comparison on the signed-in web origin", a
     },
   });
   mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Compare duplicates in browser/ }));
-  await waitFor(() =>
-    expect(h.openURL).toHaveBeenCalledWith(
-      `https://nohmi.example/finances/accounts?accountId=${encodeURIComponent(account.id)}`,
-    ),
-  );
-});
-
-it.each([
-  "group changed",
-  "connection lost",
-] as const)("withholds the browser handoff when account comparison refresh finds %s", async (reason) => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  const existing = await h.api.listFinanceAccounts();
-  h.api.listFinanceAccounts
-    .mockResolvedValue({
-      ...existing,
-      accountSemantics: { possibleDuplicateGroups: [{ accountIds: [account.id, "second"] }] },
-    })
-    .mockResolvedValueOnce({
-      ...existing,
-      accountSemantics: { possibleDuplicateGroups: [{ accountIds: [account.id, "second"] }] },
-    });
-  mount(<FinanceAccountScreen />);
-  const compare = await screen.findByRole("button", { name: /Compare duplicates in browser/ });
-  if (reason === "group changed")
-    h.api.listFinanceAccounts.mockResolvedValue({ ...existing, accountSemantics: undefined });
-  else h.api.listFinanceAccounts.mockRejectedValueOnce(new Error(reason));
-  fireEvent.click(compare);
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Could not open this account comparison.", { id: "save" }),
-  );
-  expect(h.openURL).not.toHaveBeenCalled();
-  expect(screen.queryByText("Could not open this account comparison.")).toBeNull();
-});
-
-it("does not open a comparison after its owner leaves the screen", async () => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  const existing = await h.api.listFinanceAccounts();
-  const comparison = {
-    ...existing,
-    accountSemantics: { possibleDuplicateGroups: [{ accountIds: [account.id, "second"] }] },
-  };
-  h.api.listFinanceAccounts.mockResolvedValue(comparison);
-  const view = mount(<FinanceAccountScreen />);
-  const compare = await screen.findByRole("button", { name: /Compare duplicates in browser/ });
-  const fresh = Promise.withResolvers<typeof comparison>();
-  h.api.listFinanceAccounts.mockReturnValueOnce(fresh.promise);
-  const priorReads = h.api.listFinanceAccounts.mock.calls.length;
-  fireEvent.click(compare);
-  fireEvent.click(compare);
-  expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(priorReads + 1);
-  view.unmount();
-  await act(async () => fresh.resolve(comparison));
-  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("save"));
-  expect(h.openURL).not.toHaveBeenCalled();
-  expect(h.success).not.toHaveBeenCalled();
-});
-
-it("suppresses account comparison success when the browser opens after the screen closes", async () => {
-  const { FinanceAccountScreen } = await import("./details");
-  h.params = { id: account.id };
-  const existing = await h.api.listFinanceAccounts();
-  h.api.listFinanceAccounts.mockResolvedValue({
-    ...existing,
-    accountSemantics: { possibleDuplicateGroups: [{ accountIds: [account.id, "second"] }] },
+  fireEvent.click(await screen.findByRole("button", { name: /Review possible duplicate/ }));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-account-duplicate",
+    params: { id: account.id },
   });
-  const browser = Promise.withResolvers<void>();
-  h.openURL.mockReturnValueOnce(browser.promise);
-  const view = mount(<FinanceAccountScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Compare duplicates in browser/ }));
-  await waitFor(() => expect(h.openURL).toHaveBeenCalledOnce());
-  view.unmount();
-  await act(async () => browser.resolve());
-  expect(h.dismiss).toHaveBeenCalledWith("save");
-  expect(h.success).not.toHaveBeenCalled();
+  expect(h.openURL).not.toHaveBeenCalled();
 });
 
 it("opens chat from a transaction with its record attached", async () => {
@@ -2490,7 +2524,11 @@ it("edits the monthly limit inline and stays on category details", async () => {
   h.api.createFinanceBudget.mockResolvedValue({ ...categoryBudget, limit: 700 });
   mount(<FinanceBudgetCategoryScreen />);
   fireEvent.click(await screen.findByText("Monthly limit"));
+  // The inline editor ends with the shared text commands, not hand-built icon buttons.
+  expect(screen.getByRole("button", { name: "Close" })).toHaveTextContent("Close");
   fireEvent.change(screen.getByLabelText("Monthly budget limit"), { target: { value: "700" } });
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveTextContent("Cancel");
+  expect(screen.getByRole("button", { name: "Save budget limit" })).toHaveTextContent("Save");
   fireEvent.click(screen.getByRole("button", { name: "Save budget limit" }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Budget limit updated", expect.anything()),
@@ -2506,6 +2544,8 @@ it("saves an inline transaction note with its original revision and no category 
   fireEvent.change(screen.getByLabelText("Transaction note"), {
     target: { value: "Gift for Maya" },
   });
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveTextContent("Cancel");
+  expect(screen.getByRole("button", { name: "Save note" })).toHaveTextContent("Save");
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
   await waitFor(() =>
     expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
@@ -2556,6 +2596,10 @@ it("requires an explicit valid joint ownership share and reports failed outcomes
   fireEvent.click(screen.getByRole("button", { name: "Joint" }));
   fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "150" } });
   expect(screen.getByRole("button", { name: "Save ownership" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Save ownership" })).toHaveTextContent("Save");
+  expect(screen.getByRole("button", { name: "Cancel ownership change" })).toHaveTextContent(
+    "Cancel",
+  );
   fireEvent.change(screen.getByLabelText("Ownership percentage"), { target: { value: "50" } });
   fireEvent.click(screen.getByRole("button", { name: "Save ownership" }));
   await waitFor(() =>
@@ -3445,6 +3489,7 @@ it("preserves transaction details when its account is missing and uses split cat
       ...transaction,
       allocations: [
         { id: "split", treatment: "personal", state: "active", amount: 20, categoryId: "travel" },
+        { id: "rest", treatment: "reimbursable", state: "active", amount: 5, categoryId: "other" },
       ],
     },
   });
@@ -3699,7 +3744,7 @@ it("retains transaction search and status while a new period's summary is pendin
     ),
   );
   const previousFrom = h.api.listFinanceTransactions.mock.calls.at(-1)?.[0].from;
-  fireEvent.click(screen.getByRole("button", { name: "This month" }));
+  fireEvent.click(screen.getByRole("button", { name: "Month" }));
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
       expect.objectContaining({ search: "coffee", pending: true }),

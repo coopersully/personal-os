@@ -25,6 +25,7 @@ vi.mock("./session", () => ({
   },
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   AppState: {
     addEventListener: (_event: string, listener: (state: string) => void) => {
       h.onApp = listener;

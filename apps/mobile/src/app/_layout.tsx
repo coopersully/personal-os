@@ -1,11 +1,12 @@
-import Constants from "expo-constants";
 import { Stack } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { toast } from "sonner-native";
 import { AppToaster } from "../components/app-toaster";
+import { stackChromeOptions } from "../components/editor-header";
 import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
+import { LinkOpener } from "../features/links/opener";
 import { NotificationProvider } from "../features/notifications/provider";
 import { prototypeEnabled } from "../features/prototype/catalog";
 import { PrototypeConfirmation } from "../features/prototype/confirmation";
@@ -65,20 +66,7 @@ function AuthenticatedLayout() {
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>
         <RitualActivityProvider />
-        <Stack
-          screenOptions={{
-            headerTintColor: t.ink,
-            // Expo Go does not enable view-controller-based status bar styling.
-            ...(Constants.executionEnvironment !== "storeClient" && {
-              statusBarStyle: t.dark ? "light" : "dark",
-            }),
-            headerUserInterfaceStyle: t.dark ? "dark" : "light",
-            headerStyle: { backgroundColor: t.canvas },
-            contentStyle: { backgroundColor: t.canvas },
-            headerShadowVisible: false,
-            headerBackButtonDisplayMode: "minimal",
-          }}
-        >
+        <Stack screenOptions={stackChromeOptions(t)}>
           <Stack.Protected guard={state.status === "signedOut"}>
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           </Stack.Protected>
@@ -89,6 +77,9 @@ function AuthenticatedLayout() {
             </Stack.Protected>
             <Stack.Screen name="ritual" options={{ title: "Ritual" }} />
             <Stack.Screen name="settings" options={{ headerShown: false }} />
+            <Stack.Screen name="calendar-event" options={{ title: "" }} />
+            <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />
+            <Stack.Screen name="calendar-event-blocks" options={{ title: "block time" }} />
             <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"
@@ -97,11 +88,22 @@ function AuthenticatedLayout() {
             <Stack.Screen name="finance-notification" options={{ title: "Finance update" }} />
             <Stack.Screen name="finance-chat-reference" options={{ title: "Finance reference" }} />
             <Stack.Screen name="finance-account" options={{ title: "account" }} />
+            <Stack.Screen name="finance-account-edit" options={{ title: "edit account" }} />
+            <Stack.Screen
+              name="finance-account-duplicate"
+              options={{ title: "duplicate account" }}
+            />
             <Stack.Screen
               name="finance-transaction-edit"
               options={{ title: "edit transaction", presentation: "modal" }}
             />
             <Stack.Screen name="finance-transaction" options={{ title: "transaction" }} />
+            <Stack.Screen name="finance-setup" options={{ title: "finance setup" }} />
+            <Stack.Screen name="finance-automations" options={{ title: "automations" }} />
+            <Stack.Screen
+              name="finance-automation-new"
+              options={{ title: "register automation" }}
+            />
             <Stack.Screen name="task-preferences" options={{ title: "task preferences" }} />
             <Stack.Screen name="task-browser" options={{ title: "tasks" }} />
             <Stack.Screen name="task-containers" options={{ title: "tasks" }} />
@@ -111,7 +113,6 @@ function AuthenticatedLayout() {
               options={{ title: "organize", presentation: "modal" }}
             />
             <Stack.Screen name="reminders" options={{ title: "reminders" }} />
-            <Stack.Screen name="detail/[id]" options={{ title: "sample details" }} />
             <Stack.Screen
               name="profile"
               options={{ title: "preview settings", presentation: "modal" }}
@@ -122,6 +123,7 @@ function AuthenticatedLayout() {
             />
           </Stack.Protected>
         </Stack>
+        {state.status === "signedIn" && <LinkOpener />}
       </PreviewProvider>
     </MobileDataProvider>
   );

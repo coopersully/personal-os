@@ -43,6 +43,7 @@ import { createAutomationHostApi } from "./features/automation-hosts.js";
 import { createCalendarApiClient } from "./features/calendar.js";
 import { createDesktopReleaseApiClient } from "./features/desktop-release.js";
 import { createFinanceActivityApi } from "./features/finance-activity.js";
+import { createFinanceAttentionApi } from "./features/finance-attention.js";
 import { createFinanceConversationApi } from "./features/finance-conversation.js";
 import { createFinanceConversationEvidenceApi } from "./features/finance-conversation-evidence.js";
 import { createFinanceConversationUnreadApi } from "./features/finance-conversation-unread.js";
@@ -50,6 +51,7 @@ import { createFinanceMaintenanceExecutionApi } from "./features/finance-mainten
 import { createFinanceReviewBacklogApi } from "./features/finance-review-backlog.js";
 import { createFinanceApi } from "./features/finances.js";
 import { createGoalsApiClient } from "./features/goals.js";
+import { createKnowledgeApiClient } from "./features/knowledge.js";
 import { createMailApiClient } from "./features/mail.js";
 import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
@@ -221,6 +223,7 @@ export function createApiClient(options: ClientOptions) {
     },
     ...createFinanceApi(request),
     ...createFinanceReviewBacklogApi(request),
+    ...createFinanceAttentionApi(request),
     ...createFinanceConversationApi(request),
     ...createFinanceConversationUnreadApi(request),
     ...createNativePushApi(request),
@@ -231,6 +234,7 @@ export function createApiClient(options: ClientOptions) {
     ...createAgentAccountApi(request),
     ...createCalendarApiClient(request),
     ...createGoalsApiClient(request),
+    ...createKnowledgeApiClient(request),
     ...createRitualsApiClient(request),
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),

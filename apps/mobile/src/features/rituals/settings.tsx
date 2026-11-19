@@ -12,10 +12,11 @@ import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from "react-native";
+import { Alert, Modal, Pressable, Share, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
+import { FormBody, formRow, SectionItem, SectionNote } from "../../components/forms/form-rows";
 import { FormSave } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -28,6 +29,7 @@ import { useAuth } from "../auth/context";
 import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls";
 import { prototypeParameter } from "../prototype/parameters";
 import { useSettingsRefresh } from "../settings/data";
+import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { DaySelection } from "./day-selection";
 
 let devicePromise: Promise<string> | undefined;
@@ -62,7 +64,6 @@ export function RitualsSettingsScreen() {
   return <RitualHome key={state.user?.id} />;
 }
 function RitualHome() {
-  const t = useTheme();
   const { state, session } = useAuth();
   const api = session.api();
   const client = useQueryClient();
@@ -123,27 +124,46 @@ function RitualHome() {
         error={definitions.isError}
         retry={() => void definitions.refetch()}
       />
-      {(definitions.data ? (["morning", "night"] as const) : []).map((kind) => {
-        const definition = definitions.data?.rituals.find((d) => d.kind === kind);
-        return (
-          <RecordRow
-            leading={<Icon name="clock" color={t.secondary} />}
-            key={kind}
-            title={kind === "morning" ? "Morning" : "Evening"}
-            value={
-              definition
-                ? `${new Intl.DateTimeFormat(undefined, { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(new Date(`2000-01-01T${definition.time}:00Z`))} · ${definition.enabled ? "Enabled" : "Disabled"}`
-                : "Not configured"
-            }
-            onPress={() => router.push({ pathname: "/settings/rituals/edit", params: { kind } })}
-          />
-        );
-      })}
-      <Action onPress={() => router.push("/ritual")}>Open current ritual</Action>
-      <Action onPress={() => router.push("/settings/rituals/history")}>History</Action>
-      <Action disabled={pending} onPress={() => void action()}>
-        Export ritual data
-      </Action>
+      {definitions.data && (
+        <Section title="Rituals">
+          {(["morning", "night"] as const).map((kind) => {
+            const definition = definitions.data.rituals.find((d) => d.kind === kind);
+            return (
+              <SettingsRow
+                icon="clock"
+                key={kind}
+                label={kind === "morning" ? "Morning" : "Evening"}
+                value={
+                  definition
+                    ? `${new Intl.DateTimeFormat(undefined, { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(new Date(`2000-01-01T${definition.time}:00Z`))} · ${definition.enabled ? "Enabled" : "Disabled"}`
+                    : "Not configured"
+                }
+                onPress={() =>
+                  router.push({ pathname: "/settings/rituals/edit", params: { kind } })
+                }
+              />
+            );
+          })}
+        </Section>
+      )}
+      <Section title="Records">
+        <SettingsRow
+          icon="today"
+          label="Open current ritual"
+          onPress={() => router.push("/ritual")}
+        />
+        <SettingsRow
+          icon="history"
+          label="History"
+          onPress={() => router.push("/settings/rituals/history")}
+        />
+        <SettingsActionRow
+          icon="send"
+          label="Export ritual data"
+          disabled={pending}
+          onPress={() => void action()}
+        />
+      </Section>
       <Section title="Delete data">
         {(["morning", "night"] as const).map((kind) => (
           <Action
@@ -160,11 +180,11 @@ function RitualHome() {
         ))}
       </Section>
       {confirmKind && (
-        <>
-          <Text>
+        <Section title="Confirm deletion">
+          <SectionNote>
             This permanently deletes the definition, answers and history. Type{" "}
             {confirmKind === "morning" ? "Morning" : "Evening"} to confirm.
-          </Text>
+          </SectionNote>
           <Field label="Ritual name" value={confirmation} onChange={setConfirmation} />
           <Action
             destructive
@@ -183,7 +203,7 @@ function RitualHome() {
           <Action disabled={pending} onPress={() => setConfirmKind(null)}>
             Cancel deletion
           </Action>
-        </>
+        </Section>
       )}
     </Screen>
   );
@@ -346,31 +366,25 @@ function RitualEditor({
             disabled={pending}
           />
 
-          <View style={{ paddingHorizontal: 16 }}>
-            <PlanningPicker
-              disabled={pending}
-              mode="time"
-              timeZone={state.user?.planningTimezone ?? "UTC"}
-              label="Starts at"
-              value={draft.time}
-              onChange={(time) => change({ time })}
-            />
-          </View>
-          <View style={{ paddingHorizontal: 16 }}>
-            <PlanningPicker
-              disabled={pending}
-              mode="time"
-              optional
-              timeZone={state.user?.planningTimezone ?? "UTC"}
-              label="Reminder"
-              value={draft.reminderTime}
-              onChange={(reminderTime) => change({ reminderTime })}
-            />
-          </View>
+          <PlanningPicker
+            disabled={pending}
+            mode="time"
+            timeZone={state.user?.planningTimezone ?? "UTC"}
+            label="Starts at"
+            value={draft.time}
+            onChange={(time) => change({ time })}
+          />
+          <PlanningPicker
+            disabled={pending}
+            mode="time"
+            optional
+            timeZone={state.user?.planningTimezone ?? "UTC"}
+            label="Reminder"
+            value={draft.reminderTime}
+            onChange={(reminderTime) => change({ reminderTime })}
+          />
           {!state.user?.planningTimezone && (
-            <Text style={{ color: t.secondary }}>
-              Set a timezone in Profile to save your ritual.
-            </Text>
+            <SectionNote>Set a timezone in Profile to save your ritual.</SectionNote>
           )}
         </Section>
         <Section title="Steps">
@@ -381,12 +395,8 @@ function RitualEditor({
               accessibilityLabel={`Edit step ${index + 1}: ${step.label || "New step"}`}
               disabled={pending}
               onPress={() => setEditingStep(step.id)}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                padding: 16,
-              }}
+              accessibilityState={{ disabled: pending }}
+              style={formRow}
             >
               <Text style={{ color: t.secondary, width: 24, fontSize: 15 }}>{index + 1}</Text>
               <View style={{ flex: 1 }}>
@@ -427,7 +437,7 @@ function RitualEditor({
                   label="Done"
                   onClose={() => setEditingStep(null)}
                 />
-                <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 48 }}>
+                <FormBody>
                   <Section title="Details">
                     <Field
                       disabled={pending}
@@ -519,7 +529,7 @@ function RitualEditor({
                       Remove step
                     </Action>
                   </Section>
-                </ScrollView>
+                </FormBody>
               </View>
             </Modal>
           ) : null,
@@ -549,6 +559,7 @@ function RitualEditor({
   );
 }
 function RitualHistory({ close }: { close: () => void }) {
+  const t = useTheme();
   const { state, session } = useAuth();
   const [kind, setKind] = useState("all");
   const [status, setStatus] = useState("all");
@@ -589,6 +600,7 @@ function RitualHistory({ close }: { close: () => void }) {
     blocked: denialLatch.current,
     items: history.data?.pages.flatMap((page) => page.items) ?? [],
   };
+  const rows = history.data?.pages.flatMap((page) => page.items) ?? [];
   const selectDetail = (item: RitualOccurrence) => {
     const current = selectionBoundary.current;
     if (current.blocked || !current.items.includes(item)) return;
@@ -604,7 +616,6 @@ function RitualHistory({ close }: { close: () => void }) {
     [() => history.refetch({ throwOnError: true })],
     "Ritual history refreshed",
   );
-  const t = useTheme();
   return (
     <Screen onRefresh={refreshHistory}>
       <Stack.Screen
@@ -618,124 +629,141 @@ function RitualHistory({ close }: { close: () => void }) {
       />
       {detail ? (
         <>
-          <Text style={{ color: t.ink }}>
-            {detail.definition.title} · {detail.scheduledLocalDate} · {detail.status}
-          </Text>
-          <Text style={{ color: t.secondary }}>
-            Timezone: {detail.timeZone}; revision {detail.definitionRevision}; due {detail.dueAt},
-            expires {detail.expiresAt}; settled {detail.settledAt ?? "Not settled"}; snoozed until{" "}
-            {detail.snoozedUntil ?? "None"}
-          </Text>
-          {detail.definition.steps.map((step) => (
-            <Text key={step.id} style={{ color: t.ink }}>
-              {step.label} ({step.kind}
-              {step.optional ? ", optional" : ""})
-            </Text>
-          ))}
-          {detail.responses.map((response) => (
-            <Text key={response.id} style={{ color: t.ink }}>
-              {detail.definition.steps.find((s) => s.id === response.stepId)?.label ??
-                response.stepId}
-              : {String(response.value)} · {response.submitted ? "Submitted" : "Draft"} · observed{" "}
-              {response.observedAt} · recorded {response.recordedAt}
-            </Text>
-          ))}
-          {detail.actions.map((action) => (
-            <Text key={action.id} style={{ color: t.ink }}>
-              {action.kind} · {action.outcome} · count {action.count} · observed {action.observedAt}{" "}
-              · recorded {action.recordedAt}
-            </Text>
-          ))}
-          {detail.optionalFollowUp && (
-            <Text style={{ color: t.ink }}>
-              Optional follow-up due {detail.optionalFollowUp.dueAt}:{" "}
-              {detail.optionalFollowUp.stepIds.join(", ")}
-            </Text>
+          <Section title="Occurrence">
+            <SectionNote ink>
+              {detail.definition.title} · {detail.scheduledLocalDate} · {detail.status}
+            </SectionNote>
+            <SectionNote>
+              Timezone: {detail.timeZone}; revision {detail.definitionRevision}; due {detail.dueAt},
+              expires {detail.expiresAt}; settled {detail.settledAt ?? "Not settled"}; snoozed until{" "}
+              {detail.snoozedUntil ?? "None"}
+            </SectionNote>
+          </Section>
+          <Section title="Steps">
+            {detail.definition.steps.map((step) => (
+              <SectionNote ink key={step.id}>
+                {step.label} ({step.kind}
+                {step.optional ? ", optional" : ""})
+              </SectionNote>
+            ))}
+          </Section>
+          {(detail.responses.length > 0 ||
+            detail.actions.length > 0 ||
+            !!detail.optionalFollowUp) && (
+            <Section title="Activity">
+              {detail.responses.map((response) => (
+                <SectionNote ink key={response.id}>
+                  {detail.definition.steps.find((s) => s.id === response.stepId)?.label ??
+                    response.stepId}
+                  : {String(response.value)} · {response.submitted ? "Submitted" : "Draft"} ·
+                  observed {response.observedAt} · recorded {response.recordedAt}
+                </SectionNote>
+              ))}
+              {detail.actions.map((action) => (
+                <SectionNote ink key={action.id}>
+                  {action.kind} · {action.outcome} · count {action.count} · observed{" "}
+                  {action.observedAt} · recorded {action.recordedAt}
+                </SectionNote>
+              ))}
+              {detail.optionalFollowUp && (
+                <SectionNote ink>
+                  Optional follow-up due {detail.optionalFollowUp.dueAt}:{" "}
+                  {detail.optionalFollowUp.stepIds.join(", ")}
+                </SectionNote>
+              )}
+            </Section>
           )}
         </>
       ) : (
         <>
-          <EnumChoice
-            label="Ritual"
-            value={kind}
-            options={[
-              { label: "All Rituals", value: "all" },
-              { label: "Morning", value: "morning" },
-              { label: "Evening", value: "night" },
-            ]}
-            onChange={setKind}
-          />
-          <EnumChoice
-            label="Status"
-            value={status}
-            options={[
-              "all",
-              "pending",
-              "completed",
-              "skipped",
-              "missed",
-              "cancelled_configuration",
-            ].map((value) => ({
-              value,
-              label: value
-                .split("_")
-                .map((word) => word[0]?.toUpperCase() + word.slice(1))
-                .join(" "),
-            }))}
-            onChange={setStatus}
-          />
-          <Field label="Search history" value={search} onChange={setSearch} />
-          <PlanningPicker
-            mode="date"
-            optional
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="From date"
-            value={dateFrom}
-            onChange={setDateFrom}
-          />
-          <PlanningPicker
-            label="To date"
-            mode="date"
-            optional
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            value={dateTo}
-            onChange={setDateTo}
-          />
-          <EnumChoice
-            label="Order"
-            value={sort}
-            options={[
-              { label: "Newest First", value: "newest" },
-              { label: "Oldest First", value: "oldest" },
-            ]}
-            onChange={(value) => setSort(value as "newest" | "oldest")}
-          />
+          <Section title="Filters">
+            <EnumChoice
+              label="Ritual"
+              value={kind}
+              options={[
+                { label: "All Rituals", value: "all" },
+                { label: "Morning", value: "morning" },
+                { label: "Evening", value: "night" },
+              ]}
+              onChange={setKind}
+            />
+            <EnumChoice
+              label="Status"
+              value={status}
+              options={[
+                "all",
+                "pending",
+                "completed",
+                "skipped",
+                "missed",
+                "cancelled_configuration",
+              ].map((value) => ({
+                value,
+                label: value
+                  .split("_")
+                  .map((word) => word[0]?.toUpperCase() + word.slice(1))
+                  .join(" "),
+              }))}
+              onChange={setStatus}
+            />
+            <Field label="Search history" value={search} onChange={setSearch} />
+            <PlanningPicker
+              mode="date"
+              optional
+              timeZone={state.user?.planningTimezone ?? "UTC"}
+              label="From date"
+              value={dateFrom}
+              onChange={setDateFrom}
+            />
+            <PlanningPicker
+              label="To date"
+              mode="date"
+              optional
+              timeZone={state.user?.planningTimezone ?? "UTC"}
+              value={dateTo}
+              onChange={setDateTo}
+            />
+            <EnumChoice
+              label="Order"
+              value={sort}
+              options={[
+                { label: "Newest First", value: "newest" },
+                { label: "Oldest First", value: "oldest" },
+              ]}
+              onChange={(value) => setSort(value as "newest" | "oldest")}
+            />
+          </Section>
           <ReadState
             pending={history.isPending}
             error={history.isError}
             retry={() => void history.refetch()}
           />
-          {history.data?.pages
-            .flatMap((page) => page.items)
-            .map((item) => (
-              <RecordRow
-                leading={<Icon name="clock" color={t.secondary} />}
-                key={item.id}
-                title={item.definition.title}
-                subtitle={`${item.scheduledLocalDate} · ${item.status}`}
-                onPress={() => selectDetail(item)}
-              />
-            ))}
-          {history.isSuccess && history.data.pages.every((p) => !p.items.length) && (
-            <Text style={{ color: t.ink }}>No matching history.</Text>
+          {rows.length > 0 && (
+            <Section title="History">
+              {rows.map((item) => (
+                <SectionItem key={item.id}>
+                  <RecordRow
+                    leading={<Icon name="clock" color={t.secondary} />}
+                    title={item.definition.title}
+                    subtitle={`${item.scheduledLocalDate} · ${item.status}`}
+                    onPress={() => selectDetail(item)}
+                  />
+                </SectionItem>
+              ))}
+              {history.hasNextPage && (
+                <Action
+                  disabled={history.isFetchingNextPage}
+                  onPress={() => void history.fetchNextPage()}
+                >
+                  Load more history
+                </Action>
+              )}
+            </Section>
           )}
-          {history.hasNextPage && (
-            <Action
-              disabled={history.isFetchingNextPage}
-              onPress={() => void history.fetchNextPage()}
-            >
-              Load more history
-            </Action>
+          {history.isSuccess && rows.length === 0 && (
+            <Section>
+              <SectionNote>No matching history.</SectionNote>
+            </Section>
           )}
         </>
       )}

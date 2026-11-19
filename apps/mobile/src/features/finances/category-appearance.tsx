@@ -13,7 +13,7 @@ import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
 import { errorMessage } from "../tasks/data";
 import { Action, confirm } from "../tasks/ui";
-import { categoryIcon } from "./category-presentation";
+import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { ReadState } from "./ui";
 
@@ -23,7 +23,10 @@ export function useCategoryAppearance() {
     const saved = query.data?.preferences.financeCategoryAppearance?.find(
       (entry) => entry.category === category,
     );
-    return { name: saved?.name ?? category, icon: categoryIcon(category, saved?.icon) };
+    return {
+      name: saved?.name ?? categoryLabel(category),
+      icon: categoryIcon(category, saved?.icon),
+    };
   };
   return { query, appearance };
 }

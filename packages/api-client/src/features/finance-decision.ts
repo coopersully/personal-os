@@ -66,6 +66,7 @@ export async function recordFinanceChoice(
   answer: string,
   command: string,
 ): Promise<DecisionOutcome> {
+  if (!card.transaction.revision) return "stale";
   const idempotencyKey = [
     "decision",
     card.id,

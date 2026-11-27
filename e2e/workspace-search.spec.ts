@@ -736,6 +736,11 @@ test("Mail saves full-width conversation layout and supports returning to the li
     await expectFullWidth(list);
     if (!isMobile) {
       const row = page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" });
+      const dockedSubject = await row.locator("strong").boundingBox();
+      const dockedSnippet = await row.locator(".mail-thread-row__snippet").boundingBox();
+      expect(dockedSnippet!.y).toBeGreaterThan(dockedSubject!.y);
+      await page.getByRole("button", { name: "Hide agent chat" }).click();
+      await expectFullWidth(list);
       const subject = await row.locator("strong").boundingBox();
       const preview = await row.locator(".mail-thread-row__snippet").boundingBox();
       expect(subject).not.toBeNull();

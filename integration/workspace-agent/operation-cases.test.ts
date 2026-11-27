@@ -155,6 +155,28 @@ it("requires every listed grant for multi-scope tools and hides all mutations fr
   }
 });
 
+it("exposes manager reads, publications, and specialist handoffs with their distinct grants", async () => {
+  const entries = new Map(
+    (await discoverToolDictionary()).map(({ tool, definition }) => [tool.name, definition]),
+  );
+  const operations = [
+    ["get_today_dashboard", true, ["today:read"]],
+    ["get_weekly_check_in", true, ["today:read"]],
+    ["publish_today_dashboard", false, ["today:read", "today:publish"]],
+    ["save_weekly_check_in", false, ["today:read", "today:publish"]],
+    ["propose_schedule_decision", false, ["today:publish"]],
+    ["list_specialist_requests", true, ["today:delegate"]],
+    ["ask_workspace_specialist", false, ["today:delegate", "today:publish"]],
+    ["claim_specialist_request", false, ["today:delegate"]],
+    ["answer_specialist_request", false, ["today:delegate"]],
+  ] as const;
+  for (const [name, readOnly, requiredScopes] of operations) {
+    const entry = entries.get(name);
+    expect(entry, name).toMatchObject({ readOnly, requiredScopes });
+    if (!readOnly) expect(entry?.policy, name).toBe("approved_rule");
+  }
+});
+
 it("does not publish strict intersections that forbid their own sibling arguments", async () => {
   function inspect(schema: unknown) {
     if (!schema || typeof schema !== "object") return;

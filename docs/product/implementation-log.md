@@ -21,7 +21,7 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
   from chat was answered and read back from its own workspace thread. Claude Desktop ran the
   local hourly task on this Mac. Cards settings control the morning hour and Sunday check-in.
   A routine uses the demo account’s dated, saved-location weather observation when available.
-  Small updates keep their slots and remain quiet. A changed plan adds a notice to the local
+  In an isolated PostgreSQL rehearsal, the morning worker exited after commit and before reading its acknowledgment. A new worker read the saved board and produced no duplicate notice. Small updates keep their slots and remain quiet. A changed plan adds a notice to the local
   manager conversation.
 - The shared reviews read actual proposals. Automated local tests exercise transaction read-back,
   Mail rule versioning, decision deferrals and stale replies. Weekly snapshots use planning dates
@@ -32,7 +32,7 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
   iPhone simulator signed in through the native form, opened Cards and displayed the same
   manager thread with an enabled composer. The exported PWA serves its static offline page
   and retry action from a versioned cache. Private API
-  responses stay out of the service-worker cache.
+  responses stay out of the service-worker cache. In an isolated browser profile, an upgrade between two Expo exports and rollback to the first preserved the signed-in session and a Mail draft edited on the second release, including after browser restart.
 - Production rollout, installed-client upgrades and complete legacy dependency retirement remain
   tracked in the [workstation execution plan](../superpowers/plans/2026-11-25-expo-migration.md).
 

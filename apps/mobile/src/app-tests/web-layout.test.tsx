@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { Unmatched } from "expo-router";
+import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import WebRootLayout from "../app/_layout.web";
 import NativeNotFound from "../app/+not-found";
@@ -11,6 +12,9 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 vi.mock("expo-router", () => ({
+  Navigator: ({ children }: PropsWithChildren) => (
+    <div data-testid="expo-navigator">{children}</div>
+  ),
   Unmatched: () => <p>unmatched</p>,
   usePathname: () => "/tasks",
   Slot: () => null,
@@ -24,9 +28,11 @@ vi.mock("@personal-os/web/expo-host", () => ({ ExpoWebHost: () => <main>shared w
 
 afterEach(cleanup);
 
-it("renders the shared web UI as the web root", () => {
+it("keeps the shared web shell inside the Expo navigator", () => {
   render(<WebRootLayout />);
-  expect(screen.getByText("shared web ui")).toBeTruthy();
+  expect(within(screen.getByTestId("expo-navigator")).getByRole("main")).toHaveTextContent(
+    "shared web ui",
+  );
 });
 
 it("leaves unmatched web paths to the shared web UI", () => {

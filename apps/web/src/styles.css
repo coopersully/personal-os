@@ -9124,6 +9124,17 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
   .app-shell:has(> .agent-chat-preview) > .workspace {
     contain: layout;
   }
+  /* A finished route transition must release its transform so actions stay fixed while scrolling. */
+  .app-shell:has(> .agent-chat-preview) .workspace-route[data-direction] {
+    animation-fill-mode: backwards;
+  }
+}
+
+@media (max-width: 900px) {
+  /* Give the chat launcher its own row above the workspace actions and bottom dock. */
+  .app-shell:has(.floating-action-region) > [data-slot="sheet-trigger"] {
+    bottom: calc(var(--floating-action-bottom) + 3.75rem);
+  }
 }
 
 .agent-chat-preview > .agent-chat-resize { position: absolute; inset-inline-start: 0; top: 0; background: transparent; }

@@ -900,7 +900,18 @@ test("Finance consolidates contextual controls and preserves responsive creation
     ["/finances/plan", "Budget controls", "Budget buckets"],
     ["/finances/cashflow", "Cash flow views", "Cash flow view"],
   ] as const) {
-    await page.goto(path);
+    if (!isMobile && path === "/finances/transactions") {
+      await page.getByRole("link", { name: "Finances", exact: true }).click();
+      await page
+        .getByRole("navigation", { name: "Money", exact: true })
+        .getByRole("link", { name: "Transactions", exact: true })
+        .click();
+      await expectFloatingActionInWorkspace(
+        page.getByRole("button", { name: action, exact: true }),
+      );
+    } else {
+      await page.goto(path);
+    }
     await expect(page.getByRole("button", { name: action, exact: true })).toBeVisible();
     if (group) await expect(header.getByRole("group", { name: group, exact: true })).toBeVisible();
     if (path === "/finances/plan") {

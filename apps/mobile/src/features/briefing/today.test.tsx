@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { defaultTodayComposition, resolveTodayDashboard } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -22,10 +23,14 @@ vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {
     ...native,
-    View: ({ children, onLayout }: PropsWithChildren<{ onLayout?: (event: unknown) => void }>) => (
+    View: ({
+      children,
+      onLayout,
+      accessibilityLabel,
+    }: PropsWithChildren<{ accessibilityLabel?: string; onLayout?: (event: unknown) => void }>) => (
       <div>
         {children}
-        {onLayout && (
+        {onLayout && accessibilityLabel !== "Today cards" && (
           <button
             type="button"
             onClick={() => onLayout({ nativeEvent: { layout: { height: 320 } } })}
@@ -79,6 +84,8 @@ vi.mock("../mail/reader", () => ({
     </div>
   ),
 }));
+vi.mock("./weekly-check-in", () => ({ WeeklyCheckIn: () => null }));
+vi.mock("../decisions/finance-decisions", () => ({ FinanceDecisions: () => null }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
 vi.mock("./live-data", () => ({ useTodayData: () => h.data }));
 vi.mock("./sky-context", () => ({
@@ -92,6 +99,7 @@ vi.mock("./sky-context", () => ({
 const query = <T,>(data?: T) => ({ data, isPending: false, isError: false });
 function data() {
   return {
+    board: query(resolveTodayDashboard("2026-11-09", 0, {}, defaultTodayComposition, false)),
     timezone: "UTC",
     now: new Date("2026-11-09T12:00:00Z"),
     updatedAt: Date.parse("2026-11-09T11:59:00Z"),

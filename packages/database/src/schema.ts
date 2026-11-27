@@ -63,6 +63,7 @@ import type {
   MaterialSourceReference,
   NotificationDeliveryState,
   NotificationPreferences,
+  SpecialistWorkspace,
   TaskContainerAvailability,
   TaskLifecycle,
   TaskListIcon,
@@ -74,7 +75,10 @@ import type {
   TextMessageStatus,
   TextOccurredAtSource,
   Theme,
+  TodayComposition,
+  TodayOverrides,
   TransactionDirection,
+  WeeklyReview,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -133,6 +137,118 @@ export const users = pgTable("users", {
     .default(17 * 60),
   ...timestamps,
 });
+
+export const todayDashboardSettings = pgTable(
+  "today_dashboard_settings",
+  {
+    weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
+    morningHour: integer("morning_hour").notNull().default(8),
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull().default(0),
+    preferences: jsonb("preferences").$type<TodayOverrides>().notNull().default({}),
+  },
+  (t) => [
+    check("today_dashboard_settings_morning_hour_check", sql`${t.morningHour} between 0 and 23`),
+  ],
+);
+export const managerSpecialistRequests = pgTable(
+  "manager_specialist_requests",
+  {
+    id: uuid("id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<SpecialistWorkspace>().notNull(),
+    prompt: text("prompt").notNull(),
+    answer: text("answer"),
+    lease: uuid("lease"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    index("manager_specialist_requests_thread").on(t.userId, t.workspace, t.createdAt, t.id),
+  ],
+);
+export const todayWeeklyReviews = pgTable(
+  "today_weekly_reviews",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodStart: text("period_start").notNull(),
+    snapshot: jsonb("snapshot").$type<WeeklyReview>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.periodStart] })],
+);
+
+export const workspaceDecisionDeferrals = pgTable(
+  "workspace_decision_deferrals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<"finances" | "mail" | "calendar" | "tasks">().notNull(),
+    id: uuid("decision_id").notNull(),
+    revision: text("revision").notNull(),
+    planningDate: date("planning_date").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace, table.id] }),
+    check(
+      "workspace_decision_deferrals_workspace_check",
+      sql`${table.workspace} IN ('finances','mail','tasks','calendar')`,
+    ),
+  ],
+);
+
+export const workspaceScheduleProposals = pgTable(
+  "workspace_schedule_proposals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: uuid("id").notNull(),
+    sourceId: uuid("source_id").notNull(),
+    workspace: text("workspace").$type<"tasks" | "calendar">().notNull(),
+    proposal: jsonb("proposal").$type<import("@personal-os/domain").ScheduleProposal>().notNull(),
+    status: text("status")
+      .$type<"pending" | "accepted" | "declined" | "stale">()
+      .default("pending")
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    check(
+      "workspace_schedule_proposals_workspace_check",
+      sql`${t.workspace} IN ('tasks','calendar')`,
+    ),
+    check(
+      "workspace_schedule_proposals_status_check",
+      sql`${t.status} IN ('pending','accepted','declined','stale')`,
+    ),
+    index("workspace_schedule_pending_idx")
+      .on(t.userId, t.workspace, t.createdAt)
+      .where(sql`${t.status}='pending'`),
+  ],
+);
+
+export const todayDashboardDays = pgTable(
+  "today_dashboard_days",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("planning_date").notNull(),
+    composition: jsonb("composition").$type<TodayComposition>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.date] })],
+);
 
 type MaintenanceSafeError = { code: string; message: string };
 
@@ -1359,6 +1475,7 @@ export const mailRules = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     profileId: uuid("profile_id").references(() => domainProfiles.id, { onDelete: "set null" }),
     name: text("name").notNull(),
+    declinedVersion: integer("declined_version"),
     legacyQuery: text("query").notNull().default("__ilo_rule_v2__"),
     legacyAction: text("action").$type<LegacyMailRuleAction>().notNull().default("archive"),
     description: text("description").notNull().default(""),
@@ -4409,7 +4526,7 @@ export const textMessages = pgTable(
   ],
 );
 
-/** Created only by the validated inbound webhook, never from a public message or SID assertion. */
+/** Admission of an inbound message from the signed SMS webhook or authenticated web conversation. The message records its origin. */
 export const textInboundClaims = pgTable(
   "text_inbound_claims",
   {

@@ -29,6 +29,18 @@ Today is the cross-workspace operating surface, not a fifth workspace. It presen
 commitments, decisions, exceptions, and completed work that matter now without flattening the four
 workspace models into one generic record type.
 
+## Shared agent conversation
+
+The target is a manager conversation available across windows. Each specialist retains
+its own agent, conversation, and schedule. The manager can read authorized specialist
+threads, send free-form requests, follow up across workspaces, and bring decisions back
+to the person. Specialist actions obey their existing permissions and approval rules.
+
+The externally scheduled manager runs each morning. It reads current workspace records
+and available specialist results, publishes Today at a Glance, and notifies the person.
+During the day it updates the brief quietly unless a decision is needed, waiting matters,
+or the person's plans for today change.
+
 ## Workspace summary
 
 | Workspace | Primary purpose | Meaning of maintained |

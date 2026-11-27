@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { type ReactNode, useContext } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
 import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
+import { ExpoWorkspaceContext } from "../../components/expo-workspace";
 import { MailLayoutControl } from "./layout-control";
 import { isMailListScope, mailListScopeFromSearch, mailListScopeParams } from "./mail";
 export function MailAppBarControls({
@@ -21,6 +22,11 @@ export function MailAppBarControls({
   search: ReactNode;
   accounts: ReactNode;
 }) {
+  const host = useContext(ExpoWorkspaceContext);
+  const { pathname, search: query } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const shared = host?.owns(pathname, query);
+  const returnToShared = !!host && params.get("layout") === "desktop";
   return (
     <div className="mail-app-bar__controls">
       {search}
@@ -28,7 +34,22 @@ export function MailAppBarControls({
       {sync}
       <WorkspaceHeaderControls label="Mail page controls">
         <WorkspaceHeaderOptions>
-          <MailLayoutControl />
+          {!shared && <MailLayoutControl />}
+          {returnToShared && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                setParams((current) => {
+                  const next = new URLSearchParams(current);
+                  next.delete("layout");
+                  return next;
+                })
+              }
+            >
+              Shared layout
+            </Button>
+          )}
         </WorkspaceHeaderOptions>
       </WorkspaceHeaderControls>
     </div>

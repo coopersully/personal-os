@@ -48,6 +48,9 @@ vi.mock("../auth/context", () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
     session: {
       api: () => ({
+        getDailyBrief: h.read,
+        getTodayDashboard: h.read,
+        listGoals: h.read,
         listTaskWorkspace: h.read,
         getFinanceReviewQueue: h.read,
         getFinanceBudgetStatus: h.read,
@@ -140,7 +143,7 @@ it("refreshes on foreground, releases its listener, and does not query without a
   act(() => h.listener?.("inactive"));
   expect(h.read).not.toHaveBeenCalled();
   await act(async () => h.listener?.("active"));
-  expect(h.read).toHaveBeenCalledTimes(11);
+  expect(h.read).toHaveBeenCalledTimes(14);
   view.unmount();
   expect(h.remove).toHaveBeenCalledOnce();
   h.read.mockClear();

@@ -18,10 +18,16 @@ export const financeReviewReasonSchema = z.enum([
 ]);
 export type FinanceReviewReason = z.infer<typeof financeReviewReasonSchema>;
 
+const financeSourceRevision = z.string().regex(/^[1-9]\d{0,18}$/);
 export const financeInboxCaseSchema = z.object({
+  revision: z
+    .string()
+    .regex(/^[1-9]\d{0,18}$/)
+    .optional(),
   transactionId: idSchema.optional(),
   context: z
     .object({
+      revision: financeSourceRevision.optional(),
       accountId: idSchema,
       accountName: z.string(),
       institution: z.string(),
@@ -97,6 +103,11 @@ export const financeReviewResolutionSchema = z.discriminatedUnion("type", [
 export type FinanceReviewResolution = z.infer<typeof financeReviewResolutionSchema>;
 
 export const answerFinanceReviewInputSchema = z.object({
+  expectedTransactionRevision: financeSourceRevision.optional(),
+  expectedRevision: z
+    .string()
+    .regex(/^[1-9]\d{0,18}$/)
+    .optional(),
   answer: z.string().trim().min(1).max(10_000),
   idempotencyKey: z.string().trim().min(1).max(200),
   resolution: financeReviewResolutionSchema,

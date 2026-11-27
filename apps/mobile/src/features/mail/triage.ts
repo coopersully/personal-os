@@ -216,7 +216,8 @@ export function useMailTriage() {
       const target = String(query.queryKey[3]);
       // A conversation that was snoozed joins Snoozed alone; one whose snooze ended leaves it.
       const left = confirmed
-        ? leftMailTarget(target, thread.mailboxIds, confirmed.mailboxIds)
+        ? (target === "unread" && !confirmed.unread) ||
+          leftMailTarget(target, thread.mailboxIds, confirmed.mailboxIds)
         : asleep === (target !== "snoozed");
       // A confirmed Undo puts the row back where it was taken from without waiting on the read
       // below: a restore into the inbox and its mailbox, unless the conversation is snoozed and
@@ -224,6 +225,7 @@ export function useMailTriage() {
       // read: it may not match.
       const back =
         !query.queryKey[4] &&
+        (!Array.isArray(query.queryKey[5]) || query.queryKey[5].includes(after.accountId)) &&
         (action === "restore"
           ? !asleep &&
             (target === "inbox" ||

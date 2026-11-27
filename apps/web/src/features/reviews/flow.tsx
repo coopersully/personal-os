@@ -1,7 +1,7 @@
 import type { AgentAccessDomain, AgentAccessWorkItem } from "@personal-os/domain";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { QueryFeedback } from "@/components/async-state";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import {
@@ -64,7 +64,13 @@ export async function loadReviewSession(workspace: AgentAccessDomain, signal?: A
   return { items, unavailable };
 }
 
-export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | undefined }) {
+export function ReviewFlowHost({
+  workspace,
+  demo = false,
+}: {
+  workspace: AgentAccessDomain | undefined;
+  demo?: boolean;
+}) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("review");
   if (
@@ -73,7 +79,9 @@ export function ReviewFlowHost({ workspace }: { workspace: AgentAccessDomain | u
     (workspace === "finances" && ["all", "needs_review", "resolved"].includes(requested))
   )
     return null;
-  return (
+  return demo && requested === "open" ? (
+    <Navigate replace to={`/${workspace}/decisions`} />
+  ) : (
     <ReviewFlow
       key={`${workspace}:${requested}`}
       workspace={workspace}

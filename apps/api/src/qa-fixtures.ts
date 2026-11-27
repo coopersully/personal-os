@@ -23,6 +23,8 @@ import {
   financeClassificationDecisions,
   financeConversationMessages,
   financeConversations,
+  financeEconomicEvents,
+  financeEventTransactions,
   financeGoals,
   financeIncomeStreams,
   financeMerchantAliases,
@@ -57,6 +59,7 @@ import {
   taskProjects,
   users,
   workspaceMaintenanceRuns,
+  workspaceScheduleProposals,
 } from "@personal-os/database";
 import { addLocalDays, localDateAt, localDateTimeToUtc, localDateToIso } from "@personal-os/domain";
 import { and, eq, inArray, or } from "drizzle-orm";
@@ -232,6 +235,9 @@ type FixtureData = {
   financeConversations: Array<typeof financeConversations.$inferInsert>;
   financeConversationMessages: Array<typeof financeConversationMessages.$inferInsert>;
   financeReviewBatchRuns: Array<typeof financeReviewBatchRuns.$inferInsert>;
+  financeEventTransactions: Array<typeof financeEventTransactions.$inferInsert>;
+  financeEconomicEvents: Array<typeof financeEconomicEvents.$inferInsert>;
+  workspaceScheduleProposals: Array<typeof workspaceScheduleProposals.$inferInsert>;
   financeReviewCases: Array<typeof financeReviewCases.$inferInsert>;
   financeTransactionCoverage: (typeof financeTransactionCoverage.$inferInsert)[];
   financeTransactions: Array<typeof financeTransactions.$inferInsert>;
@@ -290,6 +296,9 @@ function emptyFixtureData(): FixtureData {
     financeProfiles: [],
     financeRecurringObligations: [],
     financeReviewBatchRuns: [],
+    financeEventTransactions: [],
+    financeEconomicEvents: [],
+    workspaceScheduleProposals: [],
     financeReviewCases: [],
     financeConversations: [],
     financeConversationMessages: [],
@@ -1747,6 +1756,35 @@ function addLoadedWorkspace(
     updatedAt: now,
     userId: account.id,
   });
+  const subscriptionEventId = fixtureId(account, 9720);
+  data.financeEconomicEvents.push({
+    id: subscriptionEventId,
+    userId: account.id,
+    kind: "purchase",
+    stableKey: "fixture:figma-subscription",
+  });
+  data.financeEventTransactions.push({
+    economicEventId: subscriptionEventId,
+    transactionId: transaction(4),
+    userId: account.id,
+  });
+  data.financeReviewCases.push({
+    id: fixtureId(account, 9721),
+    userId: account.id,
+    economicEventId: subscriptionEventId,
+    transactionId: transaction(4),
+    stableKey: "fixture:figma-subscription:category",
+    reason: "low_confidence",
+    reasonCode: "category_ambiguity",
+    status: "open",
+    proposedResolution: { type: "confirm_classification", categoryId: subscriptionsCategoryId },
+    rationale: "This matches your recurring software subscription.",
+    impactAmount: 1999,
+    createdAt: ago(4),
+    updatedAt: now,
+    firstSeenAt: ago(4),
+    lastSeenAt: now,
+  });
   data.financeCategoryRules.push({
     category: "Groceries",
     createdAt: ago(24 * 20),
@@ -1902,6 +1940,38 @@ function addLoadedWorkspace(
       userId: account.id,
     },
   );
+  const proposals = [
+    {
+      id: fixtureId(account, 9722),
+      workspace: "tasks" as const,
+      sourceId: fixtureId(account, 201),
+      title: "Draft weekly product update",
+      expectedSourceRevision: "1",
+      previousAt: null,
+      endsAt: null,
+      scheduledAt: at(today, 14 * 60).toISOString(),
+      reason: "Reserve time to write the weekly update.",
+    },
+    {
+      id: fixtureId(account, 9723),
+      workspace: "calendar" as const,
+      sourceId: fixtureId(account, 109),
+      title: "Roadmap check-in",
+      expectedSourceRevision: now.toISOString(),
+      previousAt: at(today, 10 * 60 + 35).toISOString(),
+      endsAt: at(today, 16 * 60 + 15).toISOString(),
+      scheduledAt: at(today, 15 * 60 + 30).toISOString(),
+      reason: "Avoid the overlap with the research debrief.",
+    },
+  ];
+  for (const proposal of proposals)
+    data.workspaceScheduleProposals.push({
+      userId: account.id,
+      id: proposal.id,
+      workspace: proposal.workspace,
+      sourceId: proposal.sourceId,
+      proposal: { ...proposal, timezone, status: "pending" },
+    });
   return { reviewTransactionId: transaction(5) };
 }
 
@@ -2394,6 +2464,12 @@ export async function loadQaFixtures(
       await transaction
         .insert(financeClassificationDecisions)
         .values(data.financeClassificationDecisions);
+    if (data.financeEconomicEvents.length)
+      await transaction.insert(financeEconomicEvents).values(data.financeEconomicEvents);
+    if (data.financeEventTransactions.length)
+      await transaction.insert(financeEventTransactions).values(data.financeEventTransactions);
+    if (data.workspaceScheduleProposals.length)
+      await transaction.insert(workspaceScheduleProposals).values(data.workspaceScheduleProposals);
     if (data.financeReviewCases.length)
       await transaction.insert(financeReviewCases).values(data.financeReviewCases);
     if (data.financeReviewBatchRuns.length)

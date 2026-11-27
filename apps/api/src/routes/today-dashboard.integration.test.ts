@@ -1,0 +1,321 @@
+import { resolve } from "node:path";
+import {
+  createDatabaseClient,
+  type DatabaseClient,
+  goals,
+  migrateDatabase,
+  reminders,
+  users,
+} from "@personal-os/database";
+import type { TodayDashboard } from "@personal-os/domain";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { Hono } from "hono";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { errorResponse } from "../errors.js";
+import { createTaskService } from "../task-service.js";
+import type { AppEnv, Principal } from "../types.js";
+import { registerSpecialistRequests } from "./specialist-requests.js";
+import { registerTodayDashboard } from "./today-dashboard.js";
+import { registerWeeklyReview } from "./weekly-review.js";
+
+let container: StartedPostgreSqlContainer, database: DatabaseClient, owner: string, other: string;
+let clock = new Date("2026-11-01T17:00:00Z");
+beforeAll(async () => {
+  container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+  database = createDatabaseClient(container.getConnectionUri());
+  await migrateDatabase(database.db, resolve("packages/database/migrations"));
+  const rows = await database.db
+    .insert(users)
+    .values(
+      ["first", "second"].map((name) => ({
+        displayName: name,
+        email: name + "@example.test",
+        passwordHash: "unused",
+        planningTimezone: "America/Chicago",
+      })),
+    )
+    .returning();
+  owner = rows[0]!.id;
+  other = rows[1]!.id;
+}, 120000);
+afterAll(async () => {
+  await database?.close();
+  await container?.stop();
+});
+function session(
+  userId: string,
+  actorType: Principal["actorType"] = "user",
+  scopes: Principal["scopes"] = new Set(["today:read", "today:publish"]),
+  notify?: Parameters<typeof registerTodayDashboard>[3],
+) {
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("principal", { userId, actorId: userId, actorType, scopes });
+    await next();
+  });
+  app.onError(errorResponse);
+  registerWeeklyReview(
+    app,
+    database.db,
+    () => clock,
+    createTaskService({ db: database.db, now: () => clock, movePreviewSecret: "test-secret" }),
+  );
+  registerTodayDashboard(app, database.db, () => clock, notify);
+  return (method = "GET", body?: Record<string, unknown>) =>
+    app.request(
+      "/v1/today/" +
+        (method === "PATCH"
+          ? body && "morningHour" in body
+            ? "morning-time"
+            : "preferences"
+          : "dashboard"),
+      {
+        method,
+        ...(body
+          ? { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }
+          : {}),
+      },
+    );
+}
+it("serializes user and manager edits, keeps explicit pins, scopes reads and expires only daily overrides at planning midnight", async () => {
+  const notices: string[] = [];
+  const request = session(owner),
+    agent = session(owner, "agent", undefined, async (_tx, _user, kind) => {
+      notices.push(kind);
+    });
+  const read = async () => (await (await request()).json()) as TodayDashboard;
+  let board = await read();
+  const update = async (method: string, body: Record<string, unknown>) => {
+    const res = await (method === "PUT" ? agent : request)(method, {
+      date: board.date,
+      revision: board.revision,
+      ...body,
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    board = (await res.json()) as TodayDashboard;
+  };
+  await update("PUT", {
+    reason: "morning",
+    cards: ["schedule", "weather", "money"],
+    summaries: { note: "Morning" },
+  });
+  expect(notices).toEqual(["morning"]);
+  const workspaceReader: Principal["scopes"] = new Set([
+    "today:read",
+    "automations:read",
+    "tasks:read",
+    "reminders:read",
+    "goals:read",
+    "finances:read",
+    "mail:read",
+    "calendar:read",
+  ]);
+  expect(
+    (await (await session(owner, "agent", workspaceReader)()).json()).composition.summaries,
+  ).toEqual({});
+  expect(
+    (
+      await (
+        await session(owner, "agent", new Set([...workspaceReader, "today:delegate"]))()
+      ).json()
+    ).composition.summaries.note,
+  ).toBe("Morning");
+  expect(board.weeklyReviewEnabled).toBe(true);
+  await update("PATCH", { weeklyReviewEnabled: false });
+  expect(board.morningHour).toBe(8);
+  const hourEdit = { date: board.date, revision: board.revision, morningHour: 7 };
+  expect((await agent("PATCH", hourEdit)).status).toBe(403);
+  await update("PATCH", { morningHour: 7 });
+  expect((await request("PATCH", hourEdit)).status).toBe(409);
+  await update("PATCH", { card: "weather", action: "pin" });
+  await update("PATCH", { card: "money", action: "hide" });
+  await update("PATCH", { card: "mail", action: "always" });
+  const race = await Promise.all([
+    request("PATCH", { date: board.date, revision: board.revision, card: "tasks", action: "show" }),
+    agent("PUT", {
+      date: board.date,
+      revision: board.revision,
+      cards: ["mail", "money", "schedule"],
+      reason: "plans_changed",
+      summaries: {},
+    }),
+  ]);
+  expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+  board = await read();
+  await update("PUT", {
+    reason: "plans_changed",
+    cards: ["money", "mail", "note", "schedule"],
+    summaries: { note: "Changed" },
+  });
+  expect(board.slots[1]).toBe("weather");
+  expect(board.slots).not.toContain("mail");
+  expect(board.slots).not.toContain("money");
+  const order = board.slots;
+  await update("PUT", {
+    reason: "content_update",
+    cards: ["money"],
+    summaries: { note: "New details" },
+  });
+  expect(board.slots).toEqual(order);
+  expect(notices.at(-1)).toBe("plans_changed");
+  const noticeCount = notices.length;
+  board = await read();
+  await update("PUT", { ...board.composition, reason: "plans_changed" });
+  expect(notices).toHaveLength(noticeCount);
+  expect((await agent("PATCH", {})).status).toBe(403);
+  expect((await session(owner, "agent", new Set(["today:read"]))("PUT", {})).status).toBe(403);
+  expect((await (await session(other)()).json()).preferences).toEqual({});
+  clock = new Date("2026-11-02T06:01:00Z");
+  board = await read();
+  expect(board.date).toBe("2026-11-02");
+  expect(board.morningHour).toBe(7);
+  expect(board.weeklyReviewEnabled).toBe(false);
+  expect(board.slots[1]).toBe("weather");
+  expect(board.slots).toContain("money");
+  expect(board.slots).not.toContain("mail");
+});
+it("snapshots a completed local week across DST and filters stored sources again on read", async () => {
+  clock = new Date("2026-11-08T14:00:00Z");
+  await database.db.insert(reminders).values([
+    {
+      userId: owner,
+      title: "Due on Sunday",
+      kind: "reminder",
+      dueAt: new Date("2026-11-01T05:30:00Z"),
+      completedAt: new Date("2026-11-07T22:00:00Z"),
+    },
+    {
+      userId: owner,
+      title: "Still open",
+      kind: "reminder",
+      dueAt: new Date("2026-11-08T05:59:00Z"),
+    },
+    {
+      userId: owner,
+      title: "Next week",
+      kind: "reminder",
+      dueAt: new Date("2026-11-08T06:00:00Z"),
+    },
+  ]);
+  await database.db.insert(goals).values({ userId: owner, title: "Run three times", progress: 50 });
+  const app = new Hono<AppEnv>();
+  let principal: Principal = {
+    userId: owner,
+    actorId: owner,
+    actorType: "agent",
+    scopes: new Set(["today:read", "today:publish", "reminders:read", "goals:read"]),
+  };
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    c.set("requestId", crypto.randomUUID());
+    await next();
+  });
+  app.onError(errorResponse);
+  registerWeeklyReview(
+    app,
+    database.db,
+    () => clock,
+    createTaskService({ db: database.db, now: () => clock, movePreviewSecret: "test-secret" }),
+  );
+  const path = "/v1/today/weekly-review";
+  const ownerRequest = session(owner);
+  const changeCheckIn = async (enabled: boolean) => {
+    const { date, revision } = await (await ownerRequest()).json();
+    expect(
+      (await ownerRequest("PATCH", { date, revision, weeklyReviewEnabled: enabled })).status,
+    ).toBe(200);
+  };
+  await changeCheckIn(false);
+  expect((await app.request(path, { method: "POST" })).status).toBe(409);
+  await changeCheckIn(true);
+  expect((await app.request(path, { method: "POST" })).status).toBe(403);
+  expect(await (await app.request(path)).json()).toMatchObject({
+    saved: false,
+    tasks: null,
+    financeGoals: null,
+  });
+  principal = {
+    ...principal,
+    scopes: new Set([...principal.scopes, "tasks:read", "finances:read"]),
+  };
+  const saved = await (await app.request(path, { method: "POST" })).json();
+  expect(saved).toMatchObject({
+    periodStart: "2026-11-01",
+    periodEnd: "2026-11-07",
+    reminders: { due: 2, completedByEnd: 1, completedDuringWeek: 1 },
+    goals: [{ title: "Run three times", progress: 50 }],
+    tasks: { due: 0 },
+    financeGoals: [],
+  });
+  principal = {
+    ...principal,
+    actorType: "user",
+    scopes: new Set(["today:read", "reminders:read", "tasks:write"]),
+  };
+  const accept = () =>
+    app.request(path + "/carry-forward", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ periodStart: saved.periodStart, kind: "reminders" }),
+    });
+  const accepted = await (await accept()).json();
+  expect(accepted.task, JSON.stringify(accepted)).toBeDefined();
+  expect(accepted.task.title).toContain("unfinished reminders");
+  expect((await (await accept()).json()).task.id).toBe(accepted.task.id);
+  clock = new Date("2026-11-15T15:00:00Z");
+  principal = { ...principal, scopes: new Set(["today:read"]) };
+  expect(await (await app.request(path + "?periodStart=2026-11-01")).json()).toMatchObject({
+    tasks: null,
+    goals: null,
+    observedAt: saved.observedAt,
+  });
+  principal = { ...principal, userId: other };
+  expect((await app.request(path + "?periodStart=2026-11-01")).status).toBe(404);
+});
+it("allows one specialist answer per request, recovers an expired claim, and isolates workspace threads", async () => {
+  const id = crypto.randomUUID();
+  let principal: Principal = {
+    userId: owner,
+    actorId: owner,
+    actorType: "agent",
+    scopes: new Set(["today:delegate", "today:publish", "tasks:read", "tasks:write"]),
+  };
+  const app = new Hono<AppEnv>();
+  app.use("*", async (c, next) => {
+    c.set("principal", principal);
+    c.set("requestId", crypto.randomUUID());
+    await next();
+  });
+  app.onError(errorResponse);
+  registerSpecialistRequests(app, database.db, () => clock);
+  const path = "/v1/today/specialists/tasks/requests";
+  const call = (method: string, url: string, body?: unknown) =>
+    app.request(url, {
+      method,
+      ...(body
+        ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } }
+        : {}),
+    });
+  expect((await call("POST", path, { id, prompt: "Review tomorrow’s tasks" })).status).toBe(200);
+  expect((await call("POST", path, { id, prompt: "Different request" })).status).toBe(409);
+  const claim = await (await call("POST", path + "/" + id + "/claim")).json();
+  expect(claim.lease).toBeTruthy();
+  expect((await call("POST", path + "/" + id + "/claim")).status).toBe(409);
+  clock = new Date(clock.getTime() + 360000);
+  const next = await (await call("POST", path + "/" + id + "/claim")).json();
+  const result = { lease: next.lease, answer: "There are two tasks to review." };
+  expect(
+    (await call("PUT", path + "/" + id + "/result", { ...result, lease: claim.lease })).status,
+  ).toBe(409);
+  for (let i = 0; i < 2; i++)
+    expect(await (await call("PUT", path + "/" + id + "/result", result)).json()).toMatchObject({
+      status: "answered",
+      answer: result.answer,
+    });
+  expect((await (await call("GET", path)).json()).requests).toHaveLength(1);
+  expect((await call("GET", path.replace("tasks", "mail"))).status).toBe(403);
+  principal = { ...principal, userId: other };
+  expect((await (await call("GET", path)).json()).requests).toEqual([]);
+  principal = { ...principal, scopes: new Set(["tasks:read"]) };
+  expect((await call("GET", path)).status).toBe(403);
+});

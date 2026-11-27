@@ -1,0 +1,534 @@
+import {
+  applyFinanceDecision,
+  applyMailDecision,
+  applyScheduleDecision,
+  type FinanceDecision,
+  type FinanceDecisionReply,
+  readFinanceDecisions,
+  readMailDecisions,
+} from "@personal-os/api-client/decisions";
+import type { MailRule, ScheduleProposal, WorkspaceDecisionRef } from "@personal-os/domain";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { Animated, PanResponder, Pressable, Text, View } from "react-native";
+import { toast } from "sonner-native";
+import { Icon } from "../../components/icons";
+import { useTheme, workspaceColor } from "../../theme";
+import { useFinance } from "../finances/data";
+import { formatMoney } from "../finances/presentation";
+import { ReadState } from "../finances/ui";
+import { FinanceChoiceEditor } from "./finance-choice-editor";
+import { RuleEvidence } from "./mail-rule";
+
+export {
+  answerFinanceDecisionReply,
+  type FinanceDecisionReply,
+} from "@personal-os/api-client/decisions";
+
+type Decision = WorkspaceDecisionRef &
+  (
+    | { workspace: "mail"; rule: MailRule }
+    | { workspace: "finances"; review: FinanceDecision }
+    | { workspace: "tasks" | "calendar"; schedule: ScheduleProposal }
+  );
+type Props = {
+  replyRef?: Ref<FinanceDecisionReply>;
+  list?: boolean;
+  workspace?: WorkspaceDecisionRef["workspace"] | undefined;
+};
+function refId(card: WorkspaceDecisionRef) {
+  return [card.workspace, card.id, card.revision].join(":");
+}
+function timeLabel(value: string, zone: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: zone,
+    timeZoneName: "short",
+  }).format(new Date(value));
+}
+function title(card: Decision) {
+  if ("schedule" in card)
+    return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
+  return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
+}
+export function FinanceDecisions(props: Props) {
+  return (
+    <WorkspaceDecisions
+      {...props}
+      workspace={props.workspace ?? (props.list ? "finances" : undefined)}
+    />
+  );
+}
+
+export function WorkspaceDecisions({ replyRef, list = false, workspace }: Props) {
+  const { api, owner } = useFinance();
+  const client = useQueryClient(),
+    t = useTheme();
+  const show = (w: WorkspaceDecisionRef["workspace"]) => !workspace || workspace === w;
+  const settings = {
+    enabled: Boolean(owner),
+    refetchInterval: 15_000,
+    meta: { scopedReadFeedback: true },
+  };
+  const finance = useQuery({
+    ...settings,
+    enabled: !!owner && show("finances"),
+    queryKey: ["decisions", owner, "finances"],
+    queryFn: () => readFinanceDecisions(api),
+  });
+  const mail = useQuery({
+    ...settings,
+    enabled: !!owner && show("mail"),
+    queryKey: ["decisions", owner, "mail"],
+    queryFn: () => readMailDecisions(api),
+  });
+  const calendar = useQuery({
+    ...settings,
+    enabled: !!owner && show("calendar"),
+    queryKey: ["decisions", owner, "calendar"],
+    queryFn: () => api.listScheduleProposals("calendar"),
+  });
+  const tasks = useQuery({
+    ...settings,
+    enabled: !!owner && show("tasks"),
+    queryKey: ["decisions", owner, "tasks"],
+    queryFn: () => api.listScheduleProposals("tasks"),
+  });
+  const deferrals = useQuery({
+    ...settings,
+    queryKey: ["decisions", owner, "deferred"],
+    queryFn: () => api.listDecisionDeferrals(),
+  });
+  const [selected, setSelected] = useState("");
+  const [deferring, setDeferring] = useState(false);
+  useEffect(() => {
+    if (!owner || typeof BroadcastChannel !== "function") return;
+    const channel = new BroadcastChannel("nohmi.decisions");
+    channel.onmessage = ({ data }) => {
+      if (data === owner) void client.invalidateQueries({ queryKey: ["decisions", owner] });
+    };
+    return () => channel.close();
+  }, [client, owner]);
+  async function refresh() {
+    if (typeof BroadcastChannel === "function") {
+      const c = new BroadcastChannel("nohmi.decisions");
+      c.postMessage(owner);
+      c.close();
+    }
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["finances", owner] }),
+      client.invalidateQueries({ queryKey: ["calendar", owner] }),
+      client.invalidateQueries({ queryKey: ["tasks"] }),
+    ]);
+  }
+  const deferred = new Set(deferrals.data?.deferred.map(refId));
+  const rows: Decision[] = [
+    ...(!show("finances") ? [] : (finance.data ?? [])).map((review) => ({
+      workspace: "finances" as const,
+      id: review.id,
+      revision: review.revision,
+      review,
+    })),
+    ...(!show("mail") ? [] : (mail.data ?? [])).map((rule) => ({
+      workspace: "mail" as const,
+      id: rule.id,
+      revision: String(rule.version),
+      rule,
+    })),
+    ...[
+      ...(show("calendar") ? (calendar.data ?? []) : []),
+      ...(show("tasks") ? (tasks.data ?? []) : []),
+    ].map((schedule) => ({
+      workspace: schedule.workspace,
+      id: schedule.id,
+      revision: "1",
+      schedule,
+    })),
+  ].filter((card) => !deferred.has(refId(card)));
+  const index = Math.max(
+    0,
+    rows.findIndex((row) => row.id === selected),
+  );
+  const top = rows[index],
+    next = rows.length > 1 ? rows[(index + 1) % rows.length] : undefined;
+  async function defer(card: Decision) {
+    if (deferring || !deferrals.data) return;
+    setDeferring(true);
+    const id = toast.loading("Scheduling reminder…");
+    try {
+      await api.deferWorkspaceDecision({
+        workspace: card.workspace,
+        id: card.id,
+        revision: card.revision,
+        date: deferrals.data.date,
+      });
+      await refresh();
+      toast.success("Hidden until tomorrow", { id });
+    } catch {
+      toast.error("Couldn’t confirm the reminder. Refresh and try again.", { id });
+      void refresh();
+    } finally {
+      setDeferring(false);
+    }
+  }
+  return (
+    <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>
+      {show("calendar") && <ReadState query={calendar}>{null}</ReadState>}
+      {show("tasks") && <ReadState query={tasks}>{null}</ReadState>}
+      {show("finances") && (
+        <ReadState query={{ ...finance, feedbackKey: `decisions-finance-${owner}` }}>
+          {null}
+        </ReadState>
+      )}
+      {show("mail") && (
+        <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
+      )}
+      <View style={{ gap: 8 }}>
+        {(!list && top ? [top] : rows).map((card) => (
+          <View key={refId(card)} style={{ gap: 4 }}>
+            <DecisionCard
+              card={card}
+              next={!list ? next : undefined}
+              replyRef={replyRef}
+              refresh={refresh}
+            />
+            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deferring}
+                onPress={() => void defer(card)}
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <Text style={{ color: t.secondary }}>Remind me tomorrow</Text>
+              </Pressable>
+              {!list && next && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setSelected(next.id)}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={{ color: t.ink }}>
+                    Next · {index + 1} of {rows.length}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        ))}
+        {!rows.length &&
+          !replyRef &&
+          (!show("finances") || finance.isSuccess) &&
+          (!show("tasks") || tasks.isSuccess) &&
+          (!show("calendar") || calendar.isSuccess) &&
+          (!show("mail") || mail.isSuccess) && (
+            <Text style={{ color: t.secondary }}>No decisions waiting.</Text>
+          )}
+      </View>
+    </ReadState>
+  );
+}
+
+function DecisionCard({
+  card,
+  next,
+  replyRef,
+  refresh,
+}: {
+  card: Decision;
+  next: Decision | undefined;
+  replyRef: Ref<FinanceDecisionReply> | undefined;
+  refresh: () => Promise<void>;
+}) {
+  const { api, owner } = useFinance(),
+    t = useTheme(),
+    color = workspaceColor(t, card.workspace);
+  const rule = card.workspace === "mail" ? card.rule : undefined;
+  const preview = useQuery({
+    queryKey: ["decisions", owner, "preview", card.id, card.revision],
+    enabled: !!rule,
+    queryFn: () => api.previewSavedMailRule(card.id),
+    staleTime: 120_000,
+    refetchInterval: 240_000,
+  });
+  const mailSetup = useQuery({
+    queryKey: ["decisions", owner, "mail-setup"],
+    enabled: !!rule,
+    queryFn: () => api.getMailSetupContext(),
+    staleTime: 60_000,
+  });
+  const profile = useQuery({
+    queryKey: ["decisions", owner, "setup"],
+    enabled: !!rule,
+    queryFn: () => api.getAssistantSetupStatus(),
+    staleTime: 60_000,
+  });
+  const canAccept =
+    !rule ||
+    !!(
+      preview.data &&
+      preview.data.ruleVersion === rule.version &&
+      !preview.isError &&
+      mailSetup.isSuccess &&
+      profile.data?.domains.find((d) => d.domain === "mail")?.profileStatus === "active"
+    );
+  const [pending, setPending] = useState(false),
+    busy = useRef(false);
+  const [drag] = useState(() => new Animated.Value(0)),
+    width = useRef(300);
+  const [tilt] = useState(() => (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random()));
+  const scope = useRef(owner);
+  useEffect(() => {
+    scope.current = owner;
+    return () => {
+      scope.current = undefined;
+    };
+  }, [owner]);
+  async function run(side: "accept" | "decline") {
+    if (!owner || busy.current || (side === "accept" && !canAccept)) return "unconfirmed" as const;
+    busy.current = true;
+    setPending(true);
+    const id = toast.loading("Saving decision…");
+    try {
+      const outcome =
+        card.workspace === "finances"
+          ? await applyFinanceDecision(api, card.review, side)
+          : card.workspace === "mail"
+            ? await applyMailDecision(api, card.rule, preview.data, side)
+            : await applyScheduleDecision(api, card, side);
+      if (scope.current !== owner) {
+        toast.dismiss(id);
+        return outcome;
+      }
+      if (outcome === "applied")
+        toast.success(
+          side === "decline"
+            ? "Proposal declined"
+            : rule
+              ? "Rule enabled"
+              : "schedule" in card
+                ? "Schedule updated"
+                : "Category accepted",
+          { id },
+        );
+      else if (outcome === "stale")
+        toast.info("The decision changed. Check the latest proposal.", { id });
+      else toast.error("Couldn’t confirm this decision. You can retry.", { id });
+      await refresh();
+      return outcome;
+    } finally {
+      drag.setValue(0);
+      busy.current = false;
+      setPending(false);
+    }
+  }
+  // A reviewed candidate's evidence is part of a typed answer's target. Refreshing an
+  // unchanged preview only renews its signed timestamp and does not invalidate a draft.
+  useImperativeHandle(replyRef, () => ({
+    id: JSON.stringify([
+      owner,
+      refId(card),
+      "review" in card ? card.review.transaction.revision : null,
+      preview.data?.candidates,
+    ]),
+    ...("schedule" in card
+      ? { verb: card.workspace === "calendar" ? ("move" as const) : ("schedule" as const) }
+      : {}),
+    run,
+  }));
+  const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+  const pan = PanResponder.create({
+    onMoveShouldSetPanResponder: (_, g) =>
+      !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+    onPanResponderMove: (_, g) => drag.setValue(g.dx),
+    onPanResponderTerminate: restore,
+    onPanResponderRelease: (_, g) => {
+      if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || (g.dx > 0 && !canAccept))
+        return restore();
+      const side = g.dx > 0 ? "accept" : "decline";
+      Animated.timing(drag, {
+        toValue: Math.sign(g.dx) * (width.current + 32),
+        duration: 180,
+        useNativeDriver: false,
+      }).start(({ finished }) => {
+        if (finished) void run(side);
+      });
+    },
+  });
+  return (
+    <View
+      style={{ overflow: "hidden", paddingVertical: next ? 6 : 0 }}
+      onLayout={(e) => {
+        width.current = e.nativeEvent.layout.width;
+      }}
+    >
+      {next && (
+        <View
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 8,
+            bottom: 2,
+            left: 0,
+            right: 0,
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: workspaceColor(t, next.workspace),
+            backgroundColor: t.surface,
+            padding: 16,
+            transform: [{ rotate: `${tilt}deg` }],
+          }}
+        >
+          <Text style={{ color: t.ink, fontWeight: "600" }}>{title(next)}</Text>
+        </View>
+      )}
+      <Animated.View
+        {...pan.panHandlers}
+        style={{
+          padding: 16,
+          gap: 8,
+          borderWidth: 1,
+          borderColor: color,
+          borderRadius: 14,
+          backgroundColor: drag.interpolate({
+            inputRange: [-90, 0, 90],
+            outputRange: [
+              t.dark ? "#442932" : "#ffebec",
+              t.surface,
+              t.dark ? "#173b2a" : "#e4f1e8",
+            ],
+            extrapolate: "clamp",
+          }),
+          transform: [{ translateX: drag }],
+        }}
+      >
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <Icon name={card.workspace} color={color} size={18} />
+          <Text
+            accessibilityRole="header"
+            style={{ color: t.ink, fontWeight: "600", fontSize: 17, flexShrink: 1 }}
+          >
+            {title(card)}
+          </Text>
+        </View>
+        {card.workspace === "finances" ? (
+          <>
+            <Text style={{ color: t.ink }}>
+              {card.review.transaction.merchant} ·{" "}
+              {formatMoney(card.review.transaction.amount, card.review.transaction.currencyCode)}
+            </Text>
+            <Text style={{ color: t.secondary }}>
+              {card.review.transaction.accountName} · {card.review.transaction.date}
+            </Text>
+            {card.review.note && (
+              <Text style={{ color: t.secondary }}>Your note · {card.review.note}</Text>
+            )}
+            <FinanceChoiceEditor
+              key={card.review.transaction.revision}
+              review={card.review}
+              refresh={refresh}
+            />
+            {card.review.proposal.type === "classify_transaction" && (
+              <Text style={{ color: t.secondary }}>{card.review.proposal.meaning}</Text>
+            )}
+          </>
+        ) : "schedule" in card ? (
+          <>
+            <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
+            {card.schedule.previousAt && (
+              <Text style={{ color: t.secondary }}>
+                Currently {timeLabel(card.schedule.previousAt, card.schedule.timezone)}
+              </Text>
+            )}
+            <Text style={{ color: t.secondary }}>{card.schedule.reason}</Text>
+          </>
+        ) : (
+          <>
+            <RuleEvidence rule={card.rule} preview={preview.data} setup={mailSetup.data} />
+            <ReadState query={preview}>{null}</ReadState>
+            <ReadState query={mailSetup}>{null}</ReadState>
+            <ReadState query={profile}>{null}</ReadState>
+            {profile.isSuccess && !canAccept && preview.isSuccess && mailSetup.isSuccess && (
+              <Text style={{ color: t.secondary }}>
+                Check the Mail profile and rule preview before enabling.
+              </Text>
+            )}
+          </>
+        )}
+        <View style={{ flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
+          {(["decline", "accept"] as const).map((side) => (
+            <Pressable
+              key={side}
+              accessibilityRole="button"
+              disabled={pending || (side === "accept" && !canAccept)}
+              onPress={() => void run(side)}
+              style={{
+                paddingHorizontal: 14,
+                minHeight: 44,
+                justifyContent: "center",
+                borderRadius: 8,
+                backgroundColor: side === "accept" ? color : t.canvas,
+                opacity: side === "accept" && !canAccept ? 0.5 : 1,
+              }}
+            >
+              <Text style={{ color: side === "accept" ? t.white : t.ink, fontWeight: "600" }}>
+                {side === "accept"
+                  ? card.workspace === "tasks"
+                    ? "Schedule"
+                    : card.workspace === "calendar"
+                      ? "Move"
+                      : "Accept"
+                  : "schedule" in card
+                    ? "Keep"
+                    : "Decline"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {(["decline", "accept"] as const).map((side) => (
+          <Animated.View
+            key={side}
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 12,
+              ...(side === "accept" ? { left: 12 } : { right: 12 }),
+              padding: 8,
+              borderRadius: 8,
+              backgroundColor: t.canvas,
+              opacity: drag.interpolate({
+                inputRange: side === "accept" ? [12, 70] : [-70, -12],
+                outputRange: side === "accept" ? [0, 1] : [1, 0],
+                extrapolate: "clamp",
+              }),
+            }}
+          >
+            <Text
+              style={{ fontWeight: "700", color: side === "accept" ? t.success : t.destructive }}
+            >
+              {side === "accept"
+                ? card.workspace === "tasks"
+                  ? "Schedule"
+                  : card.workspace === "calendar"
+                    ? "Move"
+                    : "Accept"
+                : "schedule" in card
+                  ? "Keep"
+                  : "Decline"}
+            </Text>
+          </Animated.View>
+        ))}
+      </Animated.View>
+    </View>
+  );
+}

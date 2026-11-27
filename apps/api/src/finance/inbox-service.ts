@@ -43,7 +43,10 @@ export { financeReviewPrompt } from "./review-prompt.js";
 
 import { withFinanceInboxPresentation } from "./presentation-service.js";
 import { appendFinanceProfile } from "./profile-writer.js";
-import { nextFinanceTransactionRevision } from "./transaction-revision-lock.js";
+import {
+  lockFinanceTransactionRevision,
+  nextFinanceTransactionRevision,
+} from "./transaction-revision-lock.js";
 
 type Options = { db: Database; now: () => Date };
 type FinanceExecutor = Pick<Database, "insert" | "query" | "select" | "update">;
@@ -69,6 +72,7 @@ function caseValue(row: typeof financeReviewCases.$inferSelect): FinanceInboxCas
   if (!row.economicEventId)
     throw new AppError("internal_error", "A Finance Inbox case lost its event.");
   return {
+    revision: row.contextualRevision.toString(),
     transactionId: row.transactionId,
     prompt: prompt(row),
     economicEventId: row.economicEventId,
@@ -126,6 +130,7 @@ function historyValue(
 ): FinanceReviewHistoryItem {
   return {
     ...(context ? { context } : {}),
+    revision: row.contextualRevision.toString(),
     economicEventId: row.economicEventId,
     evidence: row.evidence,
     firstSeenAt: row.firstSeenAt.toISOString(),
@@ -217,6 +222,7 @@ export function createInboxService({ db, now }: Options) {
     const records = await executor
       .select({
         id: financeTransactions.id,
+        revision: financeTransactions.contextualRevision,
         accountId: financeAccounts.id,
         accountName: financeAccounts.name,
         institution: financeAccounts.institution,
@@ -245,7 +251,10 @@ export function createInboxService({ db, now }: Options) {
         ),
       );
     return new Map(
-      records.map(({ id, ...record }) => [id, { ...record, amount: fromCents(record.amount) }]),
+      records.map(({ id, ...record }) => [
+        id,
+        { ...record, revision: record.revision.toString(), amount: fromCents(record.amount) },
+      ]),
     );
   }
 
@@ -576,6 +585,11 @@ export function createInboxService({ db, now }: Options) {
             if (!review) throw new AppError("not_found", "That Finance Inbox case was not found.");
             if (review.status === "resolved")
               throw new AppError("conflict", "That Finance Inbox case is already resolved.");
+            if (
+              input.expectedRevision &&
+              input.expectedRevision !== review.contextualRevision.toString()
+            )
+              throw new AppError("conflict", "This proposal changed. Read the updated decision.");
             const maintenanceLineage = financeMaintenanceLineage(review.evidence);
             const maintenanceRun = maintenanceLineage
               ? await lockFinanceMaintenanceLineage(tx, context.userId, maintenanceLineage)
@@ -589,7 +603,28 @@ export function createInboxService({ db, now }: Options) {
                 review.id,
               );
             }
+            if (input.expectedTransactionRevision) {
+              await lockFinanceTransactionRevision(tx, review.transactionId);
+              const [source] = await tx
+                .select({ revision: financeTransactions.contextualRevision })
+                .from(financeTransactions)
+                .where(
+                  and(
+                    eq(financeTransactions.id, review.transactionId),
+                    eq(financeTransactions.userId, context.userId),
+                  ),
+                )
+                .for("update");
+              if (source?.revision.toString() !== input.expectedTransactionRevision)
+                throw new AppError(
+                  "conflict",
+                  "This transaction changed. Read the updated decision.",
+                );
+            }
             const unchangedResolution = and(
+              input.expectedRevision
+                ? eq(financeReviewCases.contextualRevision, review.contextualRevision)
+                : undefined,
               review.resolution === null
                 ? isNull(financeReviewCases.resolution)
                 : eq(financeReviewCases.resolution, review.resolution),

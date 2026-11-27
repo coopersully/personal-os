@@ -1,6 +1,6 @@
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
-import type { PropsWithChildren } from "react";
+import { createContext, type PropsWithChildren, useContext } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FormSave } from "../../components/forms/form-save";
@@ -17,6 +17,8 @@ export function eventColor(event: CalendarEvent, calendars: CalendarsById) {
 export function openEvent(event: CalendarEvent) {
   router.push({ pathname: "/calendar-event", params: { id: event.id } });
 }
+
+export const CalendarEventNavigation = createContext(openEvent);
 
 /** Everything a row says about an event besides its title, in reading order. */
 export function eventSummary(
@@ -86,12 +88,13 @@ export function EventRow({
   timeZone: string;
   calendars: CalendarsById;
 }) {
+  const open = useContext(CalendarEventNavigation);
   return (
     <RecordRow
       title={event.title}
       subtitle={eventSummary(event, day, timeZone, calendars)}
       leading={<CalendarDot color={eventColor(event, calendars)} />}
-      onPress={() => openEvent(event)}
+      onPress={() => open(event)}
     />
   );
 }

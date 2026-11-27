@@ -5,8 +5,10 @@ import {
   localDayRange,
   type MailThreadSummary,
   mailThreadSummarySchema,
+  type TodayCard,
+  type TodayPreference,
 } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -35,6 +37,49 @@ export function useTodayData() {
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
   };
+  const client = useQueryClient();
+  const boardKey = ["today", owner, "dashboard", range?.from] as const;
+  const brief = useQuery({
+    ...common,
+    queryKey: ["today", owner, "brief", range?.from],
+    queryFn: () => api.getDailyBrief(),
+  });
+  const board = useQuery({ ...common, queryKey: boardKey, queryFn: () => api.getTodayDashboard() });
+  const goals = useQuery({
+    ...common,
+    queryKey: ["today", owner, "goals"],
+    queryFn: () => api.listGoals(),
+  });
+  const [savingCard, setSavingCard] = useState(false);
+  const savePreference = async (
+    change:
+      | { card: TodayCard; action: TodayPreference["action"] }
+      | { morningHour: number }
+      | { weeklyReviewEnabled: boolean },
+  ) => {
+    if (!board.data || savingCard) return;
+    setSavingCard(true);
+    const toastId = toast.loading("Saving dashboard preference…");
+    try {
+      const version = { date: board.data.date, revision: board.data.revision };
+      const result =
+        "morningHour" in change
+          ? await api.updateMorningTime({ ...version, ...change })
+          : await api.updateTodayPreference({ ...version, ...change });
+      client.setQueryData(boardKey, result);
+      toast.success("Dashboard preference saved", { id: toastId });
+    } catch {
+      await client.invalidateQueries({ queryKey: boardKey });
+      toast.error("Couldn’t save this preference. Check the latest layout and try again.", {
+        id: toastId,
+      });
+    } finally {
+      setSavingCard(false);
+    }
+  };
+  const saveCard = (card: TodayCard, action: TodayPreference["action"]) =>
+    savePreference({ card, action });
+  const saveMorningHour = (morningHour: number) => savePreference({ morningHour });
   const tasks = useQuery({
     ...common,
     queryKey: ["today", owner, "tasks", range?.from],
@@ -100,6 +145,9 @@ export function useTodayData() {
     queryFn: async () => (await api.getMailSetupContext()).accounts,
   });
   const reads = [
+    brief,
+    board,
+    goals,
     tasks,
     overdue,
     nextTasks,
@@ -199,6 +247,13 @@ export function useTodayData() {
     }
   };
   return {
+    brief,
+    board,
+    goals,
+    saveCard,
+    saveMorningHour,
+    saveWeeklyPreference: (weeklyReviewEnabled: boolean) => savePreference({ weeklyReviewEnabled }),
+    savingCard,
     owner,
     timezone,
     now,

@@ -9113,3 +9113,107 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__context { display: none; }
 .workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__page-title { grid-area: title; min-width: 0; }
 .workspace-app-bar[data-header-layout="compact"] .workspace-page-breadcrumbs { display: none; }
+
+@media (min-width: 901px) {
+  .app-shell:has(> .agent-chat-preview) {
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    grid-template-rows: auto;
+  }
+}
+
+.agent-chat-preview > .agent-chat-resize { position: absolute; inset-inline-start: 0; top: 0; background: transparent; }
+.agent-chat-preview > .agent-chat-resize:is(:hover,:focus-visible) { background: var(--content-primary); }
+
+.chat-markdown.rich-event-notes { font-size: .875rem; line-height: 1.6; text-transform: none; }
+.chat-markdown.rich-event-notes :is(h1,h2,h3,h4,h5,h6) { font-size: 1em; line-height: 1.4; font-weight: 650; }
+.chat-markdown.rich-event-notes :is(p, li) { white-space: normal; }
+.chat-markdown.rich-event-notes ul { list-style: disc; }
+.chat-markdown.rich-event-notes ol { list-style: decimal; }
+.chat-markdown.rich-event-notes a { text-decoration: underline; text-underline-offset: .15em; }
+.chat-markdown.rich-event-notes code { font-size: .9em; text-transform: none; }
+.chat-markdown.rich-event-notes > :first-child { margin-top: 0; }
+.chat-markdown.rich-event-notes > :last-child { margin-bottom: 0; }
+
+/* The gutter contains tilted card edges and focus rings inside the scrollport. */
+.chat-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline: .5rem;
+  overflow-wrap: anywhere;
+}
+.chat-scroll > * { flex-shrink: 0; min-width: 0; }
+.chat-scroll .decision-choice { min-width: 0; padding-inline: .375rem; }
+.chat-scroll .decision-choice svg { width: .875rem; }
+.chat-history { container-type: inline-size; }
+.chat-markdown.rich-event-notes pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.chat-markdown.rich-event-notes table {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  overflow: visible;
+}
+.chat-table-rows { display: none; }
+.chat-table-rows dl { margin-block: .5rem; border-bottom: 1px solid var(--border); }
+.chat-table-rows dl > div { padding-block: .25rem; }
+.chat-table-rows dt { font-weight: 600; }
+.chat-table[data-wide] table { display: none; }
+.chat-table[data-wide] .chat-table-rows { display: block; }
+@container (max-width: 24rem) {
+  .chat-markdown.rich-event-notes table { display: none; }
+  .chat-table-rows { display: block; }
+}
+
+/* Keep the send control beside the last line as the composer grows. */
+.chat-composer[data-slot="input-group"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  height: auto;
+  padding: .25rem;
+  border-radius: var(--radius-xl);
+  border-color: var(--border);
+}
+.chat-composer > textarea {
+  align-self: center;
+  min-width: 0;
+  width: 100%;
+  min-height: 2.5rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  text-transform: none;
+}
+.chat-composer > [data-slot="input-group-addon"] {
+  width: auto;
+  padding: .375rem;
+}
+
+.demo-today { display: grid; gap: 1rem; container-type: inline-size; }
+.demo-today-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 0.875rem; }
+.demo-today-card { min-width: 0; display: grid; gap: 0.75rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.demo-card-menu { width: min(21rem, calc(100vw - 1.5rem)); max-height: min(32rem, var(--radix-popover-content-available-height)); overflow-y: auto; padding: 0.875rem; border-color: var(--border); }
+@container (max-width: 42rem) { .demo-today-grid { grid-template-columns: minmax(0, 1fr); } }
+.decision-deck { position: relative; isolation: isolate; min-width: 0; }
+.decision-deck[data-stacked] { margin-bottom: .5rem; }
+.decision-back { position: absolute; inset: 0; transform-origin: center; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 1rem; color: var(--muted-foreground); }
+.decision-card { position: relative; touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; background-color: var(--card); }
+.decision-card:active { cursor: grabbing; }
+.decision-card[data-swiping="right"] { --swipe-color: var(--success); }
+.decision-card[data-swiping="left"] { --swipe-color: var(--destructive); }
+.decision-swipe-overlay { pointer-events: none; position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--swipe-color) 22%, transparent); opacity: var(--swipe-strength); }
+.decision-swipe-overlay span { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .8rem; border: 2px solid var(--swipe-color); border-radius: var(--radius); background: var(--surface); color: var(--foreground); font-weight: 650; }
+.decision-swipe-overlay svg { width: 1rem; height: 1rem; color: var(--swipe-color); }
+.decision-card .decision-choice { height: auto; min-height: 2rem; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .decision-card { transform: none !important; } }
+.decision-deck { overflow: clip; overflow-clip-margin: 8px; }
+.decision-back { padding: 0; overflow: hidden; pointer-events: none; }
+.decision-back > [data-slot="card"] { min-height: 100%; }
+
+/* A native scroll view needs a bounded parent inside the desktop workspace pane. */
+.expo-workspace-content { display: flex; flex-direction: column; height: 100%; min-height: min(70dvh, 46rem); min-width: 0; }
+
+.chat-lock-backdrop { backdrop-filter: blur(4px); }

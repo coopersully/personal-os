@@ -1086,6 +1086,55 @@
       "when": 1794585600007,
       "tag": "0147_memory_trash_version",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1794585600008,
+      "tag": "0148_today_dashboard",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1794585600009,
+      "tag": "0149_weekly_reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1794585600010,
+      "tag": "0150_workspace_decisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1794585600011,
+      "tag": "0151_specialist_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1794585600012,
+      "tag": "0152_schedule_proposals",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1794585600013,
+      "tag": "0153_today_morning_hour",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1794585600014,
+      "tag": "0154_today_weekly_preference",
+      "breakpoints": true
     }
   ]
 }

@@ -56,6 +56,7 @@ it("shows the rule condition and future action even when there are no matching c
     {
       id: "rule",
       name: "Newsletter cleanup",
+      version: 2,
       sourceIds: ["account"],
       condition: { field: "sender", operator: "contains", value: "newsletter.example" },
       actions: [{ type: "trash", afterDays: 7 }],
@@ -67,9 +68,9 @@ it("shows the rule condition and future action even when there are no matching c
   mocks.activateMailRule.mockResolvedValue({});
   const changed = setup("mail-rule:rule");
   expect(await screen.findByText(/newsletter\.example/)).toBeVisible();
-  expect(screen.getByText(/recoverable Trash after 7 days/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Activate reviewed rule" })).toBeEnabled();
-  await userEvent.click(screen.getByRole("button", { name: "Activate reviewed rule" }));
+  expect(screen.getByText(/Move to Trash after 7 days \(recoverable\)/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Turn on rule" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Turn on rule" }));
   expect(mocks.activateMailRule).toHaveBeenCalledWith("rule", {
     expectedCandidateIds: [],
     expectedPreviewFingerprint: "reviewed-fingerprint",
@@ -229,6 +230,7 @@ it("shows bounded rule evidence and activates only the reviewed candidate snapsh
     {
       id: "bounded",
       name: "Bounded newsletter cleanup",
+      version: 3,
       sourceIds: ["missing"],
       condition: { field: "sender", operator: "contains", value: "news@example.com" },
       actions: [{ type: "mark_read" }, { type: "trash", afterDays: 7 }],
@@ -240,13 +242,14 @@ it("shows bounded rule evidence and activates only the reviewed candidate snapsh
   mocks.activateMailRule.mockResolvedValue({});
   const changed = setup("mail-rule:bounded");
   expect(await screen.findByText(/\(No subject\)/)).toBeVisible();
-  expect(screen.getByText(/Rule scope: Unknown account/)).toBeVisible();
-  expect(screen.getByText(/more than 100 exist/)).toBeVisible();
-  expect(screen.getByText(/mark read immediately; recoverable Trash after 7 days/)).toBeVisible();
-  expect(
-    screen.getByText(/mark read — due now, recoverable Trash after 7d — retained until due/),
-  ).toBeVisible();
-  const activate = screen.getByRole("button", { name: "Activate reviewed rule" });
+  expect(screen.getByText("Unknown account")).toBeVisible();
+  expect(screen.getByText(/Only the latest 100/)).toBeVisible();
+  expect(screen.getByText("If")).toBeVisible();
+  expect(screen.getByText("Then")).toBeVisible();
+  expect(screen.getByText("Mark as read right away")).toBeVisible();
+  expect(screen.getByText("Move to Trash after 7 days (recoverable)")).toBeVisible();
+  expect(screen.getByText("Move to Trash after 7 days (recoverable) · Waiting")).toBeVisible();
+  const activate = screen.getByRole("button", { name: "Turn on rule" });
   await waitFor(() => expect(activate).toBeEnabled());
   await userEvent.click(activate);
   expect(mocks.activateMailRule).toHaveBeenCalledWith("bounded", {

@@ -1,0 +1,67 @@
+import type { WeeklyReview } from "@personal-os/domain";
+import { expect, it } from "vitest";
+import { createManagerDraft, weeklyProposals, weeklyReply } from "./conversation-draft";
+
+const review: WeeklyReview = {
+  periodStart: "2026-11-15",
+  periodEnd: "2026-11-22",
+  saved: true,
+  timezone: "UTC",
+  observedAt: "2026-11-22T12:00:00Z",
+  tasks: { due: 4, completedByEnd: 2, completedDuringWeek: 3 },
+  reminders: null,
+  goals: null,
+  financeGoals: null,
+};
+it("anchors a carry-forward to the displayed saved week and the named kind", () => {
+  const shown = weeklyProposals(review);
+  expect(shown).toEqual([{ kind: "tasks", periodStart: review.periodStart, unfinished: 2 }]);
+  expect(weeklyReply("Yeah, move it", shown, shown)).toBeNull();
+  expect(weeklyReply("Yes, carry forward tasks.", shown, shown)).toEqual(shown[0]);
+  for (const text of [
+    "yes",
+    "carry forward",
+    "carry forward both",
+    "carry forward tasks and reminders",
+  ])
+    expect(weeklyReply(text, shown, shown)).toBe("ambiguous");
+  expect(weeklyReply("Carry forward reminders", shown, shown)).toBe("stale");
+  expect(weeklyReply("Carry forward tasks", [], shown)).toBe("stale");
+  expect(
+    weeklyReply(
+      "Carry forward tasks",
+      shown,
+      weeklyProposals({ ...review, periodStart: "2026-11-22" }),
+    ),
+  ).toBe("stale");
+  expect(weeklyProposals({ ...review, saved: false })).toEqual([]);
+});
+it("shares draft, original anchor and confirmed retry across remounts only for the active session owner", () => {
+  const drafts = createManagerDraft();
+  const a = drafts.forOwner("a");
+  const shown = weeklyProposals(review);
+  a.change("carry forward tasks", null, shown);
+  const remount = drafts.forOwner("a");
+  remount.change("Carry forward tasks", null, []);
+  expect(remount.read().weekly).toEqual(shown);
+  const attempt = remount.begin(() => "once");
+  if (!attempt) throw Error("Expected a pending chat submission");
+  expect(a.begin(() => "duplicate")).toBeNull();
+  attempt.applied = true;
+  remount.finish(attempt, false);
+  expect(a.begin(() => "retry")).toEqual({
+    id: "once",
+    text: "Carry forward tasks",
+    applied: true,
+  });
+  const b = drafts.forOwner("b");
+  expect(b.read().text).toBe("");
+  b.change("private", null, []);
+  a.finish(attempt, true);
+  expect(b.read().text).toBe("private");
+  expect(a.read().text).toBe("");
+  drafts.clear();
+  const fresh = drafts.forOwner("b");
+  b.change("previous session", null, []);
+  expect(fresh.read().text).toBe("");
+});

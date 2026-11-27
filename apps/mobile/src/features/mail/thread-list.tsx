@@ -1,7 +1,7 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
@@ -41,25 +41,50 @@ import { type BulkAction, useMailTriage } from "./triage";
  * A mailbox's conversations with server search, paging and the reader. A long press on a row
  * starts a selection, whose bar acts on every selected conversation still listed.
  */
-export function MailThreadList({ scope, onBack }: { scope: MailScope; onBack?: () => void }) {
+export function MailThreadList({
+  scope,
+  onBack,
+  browser,
+}: {
+  scope: MailScope;
+  onBack?: () => void;
+  browser?: {
+    query: string;
+    accountIds: string[];
+    thread: MailThreadSummary | null;
+    open: (id: string | null) => void;
+    writing: boolean;
+    compose: (open: boolean) => void;
+    sender?: string | undefined;
+  };
+}) {
   const t = useTheme();
   const inset = useWorkspaceHeaderInset();
   const { mailSearch = "" } = useLocalSearchParams<{ mailSearch?: string }>();
-  const { threads, query, searching } = useMailThreads(scope, mailSearch);
+  const { threads, query, searching } = useMailThreads(
+    scope,
+    browser?.query ?? mailSearch,
+    browser?.accountIds,
+  );
   const accounts = useMailAccounts();
-  const inbox = scope.kind === "inbox";
+  const inbox = scope.kind === "inbox" && !browser?.accountIds.length;
   const attention = useMailAttention(inbox);
   const readThread = useMailThreadRead();
   const reading = useRef(0);
   useMailRevalidation();
   const triage = useMailTriage();
   const { timeZone } = useMail();
-  const [opened, setOpen] = useState<MailThreadSummary | null>(null);
-  const [writing, setWriting] = useState(false);
+  const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  const [nativeWriting, setNativeWriting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
   const [snoozing, setSnoozing] = useState<MailThreadSummary | "selection" | null>(null);
-  const sender = accounts.data?.[0]?.accountId;
+  const sender = browser ? browser.sender : accounts.data?.[0]?.accountId;
+  const opened = browser ? browser.thread : nativeOpened;
+  const writing = browser ? browser.writing : nativeWriting;
+  const setWriting = browser?.compose ?? setNativeWriting;
+  const setOpen = (thread: MailThreadSummary | null) =>
+    browser ? browser.open(thread?.id ?? null) : setNativeOpen(thread);
   const snoozed = scope.kind === "snoozed";
   const rows = withMailChanges(
     mergeMailPages(threads.data?.pages),
@@ -94,6 +119,7 @@ export function MailThreadList({ scope, onBack }: { scope: MailScope; onBack?: (
     triage.actions(thread, { onLeave, snoozed, onSnooze: () => setSnoozing(thread) });
   // An attention item can be about a conversation this list has not loaded; read that one.
   const openThread = (id: string) => {
+    if (browser) return browser.open(id);
     reading.current += 1;
     const request = reading.current;
     const listed = rows.find((thread) => thread.id === id);
@@ -124,6 +150,7 @@ export function MailThreadList({ scope, onBack }: { scope: MailScope; onBack?: (
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <FlatList
+        style={browser && open ? { display: "none" } : undefined}
         data={rows}
         keyExtractor={(thread) => thread.id}
         contentInsetAdjustmentBehavior="never"
@@ -156,10 +183,21 @@ export function MailThreadList({ scope, onBack }: { scope: MailScope; onBack?: (
                 {title}
               </Text>
               {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
-              {sender && (
-                <SettingsAccentProvider workspace="mail">
-                  <Action label="New message" onPress={() => setWriting(true)} />
-                </SettingsAccentProvider>
+              {sender && browser ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Compose a message"
+                  style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+                  onPress={() => setWriting(true)}
+                >
+                  <Icon name="edit" size={22} color={t.ink} />
+                </Pressable>
+              ) : (
+                sender && (
+                  <SettingsAccentProvider workspace="mail">
+                    <Action label="New message" onPress={() => setWriting(true)} />
+                  </SettingsAccentProvider>
+                )
               )}
             </View>
             {scope.kind === "mailbox" && (
@@ -325,6 +363,7 @@ export function MailThreadList({ scope, onBack }: { scope: MailScope; onBack?: (
           thread={open}
           actions={actions(open, () => setOpen(null))}
           compose
+          inline={!!browser}
           sheet={sheet}
           close={() => setOpen(null)}
         />

@@ -22,6 +22,9 @@ const allScopes = new Set<AccessScope>([
   "knowledge:read",
   "knowledge:write",
   "audit:read",
+  "today:read",
+  "today:delegate",
+  "today:publish",
   "automations:read",
   "bookmarks:read",
   "calendar:read",
@@ -47,7 +50,14 @@ const allScopes = new Set<AccessScope>([
 ]);
 /** Memory is on by default (spec §5.11); maintenance and execution stay explicit. */
 const defaultScopes = new Set<AccessScope>(
-  [...allScopes].filter((scope) => scope !== "finances:maintain" && !scope.endsWith(":execute")),
+  [...allScopes].filter(
+    (scope) =>
+      scope !== "today:delegate" &&
+      scope !== "today:publish" &&
+      scope !== "today:read" &&
+      scope !== "finances:maintain" &&
+      !scope.endsWith(":execute"),
+  ),
 );
 
 export function createOAuthService(options: { db: Database; now: () => Date; resource: string }) {

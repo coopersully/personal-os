@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import type { TwilioConnector } from "@personal-os/connectors";
 import {
@@ -18,6 +19,7 @@ import {
 import { automationHostScheduleSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, isNull } from "drizzle-orm";
+import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { encryptJson } from "./security.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
 import { createTextingAgentService } from "./texting-agent-service.js";
@@ -39,6 +41,72 @@ describe.sequential("Texting agent lifecycle", () => {
   afterAll(async () => {
     await database?.close();
     await container?.stop();
+  });
+  it("keeps demo replies in the canonical transcript and recovers an interrupted host exactly once", async () => {
+    const owner = "f1000000-0000-4000-8000-000000000001";
+    await database.db.insert(users).values({
+      id: owner,
+      email: "demo+full@nohmi.test",
+      displayName: "Local demo",
+      passwordHash: "unused",
+    });
+    let clock = new Date("2026-11-27T15:00:00Z");
+    const demo = createLocalManagerDemo(database.db, encryptionKey, () => clock);
+    const message = crypto.randomUUID();
+    expect(() => demo.authorizeHost("bad")).toThrow();
+    demo.authorizeHost(
+      createHmac("sha256", encryptionKey).update("nohmi-local-demo-manager-v1").digest("hex"),
+    );
+    await expect(demo.post(crypto.randomUUID(), message, "foreign")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await demo.post(owner, message, "Hello");
+    await demo.post(owner, message, "Hello");
+    await expect(demo.post(owner, message, "Changed")).rejects.toMatchObject({ code: "conflict" });
+    const claim = await demo.claim(owner);
+    expect(claim?.messageId).toBe(message);
+    expect(await demo.claim(owner)).toBeNull();
+    clock = new Date(clock.getTime() + 541000);
+    const recovered = await demo.claim(owner);
+    if (!claim || !recovered) throw new Error("Expected a recoverable local claim");
+    await expect(demo.finish(owner, claim.id, claim.lease, "Old")).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await demo.finish(owner, recovered.id, recovered.lease, "Hello from the manager.");
+    const rows = await database.db
+      .select()
+      .from(textMessages)
+      .where(eq(textMessages.userId, owner));
+    expect(rows.filter((row) => row.body === "Hello")).toHaveLength(1);
+    expect(rows.filter((row) => row.replyToMessageIds.includes(message))).toMatchObject([
+      {
+        body: "Hello from the manager.",
+        status: "sent",
+        providerMessageSid: null,
+        providerSubmittedAt: null,
+      },
+    ]);
+    const recorded = crypto.randomUUID();
+    await demo.post(owner, recorded, "Yes, apply it", true);
+    expect(await demo.claim(owner)).toBeNull();
+    const second = crypto.randomUUID();
+    await demo.post(owner, second, "Try again");
+    const failed = await demo.claim(owner);
+    if (!failed) throw new Error("Expected local claim");
+    await demo.finish(owner, failed.id, failed.lease, null);
+    expect(await demo.claim(owner)).toBeNull();
+    await database.db.transaction((tx) => demo.notifyDashboard(tx, owner, "weekly"));
+    expect(
+      (await database.db.query.textMessages.findFirst({ where: eq(textMessages.id, failed.id) }))
+        ?.senderKind,
+    ).toBe("system");
+    expect(
+      (
+        await database.db.query.textingConnections.findFirst({
+          where: eq(textingConnections.userId, owner),
+        })
+      )?.state,
+    ).toBe("disconnected");
   });
   let phoneSequence = 123;
   async function fixture() {
@@ -1025,6 +1093,17 @@ describe.sequential("Texting agent lifecycle", () => {
       chatReady: true,
       verifiedAt: current.toISOString(),
     });
+    const webReply = { id: crypto.randomUUID(), text: "Please show tomorrow’s agenda." };
+    await f.service.postMessage(f.human, webReply);
+    await f.service.postMessage(f.human, webReply);
+    const conversation = await f.texting.conversation(f.human, "UTC", { limit: 50 });
+    expect(conversation.messages.filter((message) => message.id === webReply.id)).toHaveLength(1);
+    const queuedClaims = await database.db
+      .select()
+      .from(textInboundClaims)
+      .innerJoin(textingAgentQueue, eq(textInboundClaims.id, textingAgentQueue.claimId))
+      .where(eq(textInboundClaims.messageId, webReply.id));
+    expect(queuedClaims).toHaveLength(1);
     await database.db
       .update(textMessages)
       .set({ senderKind: "system" })

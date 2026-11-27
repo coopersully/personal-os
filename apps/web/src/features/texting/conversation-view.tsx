@@ -19,12 +19,13 @@ import {
   workspaceIds,
 } from "@/components/workspace-identity";
 import { cn } from "@/lib/utils";
+import { MessageMarkdown } from "./message-markdown";
 
 export type ConversationWorkspace = WorkspaceId;
 
 export function conversationUrl(workspace?: WorkspaceId, preview?: string) {
   const params = new URLSearchParams();
-  if (workspace) params.set("workspace", workspace);
+  if (workspace && preview) params.set("workspace", workspace);
   if (preview) params.set("preview", preview);
   return `/messages${params.size ? `?${params}` : ""}`;
 }
@@ -53,17 +54,18 @@ export function ConversationNavigation({
               All messages
             </Link>
           </DropdownMenuItem>
-          {workspaceIds.map((id) => (
-            <DropdownMenuItem key={id} asChild data-active={workspace === id}>
-              <Link
-                to={conversationUrl(id, preview)}
-                aria-current={workspace === id ? "page" : undefined}
-              >
-                <WorkspaceIcon size="sm" workspace={id} />
-                {workspaceIdentities[id].label}
-              </Link>
-            </DropdownMenuItem>
-          ))}
+          {preview &&
+            workspaceIds.map((id) => (
+              <DropdownMenuItem key={id} asChild data-active={workspace === id}>
+                <Link
+                  to={conversationUrl(id, preview)}
+                  aria-current={workspace === id ? "page" : undefined}
+                >
+                  <WorkspaceIcon size="sm" workspace={id} />
+                  {workspaceIdentities[id].label}
+                </Link>
+              </DropdownMenuItem>
+            ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
             <Link to="/settings?page=texting">
@@ -134,7 +136,10 @@ export function ConversationView({
       </DataViewEmpty>
     );
   return (
-    <ol className="flex flex-col gap-4" aria-label="Conversation history">
+    <ol
+      className="chat-history flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere]"
+      aria-label="Conversation history"
+    >
       {messages.map((message, index) => {
         const human = message.senderKind === "human" || message.direction === "inbound";
         const system = message.senderKind === "system";
@@ -153,13 +158,19 @@ export function ConversationView({
               tabIndex={-1}
               aria-label={system ? "System event" : undefined}
               className={cn(
-                "flex min-w-0 flex-col gap-1.5 scroll-mt-24",
+                "flex min-w-0 flex-col gap-1 scroll-mt-24",
                 system ? "items-center py-2 text-center" : human ? "items-end" : "items-start",
               )}
             >
               {!system && (
-                <div className="flex max-w-[92%] items-center gap-2 px-1 text-xs text-muted-foreground">
-                  <span className="shrink-0 font-medium">{human ? "You" : "Your agent"}</span>
+                <div
+                  className={
+                    parent
+                      ? "flex max-w-[92%] items-center gap-2 px-1 text-xs text-muted-foreground"
+                      : "sr-only"
+                  }
+                >
+                  <span className="sr-only">{human ? "You" : "Your agent"}</span>
                   {parent && (
                     <a
                       className="flex min-w-0 items-center gap-1 hover:text-foreground"
@@ -171,9 +182,7 @@ export function ConversationView({
                       }
                     >
                       <ReplyIcon className="size-3 shrink-0" aria-hidden="true" />
-                      {parent.id !== previous?.id && (
-                        <span className="truncate">{parent.text}</span>
-                      )}
+                      {parent.id !== previous?.id && <span className="min-w-0">{parent.text}</span>}
                     </a>
                   )}
                 </div>
@@ -181,16 +190,20 @@ export function ConversationView({
               <div
                 className={cn(
                   system
-                    ? "max-w-lg whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground"
-                    : "flex max-w-[92%] flex-col gap-2 whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[85%]",
+                    ? "max-w-full whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground"
+                    : "min-w-0 max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed text-foreground normal-case",
                   human
-                    ? "bg-primary text-primary-foreground"
+                    ? "whitespace-pre-wrap rounded-br-sm bg-muted"
                     : system
                       ? ""
-                      : "bg-card text-card-foreground",
+                      : "rounded-bl-sm bg-secondary/65",
                 )}
               >
-                <p>{message.text || "Message without text"}</p>
+                {human || system ? (
+                  <p>{message.text || "Message without text"}</p>
+                ) : (
+                  <MessageMarkdown text={message.text || "Message without text"} />
+                )}
               </div>
               <div
                 className={cn(
@@ -200,7 +213,7 @@ export function ConversationView({
               >
                 <time dateTime={message.occurredAt}>{time(message.occurredAt)}</time>
                 {!human && !system && (
-                  <span>
+                  <span className={message.status === "delivered" ? "sr-only" : undefined}>
                     {message.status === "unknown"
                       ? "Delivery unconfirmed"
                       : message.status === "delivered"

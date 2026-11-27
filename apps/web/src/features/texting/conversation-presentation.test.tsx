@@ -51,7 +51,7 @@ it("keeps a mixed original in a filtered preview and routes back to its full con
   );
   expect(screen.getByRole("menuitem", { name: "Exit preview" })).toHaveAttribute(
     "href",
-    "/messages?workspace=tasks",
+    "/messages",
   );
 });
 

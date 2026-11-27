@@ -1,5 +1,10 @@
 import { ConnectedAccount } from "@/components/connected-account";
+import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
+import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
+import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
+import { DemoCardDashboard } from "@/features/today/demo-card-dashboard";
+import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
   DayTimeline,
   formatTimelineClock,
@@ -307,6 +312,7 @@ import { Switch as ShadcnSwitch } from "@/components/ui/switch";
 import { Textarea as ShadcnTextarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { WorkspaceLayout } from "@/components/workspace-layout";
+import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
@@ -604,6 +610,11 @@ function SessionApp() {
 
 function AppContent({ me }: { me: UseQueryResult<User> }) {
   const location = useLocation();
+  const onSignedOut = useContext(ExpoWorkspaceContext)?.onSignedOut;
+  const signedOut = me.isError && isUnauthorized(me.error);
+  useEffect(() => {
+    if (signedOut) onSignedOut?.();
+  }, [signedOut, onSignedOut]);
   const tokenQuery = new URLSearchParams(location.search);
   const hasAuthToken = Boolean(tokenQuery.get("verifyEmail") || tokenQuery.get("resetPassword"));
   if (hasAuthToken) return <AuthScreen />;
@@ -617,7 +628,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   if (location.pathname === "/" && !isTauri()) {
     return me.data ? <Navigate replace to="/today" /> : <ProductLanding />;
   }
-  if (me.isError && isUnauthorized(me.error)) {
+  if (signedOut) {
     if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
     return (
       <Navigate
@@ -643,6 +654,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
 }
 
 function AuthenticatedExperience({ user }: { user: User }) {
+  const expo = useContext(ExpoWorkspaceContext);
   useDocumentTheme(user.theme);
   const location = useLocation();
   // A standalone flow owns the whole viewport and must resolve before the
@@ -664,12 +676,13 @@ function AuthenticatedExperience({ user }: { user: User }) {
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  return (
+  const content = (
     <>
       <AuthenticatedApp user={user} />
       {!isTauri() ? <BrowserRitual key={user.id} userId={user.id} /> : null}
     </>
   );
+  return expo ? expo.wrap(user, content) : content;
 }
 
 type DeviceWeatherLocation = {
@@ -1153,92 +1166,6 @@ function persistSidebarWidth(width: number) {
   }
 }
 
-function SidebarCollapseHandle({
-  onResize,
-  collapsedWidth = collapsedSidebarWidth,
-  expandedWidth = defaultSidebarWidth,
-  label = "Collapse or show sidebar",
-  controls = "app-sidebar",
-  className = "",
-  width,
-}: {
-  onResize: (width: number, persist: boolean) => void;
-  width: number;
-  collapsedWidth?: number;
-  expandedWidth?: number;
-  label?: string;
-  controls?: string;
-  className?: string;
-}) {
-  const resizeFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const next =
-      event.key === "Home" || event.key === "ArrowLeft"
-        ? collapsedWidth
-        : event.key === "End" || event.key === "ArrowRight"
-          ? expandedWidth
-          : event.key === "Enter" || event.key === " "
-            ? width === collapsedWidth
-              ? expandedWidth
-              : collapsedWidth
-            : null;
-    if (next === null) return;
-    event.preventDefault();
-    onResize(next, true);
-  };
-
-  return (
-    <hr
-      aria-label={label}
-      aria-controls={controls}
-      aria-valuetext={width === collapsedWidth ? "Collapsed" : "Expanded"}
-      aria-orientation="vertical"
-      aria-valuemax={expandedWidth}
-      aria-valuemin={collapsedWidth}
-      aria-valuenow={width}
-      className={`sidebar-collapse-handle ${className}`}
-      onDoubleClick={() =>
-        onResize(width === collapsedWidth ? expandedWidth : collapsedWidth, true)
-      }
-      onKeyDown={resizeFromKeyboard}
-      onPointerDown={(event) => {
-        event.preventDefault();
-        const handle = event.currentTarget;
-        const pointerId = event.pointerId;
-        const startX = event.clientX;
-        const startWidth = width;
-        let finalWidth = width;
-        let finished = false;
-        const move = (moveEvent: PointerEvent) => {
-          finalWidth = Math.min(
-            expandedWidth,
-            Math.max(collapsedWidth, startWidth + moveEvent.clientX - startX),
-          );
-          onResize(finalWidth, false);
-        };
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          handle.removeEventListener("pointermove", move);
-          handle.removeEventListener("pointerup", finish);
-          handle.removeEventListener("pointercancel", finish);
-          handle.removeEventListener("lostpointercapture", finish);
-          window.removeEventListener("blur", finish);
-          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-          onResize(finalWidth, true);
-          handle.blur();
-        };
-        handle.setPointerCapture(pointerId);
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", finish, { once: true });
-        handle.addEventListener("pointercancel", finish, { once: true });
-        handle.addEventListener("lostpointercapture", finish, { once: true });
-        window.addEventListener("blur", finish, { once: true });
-      }}
-      tabIndex={0}
-    />
-  );
-}
-
 function AuthenticatedApp({ user }: { user: User }) {
   const [financeUnreadSessionKey] = useState(() => crypto.randomUUID());
   const [editor, setEditor] = useState<Editor>(null);
@@ -1319,7 +1246,8 @@ function AuthenticatedApp({ user }: { user: User }) {
           ?.label.toLowerCase() ?? "account")
       : activeWorkspaceSection(sectionOwner, location.pathname, location.search));
   const isCalendarWorkspace = activeWorkspace?.id === "calendar";
-  const isMessageView = shellPathname.endsWith("/messages");
+  const expoWorkspace = useContext(ExpoWorkspaceContext);
+  const isMessageView = shellPathname.endsWith("/messages") || shellPathname === "/agent-chat";
   const isSpatialCalendar = shellPathname === "/calendar";
   const navigationOwner = navigationOwnerForLocation(location.pathname);
   const workspacePath = activeWorkspace?.path ?? null;
@@ -1543,6 +1471,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           />
         ) : null}
         <ReviewFlowHost
+          demo={isLocalChatDemo(user.email)}
           workspace={
             shellPathname === "/settings"
               ? ["mail", "calendar", "tasks", "finances"].includes(activeSettingsSection)
@@ -1713,6 +1642,15 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>
           </main>
         </WorkspaceLayout>
+        {!isMessageView && (
+          <AgentChatPane
+            content={expoWorkspace?.manager()}
+            demo={isLocalChatDemo(user.email)}
+            key={user.id}
+            userId={user.id}
+            timeZone={user.planningTimezone}
+          />
+        )}
         {editor?.kind === "reminder" && (
           <ReminderDialog close={() => setEditor(null)} reminder={editor.reminder} user={user} />
         )}
@@ -1794,13 +1732,25 @@ function WorkspaceRoutes({
     isPending: boolean;
   };
 }) {
-  return (
+  const expo = useExpoWorkspace();
+  const compatibility = (
     <Routes>
       {(["calendar", "mail", "tasks", "finances"] as const).map((workspace) => (
         <Route
           key={workspace}
           path={`/${workspace}/decisions`}
-          element={<Navigate replace to={`/${workspace}?review=open`} />}
+          element={
+            isLocalChatDemo(user.email) ? (
+              <DemoDecisions
+                key={user.id}
+                userId={user.id}
+                timeZone={user.planningTimezone}
+                workspace={workspace}
+              />
+            ) : (
+              <Navigate replace to={`/${workspace}?review=open`} />
+            )
+          }
         />
       ))}
       <Route
@@ -1848,7 +1798,16 @@ function WorkspaceRoutes({
         element={<Navigate replace to="/settings?page=security&subpage=workspace-access" />}
       />
       <Route path="/activity" element={<LegacySettingsRedirect section="activity" />} />
-      <Route path="/reviews" element={<Navigate replace to="/settings?page=profile" />} />
+      <Route
+        path="/reviews"
+        element={
+          isLocalChatDemo(user.email) ? (
+            <DemoDecisions key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          ) : (
+            <Navigate replace to="/settings?page=profile" />
+          )
+        }
+      />
       <Route path="/goals" element={<LegacySettingsRedirect section="goals" />} />
       <Route path="/motives" element={<LegacySettingsRedirect section="motives" />} />
       <Route path="/finances/review/*" element={<LegacyReviewRedirect workspace="finances" />} />
@@ -1874,12 +1833,25 @@ function WorkspaceRoutes({
       <Route
         path="/messages"
         element={
-          <TextConversation key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          isLocalChatDemo(user.email) ? (
+            <DemoConversation key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          ) : (
+            <TextConversation key={user.id} userId={user.id} timeZone={user.planningTimezone} />
+          )
         }
       />
       <Route path="/settings" element={<SettingsPage setEditor={setEditor} user={user} />} />
       <Route path="*" element={<Navigate replace to="/today" />} />
     </Routes>
+  );
+  if (!expo) return compatibility;
+  return (
+    <>
+      <div className={expo.active ? "expo-workspace-content" : undefined} hidden={!expo.active}>
+        {expo.workspace.render(expo.active)}
+      </div>
+      {!expo.owned && compatibility}
+    </>
   );
 }
 
@@ -2042,11 +2014,11 @@ function WorkspaceAppBarForRoute({
   workspaceSwitcher: ReactNode;
 }) {
   const handleSearchAction = useWorkspaceSearchAction(setEditor);
-  const workspace =
-    workspaceForLocation(pathname)?.id ?? (pathname === "/messages" ? "messages" : "account");
+  const sharedChannel = navigationOwnerForLocation(pathname).kind === "shared-channel";
+  const workspace = workspaceForLocation(pathname)?.id ?? (sharedChannel ? "messages" : "account");
   const isSpatialCalendar = pathname === "/calendar";
   const isReviewQueue = pathname.endsWith("/decisions");
-  const isMessages = pathname.endsWith("/messages");
+  const isMessages = sharedChannel || pathname.endsWith("/messages");
   const identity = isReviewQueue ? (
     <span className="workspace-app-bar__title">Needs review</span>
   ) : pathname === "/tasks" ? null : isSpatialCalendar ? (
@@ -2522,117 +2494,158 @@ function TodayPage({
       ? "Nothing scheduled today"
       : `${timelineItems.length} total ${timelineItems.length === 1 ? "event" : "events"}, ${eventsLeftToday} left today${ongoingEventCount > 0 ? `, ${ongoingEventCount} ongoing` : ""}`;
   const nextItem = timelineItems.find((item) => item.material.kind === "event") ?? timelineItems[0];
-  return (
-    <div className="today-layout" data-page="today">
-      <QueryFeedback query={brief} title="Couldn’t refresh today’s plan." staleOnly />
-      <section className="day-column">
-        <ShadcnCollapsible
-          open={expanded}
-          onOpenChange={setScheduleExpanded}
-          aria-label="Today's calendar"
-          role="region"
-          className="today-schedule"
-        >
-          <div className="settings-subsection__label today-section-label">
-            <h2>schedule</h2>
-            <ShadcnCollapsibleTrigger asChild>
-              <ShadcnButton
-                variant="ghost"
-                className="today-schedule-toggle"
-                aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
-              >
-                <span>{expanded ? "show less" : "show schedule"}</span>
-              </ShadcnButton>
-            </ShadcnCollapsibleTrigger>
-          </div>
-          <ShadcnCard className="today-section-card">
-            <ShadcnCardContent className="today-section-content">
-              {timelineItems.length > 0 ? (
-                <p className="today-section-summary">{eventSummary}</p>
-              ) : null}
-              {!expanded ? (
-                <>
-                  {agenda.allDay.map((event) => (
-                    <TodayAllDayEventCard
-                      key={event.id}
-                      calendarColor={calendarColorsById.get(event.calendarId)}
-                      event={event}
-                      onEdit={() => setEditor({ event, kind: "event" })}
-                      timeZone={user.planningTimezone}
-                    />
-                  ))}
-                  {nextItem ? (
-                    <TodayTimeline
-                      preview
-                      calendars={calendars}
-                      calendarColorsById={calendarColorsById}
-                      currentTime={currentTime}
-                      items={[nextItem]}
-                      onEditTask={(task) => setEditor({ kind: "task", task })}
-                      timeZone={user.planningTimezone}
-                    />
-                  ) : agenda.allDay.length ? null : (
-                    <DataViewEmpty
-                      icon={CalendarIcon}
-                      title="nothing else scheduled today"
-                      description="your schedule is clear"
-                    />
-                  )}
-                </>
-              ) : null}
-              <ShadcnCollapsibleContent>
-                <TodayConditions
-                  deviceWeatherLocation={deviceWeatherLocation}
-                  savedLocation={user.homeLocation}
-                  weather={weather}
-                />
-                {agenda.allDay.length > 0 ? (
-                  <section aria-label="All-day occasions" className="today-all-day-strip">
-                    <ShadcnItemGroup className="today-all-day-strip__events">
-                      {agenda.allDay.map((event) => (
-                        <TodayAllDayEventCard
-                          calendarColor={calendarColorsById.get(event.calendarId)}
-                          event={event}
-                          key={event.id}
-                          onEdit={() => setEditor({ event, kind: "event" })}
-                          timeZone={user.planningTimezone}
-                        />
-                      ))}
-                    </ShadcnItemGroup>
-                  </section>
-                ) : null}
-                {timelineItems.length > 0 ? (
+  const demo = isLocalChatDemo(user.email);
+  const schedule = (
+    <section className="day-column">
+      <ShadcnCollapsible
+        open={expanded}
+        onOpenChange={setScheduleExpanded}
+        aria-label="Today's calendar"
+        role="region"
+        className="today-schedule"
+      >
+        <div className="settings-subsection__label today-section-label">
+          <h2>schedule</h2>
+          <ShadcnCollapsibleTrigger asChild>
+            <ShadcnButton
+              variant="ghost"
+              className="today-schedule-toggle"
+              aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
+            >
+              <span>{expanded ? "show less" : "show schedule"}</span>
+            </ShadcnButton>
+          </ShadcnCollapsibleTrigger>
+        </div>
+        <ShadcnCard className="today-section-card">
+          <ShadcnCardContent className="today-section-content">
+            {timelineItems.length > 0 ? (
+              <p className="today-section-summary">{eventSummary}</p>
+            ) : null}
+            {!expanded ? (
+              <>
+                {agenda.allDay.map((event) => (
+                  <TodayAllDayEventCard
+                    key={event.id}
+                    calendarColor={calendarColorsById.get(event.calendarId)}
+                    event={event}
+                    onEdit={() => setEditor({ event, kind: "event" })}
+                    timeZone={user.planningTimezone}
+                  />
+                ))}
+                {nextItem ? (
                   <TodayTimeline
+                    preview
                     calendars={calendars}
                     calendarColorsById={calendarColorsById}
                     currentTime={currentTime}
-                    items={timelineItems}
+                    items={[nextItem]}
                     onEditTask={(task) => setEditor({ kind: "task", task })}
                     timeZone={user.planningTimezone}
                   />
-                ) : (
+                ) : agenda.allDay.length ? null : (
                   <DataViewEmpty
                     icon={CalendarIcon}
                     title="nothing else scheduled today"
                     description="your schedule is clear"
                   />
                 )}
-              </ShadcnCollapsibleContent>
-            </ShadcnCardContent>
-          </ShadcnCard>
-        </ShadcnCollapsible>
-      </section>
-      <aside aria-labelledby="today-queue-title" className="today-queue">
-        <TodayCommitmentList
-          overdueReminders={overdueReminders}
-          overdueTasks={overdueTasks}
-          now={agenda.generatedAt}
-          setEditor={setEditor}
+              </>
+            ) : null}
+            <ShadcnCollapsibleContent>
+              {!demo && (
+                <TodayConditions
+                  deviceWeatherLocation={deviceWeatherLocation}
+                  savedLocation={user.homeLocation}
+                  weather={weather}
+                />
+              )}
+              {agenda.allDay.length > 0 ? (
+                <section aria-label="All-day occasions" className="today-all-day-strip">
+                  <ShadcnItemGroup className="today-all-day-strip__events">
+                    {agenda.allDay.map((event) => (
+                      <TodayAllDayEventCard
+                        calendarColor={calendarColorsById.get(event.calendarId)}
+                        event={event}
+                        key={event.id}
+                        onEdit={() => setEditor({ event, kind: "event" })}
+                        timeZone={user.planningTimezone}
+                      />
+                    ))}
+                  </ShadcnItemGroup>
+                </section>
+              ) : null}
+              {timelineItems.length > 0 ? (
+                <TodayTimeline
+                  calendars={calendars}
+                  calendarColorsById={calendarColorsById}
+                  currentTime={currentTime}
+                  items={timelineItems}
+                  onEditTask={(task) => setEditor({ kind: "task", task })}
+                  timeZone={user.planningTimezone}
+                />
+              ) : (
+                <DataViewEmpty
+                  icon={CalendarIcon}
+                  title="nothing else scheduled today"
+                  description="your schedule is clear"
+                />
+              )}
+            </ShadcnCollapsibleContent>
+          </ShadcnCardContent>
+        </ShadcnCard>
+      </ShadcnCollapsible>
+    </section>
+  );
+  const tasks = (
+    <aside aria-labelledby="today-queue-title" className="today-queue">
+      <TodayCommitmentList
+        overdueReminders={overdueReminders}
+        overdueTasks={overdueTasks}
+        now={agenda.generatedAt}
+        setEditor={setEditor}
+        timeZone={user.planningTimezone}
+        todayReminders={todayReminders}
+        todayTasks={todayTasks}
+      />
+    </aside>
+  );
+  const feedback = <QueryFeedback query={brief} title="Couldn’t refresh today’s plan." staleOnly />;
+  if (demo)
+    return (
+      <>
+        {feedback}
+        <DemoCardDashboard
+          key={user.id}
+          userId={user.id}
           timeZone={user.planningTimezone}
-          todayReminders={todayReminders}
-          todayTasks={todayTasks}
+          decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}
+          schedule={schedule}
+          tasks={tasks}
+          weather={
+            weather.data ? (
+              <WeatherConditionsPopoverContent
+                weather={weather.data}
+                generatedAt={agenda.generatedAt}
+                planningTimezone={user.planningTimezone}
+                WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
+                alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
+              />
+            ) : (
+              <TodayConditions
+                deviceWeatherLocation={deviceWeatherLocation}
+                savedLocation={user.homeLocation}
+                weather={weather}
+              />
+            )
+          }
         />
-      </aside>
+      </>
+    );
+  return (
+    <div className="today-layout" data-page="today">
+      {feedback}
+      {schedule}
+      {tasks}
     </div>
   );
 }
@@ -3092,6 +3105,7 @@ function TodayNavigationTitle({
 
 function workspaceTitleForLocation(pathname: string, search: string): string | null {
   const searchParams = new URLSearchParams(search);
+  if (pathname === "/agent-chat") return "Agent chat";
   if (pathname.endsWith("/messages")) return "Messages";
   if (pathname === "/calendar/review") return "Calendar review";
   if (pathname === "/calendar") return "Calendar";

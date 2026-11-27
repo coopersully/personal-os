@@ -1,5 +1,42 @@
 # nohmi — Implementation Log
 
+## 2026-11-27 — Local Expo workstation candidate
+
+[COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)
+tracks this local candidate. Expo Router owns Today, manager messages, workspace decision routes
+and selected detail screens. Expo also renders the Tasks Inbox, Reminders, filtered lists,
+projects and editors, Calendar Day and Agenda, the Mail inbox and reader, and the Finance
+overview, accounts, spending, plan and specialist chat. Unsupported browser workflows, including
+archived task recovery, week/month calendar grids and bulk financial operations, use the
+compatibility renderer.
+The desktop Expo build is opt-in. Runtime and testing commands are in the
+[Expo migration guide](../engineering/expo-web-migration.md).
+
+- The demo manager uses the local API and PostgreSQL conversation. A browser send reached a real
+  Claude process, showed processing state and returned a reply that survived reload. The local
+  fixture uses a disconnected SMS destination. The production transport has a separate acceptance gate.
+- Today persists the daily board, pin slots, day overrides and always-hidden preferences. The
+  manager's revisioned publish cannot overwrite a simultaneous preference edit. The local morning
+  routine published an ordered board and an in-app notice. An explicit specialist request made
+  from chat was answered and read back from its own workspace thread. Claude Desktop ran the
+  local hourly task on this Mac. Cards settings control the morning hour and Sunday check-in.
+  A routine uses the demo account’s dated, saved-location weather observation when available.
+  Small updates keep their slots and remain quiet. A changed plan adds a notice to the local
+  manager conversation.
+- The shared reviews read actual proposals. Automated local tests exercise transaction read-back,
+  Mail rule versioning, decision deferrals and stale replies. Weekly snapshots use planning dates
+  and source grants. Accepting a follow-up calls the normal task writer with a stable retry key.
+- Two independent signed-in browser sessions verified pin persistence, task detail navigation
+  and durable Finance/Mail deferrals at desktop and phone widths. The opt-in macOS app signed
+  in to the local worktree using its own native profile and Keychain transport. The
+  iPhone simulator signed in through the native form, opened Cards and displayed the same
+  manager thread with an enabled composer. The exported PWA serves its static offline page
+  and retry action from a versioned cache. Private API
+  responses stay out of the service-worker cache.
+- Production rollout, installed-client upgrades and complete legacy dependency retirement remain
+  tracked in the [workstation execution plan](../superpowers/plans/2026-11-25-expo-migration.md).
+
+
 ## 2026-11-18 — Agent-managed memory foundation (PR #419, not merged)
 
 - COO-166, COO-167 — Agents manage memory and the person is the override, per the

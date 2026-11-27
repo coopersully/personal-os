@@ -19,6 +19,7 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { eventOccursOnDay, eventTimeLabel } from "../calendar/logic";
+import { FinanceDecisions } from "../decisions/finance-decisions";
 import { budgetPace, categoryIcon } from "../finances/category-presentation";
 import {
   expectedAmount,
@@ -28,9 +29,11 @@ import {
 } from "../finances/presentation";
 import { mailAttention } from "../mail/logic";
 import { MailReader } from "../mail/reader";
+import { TodayCards } from "./dashboard-cards";
 import { useTodayData } from "./live-data";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
+import { WeeklyCheckIn } from "./weekly-check-in";
 
 type Row = {
   id: string;
@@ -539,85 +542,188 @@ export default function TodayHome() {
               <Text style={{ color: t.secondary, fontSize: 12 }}>Refresh</Text>
             </Pressable>
           </View>
-          <BriefSection
-            title="Needs you"
-            caption={attentionUnavailable ? "Partial" : undefined}
-            rows={attention.slice(0, 3)}
-            empty={
-              attentionUnavailable
-                ? "Attention items unavailable. Tap Refresh to try again."
-                : attentionLoading
-                  ? "Loading priorities…"
-                  : "Nothing needs your attention right now."
-            }
-          />
-          <BriefSection
-            title="Today’s events"
-            caption={
-              data.events.isError || data.calendars.isError
-                ? "Partial"
-                : events.length > 3 && schedule.length === 3
-                  ? `3 of ${events.length}`
-                  : undefined
-            }
-            rows={data.events.data || noCalendars ? schedule : []}
-            empty={
-              calendarUnknown
-                ? "Calendar is unavailable. Tap Refresh to try again."
-                : data.events.isPending
-                  ? "Loading today’s events…"
-                  : data.events.data?.some(
-                        (event) =>
-                          event.status !== "cancelled" && eventOccursOnDay(event, today, timezone),
-                      )
-                    ? "Nothing else scheduled today."
-                    : "Nothing scheduled today."
-            }
-          />
-          <BriefSection
-            title="Mail"
-            caption={
-              data.mail.isError || data.mailAccounts.isError
-                ? "Needs you · Partial"
-                : mailItems.length > 3
-                  ? `Needs you · 3 of ${mailItems.length}`
-                  : "Needs you"
-            }
-            rows={data.mail.data ? mail : []}
-            empty={
-              mailUnknown
-                ? "Mail is unavailable. Tap Refresh to try again."
-                : data.mail.isPending
-                  ? "Loading mail that needs you…"
-                  : "No mail needs you right now."
-            }
-          />
-          <BriefSection
-            title="Coming up"
-            caption={upcomingUnavailable ? "Next 7 days · Partial" : "Next 7 days"}
-            rows={upcoming}
-            empty={
-              upcomingUnavailable
-                ? "Some upcoming items are unavailable."
-                : data.nextTasks.isPending || data.upcoming.isPending
-                  ? "Loading what’s next…"
-                  : "No upcoming tasks or expected payments in the next 7 days."
-            }
-          />
-          <BriefSection
-            title="Handled for you"
-            caption="Finance · today"
-            rows={handled}
-            empty={
-              data.activity.isError
-                ? "Activity is unavailable."
-                : data.activity.isPending
-                  ? "Loading confirmed activity…"
-                  : data.activity.data?.nextCursor
-                    ? "No confirmed actions in recent activity. Open Finance activity for more."
-                    : "No confirmed agent actions today."
-            }
-          />
+          <TodayCards
+            board={data.board?.data}
+            busy={data.savingCard}
+            save={data.saveCard}
+            saveMorningHour={data.saveMorningHour}
+            saveWeeklyPreference={data.saveWeeklyPreference}
+            timezone={timezone}
+          >
+            {{
+              decisions: (
+                <>
+                  <FinanceDecisions />
+                  {(attentionUnavailable || attentionLoading || !attention.length) && (
+                    <BriefSection
+                      title="Needs you"
+                      caption={attentionUnavailable ? "Partial" : undefined}
+                      rows={[]}
+                      empty={
+                        attentionUnavailable
+                          ? "Attention items unavailable. Tap Refresh to try again."
+                          : attentionLoading
+                            ? "Loading priorities…"
+                            : "Nothing needs your attention right now."
+                      }
+                    />
+                  )}
+                </>
+              ),
+              schedule: (
+                <BriefSection
+                  title="Today’s events"
+                  caption={
+                    data.events.isError || data.calendars.isError
+                      ? "Partial"
+                      : events.length > 3 && schedule.length === 3
+                        ? `3 of ${events.length}`
+                        : undefined
+                  }
+                  rows={data.events.data || noCalendars ? schedule : []}
+                  empty={
+                    calendarUnknown
+                      ? "Calendar is unavailable. Tap Refresh to try again."
+                      : data.events.isPending
+                        ? "Loading today’s events…"
+                        : data.events.data?.some(
+                              (event) =>
+                                event.status !== "cancelled" &&
+                                eventOccursOnDay(event, today, timezone),
+                            )
+                          ? "Nothing else scheduled today."
+                          : "Nothing scheduled today."
+                  }
+                />
+              ),
+              mail: (
+                <BriefSection
+                  title="Mail"
+                  caption={
+                    data.mail.isError || data.mailAccounts.isError
+                      ? "Needs you · Partial"
+                      : mailItems.length > 3
+                        ? `Needs you · 3 of ${mailItems.length}`
+                        : "Needs you"
+                  }
+                  rows={data.mail.data ? mail : []}
+                  empty={
+                    mailUnknown
+                      ? "Mail is unavailable. Tap Refresh to try again."
+                      : data.mail.isPending
+                        ? "Loading mail that needs you…"
+                        : "No mail needs you right now."
+                  }
+                />
+              ),
+              tasks: (
+                <>
+                  <BriefSection
+                    title="Tasks & reminders"
+                    rows={tasks}
+                    empty={
+                      data.tasks.isError
+                        ? "Tasks unavailable."
+                        : data.tasks.isPending
+                          ? "Loading tasks…"
+                          : "No tasks due today."
+                    }
+                  />
+                  <BriefSection
+                    title="Coming up"
+                    caption={upcomingUnavailable ? "Next 7 days · Partial" : "Next 7 days"}
+                    rows={upcoming}
+                    empty={
+                      upcomingUnavailable
+                        ? "Some upcoming items are unavailable."
+                        : data.nextTasks.isPending || data.upcoming.isPending
+                          ? "Loading what’s next…"
+                          : "No upcoming tasks or expected payments in the next 7 days."
+                    }
+                  />
+                </>
+              ),
+              review: (
+                <>
+                  <WeeklyCheckIn />
+                  <BriefSection
+                    title="Handled for you"
+                    caption="Finance · today"
+                    rows={handled}
+                    empty={
+                      data.activity.isError
+                        ? "Activity is unavailable."
+                        : data.activity.isPending
+                          ? "Loading confirmed activity…"
+                          : data.activity.data?.nextCursor
+                            ? "No confirmed actions in recent activity. Open Finance activity for more."
+                            : "No confirmed agent actions today."
+                    }
+                  />
+                </>
+              ),
+              money: (
+                <BriefSection
+                  title="Money"
+                  rows={attention.filter((row) => row.workspace === "finances")}
+                  empty={
+                    data.budgets.isError || data.reviews.isError
+                      ? "Finance unavailable."
+                      : "No budget alerts or transaction reviews."
+                  }
+                />
+              ),
+              weather: (
+                <BriefSection
+                  title="Weather"
+                  rows={[]}
+                  empty={
+                    atmosphere.sky.source === "time"
+                      ? "Local weather is unavailable."
+                      : atmosphere.label
+                  }
+                />
+              ),
+              goals: (
+                <BriefSection
+                  title="Goal progress"
+                  rows={[]}
+                  empty={
+                    data.goals?.data
+                      ?.filter((goal) => goal.status === "active")
+                      .map((goal) => goal.title + " · " + goal.progress + "%")
+                      .join("\n") ||
+                    (data.goals?.isError
+                      ? "Goals unavailable."
+                      : data.goals?.isPending
+                        ? "Loading goals…"
+                        : "No active goals.")
+                  }
+                />
+              ),
+              time: (
+                <BriefSection
+                  title="Available time"
+                  rows={[]}
+                  empty={
+                    data.brief?.data
+                      ? data.brief.data.capacity.availableMinutes +
+                        " minutes available in your workday."
+                      : data.brief?.isPending
+                        ? "Loading availability…"
+                        : "Calendar availability unavailable."
+                  }
+                />
+              ),
+              note: (
+                <BriefSection
+                  title="Manager note"
+                  rows={[]}
+                  empty={data.board?.data?.composition.summaries.note ?? "No note yet today."}
+                />
+              ),
+            }}
+          </TodayCards>
           <View style={{ height: spacing.md }} />
         </View>
       </View>

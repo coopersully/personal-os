@@ -8,11 +8,10 @@ import { createDatabaseClient } from "../packages/database/src/index.js";
 import { completeFinanceSetupViaApi } from "./finance-setup-fixtures.js";
 import { prepareFinanceLegacyMigrationFixture } from "./finance-setup-legacy.js";
 
+import { apiPort, renderer, webPort, webUrl } from "./renderer.js";
+
 const root = resolve(import.meta.dirname, "..");
-const apiPort = process.env.ILO_E2E_API_PORT ?? "8797";
-const webPort = process.env.ILO_E2E_WEB_PORT ?? "5174";
 const apiUrl = `http://127.0.0.1:${apiPort}`;
-const webUrl = `http://127.0.0.1:${webPort}`;
 let api: ChildProcess | undefined;
 let web: ChildProcess | undefined;
 let postgres: StartedPostgreSqlContainer | undefined;
@@ -91,6 +90,7 @@ try {
     X_REDIRECT_URI: `${apiUrl}/v1/x-bookmarks/callback`,
     MIGRATIONS_DIR: resolve(root, "packages/database/migrations"),
     NODE_ENV: "test",
+    ...(renderer === "expo" ? { QA_FIXTURE_CLOCK: "true" } : {}),
     PORT: apiPort,
     REGISTRATION_MODE: "open",
   });
@@ -111,26 +111,52 @@ try {
     await human.login({ email: account.email, password: account.password });
     await completeFinanceSetupViaApi(human);
   }
-  // Build once per server so layout regressions can use the shipped, optimized CSS.
-  // The build also generates the public HTML needed by a clean browser checkout.
-  await promisify(execFile)("pnpm", ["--filter", "@personal-os/web", "build"], {
-    cwd: root,
-  });
-  web = start(
-    "pnpm",
-    [
-      "--filter",
-      "@personal-os/web",
-      "exec",
-      "vite",
-      "--host",
-      "127.0.0.1",
-      "--port",
-      webPort,
-      "--strictPort",
-    ],
-    { VITE_API_BASE_URL: "/", VITE_PROXY_API_TARGET: apiUrl },
-  );
+  if (renderer === "expo") {
+    web = start(
+      "pnpm",
+      [
+        "--filter",
+        "@personal-os/mobile",
+        "web",
+        "--localhost",
+        "--port",
+        webPort,
+        "--max-workers",
+        "2",
+      ],
+      {
+        CI: "1",
+        EXPO_NO_DOTENV: "1",
+        EXPO_OFFLINE: "1",
+        EXPO_NO_TELEMETRY: "1",
+        EXPO_PUBLIC_API_BASE_URL: webUrl,
+        EXPO_PUBLIC_API_URL: webUrl,
+        EXPO_PUBLIC_APP_URL: webUrl,
+        PERSONAL_OS_WEB_API_PROXY_TARGET: apiUrl,
+      },
+    );
+  } else {
+    // Build once per server so layout regressions can use the shipped, optimized CSS.
+    // The build also generates the public HTML needed by a clean browser checkout.
+    await promisify(execFile)("pnpm", ["--filter", "@personal-os/web", "build"], {
+      cwd: root,
+    });
+    web = start(
+      "pnpm",
+      [
+        "--filter",
+        "@personal-os/web",
+        "exec",
+        "vite",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        webPort,
+        "--strictPort",
+      ],
+      { VITE_API_BASE_URL: "/", VITE_PROXY_API_TARGET: apiUrl },
+    );
+  }
   await waitFor(webUrl);
   await new Promise(() => undefined);
 } catch (error) {

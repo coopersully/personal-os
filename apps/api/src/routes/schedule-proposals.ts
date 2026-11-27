@@ -1,0 +1,241 @@
+import {
+  calendarEvents,
+  calendars,
+  type Database,
+  workspaceScheduleProposals as proposals,
+  reminders,
+} from "@personal-os/database";
+import {
+  idSchema,
+  type ScheduleProposal,
+  type ScheduleProposalInput,
+  scheduleProposalSchema,
+} from "@personal-os/domain";
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { Hono } from "hono";
+import { z } from "zod";
+import type { createCalendarService } from "../calendar-service.js";
+import { AppError } from "../errors.js";
+import type { createTaskService } from "../task-service.js";
+import type { AppEnv } from "../types.js";
+import { parseBody, requireHuman, requireScope } from "./support.js";
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type Dependencies = {
+  db: Database;
+  calendar: Pick<ReturnType<typeof createCalendarService>, "getEvent" | "updateEvent">;
+  tasks: Pick<ReturnType<typeof createTaskService>, "get" | "update">;
+  now: () => Date;
+};
+const workspaces = z.enum(["calendar", "tasks"]);
+const choices = z.object({ choice: z.enum(["accept", "decline"]) });
+const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
+  ...r.proposal,
+  status: r.status,
+});
+export function registerScheduleProposals(
+  app: Hono<AppEnv>,
+  { db, calendar, tasks, now }: Dependencies,
+) {
+  const root = "/v1/decisions/schedule/:workspace";
+  const scope = (userId: string, workspace: "tasks" | "calendar", id: string) =>
+    and(eq(proposals.userId, userId), eq(proposals.workspace, workspace), eq(proposals.id, id));
+  // Read the current source generation in the same snapshot as the pending queue.
+  const sourceCurrent = (w: "tasks" | "calendar") =>
+    w === "tasks"
+      ? sql<boolean>`EXISTS (
+    SELECT 1 FROM ${reminders} r WHERE r.id=${proposals}.source_id AND r.user_id=${proposals}.user_id
+    AND r.kind='task' AND r.deleted_at IS NULL AND r.task_lifecycle='open'
+    AND r.task_revision::text = ${proposals}.proposal->>'expectedSourceRevision')`
+      : sql<boolean>`EXISTS (SELECT 1 FROM ${calendarEvents} e JOIN ${calendars} c ON c.id=e.calendar_id AND c.user_id=e.user_id
+      WHERE e.id=${proposals}.source_id AND e.user_id=${proposals}.user_id
+      AND e.deleted_at IS NULL AND e.provider='local' AND c.provider='local' AND c.is_writable
+      AND e.remote_event_id IS NULL AND e.block_source_event_id IS NULL AND e.status<>'cancelled'
+      AND e.recurrence='[]'::jsonb AND e.attendees='[]'::jsonb AND NOT e.all_day
+      AND date_trunc('milliseconds',e.updated_at)=(${proposals}.proposal->>'expectedSourceRevision')::timestamptz
+      AND NOT EXISTS(SELECT 1 FROM ${calendarEvents} b WHERE b.block_source_event_id=e.id AND b.user_id=e.user_id AND b.deleted_at IS NULL))`;
+  const latest = async (userId: string, w: "tasks" | "calendar", id: string) => {
+    const [record] = await db
+      .select({ row: proposals, sourceCurrent: sourceCurrent(w) })
+      .from(proposals)
+      .where(scope(userId, w, id));
+    if (!record) throw new AppError("not_found", "Decision unavailable.");
+    return presented({
+      ...record.row,
+      status:
+        record.row.status === "pending" && !record.sourceCurrent ? "stale" : record.row.status,
+    });
+  };
+  async function prepare(userId: string, input: ScheduleProposalInput): Promise<ScheduleProposal> {
+    if (input.workspace === "tasks") {
+      const task = await tasks.get(input.sourceId, userId);
+      if (
+        String(task.revision) !== input.expectedSourceRevision ||
+        task.lifecycle !== "open" ||
+        task.deletedAt
+      )
+        throw new AppError("conflict", "This task changed.");
+      return {
+        ...input,
+        title: task.title,
+        previousAt: task.scheduledAt,
+        endsAt: null,
+        timezone: task.timezone ?? "UTC",
+        status: "pending",
+      };
+    }
+    const event = await calendar.getEvent(input.sourceId, userId);
+    if (
+      event.provider !== "local" ||
+      event.remoteEventId ||
+      event.blockSourceEventId ||
+      event.blocks.length ||
+      event.attendees?.length ||
+      event.recurrence.length ||
+      event.status === "cancelled" ||
+      event.allDay
+    )
+      throw new AppError("invalid_request", "Open this event in Calendar to review it.");
+    const source = await db.query.calendars.findFirst({
+      where: and(eq(calendars.id, event.calendarId), eq(calendars.userId, userId)),
+      columns: { isWritable: true, provider: true },
+    });
+    if (!source?.isWritable || source.provider !== "local")
+      throw new AppError("forbidden", "This calendar cannot be edited here.");
+    if (event.updatedAt !== input.expectedSourceRevision)
+      throw new AppError("conflict", "This event changed.");
+    const duration = Date.parse(event.endsAt) - Date.parse(event.startsAt);
+    return {
+      ...input,
+      title: event.title,
+      previousAt: event.startsAt,
+      endsAt: new Date(Date.parse(input.scheduledAt) + duration).toISOString(),
+      timezone: event.timezone,
+      status: "pending",
+    };
+  }
+  app.use(root + "/*", async (c, next) => {
+    const workspace = workspaces.parse(c.req.path.split("/")[4]);
+    if (!c.get("principal").scopes.has(`${workspace}:read`))
+      throw new AppError("forbidden", "Workspace read access required.");
+    await next();
+  });
+  app.get(root, requireHuman, async (c) => {
+    const workspace = workspaces.parse(c.req.param("workspace"));
+    const principal = c.get("principal");
+    if (!principal.scopes.has(`${workspace}:read`))
+      throw new AppError("forbidden", "Workspace read access required.");
+    const rows = await db
+      .select()
+      .from(proposals)
+      .where(
+        and(
+          eq(proposals.userId, principal.userId),
+          eq(proposals.workspace, workspace),
+          eq(proposals.status, "pending"),
+          sourceCurrent(workspace),
+        ),
+      )
+      .orderBy(desc(proposals.createdAt));
+    return c.json(rows.map(presented));
+  });
+  app.post(root, requireScope("today:publish"), async (c) => {
+    const w = workspaces.parse(c.req.param("workspace"));
+    const p = c.get("principal");
+    if (!p.scopes.has(`${w}:read`))
+      throw new AppError("forbidden", "Workspace read access required.");
+    const input = await parseBody(c, scheduleProposalSchema);
+    if (input.workspace !== w)
+      throw new AppError("invalid_request", "Proposal workspace mismatch.");
+    const existing = await db.query.workspaceScheduleProposals.findFirst({
+      where: scope(p.userId, w, input.id),
+    });
+    if (!existing) {
+      const proposal = await prepare(p.userId, input);
+      await db
+        .insert(proposals)
+        .values({
+          userId: p.userId,
+          id: input.id,
+          sourceId: input.sourceId,
+          workspace: w,
+          proposal,
+        })
+        .onConflictDoNothing();
+    }
+    const saved = await latest(p.userId, w, input.id);
+    if (
+      Object.entries(input).some(
+        ([key, value]) => value !== saved[key as keyof ScheduleProposalInput],
+      )
+    )
+      throw new AppError("conflict", "That proposal ID was already used.");
+    return c.json(saved);
+  });
+  app.get(root + "/:id", requireHuman, async (c) =>
+    c.json(
+      await latest(
+        c.get("principal").userId,
+        workspaces.parse(c.req.param("workspace")),
+        idSchema.parse(c.req.param("id")),
+      ),
+    ),
+  );
+  app.post(root + "/:id/answer", requireHuman, async (c) => {
+    const principal = c.get("principal"),
+      w = workspaces.parse(c.req.param("workspace")),
+      id = idSchema.parse(c.req.param("id"));
+    if (!principal.scopes.has(`${w}:write`))
+      throw new AppError("forbidden", "Workspace write access required.");
+    const { choice } = await parseBody(c, choices);
+    const row = await latest(principal.userId, w, id),
+      status = choice === "accept" ? "accepted" : "declined";
+    if (row.status === status) return c.json(row);
+    if (row.status !== "pending")
+      throw new AppError("conflict", "This decision was already handled.");
+    async function settle(tx: Tx) {
+      const result = await tx
+        .update(proposals)
+        .set({ status, answeredAt: now() })
+        .where(and(scope(principal.userId, w, id), eq(proposals.status, "pending")))
+        .returning({ id: proposals.id });
+      if (!result.length) throw new AppError("conflict", "This decision was already handled.");
+    }
+    const context = { principal, requestId: c.get("requestId") };
+    if (choice === "decline") await db.transaction(settle);
+    else
+      try {
+        await prepare(principal.userId, row);
+        if (w === "tasks")
+          await tasks.update(
+            row.sourceId,
+            { scheduledAt: row.scheduledAt, expectedRevision: Number(row.expectedSourceRevision) },
+            context,
+            settle,
+          );
+        else
+          await calendar.updateEvent(
+            row.sourceId,
+            {
+              startsAt: row.scheduledAt,
+              ...(row.endsAt ? { endsAt: row.endsAt } : {}),
+              expectedUpdatedAt: row.expectedSourceRevision,
+              expectedBlockUpdatedAtById: {},
+            },
+            context,
+            settle,
+          );
+      } catch (error) {
+        if (
+          error instanceof AppError &&
+          ["conflict", "not_found", "invalid_request", "forbidden"].includes(error.code)
+        )
+          await db
+            .update(proposals)
+            .set({ status: "stale", answeredAt: now() })
+            .where(and(scope(principal.userId, w, id), eq(proposals.status, "pending")));
+        throw error;
+      }
+    return c.json(await latest(principal.userId, w, id));
+  });
+}

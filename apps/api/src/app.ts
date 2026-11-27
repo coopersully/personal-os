@@ -106,6 +106,7 @@ import { createKnowledgeRecordService } from "./knowledge/record-service.js";
 import { createKnowledgeSearchService } from "./knowledge/search-service.js";
 import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
+import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
 import { createMailService } from "./mail-service.js";
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
@@ -116,6 +117,7 @@ import { createNotificationService } from "./notification-service.js";
 import { createOAuthService } from "./oauth-service.js";
 import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
+import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
 import { readinessPayload } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
@@ -125,6 +127,7 @@ import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
@@ -137,10 +140,13 @@ import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
 import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
+import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
+import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
   parseBody,
@@ -155,6 +161,8 @@ import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
+import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -1282,6 +1290,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
   app.use("/v1/workspaces/*", authenticate);
+  // A client cache must never serve another session's private dashboard, decisions or chat.
+  for (const prefix of ["/v1/manager/*", "/v1/today/*", "/v1/decisions/*"]) {
+    app.use(
+      prefix,
+      async (c, next) => {
+        c.header("Cache-Control", "no-store");
+        await next();
+      },
+      authenticate,
+    );
+  }
+
   app.use("/v1/texting/*", authenticate);
   app.use("/v1/texting", authenticate);
   app.use("/v1/calendars/*", authenticate);
@@ -1590,6 +1610,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     });
   });
 
+  const localManagerDemo =
+    qaFixtureClockEnabled(process.env, dependencies.config.databaseUrl) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dependencies.config.appBaseUrl).hostname)
+      ? createLocalManagerDemo(dependencies.db, dependencies.config.encryptionKey, now)
+      : undefined;
+  registerSpecialistRequests(app, dependencies.db, now);
+  registerWeeklyReview(app, dependencies.db, now, tasks);
+  registerScheduleProposals(app, { db: dependencies.db, calendar, tasks, now });
+  registerDecisionDeferrals(app, dependencies.db, now);
+  registerTodayDashboard(app, dependencies.db, now, localManagerDemo?.notifyDashboard);
   registerWorkspaceSearchRoutes({
     app,
     now,
@@ -1706,6 +1736,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerTextingRecoveryRoutes({ app, recovery: textingRecovery });
   registerTextingAgentRoutes(app, textingAgent);
+  registerManagerConversationRoutes(app, {
+    texting,
+    agent: textingAgent,
+    ...(localManagerDemo ? { local: localManagerDemo } : {}),
+  });
   registerAgentAccountRoutes({
     app,
     accounts: createAgentAccountService({ db: dependencies.db, now }),
@@ -1967,6 +2002,9 @@ const oauthScopeLabels: Record<string, string> = {
   "texting:execute":
     "With review bypass enabled, manage notification preferences and disconnect the verified Texting destination, without widening the global disclosure ceiling.",
   "audit:read": "Read nohmi activity history",
+  "today:read": "Read your daily dashboard and manager summaries",
+  "today:delegate": "Exchange prompts and replies with workspace specialists",
+  "today:publish": "Publish your daily dashboard and manager summaries",
   "automations:read": "Read the generated daily brief",
   "automations:write": "Legacy automation access (inactive)",
   "bookmarks:read": "Read synchronized bookmarks",

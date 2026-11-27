@@ -1369,6 +1369,50 @@ export function createMailService({
       return serializeMailRule(created);
     },
 
+    async declineRule(
+      id: string,
+      expectedVersion: number,
+      context: MutationContext,
+    ): Promise<MailRule> {
+      return db.transaction(async (tx) => {
+        const [rule] = await tx
+          .select()
+          .from(mailRules)
+          .where(and(eq(mailRules.id, id), eq(mailRules.userId, context.principal.userId)))
+          .for("update");
+        if (!rule) throw new AppError("not_found", "Mail rule not found.");
+        if (
+          !rule.enabled &&
+          rule.version === expectedVersion + 1 &&
+          rule.declinedVersion === rule.version
+        )
+          return serializeMailRule(rule);
+        if (
+          rule.enabled ||
+          rule.version !== expectedVersion ||
+          rule.declinedVersion === rule.version
+        )
+          throw new AppError("conflict", "This rule proposal changed.");
+        const [updated] = await tx
+          .update(mailRules)
+          .set({ declinedVersion: rule.version + 1, version: rule.version + 1, updatedAt: now() })
+          .where(eq(mailRules.id, id))
+          .returning();
+        if (!updated) throw new AppError("conflict", "This rule proposal changed.");
+        await tx.insert(auditEvents).values(
+          auditValues({
+            action: "mail.rule.declined",
+            entityType: "mail_rule",
+            entityId: id,
+            before: { version: rule.version },
+            after: { version: updated.version },
+            ...context,
+          }),
+        );
+        return serializeMailRule(updated);
+      });
+    },
+
     async previewRule(userId: string, input: PreviewMailRuleInput): Promise<MailRulePreview> {
       return buildRulePreview(userId, input);
     },
@@ -2266,6 +2310,7 @@ function serializeMailRule(row: typeof mailRules.$inferSelect): MailRule {
   return {
     actions: resolved.actions,
     condition: resolved.condition,
+    ...(row.declinedVersion ? { declinedVersion: row.declinedVersion } : {}),
     confidenceThreshold: null,
     createdAt: row.createdAt.toISOString(),
     description: row.description,

@@ -17,6 +17,15 @@ export function registerTextingAgentRoutes(
       ),
     ),
   );
+  app.post("/v1/texting/conversation/messages", requireHuman, async (c) =>
+    c.json(
+      await agent.postMessage(
+        c.get("principal"),
+        await parseBody(c, z.object({ id: idSchema, text: z.string().trim().min(1).max(1600) })),
+      ),
+      201,
+    ),
+  );
   app.put("/v1/texting/agent", requireHuman, async (c) =>
     c.json(await agent.configure(c.get("principal"), await parseBody(c, z.unknown()))),
   );

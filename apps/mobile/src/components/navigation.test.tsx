@@ -644,6 +644,7 @@ it("keeps shared search chrome around the page stack and uses the dock only on w
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
   expect(screen.getByRole("tab", { name: "projects" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
   h.platform.OS = "ios";
   rerender(
     <MobileDataProvider>
@@ -652,6 +653,7 @@ it("keeps shared search chrome around the page stack and uses the dock only on w
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
   expect(screen.queryByRole("tab", { name: "projects" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
 });
 
 it("routes Finance account search to the real account list without a results list", async () => {

@@ -182,13 +182,13 @@ test("desktop navigation fills the viewport while long content scrolls independe
         .getByRole("navigation", { name: "Workspace navigation" })
         .getByRole("link", { name: "Finances", exact: true }),
     ).toBeFocused();
-    const railEdge = await page
-      .getByRole("separator", { name: "Minimize workspace rail" })
-      .boundingBox();
+    // Pointer coordinates belong to the restored rail after its opening transition.
+    await expect.poll(async () => (await railHandle.boundingBox())?.x).toBeGreaterThan(60);
+    await railHandle.hover({ position: { x: 0, y: 100 } });
+    const railEdge = await railHandle.boundingBox();
     if (!railEdge) throw new Error("Missing rail drag handle");
-    await page.mouse.move(railEdge.x, railEdge.y + 100);
     await page.mouse.down();
-    await page.mouse.move(railEdge.x - 60, railEdge.y + 100);
+    await page.mouse.move(railEdge.x - 60, railEdge.y + 100, { steps: 4 });
     await page.mouse.up();
     await expect(page.getByRole("navigation", { name: "Workspace navigation" })).toHaveCount(0);
     const switcher = page.getByRole("button", { name: "Switch workspace", exact: true });

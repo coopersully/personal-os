@@ -32,7 +32,7 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
   iPhone simulator signed in through the native form, opened Cards and displayed the same
   manager thread with an enabled composer. The exported PWA serves its static offline page
   and retry action from a versioned cache. Private API
-  responses stay out of the service-worker cache. In an isolated browser profile, an upgrade between two Expo exports and rollback to the first preserved the signed-in session and a Mail draft edited on the second release, including after browser restart.
+  responses stay out of the service-worker cache. In an isolated browser profile, an upgrade between two Expo exports and rollback to the first preserved the signed-in session and a Mail draft edited on the second release, including after browser restart. On an isolated iPhone simulator, installing build 12 over build 11 and then reinstalling build 11 preserved the native sign-in. Both versions opened the same pending task after a second client edited it. The rehearsal used the current database schema and a build pointed at the isolated fixture API.
 - Production rollout, installed-client upgrades and complete legacy dependency retirement remain
   tracked in the [workstation execution plan](../superpowers/plans/2026-11-25-expo-migration.md).
 

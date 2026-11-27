@@ -87,7 +87,7 @@ export function MailReader({
         trailing={
           offered.length ? (
             <RowActions
-              key={actionsKey(offered)}
+              key={inline ? thread.id : actionsKey(offered)}
               placement="header"
               label="Conversation actions"
               actions={offered}

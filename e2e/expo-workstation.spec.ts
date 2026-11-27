@@ -128,8 +128,22 @@ test("Expo Mail reads a deep-linked conversation and saves a reply for review", 
   const thread = (await summaries.json()).threads[0];
   expect(thread).toBeDefined();
   const workspace = page.locator(".expo-workspace-content");
-  await page.goto(`/mail?thread=${thread.id}`);
-  await workspace.getByRole("button", { name: "Conversation actions" }).click();
+  // Open actions before message details arrive, as when a conversation is opened on a slow connection.
+  let releaseMessages = () => {};
+  const ready = new Promise<void>((resolve) => {
+    releaseMessages = resolve;
+  });
+  await page.route(`**/v1/mail/threads/${thread.id}/messages`, async (route) => {
+    await ready;
+    await route.continue();
+  });
+  try {
+    await page.goto(`/mail?thread=${thread.id}`, { waitUntil: "domcontentloaded" });
+    await workspace.getByRole("button", { name: "Conversation actions" }).click();
+    await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
+  } finally {
+    releaseMessages();
+  }
   await page.getByRole("button", { name: "Reply", exact: true }).click();
   const subject = `Workstation reply · ${test.info().project.name}`;
   await page.getByRole("textbox", { name: "Subject", exact: true }).fill(subject);

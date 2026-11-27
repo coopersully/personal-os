@@ -7,6 +7,22 @@ import { LiveConversation } from "@/features/texting/conversation";
 import { DemoConversation } from "@/features/texting/demo-conversation";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
+function readPanePreference(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function savePanePreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private or restricted browsers can still use the in-memory pane state.
+  }
+}
+
 export function AgentChatPane({
   content,
   userId,
@@ -21,13 +37,13 @@ export function AgentChatPane({
   const compact = useMediaQuery("(max-width: 900px)");
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("agent-chat-hidden") === "true",
+    () => readPanePreference("agent-chat-hidden") === "true",
   );
   const [width, setWidth] = useState(() =>
-    Math.max(240, Math.min(560, Number(localStorage.getItem("agent-chat-width")) || 320)),
+    Math.max(240, Math.min(560, Number(readPanePreference("agent-chat-width")) || 320)),
   );
   const toggle = () => {
-    localStorage.setItem("agent-chat-hidden", String(!collapsed));
+    savePanePreference("agent-chat-hidden", String(!collapsed));
     setCollapsed(!collapsed);
   };
   const conversation = (
@@ -84,7 +100,7 @@ export function AgentChatPane({
         width={width}
         onResize={(next, persist) => {
           setWidth(next);
-          if (persist) localStorage.setItem("agent-chat-width", String(next));
+          if (persist) savePanePreference("agent-chat-width", String(next));
         }}
       />
       <h2 className="flex h-[3.25rem] shrink-0 items-center gap-2 px-4 text-sm font-semibold">

@@ -11,6 +11,7 @@ import { TextingRunRecovery } from "./run-recovery.js";
 
 const mocks = vi.hoisted(() => ({
   getTextConversation: vi.fn(),
+  postConversationMessage: vi.fn(),
   getTextingConnection: vi.fn(),
   getTextingAgentStatus: vi.fn(),
   configureTextingAgent: vi.fn(),
@@ -494,4 +495,31 @@ it("orders equal-time runs deterministically without dropping either record", as
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent("Waiting for the usage limit to reset");
   expect(rows[1]).toHaveTextContent("Saved request queued again");
+});
+
+it("keeps a failed send editable and retries the same message once with Enter", async () => {
+  mocks.getTextConversation.mockResolvedValue({
+    connection: { state: "active" },
+    messages: [],
+    hasEarlierMessages: false,
+  });
+  mocks.postConversationMessage
+    .mockRejectedValueOnce(new Error("Temporarily offline"))
+    .mockResolvedValueOnce({});
+  mount(<TextConversation userId="compose" timeZone="UTC" />);
+  const draft = await screen.findByRole("textbox", { name: "Reply to your agent" });
+  await waitFor(() => expect(draft).toBeEnabled());
+  fireEvent.change(draft, { target: { value: "  What changed today?  " } });
+  fireEvent.keyDown(draft, { key: "Enter", shiftKey: true });
+  expect(mocks.postConversationMessage).not.toHaveBeenCalled();
+  fireEvent.keyDown(draft, { key: "Enter" });
+  await waitFor(() => expect(mocks.postConversationMessage).toHaveBeenCalledOnce());
+  await waitFor(() => expect(draft).toBeEnabled());
+  expect(draft).toHaveValue("  What changed today?  ");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(draft).toHaveValue(""));
+  const first = mocks.postConversationMessage.mock.calls[0]?.[0];
+  expect(first).toEqual({ id: expect.any(String), text: "What changed today?" });
+  expect(mocks.postConversationMessage).toHaveBeenNthCalledWith(2, first);
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
 });

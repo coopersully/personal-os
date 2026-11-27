@@ -258,11 +258,31 @@ it("snapshots a completed local week across DST and filters stored sources again
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ periodStart: saved.periodStart, kind: "reminders" }),
     });
+  const carry = (periodStart: string, kind: "tasks" | "reminders") =>
+    app.request(`${path}/carry-forward`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ periodStart, kind }),
+    });
+  expect((await carry(saved.periodStart, "tasks")).status).toBe(409); // outside the visible domains
+  principal.scopes = new Set([...principal.scopes, "tasks:read"]);
+  expect((await carry(saved.periodStart, "tasks")).status).toBe(409); // visible, all complete
   const accepted = await (await accept()).json();
   expect(accepted.task, JSON.stringify(accepted)).toBeDefined();
   expect(accepted.task.title).toContain("unfinished reminders");
   expect((await (await accept()).json()).task.id).toBe(accepted.task.id);
   clock = new Date("2026-11-15T15:00:00Z");
+  expect((await carry("2026-11-08", "reminders")).status).toBe(409); // unsaved period
+  principal.scopes = new Set(["today:read", "goals:read", "tasks:read", "finances:read"]);
+  expect(
+    await (await app.request(path + "?periodStart=" + saved.periodStart)).json(),
+  ).toMatchObject({
+    goals: [{ title: "Run three times" }],
+    tasks: { due: 0 },
+    financeGoals: [],
+    reminders: null,
+  });
+
   principal = { ...principal, scopes: new Set(["today:read"]) };
   expect(await (await app.request(path + "?periodStart=2026-11-01")).json()).toMatchObject({
     tasks: null,
@@ -302,6 +322,10 @@ it("allows one specialist answer per request, recovers an expired claim, and iso
   expect(claim.lease).toBeTruthy();
   expect((await call("POST", path + "/" + id + "/claim")).status).toBe(409);
   clock = new Date(clock.getTime() + 360000);
+  expect(
+    (await call("PUT", `${path}/${id}/result`, { lease: claim.lease, answer: "Too late" })).status,
+  ).toBe(409);
+  expect((await call("POST", `${path}/${crypto.randomUUID()}/claim`)).status).toBe(404);
   const next = await (await call("POST", path + "/" + id + "/claim")).json();
   const result = { lease: next.lease, answer: "There are two tasks to review." };
   expect(
@@ -312,10 +336,33 @@ it("allows one specialist answer per request, recovers an expired claim, and iso
       status: "answered",
       answer: result.answer,
     });
+  expect(
+    (await call("PUT", `${path}/${id}/result`, { ...result, answer: "Changed result" })).status,
+  ).toBe(409);
   expect((await (await call("GET", path)).json()).requests).toHaveLength(1);
   expect((await call("GET", path.replace("tasks", "mail"))).status).toBe(403);
   principal = { ...principal, userId: other };
   expect((await (await call("GET", path)).json()).requests).toEqual([]);
   principal = { ...principal, scopes: new Set(["tasks:read"]) };
   expect((await call("GET", path)).status).toBe(403);
+});
+
+it("rejects premature, duplicate and unavailable dashboard publications while allowing preference reversal", async () => {
+  const date = "2026-11-15";
+  clock = new Date(date + "T14:00:00Z");
+  const request = session(other);
+  const publish = { date, revision: 0, reason: "morning", cards: ["tasks"], summaries: {} };
+  expect((await request("PUT", { ...publish, reason: "plans_changed" })).status).toBe(409);
+  expect((await request("PUT", publish)).status).toBe(200);
+  expect((await request("PUT", { ...publish, revision: 1 })).status).toBe(409);
+  expect(
+    (await request("PATCH", { date, revision: 1, card: "weather", action: "pin" })).status,
+  ).toBe(409);
+  const pref = { date, card: "tasks" };
+  expect((await request("PATCH", { ...pref, revision: 1, action: "pin" })).status).toBe(200);
+  expect((await request("PATCH", { ...pref, revision: 2, action: "unpin" })).status).toBe(200);
+  expect((await request("PATCH", { ...pref, revision: 3, action: "always" })).status).toBe(200);
+  expect((await request("PATCH", { ...pref, revision: 4, action: "show" })).status).toBe(409);
+  expect((await request("PATCH", { ...pref, revision: 4, action: "auto" })).status).toBe(200);
+  expect((await session(crypto.randomUUID())()).status).toBe(404);
 });

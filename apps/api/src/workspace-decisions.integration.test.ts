@@ -105,6 +105,44 @@ it("applies owned workspace decisions, guards changing sources and recovers answ
         scheduledAt: seeded.scheduledAt,
         reason: "Try another time.",
       };
+      // A workspace grant can see its queue but cannot approve, create under another
+      // workspace, or postpone an already terminal proposal.
+      const missing = crypto.randomUUID();
+      expect((await request(`${workspace}/${missing}`)).status).toBe(404);
+      expect(
+        (
+          await request(workspace, {
+            ...input,
+            workspace: workspace === "tasks" ? "calendar" : "tasks",
+          })
+        ).status,
+      ).toBe(400);
+      expect(
+        (await request(workspace, { ...input, expectedSourceRevision: "changed" })).status,
+      ).toBe(409);
+      principal.scopes.delete(`${workspace}:read`);
+      expect((await request(`${workspace}/${seeded.id}`)).status).toBe(403);
+      expect((await request(workspace)).status).toBe(403);
+      expect((await request(workspace, input)).status).toBe(403);
+      principal.scopes.add(`${workspace}:read`);
+      principal.scopes.delete(`${workspace}:write`);
+      expect((await request(`${workspace}/${seeded.id}/answer`, { choice: "accept" })).status).toBe(
+        403,
+      );
+      principal.scopes.add(`${workspace}:write`);
+      const rejected = { ...input, id: crypto.randomUUID() };
+      await request(workspace, rejected);
+      const rejectPath = `${workspace}/${rejected.id}/answer`;
+      const postpone = () =>
+        app.request("/v1/decisions/deferred", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ date: "2026-11-25", id: rejected.id, revision: "1", workspace }),
+        });
+      expect((await postpone()).status).toBe(200);
+      expect((await request(rejectPath, { choice: "decline" })).status).toBe(200);
+      expect((await postpone()).status).toBe(409);
+      expect((await request(rejectPath, { choice: "accept" })).status).toBe(409);
       expect((await request(workspace, input)).status).toBe(200);
       expect((await request(workspace, input)).status).toBe(200);
       expect((await request(workspace, { ...input, reason: "Different command" })).status).toBe(
@@ -141,14 +179,49 @@ it("applies owned workspace decisions, guards changing sources and recovers answ
         body: JSON.stringify({ workspace: "mail", id: rule.id, revision, date }),
       });
     const date = (await read()).date;
+    principal.scopes.delete("mail:read");
+    expect((await defer(date, String(rule.version))).status).toBe(403);
+    principal.scopes.add("mail:read");
     expect((await defer(date, "99")).status).toBe(409);
     expect((await defer(date, String(rule.version))).status).toBe(200);
     expect((await defer(date, String(rule.version))).status).toBe(200);
-    expect((await read()).deferred).toHaveLength(1);
+    expect((await read()).deferred).toEqual(
+      expect.arrayContaining([{ workspace: "mail", id: rule.id, revision: String(rule.version) }]),
+    );
     clock = new Date("2026-11-26T20:00:00Z");
     expect((await read()).deferred).toEqual([]);
     expect((await defer(date, String(rule.version))).status).toBe(409);
     const preview = await mail.previewSavedRule(owner, rule.id);
+    expect(await applyMailDecision(mailApi, rule, undefined, "accept")).toBe("stale");
+    expect(
+      await applyMailDecision(
+        mailApi,
+        rule,
+        { ...preview, ruleVersion: rule.version + 1 },
+        "accept",
+      ),
+    ).toBe("stale");
+    const unavailable = async () => {
+      throw new Error("Connection interrupted");
+    };
+    const interrupted = { ...mailApi, activateMailRule: unavailable };
+    expect(await applyMailDecision(interrupted, rule, preview, "accept")).toBe("unconfirmed");
+    expect(
+      await applyMailDecision(
+        { ...interrupted, listMailRules: unavailable },
+        rule,
+        preview,
+        "accept",
+      ),
+    ).toBe("unconfirmed");
+    expect(
+      await applyMailDecision(
+        { ...interrupted, listMailRules: async () => [] },
+        rule,
+        preview,
+        "accept",
+      ),
+    ).toBe("stale");
     expect(await applyMailDecision(mailApi, rule, preview, "decline")).toBe("applied");
     expect(await applyMailDecision(mailApi, rule, preview, "decline")).toBe("applied");
     expect((await readMailDecisions(mailApi)).some((r) => r.id === rule.id)).toBe(false);

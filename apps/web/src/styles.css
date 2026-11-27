@@ -9120,6 +9120,10 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
     grid-auto-flow: column;
     grid-template-rows: auto;
   }
+  /* Keep workspace-fixed controls anchored to the preview as the chat rail resizes. */
+  .app-shell:has(> .agent-chat-preview) > .workspace {
+    contain: layout;
+  }
 }
 
 .agent-chat-preview > .agent-chat-resize { position: absolute; inset-inline-start: 0; top: 0; background: transparent; }

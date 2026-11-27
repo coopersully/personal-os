@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AgentChatPane } from "./agent-chat-pane.js";
+
+const pane = (
+  <AgentChatPane
+    content={<textarea aria-label="Message the manager" />}
+    userId="owner"
+    timeZone="UTC"
+    demo={false}
+  />
+);
+function chatWidth() {
+  return screen.getByRole("separator", { name: "Resize agent chat" });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+it("saves the right pane width and collapsed state across reopening the workspace", async () => {
+  const browser = userEvent.setup();
+  const view = render(pane);
+  const handle = chatWidth();
+  handle.focus();
+  await browser.keyboard("{ArrowLeft}");
+  expect(handle).toHaveAttribute("aria-valuenow", "344");
+  await browser.keyboard("{ArrowRight}{Home}{ArrowRight}");
+  expect(handle).toHaveAttribute("aria-valuenow", "240");
+  await browser.keyboard("{End}{ArrowLeft}");
+  expect(handle).toHaveAttribute("aria-valuenow", "560");
+  await browser.click(screen.getByRole("button", { name: "Hide agent chat" }));
+  view.unmount();
+  render(pane);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await browser.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(chatWidth()).toHaveAttribute("aria-valuenow", "560");
+  expect(screen.getByRole("textbox", { name: "Message the manager" })).toBeVisible();
+});
+
+it("previews a dragged width, saves it on blur, and ignores pointer motion after release", () => {
+  render(pane);
+  const handle = chatWidth();
+  Object.assign(handle, {
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => true,
+    releasePointerCapture: vi.fn(),
+  });
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  fireEvent.pointerDown(handle, { clientX: 600 });
+  fireEvent.pointerMove(handle, { clientX: 525 });
+  expect(handle).toHaveAttribute("aria-valuenow", "395");
+  expect(localStorage.getItem("agent-chat-width")).toBeNull();
+  fireEvent.blur(window);
+  expect(localStorage.getItem("agent-chat-width")).toBe("395");
+  fireEvent.pointerMove(handle, { clientX: 400 });
+  expect(handle).toHaveAttribute("aria-valuenow", "395");
+  fireEvent.doubleClick(handle);
+  expect(handle).toHaveAttribute("aria-valuenow", "240");
+});
+
+it("keeps chat usable when browser preference storage is blocked", async () => {
+  const denied = () => {
+    throw new DOMException("Access denied", "SecurityError");
+  };
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(denied);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(denied);
+  const browser = userEvent.setup();
+  render(pane);
+  expect(chatWidth()).toHaveAttribute("aria-valuenow", "320");
+  fireEvent.keyDown(chatWidth(), { key: "ArrowLeft" });
+  expect(chatWidth()).toHaveAttribute("aria-valuenow", "344");
+  await browser.click(screen.getByRole("button", { name: "Hide agent chat" }));
+  await browser.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(screen.getByRole("textbox")).toBeVisible();
+});

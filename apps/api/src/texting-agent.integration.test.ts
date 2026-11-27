@@ -53,6 +53,9 @@ describe.sequential("Texting agent lifecycle", () => {
     let clock = new Date("2026-11-27T15:00:00Z");
     const demo = createLocalManagerDemo(database.db, encryptionKey, () => clock);
     const message = crypto.randomUUID();
+    expect(await demo.available(crypto.randomUUID())).toBe(false);
+    expect(() => demo.authorizeHost(undefined)).toThrow();
+    expect(() => demo.authorizeHost("0".repeat(64))).toThrow();
     expect(() => demo.authorizeHost("bad")).toThrow();
     demo.authorizeHost(
       createHmac("sha256", encryptionKey).update("nohmi-local-demo-manager-v1").digest("hex"),
@@ -107,6 +110,33 @@ describe.sequential("Texting agent lifecycle", () => {
         })
       )?.state,
     ).toBe("disconnected");
+    for (let index = 0; index < 5; index++) {
+      await demo.post(owner, crypto.randomUUID(), "Queued question " + index);
+    }
+    await expect(demo.post(owner, crypto.randomUUID(), "One more")).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(
+      demo.post(owner, crypto.randomUUID(), "Recorded decision", true),
+    ).resolves.toHaveProperty("id");
+    // Connecting SMS retires the fictional host transport and its dashboard notices.
+    await database.db
+      .update(textingConnections)
+      .set({ state: "active" })
+      .where(eq(textingConnections.userId, owner));
+    expect(await demo.available(owner)).toBe(false);
+    await expect(demo.claim(owner)).rejects.toMatchObject({ code: "conflict" });
+    const before = await database.db
+      .select({ id: textMessages.id })
+      .from(textMessages)
+      .where(eq(textMessages.userId, owner));
+    await database.db.transaction((tx) => demo.notifyDashboard(tx, owner, "morning"));
+    expect(
+      await database.db
+        .select({ id: textMessages.id })
+        .from(textMessages)
+        .where(eq(textMessages.userId, owner)),
+    ).toHaveLength(before.length);
   });
   let phoneSequence = 123;
   async function fixture() {
@@ -1080,6 +1110,9 @@ describe.sequential("Texting agent lifecycle", () => {
       ).messages.map((m) => m.text),
     ).toEqual([mail.text]);
     expect(await f.service.status(f.human)).toMatchObject({ chatReady: false, verifiedAt: null });
+    await expect(
+      f.service.postMessage(f.human, { id: crypto.randomUUID(), text: "Before verification" }),
+    ).rejects.toMatchObject({ code: "conflict" });
     const [outbound] = await database.db
       .select()
       .from(textMessages)
@@ -1096,6 +1129,16 @@ describe.sequential("Texting agent lifecycle", () => {
     const webReply = { id: crypto.randomUUID(), text: "Please show tomorrow’s agenda." };
     await f.service.postMessage(f.human, webReply);
     await f.service.postMessage(f.human, webReply);
+    await expect(
+      f.service.postMessage(f.human, { ...webReply, text: "Different command" }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const receipt = { id: crypto.randomUUID(), text: "Keep the existing time" };
+    await f.service.postMessage(f.human, receipt, true);
+    expect(
+      await database.db.query.textInboundClaims.findFirst({
+        where: eq(textInboundClaims.messageId, receipt.id),
+      }),
+    ).toBeUndefined();
     const conversation = await f.texting.conversation(f.human, "UTC", { limit: 50 });
     expect(conversation.messages.filter((message) => message.id === webReply.id)).toHaveLength(1);
     const queuedClaims = await database.db

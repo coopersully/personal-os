@@ -62,6 +62,21 @@ describe.sequential("ilo API", () => {
     expect(await response.json()).toEqual({ status: "disabled", release: null });
   });
 
+  it("drains idle communication schedulers and refuses further dispatch after quiesce", async () => {
+    const tick = createApp({ db: database.db, config: appConfig });
+    const finances = tick.runFinanceNotifications();
+    expect(tick.runFinanceNotifications()).toBe(finances);
+    await Promise.all([
+      finances,
+      tick.dispatchNativePush(),
+      tick.dispatchDueMailMaintenance(),
+      tick.superviseICloudMail(),
+    ]);
+    tick.quiesceTextingRecovery();
+    expect(tick.runFinanceNotifications()).toBeNull();
+    expect(tick.dispatchNativePush()).toBeNull();
+  });
+
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
   let app: PersonalOsApp;

@@ -65,3 +65,22 @@ it("shares draft, original anchor and confirmed retry across remounts only for t
   b.change("previous session", null, []);
   expect(fresh.read().text).toBe("");
 });
+
+it("notifies both windows about edits and delivery and unsubscribes the closed window", () => {
+  const store = createManagerDraft();
+  const pane = store.forOwner("demo");
+  const messages = store.forOwner("demo");
+  const events: string[] = [];
+  const unsubscribe = messages.subscribe(() => events.push(messages.read().text));
+  pane.change("Send the brief", null, []);
+  const attempt = messages.begin(() => "delivery");
+  if (!attempt) throw Error("Missing draft");
+  expect(pane.busy()).toBe(true);
+  pane.change("overwrite", null, []);
+  messages.finish(attempt, true);
+  expect(events).toEqual(["Send the brief", "Send the brief", ""]);
+  unsubscribe();
+  pane.change("  ", null, []);
+  expect(events).toHaveLength(3);
+  expect(messages.begin(() => "empty")).toBeNull();
+});

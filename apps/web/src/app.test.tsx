@@ -36,6 +36,7 @@ import {
   todayTimelineItemRange,
   todayTimelineStartMinute,
 } from "./app.js";
+import { type ExpoWorkspace, ExpoWorkspaceContext } from "./components/expo-workspace.js";
 import { type Icon, StarIcon } from "./components/icons.js";
 import { MotionProvider } from "./components/motion-provider.js";
 import { loadAllTaskContainerPages } from "./features/tasks/page.js";
@@ -709,7 +710,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function setup(path = "/today") {
+function setup(path = "/today", expo: ExpoWorkspace | null = null) {
   // Page fixtures begin after acknowledging their deliberately broken default connector.
   // Restore that precondition for each renderer; dedicated recovery tests cover recurrence.
   const key = `nohmi:connection-snooze:${window.location.origin}:${user.id}`;
@@ -729,7 +730,9 @@ function setup(path = "/today") {
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
           <TestLocationObserver current={location} />
-          <App />
+          <ExpoWorkspaceContext.Provider value={expo}>
+            <App />
+          </ExpoWorkspaceContext.Provider>
         </MemoryRouter>
       </QueryClientProvider>
     </MotionProvider>,
@@ -3545,6 +3548,90 @@ describe("Personal OS web app", () => {
     expect(
       within(topNavigation).queryByRole("button", { name: "Account menu" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps keyboard focus on visible navigation when collapsing and restoring the rail", async () => {
+    const browser = userEvent.setup();
+    const view = setup("/tasks");
+    const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    const handle = screen.getByRole("separator", { name: "Minimize workspace rail" });
+    handle.focus();
+    await browser.keyboard("{Home}");
+
+    const switcher = await screen.findByRole("button", { name: "Switch workspace" });
+    await waitFor(() => expect(switcher).toHaveFocus());
+    expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
+    expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("true");
+
+    await browser.click(switcher);
+    await browser.click(screen.getByRole("menuitem", { name: "Show workspace rail" }));
+    await waitFor(() => expect(within(rail).getByRole("link", { name: "Tasks" })).toHaveFocus());
+    expect(view.location.value).toBe("/tasks");
+    expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("false");
+  });
+
+  it("preserves a legacy chat link’s preview and message anchor in the shared view", async () => {
+    const view = setup("/tasks/messages?preview=messages#message-demo-five");
+    await waitFor(() =>
+      expect(view.location.value).toBe(
+        "/messages?preview=messages&workspace=tasks#message-demo-five",
+      ),
+    );
+    expect(await screen.findByText(/Design preview · fictional messages/)).toBeVisible();
+    expect(
+      screen.getByText("Your reminder is set for 2 PM today: finish the proposal."),
+    ).toBeVisible();
+  });
+
+  it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {
+    const browser = userEvent.setup();
+    const expo: ExpoWorkspace = {
+      pathname: "/today",
+      owns: (pathname) => pathname === "/today",
+      render: (active) => active && <h2>Published daily board</h2>,
+      wrap: (_account, content) => content,
+      enter: vi.fn(),
+      manager: () => <textarea aria-label="Manager draft" />,
+      onSignedOut: vi.fn(),
+    };
+    setup("/today", expo);
+    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "up next" })).toBeNull();
+    await browser.type(
+      screen.getByRole("textbox", { name: "Manager draft" }),
+      "Check tomorrow’s calendar",
+    );
+    const rail = screen.getByRole("navigation", { name: "Workspace navigation" });
+    await browser.click(within(rail).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Profile", level: 2 })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
+      "Check tomorrow’s calendar",
+    );
+    await browser.click(within(rail).getByRole("link", { name: "Today at a Glance" }));
+    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
+      "Check tomorrow’s calendar",
+    );
+  });
+
+  it("clears the Expo account on a signed-out protected deep link before opening its workspace", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const expo: ExpoWorkspace = {
+      pathname: "/today",
+      owns: () => true,
+      render: vi.fn(),
+      wrap: vi.fn(),
+      enter: vi.fn(),
+      manager: vi.fn(),
+      onSignedOut: vi.fn(),
+    };
+    const view = setup("/today?source=brief#decisions", expo);
+    await waitFor(() =>
+      expect(view.location.value).toBe("/login?next=%2Ftoday%3Fsource%3Dbrief%23decisions"),
+    );
+    expect(expo.onSignedOut).toHaveBeenCalled();
+    expect(expo.render).not.toHaveBeenCalled();
+    expect(expo.manager).not.toHaveBeenCalled();
   });
 
   it("uses a direct workspace rail without hover previews or destination prefetch", async () => {

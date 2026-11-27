@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DemoCardDashboard } from "./demo-card-dashboard";
 
@@ -38,4 +38,44 @@ it("expires day overrides at planning midnight and preserves hidden cards and pi
   expect(screen.getByRole("region", { name: "Money" })).toBeVisible();
   expect(screen.queryByRole("region", { name: "Schedule" })).toBeNull();
   expect(position()).toBe(2);
+});
+
+it("lets the user customize and pin cards and refreshes saved visibility from another tab", () => {
+  const key = "personal-os:demo:today-cards:midnight-test";
+  localStorage.setItem(key, "invalid json");
+  render(
+    <DemoCardDashboard
+      userId="midnight-test"
+      timeZone="UTC"
+      decisions="questions"
+      schedule="events"
+      tasks="commitments"
+      weather="forecast"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Cards" }));
+  const choose = (title: string, value: string) =>
+    fireEvent.change(screen.getByRole("combobox", { name: title + " visibility" }), {
+      target: { value },
+    });
+  choose("Weather", "show");
+  choose("Money", "hide");
+  choose("Schedule", "always");
+  choose("Schedule", "auto");
+  fireEvent.keyDown(screen.getByText("Dashboard cards"), { key: "Escape" });
+  expect(screen.queryByRole("region", { name: "Money" })).toBeNull();
+  const pin = screen.getByRole("button", { name: "Pin Weather" });
+  fireEvent.click(pin);
+  expect(screen.getByRole("button", { name: "Unpin Weather" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Unpin Weather" }));
+  expect(JSON.parse(localStorage.getItem(key) ?? "{}").weather.slot).toBeUndefined();
+  localStorage.setItem(key, JSON.stringify({ weather: { visibility: "always" } }));
+  fireEvent(window, new StorageEvent("storage", { key: "unrelated" }));
+  expect(screen.getByText("forecast")).toBeVisible();
+  fireEvent(window, new StorageEvent("storage", { key }));
+  expect(screen.queryByText("forecast")).toBeNull();
+  expect(screen.getByRole("region", { name: "Money" })).toBeVisible();
 });

@@ -1,4 +1,10 @@
 // @vitest-environment jsdom
+import {
+  defaultTodayComposition,
+  localDateAt,
+  localDateToIso,
+  resolveTodayDashboard,
+} from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -76,6 +82,17 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "save"),
   api: {
+    getTodayDashboard: vi.fn(),
+    getDailyBrief: vi.fn().mockResolvedValue({ capacity: { availableMinutes: 120 } }),
+    listGoals: vi.fn().mockResolvedValue([]),
+    listEvents: vi.fn().mockResolvedValue([]),
+    listCalendars: vi.fn().mockResolvedValue([]),
+    listAttentionItems: vi.fn().mockResolvedValue([]),
+    getMailSetupContext: vi.fn().mockResolvedValue({ accounts: [] }),
+    getFinanceInbox: vi.fn().mockResolvedValue({ outcome: "completed", data: [] }),
+    listMailRules: vi.fn().mockResolvedValue([]),
+    listScheduleProposals: vi.fn().mockResolvedValue([]),
+    listDecisionDeferrals: vi.fn(),
     listTaskWorkspace: vi.fn(),
     listFinanceAccounts: vi.fn(),
     getFinanceSpending: vi.fn(),
@@ -321,6 +338,11 @@ function mount(node: ReactNode) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  const date = () => localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC"));
+  h.api.getTodayDashboard.mockImplementation(async () =>
+    resolveTodayDashboard(date(), 1, {}, defaultTodayComposition, true),
+  );
+  h.api.listDecisionDeferrals.mockImplementation(async () => ({ date: date(), deferred: [] }));
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
   h.owner = "owner-a";

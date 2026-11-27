@@ -77,8 +77,7 @@ export function Screen({
                 contentInsetAdjustmentBehavior={headerInset > 0 ? "never" : "automatic"}
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={[
-                  styles.content,
-                  edgeToEdge && { paddingHorizontal: 0, maxWidth: undefined, flexGrow: 1 },
+                  edgeToEdge ? styles.edgeContent : styles.content,
                   {
                     paddingTop: edgeToEdge ? 0 : headerInset + (chrome ? 4 : 16),
                     paddingBottom: tabBarInset ?? Math.max(insets.bottom, 20),
@@ -111,5 +110,6 @@ export function Screen({
 /** Bottom space that keeps a page's last row above the floating native tab bar; lists use the same. */
 export const tabBarClearance = 100;
 const styles = StyleSheet.create({
+  edgeContent: { width: "100%", alignSelf: "stretch", flexGrow: 1 },
   content: { width: "100%", maxWidth: 620, alignSelf: "center", paddingHorizontal: 20 },
 });

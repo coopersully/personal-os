@@ -181,6 +181,7 @@ it("applies owned workspace decisions, guards changing sources and recovers answ
     const [original] = await readFinanceDecisions(reader);
     if (!original) throw Error("Missing seeded decision");
     const reviewRow = await service.getFinanceReviewHistoryItem(owner, original.id);
+    if (!reviewRow.transactionId) throw Error("Missing seeded transaction");
     await database.db
       .update(financeTransactions)
       .set({ category: "Travel" })

@@ -6,14 +6,19 @@ import {
   readFinanceDecisions,
   readMailDecisions,
 } from "@personal-os/api-client/decisions";
-import { createDatabaseClient, financeTransactions, migrateDatabase } from "@personal-os/database";
+import {
+  calendars,
+  createDatabaseClient,
+  financeTransactions,
+  migrateDatabase,
+} from "@personal-os/database";
 import type { AccessScope, ScheduleProposal } from "@personal-os/domain";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createCalendarService } from "./calendar-service.js";
-import { errorResponse } from "./errors.js";
+import { AppError, errorResponse } from "./errors.js";
 import { createInboxService } from "./finance/inbox-service.js";
 import { createMailService } from "./mail-service.js";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
@@ -105,6 +110,35 @@ it("applies owned workspace decisions, guards changing sources and recovers answ
         scheduledAt: seeded.scheduledAt,
         reason: "Try another time.",
       };
+      if (workspace === "calendar") {
+        const event = await calendar.getEvent(seeded.sourceId, owner);
+        vi.spyOn(calendar, "getEvent").mockResolvedValueOnce({ ...event, allDay: true });
+        expect((await request(workspace, input)).status).toBe(400);
+        await database.db
+          .update(calendars)
+          .set({ isWritable: false })
+          .where(eq(calendars.id, event.calendarId));
+        expect((await request(workspace, input)).status).toBe(403);
+        await database.db
+          .update(calendars)
+          .set({ isWritable: true })
+          .where(eq(calendars.id, event.calendarId));
+        const raced = { ...input, id: crypto.randomUUID() };
+        expect((await request(workspace, raced)).status).toBe(200);
+        const answer = () => request(`calendar/${raced.id}/answer`, { choice: "accept" });
+        const update = vi.spyOn(calendar, "updateEvent");
+        update.mockRejectedValueOnce(new AppError("service_unavailable", "Temporary failure"));
+        expect((await answer()).status).toBe(503);
+        expect(await (await request(`calendar/${raced.id}`)).json()).toMatchObject({
+          status: "pending",
+        });
+        update.mockRejectedValueOnce(new AppError("conflict", "Event changed during approval"));
+        expect((await answer()).status).toBe(409);
+        expect(await (await request(`calendar/${raced.id}`)).json()).toMatchObject({
+          status: "stale",
+        });
+        expect((await calendar.getEvent(seeded.sourceId, owner)).startsAt).toBe(event.startsAt);
+      }
       // A workspace grant can see its queue but cannot approve, create under another
       // workspace, or postpone an already terminal proposal.
       const missing = crypto.randomUUID();

@@ -26,6 +26,7 @@ import { AppError } from "./errors.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
 import { createFinanceActionService } from "./finance-action-service.js";
 import { createFinanceService } from "./finance-service.js";
+import { projectMailWork } from "./mail-review-projection.js";
 import type { Principal } from "./types.js";
 
 const snapshot = new Date("2026-08-11T18:00:00.000Z");
@@ -722,6 +723,31 @@ describe.sequential("Agent Access work-item projection", () => {
     expect(page.summary.byKind.review).toBe(0);
   });
 
+  it("describes delayed rules and safely projects legacy rules with no condition or actions", async () => {
+    const rule = await database.db.query.mailRules.findFirst({
+      where: eq(mailRules.userId, principal.userId),
+    });
+    if (!rule) throw new Error("Missing Mail rule fixture");
+    const results = {
+      mailRules: [
+        {
+          ...rule,
+          condition: { field: "any" as const, operator: "contains" as const, value: "newsletter" },
+          actions: [{ type: "archive" as const, mailboxId: null, afterDays: 3 }],
+        },
+        { ...rule, id: crypto.randomUUID(), condition: null, actions: null },
+      ],
+    };
+    const [delayed, legacy] = projectMailWork({ results, includePreview: true });
+    expect(delayed?.preview).toEqual([
+      { label: "When", value: "Message contains “newsletter”" },
+      { label: "Proposed action", value: "Archive after 3 days" },
+    ]);
+    expect(legacy?.preview).toEqual([]);
+    expect(legacy?.action.to).toContain(results.mailRules[1]?.id);
+    expect(projectMailWork({ results: {}, includePreview: true })).toEqual([]);
+  });
+
   it("projects redacted Mail questions alongside maintenance blocks", async () => {
     const [account] = await database.db
       .select()
@@ -807,6 +833,27 @@ describe.sequential("Agent Access work-item projection", () => {
       })
       .returning();
     if (!run) throw new Error("Mail maintenance fixture was not created.");
+
+    const agentItems = projectMailWork({
+      results: { mailQuestions: [question], mailRuns: [run] },
+      includePreview: false,
+    });
+    expect(agentItems.map((item) => item.id)).toEqual([
+      `mail-run:${run.id}`,
+      `mail-question:${question.id}`,
+    ]);
+    expect(agentItems.every((item) => item.preview === undefined)).toBe(true);
+    const withReason = projectMailWork({
+      results: {
+        mailRuns: [
+          { ...run, lastSafeError: { code: "blocked", message: "Authorization expired." } },
+        ],
+      },
+      includePreview: true,
+    });
+    expect(withReason[0]?.preview).toEqual([
+      { label: "What stopped", value: "Authorization expired." },
+    ]);
 
     const blockedPage = await service.list(
       principal,

@@ -97,3 +97,23 @@ it("detaches and retargets an existing reply without losing its text", () => {
   draft.link(next);
   expect(draft.read()).toMatchObject({ text: "yes please", decision: next, detached: false });
 });
+
+it("keeps the original decision attached until a failed delivery is retried or edited", () => {
+  const drafts = createManagerDraft();
+  const draft = drafts.forOwner("owner");
+  const anchor = { id: "schedule", key: "tasks:schedule:1", label: "Move it?" };
+  draft.change("move", anchor, []);
+  const attempt = draft.begin(() => "delivery");
+  if (!attempt) throw Error("Expected delivery");
+  draft.link(null);
+  expect(draft.read().decision).toEqual(anchor);
+  draft.finish(attempt, false);
+  draft.link(null);
+  expect(draft.read().decision).toEqual(anchor);
+  draft.change("let me think", anchor, []);
+  draft.link(null);
+  expect(draft.read().detached).toBe(true);
+  const other = drafts.forOwner("other");
+  draft.link(anchor);
+  expect(other.read().decision).toBeNull();
+});

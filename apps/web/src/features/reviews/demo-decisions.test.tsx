@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { toast } from "sonner";
 import { DemoConversation } from "../texting/demo-conversation";
 import { DemoDecisions } from "./demo-decisions";
 
@@ -349,4 +350,142 @@ it("retains an interrupted demo send for retry and keeps a pending answer attach
   expect(postManagerMessage).toHaveBeenCalledTimes(2);
   expect(draft).toHaveValue("yeah, move it");
   expect(localStorage.getItem(marksKey)).toBeNull();
+});
+
+function mountDemoChat(
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <DemoConversation userId={decisionUser} timeZone="UTC" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+const draftInput = () => screen.getByRole("textbox", { name: "Reply to your agent" });
+const typeReply = (value: string) => fireEvent.change(draftInput(), { target: { value } });
+const pressEnter = () => fireEvent.keyDown(draftInput(), { key: "Enter" });
+
+it("handles the last pending decision and retries a lost chat receipt without applying the answer twice", async () => {
+  const marks = {
+    "sample-mail": { answer: "Highlight" },
+    "sample-task": { answer: "Prioritize" },
+    "sample-money": { answer: "Supplies" },
+  };
+  localStorage.setItem(marksKey, JSON.stringify(marks));
+  postManagerMessage.mockClear().mockRejectedValueOnce(Error("lost response"));
+  const errors = vi.spyOn(toast, "error");
+  try {
+    mountDemoChat();
+    await screen.findByText("Local demo · Claude");
+    expect(await screen.findByRole("button", { name: "1 item needs your decision" })).toBeVisible();
+    typeReply("yeah, move it");
+    pressEnter();
+    await waitFor(() =>
+      expect(errors).toHaveBeenCalledWith("Couldn’t add your choice to the chat history."),
+    );
+    expect(screen.queryByRole("region", { name: "Manager decision request" })).toBeNull();
+    expect(JSON.parse(localStorage.getItem(marksKey) ?? "{}")).toEqual({
+      ...marks,
+      "sample-focus": { answer: "Move" },
+    });
+    expect(draftInput()).toHaveValue("yeah, move it");
+    pressEnter();
+    await waitFor(() => expect(draftInput()).toHaveValue(""));
+    expect(postManagerMessage).toHaveBeenCalledTimes(2);
+    expect(postManagerMessage.mock.calls[1]).toEqual(postManagerMessage.mock.calls[0]);
+    expect(postManagerMessage.mock.calls[1]?.[0]).toMatchObject({ recordOnly: true });
+  } finally {
+    errors.mockRestore();
+  }
+});
+
+it("keeps an oversized decision reference editable, allows unlinking it and ignores IME submission", async () => {
+  const info = vi.spyOn(toast, "info");
+  postManagerMessage.mockClear();
+  try {
+    mountDemoChat();
+    await screen.findByText("Local demo · Claude");
+    pressEnter();
+    typeReply("a".repeat(1600));
+    pressEnter();
+    expect(info).toHaveBeenCalledWith("Shorten your reply or unlink the decision.");
+    expect(postManagerMessage).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: /items need your decision/, expanded: true }),
+    );
+    fireEvent.keyDown(draftInput(), { key: "Enter", isComposing: true });
+    expect(postManagerMessage).not.toHaveBeenCalled();
+    pressEnter();
+    await waitFor(() => expect(draftInput()).toHaveValue(""));
+    expect(postManagerMessage).toHaveBeenCalledWith({
+      id: expect.any(String),
+      text: "a".repeat(1600),
+    });
+  } finally {
+    info.mockRestore();
+  }
+});
+
+it("gates offline sends and shows the scheduled check and a later thinking update while polling", async () => {
+  postManagerMessage.mockClear();
+  const message = {
+    id: "reply",
+    text: "Here is the plan",
+    senderKind: "agent",
+    direction: "outbound",
+    occurredAt: "2026-11-30T10:30:00Z",
+  };
+  getManagerConversation
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({
+      ready: true,
+      messages: [message],
+      queued: 1,
+      thinking: false,
+      nextCheckAt: "2099-11-30T10:30:00Z",
+    })
+    .mockResolvedValueOnce({ ready: true, messages: [message], queued: 0, thinking: true });
+  vi.useFakeTimers();
+  try {
+    const mounted = mountDemoChat();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByText("Local demo · Claude disconnected")).toBeVisible();
+    typeReply("Is my week on track?");
+    pressEnter();
+    expect(postManagerMessage).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(screen.getByText("Here is the plan")).toBeVisible();
+    expect(screen.getByText("Waiting for your agent…")).toBeVisible();
+    expect(screen.getByText(/Next check/)).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(screen.getByText("Agent is thinking…")).toBeVisible();
+    expect(screen.queryByText(/Next check/)).toBeNull();
+    mounted.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a card available if local storage fails and recovers once writing is possible", async () => {
+  localStorage.setItem(marksKey, "null");
+  const errors = vi.spyOn(toast, "error");
+  const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+    throw Error("quota");
+  });
+  try {
+    decisionView("calendar", true);
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(errors).toHaveBeenCalledWith("Couldn’t save this decision.");
+    expect(screen.getByRole("heading", { name: /Move your focus/ })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    await screen.findByText("0 pending");
+    expect(JSON.parse(localStorage.getItem(marksKey) ?? "{}")).toEqual({
+      "sample-focus": { answer: "Move" },
+    });
+  } finally {
+    errors.mockRestore();
+    storage.mockRestore();
+  }
 });

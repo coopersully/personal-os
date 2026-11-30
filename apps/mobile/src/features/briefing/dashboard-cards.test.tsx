@@ -5,8 +5,8 @@ import {
   type TodayDashboard,
   todayCards,
 } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren, ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PropsWithChildren, ReactNode, Ref } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TodayCards } from "./dashboard-cards";
 
@@ -18,10 +18,32 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   View: ({
     children,
+    nativeID,
+    ref,
+    dataSet,
     onLayout,
     accessibilityLabel,
-  }: PropsWithChildren<{ accessibilityLabel?: string; onLayout?: (event: unknown) => void }>) => (
-    <div>
+  }: PropsWithChildren<{
+    nativeID?: string;
+    ref?: Ref<HTMLDivElement>;
+    dataSet?: { dragState?: string };
+    accessibilityLabel?: string;
+    onLayout?: (event: unknown) => void;
+  }>) => (
+    <div id={nativeID} ref={ref} data-drag-state={dataSet?.dragState}>
+      {nativeID && onLayout && (
+        <button
+          type="button"
+          onClick={() => onLayout({ nativeEvent: { layout: { height: 120 } } })}
+        >
+          Measure {nativeID}
+        </button>
+      )}
+      {accessibilityLabel === "Today cards" && onLayout && (
+        <button type="button" onClick={() => onLayout({ nativeEvent: { layout: { width: 380 } } })}>
+          Narrow dashboard
+        </button>
+      )}
       {onLayout && accessibilityLabel === "Today cards" && (
         <button type="button" onClick={() => onLayout({ nativeEvent: { layout: { width: 900 } } })}>
           Resize dashboard
@@ -142,4 +164,71 @@ it("pins at a chosen destination while preserving another card’s reserved slot
   fireEvent.click(button("Pin here · Position 2"));
   expect(h.save).toHaveBeenCalledWith("schedule", "pin", 1);
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
+function pointer(handle: HTMLElement, type: string, x: number, y: number, primary = true) {
+  const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+  Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: primary } });
+  fireEvent(handle, event);
+}
+function prepareDrag() {
+  const h = mount(board);
+  fireEvent.click(button("Resize dashboard"));
+  for (const item of screen.getAllByRole("button", { name: /^Measure today-card-slot/ }))
+    fireEvent.click(item);
+  const handle = button("Move or pin Schedule");
+  Object.defineProperty(handle, "setPointerCapture", { value: vi.fn() });
+  return { ...h, handle };
+}
+it("shows a moving card and a landing preview before pinning into the other column", async () => {
+  const { handle, save } = prepareDrag();
+  const card = handle.closest("[data-drag-state]");
+  pointer(handle, "pointerdown", 30, 20);
+  pointer(handle, "pointermove", 32, 21);
+  expect(card).toHaveAttribute("data-drag-state", "idle");
+  pointer(handle, "pointermove", 550, 25);
+  expect(card).toHaveAttribute("data-drag-state", "lifted");
+  expect(document.querySelector('[data-drag-state="shifting"]')).toBeTruthy();
+  expect(document.getElementById("today-card-landing")).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+  pointer(handle, "pointerup", 550, 25);
+  await waitFor(() => expect(card).toHaveAttribute("data-drag-state", "idle"));
+  expect(save).toHaveBeenCalledExactlyOnceWith("schedule", "pin", 1);
+  expect(document.getElementById("today-card-landing")).toBeNull();
+});
+it.each([
+  "escape",
+  "resize",
+  "revision",
+  "cancel",
+  "outside",
+] as const)("cancels a drag without pinning on %s", (reason) => {
+  const { handle, save, update } = prepareDrag();
+  pointer(handle, "pointerdown", 30, 20);
+  pointer(handle, "pointermove", 50, 30);
+  expect(document.getElementById("today-card-landing")).toBeTruthy();
+  if (reason === "escape") fireEvent.keyDown(handle, { key: "Escape" });
+  if (reason === "resize") fireEvent.click(button("Narrow dashboard"));
+  if (reason === "revision") update({ ...board, revision: board.revision + 1 });
+  if (reason === "cancel") pointer(handle, "pointercancel", 50, 30);
+  if (reason === "outside") {
+    pointer(handle, "pointermove", -30, 25);
+    expect(document.getElementById("today-card-landing")).toBeNull();
+  }
+  pointer(handle, "pointerup", reason === "outside" ? -30 : 50, 30);
+  expect(document.querySelector('[data-drag-state="lifted"]')).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+});
+it("ignores secondary pointers and treats a primary tap as a pin-menu request", () => {
+  const { handle, save } = prepareDrag();
+  pointer(handle, "pointerdown", 30, 20, false);
+  pointer(handle, "pointermove", 100, 75, false);
+  pointer(handle, "pointerup", 100, 75, false);
+  expect(screen.queryByText("Pin Schedule")).toBeNull();
+  pointer(handle, "pointerdown", 30, 20);
+  pointer(handle, "pointerup", 30, 20);
+  expect(screen.getByText("Pin Schedule")).toBeVisible();
+  fireEvent.click(button("Close settings"));
+  expect(screen.queryByText("Pin Schedule")).toBeNull();
+  expect(save).not.toHaveBeenCalled();
 });

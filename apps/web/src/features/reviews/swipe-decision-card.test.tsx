@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { expect, it, vi } from "vitest";
+import type { ChatDecision } from "./decision-reply";
 import { SwipeDecisionCard } from "./swipe-decision-card";
 
 it("maps buttons and completed horizontal drags to the same choices", () => {
@@ -66,4 +68,106 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
   expect(yes).toHaveBeenCalledTimes(2);
   for (const button of buttons) fireEvent.click(button);
   expect([no.mock.calls.length, yes.mock.calls.length]).toEqual([2, 3]);
+});
+
+it("keeps gestures on child controls and secondary pointers from consuming a one-choice card", () => {
+  const accept = vi.fn(),
+    decline = vi.fn();
+  const ref = createRef<ChatDecision>();
+  const props = {
+    domain: "finances" as const,
+    title: "Use suggested category?",
+    summary: "",
+    primaryOnly: true,
+    primary: { label: "Accept", run: accept },
+    secondary: { label: "Decline", run: decline, disabled: true },
+    replyRef: ref,
+  };
+  const view = render(
+    <SwipeDecisionCard {...props} disabled>
+      <input aria-label="Category" />
+    </SwipeDecisionCard>,
+  );
+  const card = screen.getByRole("heading").closest<HTMLElement>('[data-slot="card"]')!;
+  card.setPointerCapture = vi.fn();
+  function pointer(
+    type: string,
+    x: number,
+    { id = 1, primary = true, button = 0, target = card } = {},
+  ) {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, button });
+    Object.defineProperties(event, { pointerId: { value: id }, isPrimary: { value: primary } });
+    fireEvent(target, event);
+  }
+  pointer("pointerdown", 0);
+  expect(ref.current?.run("primary")).toBe(false);
+  view.rerender(
+    <SwipeDecisionCard {...props} disabled={false}>
+      <input aria-label="Category" />
+    </SwipeDecisionCard>,
+  );
+  pointer("pointerdown", 0, { target: screen.getByRole("textbox") });
+  pointer("pointerdown", 0, { primary: false });
+  pointer("pointerdown", 0, { button: 2 });
+  expect(card.setPointerCapture).not.toHaveBeenCalled();
+  pointer("pointerdown", 0);
+  pointer("pointermove", 100, { id: 2 });
+  expect(card.dataset.swiping).toBeUndefined();
+  pointer("pointermove", -100);
+  pointer("pointerup", -100);
+  expect(decline).not.toHaveBeenCalled();
+  expect(ref.current?.run("secondary")).toBe(false);
+  expect(ref.current?.id).toBe("Use suggested category?");
+  expect(ref.current?.run("primary")).toBe(true);
+  expect(accept).toHaveBeenCalledOnce();
+  pointer("pointerdown", 0);
+  pointer("pointermove", 90);
+  pointer("lostpointercapture", 90);
+  pointer("lostpointercapture", 90);
+  pointer("pointercancel", 90);
+  pointer("pointerup", 90);
+  expect(card.dataset.swiping).toBeUndefined();
+  expect(accept).toHaveBeenCalledOnce();
+});
+
+it("finishes a left swipe once, ignores repeat answers in flight and cancels motion on unmount", () => {
+  const decline = vi.fn(),
+    accept = vi.fn(),
+    ref = createRef<ChatDecision>();
+  const view = render(
+    <SwipeDecisionCard
+      domain="mail"
+      title="Archive?"
+      summary=""
+      disabled={false}
+      primary={{ label: "Archive", run: accept }}
+      secondary={{ label: "Keep", run: decline }}
+      replyRef={ref}
+    />,
+  );
+  const card = screen.getByRole("heading").closest<HTMLElement>('[data-slot="card"]')!;
+  card.setPointerCapture = vi.fn();
+  const motion = { cancel: vi.fn(), onfinish: () => {} };
+  card.animate = vi.fn().mockReturnValue(motion);
+  function pointer(type: string, x: number) {
+    const e = new MouseEvent(type, { bubbles: true, button: 0, clientX: x });
+    Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } });
+    fireEvent(card, e);
+  }
+  function dragLeft() {
+    pointer("pointerdown", 100);
+    pointer("pointermove", 0);
+    pointer("pointerup", 0);
+  }
+  dragLeft();
+  dragLeft();
+  expect(card.animate).toHaveBeenCalledTimes(1);
+  expect(ref.current?.run("secondary")).toBe(false);
+  expect(decline).not.toHaveBeenCalled();
+  act(() => motion.onfinish());
+  expect(decline).toHaveBeenCalledOnce();
+  dragLeft();
+  view.unmount();
+  expect(motion.cancel).toHaveBeenCalledTimes(2);
+  expect(decline).toHaveBeenCalledOnce();
 });

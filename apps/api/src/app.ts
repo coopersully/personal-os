@@ -176,6 +176,7 @@ import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
+import { createDashboardNotices } from "./today-dashboard-notices.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -843,9 +844,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     db: dependencies.db,
     recovery: textingRecovery,
   });
+  const localManagerDemo =
+    qaFixtureClockEnabled(process.env, dependencies.config.databaseUrl) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dependencies.config.appBaseUrl).hostname)
+      ? createLocalManagerDemo(dependencies.db, dependencies.config.encryptionKey, now)
+      : undefined;
+  const dashboardNotices = createDashboardNotices({
+    db: dependencies.db,
+    now,
+    enabled: () => !localManagerDemo && textingConfig.enabled,
+    texting,
+  });
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
+    await dashboardNotices.dispatch(shouldContinue);
     const result = await textingRecoveryDispatcher.runPass({ shouldContinue });
     if (result.failed) {
       throw new Error(`Texting recovery failed for ${result.failed} claims.`);
@@ -1610,16 +1623,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     });
   });
 
-  const localManagerDemo =
-    qaFixtureClockEnabled(process.env, dependencies.config.databaseUrl) &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dependencies.config.appBaseUrl).hostname)
-      ? createLocalManagerDemo(dependencies.db, dependencies.config.encryptionKey, now)
-      : undefined;
   registerSpecialistRequests(app, dependencies.db, now);
   registerWeeklyReview(app, dependencies.db, now, tasks);
   registerScheduleProposals(app, { db: dependencies.db, calendar, tasks, now });
   registerDecisionDeferrals(app, dependencies.db, now);
-  registerTodayDashboard(app, dependencies.db, now, localManagerDemo?.notifyDashboard);
+  registerTodayDashboard(
+    app,
+    dependencies.db,
+    now,
+    localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
+  );
   registerWorkspaceSearchRoutes({
     app,
     now,

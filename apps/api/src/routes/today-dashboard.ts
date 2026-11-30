@@ -27,7 +27,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
-import type { createLocalManagerDemo } from "../local-manager-demo.js";
+import type { DashboardNotifier } from "../today-dashboard-notices.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
@@ -52,7 +52,7 @@ export function registerTodayDashboard(
   app: Hono<AppEnv>,
   db: Database,
   now: () => Date,
-  notifyDashboard?: ReturnType<typeof createLocalManagerDemo>["notifyDashboard"],
+  notifyDashboard?: DashboardNotifier,
 ) {
   async function board(
     principal: Principal,
@@ -161,14 +161,15 @@ export function registerTodayDashboard(
                   ),
                 })
               : undefined;
-          await notifyDashboard?.(tx, userId, review ? "weekly" : "morning");
+          await notifyDashboard?.(tx, userId, review ? "weekly" : "morning", date, revision + 1);
         } else if (change.reason === "plans_changed" && day) {
           const previous = day.composition;
           const sameOrder = previous.cards.join(",") === composition.cards.join(",");
           const sameContent = todayCards.every(
             (card) => previous.summaries[card] === composition.summaries[card],
           );
-          if (!sameOrder || !sameContent) await notifyDashboard?.(tx, userId, "plans_changed");
+          if (!sameOrder || !sameContent)
+            await notifyDashboard?.(tx, userId, "plans_changed", date, revision + 1);
         }
         await tx
           .insert(todayDashboardDays)

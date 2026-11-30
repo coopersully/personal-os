@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import { encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
+import { dashboardNoticeBodies } from "./today-dashboard-notices.js";
 
 const owner = "f1000000-0000-4000-8000-000000000001";
 const fixtureConnection = "f1000000-0000-4000-8900-000000000001";
@@ -213,11 +214,6 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
   ) {
     if (!(await available(userId, tx))) return;
     await checkFixture(tx, userId);
-    const bodies = {
-      morning: "Good morning. Your dashboard is ready.",
-      weekly: "Good morning. Your Sunday check-in and today's dashboard are ready.",
-      plans_changed: "Your plans changed. Open Today to review the update.",
-    };
     // The shared conversation may be readable by a Texting agent without domain read grants.
     // Keep private brief content on the protected dashboard.
     await tx.insert(textMessages).values({
@@ -226,7 +222,7 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
       direction: "outbound",
       senderKind: "agent",
       status: "sent",
-      body: bodies[kind],
+      body: dashboardNoticeBodies[kind],
       occurredAt: now(),
       occurredAtSource: "nohmi",
     });

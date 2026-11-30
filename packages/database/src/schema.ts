@@ -98,6 +98,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -4523,6 +4524,50 @@ export const textMessages = pgTable(
     ),
     index("text_messages_conversation_idx").on(table.connectionId, table.occurredAt, table.id),
     index("text_messages_user_outbound_idx").on(table.userId, table.direction, table.createdAt),
+  ],
+);
+
+export const todayDashboardNotices = pgTable(
+  "today_dashboard_notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("planning_date").notNull(),
+    revision: integer("revision").notNull(),
+    kind: text("kind").$type<"morning" | "weekly" | "plans_changed">().notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    failures: integer("failures").notNull().default(0),
+    state: text("state")
+      .$type<"pending" | "submitted" | "suppressed" | "failed">()
+      .notNull()
+      .default("pending"),
+    messageId: uuid("message_id"),
+  },
+  (t) => [
+    unique().on(t.userId, t.date, t.revision),
+    check(
+      "today_dashboard_notices_kind_check",
+      sql`${t.kind} IN ('morning','weekly','plans_changed')`,
+    ),
+    check(
+      "today_dashboard_notices_state_check",
+      sql`${t.state} IN ('pending','submitted','suppressed','failed')`,
+    ),
+    foreignKey({
+      columns: [t.userId, t.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.userId, t.messageId],
+      foreignColumns: [textMessages.userId, textMessages.id],
+    }),
+    index("today_dashboard_notices_due_idx")
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`${t.state} = 'pending'`),
   ],
 );
 

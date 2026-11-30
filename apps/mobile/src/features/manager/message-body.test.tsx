@@ -45,3 +45,41 @@ it("keeps authored user text literal", () => {
   render(<MessageBody text="**My words**" mine color="black" />);
   expect(screen.getByText("**My words**")).toBeTruthy();
 });
+
+it("keeps checklists, numbered steps, quotations and code readable on native screens", () => {
+  const text = [
+    "### Agenda",
+    "",
+    "> *Prepare* and ~~postpone~~",
+    "",
+    "- [x] Book room",
+    "- [ ] Send invites",
+    "- Add notes",
+    "",
+    "3. Meet",
+    "4. Wrap up",
+    "",
+    "---",
+    "",
+    "```text",
+    "result = 42",
+    "```",
+  ].join("\n");
+  render(<MessageBody text={text} mine={false} color="black" />);
+  expect(screen.getByRole("heading", { name: "Agenda" })).toBeVisible();
+  for (const label of ["Prepare", "postpone", "☑", "☐", "•", "3.", "4.", "result = 42"]) {
+    expect(screen.getByText(label)).toBeVisible();
+  }
+});
+it("resolves reference links, keeps image descriptions and reports external-open failures", async () => {
+  const { toast } = await import("sonner-native");
+  open.mockRejectedValueOnce(Error("offline"));
+  const text =
+    "[Contact][mail] and [Local](relative)\n\n![Forecast][map]\n\n[mail]: mailto:team@example.test\n[map]: https://example.test/map.png";
+  render(<MessageBody text={text} mine={false} color="black" />);
+  expect(screen.getByText("Forecast")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Local" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Contact" }));
+  expect(open).toHaveBeenCalledWith("mailto:team@example.test");
+  await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn’t open this link."));
+});

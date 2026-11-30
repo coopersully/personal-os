@@ -107,7 +107,7 @@ function renderSettings(initialEntry = "/settings?page=security&subpage=workspac
       <MemoryRouter initialEntries={[initialEntry]}>
         <TooltipProvider>
           <SettingsDestination />
-          <ReviewFlowHost workspace="mail" />
+          <ReviewFlowHost userId="review-owner" workspace="mail" />
         </TooltipProvider>
         <LocationProbe />
       </MemoryRouter>

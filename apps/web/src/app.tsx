@@ -1474,6 +1474,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           />
         ) : null}
         <ReviewFlowHost
+          userId={user.id}
           demo={isLocalChatDemo(user.email)}
           workspace={
             shellPathname === "/settings"

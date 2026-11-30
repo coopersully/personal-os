@@ -4,6 +4,7 @@ import {
   type PointerEvent,
   type ReactNode,
   type Ref,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -14,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { WorkspaceIcon } from "@/components/workspace-identity";
 
+import { FeedbackMutationScope } from "@/lib/use-feedback-mutation";
 import type { ChatDecision } from "./decision-reply";
 
 export type DecisionChoice = { label: string; disabled?: boolean; run: () => void };
@@ -71,6 +73,7 @@ export function SwipeDecisionCard({
   decisionId?: string;
   replyRef?: Ref<ChatDecision> | undefined;
 }) {
+  const mutationScope = useContext(FeedbackMutationScope);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const [offset, setOffset] = useState(0);
   const animation = useRef<Animation | null>(null);
@@ -86,6 +89,7 @@ export function SwipeDecisionCard({
         disabled ||
         settling ||
         animation.current ||
+        mutationScope?.isPending() ||
         (side === "primary" ? primary : secondary).disabled
       )
         return false;

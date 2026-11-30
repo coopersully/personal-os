@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { DemoConversation } from "../texting/demo-conversation";
+import { decisionMutationKey } from "./decision-mutation";
 import { DemoDecisions } from "./demo-decisions";
 
 const {
@@ -490,22 +491,28 @@ it("keeps a card available if local storage fails and recovers once writing is p
   }
 });
 
-it("keeps the linked reply pending while another workspace write has locked its card", async () => {
+it("keeps the linked reply pending while a write is pending for that same decision", async () => {
   const client = new QueryClient();
   const errors = vi.spyOn(toast, "error");
   postManagerMessage.mockClear();
   const release = Promise.withResolvers<void>();
-  const mutation = client.getMutationCache().build(client, { mutationFn: () => release.promise });
-  const writing = mutation.execute(undefined);
+  const mutation = client.getMutationCache().build(client, {
+    mutationKey: decisionMutationKey(decisionUser, "calendar", "sample-focus"),
+    mutationFn: () => release.promise,
+  });
+  let writing: Promise<void> | undefined;
   try {
     mountDemoChat(client);
     await screen.findByText("Local demo · Claude");
-    expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
     typeReply("yeah");
     typeReply("yeah, move it");
-    pressEnter();
+    act(() => {
+      writing = mutation.execute(undefined);
+      pressEnter();
+    });
     expect(errors).toHaveBeenCalledWith("This decision is busy. Try again in a moment.");
     expect(postManagerMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Move" })).toBeDisabled());
     await act(async () => {
       release.resolve();
       await writing;
@@ -517,5 +524,87 @@ it("keeps the linked reply pending while another workspace write has locked its 
   } finally {
     release.resolve();
     errors.mockRestore();
+  }
+});
+
+it("applies the chat decision while unrelated settings and other owners’ decisions are saving", async () => {
+  const client = new QueryClient();
+  const release = Promise.withResolvers<void>();
+  const writes = [
+    ["save-settings"],
+    decisionMutationKey("different-owner", "calendar", "sample-focus"),
+    decisionMutationKey(decisionUser, "calendar", "different-event"),
+  ].map((mutationKey) =>
+    client
+      .getMutationCache()
+      .build(client, { mutationKey, mutationFn: () => release.promise })
+      .execute(undefined),
+  );
+  try {
+    mountDemoChat(client);
+    await screen.findByText("Local demo · Claude");
+    typeReply("yeah, move it");
+    pressEnter();
+    await waitFor(() => expect(draftInput()).toHaveValue(""));
+    expect(postManagerMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ recordOnly: true }),
+    );
+    expect(client.isMutating()).toBe(3);
+  } finally {
+    release.resolve();
+    await act(() => Promise.all(writes).then(() => undefined));
+  }
+});
+
+it("locks matching cards across views while writing and leaves other cards actionable", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const userId = "attention-card-lock";
+  const record = {
+    id: "attention:note",
+    domain: "mail",
+    title: "Archive Monday’s reminder?",
+    summary: "Already handled",
+  };
+  listAgentAccessWorkItems.mockResolvedValueOnce({
+    items: [record],
+    nextCursor: null,
+    unavailableDomains: [],
+  });
+  listAttentionItems.mockResolvedValue([{ id: "note", version: 1 }]);
+  const answer = Promise.withResolvers<void>();
+  updateAttentionItem.mockReset().mockReturnValue(answer.promise);
+  const ui = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <DemoDecisions userId={userId} timeZone="UTC" workspace="mail" />
+        <DemoDecisions userId={userId} timeZone="UTC" workspace="mail" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  try {
+    const lists = screen
+      .getAllByRole("region", { name: "Decision list" })
+      .map((region) => within(region));
+    const resolve = await lists[0]!.findByRole("button", { name: "Resolve" });
+    const dismiss = await lists[1]!.findByRole("button", { name: "Dismiss" });
+    await waitFor(() => expect(resolve).toBeEnabled());
+    act(() => {
+      fireEvent.click(resolve);
+      fireEvent.click(dismiss);
+    });
+    await waitFor(() => expect(dismiss).toBeDisabled());
+    expect(updateAttentionItem).toHaveBeenCalledTimes(1);
+    expect(
+      client.isMutating({
+        mutationKey: decisionMutationKey(userId, "mail", record.id),
+        exact: true,
+      }),
+    ).toBe(1);
+    expect(lists[1]!.getByRole("button", { name: "Highlight" })).toBeEnabled();
+  } finally {
+    answer.resolve();
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    ui.unmount();
+    client.clear();
   }
 });

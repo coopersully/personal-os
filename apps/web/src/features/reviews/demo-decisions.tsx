@@ -3,7 +3,7 @@ import {
   type AgentAccessWorkItem,
   localDayRange,
 } from "@personal-os/domain";
-import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Item, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
 import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
 import { WorkspaceSearch, workspaceSearchFromParams } from "@/components/workspace-search";
+import { DecisionMutationScope } from "./decision-mutation";
 import type { ChatDecision } from "./decision-reply";
 import { FinanceDecisionCard } from "./finance-decision-card";
 import { AttentionActions, MailRuleActions, ReviewActions } from "./review-actions";
@@ -296,7 +297,6 @@ export function DemoDecisions({
   const client = useQueryClient();
   const [params] = useSearchParams();
   const search = stack ? "" : workspaceSearchFromParams(params).trim().toLocaleLowerCase();
-  const busy = useIsMutating() > 0;
   const storageKey = `personal-os:demo:decisions:${userId}`;
   const marksKey = ["demo-decision-answers", userId];
   const { data: marks } = useQuery({
@@ -444,38 +444,50 @@ export function DemoDecisions({
         <p className="text-sm text-muted-foreground">Some workspace decisions are unavailable.</p>
       )}
       {(stack && current ? [current] : items).map((item) => (
-        <div key={item.id} className="grid min-w-0 gap-2">
-          <DecisionCard
-            item={item}
-            userId={userId}
-            replyRef={chat ? replyRef : undefined}
-            busy={busy}
-            onAnswer={(answer) => save(item, { answer })}
-            onChanged={refreshReviews}
-          />
-          <fieldset className="flex flex-wrap justify-between gap-1" aria-label="Queue controls">
-            <Button
-              disabled={busy}
-              variant="ghost"
-              size="sm"
-              onClick={() =>
-                save(item, { until: Date.parse(localDayRange(new Date(), timeZone).to) })
-              }
-            >
-              Remind me tomorrow
-            </Button>
-            {stack && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy || items.length < 2}
-                onClick={() => setSelected(items[(index + 1) % items.length]!.id)}
+        <DecisionMutationScope
+          key={item.id}
+          userId={userId}
+          workspace={item.domain}
+          itemId={item.id}
+        >
+          {(busy) => (
+            <div className="grid min-w-0 gap-2">
+              <DecisionCard
+                item={item}
+                userId={userId}
+                replyRef={chat ? replyRef : undefined}
+                busy={busy}
+                onAnswer={(answer) => save(item, { answer })}
+                onChanged={refreshReviews}
+              />
+              <fieldset
+                className="flex flex-wrap justify-between gap-1"
+                aria-label="Queue controls"
               >
-                Next
-              </Button>
-            )}
-          </fieldset>
-        </div>
+                <Button
+                  disabled={busy}
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    save(item, { until: Date.parse(localDayRange(new Date(), timeZone).to) })
+                  }
+                >
+                  Remind me tomorrow
+                </Button>
+                {stack && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || items.length < 2}
+                    onClick={() => setSelected(items[(index + 1) % items.length]!.id)}
+                  >
+                    Next
+                  </Button>
+                )}
+              </fieldset>
+            </div>
+          )}
+        </DecisionMutationScope>
       ))}
       {!current && (
         <p className="text-sm text-muted-foreground">

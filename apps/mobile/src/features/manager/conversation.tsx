@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { nextAgentCheckLabel, splitDecisionReply } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -70,22 +71,71 @@ function Conversation({ focused }: { focused: boolean }) {
     const listener = AppState.addEventListener("change", (next) => setActive(next === "active"));
     return () => listener.remove();
   }, []);
+  const client = useQueryClient();
   const history = useInfiniteQuery({
     queryKey: ["manager-conversation", owner, timeZone],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => session.api().getManagerConversation(timeZone, pageParam),
+    queryFn: async ({ pageParam, queryKey, signal }) => {
+      try {
+        return await session.api().getManagerConversation(timeZone, pageParam);
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          error instanceof ApiClientError &&
+          [401, 403, 404].includes(error.status)
+        ) {
+          // Drop every page so a later network failure cannot reveal revoked history.
+          client.setQueryData(queryKey, (data: unknown) =>
+            data ? { pages: [], pageParams: [] } : undefined,
+          );
+        }
+        throw error;
+      }
+    },
     getNextPageParam: (page) => page.before ?? undefined,
     enabled: Boolean(owner) && focused && active,
     refetchInterval: focused && active ? 2500 : false,
   });
-  const latest = history.data?.pages[0];
-  const messages =
-    !latest?.ready || history.isError
-      ? []
-      : (history.data?.pages
-          .slice()
-          .reverse()
-          .flatMap((page) => page.messages) ?? []);
+  const retryingHistory = useRef(false);
+  const historyToastId = "manager-history-" + owner;
+  const historyNotice = useRef(false);
+  useEffect(() => {
+    if (!focused || !active || retryingHistory.current) return;
+    if (history.isError && !historyNotice.current) {
+      historyNotice.current = true;
+      toast.error("Couldn’t load the conversation.", { id: historyToastId });
+    } else if (!history.isError && historyNotice.current) {
+      historyNotice.current = false;
+      toast.dismiss(historyToastId);
+    }
+  }, [focused, active, history.isError, historyToastId]);
+  async function retryHistory() {
+    if (retryingHistory.current) return;
+    retryingHistory.current = true;
+    toast.loading("Loading conversation…", { id: historyToastId });
+    try {
+      const result =
+        history.isFetchNextPageError && history.hasNextPage
+          ? await history.fetchNextPage()
+          : await history.refetch();
+      if (result.isError) throw result.error;
+      historyNotice.current = false;
+      toast.success("Conversation refreshed", { id: historyToastId });
+    } catch {
+      historyNotice.current = true;
+      toast.error("Couldn’t load the conversation.", { id: historyToastId });
+    } finally {
+      retryingHistory.current = false;
+    }
+  }
+  // Pagination can observe disconnection before the next poll of the latest page.
+  const latest = history.data?.pages.find((page) => !page.ready) ?? history.data?.pages[0];
+  const messages = !latest?.ready
+    ? []
+    : (history.data?.pages
+        .slice()
+        .reverse()
+        .flatMap((page) => page.messages) ?? []);
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
   const follow = useRef(true);
   const currentDecision = useRef<FinanceDecisionReply>(null);
@@ -93,7 +143,6 @@ function Conversation({ focused }: { focused: boolean }) {
   const draft = useSyncExternalStore(buffer.subscribe, buffer.read, buffer.read);
   const sending = buffer.busy();
   const ready = latest?.ready && !history.isError;
-  const client = useQueryClient();
   const [weeklyOpen, setShowWeekly] = useState(() => draft.weekly.length > 0);
   const weekly = useQuery({
     queryKey: ["today", owner, "weekly", "latest"],
@@ -229,7 +278,17 @@ function Conversation({ focused }: { focused: boolean }) {
           if (follow.current) transcript.current?.scrollToEnd({ animated: false });
         }}
       >
-        {history.hasNextPage && (
+        {history.isError && (
+          <Pressable
+            accessibilityRole="button"
+            disabled={history.isFetching}
+            onPress={() => void retryHistory()}
+            style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ color: theme.information }}>Retry loading conversation</Text>
+          </Pressable>
+        )}
+        {latest?.ready && history.hasNextPage && !history.isFetchNextPageError && (
           <Pressable
             accessibilityRole="button"
             onPress={() => {
@@ -375,7 +434,7 @@ function Conversation({ focused }: { focused: boolean }) {
             ))}
           </View>
         )}
-        {(latest?.thinking || !!latest?.queued) && (
+        {ready && (latest.thinking || !!latest.queued) && (
           <AgentWaitStatus
             thinking={latest.thinking}
             nextCheck={latest.thinking ? null : nextAgentCheckLabel(latest.nextCheckAt, timeZone)}
@@ -471,7 +530,7 @@ function Conversation({ focused }: { focused: boolean }) {
           </Pressable>
         </View>
       </View>
-      {latest && !latest.ready && (
+      {latest && !latest.ready && !history.isError && (
         <View
           style={{
             position: "absolute",

@@ -85,7 +85,7 @@ vi.mock("../../components/dashboard-ui", async (importOriginal) => ({
   Collapsible: ({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) =>
     expanded ? <div>{children}</div> : null,
 }));
-vi.mock("./weekly-check-in", () => ({ WeeklyCheckIn: () => null }));
+vi.mock("./weekly-check-in", () => ({ WeeklyCheckIn: () => <span>Weekly check-in</span> }));
 vi.mock("../decisions/finance-decisions", () => ({ FinanceDecisions: () => null }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
 vi.mock("./live-data", () => ({ useTodayData: () => h.data }));
@@ -545,6 +545,19 @@ function spendingReport() {
   };
 }
 
+it("keeps the weekly check-in visible on a quiet local Sunday when enabled", () => {
+  const sunday = { ...data(), now: new Date("2026-11-09T01:00:00Z"), timezone: "America/New_York" };
+  h.data = sunday;
+  const view = render(<TodayHome />);
+  expect(screen.getByText("Weekly check-in")).toBeVisible();
+  h.data = { ...sunday, board: query({ ...sunday.board.data, weeklyReviewEnabled: false }) };
+  view.rerender(<TodayHome />);
+  expect(screen.queryByText("Handled for you")).toBeNull();
+  h.data = { ...sunday, timezone: "UTC" };
+  view.rerender(<TodayHome />);
+  expect(screen.queryByText("Weekly check-in")).toBeNull();
+});
+
 it("switches spending periods, reveals category amounts and explains the qualified budget basis", () => {
   const report = spendingReport();
   h.data = {
@@ -573,6 +586,7 @@ it("switches spending periods, reveals category amounts and explains the qualifi
   fireEvent.click(screen.getByRole("button", { name: "Hide breakdown" }));
   expect(screen.queryByText("Dining")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "This week" }));
+  expect(screen.getByText("Ahead of pace")).toBeVisible();
   fireEvent.click(
     screen.getByRole("button", { name: /Budget details: 43% of Est. weekly budget/ }),
   );
@@ -609,6 +623,7 @@ it("counts only budgeted weekly categories when the qualified ledger is for a di
     screen.getByRole("button", { name: /70% of Monthly budget · budgeted categories/ }),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "This week" }));
+  expect(screen.getByText("Over budget")).toBeVisible();
   fireEvent.click(
     screen.getByRole("button", { name: /107% of Est. weekly budget · budgeted categories/ }),
   );

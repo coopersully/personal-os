@@ -235,6 +235,9 @@ export default function TodayHome() {
       };
     });
   const today = localDateAt(now, timezone);
+  const sundayCheckIn =
+    data.board?.data?.weeklyReviewEnabled &&
+    new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay() === 0;
   const events = remainingEvents(data.events.data ?? [], timezone, now);
   const calendars = data.calendars.data;
   const noCalendars = calendars?.length === 0;
@@ -524,7 +527,8 @@ export default function TodayHome() {
                 !!data.goals?.data && !data.goals.data.some((goal) => goal.status === "active"),
               note: !data.board?.data?.composition.summaries.note,
               weather: atmosphere.sky.source === "time",
-              review: !!data.activity.data && !handled.length && !data.activity.isError,
+              review:
+                !sundayCheckIn && !!data.activity.data && !handled.length && !data.activity.isError,
             }}
             board={data.board?.data}
             busy={data.savingCard}

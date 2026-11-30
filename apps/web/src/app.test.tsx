@@ -2062,7 +2062,7 @@ describe("Personal OS web app", () => {
     ).toBe("1:30 AM EDT–1:30 AM EST");
   });
 
-  it("uses device location for header weather controls and shows their popover details", async () => {
+  it("shows device conditions in Today without duplicating controls in the header", async () => {
     const getCurrentPosition = vi.fn((success: PositionCallback) =>
       success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
     );
@@ -2094,24 +2094,12 @@ describe("Personal OS web app", () => {
       });
 
       const view = setup();
-      const browser = userEvent.setup();
-      const weatherControl = await screen.findByRole("button", { name: "Rain, 72°F" });
-      await browser.click(weatherControl);
-      expect(screen.getByText("Updated")).toBeInTheDocument();
+      expect(await screen.findByText("72°")).toBeInTheDocument();
       expect(screen.getByText("3min ago")).toBeInTheDocument();
       expect(screen.getByText("Sensitive groups")).toBeInTheDocument();
-      await browser.click(screen.getByRole("button", { name: "Weather location: NYC" }));
-      expect(screen.getByTitle("Map of New York, New York, United States")).toBeInTheDocument();
-      expect(screen.getAllByText("Using this device")).not.toHaveLength(0);
-      expect(screen.getByText("40.7000, -74.0000")).toBeInTheDocument();
-      expect(
-        screen.getByRole("link", {
-          name: "Open New York, New York, United States in OpenStreetMap",
-        }),
-      ).toHaveAttribute(
-        "href",
-        "https://www.openstreetmap.org/?mlat=40.7&mlon=-74#map=12/40.7/-74",
-      );
+      expect(screen.getByText("NYC")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Rain, 72°F" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Weather location: NYC" })).toBeNull();
       expect(getCurrentPosition).toHaveBeenCalledWith(
         expect.any(Function),
         expect.any(Function),
@@ -2240,15 +2228,10 @@ describe("Personal OS web app", () => {
         usAqi: null,
       });
       const view = setup("/today");
-      const browser = userEvent.setup();
-
-      await browser.click(await screen.findByRole("button", { name: "Clear, 68°F" }));
-      // No alert band when nothing needs attention, and an honest reading
-      // rather than an invented air-quality number.
+      expect(await screen.findByText("68°")).toBeInTheDocument();
       expect(screen.getByText("Unavailable")).toBeInTheDocument();
       expect(screen.queryByText(/Air quality:/)).not.toBeInTheDocument();
-      await browser.click(screen.getByRole("button", { name: "Weather location: NYC" }));
-      expect(screen.getAllByText("Home location")).not.toHaveLength(0);
+      expect(screen.getByText("NYC")).toBeInTheDocument();
       view.unmount();
     } finally {
       if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
@@ -2288,7 +2271,7 @@ describe("Personal OS web app", () => {
         usAqi: null,
       });
       const view = setup("/today");
-      await screen.findByRole("button", { name: "Clear, 68°F" });
+      expect(await screen.findByText("68°")).toBeInTheDocument();
       view.unmount();
     }
   });

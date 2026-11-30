@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -29,6 +30,7 @@ const h = vi.hoisted(() => ({
   loading: vi.fn(() => "progress"),
   success: vi.fn(),
   error: vi.fn(),
+  dismiss: vi.fn(),
   info: vi.fn(),
   decision: null as DecisionContext | null,
   scrollToEnd: vi.fn(),
@@ -428,4 +430,87 @@ it("keeps the native iOS composer above the keyboard and unlocks it after setup"
   } finally {
     Platform.OS = platform;
   }
+});
+
+it("recovers from initial loading failures through a retry and one Sonner feedback lifecycle", async () => {
+  h.history.mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"));
+  mount();
+  const retry = await screen.findByRole("button", { name: "Retry loading conversation" });
+  expect(input().disabled).toBe(true);
+  expect(h.error).toHaveBeenCalledWith("Couldn’t load the conversation.", {
+    id: "manager-history-owner",
+  });
+  fireEvent.click(retry);
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
+  expect(h.loading).toHaveBeenLastCalledWith("Loading conversation…", {
+    id: "manager-history-owner",
+  });
+  fireEvent.click(retry);
+  await ready();
+  expect(h.success).toHaveBeenCalledWith("Conversation refreshed", { id: "manager-history-owner" });
+  expect(screen.queryByText("Couldn’t load the conversation.")).toBeNull();
+  expect(screen.queryByText("Conversation refreshed")).toBeNull();
+});
+
+it("keeps cached messages through an outage, then forgets them after authority is revoked", async () => {
+  h.history.mockResolvedValueOnce({
+    ...page,
+    messages: [{ id: "old", text: "Private history", direction: "outbound" }],
+  });
+  const { client } = mount();
+  await screen.findByText("Private history");
+  h.history.mockRejectedValue(Error("offline"));
+  const refresh = () => act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
+  await refresh();
+  expect(await screen.findByRole("button", { name: "Retry loading conversation" })).toBeTruthy();
+  expect(screen.getByText("Private history")).toBeTruthy();
+  expect(input().disabled).toBe(true);
+  h.history.mockRejectedValueOnce(
+    new ApiClientError({ status: 403, code: "forbidden", message: "revoked" }),
+  );
+  await refresh();
+  await waitFor(() => expect(screen.queryByText("Private history")).toBeNull());
+  expect(input().disabled).toBe(true);
+  await refresh();
+  expect(screen.queryByText("Private history")).toBeNull();
+  h.history.mockResolvedValue(page);
+  await refresh();
+  await ready();
+  expect(screen.queryByText("Private history")).toBeNull();
+});
+
+it("retries the failed history page without discarding the latest messages", async () => {
+  h.history
+    .mockResolvedValueOnce({
+      ...page,
+      before: "older",
+      messages: [{ id: "recent", text: "Latest brief", direction: "outbound" }],
+    })
+    .mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce({
+      ...page,
+      messages: [{ id: "old", text: "Older brief", direction: "outbound" }],
+    });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
+  const retry = await screen.findByRole("button", { name: "Retry loading conversation" });
+  expect(screen.getByText("Latest brief")).toBeTruthy();
+  fireEvent.click(retry);
+  await screen.findByText("Older brief");
+  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older");
+});
+
+it("hides the entire transcript if an older page discovers the account is disconnected", async () => {
+  h.history
+    .mockResolvedValueOnce({
+      ...page,
+      before: "older",
+      messages: [{ id: "recent", text: "Sensitive brief", direction: "outbound" }],
+    })
+    .mockResolvedValueOnce({ ...page, ready: false });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
+  await screen.findByText("Connect your agent");
+  expect(screen.queryByText("Sensitive brief")).toBeNull();
+  expect(input().disabled).toBe(true);
 });

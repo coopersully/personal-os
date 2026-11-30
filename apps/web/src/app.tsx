@@ -2515,6 +2515,22 @@ function TodayPage({
       : `${timelineItems.length} total ${timelineItems.length === 1 ? "event" : "events"}, ${eventsLeftToday} left today${ongoingEventCount > 0 ? `, ${ongoingEventCount} ongoing` : ""}`;
   const nextItem = timelineItems.find((item) => item.material.kind === "event") ?? timelineItems[0];
   const demo = isLocalChatDemo(user.email);
+  const conditions = weather.data ? (
+    <WeatherConditionsPopoverContent
+      weather={weather.data}
+      generatedAt={agenda.generatedAt}
+      planningTimezone={user.planningTimezone}
+      WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
+      alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
+    />
+  ) : (
+    <TodayConditions
+      deviceWeatherLocation={deviceWeatherLocation}
+      savedLocation={user.homeLocation}
+      weather={weather}
+    />
+  );
+
   const schedule = (
     <section className="day-column">
       <ShadcnCollapsible
@@ -2572,13 +2588,7 @@ function TodayPage({
               </>
             ) : null}
             <ShadcnCollapsibleContent>
-              {!demo && (
-                <TodayConditions
-                  deviceWeatherLocation={deviceWeatherLocation}
-                  savedLocation={user.homeLocation}
-                  weather={weather}
-                />
-              )}
+              {!demo && conditions}
               {agenda.allDay.length > 0 ? (
                 <section aria-label="All-day occasions" className="today-all-day-strip">
                   <ShadcnItemGroup className="today-all-day-strip__events">
@@ -2641,23 +2651,7 @@ function TodayPage({
           decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}
           schedule={schedule}
           tasks={tasks}
-          weather={
-            weather.data ? (
-              <WeatherConditionsPopoverContent
-                weather={weather.data}
-                generatedAt={agenda.generatedAt}
-                planningTimezone={user.planningTimezone}
-                WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
-                alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
-              />
-            ) : (
-              <TodayConditions
-                deviceWeatherLocation={deviceWeatherLocation}
-                savedLocation={user.homeLocation}
-                weather={weather}
-              />
-            )
-          }
+          weather={conditions}
         />
       </>
     );

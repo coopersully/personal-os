@@ -32,27 +32,6 @@ export function TodaySpending({
     ledger.coverage === "complete"
       ? ledger.totals
       : null;
-  const budgets = (data.budgets.data ?? [])
-    .map(({ budget, spent }) => ({
-      name: categoryLabel(budget.category),
-      pace: budgetPace(spent, budget.limit, timezone, data.now),
-    }))
-    .filter((b) => b.pace !== "unknown");
-  const issue = budgets.find((b) => b.pace === "over") ?? budgets.find((b) => b.pace === "high");
-  const pace = totals
-    ? budgetPace(totals.usedCents, totals.budgetCents, timezone, data.now)
-    : "unknown";
-  const budgetStatus =
-    pace === "unknown" ? (issue?.pace ?? (budgets.length ? "normal" : "unknown")) : pace;
-  const badge =
-    budgetStatus === "over"
-      ? "Over budget"
-      : budgetStatus === "high"
-        ? "Ahead of pace"
-        : budgetStatus === "normal"
-          ? "On track"
-          : null;
-  const badgeColor = budgetStatus === "normal" ? workspaceColor(t, "finances") : t.warning;
   const incomplete = report?.snapshot.bins.filter((bin) => bin.coverage !== "complete") ?? [];
   const onlyToday = incomplete.length === 1 && incomplete[0]?.date === data.range?.from;
   const coverageLabel = !available
@@ -96,6 +75,38 @@ export function TodaySpending({
   ).getUTCDate();
   const limit = period === "month" ? monthlyLimit : Math.round((monthlyLimit * 7) / days);
   const percent = available && limit > 0 ? Math.max(0, Math.round((100 * used) / limit)) : null;
+  const budgets = limits
+    .map(({ budget, spent }) => ({
+      name: categoryLabel(budget.category),
+      pace: budgetPace(spent, budget.limit, timezone, data.now),
+    }))
+    .filter((b) => b.pace !== "unknown");
+  const issue = budgets.find((b) => b.pace === "over") ?? budgets.find((b) => b.pace === "high");
+  const pace = totals
+    ? budgetPace(totals.usedCents, totals.budgetCents, timezone, data.now)
+    : "unknown";
+  const monthlyStatus =
+    pace === "unknown" ? (issue?.pace ?? (budgets.length ? "normal" : "unknown")) : pace;
+  // Today queries spending from Monday through the account's current local date.
+  const localWeekday = new Date(`${data.range?.from}T12:00:00Z`).getUTCDay() || 7;
+  const weeklyStatus =
+    limit <= 0
+      ? "unknown"
+      : used > limit
+        ? "over"
+        : used / limit > localWeekday / 7
+          ? "high"
+          : "normal";
+  const budgetStatus = period === "week" ? weeklyStatus : monthlyStatus;
+  const badge =
+    budgetStatus === "over"
+      ? "Over budget"
+      : budgetStatus === "high"
+        ? "Ahead of pace"
+        : budgetStatus === "normal"
+          ? "On track"
+          : null;
+  const badgeColor = budgetStatus === "normal" ? workspaceColor(t, "finances") : t.warning;
   const basisLabel =
     (period === "month" ? "Monthly budget" : "Est. weekly budget") +
     (wholeBudget ? "" : " · budgeted categories");
@@ -178,7 +189,9 @@ export function TodaySpending({
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
             {badge && available && (
               <View
-                accessibilityLabel={badge + " · monthly budget pace"}
+                accessibilityLabel={
+                  badge + (period === "week" ? " · weekly budget pace" : " · monthly budget pace")
+                }
                 style={{
                   borderRadius: 99,
                   paddingHorizontal: 7,

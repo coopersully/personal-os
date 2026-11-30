@@ -1,27 +1,27 @@
-import { Tooltip, TooltipTrigger, TooltipContent } from "./ui/tooltip";
-import { NativeSelect, NativeSelectOption } from "./ui/native-select";
-import { Switch } from "./ui/switch";
-import type { CardsMenuProps } from "../../types/dashboard-ui";
 import type { PropsWithChildren } from "react";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "./ui/dropdown-menu";
+import { cn } from "@/lib/utils";
+import type { CardsMenuProps } from "../../types/dashboard-ui";
 import { CommentIcon, MoreHorizontalIcon } from "./icons";
 import {
   ResponsiveDialog,
   ResponsiveDialogBody,
   ResponsiveDialogContent,
+  ResponsiveDialogDescription,
   ResponsiveDialogHeader,
   ResponsiveDialogTitle,
-  ResponsiveDialogDescription,
   ResponsiveDialogTrigger,
 } from "./responsive-dialog";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { Item } from "./ui/item";
-import { cn } from "@/lib/utils";
+import { NativeSelect, NativeSelectOption } from "./ui/native-select";
+import { Switch } from "./ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 export function SecondaryItem({
   children,
@@ -31,8 +31,7 @@ export function SecondaryItem({
   const className = cn(
     "block min-w-0 text-left",
     attention && "border-warning/60",
-    onPress &&
-      "cursor-pointer hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring",
+    onPress && "cursor-pointer hover:border-foreground/20",
   );
   return onPress ? (
     <Item asChild variant="secondary" size="xs" className={className}>
@@ -113,33 +112,46 @@ export function CardsMenu({
         <ResponsiveDialogBody>
           <div className="grid gap-3 text-sm">
             <div className="grid gap-1 border-b pb-2">
-              <label className="flex min-w-0 items-center justify-between gap-2">
+              <label
+                htmlFor="today-brief-hour"
+                className="flex min-w-0 items-center justify-between gap-2"
+              >
                 <span className="truncate" title={timezone}>
                   Morning brief
                 </span>
                 <NativeSelect
                   size="sm"
+                  id="today-brief-hour"
                   title={timezone}
                   value={hour}
                   disabled={disabled}
                   onChange={(e) => setHour(Number(e.target.value))}
                 >
-                  {Array.from({ length: 24 }, (_, i) => (
+                  {Array.from({ length: 24 }, (_, hour) => hour).map((i) => (
                     <NativeSelectOption key={i} value={i}>
                       {i % 12 || 12} {i < 12 ? "AM" : "PM"}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
               </label>
-              <label className="flex min-h-8 items-center justify-between gap-2">
+              <label
+                htmlFor="today-weekly"
+                className="flex min-h-8 items-center justify-between gap-2"
+              >
                 <span className="truncate">Sunday check-in</span>
-                <Switch checked={weekly} disabled={disabled} onCheckedChange={setWeekly} />
+                <Switch
+                  id="today-weekly"
+                  checked={weekly}
+                  disabled={disabled}
+                  onCheckedChange={setWeekly}
+                />
               </label>
             </div>
             <div>
               {rows.map((row) => (
                 <label
                   key={row.label}
+                  htmlFor={`today-card-${encodeURIComponent(row.label)}`}
                   className="flex min-h-8 min-w-0 items-center justify-between gap-2"
                 >
                   <span className="truncate" title={row.label}>
@@ -148,6 +160,7 @@ export function CardsMenu({
                   <NativeSelect
                     size="sm"
                     className="w-32 shrink-0"
+                    id={`today-card-${encodeURIComponent(row.label)}`}
                     aria-label={row.label}
                     value=""
                     disabled={disabled}
@@ -235,7 +248,7 @@ export function SpendingSegment({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span tabIndex={0} aria-label={label} style={{ flex: amount, backgroundColor: color }} />
+        <button type="button" aria-label={label} style={{ flex: amount, backgroundColor: color }} />
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>

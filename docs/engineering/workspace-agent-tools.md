@@ -13077,7 +13077,7 @@ Publish the morning card order or refresh existing cards. Read the current dashb
       ]
     },
     "cards": {
-      "maxItems": 10,
+      "maxItems": 11,
       "type": "array",
       "items": {
         "type": "string",
@@ -13091,7 +13091,8 @@ Publish the morning card order or refresh existing cards. Read the current dashb
           "money",
           "goals",
           "note",
-          "review"
+          "review",
+          "upcomingMoney"
         ]
       }
     },
@@ -13109,7 +13110,8 @@ Publish the morning card order or refresh existing cards. Read the current dashb
           "money",
           "goals",
           "note",
-          "review"
+          "review",
+          "upcomingMoney"
         ]
       },
       "additionalProperties": {

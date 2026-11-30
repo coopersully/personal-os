@@ -1,6 +1,4 @@
-import { ManagerPaneVisibility } from "./pane-visibility";
-import { splitDecisionReply, nextAgentCheckLabel } from "@personal-os/domain/texting";
-import { AgentWaitStatus } from "./wait-status";
+import { nextAgentCheckLabel, splitDecisionReply } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect } from "expo-router";
@@ -25,19 +23,21 @@ import {
   View,
 } from "react-native";
 import { toast } from "sonner-native";
-import { Icon } from "../../components/icons";
 import { Collapsible } from "../../components/dashboard-ui";
+import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
   answerFinanceDecisionReply,
-  type FinanceDecisionReply,
   type DecisionContext,
+  type FinanceDecisionReply,
   FinanceDecisions,
 } from "../decisions/finance-decisions";
 import { decisionPrefix, managerDraft, weeklyProposals, weeklyReply } from "./conversation-draft";
 import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
+import { ManagerPaneVisibility } from "./pane-visibility";
+import { AgentWaitStatus } from "./wait-status";
 import { managerWorkspaceLink } from "./workspace-link";
 
 export function ManagerConversation({ embedded = false }: { embedded?: boolean } = {}) {

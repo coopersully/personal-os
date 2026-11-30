@@ -49,18 +49,17 @@ test("Expo workstation persists a pinned card and decision across independent se
       await page.getByRole("link", { name: "Today at a Glance", exact: true }).first().click();
     }
     await workspace.getByRole("button", { name: "Cards", exact: true }).click();
-    const menu = workspace.getByLabel("Dashboard cards");
-    const weather = menu.getByRole("button", { name: /^Weather / });
-    await weather.click();
+    const menu = page.getByRole("dialog", { name: "Dashboard cards" });
+    const weather = menu.getByRole("combobox", { name: "Weather", exact: true });
     // A retry can inherit the saved pin from an interrupted run.
     if ((await board(page)).preferences.weather?.pin !== undefined) {
-      await menu.getByRole("button", { name: "Unpin", exact: true }).click();
-      await expect(weather).not.toContainText("Pinned");
+      await weather.selectOption("unpin");
+      await expect(weather.locator("option:checked")).not.toHaveText("Pinned");
     }
-    await menu.getByRole("button", { name: "Show today" }).click();
-    await expect(weather).toContainText("Shown today");
-    await menu.getByRole("button", { name: "Pin here" }).click();
-    await expect(weather).toContainText("Pinned");
+    await weather.selectOption("show");
+    await expect(weather.locator("option:checked")).toHaveText("Shown today");
+    await weather.selectOption("pin");
+    await expect(weather.locator("option:checked")).toHaveText("Pinned");
     const slot = (await board(page)).slots.indexOf("weather");
     expect(slot).toBeGreaterThanOrEqual(0);
     await peer.reload();
@@ -68,23 +67,24 @@ test("Expo workstation persists a pinned card and decision across independent se
       peer.locator(".expo-workspace-content").getByRole("heading", { name: "Weather" }),
     ).toBeVisible();
     expect((await board(peer)).preferences.weather?.pin).toBe(slot);
-    await workspace.getByRole("button", { name: "Close cards" }).click();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
     const taskSection = workspace
       .getByRole("heading", { name: "Tasks & reminders" })
       .locator("../..");
-    await taskSection.getByRole("button").first().click();
+    await taskSection
+      .getByRole("button", { name: /^Open (task|reminder):/ })
+      .first()
+      .click();
     await expect(page).toHaveURL(/\/task-editor\?/);
     await expect(workspace.getByLabel("Title", { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.goBack();
     await expect(workspace.getByRole("heading", { name: "Weather" })).toBeVisible();
 
     if (!isMobile) {
-      const money = workspace.getByRole("heading", { name: "Money", exact: true }).locator("../..");
-      await money.getByRole("button", { name: /transactions need your input/i }).click();
-      await expect(page).toHaveURL(/\/finances\/assistant\?view=For/);
-      await expect(workspace.getByText("Needs your input", { exact: true })).toBeVisible();
-      await page.goBack();
-      await expect(workspace.getByRole("heading", { name: "Weather" })).toBeVisible();
+      const spending = workspace.getByRole("heading", { name: "Spending" }).locator("../..");
+      await spending.getByRole("button", { name: "This week" }).click();
+      await spending.getByRole("button", { name: "This month" }).click();
       await page.goto("/finances/accounts");
       await workspace.getByRole("link", { name: "Detailed view" }).click();
       await expect(page).toHaveURL(/\/finances\/accounts\?layout=expanded$/);
@@ -96,7 +96,8 @@ test("Expo workstation persists a pinned card and decision across independent se
     // Both personas own an independent proposed Mail rule. Finance review eligibility varies
     // with the demo clock, so use the seeded rule for this persistence check.
     await page.goto("/mail/decisions");
-    const defer = workspace.getByRole("button", { name: "Remind me tomorrow" });
+    await workspace.getByRole("button", { name: "More decision actions" }).first().click();
+    const defer = page.getByRole("menuitem", { name: "Remind me tomorrow" });
     await expect(defer.first()).toBeVisible();
     const [saved] = await Promise.all([
       page.waitForResponse(

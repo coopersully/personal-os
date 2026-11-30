@@ -2080,7 +2080,6 @@ function WorkspaceAppBarForRoute({
           user={user}
         />
       </div>
-
     ) : pathname === "/activity" ? (
       <ActivityTopbarControls />
     ) : pathname === "/reminders" ? (

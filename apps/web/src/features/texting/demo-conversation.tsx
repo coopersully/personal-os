@@ -1,4 +1,4 @@
-import { nextAgentCheckLabel, type AgentAccessDomain, type TextMessage } from "@personal-os/domain";
+import { type AgentAccessDomain, nextAgentCheckLabel, type TextMessage } from "@personal-os/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";

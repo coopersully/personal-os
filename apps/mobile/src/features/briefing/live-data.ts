@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import type { TaskWorkspaceItem } from "@personal-os/domain";
 import {
   localDateAt,
   localDateTimeToUtc,
@@ -14,10 +15,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
+import { upcomingScope } from "../finances/presentation";
 import { spendingRange } from "../finances/spending-math";
 import { actOnItem, useTaskAction } from "../tasks/data";
-import type { TaskWorkspaceItem } from "@personal-os/domain";
-import { upcomingScope } from "../finances/presentation";
 
 export function useTodayData() {
   const { session, state } = useAuth();

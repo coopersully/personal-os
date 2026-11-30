@@ -7,6 +7,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --expo-canvas: light-dark(#faf9f7, #18181b);
   color: var(--ink);
   background: var(--paper-deep);
   color-scheme: light;
@@ -660,7 +661,7 @@ p {
 }
 /* Expo-owned pages use the native canvas palette inside the web shell. */
 .app-shell:has(.expo-workspace-content:not([hidden])) {
-  --workspace-rail-background: light-dark(#faf9f7, #18181b);
+  --workspace-rail-background: var(--expo-canvas);
 }
 .workspace-rail__destinations {
   display: flex;

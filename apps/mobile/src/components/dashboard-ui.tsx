@@ -6,11 +6,11 @@ import {
   Pressable,
   ScrollView,
   Text,
-  View,
   useWindowDimensions,
+  View,
 } from "react-native";
+import { radius, spacing, useTheme } from "../theme";
 import { Icon } from "./icons";
-import { spacing, useTheme, radius } from "../theme";
 export function SecondaryItem({
   children,
   attention = false,

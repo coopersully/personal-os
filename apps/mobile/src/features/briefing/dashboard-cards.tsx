@@ -1,9 +1,3 @@
-import { ToggleRow } from "../../components/forms/form-rows";
-import { SettingsRow, SettingsActionRow } from "../settings/settings-row";
-import type { IconName } from "../../components/icons";
-import { AgentNote, CardsMenu, CardOptions } from "../../components/dashboard-ui";
-import { CardHeaderActionsContext } from "../../components/card-header-actions";
-import { ManagerPaneVisibility } from "../manager/pane-visibility";
 import {
   type TodayCard,
   type TodayDashboard,
@@ -14,14 +8,20 @@ import {
 import {
   type ComponentRef,
   type ReactNode,
-  useContext,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
+import { CardHeaderActionsContext } from "../../components/card-header-actions";
+import { AgentNote, CardOptions, CardsMenu } from "../../components/dashboard-ui";
+import { ToggleRow } from "../../components/forms/form-rows";
+import type { IconName } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
+import { ManagerPaneVisibility } from "../manager/pane-visibility";
+import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { cardDragLayout, gridSlots } from "./card-drag-layout";
 import { CardMoveHandle } from "./card-move-handle";
 

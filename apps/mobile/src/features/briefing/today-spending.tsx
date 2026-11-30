@@ -1,11 +1,11 @@
-import { spendingGroupColor, type FinanceSpendingGroup } from "@personal-os/domain";
-import Svg, { Circle } from "react-native-svg";
+import { type FinanceSpendingGroup, spendingGroupColor } from "@personal-os/domain";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import Svg, { Circle } from "react-native-svg";
+import { CardOptions, SpendingSegment } from "../../components/dashboard-ui";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { budgetPace, categoryLabel } from "../finances/category-presentation";
 import { formatMoney } from "../finances/presentation";
-import { CardOptions, SpendingSegment } from "../../components/dashboard-ui";
 import { BriefCard } from "./brief-card";
 import type { useTodayData } from "./live-data";
 

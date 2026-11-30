@@ -1,12 +1,12 @@
 import type { Goal } from "@personal-os/domain";
 import { type ReactNode, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Icon } from "../../components/icons";
+import { CardHeaderActions } from "../../components/card-header-actions";
 import { Collapsible } from "../../components/dashboard-ui";
+import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { formatLocalDate } from "../finances/presentation";
 
-import { CardHeaderActions } from "../../components/card-header-actions";
 function Disclosure({
   expanded,
   onPress,

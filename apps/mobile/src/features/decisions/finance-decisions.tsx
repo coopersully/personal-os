@@ -9,11 +9,11 @@ import {
 } from "@personal-os/api-client/decisions";
 import type { MailRule, ScheduleProposal, WorkspaceDecisionRef } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Ref, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
-import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { CardHeaderActions } from "../../components/card-header-actions";
+import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";

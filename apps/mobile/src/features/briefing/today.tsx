@@ -9,8 +9,8 @@ import {
 import { type Href, router, Stack } from "expo-router";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
-import { Icon, type IconName } from "../../components/icons";
 import { SecondaryItem } from "../../components/dashboard-ui";
+import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import {
@@ -20,15 +20,15 @@ import {
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { eventOccursOnDay, eventTimeLabel } from "../calendar/logic";
 import { FinanceDecisions } from "../decisions/finance-decisions";
-import { TodaySpending } from "./today-spending";
 import { expectedAmount, financeLabel, formatLocalDate } from "../finances/presentation";
-import { TaskRow } from "../tasks/task-row";
 import { MailReader } from "../mail/reader";
+import { TaskRow } from "../tasks/task-row";
 import { BriefCard, BriefText, GoalProgressCard } from "./brief-card";
 import { TodayCards } from "./dashboard-cards";
 import { useTodayData } from "./live-data";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
+import { TodaySpending } from "./today-spending";
 import { WeeklyCheckIn } from "./weekly-check-in";
 
 type Row = {

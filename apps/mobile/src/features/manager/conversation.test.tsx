@@ -1,0 +1,333 @@
+// @vitest-environment jsdom
+import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { PropsWithChildren, RefObject } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { DecisionContext } from "../decisions/finance-decisions";
+import { ManagerConversation } from "./conversation";
+import { resetManagerDraft } from "./conversation-draft";
+import { ManagerPaneVisibility } from "./pane-visibility";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+vi.mock("@tanstack/react-query", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
+});
+const h = vi.hoisted(() => ({
+  history: vi.fn(),
+  post: vi.fn(),
+  weekly: vi.fn(),
+  accept: vi.fn(),
+  run: vi.fn(),
+  push: vi.fn(),
+  pane: vi.fn(),
+  loading: vi.fn(() => "progress"),
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  decision: null as DecisionContext | null,
+  activation: undefined as ((state: string) => void) | undefined,
+}));
+vi.mock("react-native", async () => {
+  const native = await import("../../../test/native");
+  return {
+    ...native,
+    Animated: { Value: class {}, View: native.View },
+    AppState: {
+      currentState: "active",
+      addEventListener: (_: string, listener: (state: string) => void) => {
+        h.activation = listener;
+        return {
+          remove: () => {
+            h.activation = undefined;
+          },
+        };
+      },
+    },
+  };
+});
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => true }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => "request-id" }));
+vi.mock("expo-router", async () => {
+  const { useEffect } = await import("react");
+  return {
+    router: { push: h.push },
+    useFocusEffect: (callback: () => () => void) => useEffect(callback, [callback]),
+  };
+});
+vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../components/dashboard-ui", () => ({
+  Collapsible: ({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) => (
+    <div hidden={!expanded}>{children}</div>
+  ),
+}));
+vi.mock("./draft-input", () => import("./draft-input.web"));
+vi.mock("../auth/context", () => ({
+  useOptionalAuth: () => null,
+  useAuth: () => ({
+    state: { user: { id: "owner", planningTimezone: "America/New_York" } },
+    session: {
+      api: () => ({
+        getManagerConversation: h.history,
+        postManagerMessage: h.post,
+        getWeeklyReview: h.weekly,
+        acceptWeeklyFollowUp: h.accept,
+      }),
+    },
+  }),
+}));
+vi.mock("../decisions/finance-decisions", async () => {
+  const { useLayoutEffect } = await import("react");
+  const { answerFinanceDecisionReply } = await import("@personal-os/api-client/decisions");
+  return {
+    answerFinanceDecisionReply,
+    FinanceDecisions: ({
+      onDecision,
+      replyRef,
+    }: {
+      onDecision: (value: DecisionContext | null) => void;
+      replyRef: RefObject<FinanceDecisionReply | null>;
+    }) => {
+      const decision = h.decision;
+      useLayoutEffect(() => {
+        onDecision(decision);
+        replyRef.current = decision ? { id: decision.key, run: h.run, verb: "move" } : null;
+      }, [decision, onDecision, replyRef]);
+      return decision ? <span>{decision.label}</span> : null;
+    },
+  };
+});
+const page = { ready: true, messages: [], thinking: false, queued: false, before: null };
+const proposal = { key: "calendar:event", label: "Move to 3:30?", color: "purple", count: 1 };
+const week = { saved: true, periodStart: "2026-11-23", tasks: { due: 4, completedByEnd: 1 } };
+const input = () =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Reply to your agent" });
+const type = (value: string) => fireEvent.change(input(), { target: { value } });
+const submit = () => fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+function mount(embedded = true) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const tree = (pane: boolean) => (
+    <QueryClientProvider client={client}>
+      <ManagerPaneVisibility.Provider value={{ open: pane, setOpen: h.pane }}>
+        <ManagerConversation embedded={pane} />
+      </ManagerPaneVisibility.Provider>
+    </QueryClientProvider>
+  );
+  const view = render(tree(embedded));
+  return { client, show: (pane: boolean) => view.rerender(tree(pane)), unmount: view.unmount };
+}
+async function ready() {
+  await waitFor(() => expect(input().disabled).toBe(false));
+}
+beforeEach(() => {
+  vi.resetAllMocks();
+  h.loading.mockReturnValue("progress");
+  h.history.mockResolvedValue(page);
+  h.weekly.mockResolvedValue(week);
+  h.run.mockResolvedValue("applied");
+  h.decision = null;
+  resetManagerDraft();
+});
+afterEach(cleanup);
+
+it("shares a draft between the embedded pane and focused screen and sends with Enter", async () => {
+  const view = mount();
+  await ready();
+  expect(h.pane).toHaveBeenCalledWith(true);
+  type("Plan the week");
+  view.show(false);
+  await ready();
+  expect(h.pane).toHaveBeenLastCalledWith(false);
+  expect(input().value).toBe("Plan the week");
+  for (const event of [
+    { key: "Enter", shiftKey: true },
+    { key: "Enter", isComposing: true },
+  ])
+    fireEvent.keyDown(input(), event);
+  expect(h.post).not.toHaveBeenCalled();
+  fireEvent.keyDown(input(), { key: "Enter" });
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Message sent", { id: "progress" }));
+  expect(h.post).toHaveBeenCalledWith({ id: "request-id", text: "Plan the week" });
+  expect(input().value).toBe("");
+});
+
+it("paginates older messages before newer ones, separates reply references and opens workspace links", async () => {
+  h.history.mockImplementation(async (_tz, cursor) =>
+    cursor
+      ? {
+          ...page,
+          messages: [{ id: "first", direction: "outbound", text: "Earlier brief" }],
+        }
+      : {
+          ...page,
+          before: "older",
+          messages: [
+            { id: "reply", direction: "inbound", text: "Decision: Move it? [event]\n\nyes" },
+            { id: "plan", direction: "outbound", text: "Your list\n[[workspace:tasks]]" },
+          ],
+        },
+  );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
+  const first = await screen.findByText("Earlier brief");
+  const reference = screen.getByText("Move it?");
+  expect(first.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(reference.parentElement?.contains(screen.getByText("yes"))).toBe(false);
+  expect(h.history).toHaveBeenCalledWith("America/New_York", "older");
+  fireEvent.click(screen.getByRole("link", { name: "Open Tasks" }));
+  expect(h.push).toHaveBeenCalledWith("/tasks");
+});
+
+it("locks unconfigured conversations, disables sending on history errors and resumes after recovery", async () => {
+  h.history.mockResolvedValueOnce({ ...page, ready: false });
+  const { client } = mount();
+  await screen.findByText("Connect your agent");
+  expect(input().disabled).toBe(true);
+  h.history.mockRejectedValueOnce(Error("offline"));
+  await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
+  expect(input().disabled).toBe(true);
+  await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
+  await ready();
+  expect(screen.queryByText("Connect your agent")).toBeNull();
+});
+
+it("shows the scheduled check while queued and thinking once the agent starts", async () => {
+  h.history.mockResolvedValueOnce({ ...page, queued: true, nextCheckAt: "2099-05-15T17:00:00Z" });
+  const { client } = mount();
+  await screen.findByText("Waiting for your agent…");
+  expect(screen.getByText(/Next check/)).toBeTruthy();
+  h.history.mockResolvedValue({ ...page, thinking: true });
+  await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
+  expect(await screen.findByText("Agent is thinking…")).toBeTruthy();
+  expect(screen.queryByText(/Next check/)).toBeNull();
+});
+
+it("lets the user unlink and relink a decision and retries a failed post without reapplying it", async () => {
+  h.decision = proposal;
+  const view = mount();
+  const toggle = await screen.findByRole("button", { name: "1 item needs your decision" });
+  fireEvent.click(toggle);
+  type("General question");
+  submit();
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(h.post).toHaveBeenCalledWith({ id: "request-id", text: "General question" });
+  expect(h.run).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  type("Yeah, move it");
+  h.post.mockRejectedValueOnce(Error("offline"));
+  submit();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t confirm your message. Try sending it again.", {
+      id: "progress",
+    }),
+  );
+  const payload = {
+    id: "request-id",
+    text: "Decision: Move to 3:30? [calendar:event]\n\nYeah, move it",
+    recordOnly: true,
+  };
+  expect(h.post).toHaveBeenLastCalledWith(payload);
+  expect(input().value).toBe("Yeah, move it");
+  expect(screen.queryByText("Couldn’t confirm your message. Try sending it again.")).toBeNull();
+  h.decision = null;
+  view.show(true);
+  submit();
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(h.post).toHaveBeenLastCalledWith(payload);
+  expect(h.run.mock.calls).toEqual([["accept"]]);
+});
+
+it("guards a changed decision until the author explicitly unlinks the draft", async () => {
+  h.decision = proposal;
+  const view = mount();
+  await screen.findByText("Move to 3:30?");
+  type("yes");
+  h.decision = { ...proposal, key: "different", label: "Different item", count: 2 };
+  view.show(true);
+  await screen.findByText("2 items need your decision");
+  submit();
+  expect(h.post).not.toHaveBeenCalled();
+  expect(h.info).toHaveBeenCalledWith(expect.stringContaining("decision changed"));
+  h.decision = null;
+  view.show(true);
+  fireEvent.click(await screen.findByRole("button", { name: "Clear previous decision" }));
+  submit();
+  await waitFor(() => expect(h.post).toHaveBeenCalledWith({ id: "request-id", text: "yes" }));
+});
+
+it("checks saved Sunday proposals again before creating a follow-up and recording its reply", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Sunday follow-ups" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reply “Carry forward tasks”" }));
+  expect(input().value).toBe("Carry forward tasks");
+  submit();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Follow-up task ready", { id: "progress" }),
+  );
+  expect(h.accept).toHaveBeenCalledWith("2026-11-23", "tasks");
+  expect(h.post).toHaveBeenCalledWith({
+    id: "request-id",
+    text: "Carry forward tasks",
+    recordOnly: true,
+  });
+});
+
+it("pauses background queries and fetches again after activation", async () => {
+  const { client } = mount();
+  await ready();
+  act(() => h.activation?.("background"));
+  await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
+  expect(h.history).toHaveBeenCalledTimes(1);
+  act(() => h.activation?.("active"));
+  await waitFor(() => expect(h.history).toHaveBeenCalledTimes(2));
+});
+
+it("keeps a reply editable if the decision could not be applied or its reference exceeds the SMS limit", async () => {
+  h.decision = proposal;
+  mount();
+  await screen.findByText("Move to 3:30?");
+  type("a".repeat(1600));
+  submit();
+  expect(h.info).toHaveBeenCalledWith("Shorten your reply or unlink the decision.");
+  expect(h.run).not.toHaveBeenCalled();
+  h.run.mockResolvedValueOnce("unconfirmed");
+  type("no");
+  submit();
+  await waitFor(() => expect(input().disabled).toBe(false));
+  expect(h.run).toHaveBeenCalledWith("decline");
+  expect(h.post).not.toHaveBeenCalled();
+  expect(input().value).toBe("no");
+});
+
+it("uses the saved week on send and refuses an ambiguous or obsolete follow-up", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Sunday follow-ups" }));
+  await screen.findByText(/3 unfinished tasks/);
+  type("yes");
+  submit();
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith("Choose tasks or reminders in Sunday follow-ups."),
+  );
+  type("Carry forward reminders");
+  submit();
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith("Clear your reply and choose a current Sunday follow-up."),
+  );
+  type("Carry forward tasks");
+  h.weekly.mockResolvedValue({ ...week, saved: false });
+  submit();
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith(
+      "The check-in changed. Clear your reply and choose again.",
+      { id: "progress" },
+    ),
+  );
+  await screen.findByText("No unfinished commitments in a saved check-in.");
+  expect(h.accept).not.toHaveBeenCalled();
+  expect(h.post).not.toHaveBeenCalled();
+});

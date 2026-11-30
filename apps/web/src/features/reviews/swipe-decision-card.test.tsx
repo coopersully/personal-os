@@ -5,6 +5,22 @@ import { expect, it, vi } from "vitest";
 import type { ChatDecision } from "./decision-reply";
 import { SwipeDecisionCard } from "./swipe-decision-card";
 
+function cardGestures() {
+  const card = screen.getByRole("heading").closest<HTMLElement>('[data-slot="card"]');
+  if (!card) throw new Error("Missing decision card");
+  card.setPointerCapture = vi.fn();
+  function pointer(
+    type: string,
+    x: number,
+    { y = 0, id = 1, primary = true, button = 0, target = card } = {},
+  ) {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button });
+    Object.defineProperties(event, { pointerId: { value: id }, isPrimary: { value: primary } });
+    fireEvent(target as HTMLElement, event);
+  }
+  return { card, pointer };
+}
+
 it("maps buttons and completed horizontal drags to the same choices", () => {
   const yes = vi.fn(),
     no = vi.fn();
@@ -18,13 +34,7 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
       secondary={{ label: "Keep as is", run: no }}
     />,
   );
-  const card = screen.getByRole("heading").closest('[data-slot="card"]') as HTMLElement;
-  card.setPointerCapture = vi.fn();
-  function pointer(type: string, x: number, y: number) {
-    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
-    Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
-    fireEvent(card, event);
-  }
+  const { card, pointer } = cardGestures();
   const backing = card.closest(".decision-swipe-track")?.previousElementSibling ?? null;
   expect(backing).toBeNull();
   for (const [x, y] of [
@@ -33,8 +43,8 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
     [20, 3],
     [3, 100],
   ] as const) {
-    pointer("pointerdown", 0, 0);
-    pointer("pointermove", x, y);
+    pointer("pointerdown", 0);
+    pointer("pointermove", x, { y });
     if (Math.abs(x) === 120) {
       expect(card.dataset.swiping).toBe(x > 0 ? "right" : "left");
       expect(card.querySelector(".decision-swipe-overlay")?.textContent).toBe(
@@ -42,26 +52,26 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
       );
       expect(card.contains(backing)).toBe(false);
     }
-    pointer("pointerup", x, y);
+    pointer("pointerup", x, { y });
     expect(card.querySelector(".decision-swipe-overlay")).toBeNull();
   }
-  pointer("pointerdown", 0, 0);
-  pointer("pointercancel", 100, 0);
-  pointer("pointerup", 100, 0);
+  pointer("pointerdown", 0);
+  pointer("pointercancel", 100);
+  pointer("pointerup", 100);
   expect([no.mock.calls.length, yes.mock.calls.length]).toEqual([1, 1]);
   const buttons = screen.getAllByRole("button");
   expect(buttons.map((button) => button.textContent)).toEqual(["Keep as is", "Highlight"]);
   const motion = { cancel: vi.fn(), onfinish: () => {} };
   const animate = vi.fn().mockReturnValue(motion);
   card.animate = animate;
-  pointer("pointerdown", 0, 0);
-  pointer("pointermove", 25, 0);
-  pointer("pointerup", 25, 0);
+  pointer("pointerdown", 0);
+  pointer("pointermove", 25);
+  pointer("pointerup", 25);
   expect(animate.mock.calls[0]?.[0][1].transform).toBe("translateX(0px) rotate(0deg)");
   act(() => motion.onfinish());
-  pointer("pointerdown", 0, 0);
-  pointer("pointermove", 80, 0);
-  pointer("pointerup", 80, 0);
+  pointer("pointerdown", 0);
+  pointer("pointermove", 80);
+  pointer("pointerup", 80);
   expect(animate.mock.calls[1]?.[0][1].opacity).toBe(0);
   expect(yes).toHaveBeenCalledTimes(1);
   act(() => motion.onfinish());
@@ -88,17 +98,7 @@ it("keeps gestures on child controls and secondary pointers from consuming a one
       <input aria-label="Category" />
     </SwipeDecisionCard>,
   );
-  const card = screen.getByRole("heading").closest<HTMLElement>('[data-slot="card"]')!;
-  card.setPointerCapture = vi.fn();
-  function pointer(
-    type: string,
-    x: number,
-    { id = 1, primary = true, button = 0, target = card } = {},
-  ) {
-    const event = new MouseEvent(type, { bubbles: true, clientX: x, button });
-    Object.defineProperties(event, { pointerId: { value: id }, isPrimary: { value: primary } });
-    fireEvent(target, event);
-  }
+  const { card, pointer } = cardGestures();
   pointer("pointerdown", 0);
   expect(ref.current?.run("primary")).toBe(false);
   view.rerender(
@@ -145,15 +145,9 @@ it("finishes a left swipe once, ignores repeat answers in flight and cancels mot
       replyRef={ref}
     />,
   );
-  const card = screen.getByRole("heading").closest<HTMLElement>('[data-slot="card"]')!;
-  card.setPointerCapture = vi.fn();
+  const { card, pointer } = cardGestures();
   const motion = { cancel: vi.fn(), onfinish: () => {} };
   card.animate = vi.fn().mockReturnValue(motion);
-  function pointer(type: string, x: number) {
-    const e = new MouseEvent(type, { bubbles: true, button: 0, clientX: x });
-    Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } });
-    fireEvent(card, e);
-  }
   function dragLeft() {
     pointer("pointerdown", 100);
     pointer("pointermove", 0);

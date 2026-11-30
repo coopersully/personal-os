@@ -489,3 +489,33 @@ it("keeps a card available if local storage fails and recovers once writing is p
     storage.mockRestore();
   }
 });
+
+it("keeps the linked reply pending while another workspace write has locked its card", async () => {
+  const client = new QueryClient();
+  const errors = vi.spyOn(toast, "error");
+  postManagerMessage.mockClear();
+  const release = Promise.withResolvers<void>();
+  const mutation = client.getMutationCache().build(client, { mutationFn: () => release.promise });
+  const writing = mutation.execute(undefined);
+  try {
+    mountDemoChat(client);
+    await screen.findByText("Local demo · Claude");
+    expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
+    typeReply("yeah");
+    typeReply("yeah, move it");
+    pressEnter();
+    expect(errors).toHaveBeenCalledWith("This decision is busy. Try again in a moment.");
+    expect(postManagerMessage).not.toHaveBeenCalled();
+    await act(async () => {
+      release.resolve();
+      await writing;
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Move" })).toBeEnabled());
+    pressEnter();
+    await waitFor(() => expect(draftInput()).toHaveValue(""));
+    expect(postManagerMessage).toHaveBeenCalledTimes(1);
+  } finally {
+    release.resolve();
+    errors.mockRestore();
+  }
+});

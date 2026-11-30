@@ -744,7 +744,7 @@ describe.sequential("Agent Access work-item projection", () => {
       { label: "Proposed action", value: "Archive after 3 days" },
     ]);
     expect(legacy?.preview).toEqual([]);
-    expect(legacy?.action.to).toContain(results.mailRules[1]?.id);
+    expect(legacy?.action?.to).toContain(results.mailRules[1]?.id);
     expect(projectMailWork({ results: {}, includePreview: true })).toEqual([]);
   });
 

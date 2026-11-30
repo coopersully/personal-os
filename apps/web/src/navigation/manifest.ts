@@ -44,7 +44,7 @@ export const workspaceDefinitions: WorkspaceDefinition[] = [
 ];
 
 export function navigationOwnerForLocation(pathname: string): NavigationOwner {
-  if (pathname === "/messages") return { kind: "shared-channel" };
+  if (pathname === "/messages" || pathname === "/agent-chat") return { kind: "shared-channel" };
   if (pathname === "/setup") return { kind: "standalone-flow" };
   if (["/settings", "/goals", "/motives", "/activity"].includes(pathname)) {
     return { kind: "account-utility" };
@@ -52,16 +52,29 @@ export function navigationOwnerForLocation(pathname: string): NavigationOwner {
   if (pathname === "/today" || pathname === "/reviews") {
     return { kind: "workspace", workspace: "today" };
   }
-  if (pathname === "/reminders" || pathname === "/tasks" || pathname.startsWith("/tasks/")) {
+  if (
+    pathname === "/reminders" ||
+    pathname === "/tasks" ||
+    pathname.startsWith("/tasks/") ||
+    pathname.startsWith("/task-")
+  ) {
     return { kind: "workspace", workspace: "tasks" };
   }
-  if (pathname === "/calendar" || pathname.startsWith("/calendar/")) {
+  if (
+    pathname === "/calendar" ||
+    pathname.startsWith("/calendar/") ||
+    pathname.startsWith("/calendar-event")
+  ) {
     return { kind: "workspace", workspace: "calendar" };
   }
   if (pathname === "/mail" || pathname.startsWith("/mail/")) {
     return { kind: "workspace", workspace: "mail" };
   }
-  if (pathname === "/finances" || pathname.startsWith("/finances/")) {
+  if (
+    pathname === "/finances" ||
+    pathname.startsWith("/finances/") ||
+    pathname.startsWith("/finance-")
+  ) {
     return { kind: "workspace", workspace: "finances" };
   }
   return { kind: "workspace", workspace: "today" };

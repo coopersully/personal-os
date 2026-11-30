@@ -25,6 +25,23 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function createTextingApiClient(request: Request, toQuery: (query: object) => string) {
   return {
+    getManagerConversation: (timeZone: string, before?: string) =>
+      request<{
+        ready: boolean;
+        local: boolean;
+        thinking: boolean;
+        nextCheckAt?: string;
+        queued: number;
+        messages: TextMessage[];
+        before: string | null;
+      }>(`/v1/manager/conversation?${toQuery({ timeZone, ...(before ? { before } : {}) })}`, {
+        cache: "no-store",
+      }),
+    postManagerMessage: (input: { id: string; text: string; recordOnly?: boolean }) =>
+      request<{ id: string }>("/v1/manager/conversation/messages", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
     recoverTextingAgentRun: (runId: string, input: TextingAgentRecovery) =>
       request<TextingAgentStatus>(`/v1/texting/agent/runs/${encodeURIComponent(runId)}/recover`, {
         method: "POST",
@@ -102,6 +119,12 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
     },
     async disconnectTexting(): Promise<void> {
       await request<void>("/v1/texting", { method: "DELETE" });
+    },
+    async postConversationMessage(input: { id: string; text: string }): Promise<{ id: string }> {
+      return request("/v1/texting/conversation/messages", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
     },
     async getTextConversation(
       timeZone: string,

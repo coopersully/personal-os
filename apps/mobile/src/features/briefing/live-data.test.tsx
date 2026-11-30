@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   timezone: "UTC" as string | undefined,
   read: vi.fn(),
   thread: vi.fn(),
+  updatePreference: vi.fn(),
+  updateMorningTime: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
   loading: vi.fn(() => "refresh"),
@@ -48,14 +50,19 @@ vi.mock("../auth/context", () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
     session: {
       api: () => ({
+        getDailyBrief: h.read,
+        getTodayDashboard: h.read,
+        updateTodayPreference: h.updatePreference,
+        updateMorningTime: h.updateMorningTime,
+        listGoals: h.read,
         listTaskWorkspace: h.read,
-        getFinanceReviewQueue: h.read,
+        getFinanceSpending: h.read,
         getFinanceBudgetStatus: h.read,
         listFinanceRecurringOccurrences: h.read,
         listFinanceActivity: h.read,
         listEvents: h.read,
         listCalendars: h.read,
-        listAttentionItems: h.read,
+        listMailThreadSummaries: h.read,
         getMailSetupContext: () => h.read().then(() => ({ accounts: [] })),
         getMailThread: h.thread,
       }),
@@ -68,6 +75,16 @@ function Consumer() {
   return (
     <>
       <span>{opened}</span>
+      <output aria-label="Dashboard revision">{data.board.data?.revision}</output>
+      <button type="button" onClick={() => void data.saveCard("weather", "show")}>
+        Show Weather
+      </button>
+      <button type="button" onClick={() => void data.saveWeeklyPreference(false)}>
+        Disable Sunday review
+      </button>
+      <button type="button" onClick={() => void data.saveMorningHour(7)}>
+        Morning at seven
+      </button>
       <button
         type="button"
         onClick={() =>
@@ -140,7 +157,7 @@ it("refreshes on foreground, releases its listener, and does not query without a
   act(() => h.listener?.("inactive"));
   expect(h.read).not.toHaveBeenCalled();
   await act(async () => h.listener?.("active"));
-  expect(h.read).toHaveBeenCalledTimes(11);
+  expect(h.read).toHaveBeenCalledTimes(14);
   view.unmount();
   expect(h.remove).toHaveBeenCalledOnce();
   h.read.mockClear();
@@ -248,7 +265,7 @@ it("reads Calendar and Mail for the account's day and resolves a conversation wi
     from: expect.stringMatching(/T00:00:00/),
     to: expect.stringMatching(/T00:00:00/),
   });
-  expect(h.read).toHaveBeenCalledWith({ domain: "mail", status: "open", limit: 100 });
+  expect(h.read).toHaveBeenCalledWith({ mailboxRole: "inbox", unread: true, limit: 20 });
   fireEvent.click(screen.getByText("Open mail"));
   expect(h.loading).toHaveBeenCalledWith("Opening conversation…", { id: "today-mail-open-owner" });
   expect(await screen.findByText(/Fare approval/)).toBeVisible();
@@ -333,4 +350,41 @@ it("says a conversation is gone instead of blaming the connection when the threa
   );
   expect(h.error).toHaveBeenCalledOnce();
   expect(screen.queryByText(/no longer available/)).toBeNull();
+});
+
+it("submits versioned card and review preferences and reloads after a stale morning-time write", async () => {
+  const date = "2026-11-25";
+  h.read.mockResolvedValue({ date, revision: 5 });
+  h.updatePreference
+    .mockResolvedValueOnce({ date, revision: 6 })
+    .mockResolvedValueOnce({ date, revision: 7 });
+  h.updateMorningTime.mockRejectedValueOnce(Error("conflict"));
+  mount();
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("5"));
+  fireEvent.click(screen.getByRole("button", { name: "Show Weather" }));
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("6"));
+  expect(h.updatePreference).toHaveBeenLastCalledWith({
+    date,
+    revision: 5,
+    card: "weather",
+    action: "show",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Disable Sunday review" }));
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("7"));
+  expect(h.updatePreference).toHaveBeenLastCalledWith({
+    date,
+    revision: 6,
+    weeklyReviewEnabled: false,
+  });
+  h.read.mockResolvedValue({ date, revision: 8 });
+  fireEvent.click(screen.getByRole("button", { name: "Morning at seven" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("latest layout"), {
+      id: "refresh",
+    }),
+  );
+  expect(h.updateMorningTime).toHaveBeenLastCalledWith({ date, revision: 7, morningHour: 7 });
+  expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("8");
+  expect(screen.queryByText("Dashboard preference saved")).toBeNull();
+  expect(screen.queryByText(/latest layout/)).toBeNull();
 });

@@ -1,18 +1,23 @@
 import { ApiClientError } from "@personal-os/api-client";
+import type { TaskWorkspaceItem } from "@personal-os/domain";
 import {
   localDateAt,
   localDateTimeToUtc,
   localDayRange,
   type MailThreadSummary,
   mailThreadSummarySchema,
+  type TodayCard,
+  type TodayPreference,
 } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
 import { upcomingScope } from "../finances/presentation";
+import { spendingRange } from "../finances/spending-math";
+import { actOnItem, useTaskAction } from "../tasks/data";
 
 export function useTodayData() {
   const { session, state } = useAuth();
@@ -35,10 +40,54 @@ export function useTodayData() {
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
   };
+  const client = useQueryClient();
+  const boardKey = ["today", owner, "dashboard", range?.from] as const;
+  const brief = useQuery({
+    ...common,
+    queryKey: ["today", owner, "brief", range?.from],
+    queryFn: () => api.getDailyBrief(),
+  });
+  const board = useQuery({ ...common, queryKey: boardKey, queryFn: () => api.getTodayDashboard() });
+  const goals = useQuery({
+    ...common,
+    queryKey: ["today", owner, "goals"],
+    queryFn: () => api.listGoals(),
+  });
+  const [savingCard, setSavingCard] = useState(false);
+  const savePreference = async (
+    change:
+      | { card: TodayCard; action: TodayPreference["action"]; slot?: number }
+      | { morningHour: number }
+      | { weeklyReviewEnabled: boolean },
+  ) => {
+    if (!board.data || savingCard) return;
+    setSavingCard(true);
+    const toastId = toast.loading("Saving dashboard preference…");
+    try {
+      const version = { date: board.data.date, revision: board.data.revision };
+      const result =
+        "morningHour" in change
+          ? await api.updateMorningTime({ ...version, ...change })
+          : await api.updateTodayPreference({ ...version, ...change });
+      client.setQueryData(boardKey, result);
+      toast.success("Dashboard preference saved", { id: toastId });
+    } catch {
+      await client.invalidateQueries({ queryKey: boardKey });
+      toast.error("Couldn’t save this preference. Check the latest layout and try again.", {
+        id: toastId,
+      });
+    } finally {
+      setSavingCard(false);
+    }
+  };
+  const saveCard = (card: TodayCard, action: TodayPreference["action"], slot?: number) =>
+    savePreference({ card, action, ...(slot !== undefined ? { slot } : {}) });
+  const saveMorningHour = (morningHour: number) => savePreference({ morningHour });
   const tasks = useQuery({
     ...common,
     queryKey: ["today", owner, "tasks", range?.from],
-    queryFn: () => api.listTaskWorkspace({ view: "today", status: "open", sort: "auto", limit: 3 }),
+    queryFn: () =>
+      api.listTaskWorkspace({ view: "today", status: "open", sort: "auto", limit: 100 }),
   });
   const overdue = useQuery({
     ...common,
@@ -46,16 +95,41 @@ export function useTodayData() {
     queryFn: () =>
       api.listTaskWorkspace({ view: "today", status: "open", due: "overdue", limit: 1 }),
   });
-  const nextTasks = useQuery({
+  const taskAction = useTaskAction();
+  const complete = (item: TaskWorkspaceItem) =>
+    taskAction.run(
+      "Completing item…",
+      async () => {
+        await actOnItem(api, item, "complete");
+        await Promise.all([tasks.refetch(), overdue.refetch()]);
+      },
+      undefined,
+      undefined,
+      () => ({ message: "Item completed" }),
+    );
+  function readSpending(period: "month" | "week") {
+    if (!range || !timezone) throw new Error("Timezone missing");
+    const scope = {
+      ...spendingRange(period, range.from, "monday"),
+      through: range.from,
+      timezone,
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost" as const,
+      includePending: true,
+      subtractRefunds: true,
+    };
+    return api.getFinanceSpending({ scope, grouping: "categories", includeUncategorized: true });
+  }
+  const month = useQuery({
     ...common,
-    queryKey: ["today", owner, "upcoming", range?.from],
-    queryFn: () =>
-      api.listTaskWorkspace({ view: "upcoming", status: "open", sort: "date", limit: 3 }),
+    queryKey: ["today", owner, "spending", "categories", "month", timezone, range?.from],
+    queryFn: () => readSpending("month"),
   });
-  const reviews = useQuery({
+  const week = useQuery({
     ...common,
-    queryKey: ["finances", owner, "reviews"],
-    queryFn: () => api.getFinanceReviewQueue(),
+    queryKey: ["today", owner, "spending", "categories", "week", timezone, range?.from],
+    queryFn: () => readSpending("week"),
   });
   const budgets = useQuery({
     ...common,
@@ -91,8 +165,8 @@ export function useTodayData() {
   });
   const mail = useQuery({
     ...common,
-    queryKey: ["today", owner, "mail-attention"],
-    queryFn: () => api.listAttentionItems({ domain: "mail", status: "open", limit: 100 }),
+    queryKey: ["today", owner, "unread-inbox"],
+    queryFn: () => api.listMailThreadSummaries({ mailboxRole: "inbox", unread: true, limit: 20 }),
   });
   const mailAccounts = useQuery({
     ...common,
@@ -100,10 +174,13 @@ export function useTodayData() {
     queryFn: async () => (await api.getMailSetupContext()).accounts,
   });
   const reads = [
+    brief,
+    board,
+    goals,
     tasks,
     overdue,
-    nextTasks,
-    reviews,
+    month,
+    week,
     budgets,
     upcoming,
     activity,
@@ -199,6 +276,15 @@ export function useTodayData() {
     }
   };
   return {
+    brief,
+    board,
+    goals,
+    saveCard,
+    saveMorningHour,
+    saveWeeklyPreference: (weeklyReviewEnabled: boolean) => savePreference({ weeklyReviewEnabled }),
+    savingCard,
+    complete,
+    completing: taskAction.pending,
     owner,
     timezone,
     now,
@@ -206,8 +292,8 @@ export function useTodayData() {
     start,
     tasks,
     overdue,
-    nextTasks,
-    reviews,
+    month,
+    week,
     budgets,
     upcoming,
     activity,

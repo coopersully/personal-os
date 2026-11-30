@@ -77,6 +77,7 @@ export const textingAgentStatusSchema = z.object({
     "host_unavailable",
     "permission_required",
   ]),
+  nextCheckAt: isoDateTimeSchema.nullable().optional(),
   pendingCount: z.number().int().nonnegative(),
   routines: z.array(z.object({ id: idSchema, label: z.string() })),
   runs: z.array(textingAgentRunSchema),

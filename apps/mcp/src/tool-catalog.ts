@@ -411,6 +411,25 @@ export const personalOsToolCatalog = {
   list_motives: read("goals", ["goals:read"]),
   create_motive: write("goals", ["goals:write"]),
   list_activity: read("activity", ["audit:read"], "verify"),
+  list_specialist_requests: read("today", ["today:delegate"]),
+  ask_workspace_specialist: write("today", ["today:delegate", "today:publish"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  claim_specialist_request: write("today", ["today:delegate"], { policy: "approved_rule" }),
+  answer_specialist_request: write("today", ["today:delegate"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  get_weekly_check_in: read("today", ["today:read"]),
+  save_weekly_check_in: write("today", ["today:read", "today:publish"], {
+    policy: "approved_rule",
+  }),
+  get_today_dashboard: read("today", ["today:read"]),
+  propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),
+  publish_today_dashboard: write("today", ["today:read", "today:publish"], {
+    policy: "approved_rule",
+  }),
   get_daily_brief: read("today", ["automations:read"], "context"),
 
   create_calendar: write("calendar", ["calendar:write"], { policy: "approved_rule" }),

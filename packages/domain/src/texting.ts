@@ -303,3 +303,38 @@ export type TextingVerificationChallenge = z.infer<typeof textingVerificationCha
 
 export * from "./notification-policy.js";
 export * from "./texting-agent.js";
+
+// Linked replies retain their decision in the transport text so external agents see the same context.
+/** Normalize a chat command while preserving punctuation inside the reply. */
+export function normalizeReplyCommand(text: string) {
+  const value = text.trim().toLowerCase();
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "." || value[end - 1] === "!")) end--;
+  return value.slice(0, end);
+}
+
+export function splitDecisionReply(text: string) {
+  const match = /^Decision: ([^\n]+) \[[^\n]+\]\n\n/.exec(text);
+  return match
+    ? { reference: match[1]!, body: text.slice(match[0].length) }
+    : { reference: null, body: text };
+}
+
+export function nextAgentCheckLabel(
+  nextCheckAt: string | null | undefined,
+  timeZone: string,
+  now = Date.now(),
+) {
+  const at = nextCheckAt ? Date.parse(nextCheckAt) : NaN;
+  if (!(at > now)) return null;
+  return (
+    "Next check · " +
+    new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+      timeZoneName: "short",
+    }).format(at)
+  );
+}

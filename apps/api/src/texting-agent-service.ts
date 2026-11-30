@@ -7,6 +7,7 @@ import {
   textingAgentRuns,
   textingAgentSettings,
   textingAgentWork,
+  textingConnections,
   textMessages,
 } from "@personal-os/database";
 import {
@@ -56,6 +57,120 @@ export function createTextingAgentService(options: {
   texting: Pick<ReturnType<typeof createTextingService>, "sendNotification">;
 }) {
   const { db, now } = options;
+  async function conversationProof(
+    tx: TextingAgentTransaction,
+    principal: Principal,
+    authority: Awaited<ReturnType<typeof textingAgentAuthority>>,
+  ) {
+    const [proof] =
+      authority.readiness === "ready" &&
+      authority.settings &&
+      authority.connection &&
+      authority.schedule
+        ? await tx
+            .select({ deliveredAt: textMessages.deliveredAt })
+            .from(textMessages)
+            .innerJoin(
+              textingAgentRuns,
+              and(
+                eq(textingAgentRuns.id, textMessages.agentRunId),
+                eq(textingAgentRuns.userId, principal.userId),
+              ),
+            )
+            .where(
+              and(
+                eq(textMessages.userId, principal.userId),
+                eq(textMessages.connectionId, authority.connection.id),
+                eq(textMessages.senderKind, "agent"),
+                eq(textMessages.direction, "outbound"),
+                eq(textMessages.status, "delivered"),
+                isNotNull(textMessages.deliveredAt),
+                isNotNull(textMessages.providerSubmittedAt),
+                isNotNull(textMessages.classifiedAt),
+                isNotNull(textingAgentRuns.invocationId),
+                eq(textingAgentRuns.connectionId, authority.connection.id),
+                eq(textingAgentRuns.consentEpoch, authority.connection.consentEpoch),
+                eq(textingAgentRuns.scheduleId, authority.settings.scheduleId),
+                eq(
+                  textingAgentRuns.authorizationConnectionId,
+                  authority.schedule.authorizationConnectionId,
+                ),
+                eq(
+                  textingAgentRuns.hostBindingFingerprint,
+                  textingHostBindingFingerprint(authority.schedule) ?? "",
+                ),
+                gte(textingAgentRuns.createdAt, authority.settings.updatedAt),
+                sql`EXISTS (SELECT 1 FROM texting_agent_queue q JOIN text_inbound_claims c ON c.id = q.claim_id AND c.user_id = q.user_id WHERE q.run_id = ${textingAgentRuns.id} AND q.user_id = ${principal.userId} AND c.connection_id = ${authority.connection.id} AND c.consent_epoch = ${authority.connection.consentEpoch})`,
+              ),
+            )
+            .orderBy(desc(textMessages.deliveredAt))
+            .limit(1)
+        : [];
+    return proof;
+  }
+
+  async function postMessage(
+    principal: Principal,
+    input: { id: string; text: string },
+    recordOnly = false,
+  ) {
+    return db.transaction(async (tx) => {
+      await lockTextingOwner(tx, principal.userId);
+      await tx
+        .select({ id: textingConnections.id })
+        .from(textingConnections)
+        .where(eq(textingConnections.userId, principal.userId))
+        .for("update");
+      const authority = await textingAgentAuthority(tx, principal.userId, now(), options.enabled());
+      const connection = authority.connection;
+      if (!connection || !(await conversationProof(tx, principal, authority)))
+        throw new AppError("conflict", "Connect your agent before sending a message.");
+      const previous = await tx.query.textMessages.findFirst({
+        where: and(eq(textMessages.id, input.id), eq(textMessages.userId, principal.userId)),
+      });
+      if (previous) {
+        if (
+          previous.connectionId !== connection.id ||
+          previous.direction !== "inbound" ||
+          previous.occurredAtSource !== "nohmi" ||
+          previous.body !== input.text
+        )
+          throw new AppError("conflict", "This message identifier is already in use.");
+        return { id: previous.id };
+      }
+      await tx.insert(textMessages).values({
+        id: input.id,
+        userId: principal.userId,
+        connectionId: connection.id,
+        direction: "inbound",
+        senderKind: "human",
+        body: input.text,
+        occurredAt: now(),
+        occurredAtSource: "nohmi",
+        status: "delivered",
+      });
+      if (!recordOnly) {
+        const [claim] = await tx
+          .insert(textInboundClaims)
+          .values({
+            userId: principal.userId,
+            connectionId: connection.id,
+            consentEpoch: connection.consentEpoch,
+            messageId: input.id,
+          })
+          .returning();
+        if (!claim) throw new AppError("internal_error", "Could not queue the message.");
+        await tx
+          .insert(textingAgentQueue)
+          .values({ userId: principal.userId, claimId: claim.id, availableAt: now() });
+      }
+      await tx
+        .update(textingConnections)
+        .set({ conversationRevision: connection.conversationRevision + 1, updatedAt: now() })
+        .where(eq(textingConnections.id, connection.id));
+      return { id: input.id };
+    });
+  }
   async function status(principal: Principal, beforeRun?: string): Promise<TextingAgentStatus> {
     return db.transaction(async (tx) => {
       await lockTextingOwner(tx, principal.userId);
@@ -106,56 +221,19 @@ export function createTextingAgentService(options: {
             isNull(textingAgentQueue.cancelledAt),
           ),
         );
-      const [proof] =
-        authority.readiness === "ready" &&
-        authority.settings &&
-        authority.connection &&
-        authority.schedule
-          ? await tx
-              .select({ deliveredAt: textMessages.deliveredAt })
-              .from(textMessages)
-              .innerJoin(
-                textingAgentRuns,
-                and(
-                  eq(textingAgentRuns.id, textMessages.agentRunId),
-                  eq(textingAgentRuns.userId, principal.userId),
-                ),
-              )
-              .where(
-                and(
-                  eq(textMessages.userId, principal.userId),
-                  eq(textMessages.connectionId, authority.connection.id),
-                  eq(textMessages.senderKind, "agent"),
-                  eq(textMessages.direction, "outbound"),
-                  eq(textMessages.status, "delivered"),
-                  isNotNull(textMessages.deliveredAt),
-                  isNotNull(textMessages.providerSubmittedAt),
-                  isNotNull(textMessages.classifiedAt),
-                  isNotNull(textingAgentRuns.invocationId),
-                  eq(textingAgentRuns.connectionId, authority.connection.id),
-                  eq(textingAgentRuns.consentEpoch, authority.connection.consentEpoch),
-                  eq(textingAgentRuns.scheduleId, authority.settings.scheduleId),
-                  eq(
-                    textingAgentRuns.authorizationConnectionId,
-                    authority.schedule.authorizationConnectionId,
-                  ),
-                  eq(
-                    textingAgentRuns.hostBindingFingerprint,
-                    textingHostBindingFingerprint(authority.schedule) ?? "",
-                  ),
-                  gte(textingAgentRuns.createdAt, authority.settings.updatedAt),
-                  sql`EXISTS (SELECT 1 FROM texting_agent_queue q JOIN text_inbound_claims c ON c.id = q.claim_id AND c.user_id = q.user_id WHERE q.run_id = ${textingAgentRuns.id} AND q.user_id = ${principal.userId} AND c.connection_id = ${authority.connection.id} AND c.consent_epoch = ${authority.connection.consentEpoch})`,
-                ),
-              )
-              .orderBy(desc(textMessages.deliveredAt))
-              .limit(1)
-          : [];
+      const proof = await conversationProof(tx, principal, authority);
       return {
         chatReady: Boolean(proof?.deliveredAt),
         verifiedAt: proof?.deliveredAt?.toISOString() ?? null,
         enabled: Boolean(authority.settings),
         scheduleId: authority.settings?.scheduleId ?? null,
         readiness: authority.readiness,
+        nextCheckAt:
+          authority.readiness === "ready" &&
+          authority.schedule?.schedule.nextExpectedAt &&
+          Date.parse(authority.schedule.schedule.nextExpectedAt) > now().getTime()
+            ? authority.schedule.schedule.nextExpectedAt
+            : null,
         pendingCount: pending?.value ?? 0,
         routines: schedules
           .filter(
@@ -754,5 +832,5 @@ export function createTextingAgentService(options: {
     });
     return status(principal);
   }
-  return { status, configure, claim, checkpoint, reply, recover };
+  return { postMessage, status, configure, claim, checkpoint, reply, recover };
 }

@@ -452,6 +452,7 @@ export function resolveStoredMailRule(input: {
 }
 
 export const mailRuleSchema = configuredRuleBaseSchema.extend({
+  declinedVersion: z.int().positive().nullable().optional(),
   actions: z.array(mailRuleActionSchema).min(1).max(10),
   condition: mailRuleConditionSchema,
   domain: z.literal("mail"),

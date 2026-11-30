@@ -64,7 +64,7 @@ const message = (
   seriesPart: null,
   seriesTotal: null,
 });
-const messages = [
+export const sampleMessages = [
   message(
     "demo-one",
     "human",
@@ -131,7 +131,9 @@ export function ConversationPreview({
       ) : (
         <ConversationView
           messages={
-            workspace ? messages.filter((item) => item.workspaces.includes(workspace)) : messages
+            workspace
+              ? sampleMessages.filter((item) => item.workspaces.includes(workspace))
+              : sampleMessages
           }
           workspace={workspace}
           timeZone={timeZone}

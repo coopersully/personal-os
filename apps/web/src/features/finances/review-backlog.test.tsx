@@ -404,7 +404,7 @@ it.each([
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/finances?review=open"]}>
-        <ReviewFlowHost workspace="finances" />
+        <ReviewFlowHost userId="review-owner" workspace="finances" />
       </MemoryRouter>
     </QueryClientProvider>,
   );

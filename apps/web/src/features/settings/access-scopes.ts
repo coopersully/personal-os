@@ -16,6 +16,9 @@ export const scopeLabels: Record<AccessScope, string> = {
     "Change Tasks settings; with Mail and Calendar execution, sync or disconnect shared sources when review bypass is enabled",
   "texting:execute":
     "Change notification preferences or disconnect the verified Texting destination when review bypass is enabled",
+  "today:read": "Read dashboard and manager summaries",
+  "today:delegate": "Exchange prompts and replies with workspace specialists",
+  "today:publish": "Publish dashboard and manager summaries",
   "audit:read": "Read activity",
   "automations:read": "Read daily brief",
   "automations:write": "Legacy automation access (inactive)",

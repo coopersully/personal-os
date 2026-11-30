@@ -2,23 +2,32 @@ import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import type { TwilioConnector } from "@personal-os/connectors";
 import {
+  accessTokens,
   automationHostSchedules,
   createDatabaseClient,
   type DatabaseClient,
+  executionPolicySettings,
   migrateDatabase,
+  notificationPreferences,
   textingAgentRuns,
   textingAgentSettings,
   textingConnections,
   textMessages,
+  todayDashboardNotices,
   users,
 } from "@personal-os/database";
-import { textingConsentVersion } from "@personal-os/domain";
+import { defaultNotificationPreferences, textingConsentVersion } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { Hono } from "hono";
+import { AppError, errorResponse } from "./errors.js";
+import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { encryptJson } from "./security.js";
 import { textingHostBindingFingerprint } from "./texting-agent-authority.js";
 import { createTextingAgentNotices } from "./texting-agent-notices.js";
 import { createTextingService } from "./texting-service.js";
+import { createDashboardNotices } from "./today-dashboard-notices.js";
+import type { AppEnv } from "./types.js";
 
 describe.sequential("durable SMS handoff notices", () => {
   let container: StartedPostgreSqlContainer;
@@ -142,7 +151,9 @@ describe.sequential("durable SMS handoff notices", () => {
       userId,
       connectionId,
       scheduleId,
+      authorizationConnectionId,
       twilio,
+      texting,
       notices,
       addRun,
       messages,
@@ -151,6 +162,229 @@ describe.sequential("durable SMS handoff notices", () => {
       },
     };
   }
+
+  it("commits publication and notice together, defers quiet hours and claims one SMS across workers and retries", async () => {
+    const f = await fixture();
+    await database.db.insert(accessTokens).values({
+      userId: f.userId,
+      authorizationConnectionId: f.authorizationConnectionId,
+      name: "Manager",
+      tokenHash: crypto.randomUUID(),
+      scopes: ["texting:read", "texting:write", "texting:execute"],
+    });
+    await database.db
+      .insert(executionPolicySettings)
+      .values({ userId: f.userId, reviewBypassEnabled: true });
+    let instant = new Date("2026-11-02T07:59:00Z");
+    const now = () => instant;
+    const service = createDashboardNotices({
+      db: database.db,
+      now,
+      enabled: () => true,
+      texting: f.texting,
+    });
+    const app = new Hono<AppEnv>();
+    app.use("*", async (context, next) => {
+      context.set("principal", {
+        userId: f.userId,
+        actorId: f.userId,
+        actorType: "agent",
+        scopes: new Set(["today:read", "today:publish"]),
+      });
+      await next();
+    });
+    app.onError(errorResponse);
+    registerTodayDashboard(app, database.db, now, service.enqueue);
+    const publish = (revision: number, reason: string, note: string) =>
+      app.request("/v1/today/dashboard", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          date: "2026-11-02",
+          revision,
+          reason,
+          cards: ["money"],
+          summaries: { note },
+        }),
+      });
+    const notices = () =>
+      database.db
+        .select()
+        .from(todayDashboardNotices)
+        .where(eq(todayDashboardNotices.userId, f.userId));
+    expect((await publish(0, "morning", "Private details")).status).toBe(200);
+    expect((await publish(0, "morning", "Private details")).status).toBe(409);
+    expect((await publish(1, "content_update", "New balance")).status).toBe(200);
+    expect((await publish(2, "plans_changed", "New balance")).status).toBe(200);
+    expect(await notices()).toHaveLength(1);
+    const run = () => service.dispatch(() => true);
+    await run();
+    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+    instant = new Date("2026-11-02T08:01:00Z");
+    vi.spyOn(f.texting, "sendNotification").mockRejectedValueOnce(
+      new Error("Database unavailable before submission"),
+    );
+    await run();
+    expect(await notices()).toMatchObject([{ state: "pending", failures: 1 }]);
+    await run();
+    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+    instant = new Date("2026-11-02T08:03:00Z");
+    await Promise.all([run(), run()]);
+    await run();
+    expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
+    expect(await f.messages()).toMatchObject([
+      { body: expect.stringContaining("Your dashboard is ready.") },
+    ]);
+    expect((await f.messages())[0]?.body).not.toContain("Private");
+    expect(await notices()).toMatchObject([
+      { state: "submitted", messageId: (await f.messages())[0]?.id },
+    ]);
+    expect((await publish(3, "plans_changed", "Updated plans")).status).toBe(200);
+    vi.mocked(f.twilio.sendMessage).mockRejectedValueOnce(new Error("Uncertain response"));
+    await run();
+    await run();
+    expect(f.twilio.sendMessage).toHaveBeenCalledTimes(2);
+    expect(await f.messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: "unknown",
+          body: "Your plans changed. Open Today to review the update.",
+        }),
+      ]),
+    );
+    expect((await publish(4, "plans_changed", "After change")).status).toBe(200);
+    await database.db
+      .update(textingConnections)
+      .set({ consentEpoch: 2 })
+      .where(eq(textingConnections.id, f.connectionId));
+    await run();
+    expect(f.twilio.sendMessage).toHaveBeenCalledTimes(2);
+    expect(await notices()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ state: "suppressed" })]),
+    );
+    await database.db.insert(notificationPreferences).values({
+      userId: f.userId,
+      scope: "global",
+      revision: 1,
+      preferences: { ...defaultNotificationPreferences, enabled: false },
+    });
+    expect((await publish(5, "plans_changed", "Disabled notifications")).status).toBe(200);
+    expect(await notices()).toHaveLength(3);
+    await expect(
+      database.db.transaction(async (tx) => {
+        // A legacy preference may predate the current SQL constraint. Its publication must
+        // succeed without authorizing an outbound message or falling back to default consent.
+        await tx.execute(
+          sql`ALTER TABLE notification_preferences DROP CONSTRAINT notification_preferences_value_check`,
+        );
+        await tx.execute(
+          sql`UPDATE notification_preferences SET preferences='{"enabled":true}'::jsonb WHERE user_id=${f.userId}::uuid`,
+        );
+        await service.enqueue(tx, f.userId, "morning", "2026-11-02", 99);
+        const rows = await tx
+          .select()
+          .from(todayDashboardNotices)
+          .where(eq(todayDashboardNotices.userId, f.userId));
+        expect(rows).toHaveLength(3);
+        throw new Error("roll back malformed fixture");
+      }),
+    ).rejects.toThrow("roll back malformed fixture");
+  });
+  it("fences dashboard notices at startup, between scan and claim, and during handoff when the worker quiesces", async () => {
+    const f = await fixture();
+    const now = () => new Date("2026-11-02T12:00:00Z");
+    let enabled = false;
+    const service = createDashboardNotices({
+      db: database.db,
+      now,
+      enabled: () => enabled,
+      texting: f.texting,
+    });
+    const notice = {
+      userId: f.userId,
+      connectionId: f.connectionId,
+      consentEpoch: 1,
+      date: "2026-11-02",
+      revision: 1,
+      kind: "morning" as const,
+      nextAttemptAt: now(),
+    };
+    await database.db.transaction((tx) =>
+      service.enqueue(tx, f.userId, notice.kind, notice.date, notice.revision),
+    );
+    const rows = () =>
+      database.db
+        .select()
+        .from(todayDashboardNotices)
+        .where(eq(todayDashboardNotices.userId, f.userId));
+    expect(await rows()).toHaveLength(0);
+    await database.db.insert(todayDashboardNotices).values(notice);
+    const send = vi.spyOn(f.texting, "sendNotification");
+    await service.dispatch(() => true);
+    enabled = true;
+    await service.dispatch(() => false);
+    await service.dispatch(vi.fn().mockReturnValueOnce(true).mockReturnValue(false));
+    expect(send).not.toHaveBeenCalled();
+    await service.dispatch(
+      vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValue(false),
+    );
+    expect(send).toHaveBeenCalledOnce();
+    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+    expect(await rows()).toMatchObject([{ state: "pending", failures: 0, messageId: null }]);
+    // A subsequent run honors the opt-out even though the notice was previously due.
+    await database.db
+      .update(textingConnections)
+      .set({ state: "opted_out" })
+      .where(eq(textingConnections.id, f.connectionId));
+    await service.dispatch(() => true);
+    expect(await rows()).toMatchObject([
+      { state: "suppressed", messageId: null, nextAttemptAt: null },
+    ]);
+    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("exhausts known pre-submission failures and stops rescheduling the notice", async () => {
+    const f = await fixture();
+    let instant = new Date("2026-11-02T12:00:00Z");
+    await database.db.insert(todayDashboardNotices).values({
+      userId: f.userId,
+      connectionId: f.connectionId,
+      consentEpoch: 1,
+      date: "2026-11-02",
+      revision: 1,
+      kind: "weekly",
+      nextAttemptAt: instant,
+    });
+    const sendNotification = vi
+      .fn()
+      .mockRejectedValue(new AppError("service_unavailable", "Provider configuration unavailable"));
+    const service = createDashboardNotices({
+      db: database.db,
+      now: () => instant,
+      enabled: () => true,
+      texting: { sendNotification },
+    });
+    const run = () => service.dispatch(() => true);
+    for (const delay of [60_000, 120_000]) {
+      await run();
+      const next = new Date(instant.getTime() + delay);
+      expect(
+        await database.db.query.todayDashboardNotices.findFirst({
+          where: eq(todayDashboardNotices.userId, f.userId),
+        }),
+      ).toMatchObject({ state: "pending", nextAttemptAt: next, messageId: null });
+      instant = next;
+    }
+    await run();
+    await run();
+    expect(sendNotification).toHaveBeenCalledTimes(3);
+    expect(
+      await database.db.query.todayDashboardNotices.findFirst({
+        where: eq(todayDashboardNotices.userId, f.userId),
+      }),
+    ).toMatchObject({ state: "failed", failures: 3, nextAttemptAt: null, messageId: null });
+    expect(await f.messages()).toHaveLength(0);
+  });
 
   it("commits one distinct system notice under concurrent scans and preserves run failure", async () => {
     const f = await fixture();

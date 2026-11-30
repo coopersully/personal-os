@@ -11,6 +11,7 @@ import { TextingRunRecovery } from "./run-recovery.js";
 
 const mocks = vi.hoisted(() => ({
   getTextConversation: vi.fn(),
+  postConversationMessage: vi.fn(),
   getTextingConnection: vi.fn(),
   getTextingAgentStatus: vi.fn(),
   configureTextingAgent: vi.fn(),
@@ -194,7 +195,7 @@ it("keeps every conversation locked and does not fetch history before delivered 
   expect(mocks.getTextConversation).not.toHaveBeenCalled();
   expect(screen.queryByRole("list", { name: "Conversation history" })).not.toBeInTheDocument();
 });
-it("passes workspace scope to the server and preserves the original mixed message", async () => {
+it("opens a legacy workspace link in the shared conversation and preserves the mixed message", async () => {
   mocks.getTextConversation.mockResolvedValue({
     messages: [
       {
@@ -206,11 +207,8 @@ it("passes workspace scope to the server and preserves the original mixed messag
   });
   mount(<TextConversation userId="one" timeZone="UTC" />, "/messages?workspace=tasks");
   expect(await screen.findByText("Check my calendar and tasks")).toBeVisible();
-  expect(mocks.getTextConversation).toHaveBeenCalledWith("UTC", { limit: 50, workspace: "tasks" });
-  expect(screen.getByRole("link", { name: "Full conversation" })).toHaveAttribute(
-    "href",
-    "/messages#message-mixed",
-  );
+  expect(mocks.getTextConversation).toHaveBeenCalledWith("UTC", { limit: 50 });
+  expect(screen.queryByRole("link", { name: "Full conversation" })).not.toBeInTheDocument();
 });
 it("hides cached history immediately when verification is revoked", async () => {
   mocks.getTextConversation.mockResolvedValue({
@@ -383,7 +381,7 @@ it("shows queued and deferred runs without inviting unsafe manual recovery", asy
   expect(screen.queryByRole("button", { name: "Review this run" })).not.toBeInTheDocument();
 });
 
-it("shows only unfinished work in the selected workspace while preserving the pending count", async () => {
+it("shows unfinished work across workspaces while preserving the pending message count", async () => {
   mocks.getTextConversation.mockResolvedValue({ messages: [], hasEarlierMessages: false });
   mocks.getTextingAgentStatus.mockResolvedValue({
     ...status,
@@ -421,12 +419,9 @@ it("shows only unfinished work in the selected workspace while preserving the pe
   expect(await screen.findByText("1 message waiting for your agent.")).toBeVisible();
   fireEvent.click(screen.getByText("Agent runs", { selector: "summary" }));
   expect(screen.getByRole("list", { name: "Pending work" })).toHaveTextContent("Review proposal");
-  expect(screen.queryByText(/Inspect spending/)).not.toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Pending work" })).toHaveTextContent("Inspect spending");
   expect(screen.queryByText(/Already finished/)).not.toBeInTheDocument();
-  expect(await screen.findByRole("link", { name: "View all messages" })).toHaveAttribute(
-    "href",
-    "/messages",
-  );
+  expect(screen.queryByRole("link", { name: "View all messages" })).not.toBeInTheDocument();
 });
 
 it("removes cached agent settings after authorization is revoked", async () => {
@@ -500,4 +495,31 @@ it("orders equal-time runs deterministically without dropping either record", as
   expect(rows).toHaveLength(2);
   expect(rows[0]).toHaveTextContent("Waiting for the usage limit to reset");
   expect(rows[1]).toHaveTextContent("Saved request queued again");
+});
+
+it("keeps a failed send editable and retries the same message once with Enter", async () => {
+  mocks.getTextConversation.mockResolvedValue({
+    connection: { state: "active" },
+    messages: [],
+    hasEarlierMessages: false,
+  });
+  mocks.postConversationMessage
+    .mockRejectedValueOnce(new Error("Temporarily offline"))
+    .mockResolvedValueOnce({});
+  mount(<TextConversation userId="compose" timeZone="UTC" />);
+  const draft = await screen.findByRole("textbox", { name: "Reply to your agent" });
+  await waitFor(() => expect(draft).toBeEnabled());
+  fireEvent.change(draft, { target: { value: "  What changed today?  " } });
+  fireEvent.keyDown(draft, { key: "Enter", shiftKey: true });
+  expect(mocks.postConversationMessage).not.toHaveBeenCalled();
+  fireEvent.keyDown(draft, { key: "Enter" });
+  await waitFor(() => expect(mocks.postConversationMessage).toHaveBeenCalledOnce());
+  await waitFor(() => expect(draft).toBeEnabled());
+  expect(draft).toHaveValue("  What changed today?  ");
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(draft).toHaveValue(""));
+  const first = mocks.postConversationMessage.mock.calls[0]?.[0];
+  expect(first).toEqual({ id: expect.any(String), text: "What changed today?" });
+  expect(mocks.postConversationMessage).toHaveBeenNthCalledWith(2, first);
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
 });

@@ -2,6 +2,26 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  declineMailRule: {
+    kind: "owner_consent",
+    reason:
+      "The signed-in person declines a proposed Mail rule against its current version. Agents may propose rules and inspect evidence.",
+  },
+  getManagerConversation: {
+    kind: "owner_interaction",
+    reason:
+      "The shared manager transcript and delivery state belong to the signed-in person. Hosts consume their claimed messages through the texting protocol.",
+  },
+  postManagerMessage: {
+    kind: "owner_interaction",
+    reason:
+      "The signed-in person authors manager messages and typed decision replies. Agents deliver their own response against a host claim.",
+  },
+  postConversationMessage: {
+    kind: "owner_interaction",
+    reason:
+      "Only the signed-in person can post a human message to the SMS conversation from the app.",
+  },
   getTextingAgentStatus: {
     kind: "owner_interaction",
     reason:

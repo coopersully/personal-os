@@ -70,7 +70,7 @@ function WorkspacePages() {
           contentStyle: { backgroundColor: theme.canvas },
         }}
       />
-      <WorkspaceAddButton />
+      <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
     </View>
   );
 }

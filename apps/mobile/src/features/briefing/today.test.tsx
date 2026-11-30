@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { defaultTodayComposition, resolveTodayDashboard } from "@personal-os/domain";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TodayHome from "../../app/(workspaces)/index";
@@ -14,7 +15,6 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   location: vi.fn(),
   hero: vi.fn(),
-  readMailThread: vi.fn(),
   busy: false,
   skySource: "time",
 }));
@@ -22,10 +22,19 @@ vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   return {
     ...native,
-    View: ({ children, onLayout }: PropsWithChildren<{ onLayout?: (event: unknown) => void }>) => (
+    View: ({
+      children,
+      onLayout,
+      accessibilityLabel,
+      nativeID,
+    }: PropsWithChildren<{
+      nativeID?: string;
+      accessibilityLabel?: string;
+      onLayout?: (event: unknown) => void;
+    }>) => (
       <div>
         {children}
-        {onLayout && (
+        {onLayout && !nativeID && accessibilityLabel !== "Today cards" && (
           <button
             type="button"
             onClick={() => onLayout({ nativeEvent: { layout: { height: 320 } } })}
@@ -37,6 +46,7 @@ vi.mock("react-native", async () => {
     ),
   };
 });
+vi.mock("react-native-svg", () => ({ default: "svg", Circle: "circle" }));
 vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/screen", () => ({
@@ -69,16 +79,14 @@ vi.mock("../../components/workspace-header-inset", async () => {
     WorkspaceHeroVisibility: createContext({ current: h.hero }),
   };
 });
-vi.mock("../mail/reader", () => ({
-  MailReader: ({ thread, close }: { thread: { subject: string }; close: () => void }) => (
-    <div role="dialog" aria-label="Conversation">
-      {thread.subject}
-      <button type="button" onClick={close}>
-        Close conversation
-      </button>
-    </div>
-  ),
+vi.mock("../mail/reader", () => ({ MailReader: () => null }));
+vi.mock("../../components/dashboard-ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../components/dashboard-ui")>()),
+  Collapsible: ({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) =>
+    expanded ? <div>{children}</div> : null,
 }));
+vi.mock("./weekly-check-in", () => ({ WeeklyCheckIn: () => <span>Weekly check-in</span> }));
+vi.mock("../decisions/finance-decisions", () => ({ FinanceDecisions: () => null }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
 vi.mock("./live-data", () => ({ useTodayData: () => h.data }));
 vi.mock("./sky-context", () => ({
@@ -92,6 +100,7 @@ vi.mock("./sky-context", () => ({
 const query = <T,>(data?: T) => ({ data, isPending: false, isError: false });
 function data() {
   return {
+    board: query(resolveTodayDashboard("2026-11-09", 0, {}, defaultTodayComposition, false)),
     timezone: "UTC",
     now: new Date("2026-11-09T12:00:00Z"),
     updatedAt: Date.parse("2026-11-09T11:59:00Z"),
@@ -108,7 +117,6 @@ function data() {
     calendars: query([{ id: "cal", isSelected: true }]),
     mail: query<unknown[]>([]),
     mailAccounts: query([{ mailboxes: [{ role: "inbox", unreadCount: 0 }] }]),
-    readMailThread: h.readMailThread,
     failed: false,
     loading: false,
     refreshing: false,
@@ -156,7 +164,7 @@ it("supports explicit refresh, local weather consent, summary destinations and h
   view.unmount();
   expect(h.hero).toHaveBeenLastCalledWith(true);
 });
-it("distinguishes loading, unavailable, cached and truncated-history states", () => {
+it("distinguishes pending, unavailable and cached data and hides empty activity", () => {
   h.data = {
     ...data(),
     loading: true,
@@ -172,12 +180,11 @@ it("distinguishes loading, unavailable, cached and truncated-history states", ()
   for (const text of [
     "Loading to-do…",
     "Loading payments…",
-    "Loading priorities…",
-    "Loading what’s next…",
+    "Loading tasks…",
+    "Loading expected payments…",
     "Loading confirmed activity…",
     "Loading events…",
     "Loading today’s events…",
-    "Loading mail that needs you…",
     "Loading your day…",
   ])
     expect(screen.getByText(text)).toBeVisible();
@@ -194,8 +201,8 @@ it("distinguishes loading, unavailable, cached and truncated-history states", ()
   for (const text of [
     "To-do unavailable",
     "Payments unavailable",
-    "Attention items unavailable. Tap Refresh to try again.",
-    "Some upcoming items are unavailable.",
+    "Tasks unavailable.",
+    "Some upcoming payments are unavailable.",
     "Activity is unavailable.",
   ])
     expect(screen.getByText(text)).toBeVisible();
@@ -211,9 +218,9 @@ it("distinguishes loading, unavailable, cached and truncated-history states", ()
   expect(screen.getByText("0 payments · cached")).toBeVisible();
   expect(screen.getByText("Refreshing…")).toBeVisible();
   expect(screen.getByRole("button", { name: "Refresh Today" })).toBeDisabled();
-  expect(screen.getByText(/No confirmed actions in recent activity/)).toBeVisible();
+  expect(screen.queryByText("Handled for you")).toBeNull();
 });
-it("opens multi-review queues, pacing budgets, and confirmed activity without inventing transaction links", () => {
+it("keeps pending reviews out of the dashboard and routes untargeted confirmed actions to activity", () => {
   h.data = {
     ...data(),
     reviews: query([
@@ -240,17 +247,8 @@ it("opens multi-review queues, pacing budgets, and confirmed activity without in
     }),
   };
   render(<TodayHome />);
-  fireEvent.click(screen.getByRole("button", { name: /2 transactions need your input/ }));
-  expect(h.push).toHaveBeenLastCalledWith({
-    pathname: "/finances/assistant",
-    params: { view: "For you" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /Dining/ }));
-  expect(screen.getByText("Pacing high")).toBeVisible();
-  expect(h.push).toHaveBeenLastCalledWith({
-    pathname: "/finance-budget-category",
-    params: { id: "food", month: "2026-11" },
-  });
+  expect(screen.queryByText(/transactions need your input/)).toBeNull();
+  expect(screen.queryByText("Market")).toBeNull();
   const explanation = `${"A detailed explanation ".repeat(10).slice(0, 137).trimEnd()}…`;
   expect(screen.getByText(explanation)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: new RegExp(explanation) }));
@@ -280,17 +278,22 @@ it("keeps undated reminders actionable and preserves read-only entity navigation
     }),
   };
   render(<TodayHome />);
-  expect(screen.getByText("Reminder · High priority")).toBeVisible();
-  expect(screen.getByText("No due date")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: /Check the renewal/ })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: /Check the renewal/ }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-editor",
     params: { id: "reminder", kind: "reminder", readOnly: "1" },
   });
 });
-it("prioritizes overspending above high pacing and summarizes other budget exceptions", () => {
+it("prioritizes the over-budget badge above high pacing", () => {
   h.data = {
     ...data(),
+    month: query({
+      source: { freshness: "current" },
+      snapshot: { bins: [], coverage: "complete", netCents: 19100 },
+      currency: { unsupported: [] },
+      groups: [],
+    }),
     budgets: query([
       { spent: 70, budget: { id: "dining", category: "Dining", month: "2026-11", limit: 100 } },
       { spent: 120, budget: { id: "food", category: "Groceries", month: "2026-11", limit: 100 } },
@@ -298,8 +301,8 @@ it("prioritizes overspending above high pacing and summarizes other budget excep
     ]),
   };
   render(<TodayHome />);
-  expect(screen.getByText("2 budget categories need attention")).toBeVisible();
-  expect(screen.getByText("$20.00 over")).toBeVisible();
+  expect(screen.getByText("Over budget")).toBeVisible();
+  expect(screen.queryByText("Ahead of pace")).toBeNull();
   expect(screen.queryByText("Dining")).toBeNull();
 });
 it("includes expected income while excluding undated tasks, out-of-window and superseded payments", () => {
@@ -367,11 +370,11 @@ it("never calls unconfirmed, human, old or unrelated activity handled by nohmi",
     }),
   };
   render(<TodayHome />);
-  expect(screen.getByText("No confirmed agent actions today.")).toBeVisible();
+  expect(screen.queryByText("Handled for you")).toBeNull();
   expect(screen.queryByText(entry.explanation)).toBeNull();
 });
 
-it("opens one review directly and links confirmed transaction activity to the same canonical detail", () => {
+it("links confirmed transaction activity to its canonical detail while leaving reviews to decisions", () => {
   h.skySource = "weather";
   h.data = {
     ...data(),
@@ -396,14 +399,8 @@ it("opens one review directly and links confirmed transaction activity to the sa
     }),
   };
   render(<TodayHome />);
-  expect(screen.getByText("1 transaction needs your input")).toBeVisible();
+  expect(screen.queryByText("Corner Market")).toBeNull();
   expect(screen.queryByText("Already reviewed")).toBeNull();
-  expect(screen.queryByText(/Use local weather/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Corner Market/ }));
-  expect(h.push).toHaveBeenLastCalledWith({
-    pathname: "/finance-transaction",
-    params: { id: "tx" },
-  });
   fireEvent.click(screen.getByRole("button", { name: /Categorized the groceries purchase/ }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-transaction",
@@ -411,7 +408,7 @@ it("opens one review directly and links confirmed transaction activity to the sa
   });
 });
 
-vi.mock("../auth/context", () => ({ useOptionalAuth: () => null }));
+vi.mock("../auth/context", () => ({ useAuth: () => ({ state: {} }), useOptionalAuth: () => null }));
 
 const event = (id: string, title: string, startsAt: string, endsAt: string, more = {}) => ({
   id,
@@ -424,20 +421,7 @@ const event = (id: string, title: string, startsAt: string, endsAt: string, more
   location: null,
   ...more,
 });
-const attention = (id: string, title: string, more = {}) => ({
-  id,
-  title,
-  summary: `${title} summary`,
-  status: "open",
-  kind: "important",
-  importance: "normal",
-  expiresAt: null,
-  relatedEntityType: "mail_thread",
-  relatedEntityId: `thread-${id}`,
-  updatedAt: "2026-11-09T08:00:00Z",
-  ...more,
-});
-it("briefs a day with events and attention mail and opens each row's native detail", async () => {
+it("briefs the remaining events in order and opens calendar and unread mail destinations", async () => {
   h.data = {
     ...data(),
     events: query([
@@ -453,23 +437,6 @@ it("briefs a day with events and attention mail and opens each row's native deta
       event("now", "Standup", "2026-11-09T11:30:00Z", "2026-11-09T12:30:00Z"),
       event("", "", "2026-11-09T18:00:00Z", "2026-11-09T19:00:00Z", { id: "last" }),
     ]),
-    mail: query([
-      attention("low", "Newsletter choice", { importance: "low" }),
-      attention("old", "Expired request", {
-        importance: "critical",
-        expiresAt: "2026-11-09T11:00:00Z",
-      }),
-      attention("run", "Mail run finished", { kind: "run_summary", importance: "critical" }),
-      attention("done", "Already handled", { status: "resolved" }),
-      attention("travel", "Approve the fare", { importance: "critical" }),
-      attention("board", "Board packet", {
-        importance: "high",
-        relatedEntityType: null,
-        relatedEntityId: null,
-        summary: "x".repeat(200),
-      }),
-      attention("newer", "Reply to Maya", { updatedAt: "2026-11-09T10:00:00Z" }),
-    ]),
     mailAccounts: query([
       {
         mailboxes: [
@@ -480,11 +447,12 @@ it("briefs a day with events and attention mail and opens each row's native deta
       { mailboxes: [{ role: "inbox", unreadCount: 1 }] },
     ]),
   };
-  h.readMailThread.mockResolvedValueOnce(null).mockResolvedValueOnce({ subject: "Fare approval" });
   render(<TodayHome />);
+  expect(screen.queryByText("Untitled event")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Today’s events details" }));
   const rows = screen.getAllByRole("button").map((row) => row.textContent);
-  const order = ["Standup", "Dentist", "Untitled event", "Approve the fare", "Board packet"].map(
-    (title) => rows.findIndex((row) => row?.includes(title)),
+  const order = ["Standup", "Dentist", "Untitled event"].map((title) =>
+    rows.findIndex((row) => row?.includes(title)),
   );
   expect(order).toEqual([...order].sort((a, b) => a - b));
   expect(order).not.toContain(-1);
@@ -493,17 +461,7 @@ it("briefs a day with events and attention mail and opens each row's native deta
   for (const hidden of ["Breakfast", "Cancelled sync", "Conference"])
     expect(screen.queryByText(hidden)).toBeNull();
   expect(screen.getByText("3 of 4")).toBeVisible();
-  expect(screen.getByText("Needs you · 3 of 4")).toBeVisible();
-  for (const hidden of [
-    "Expired request",
-    "Mail run finished",
-    "Already handled",
-    "Newsletter choice",
-  ])
-    expect(screen.queryByText(hidden)).toBeNull();
-  expect(screen.getByRole("button", { name: /Approve the fare.*Critical/ })).toBeVisible();
-  expect(screen.getByText(`${"x".repeat(137)}…`)).toBeVisible();
-  expect(screen.getByText(/Tasks, Calendar, Mail & Finances/)).toBeVisible();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
 
   fireEvent.click(screen.getByRole("button", { name: /Dentist/ }));
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "later" } });
@@ -511,148 +469,36 @@ it("briefs a day with events and attention mail and opens each row's native deta
   expect(h.push).toHaveBeenLastCalledWith("/calendar");
   fireEvent.click(screen.getByRole("button", { name: "5 unread" }));
   expect(h.push).toHaveBeenLastCalledWith("/mail");
-  fireEvent.click(screen.getByRole("button", { name: /Board packet/ }));
-  expect(h.push).toHaveBeenLastCalledWith("/mail");
-  expect(h.readMailThread).not.toHaveBeenCalled();
-
-  // A conversation that could not be read reports through Sonner in the data hook; nothing opens.
-  h.push.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: /Approve the fare/ }));
-  expect(h.readMailThread).toHaveBeenLastCalledWith("thread-travel");
-  await Promise.resolve();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Approve the fare/ }));
-  expect(await screen.findByRole("dialog", { name: "Conversation" })).toHaveTextContent(
-    "Fare approval",
-  );
-  expect(h.push).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Close conversation"));
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
-it("keeps the other sources when Calendar or Mail fails and says which part is missing", () => {
-  const mail = query([attention("travel", "Approve the fare")]);
+
+it("keeps cached events visible when refresh fails", () => {
   const events = query([event("now", "Standup", "2026-11-09T11:30:00Z", "2026-11-09T12:30:00Z")]);
-  h.data = { ...data(), failed: true, mail, events: { ...query(), isError: true } };
+  h.data = { ...data(), failed: true, events: { ...query(), isError: true } };
   const view = render(<TodayHome />);
   expect(screen.getByText("Calendar is unavailable. Tap Refresh to try again.")).toBeVisible();
   expect(screen.getByText("Events unavailable")).toBeVisible();
   expect(screen.getByText("Some data unavailable · showing available results")).toBeVisible();
-  expect(screen.getByRole("button", { name: /Approve the fare/ })).toBeVisible();
-  expect(screen.getByText("Nothing needs your attention right now.")).toBeVisible();
-  expect(screen.queryByText("Mail is unavailable. Tap Refresh to try again.")).toBeNull();
-
-  h.data = { ...data(), failed: true, events, mail: { ...query(), isError: true } };
-  view.rerender(<TodayHome />);
-  expect(screen.getByText("Mail is unavailable. Tap Refresh to try again.")).toBeVisible();
-  expect(screen.getByText("Needs you · Partial")).toBeVisible();
-  expect(screen.getByRole("button", { name: /Standup/ })).toBeVisible();
-  expect(screen.queryByText("Calendar is unavailable. Tap Refresh to try again.")).toBeNull();
-
-  // A failed refresh keeps the last results on screen and marks them.
-  h.data = {
-    ...data(),
-    failed: true,
-    events: { ...events, isError: true },
-    mail: { ...mail, isError: true },
-  };
+  h.data = { ...data(), failed: true, events: { ...events, isError: true } };
   view.rerender(<TodayHome />);
   expect(screen.getByText("1 event left · cached")).toBeVisible();
   expect(screen.getByText("Partial")).toBeVisible();
   expect(screen.getByRole("button", { name: /Standup/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /Approve the fare/ })).toBeVisible();
 });
-it("names a failed calendar or mail-account read instead of an empty day or a clear inbox", () => {
-  const failedRead = { ...query(), isError: true };
-  h.data = { ...data(), failed: true, calendars: failedRead, mailAccounts: failedRead };
+
+it("hides an empty schedule and retains navigation to configure missing or hidden calendars", () => {
+  h.data = data();
   const view = render(<TodayHome />);
-  expect(screen.getByText("Calendar is unavailable. Tap Refresh to try again.")).toBeVisible();
-  expect(screen.getByText("Mail is unavailable. Tap Refresh to try again.")).toBeVisible();
-  expect(screen.queryByText("Nothing scheduled today.")).toBeNull();
-  expect(screen.queryByText("No mail needs you right now.")).toBeNull();
-
-  // Rows that did arrive stay on screen, marked as a partial read.
-  h.data = {
-    ...h.data,
-    events: query([event("now", "Standup", "2026-11-09T11:30:00Z", "2026-11-09T12:30:00Z")]),
-    mail: query([attention("travel", "Approve the fare")]),
-  };
+  expect(screen.queryByText("Today’s events")).toBeNull();
+  h.data = { ...data(), calendars: query([]) };
   view.rerender(<TodayHome />);
-  expect(screen.getByRole("button", { name: /Standup/ })).toBeVisible();
-  expect(screen.getByRole("button", { name: /Approve the fare/ })).toBeVisible();
-  expect(screen.getByText("Partial")).toBeVisible();
-  expect(screen.getByText("Needs you · Partial")).toBeVisible();
-});
-it("opens only the latest conversation and none after the reader is closed", async () => {
-  const pending: Array<(thread: { subject: string }) => void> = [];
-  h.readMailThread.mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
-  h.data = {
-    ...data(),
-    mail: query([attention("travel", "Approve the fare"), attention("maya", "Reply to Maya")]),
-  };
-  render(<TodayHome />);
-  fireEvent.click(screen.getByRole("button", { name: /Approve the fare/ }));
-  fireEvent.click(screen.getByRole("button", { name: /Reply to Maya/ }));
-  await act(async () => pending[1]?.({ subject: "Maya" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Maya");
-  await act(async () => pending[0]?.({ subject: "Fare approval" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Maya");
-
-  // Closing the reader also drops a read that is still on its way.
-  fireEvent.click(screen.getByRole("button", { name: /Approve the fare/ }));
-  fireEvent.click(screen.getByText("Close conversation"));
-  await act(async () => pending[2]?.({ subject: "Fare approval" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
-it("tells an empty day and a clear inbox apart from Calendar and Mail that are not set up", () => {
-  h.data = {
-    ...data(),
-    events: query([event("done", "Breakfast", "2026-11-09T08:00:00Z", "2026-11-09T09:00:00Z")]),
-  };
-  const view = render(<TodayHome />);
-  expect(screen.getByText("Nothing else scheduled today.")).toBeVisible();
-  expect(screen.getByText("No mail needs you right now.")).toBeVisible();
-  expect(screen.getByText("0 events left")).toBeVisible();
-  expect(screen.queryByText(/unread/)).toBeNull();
-
-  h.data = { ...data(), calendars: query([]), mailAccounts: query([]) };
-  view.rerender(<TodayHome />);
-  expect(screen.queryByText("Nothing scheduled today.")).toBeNull();
-  expect(screen.queryByText("No mail needs you right now.")).toBeNull();
-  expect(screen.getByText(/Updated .* · Tasks & Finances/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Add a calendar/ }));
   expect(h.push).toHaveBeenLastCalledWith("/settings");
-  fireEvent.click(screen.getByRole("button", { name: /Connect a mail account/ }));
-  expect(h.push).toHaveBeenLastCalledWith("/settings");
-
-  // Calendars exist but none is shown: the events read is empty by choice, not by an empty day.
   h.data = { ...data(), calendars: query([{ id: "cal", isSelected: false }]) };
   view.rerender(<TodayHome />);
-  expect(screen.queryByText("Nothing scheduled today.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Every calendar is hidden/ }));
   expect(h.push).toHaveBeenLastCalledWith("/calendar");
-
-  // Attention raised before an account was disconnected is still shown rather than hidden.
-  h.data = {
-    ...data(),
-    mailAccounts: query([]),
-    mail: query([attention("travel", "Approve the fare")]),
-  };
-  view.rerender(<TodayHome />);
-  expect(screen.getByRole("button", { name: /Approve the fare/ })).toBeVisible();
-  expect(screen.queryByText("Connect a mail account")).toBeNull();
-  view.rerender(<TodayHome />);
-  // A day whose only event was cancelled has nothing behind it either.
-  h.data = {
-    ...data(),
-    events: query([
-      event("off", "Cancelled sync", "2026-11-09T08:00:00Z", "2026-11-09T09:00:00Z", {
-        status: "cancelled",
-      }),
-    ]),
-  };
-  view.rerender(<TodayHome />);
-  expect(screen.getByText("Nothing scheduled today.")).toBeVisible();
 });
+
 it("orders events that start together by title so the brief does not reshuffle between reads", () => {
   h.data = {
     ...data(),
@@ -677,7 +523,155 @@ it("does not count a neighbouring day's all-day event as part of today outside U
   };
   render(<TodayHome />);
   expect(screen.queryByText("Offsite")).toBeNull();
-  expect(screen.getByText("Nothing scheduled today.")).toBeVisible();
+  expect(screen.queryByText("Today’s events")).toBeNull();
   expect(screen.queryByText("Nothing else scheduled today.")).toBeNull();
   expect(screen.getByText("0 events left")).toBeVisible();
+});
+
+function spendingReport() {
+  return {
+    source: { freshness: "current" },
+    snapshot: {
+      netCents: 3000,
+      bins: [{ date: "2026-11-09", coverage: "complete" }],
+      coverage: "complete",
+    },
+    currency: { unsupported: [] as string[] },
+    groups: [
+      { id: "food", label: "Dining", netCents: 2500 },
+      { id: "other", label: "Other", netCents: 500 },
+      { id: "zero", label: "No spending", netCents: 0 },
+    ],
+  };
+}
+
+it("keeps the weekly check-in visible on a quiet local Sunday when enabled", () => {
+  const sunday = { ...data(), now: new Date("2026-11-09T01:00:00Z"), timezone: "America/New_York" };
+  h.data = sunday;
+  const view = render(<TodayHome />);
+  expect(screen.getByText("Weekly check-in")).toBeVisible();
+  h.data = { ...sunday, board: query({ ...sunday.board.data, weeklyReviewEnabled: false }) };
+  view.rerender(<TodayHome />);
+  expect(screen.queryByText("Handled for you")).toBeNull();
+  h.data = { ...sunday, timezone: "UTC" };
+  view.rerender(<TodayHome />);
+  expect(screen.queryByText("Weekly check-in")).toBeNull();
+});
+
+it("switches spending periods, reveals category amounts and explains the qualified budget basis", () => {
+  const report = spendingReport();
+  h.data = {
+    ...data(),
+    month: query({
+      ...report,
+      monthlyBudget: {
+        state: "qualified",
+        coverage: "complete",
+        month: "2026-11",
+        totals: { budgetCents: 30000, usedCents: 6000 },
+      },
+    }),
+    week: query(report),
+  };
+  render(<TodayHome />);
+  expect(screen.getByText("On track")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /Budget details: 20% of Monthly budget/ }),
+  ).toBeVisible();
+  expect(screen.queryByText("Dining")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show breakdown" }));
+  expect(screen.getByText("Dining")).toBeVisible();
+  expect(screen.getByText("$25.00")).toBeVisible();
+  expect(screen.queryByText("No spending")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Hide breakdown" }));
+  expect(screen.queryByText("Dining")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "This week" }));
+  expect(screen.getByText("Ahead of pace")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: /Budget details: 43% of Est. weekly budget/ }),
+  );
+  expect(screen.getByText("$30.00 spent ÷ $70.00 budget = 43%")).toBeVisible();
+  expect(screen.getByText(/seven days at this month/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+  expect(screen.queryByText("Budget calculation")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "This month" }));
+  expect(screen.getByRole("button", { name: /Budget details: 20%/ })).toBeVisible();
+});
+
+it("counts only budgeted weekly categories when the qualified ledger is for a different month", () => {
+  const report = spendingReport();
+  h.data = {
+    ...data(),
+    week: query(report),
+    month: query({
+      ...report,
+      monthlyBudget: {
+        state: "qualified",
+        coverage: "complete",
+        month: "2026-10",
+        totals: { budgetCents: 999, usedCents: 999 },
+      },
+    }),
+    budgets: query([
+      { spent: 70, budget: { category: "Dining", limit: 100, month: "2026-11" } },
+      { spent: 100, budget: { category: "Other", limit: 200, month: "2026-10" } },
+    ]),
+  };
+  render(<TodayHome />);
+  expect(screen.getByText("Ahead of pace")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /70% of Monthly budget · budgeted categories/ }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "This week" }));
+  expect(screen.getByText("Over budget")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: /107% of Est. weekly budget · budgeted categories/ }),
+  );
+  expect(screen.getByText("$25.00 spent ÷ $23.33 budget = 107%")).toBeVisible();
+});
+
+it.each([
+  ["current", "complete", "2026-11-09", false, false, null],
+  ["current", "partial", "2026-11-09", false, false, null],
+  ["current", "partial", "2026-11-08", false, false, "Some dates lack account history"],
+  ["stale", "complete", "2026-11-09", false, false, "Last sync out of date"],
+  ["stale", "complete", "2026-11-09", true, false, "USD accounts only"],
+  ["current", "complete", "2026-11-09", false, true, "Refresh failed"],
+] as const)("explains %s spending with %s coverage on %s, unsupported=%s, failed=%s", (freshness, coverage, date, unsupported, isError, message) => {
+  h.data = {
+    ...data(),
+    month: {
+      ...query({
+        ...spendingReport(),
+        source: { freshness },
+        groups: [],
+        snapshot: { netCents: 0, coverage, bins: [{ date, coverage }] },
+        currency: { unsupported: unsupported ? ["EUR"] : [] },
+      }),
+      isError,
+    },
+  };
+  render(<TodayHome />);
+  expect(screen.getByText("No category spending this month.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Show breakdown" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Budget details: unavailable" }));
+  expect(screen.getByText("Budget unavailable")).toBeVisible();
+  if (message) expect(screen.getByText(message)).toBeVisible();
+  else
+    expect(
+      screen.queryByText(/account history|Refresh failed|out of date|USD accounts only/),
+    ).toBeNull();
+});
+
+it("distinguishes loading and unavailable spending from a zero total", () => {
+  h.data = {
+    ...data(),
+    month: { ...query(), isPending: true },
+    week: query({ ...spendingReport(), source: { freshness: "unavailable" } }),
+  };
+  render(<TodayHome />);
+  expect(screen.getByText("Loading…")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "This week" }));
+  expect(screen.getByText("Spending unavailable")).toBeVisible();
+  expect(screen.queryByText("No category spending this week.")).toBeNull();
 });

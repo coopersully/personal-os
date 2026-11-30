@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import type { TwilioConnector } from "@personal-os/connectors";
 import {
@@ -18,6 +19,7 @@ import {
 import { automationHostScheduleSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, isNull } from "drizzle-orm";
+import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { encryptJson } from "./security.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
 import { createTextingAgentService } from "./texting-agent-service.js";
@@ -39,6 +41,102 @@ describe.sequential("Texting agent lifecycle", () => {
   afterAll(async () => {
     await database?.close();
     await container?.stop();
+  });
+  it("keeps demo replies in the canonical transcript and recovers an interrupted host exactly once", async () => {
+    const owner = "f1000000-0000-4000-8000-000000000001";
+    await database.db.insert(users).values({
+      id: owner,
+      email: "demo+full@nohmi.test",
+      displayName: "Local demo",
+      passwordHash: "unused",
+    });
+    let clock = new Date("2026-11-27T15:00:00Z");
+    const demo = createLocalManagerDemo(database.db, encryptionKey, () => clock);
+    const message = crypto.randomUUID();
+    expect(await demo.available(crypto.randomUUID())).toBe(false);
+    expect(() => demo.authorizeHost(undefined)).toThrow();
+    expect(() => demo.authorizeHost("0".repeat(64))).toThrow();
+    expect(() => demo.authorizeHost("bad")).toThrow();
+    demo.authorizeHost(
+      createHmac("sha256", encryptionKey).update("nohmi-local-demo-manager-v1").digest("hex"),
+    );
+    await expect(demo.post(crypto.randomUUID(), message, "foreign")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await demo.post(owner, message, "Hello");
+    await demo.post(owner, message, "Hello");
+    await expect(demo.post(owner, message, "Changed")).rejects.toMatchObject({ code: "conflict" });
+    const claim = await demo.claim(owner);
+    expect(claim?.messageId).toBe(message);
+    expect(await demo.claim(owner)).toBeNull();
+    clock = new Date(clock.getTime() + 541000);
+    const recovered = await demo.claim(owner);
+    if (!claim || !recovered) throw new Error("Expected a recoverable local claim");
+    await expect(demo.finish(owner, claim.id, claim.lease, "Old")).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await demo.finish(owner, recovered.id, recovered.lease, "Hello from the manager.");
+    const rows = await database.db
+      .select()
+      .from(textMessages)
+      .where(eq(textMessages.userId, owner));
+    expect(rows.filter((row) => row.body === "Hello")).toHaveLength(1);
+    expect(rows.filter((row) => row.replyToMessageIds.includes(message))).toMatchObject([
+      {
+        body: "Hello from the manager.",
+        status: "sent",
+        providerMessageSid: null,
+        providerSubmittedAt: null,
+      },
+    ]);
+    const recorded = crypto.randomUUID();
+    await demo.post(owner, recorded, "Yes, apply it", true);
+    expect(await demo.claim(owner)).toBeNull();
+    const second = crypto.randomUUID();
+    await demo.post(owner, second, "Try again");
+    const failed = await demo.claim(owner);
+    if (!failed) throw new Error("Expected local claim");
+    await demo.finish(owner, failed.id, failed.lease, null);
+    expect(await demo.claim(owner)).toBeNull();
+    await database.db.transaction((tx) => demo.notifyDashboard(tx, owner, "weekly"));
+    expect(
+      (await database.db.query.textMessages.findFirst({ where: eq(textMessages.id, failed.id) }))
+        ?.senderKind,
+    ).toBe("system");
+    expect(
+      (
+        await database.db.query.textingConnections.findFirst({
+          where: eq(textingConnections.userId, owner),
+        })
+      )?.state,
+    ).toBe("disconnected");
+    for (let index = 0; index < 5; index++) {
+      await demo.post(owner, crypto.randomUUID(), "Queued question " + index);
+    }
+    await expect(demo.post(owner, crypto.randomUUID(), "One more")).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(
+      demo.post(owner, crypto.randomUUID(), "Recorded decision", true),
+    ).resolves.toHaveProperty("id");
+    // Connecting SMS retires the fictional host transport and its dashboard notices.
+    await database.db
+      .update(textingConnections)
+      .set({ state: "active" })
+      .where(eq(textingConnections.userId, owner));
+    expect(await demo.available(owner)).toBe(false);
+    await expect(demo.claim(owner)).rejects.toMatchObject({ code: "conflict" });
+    const before = await database.db
+      .select({ id: textMessages.id })
+      .from(textMessages)
+      .where(eq(textMessages.userId, owner));
+    await database.db.transaction((tx) => demo.notifyDashboard(tx, owner, "morning"));
+    expect(
+      await database.db
+        .select({ id: textMessages.id })
+        .from(textMessages)
+        .where(eq(textMessages.userId, owner)),
+    ).toHaveLength(before.length);
   });
   let phoneSequence = 123;
   async function fixture() {
@@ -1012,6 +1110,9 @@ describe.sequential("Texting agent lifecycle", () => {
       ).messages.map((m) => m.text),
     ).toEqual([mail.text]);
     expect(await f.service.status(f.human)).toMatchObject({ chatReady: false, verifiedAt: null });
+    await expect(
+      f.service.postMessage(f.human, { id: crypto.randomUUID(), text: "Before verification" }),
+    ).rejects.toMatchObject({ code: "conflict" });
     const [outbound] = await database.db
       .select()
       .from(textMessages)
@@ -1025,6 +1126,27 @@ describe.sequential("Texting agent lifecycle", () => {
       chatReady: true,
       verifiedAt: current.toISOString(),
     });
+    const webReply = { id: crypto.randomUUID(), text: "Please show tomorrow’s agenda." };
+    await f.service.postMessage(f.human, webReply);
+    await f.service.postMessage(f.human, webReply);
+    await expect(
+      f.service.postMessage(f.human, { ...webReply, text: "Different command" }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const receipt = { id: crypto.randomUUID(), text: "Keep the existing time" };
+    await f.service.postMessage(f.human, receipt, true);
+    expect(
+      await database.db.query.textInboundClaims.findFirst({
+        where: eq(textInboundClaims.messageId, receipt.id),
+      }),
+    ).toBeUndefined();
+    const conversation = await f.texting.conversation(f.human, "UTC", { limit: 50 });
+    expect(conversation.messages.filter((message) => message.id === webReply.id)).toHaveLength(1);
+    const queuedClaims = await database.db
+      .select()
+      .from(textInboundClaims)
+      .innerJoin(textingAgentQueue, eq(textInboundClaims.id, textingAgentQueue.claimId))
+      .where(eq(textInboundClaims.messageId, webReply.id));
+    expect(queuedClaims).toHaveLength(1);
     await database.db
       .update(textMessages)
       .set({ senderKind: "system" })

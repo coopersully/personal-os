@@ -51,7 +51,7 @@ it("keeps a mixed original in a filtered preview and routes back to its full con
   );
   expect(screen.getByRole("menuitem", { name: "Exit preview" })).toHaveAttribute(
     "href",
-    "/messages?workspace=tasks",
+    "/messages",
   );
 });
 
@@ -126,6 +126,13 @@ it("preserves empty-body and unsettled delivery evidence without fabricating an 
         message,
         {
           ...message,
+          id: "linked",
+          senderKind: "human",
+          direction: "inbound",
+          text: "Decision: Turn on newsletters? [mail:news:1]\n\nYes please",
+        },
+        {
+          ...message,
           id: "tomorrow",
           text: "Following day",
           occurredAt: "2026-11-06T14:00:00Z",
@@ -135,6 +142,9 @@ it("preserves empty-body and unsettled delivery evidence without fabricating an 
       timeZone="UTC"
     />,
   );
+  const bubble = screen.getByText("Yes please").parentElement!;
+  expect(screen.getByText("Turn on newsletters?")).toBeVisible();
+  expect(bubble).not.toHaveTextContent("Turn on newsletters?");
   expect(screen.getByText("Message without text")).toBeVisible();
   expect(screen.getByText("queued")).toBeVisible();
   expect(screen.getByText("Delivered")).toBeVisible();

@@ -1,9 +1,12 @@
 import { createAccessTokenInputSchema } from "./auth.js";
 import {
   financeTextReplyStatusSchema,
+  nextAgentCheckLabel,
+  normalizeReplyCommand,
   normalizeTextingPhoneNumber,
   parseTextReply,
   sendTextMessageInputSchema,
+  splitDecisionReply,
   startTextingVerificationInputSchema,
   textConversationQuerySchema,
   textingConsentVersion,
@@ -341,4 +344,23 @@ describe("texting contracts", () => {
       ]),
     ).toEqual({ state: "unavailable", reason: "ambiguous" });
   }, 2_000);
+});
+
+it("separates a linked reply and shows only a future check time", () => {
+  expect(splitDecisionReply("Decision: Turn on newsletters? [mail:fixture:1]\n\nYes")).toEqual({
+    reference: "Turn on newsletters?",
+    body: "Yes",
+  });
+  expect(splitDecisionReply("Decision: wait")).toEqual({ reference: null, body: "Decision: wait" });
+  const at = "2026-11-30T15:00:00Z";
+  expect(nextAgentCheckLabel(at, "America/New_York", Date.parse(at) - 1000)).toContain("10:00");
+  expect(nextAgentCheckLabel(at, "America/New_York", Date.parse(at))).toBeNull();
+  expect(nextAgentCheckLabel(null, "UTC")).toBeNull();
+});
+
+it("normalizes terminal punctuation without changing the meaning of a longer reply", () => {
+  expect(normalizeReplyCommand("  YES!.  ")).toBe("yes");
+  expect(normalizeReplyCommand("Yes! If the time works.")).toBe("yes! if the time works");
+  expect(normalizeReplyCommand("Move it?")).toBe("move it?");
+  expect(normalizeReplyCommand("...")).toBe("");
 });

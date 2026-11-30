@@ -786,3 +786,25 @@ A Full conversation deep link resolves its owner-scoped message directly in a bo
 (up to 100 records, including the anchor), then scrolls and focuses it after rendering.
 Older and newer history remain explicitly paginated; opening an old link never backfills
 all intervening history. Missing, foreign-owner, or out-of-filter anchors cannot reveal messages.
+
+### Today dashboard notices
+
+Morning publication queues one short manager notice for the planning date. A published Sunday
+review changes that notice’s wording. A material plan revision can queue another notice. Routine
+content edits stay silent. The publication transaction records the owner, planning date, revision
+and verified Texting consent epoch. The notice contains fixed copy and leaves private details on
+Today. The local demo writes only to its fixture conversation.
+
+The Texting recovery worker reads up to 25 due notices per pass. Before submission it checks the
+current manager Texting grant and review bypass, active connection and consent epoch, global
+notification preferences, local date and quiet hours. Quiet notices wait until the next eligible
+minute. Revoked consent and expired dates suppress delivery. Pre-submission errors back off for
+one and two minutes before a third failure closes the notice. The shared Texting sender enforces
+its existing quota and Twilio HTTPS transport timeout of 15 seconds.
+
+The notification row records the queued Texting message ID in the same transaction as the message.
+That ID links to the provider outcome in message history. An uncertain submission is never resent
+automatically. A process interruption after queuing can leave a message without provider
+confirmation. Operators can distinguish a queued handoff, suppressed notice, or exhausted retry
+through the owner-scoped dashboard notice and message records. Production delivery still depends
+on live Texting configuration, provider reachability and carrier acceptance.

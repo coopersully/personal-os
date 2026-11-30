@@ -6,16 +6,25 @@ import type {
   CreateAccessTokenInput,
   CreateInvitationInput,
   DailyBrief,
+  DecisionDeferrals,
   DesktopActivityPage,
   Invitation,
   LoginInput,
+  MorningTime,
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
   RequestPasswordResetInput,
   ResetPasswordInput,
+  ScheduleProposal,
+  ScheduleProposalInput,
   SearchableWorkspace,
+  SpecialistRequest,
+  SpecialistWorkspace,
   StartGoogleAuthorizationInput,
+  TodayDashboard,
+  TodayPreference,
+  TodayPublication,
   UpdateAccountSetupInput,
   UpdatePinterestWallpaperSettingsInput,
   UpdateUserInput,
@@ -25,6 +34,9 @@ import type {
   WeatherCoordinates,
   WeatherLocationOption,
   WeatherSnapshot,
+  WeeklyPreference,
+  WeeklyReview,
+  WorkspaceDecisionRef,
   WorkspaceSearchPage,
   WorkspaceSettings,
 } from "@personal-os/domain";
@@ -443,6 +455,103 @@ export function createApiClient(options: ClientOptions) {
       return request(`/v1/workspaces/${workspace}/search?${toQuery(query)}`, {
         ...(signal ? { signal } : {}),
       });
+    },
+    async listSpecialistRequests(
+      workspace: SpecialistWorkspace,
+    ): Promise<{ requests: SpecialistRequest[] }> {
+      return request("/v1/today/specialists/" + workspace + "/requests");
+    },
+    async askSpecialist(
+      workspace: SpecialistWorkspace,
+      id: string,
+      prompt: string,
+    ): Promise<SpecialistRequest> {
+      return request("/v1/today/specialists/" + workspace + "/requests", {
+        method: "POST",
+        body: JSON.stringify({ id, prompt }),
+      });
+    },
+    async claimSpecialistRequest(
+      workspace: SpecialistWorkspace,
+      id: string,
+    ): Promise<{ lease: string }> {
+      return request(
+        "/v1/today/specialists/" + workspace + "/requests/" + encodeURIComponent(id) + "/claim",
+        { method: "POST" },
+      );
+    },
+    async answerSpecialistRequest(
+      workspace: SpecialistWorkspace,
+      id: string,
+      lease: string,
+      answer: string,
+    ): Promise<SpecialistRequest> {
+      return request(
+        "/v1/today/specialists/" + workspace + "/requests/" + encodeURIComponent(id) + "/result",
+        { method: "PUT", body: JSON.stringify({ lease, answer }) },
+      );
+    },
+    async acceptWeeklyFollowUp(
+      periodStart: string,
+      kind: "tasks" | "reminders",
+    ): Promise<{ task: { id: string; title: string } }> {
+      return request("/v1/today/weekly-review/carry-forward", {
+        method: "POST",
+        body: JSON.stringify({ periodStart, kind }),
+      });
+    },
+    async getWeeklyReview(periodStart?: string): Promise<WeeklyReview> {
+      return request(
+        "/v1/today/weekly-review" +
+          (periodStart ? "?periodStart=" + encodeURIComponent(periodStart) : ""),
+      );
+    },
+    async saveWeeklyReview(): Promise<WeeklyReview> {
+      return request("/v1/today/weekly-review", { method: "POST" });
+    },
+    listScheduleProposals(workspace: "tasks" | "calendar"): Promise<ScheduleProposal[]> {
+      return request(`/v1/decisions/schedule/${workspace}`);
+    },
+    getScheduleProposal(workspace: "tasks" | "calendar", id: string): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}`);
+    },
+    createScheduleProposal(input: ScheduleProposalInput): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${input.workspace}`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    answerScheduleProposal(
+      workspace: "tasks" | "calendar",
+      id: string,
+      choice: "accept" | "decline",
+    ): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/answer`, {
+        method: "POST",
+        body: JSON.stringify({ choice }),
+      });
+    },
+    listDecisionDeferrals(): Promise<DecisionDeferrals> {
+      return request("/v1/decisions/deferred");
+    },
+    deferWorkspaceDecision(
+      input: WorkspaceDecisionRef & { date: string },
+    ): Promise<{ date: string }> {
+      return request("/v1/decisions/deferred", { method: "PUT", body: JSON.stringify(input) });
+    },
+    async getTodayDashboard(): Promise<TodayDashboard> {
+      return request("/v1/today/dashboard");
+    },
+    async publishTodayDashboard(input: TodayPublication): Promise<TodayDashboard> {
+      return request("/v1/today/dashboard", { method: "PUT", body: JSON.stringify(input) });
+    },
+    async updateMorningTime(input: MorningTime): Promise<TodayDashboard> {
+      return request("/v1/today/morning-time", { method: "PATCH", body: JSON.stringify(input) });
+    },
+    async updateTodayPreference(
+      input: TodayPreference | WeeklyPreference,
+    ): Promise<TodayDashboard> {
+      return request("/v1/today/preferences", { method: "PATCH", body: JSON.stringify(input) });
     },
     async getWorkspaceSettings<W extends SearchableWorkspace>(
       workspace: W,

@@ -9015,6 +9015,13 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .app-shell[data-sidebar-state="collapsed"] .review-navigation[data-sidebar="menu-button"] { width: 2.75rem; height: 2.75rem; padding: .625rem; justify-content: center; overflow: visible; flex-shrink: 0; }
 .app-shell[data-sidebar-state="collapsed"] .review-navigation[data-sidebar="menu-button"] .review-navigation__count { display: inline-flex; clip-path: none; width: max-content; height: 1.125rem; overflow: visible; }
 
+/* Keep Mail search, account selection, and sync together at narrow phone widths. */
+@media (max-width: 22.5rem) {
+  .workspace-app-bar[data-workspace="mail"][data-header-layout="sentence"] {
+    grid-template-areas: "identity context context context" "title title page-actions actions";
+  }
+}
+
 /* Desktop page orientation precedes discovery. Keep the mobile composition. */
 @media (min-width: 901px) {
   .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) {

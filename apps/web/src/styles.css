@@ -73,7 +73,7 @@
   --app-shell-background: var(--canvas);
   --navigation-surface: color-mix(in oklab, var(--card) 84%, transparent);
   --desktop-sidebar-background: var(--surface-subtle);
-  --workspace-rail-background: #f0f0f0;
+  --workspace-rail-background: var(--canvas);
   --control-hover-background: var(--surface-strong);
   --overlay-subtle: color-mix(in srgb, var(--inverse-surface) 18%, transparent);
   --overlay: color-mix(in srgb, var(--inverse-surface) 58%, transparent);
@@ -657,6 +657,10 @@ p {
   padding: 0.5rem;
   position: sticky;
   top: 0;
+}
+/* Expo-owned pages use the native canvas palette inside the web shell. */
+.app-shell:has(.expo-workspace-content:not([hidden])) {
+  --workspace-rail-background: light-dark(#faf9f7, #18181b);
 }
 .workspace-rail__destinations {
   display: flex;
@@ -5968,7 +5972,7 @@ p {
   --status-warning-foreground: var(--status-warning);
   --app-shell-background: var(--canvas);
   --desktop-sidebar-background: var(--surface-subtle);
-  --workspace-rail-background: var(--surface-strong);
+  --workspace-rail-background: var(--canvas);
   --control-hover-background: var(--surface-strong);
   --overlay-subtle: color-mix(in srgb, var(--inverse-surface) 18%, transparent);
   --overlay: color-mix(in srgb, var(--inverse-surface) 58%, transparent);
@@ -7130,8 +7134,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   padding-inline-start: 3rem;
 }
 /* A floating workspace icon needs room only in the upper search row. */
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]),
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-workspace="today"] {
+.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]) {
   padding-inline-start: 3rem;
 }
 .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) > .workspace-app-bar__context {
@@ -9121,7 +9124,7 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
     grid-template-rows: auto;
   }
   /* Keep workspace-fixed controls anchored to the preview as the chat rail resizes. */
-  .app-shell:has(> .agent-chat-preview) > .workspace {
+  .app-shell > .workspace {
     contain: layout;
   }
   /* A finished route transition must release its transform so actions stay fixed while scrolling. */
@@ -9130,13 +9133,17 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
   }
 }
 
-@media (max-width: 900px) {
-  /* Give the chat launcher its own row above the workspace actions and bottom dock. */
-  .app-shell:has(.floating-action-region) > [data-slot="sheet-trigger"] {
-    bottom: calc(var(--floating-action-bottom) + 3.75rem);
-  }
+.agent-chat-toolbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--chrome-height);
+  padding-inline: 1rem;
 }
-
+/* Two-row workspace headers center their upper controls in a 44px track with 6px insets. */
+.app-shell:has(.workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])) .agent-chat-toolbar {
+  height: 3.5rem;
+}
 .agent-chat-preview > .agent-chat-resize { position: absolute; inset-inline-start: 0; top: 0; background: transparent; }
 .agent-chat-preview > .agent-chat-resize:is(:hover,:focus-visible) { background: var(--content-primary); }
 
@@ -9213,8 +9220,6 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .demo-card-menu { width: min(21rem, calc(100vw - 1.5rem)); max-height: min(32rem, var(--radix-popover-content-available-height)); overflow-y: auto; padding: 0.875rem; border-color: var(--border); }
 @container (max-width: 42rem) { .demo-today-grid { grid-template-columns: minmax(0, 1fr); } }
 .decision-deck { position: relative; isolation: isolate; min-width: 0; }
-.decision-deck[data-stacked] { margin-bottom: .5rem; }
-.decision-back { position: absolute; inset: 0; transform-origin: center; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 1rem; color: var(--muted-foreground); }
 .decision-card { position: relative; touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; background-color: var(--card); }
 .decision-card:active { cursor: grabbing; }
 .decision-card[data-swiping="right"] { --swipe-color: var(--success); }
@@ -9224,11 +9229,46 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .decision-swipe-overlay svg { width: 1rem; height: 1rem; color: var(--swipe-color); }
 .decision-card .decision-choice { height: auto; min-height: 2rem; white-space: normal; }
 @media (prefers-reduced-motion: reduce) { .decision-card { transform: none !important; } }
-.decision-deck { overflow: clip; overflow-clip-margin: 8px; }
-.decision-back { padding: 0; overflow: hidden; pointer-events: none; }
-.decision-back > [data-slot="card"] { min-height: 100%; }
+.decision-swipe-track { overflow: clip; overflow-clip-margin: 2px; }
 
 /* A native scroll view needs a bounded parent inside the desktop workspace pane. */
 .expo-workspace-content { display: flex; flex-direction: column; height: 100%; min-height: min(70dvh, 46rem); min-width: 0; }
 
 .chat-lock-backdrop { backdrop-filter: blur(4px); }
+
+/* The Expo briefing supplies its own hero and card gutters. */
+.app-shell[data-workspace="today"] .content:has(.expo-workspace-content) {
+  padding-inline: 0;
+  padding-top: 0;
+}
+.workspace-app-bar[data-workspace="today"] {
+  padding-inline: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-drag-state="shifting"] { transition: transform 150ms ease-out; }
+}
+[data-drag-state="lifted"], [data-drag-state="lifted"] button { cursor: grabbing !important; }
+
+/* Keep the scroll lane stable while only its thumb fades. */
+@media (forced-colors: none) {
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])) {
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 240ms ease-out;
+  }
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"]))[data-scrolling] {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    transition-duration: 0ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])) {
+    transition-duration: 0ms;
+  }
+}
+@keyframes agent-status-pulse {
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-agent-pulse] { animation: agent-status-pulse 1.8s ease-in-out infinite; }
+}

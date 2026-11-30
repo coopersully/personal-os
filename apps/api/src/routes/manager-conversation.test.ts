@@ -31,12 +31,19 @@ it("opens only a ready owner transcript and never accepts an alternate owner or 
   expect(conversation).not.toHaveBeenCalled();
   expect((await app.request(path + "?owner=other")).status).toBe(400);
   expect((await app.request(path + "?timeZone=invented")).status).toBe(400);
-  status.mockResolvedValue({ chatReady: true, runs: [{ state: "running" }], pendingCount: 2 });
+  const nextCheckAt = "2026-12-01T15:00:00Z";
+  status.mockResolvedValue({
+    chatReady: true,
+    runs: [{ state: "running" }],
+    pendingCount: 2,
+    nextCheckAt,
+  });
   conversation.mockResolvedValue({ messages: [{ id: userId }], hasEarlierMessages: false });
   expect(await (await app.request(path + "?timeZone=UTC")).json()).toMatchObject({
     ready: true,
     thinking: true,
     queued: 2,
+    nextCheckAt,
     messages: [{ id: userId }],
   });
   expect(conversation).toHaveBeenLastCalledWith(principal, "UTC", { limit: 60 });

@@ -100,13 +100,24 @@ it("clears a chat answer from mounted Today and workspace views immediately", as
     expect(regions[0]!.getByRole("button", { name: "Move" })).toBeVisible();
     expect(postManagerMessage).toHaveBeenLastCalledWith({
       id: expect.any(String),
-      text: "Could you move it to 4 instead?",
+      text: "Decision: Move your focus block to 3:30? [sample-focus]\n\nCould you move it to 4 instead?",
     });
+    fireEvent.change(composer, { target: { value: "yes" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /items need your decision/, expanded: true }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(composer).toHaveValue(""));
+    expect(postManagerMessage).toHaveBeenLastCalledWith({ id: expect.any(String), text: "yes" });
+    expect(regions[0]!.queryByRole("button", { name: "Move" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /items need your decision/, expanded: false }),
+    );
     fireEvent.change(composer, { target: { value: "yeah, move it" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(postManagerMessage).toHaveBeenLastCalledWith({
       id: expect.any(String),
-      text: "yeah, move it",
+      text: "Decision: Move your focus block to 3:30? [sample-focus]\n\nyeah, move it",
       recordOnly: true,
     });
     await waitFor(() => {

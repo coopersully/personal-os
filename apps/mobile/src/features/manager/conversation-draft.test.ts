@@ -84,3 +84,16 @@ it("notifies both windows about edits and delivery and unsubscribes the closed w
   expect(events).toHaveLength(3);
   expect(messages.begin(() => "empty")).toBeNull();
 });
+
+it("detaches and retargets an existing reply without losing its text", () => {
+  const draft = createManagerDraft().forOwner("demo");
+  const original = { id: "one", key: "mail:one:1", label: "Turn on the rule?" };
+  const next = { id: "two", key: "calendar:two:1", label: "Move the event?" };
+  draft.change("yes", original, []);
+  draft.change("yes please", next, []);
+  expect(draft.read().decision).toEqual(original);
+  draft.link(null);
+  expect(draft.read()).toMatchObject({ text: "yes please", decision: null, detached: true });
+  draft.link(next);
+  expect(draft.read()).toMatchObject({ text: "yes please", decision: next, detached: false });
+});

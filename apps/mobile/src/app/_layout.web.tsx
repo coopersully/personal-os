@@ -2,7 +2,14 @@ import type { User } from "@personal-os/domain";
 import { ExpoWebHost, expoRendererTransport } from "@personal-os/web/expo-host";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type Href, Navigator, router, usePathname } from "expo-router";
-import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type PropsWithChildren,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { AppToaster } from "../components/app-toaster";
 import { SessionContext } from "../features/auth/context";
@@ -10,6 +17,7 @@ import { createRendererSession } from "../features/auth/renderer-session";
 import { isExpoCalendarRoute } from "../features/calendar/web-route";
 import { isExpoFinanceRoute } from "../features/finances/web-route";
 import { isExpoMailRoute } from "../features/mail/web-route";
+import { ManagerPaneVisibility } from "../features/manager/pane-visibility";
 import { ManagerConversation } from "../features/manager/conversation";
 import { resetManagerDraft } from "../features/manager/conversation-draft";
 import { createMobileQueryClient } from "../features/tasks/data";
@@ -57,6 +65,8 @@ const expoPaths = new Set([
 const FeatureCache = createContext<QueryClient | null>(null);
 
 function BrowserAccount({ user, children }: PropsWithChildren<{ user: User }>) {
+  const [open, setOpen] = useState(false);
+  const pane = useMemo(() => ({ open, setOpen }), [open]);
   const [client] = useState(createMobileQueryClient);
   const [browser] = useState(() =>
     createRendererSession(expoRendererTransport(), user, () => window.location.reload()),
@@ -72,7 +82,9 @@ function BrowserAccount({ user, children }: PropsWithChildren<{ user: User }>) {
     <SessionContext.Provider
       value={{ state: { status: "signedIn", user }, session: browser.session }}
     >
-      <FeatureCache.Provider value={client}>{children}</FeatureCache.Provider>
+      <ManagerPaneVisibility.Provider value={pane}>
+        <FeatureCache.Provider value={client}>{children}</FeatureCache.Provider>
+      </ManagerPaneVisibility.Provider>
       <AppToaster />
     </SessionContext.Provider>
   );

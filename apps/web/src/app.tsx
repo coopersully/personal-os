@@ -423,6 +423,7 @@ import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
 import { WorkspacePreferencesSection } from "./features/workspace-settings/section";
+import { useFadingScrollbars } from "./hooks/use-fading-scrollbars";
 import { useMediaQuery } from "./hooks/use-media-query.js";
 import {
   formatCalendarDate,
@@ -553,6 +554,7 @@ export function selectTodayTasks(
   return { overdue, today: relevantToday };
 }
 export function App() {
+  useFadingScrollbars();
   const location = useLocation();
   if (location.pathname === "/downloads") {
     return (
@@ -1177,6 +1179,7 @@ function AuthenticatedApp({ user }: { user: User }) {
   useDesktopActions(desktopCapture);
   const [calendarTodaySnap, setCalendarTodaySnap] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
+  const [chatTriggerTarget, setChatTriggerTarget] = useState<HTMLDivElement | null>(null);
   const [pinned, setPinned] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(storedSidebarWidth);
   const [railCollapsed, setRailCollapsed] = useState(() => {
@@ -1392,7 +1395,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             />
           </div>
         ) : null}
-        {!isMobileWorkspaceDock ? (
+        {!isMobileWorkspaceDock && shellPathname !== "/today" ? (
           <div
             ref={compactSwitcher}
             className="workspace-switcher-floating"
@@ -1499,6 +1502,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           primaryNavigation={
             navigationSection ? (
               <WorkspaceAppBar
+                actionsRef={setChatTriggerTarget}
                 workspace={activeWorkspace?.id ?? "account"}
                 identity={
                   isMobileWorkspaceDock ? (
@@ -1537,6 +1541,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               />
             ) : shellPathname === "/settings" ? (
               <WorkspaceAppBar
+                actionsRef={setChatTriggerTarget}
                 workspace="account"
                 identity={
                   isMobileWorkspaceDock ? (
@@ -1557,6 +1562,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               />
             ) : (
               <WorkspaceAppBarForRoute
+                actionsRef={setChatTriggerTarget}
                 workspaceSwitcher={
                   isMobileWorkspaceDock ? (
                     <WorkspaceSwitcher
@@ -1566,6 +1572,17 @@ function AuthenticatedApp({ user }: { user: User }) {
                       user={user}
                       weather={weather.data}
                     />
+                  ) : shellPathname === "/today" && railCollapsed ? (
+                    <div ref={compactSwitcher}>
+                      <WorkspaceSwitcher
+                        compact
+                        onShowRail={() => updateRailCollapsed(false)}
+                        onNavigate={closeMobileMenu}
+                        pathname={shellPathname}
+                        user={user}
+                        weather={weather.data}
+                      />
+                    </div>
                   ) : null
                 }
                 onCalendarToday={() => setCalendarTodaySnap((current) => current + 1)}
@@ -1584,6 +1601,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           <main
             className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && shellPathname === "/mail" ? " content--mail" : ""}`}
             id="main-content"
+            data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
           >
             <div className="workspace-stage">
               <div
@@ -1644,6 +1662,7 @@ function AuthenticatedApp({ user }: { user: User }) {
         </WorkspaceLayout>
         {!isMessageView && (
           <AgentChatPane
+            triggerTarget={chatTriggerTarget}
             content={expoWorkspace?.manager()}
             demo={isLocalChatDemo(user.email)}
             key={user.id}
@@ -1991,6 +2010,7 @@ function useWorkspaceSearchAction(setEditor: (editor: Editor) => void) {
 }
 
 function WorkspaceAppBarForRoute({
+  actionsRef,
   onCalendarToday,
   pageTitle,
   pathname,
@@ -2002,6 +2022,7 @@ function WorkspaceAppBarForRoute({
   weather,
   workspaceSwitcher,
 }: {
+  actionsRef: (element: HTMLDivElement | null) => void;
   onCalendarToday: () => void;
   pageTitle: string | null;
   pathname: string;
@@ -2059,8 +2080,7 @@ function WorkspaceAppBarForRoute({
           user={user}
         />
       </div>
-    ) : pathname === "/today" ? (
-      <TodayWeatherTopbar generatedAt={todayBrief?.generatedAt} user={user} weather={weather} />
+
     ) : pathname === "/activity" ? (
       <ActivityTopbarControls />
     ) : pathname === "/reminders" ? (
@@ -2085,6 +2105,7 @@ function WorkspaceAppBarForRoute({
   return (
     <>
       <WorkspaceAppBar
+        actionsRef={actionsRef}
         compact={isMessages}
         actions={
           <>
@@ -2914,68 +2935,6 @@ function TodayConditions({
   );
 }
 
-function TodayWeatherTopbar({
-  generatedAt,
-  user,
-  weather,
-}: {
-  generatedAt: string | undefined;
-  user: User;
-  weather: WeatherSnapshot | undefined;
-}) {
-  if (!weather) return null;
-  const WeatherIcon = todayWeatherIcon(weather, user.planningTimezone);
-  const temperature = `${Math.round(weather.temperatureF)}°F`;
-  const alertDescription =
-    weather.alerts.length > 0 ? weather.alerts.map((alert) => alert.label).join(" · ") : null;
-  return (
-    <fieldset aria-label="Today conditions" className="workspace-app-bar__weather">
-      <TodayWeatherPopover
-        content={
-          <WeatherConditionsPopoverContent
-            alertDescription={alertDescription}
-            generatedAt={generatedAt}
-            planningTimezone={user.planningTimezone}
-            weather={weather}
-            WeatherIcon={WeatherIcon}
-          />
-        }
-        contentClassName="weather-popover"
-        description={`Updated ${formatTime(weather.observedAt, user.planningTimezone)}`}
-        showHeader={false}
-        tooltip={`${weather.condition}, ${temperature}`}
-        title={weather.condition}
-      >
-        <ShadcnButton
-          aria-label={`${weather.condition}, ${temperature}`}
-          className="workspace-app-bar__weather-trigger"
-          variant="secondary"
-        >
-          <WeatherIcon aria-hidden="true" />
-          <span>{temperature}</span>
-        </ShadcnButton>
-      </TodayWeatherPopover>
-      <TodayWeatherPopover
-        content={<WeatherLocationPopoverContent weather={weather} />}
-        contentClassName="weather-location-popover"
-        description={weather.location.source === "device" ? "Using this device" : "Home location"}
-        showHeader={false}
-        tooltip={`Weather location: ${weather.location.shortLabel}`}
-        title={weather.location.label}
-      >
-        <ShadcnButton
-          aria-label={`Weather location: ${weather.location.shortLabel}`}
-          className="workspace-app-bar__weather-trigger workspace-app-bar__weather-location"
-          variant="secondary"
-        >
-          <MapPinIcon aria-hidden="true" />
-          <span>{weather.location.shortLabel}</span>
-        </ShadcnButton>
-      </TodayWeatherPopover>
-    </fieldset>
-  );
-}
-
 function WeatherConditionsPopoverContent({
   alertDescription,
   generatedAt,
@@ -3049,42 +3008,6 @@ export function airQualityDescription(usAqi: number | null): string {
   return "Hazardous";
 }
 
-function WeatherLocationPopoverContent({ weather }: { weather: WeatherSnapshot }) {
-  const { coordinates, label, mapUrl, shortLabel, source } = weather.location;
-  const sourceLabel = source === "device" ? "Using this device" : "Home location";
-  return (
-    <>
-      <div className="weather-location-popover__header">
-        <div className="weather-location-popover__heading">
-          <span>
-            <MapPinIcon aria-hidden="true" />
-            {sourceLabel}
-          </span>
-          <span>{shortLabel}</span>
-        </div>
-        <strong>{label}</strong>
-        <span className="weather-location-popover__coordinates">
-          {formatWeatherCoordinates(coordinates)}
-        </span>
-      </div>
-      <div className="weather-location-popover__map">
-        <iframe loading="lazy" src={weatherMapEmbedUrl(coordinates)} title={`Map of ${label}`} />
-        <a
-          aria-label={`Open ${label} in OpenStreetMap`}
-          href={mapUrl}
-          rel="noreferrer"
-          target="_blank"
-        >
-          <span>
-            <ExternalLinkIcon aria-hidden="true" />
-            Open map
-          </span>
-        </a>
-      </div>
-    </>
-  );
-}
-
 function TodayNavigationTitle({
   generatedAt,
   timeZone,
@@ -3139,44 +3062,6 @@ function workspaceTitleForLocation(pathname: string, search: string): string | n
   if (pathname === "/reviews") return "Reviews";
   if (pathname === "/settings") return settingsSectionLabel(settingsSectionFromSearch(search));
   return null;
-}
-
-function TodayWeatherPopover({
-  children,
-  content,
-  contentClassName,
-  description,
-  showHeader = true,
-  title,
-  tooltip,
-}: {
-  children: ReactNode;
-  content?: ReactNode;
-  contentClassName?: string;
-  description: ReactNode;
-  showHeader?: boolean;
-  title: string;
-  tooltip: string;
-}) {
-  return (
-    <ShadcnPopover>
-      <Tooltip>
-        <ShadcnPopoverTrigger asChild>
-          <TooltipTrigger asChild>{children}</TooltipTrigger>
-        </ShadcnPopoverTrigger>
-        <TooltipContent side="bottom">{tooltip}</TooltipContent>
-      </Tooltip>
-      <ShadcnPopoverContent align="start" className={contentClassName} side="bottom">
-        {showHeader ? (
-          <ShadcnPopoverHeader>
-            <ShadcnPopoverTitle>{title}</ShadcnPopoverTitle>
-            <ShadcnPopoverDescription>{description}</ShadcnPopoverDescription>
-          </ShadcnPopoverHeader>
-        ) : null}
-        {content}
-      </ShadcnPopoverContent>
-    </ShadcnPopover>
-  );
 }
 
 const CalendarFeedbackRegion = createContext<HTMLElement | null>(null);
@@ -9853,26 +9738,6 @@ export function formatTimelineTimeRange(event: CalendarEvent, timeZone: string) 
   }
   return `${start} ${formatTimeZoneName(new Date(event.startsAt), timeZone)}–${end} ${formatTimeZoneName(new Date(event.endsAt), timeZone)}`;
 }
-function formatWeatherCoordinates(coordinates: WeatherCoordinates) {
-  return `${coordinates.latitude.toFixed(4)}, ${coordinates.longitude.toFixed(4)}`;
-}
-
-function weatherMapEmbedUrl(coordinates: WeatherCoordinates) {
-  const latitudeSpan = 0.035;
-  const longitudeSpan = 0.05;
-  const parameters = new URLSearchParams({
-    bbox: [
-      coordinates.longitude - longitudeSpan,
-      coordinates.latitude - latitudeSpan,
-      coordinates.longitude + longitudeSpan,
-      coordinates.latitude + latitudeSpan,
-    ].join(","),
-    layer: "mapnik",
-    marker: `${coordinates.latitude},${coordinates.longitude}`,
-  });
-  return `https://www.openstreetmap.org/export/embed.html?${parameters.toString()}`;
-}
-
 export function weatherSkyPeriod(observedAt: string, timeZone: string) {
   const hour = Number(
     new Intl.DateTimeFormat("en", { hour: "numeric", hourCycle: "h23", timeZone }).format(

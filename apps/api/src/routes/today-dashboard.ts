@@ -100,6 +100,8 @@ export function registerTodayDashboard(
       if ("action" in change) {
         const { card, action } = change;
         const pref = { ...preferences[card] };
+        if (change.slot !== undefined && action !== "pin")
+          throw new AppError("invalid_request", "Only a pin can specify a position.");
         switch (action) {
           case "show":
           case "hide":
@@ -120,7 +122,13 @@ export function registerTodayDashboard(
           case "pin": {
             const slot = current.slots.indexOf(card);
             if (slot < 0) throw new AppError("conflict", "Show the card before pinning it.");
-            pref.pin = slot;
+            const target = change.slot ?? slot;
+            if (todayCards.some((other) => other !== card && preferences[other]?.pin === target))
+              throw new AppError(
+                "conflict",
+                "Another card is pinned there. Choose a different position.",
+              );
+            pref.pin = target;
             break;
           }
         }

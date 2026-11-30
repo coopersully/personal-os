@@ -49,11 +49,9 @@ export function SwipeDecisionCard({
   title,
   summary,
   sample,
-  stacked,
   disabled,
   primary,
   secondary,
-  nextCard,
   decisionId,
   replyRef,
   children,
@@ -64,7 +62,6 @@ export function SwipeDecisionCard({
   title: string;
   summary: string;
   sample?: boolean;
-  stacked: boolean;
   disabled: boolean;
   primary: DecisionChoice;
   secondary: DecisionChoice;
@@ -73,7 +70,6 @@ export function SwipeDecisionCard({
   primaryOnly?: boolean;
   decisionId?: string;
   replyRef?: Ref<ChatDecision> | undefined;
-  nextCard?: DecisionPreview | undefined;
 }) {
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const [offset, setOffset] = useState(0);
@@ -97,7 +93,6 @@ export function SwipeDecisionCard({
       return true;
     },
   }));
-  const [tilt] = useState(() => (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.6));
   useEffect(
     () => () => {
       animation.current?.cancel();
@@ -159,107 +154,85 @@ export function SwipeDecisionCard({
   const direction = offset > 0 ? "right" : "left";
   const OverlayArrow = offset > 0 ? ArrowRightIcon : ArrowLeftIcon;
   return (
-    <div className="decision-deck" data-stacked={stacked || undefined}>
-      {stacked && (
-        <div
-          className="decision-back"
-          style={{ transform: `translateY(4px) rotate(${tilt}deg)` }}
-          inert
-          aria-hidden="true"
+    <div className="decision-deck">
+      <div className="decision-swipe-track">
+        <Card
+          className="decision-card"
+          data-swiping={Math.abs(offset) > 3 ? direction : undefined}
+          style={
+            {
+              "--swipe-strength": Math.min(1, Math.abs(offset) / 33),
+              borderColor: `var(--workspace-${domain}-accent)`,
+              ...(offset ? { transform: `translateX(${offset}px) rotate(${offset / 32}deg)` } : {}),
+            } as CSSProperties
+          }
+          onPointerDown={(event) => {
+            if (
+              disabled ||
+              animation.current ||
+              event.button !== 0 ||
+              !event.isPrimary ||
+              (event.target as Element).closest("button,a,input,textarea,select,summary")
+            )
+              return;
+            start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const dx = displacement(event);
+            if (dx !== undefined && (!primaryOnly || dx >= 0))
+              setOffset(Math.max(-75, Math.min(75, dx * 0.55)));
+          }}
+          onPointerCancel={(event) => {
+            if (start.current) release(event.currentTarget);
+          }}
+          onLostPointerCapture={(event) => {
+            if (start.current) release(event.currentTarget);
+          }}
+          onPointerUp={(event) => {
+            const dx = displacement(event);
+            if (dx !== undefined)
+              release(
+                event.currentTarget,
+                !disabled && Math.abs(dx) >= 60 ? (dx > 0 ? primary : secondary) : undefined,
+              );
+          }}
         >
-          {nextCard && (
-            <Card style={{ borderColor: `var(--workspace-${nextCard.domain}-accent)` }}>
-              <FaceHeader {...nextCard} />
-              <CardFooter className="grid grid-cols-2 gap-2">
-                <Button tabIndex={-1} variant="outline" size="sm" className="decision-choice">
-                  <ArrowLeftIcon />
-                  {nextCard.secondary}
-                </Button>
-                <Button tabIndex={-1} size="sm" className="decision-choice">
-                  {nextCard.primary}
-                  <ArrowRightIcon />
-                </Button>
-              </CardFooter>
-            </Card>
-          )}
-        </div>
-      )}
-      <Card
-        className="decision-card"
-        data-swiping={Math.abs(offset) > 3 ? direction : undefined}
-        style={
-          {
-            "--swipe-strength": Math.min(1, Math.abs(offset) / 33),
-            borderColor: `var(--workspace-${domain}-accent)`,
-            ...(offset ? { transform: `translateX(${offset}px) rotate(${offset / 32}deg)` } : {}),
-          } as CSSProperties
-        }
-        onPointerDown={(event) => {
-          if (
-            disabled ||
-            animation.current ||
-            event.button !== 0 ||
-            !event.isPrimary ||
-            (event.target as Element).closest("button,a,input,textarea,select,summary")
-          )
-            return;
-          start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-          event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={(event) => {
-          const dx = displacement(event);
-          if (dx !== undefined && (!primaryOnly || dx >= 0))
-            setOffset(Math.max(-75, Math.min(75, dx * 0.55)));
-        }}
-        onPointerCancel={(event) => {
-          if (start.current) release(event.currentTarget);
-        }}
-        onLostPointerCapture={(event) => {
-          if (start.current) release(event.currentTarget);
-        }}
-        onPointerUp={(event) => {
-          const dx = displacement(event);
-          if (dx !== undefined)
-            release(
-              event.currentTarget,
-              !disabled && Math.abs(dx) >= 60 ? (dx > 0 ? primary : secondary) : undefined,
-            );
-        }}
-      >
-        <FaceHeader domain={domain} title={title} summary={summary} sample={Boolean(sample)} />
-        {children && <div className="min-w-0 px-4 pb-3">{children}</div>}
-        <CardFooter className={primaryOnly ? "grid" : "grid grid-cols-2 gap-2"}>
-          {!primaryOnly && (
+          <FaceHeader domain={domain} title={title} summary={summary} sample={Boolean(sample)} />
+          {children && <div className="min-w-0 px-4 pb-3">{children}</div>}
+          <CardFooter className={primaryOnly ? "grid" : "grid grid-cols-2 gap-2"}>
+            {!primaryOnly && (
+              <Button
+                className="decision-choice"
+                variant="outline"
+                size="sm"
+                disabled={disabled || secondary.disabled || settling}
+                onClick={secondary.run}
+              >
+                <ArrowLeftIcon aria-hidden />
+                {secondary.label}
+              </Button>
+            )}
             <Button
               className="decision-choice"
-              variant="outline"
               size="sm"
-              disabled={disabled || secondary.disabled || settling}
-              onClick={secondary.run}
+              disabled={disabled || primary.disabled || settling}
+              onClick={primary.run}
             >
-              <ArrowLeftIcon aria-hidden />
-              {secondary.label}
+              {primary.label}
+              <ArrowRightIcon aria-hidden />
             </Button>
+          </CardFooter>
+          {Math.abs(offset) > 3 && (
+            <div className="decision-swipe-overlay" aria-hidden="true">
+              <span>
+                <OverlayArrow />
+                {offset > 0 ? primary.label : secondary.label}
+              </span>
+            </div>
           )}
-          <Button
-            className="decision-choice"
-            size="sm"
-            disabled={disabled || primary.disabled || settling}
-            onClick={primary.run}
-          >
-            {primary.label}
-            <ArrowRightIcon aria-hidden />
-          </Button>
-        </CardFooter>
-        {Math.abs(offset) > 3 && (
-          <div className="decision-swipe-overlay" aria-hidden="true">
-            <span>
-              <OverlayArrow />
-              {offset > 0 ? primary.label : secondary.label}
-            </span>
-          </div>
-        )}
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

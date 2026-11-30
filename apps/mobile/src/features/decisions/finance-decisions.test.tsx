@@ -83,7 +83,13 @@ vi.mock("react-native", async () => {
     },
   };
 });
-vi.mock("../../theme", () => ({ useTheme: () => ({}), workspaceColor: () => "green" }));
+vi.mock("../../theme", () => ({
+  touchTarget: 44,
+  radius: { control: 8 },
+  spacing: { md: 12, sm: 8 },
+  useTheme: () => ({}),
+  workspaceColor: () => "green",
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({
@@ -257,6 +263,7 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   const first = mountWorkspace("calendar");
   await screen.findByText("Draft talk");
   expect(screen.getByText(/^Currently /)).toBeVisible();
+  fireEvent.click(btn("More decision actions"));
   fireEvent.click(btn(/Next/));
   expect(await screen.findByText("Talk through plan")).toBeVisible();
   h.deferWorkspaceDecision
@@ -267,12 +274,14 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
         deferred: [{ id: "two", workspace: "calendar", revision: "1" }],
       });
     });
+  fireEvent.click(btn("More decision actions"));
   fireEvent.click(btn("Remind me tomorrow"));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(expect.stringContaining("confirm the reminder"), {
       id: "toast",
     }),
   );
+  fireEvent.click(btn("More decision actions"));
   fireEvent.click(btn("Remind me tomorrow"));
   await waitFor(() => expect(screen.queryByText("Talk through plan")).toBeNull());
   expect(h.deferWorkspaceDecision).toHaveBeenLastCalledWith({

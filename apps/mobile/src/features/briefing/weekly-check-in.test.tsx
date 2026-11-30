@@ -29,16 +29,17 @@ vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: "demo" } }, session: { api: () => h } }),
 }));
 const latest = {
+  saved: true,
   periodStart: "2026-11-15",
   periodEnd: "2026-11-22",
   timezone: "UTC",
   observedAt: "2026-11-22T12:00:00Z",
   tasks: { due: 4, completedByEnd: 1, completedDuringWeek: 2 },
   reminders: null,
-  goals: [{ title: "Finish outline", progress: 40 }],
+  goals: [{ id: "outline", title: "Finish outline", progress: 40 }],
   financeGoals: [
-    { name: "Trip", targetAmount: 500, currentAmount: 125 },
-    { name: "Buffer", targetAmount: 0, currentAmount: 0 },
+    { id: "trip", name: "Trip", targetAmount: 500, currentAmount: 125 },
+    { id: "buffer", name: "Buffer", targetAmount: 0, currentAmount: 0 },
   ],
 };
 const clients: QueryClient[] = [];
@@ -67,10 +68,13 @@ it("carries forward the saved week's unfinished tasks, recovers from failure and
     name: "Create follow-up for unfinished tasks",
   });
   for (const text of [
-    "reminders unavailable",
-    "Finish outline · 40%",
-    "Trip · 25% of target",
-    "Buffer · No target set",
+    "Unavailable",
+    "Finish outline",
+    "40%",
+    "Trip",
+    "25% of target",
+    "Buffer",
+    "No target set",
   ])
     expect(screen.getByText(text)).toBeVisible();
   fireEvent.click(follow);
@@ -113,7 +117,7 @@ it.each([
   ).toBeVisible();
   expect(h.getWeeklyReview).toHaveBeenLastCalledWith("2026-11-08");
   fireEvent.click(screen.getByRole("button", { name: "Latest week" }));
-  expect(await screen.findByText("2026-11-15 – 2026-11-22")).toBeVisible();
+  expect(await screen.findByText("Nov 15 – Nov 22")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Close weekly check-in" }));
-  expect(screen.queryByText("2026-11-15 – 2026-11-22")).toBeNull();
+  expect(screen.queryByText("Nov 15 – Nov 22")).toBeNull();
 });

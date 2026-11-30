@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { createPortal } from "react-dom";
 import { PanelLeftIcon, SparklesIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { Button } from "@/components/ui/button";
@@ -25,11 +26,13 @@ function savePanePreference(key: string, value: string) {
 
 export function AgentChatPane({
   content,
+  triggerTarget,
   userId,
   timeZone,
   demo,
 }: {
   content?: ReactNode;
+  triggerTarget: HTMLElement | null;
   userId: string;
   timeZone: string;
   demo: boolean;
@@ -47,7 +50,7 @@ export function AgentChatPane({
     setCollapsed(!collapsed);
   };
   const conversation = (
-    <div className="relative isolate flex min-h-0 flex-1 flex-col px-4">
+    <div className={`relative isolate flex min-h-0 flex-1 flex-col${content ? "" : " px-4"}`}>
       {content ??
         (demo ? (
           <DemoConversation userId={userId} timeZone={timeZone} />
@@ -56,68 +59,63 @@ export function AgentChatPane({
         ))}
     </div>
   );
+  const label = compact || collapsed ? "Open agent chat" : "Hide agent chat";
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      title={label}
+      {...(!compact && {
+        "aria-expanded": !collapsed,
+        "aria-controls": collapsed ? undefined : "agent-chat-pane",
+        onClick: toggle,
+      })}
+    >
+      <PanelLeftIcon aria-hidden="true" className="rotate-180" />
+    </Button>
+  );
   if (compact)
     return (
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>
-          <Button
-            className="fixed bottom-24 right-3 z-20"
-            variant="secondary"
-            aria-label="Open agent chat"
-          >
-            <SparklesIcon />
-            Chat
-          </Button>
-        </SheetTrigger>
+        {triggerTarget &&
+          createPortal(<SheetTrigger asChild>{trigger}</SheetTrigger>, triggerTarget)}
         <SheetContent className="gap-0 pt-12" aria-describedby={undefined}>
           <SheetTitle className="sr-only">Agent chat</SheetTitle>
           {conversation}
         </SheetContent>
       </Sheet>
     );
-  if (collapsed)
-    return (
-      <aside className="agent-chat-preview sticky top-0 p-1 self-start">
-        <Button variant="ghost" size="icon" onClick={toggle} aria-label="Open agent chat">
-          <SparklesIcon />
-        </Button>
-      </aside>
-    );
   return (
-    <aside
-      id="agent-chat-pane"
-      style={{ width: `min(${width}px, 38vw)` }}
-      aria-label="Agent chat"
-      className="agent-chat-preview sticky top-0 flex h-dvh min-w-0 flex-col bg-background"
-    >
-      <SidebarCollapseHandle
-        className="agent-chat-resize"
-        reversed
-        controls="agent-chat-pane"
-        label="Resize agent chat"
-        collapsedWidth={240}
-        expandedWidth={560}
-        width={width}
-        onResize={(next, persist) => {
-          setWidth(next);
-          if (persist) savePanePreference("agent-chat-width", String(next));
-        }}
-      />
-      <h2 className="flex h-[3.25rem] shrink-0 items-center gap-2 px-4 text-sm font-semibold">
-        <SparklesIcon className="size-4" />
-        Agent chat
-        <Button
-          className="ml-auto text-muted-foreground"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Hide agent chat"
-          title="Hide agent chat"
-          onClick={toggle}
+    <>
+      {triggerTarget && createPortal(trigger, triggerTarget)}
+      {!collapsed && (
+        <aside
+          id="agent-chat-pane"
+          style={{ width: `min(${width}px, 38vw)` }}
+          aria-label="Agent chat"
+          className="agent-chat-preview sticky top-0 flex h-dvh min-w-0 flex-col bg-background"
         >
-          <PanelLeftIcon aria-hidden="true" className="rotate-180" />
-        </Button>
-      </h2>
-      {conversation}
-    </aside>
+          <SidebarCollapseHandle
+            className="agent-chat-resize"
+            reversed
+            controls="agent-chat-pane"
+            label="Resize agent chat"
+            collapsedWidth={240}
+            expandedWidth={560}
+            width={width}
+            onResize={(next, persist) => {
+              setWidth(next);
+              if (persist) savePanePreference("agent-chat-width", String(next));
+            }}
+          />
+          <h2 className="agent-chat-toolbar gap-2 text-sm font-semibold">
+            <SparklesIcon className="size-4" />
+            Agent chat
+          </h2>
+          {conversation}
+        </aside>
+      )}
+    </>
   );
 }

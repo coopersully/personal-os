@@ -1,17 +1,26 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AgentChatPane } from "./agent-chat-pane.js";
 
-const pane = (
-  <AgentChatPane
-    content={<textarea aria-label="Message the manager" />}
-    userId="owner"
-    timeZone="UTC"
-    demo={false}
-  />
-);
+function TestPane() {
+  const [target, setTarget] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <nav ref={setTarget} />
+      <AgentChatPane
+        content={<textarea aria-label="Message the manager" />}
+        triggerTarget={target}
+        userId="owner"
+        timeZone="UTC"
+        demo={false}
+      />
+    </>
+  );
+}
+const pane = <TestPane />;
 function chatWidth() {
   return screen.getByRole("separator", { name: "Resize agent chat" });
 }

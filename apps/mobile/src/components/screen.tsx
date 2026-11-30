@@ -20,6 +20,7 @@ export function Screen({
   edgeToEdge = false,
   backgroundColor,
   bounces = true,
+  fadingScrollbar = false,
   tabBar = false,
   onScroll,
   onRefresh,
@@ -29,6 +30,7 @@ export function Screen({
   edgeToEdge?: boolean;
   backgroundColor?: string;
   bounces?: boolean;
+  fadingScrollbar?: boolean;
   /** The page sits inside native tabs, whose floating bar covers the bottom of the page. */
   tabBar?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
@@ -64,6 +66,9 @@ export function Screen({
             {scroll ? (
               <ScrollView
                 bounces={bounces}
+                {...(Platform.OS === "web" && fadingScrollbar
+                  ? { dataSet: { fadingScroll: "" } }
+                  : {})}
                 refreshControl={
                   onRefresh ? (
                     <PageRefreshControl onRefresh={onRefresh} offset={headerInset} />

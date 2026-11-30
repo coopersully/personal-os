@@ -1004,8 +1004,15 @@ test("Finance consolidates contextual controls and preserves responsive creation
         await resize.press("ArrowLeft");
         await expect.poll(async () => (await create.boundingBox())?.x).toBeLessThan(before.x);
         await expectFloatingActionInWorkspace(create);
-        await chat.getByRole("button", { name: "Hide agent chat" }).click();
+        const workspace = page.locator(".app-shell > .workspace");
+        const docked = await workspace.boundingBox();
+        const pane = await chat.boundingBox();
+        if (!docked || !pane) throw new Error("Docked workspace geometry is missing");
+        await header.getByRole("button", { name: "Hide agent chat" }).click();
         await expect(chat).toHaveCount(0);
+        await expect
+          .poll(async () => (await workspace.boundingBox())?.width)
+          .toBeCloseTo(docked.width + pane.width, 0);
         await expectFloatingActionInWorkspace(create);
         await page.getByRole("button", { name: "Open agent chat" }).click();
         await resize.press("ArrowRight");

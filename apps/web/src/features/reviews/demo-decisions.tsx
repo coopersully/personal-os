@@ -84,8 +84,6 @@ function readMarks(key: string): Marks {
 function DecisionCard({
   userId,
   item,
-  stacked,
-  nextItem,
   replyRef,
   busy,
   onAnswer,
@@ -93,9 +91,7 @@ function DecisionCard({
 }: {
   item: Decision;
   userId: string;
-  stacked: boolean;
   replyRef?: Ref<ChatDecision> | undefined;
-  nextItem?: Decision | undefined;
   busy: boolean;
   onAnswer: (answer: string) => void;
   onChanged: () => Promise<void>;
@@ -112,24 +108,12 @@ function DecisionCard({
       ) ?? null;
     setPanel(value);
   }
-  const nextIsAttention = nextItem?.record?.id.startsWith("attention:");
-  const nextIsRule = nextItem?.id.startsWith("mail-rule:");
   const props = {
     decisionId: markKey(item),
     replyRef,
     domain: item.domain,
     title: item.title,
     summary: item.summary,
-    stacked,
-    nextCard: nextItem && {
-      ...nextItem,
-      title: nextIsRule ? `Turn on ${nextItem.title.replace(/^Review /, "")}?` : nextItem.title,
-      sample: !!nextItem.choices,
-      primary:
-        nextItem.choices?.[0] ?? (nextIsRule ? "Accept" : nextIsAttention ? "Resolve" : "Review"),
-      secondary:
-        nextItem.choices?.[1] ?? (nextIsRule ? "Decline" : nextIsAttention ? "Dismiss" : "Context"),
-    },
   };
   if (item.id === "sample-money")
     return (
@@ -298,6 +282,7 @@ export function DemoDecisions({
   workspace,
   stack = false,
   chat = false,
+  onDecision,
   replyRef,
 }: {
   userId: string;
@@ -305,6 +290,7 @@ export function DemoDecisions({
   workspace?: AgentAccessDomain;
   stack?: boolean;
   chat?: boolean;
+  onDecision?: (domain: AgentAccessDomain | null, count: number) => void;
   replyRef?: Ref<ChatDecision>;
 }) {
   const client = useQueryClient();
@@ -379,6 +365,9 @@ export function DemoDecisions({
     items.findIndex((item) => item.id === selected),
   );
   const current = items[index];
+  useEffect(() => {
+    onDecision?.(current?.domain ?? null, items.length);
+  }, [current?.domain, items.length, onDecision]);
   function save(item: Decision, mark: Mark) {
     try {
       const next = { ...readMarks(storageKey), [markKey(item)]: mark };
@@ -460,8 +449,6 @@ export function DemoDecisions({
             item={item}
             userId={userId}
             replyRef={chat ? replyRef : undefined}
-            stacked={stack && items.length > 1}
-            nextItem={items[(index + 1) % items.length]}
             busy={busy}
             onAnswer={(answer) => save(item, { answer })}
             onChanged={refreshReviews}

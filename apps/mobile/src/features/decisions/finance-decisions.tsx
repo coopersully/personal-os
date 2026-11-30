@@ -9,9 +9,11 @@ import {
 } from "@personal-os/api-client/decisions";
 import type { MailRule, ScheduleProposal, WorkspaceDecisionRef } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { type Ref, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
+import { CardActionsDropdown } from "../../components/dashboard-ui";
+import { CardHeaderActions } from "../../components/card-header-actions";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
@@ -31,7 +33,11 @@ type Decision = WorkspaceDecisionRef &
     | { workspace: "finances"; review: FinanceDecision }
     | { workspace: "tasks" | "calendar"; schedule: ScheduleProposal }
   );
+export type DecisionContext = { key: string; label: string; color: string; count: number };
 type Props = {
+  onEmptyChange?: (empty: boolean) => void;
+  onDecision?: (value: DecisionContext | null) => void;
+  joined?: boolean;
   replyRef?: Ref<FinanceDecisionReply>;
   list?: boolean;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
@@ -64,7 +70,14 @@ export function FinanceDecisions(props: Props) {
   );
 }
 
-export function WorkspaceDecisions({ replyRef, list = false, workspace }: Props) {
+export function WorkspaceDecisions({
+  replyRef,
+  list = false,
+  workspace,
+  onEmptyChange,
+  onDecision,
+  joined,
+}: Props) {
   const { api, owner } = useFinance();
   const client = useQueryClient(),
     t = useTheme();
@@ -156,6 +169,34 @@ export function WorkspaceDecisions({ replyRef, list = false, workspace }: Props)
   );
   const top = rows[index],
     next = rows.length > 1 ? rows[(index + 1) % rows.length] : undefined;
+  const key = top && refId(top);
+  const label =
+    top &&
+    [
+      title(top),
+      "schedule" in top
+        ? top.schedule.title
+        : "review" in top
+          ? top.review.transaction.merchant
+          : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const color = top && workspaceColor(t, top.workspace);
+  useLayoutEffect(() => {
+    onDecision?.(key && label && color ? { key, label, color, count: rows.length } : null);
+    return () => onDecision?.(null);
+  }, [onDecision, key, label, color, rows.length]);
+  const empty =
+    !rows.length &&
+    deferrals.isSuccess &&
+    (!show("finances") || finance.isSuccess) &&
+    (!show("tasks") || tasks.isSuccess) &&
+    (!show("calendar") || calendar.isSuccess) &&
+    (!show("mail") || mail.isSuccess);
+  useEffect(() => {
+    onEmptyChange?.(empty);
+  }, [onEmptyChange, empty]);
   async function defer(card: Decision) {
     if (deferring || !deferrals.data) return;
     setDeferring(true);
@@ -193,41 +234,39 @@ export function WorkspaceDecisions({ replyRef, list = false, workspace }: Props)
           <View key={refId(card)} style={{ gap: 4 }}>
             <DecisionCard
               card={card}
-              next={!list ? next : undefined}
+              joined={!!joined}
               replyRef={replyRef}
               refresh={refresh}
+              moreActions={
+                <CardActionsDropdown
+                  label="More decision actions"
+                  actions={[
+                    {
+                      id: "tomorrow",
+                      label: "Remind me tomorrow",
+                      icon: "clock",
+                      disabled: deferring,
+                      onPress: () => void defer(card),
+                    },
+                    ...(!list && next
+                      ? [
+                          {
+                            id: "next",
+                            label: `Next · ${index + 1} of ${rows.length}`,
+                            icon: "chevron" as const,
+                            onPress: () => setSelected(next.id),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              }
             />
-            <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={deferring}
-                onPress={() => void defer(card)}
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <Text style={{ color: t.secondary }}>Remind me tomorrow</Text>
-              </Pressable>
-              {!list && next && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setSelected(next.id)}
-                  style={{ minHeight: 44, justifyContent: "center" }}
-                >
-                  <Text style={{ color: t.ink }}>
-                    Next · {index + 1} of {rows.length}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
           </View>
         ))}
-        {!rows.length &&
-          !replyRef &&
-          (!show("finances") || finance.isSuccess) &&
-          (!show("tasks") || tasks.isSuccess) &&
-          (!show("calendar") || calendar.isSuccess) &&
-          (!show("mail") || mail.isSuccess) && (
-            <Text style={{ color: t.secondary }}>No decisions waiting.</Text>
-          )}
+        {empty && !replyRef && (
+          <Text style={{ color: t.secondary, padding: 8 }}>No decisions waiting.</Text>
+        )}
       </View>
     </ReadState>
   );
@@ -235,12 +274,14 @@ export function WorkspaceDecisions({ replyRef, list = false, workspace }: Props)
 
 function DecisionCard({
   card,
-  next,
+  joined,
   replyRef,
+  moreActions,
   refresh,
 }: {
   card: Decision;
-  next: Decision | undefined;
+  joined: boolean;
+  moreActions: React.ReactNode;
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
 }) {
@@ -280,7 +321,6 @@ function DecisionCard({
     busy = useRef(false);
   const [drag] = useState(() => new Animated.Value(0)),
     width = useRef(300);
-  const [tilt] = useState(() => (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random()));
   const scope = useRef(owner);
   useEffect(() => {
     scope.current = owner;
@@ -361,124 +401,162 @@ function DecisionCard({
   });
   return (
     <View
-      style={{ overflow: "hidden", paddingVertical: next ? 6 : 0 }}
       onLayout={(e) => {
         width.current = e.nativeEvent.layout.width;
       }}
     >
-      {next && (
-        <View
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          pointerEvents="none"
+      <View style={{ overflow: "hidden" }}>
+        <Animated.View
+          {...pan.panHandlers}
           style={{
-            position: "absolute",
-            top: 8,
-            bottom: 2,
-            left: 0,
-            right: 0,
+            paddingHorizontal: 16,
+            paddingTop: 8,
+            paddingBottom: 12,
+            gap: 8,
+            borderWidth: joined ? 0 : 1,
+            borderColor: color,
             borderRadius: 14,
-            borderWidth: 1,
-            borderColor: workspaceColor(t, next.workspace),
-            backgroundColor: t.surface,
-            padding: 16,
-            transform: [{ rotate: `${tilt}deg` }],
+            backgroundColor: drag.interpolate({
+              inputRange: [-90, 0, 90],
+              outputRange: [
+                t.dark ? "#442932" : "#ffebec",
+                t.surface,
+                t.dark ? "#173b2a" : "#e4f1e8",
+              ],
+              extrapolate: "clamp",
+            }),
+            transform: [{ translateX: drag }],
           }}
         >
-          <Text style={{ color: t.ink, fontWeight: "600" }}>{title(next)}</Text>
-        </View>
-      )}
-      <Animated.View
-        {...pan.panHandlers}
-        style={{
-          padding: 16,
-          gap: 8,
-          borderWidth: 1,
-          borderColor: color,
-          borderRadius: 14,
-          backgroundColor: drag.interpolate({
-            inputRange: [-90, 0, 90],
-            outputRange: [
-              t.dark ? "#442932" : "#ffebec",
-              t.surface,
-              t.dark ? "#173b2a" : "#e4f1e8",
-            ],
-            extrapolate: "clamp",
-          }),
-          transform: [{ translateX: drag }],
-        }}
-      >
-        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-          <Icon name={card.workspace} color={color} size={18} />
-          <Text
-            accessibilityRole="header"
-            style={{ color: t.ink, fontWeight: "600", fontSize: 17, flexShrink: 1 }}
+          <View
+            style={{
+              flexDirection: "row",
+              gap: 8,
+              alignItems: "flex-start",
+            }}
           >
-            {title(card)}
-          </Text>
-        </View>
-        {card.workspace === "finances" ? (
-          <>
-            <Text style={{ color: t.ink }}>
-              {card.review.transaction.merchant} ·{" "}
-              {formatMoney(card.review.transaction.amount, card.review.transaction.currencyCode)}
-            </Text>
-            <Text style={{ color: t.secondary }}>
-              {card.review.transaction.accountName} · {card.review.transaction.date}
-            </Text>
-            {card.review.note && (
-              <Text style={{ color: t.secondary }}>Your note · {card.review.note}</Text>
-            )}
-            <FinanceChoiceEditor
-              key={card.review.transaction.revision}
-              review={card.review}
-              refresh={refresh}
-            />
-            {card.review.proposal.type === "classify_transaction" && (
-              <Text style={{ color: t.secondary }}>{card.review.proposal.meaning}</Text>
-            )}
-          </>
-        ) : "schedule" in card ? (
-          <>
-            <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
-            {card.schedule.previousAt && (
-              <Text style={{ color: t.secondary }}>
-                Currently {timeLabel(card.schedule.previousAt, card.schedule.timezone)}
-              </Text>
-            )}
-            <Text style={{ color: t.secondary }}>{card.schedule.reason}</Text>
-          </>
-        ) : (
-          <>
-            <RuleEvidence rule={card.rule} preview={preview.data} setup={mailSetup.data} />
-            <ReadState query={preview}>{null}</ReadState>
-            <ReadState query={mailSetup}>{null}</ReadState>
-            <ReadState query={profile}>{null}</ReadState>
-            {profile.isSuccess && !canAccept && preview.isSuccess && mailSetup.isSuccess && (
-              <Text style={{ color: t.secondary }}>
-                Check the Mail profile and rule preview before enabling.
-              </Text>
-            )}
-          </>
-        )}
-        <View style={{ flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
-          {(["decline", "accept"] as const).map((side) => (
-            <Pressable
-              key={side}
-              accessibilityRole="button"
-              disabled={pending || (side === "accept" && !canAccept)}
-              onPress={() => void run(side)}
+            <View style={{ height: 28, justifyContent: "center" }}>
+              <Icon name={card.workspace} color={color} size={18} />
+            </View>
+            <Text
+              accessibilityRole="header"
               style={{
-                paddingHorizontal: 14,
-                minHeight: 44,
-                justifyContent: "center",
-                borderRadius: 8,
-                backgroundColor: side === "accept" ? color : t.canvas,
-                opacity: side === "accept" && !canAccept ? 0.5 : 1,
+                color: t.secondary,
+                fontWeight: "600",
+                fontSize: 14,
+                paddingVertical: 4,
+                lineHeight: 20,
+                flex: 1,
               }}
             >
-              <Text style={{ color: side === "accept" ? t.white : t.ink, fontWeight: "600" }}>
+              {title(card)}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              {moreActions}
+              <CardHeaderActions />
+            </View>
+          </View>
+          {card.workspace === "finances" ? (
+            <>
+              <Text style={{ color: t.ink }}>
+                {card.review.transaction.merchant} ·{" "}
+                {formatMoney(card.review.transaction.amount, card.review.transaction.currencyCode)}
+              </Text>
+              <Text style={{ color: t.secondary }}>
+                {card.review.transaction.accountName} · {card.review.transaction.date}
+              </Text>
+              {card.review.note && (
+                <Text style={{ color: t.secondary }}>Your note · {card.review.note}</Text>
+              )}
+              <FinanceChoiceEditor
+                key={card.review.transaction.revision}
+                review={card.review}
+                refresh={refresh}
+              />
+              {card.review.proposal.type === "classify_transaction" && (
+                <Text style={{ color: t.secondary }}>{card.review.proposal.meaning}</Text>
+              )}
+            </>
+          ) : "schedule" in card ? (
+            <>
+              <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
+              {card.schedule.previousAt && (
+                <Text style={{ color: t.secondary }}>
+                  Currently {timeLabel(card.schedule.previousAt, card.schedule.timezone)}
+                </Text>
+              )}
+              <Text style={{ color: t.secondary }}>{card.schedule.reason}</Text>
+            </>
+          ) : (
+            <>
+              <RuleEvidence rule={card.rule} preview={preview.data} setup={mailSetup.data} />
+              <ReadState query={preview}>{null}</ReadState>
+              <ReadState query={mailSetup}>{null}</ReadState>
+              <ReadState query={profile}>{null}</ReadState>
+              {profile.isSuccess && !canAccept && preview.isSuccess && mailSetup.isSuccess && (
+                <Text style={{ color: t.secondary }}>
+                  Check the Mail profile and rule preview before enabling.
+                </Text>
+              )}
+            </>
+          )}
+          <View style={{ flexDirection: "row", gap: 8, justifyContent: "space-between" }}>
+            {(["decline", "accept"] as const).map((side) => (
+              <Pressable
+                key={side}
+                accessibilityRole="button"
+                disabled={pending || (side === "accept" && !canAccept)}
+                onPress={() => void run(side)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  alignItems: "center",
+                  paddingHorizontal: 10,
+                  minHeight: 44,
+                  justifyContent: "center",
+                  borderRadius: 8,
+                  backgroundColor: side === "accept" ? color : t.canvas,
+                  opacity: side === "accept" && !canAccept ? 0.5 : 1,
+                }}
+              >
+                <Text style={{ color: side === "accept" ? t.white : t.ink, fontWeight: "600" }}>
+                  {side === "accept"
+                    ? card.workspace === "tasks"
+                      ? "Schedule"
+                      : card.workspace === "calendar"
+                        ? "Move"
+                        : "Accept"
+                    : "schedule" in card
+                      ? "Keep"
+                      : "Decline"}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {(["decline", "accept"] as const).map((side) => (
+            <Animated.View
+              key={side}
+              accessible={false}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                top: 12,
+                ...(side === "accept" ? { left: 12 } : { right: 12 }),
+                padding: 8,
+                borderRadius: 8,
+                backgroundColor: t.canvas,
+                opacity: drag.interpolate({
+                  inputRange: side === "accept" ? [12, 70] : [-70, -12],
+                  outputRange: side === "accept" ? [0, 1] : [1, 0],
+                  extrapolate: "clamp",
+                }),
+              }}
+            >
+              <Text
+                style={{ fontWeight: "700", color: side === "accept" ? t.success : t.destructive }}
+              >
                 {side === "accept"
                   ? card.workspace === "tasks"
                     ? "Schedule"
@@ -489,46 +567,10 @@ function DecisionCard({
                     ? "Keep"
                     : "Decline"}
               </Text>
-            </Pressable>
+            </Animated.View>
           ))}
-        </View>
-        {(["decline", "accept"] as const).map((side) => (
-          <Animated.View
-            key={side}
-            accessible={false}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-            pointerEvents="none"
-            style={{
-              position: "absolute",
-              top: 12,
-              ...(side === "accept" ? { left: 12 } : { right: 12 }),
-              padding: 8,
-              borderRadius: 8,
-              backgroundColor: t.canvas,
-              opacity: drag.interpolate({
-                inputRange: side === "accept" ? [12, 70] : [-70, -12],
-                outputRange: side === "accept" ? [0, 1] : [1, 0],
-                extrapolate: "clamp",
-              }),
-            }}
-          >
-            <Text
-              style={{ fontWeight: "700", color: side === "accept" ? t.success : t.destructive }}
-            >
-              {side === "accept"
-                ? card.workspace === "tasks"
-                  ? "Schedule"
-                  : card.workspace === "calendar"
-                    ? "Move"
-                    : "Accept"
-                : "schedule" in card
-                  ? "Keep"
-                  : "Decline"}
-            </Text>
-          </Animated.View>
-        ))}
-      </Animated.View>
+        </Animated.View>
+      </View>
     </View>
   );
 }

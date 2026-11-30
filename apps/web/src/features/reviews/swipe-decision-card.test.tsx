@@ -11,7 +11,6 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
       domain="mail"
       title="Highlight this thread?"
       summary="Two replies."
-      stacked
       disabled={false}
       primary={{ label: "Highlight", run: yes }}
       secondary={{ label: "Keep as is", run: no }}
@@ -24,8 +23,8 @@ it("maps buttons and completed horizontal drags to the same choices", () => {
     Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
     fireEvent(card, event);
   }
-  const backing = card.previousElementSibling;
-  expect(backing?.className).toBe("decision-back");
+  const backing = card.closest(".decision-swipe-track")?.previousElementSibling ?? null;
+  expect(backing).toBeNull();
   for (const [x, y] of [
     [120, 1],
     [-120, 1],

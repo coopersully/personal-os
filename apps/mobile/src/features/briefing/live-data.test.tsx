@@ -56,13 +56,13 @@ vi.mock("../auth/context", () => ({
         updateMorningTime: h.updateMorningTime,
         listGoals: h.read,
         listTaskWorkspace: h.read,
-        getFinanceReviewQueue: h.read,
+        getFinanceSpending: h.read,
         getFinanceBudgetStatus: h.read,
         listFinanceRecurringOccurrences: h.read,
         listFinanceActivity: h.read,
         listEvents: h.read,
         listCalendars: h.read,
-        listAttentionItems: h.read,
+        listMailThreadSummaries: h.read,
         getMailSetupContext: () => h.read().then(() => ({ accounts: [] })),
         getMailThread: h.thread,
       }),
@@ -265,7 +265,7 @@ it("reads Calendar and Mail for the account's day and resolves a conversation wi
     from: expect.stringMatching(/T00:00:00/),
     to: expect.stringMatching(/T00:00:00/),
   });
-  expect(h.read).toHaveBeenCalledWith({ domain: "mail", status: "open", limit: 100 });
+  expect(h.read).toHaveBeenCalledWith({ mailboxRole: "inbox", unread: true, limit: 20 });
   fireEvent.click(screen.getByText("Open mail"));
   expect(h.loading).toHaveBeenCalledWith("Opening conversation…", { id: "today-mail-open-owner" });
   expect(await screen.findByText(/Fare approval/)).toBeVisible();

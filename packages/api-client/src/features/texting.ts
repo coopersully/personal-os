@@ -30,6 +30,7 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
         ready: boolean;
         local: boolean;
         thinking: boolean;
+        nextCheckAt?: string;
         queued: number;
         messages: TextMessage[];
         before: string | null;

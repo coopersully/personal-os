@@ -11,6 +11,7 @@ export const todayCardLabels = {
   goals: "Goal progress",
   note: "Manager note",
   review: "Day in review",
+  upcomingMoney: "Coming up",
 } as const;
 export type TodayCard = keyof typeof todayCardLabels;
 export const todayCardSchema = z.enum(Object.keys(todayCardLabels) as [TodayCard, ...TodayCard[]]);
@@ -29,6 +30,11 @@ export const todayPreferenceSchema = z
     ...version,
     card: todayCardSchema,
     action: z.enum(["show", "hide", "always", "auto", "pin", "unpin"]),
+    slot: z
+      .int()
+      .min(0)
+      .max(todayCards.length - 1)
+      .optional(),
   })
   .strict();
 export const todayPublicationSchema = z
@@ -102,7 +108,7 @@ export function resolveTodayDashboard(
   };
 }
 export const defaultTodayComposition: TodayComposition = {
-  cards: ["decisions", "schedule", "tasks", "mail", "money", "review"],
+  cards: ["decisions", "schedule", "tasks", "mail", "money", "review", "upcomingMoney"],
   reason: "morning",
   summaries: {},
 };

@@ -8,6 +8,10 @@
       "types": "./types/expo-host.d.ts",
       "default": "./src/expo-host.tsx"
     },
+    "./dashboard-ui": {
+      "types": "./types/dashboard-ui.d.ts",
+      "default": "./src/components/dashboard-ui.tsx"
+    },
     "./message-markdown": {
       "types": "./types/message-markdown.d.ts",
       "default": "./src/features/texting/message-markdown.tsx"

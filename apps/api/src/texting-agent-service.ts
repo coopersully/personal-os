@@ -228,6 +228,12 @@ export function createTextingAgentService(options: {
         enabled: Boolean(authority.settings),
         scheduleId: authority.settings?.scheduleId ?? null,
         readiness: authority.readiness,
+        nextCheckAt:
+          authority.readiness === "ready" &&
+          authority.schedule?.schedule.nextExpectedAt &&
+          Date.parse(authority.schedule.schedule.nextExpectedAt) > now().getTime()
+            ? authority.schedule.schedule.nextExpectedAt
+            : null,
         pendingCount: pending?.value ?? 0,
         routines: schedules
           .filter(

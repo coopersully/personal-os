@@ -55,7 +55,6 @@ function setup(reason: string, id = "finance-review:r", to = "/finances/review/l
           userId="demo"
           onChanged={changed}
           disabled={false}
-          stacked={false}
         />
       </MemoryRouter>
     </QueryClientProvider>,

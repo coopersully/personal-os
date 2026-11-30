@@ -14,6 +14,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
+import { spendingRange } from "../finances/spending-math";
+import { actOnItem, useTaskAction } from "../tasks/data";
+import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { upcomingScope } from "../finances/presentation";
 
 export function useTodayData() {
@@ -53,7 +56,7 @@ export function useTodayData() {
   const [savingCard, setSavingCard] = useState(false);
   const savePreference = async (
     change:
-      | { card: TodayCard; action: TodayPreference["action"] }
+      | { card: TodayCard; action: TodayPreference["action"]; slot?: number }
       | { morningHour: number }
       | { weeklyReviewEnabled: boolean },
   ) => {
@@ -77,13 +80,14 @@ export function useTodayData() {
       setSavingCard(false);
     }
   };
-  const saveCard = (card: TodayCard, action: TodayPreference["action"]) =>
-    savePreference({ card, action });
+  const saveCard = (card: TodayCard, action: TodayPreference["action"], slot?: number) =>
+    savePreference({ card, action, ...(slot !== undefined ? { slot } : {}) });
   const saveMorningHour = (morningHour: number) => savePreference({ morningHour });
   const tasks = useQuery({
     ...common,
     queryKey: ["today", owner, "tasks", range?.from],
-    queryFn: () => api.listTaskWorkspace({ view: "today", status: "open", sort: "auto", limit: 3 }),
+    queryFn: () =>
+      api.listTaskWorkspace({ view: "today", status: "open", sort: "auto", limit: 100 }),
   });
   const overdue = useQuery({
     ...common,
@@ -91,16 +95,41 @@ export function useTodayData() {
     queryFn: () =>
       api.listTaskWorkspace({ view: "today", status: "open", due: "overdue", limit: 1 }),
   });
-  const nextTasks = useQuery({
+  const taskAction = useTaskAction();
+  const complete = (item: TaskWorkspaceItem) =>
+    taskAction.run(
+      "Completing item…",
+      async () => {
+        await actOnItem(api, item, "complete");
+        await Promise.all([tasks.refetch(), overdue.refetch()]);
+      },
+      undefined,
+      undefined,
+      () => ({ message: "Item completed" }),
+    );
+  function readSpending(period: "month" | "week") {
+    if (!range || !timezone) throw new Error("Timezone missing");
+    const scope = {
+      ...spendingRange(period, range.from, "monday"),
+      through: range.from,
+      timezone,
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost" as const,
+      includePending: true,
+      subtractRefunds: true,
+    };
+    return api.getFinanceSpending({ scope, grouping: "categories", includeUncategorized: true });
+  }
+  const month = useQuery({
     ...common,
-    queryKey: ["today", owner, "upcoming", range?.from],
-    queryFn: () =>
-      api.listTaskWorkspace({ view: "upcoming", status: "open", sort: "date", limit: 3 }),
+    queryKey: ["today", owner, "spending", "categories", "month", timezone, range?.from],
+    queryFn: () => readSpending("month"),
   });
-  const reviews = useQuery({
+  const week = useQuery({
     ...common,
-    queryKey: ["finances", owner, "reviews"],
-    queryFn: () => api.getFinanceReviewQueue(),
+    queryKey: ["today", owner, "spending", "categories", "week", timezone, range?.from],
+    queryFn: () => readSpending("week"),
   });
   const budgets = useQuery({
     ...common,
@@ -136,8 +165,8 @@ export function useTodayData() {
   });
   const mail = useQuery({
     ...common,
-    queryKey: ["today", owner, "mail-attention"],
-    queryFn: () => api.listAttentionItems({ domain: "mail", status: "open", limit: 100 }),
+    queryKey: ["today", owner, "unread-inbox"],
+    queryFn: () => api.listMailThreadSummaries({ mailboxRole: "inbox", unread: true, limit: 20 }),
   });
   const mailAccounts = useQuery({
     ...common,
@@ -150,8 +179,8 @@ export function useTodayData() {
     goals,
     tasks,
     overdue,
-    nextTasks,
-    reviews,
+    month,
+    week,
     budgets,
     upcoming,
     activity,
@@ -254,6 +283,8 @@ export function useTodayData() {
     saveMorningHour,
     saveWeeklyPreference: (weeklyReviewEnabled: boolean) => savePreference({ weeklyReviewEnabled }),
     savingCard,
+    complete,
+    completing: taskAction.pending,
     owner,
     timezone,
     now,
@@ -261,8 +292,8 @@ export function useTodayData() {
     start,
     tasks,
     overdue,
-    nextTasks,
-    reviews,
+    month,
+    week,
     budgets,
     upcoming,
     activity,

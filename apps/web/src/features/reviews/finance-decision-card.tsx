@@ -200,10 +200,7 @@ async function loadDecision(item: AgentAccessWorkItem): Promise<Decision> {
   };
 }
 
-type Props = Pick<
-  ComponentProps<typeof SwipeDecisionCard>,
-  "stacked" | "nextCard" | "replyRef" | "disabled"
-> & {
+type Props = Pick<ComponentProps<typeof SwipeDecisionCard>, "replyRef" | "disabled"> & {
   item: AgentAccessWorkItem;
   userId: string;
   onChanged: () => Promise<void>;

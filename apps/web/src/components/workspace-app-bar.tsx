@@ -12,6 +12,7 @@ export type WorkspaceAppBarWorkspace = WorkspaceId | "account" | "messages";
  */
 export function WorkspaceAppBar({
   actions,
+  actionsRef,
   compact = false,
   attention,
   primaryActions,
@@ -21,6 +22,7 @@ export function WorkspaceAppBar({
   workspace,
 }: {
   actions?: ReactNode;
+  actionsRef?: (element: HTMLDivElement | null) => void;
   compact?: boolean;
   attention?: ReactNode;
   primaryActions?: ReactNode;
@@ -56,7 +58,11 @@ export function WorkspaceAppBar({
           <WorkspaceHeaderControlsSlot />
         </div>
       ) : null}
-      <div className="workspace-app-bar__actions" data-slot="workspace-app-bar-actions">
+      <div
+        ref={actionsRef}
+        className="workspace-app-bar__actions"
+        data-slot="workspace-app-bar-actions"
+      >
         {actions}
         {attention}
         {primaryActions ? (

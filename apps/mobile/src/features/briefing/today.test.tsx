@@ -27,10 +27,15 @@ vi.mock("react-native", async () => {
       children,
       onLayout,
       accessibilityLabel,
-    }: PropsWithChildren<{ accessibilityLabel?: string; onLayout?: (event: unknown) => void }>) => (
+      nativeID,
+    }: PropsWithChildren<{
+      nativeID?: string;
+      accessibilityLabel?: string;
+      onLayout?: (event: unknown) => void;
+    }>) => (
       <div>
         {children}
-        {onLayout && accessibilityLabel !== "Today cards" && (
+        {onLayout && !nativeID && accessibilityLabel !== "Today cards" && (
           <button
             type="button"
             onClick={() => onLayout({ nativeEvent: { layout: { height: 320 } } })}
@@ -490,6 +495,8 @@ it("briefs a day with events and attention mail and opens each row's native deta
   };
   h.readMailThread.mockResolvedValueOnce(null).mockResolvedValueOnce({ subject: "Fare approval" });
   render(<TodayHome />);
+  expect(screen.queryByText("Untitled event")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Today’s events details" }));
   const rows = screen.getAllByRole("button").map((row) => row.textContent);
   const order = ["Standup", "Dentist", "Untitled event", "Approve the fare", "Board packet"].map(
     (title) => rows.findIndex((row) => row?.includes(title)),
@@ -511,7 +518,7 @@ it("briefs a day with events and attention mail and opens each row's native deta
     expect(screen.queryByText(hidden)).toBeNull();
   expect(screen.getByRole("button", { name: /Approve the fare.*Critical/ })).toBeVisible();
   expect(screen.getByText(`${"x".repeat(137)}…`)).toBeVisible();
-  expect(screen.getByText(/Tasks, Calendar, Mail & Finances/)).toBeVisible();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
 
   fireEvent.click(screen.getByRole("button", { name: /Dentist/ }));
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "later" } });
@@ -626,7 +633,7 @@ it("tells an empty day and a clear inbox apart from Calendar and Mail that are n
   view.rerender(<TodayHome />);
   expect(screen.queryByText("Nothing scheduled today.")).toBeNull();
   expect(screen.queryByText("No mail needs you right now.")).toBeNull();
-  expect(screen.getByText(/Updated .* · Tasks & Finances/)).toBeVisible();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Add a calendar/ }));
   expect(h.push).toHaveBeenLastCalledWith("/settings");
   fireEvent.click(screen.getByRole("button", { name: /Connect a mail account/ }));

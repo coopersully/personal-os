@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   type Database,
+  financeAccounts,
+  financeProviderItems,
   financeBudgetAllocations,
   financeBudgets,
   financeBudgetVersions,
@@ -194,6 +196,22 @@ export async function refreshQaFinanceFixtures(db: Database, now = new Date()) {
           })),
         )
         .onConflictDoNothing();
+    // The generated ledger is the source for these offline demo connections.
+    if (date > today) {
+      for (const table of [financeAccounts, financeProviderItems] as const) {
+        await tx
+          .update(table)
+          .set({ lastSyncedAt: now })
+          .where(
+            and(
+              eq(table.userId, owner),
+              like(table.providerItemId, "fixture-%"),
+              eq(table.syncState, "current"),
+              sql`(${table.lastSyncedAt} is null or ${table.lastSyncedAt} < ${new Date(now.getTime() - 12 * 60 * 60 * 1000).toISOString()}::timestamptz)`,
+            ),
+          );
+      }
+    }
     return { days, caughtUp: date > today, budgetId };
   });
   if (result?.budgetId) {

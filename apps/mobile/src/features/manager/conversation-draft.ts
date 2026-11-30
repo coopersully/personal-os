@@ -35,15 +35,24 @@ export function weeklyReply(text: string, captured: WeeklyAnchor[], current: Wee
   return anchor;
 }
 
-type DecisionIdentity = Pick<NonNullable<FinanceDecisionReply>, "id" | "verb">;
+type DecisionIdentity = Pick<NonNullable<FinanceDecisionReply>, "id" | "verb"> & {
+  key: string;
+  label: string;
+};
+export function decisionPrefix(target: Pick<DecisionIdentity, "key" | "label"> | null) {
+  return target
+    ? `Decision: ${target.label.replace(/\s+/g, " ").slice(0, 180)} [${target.key}]\n\n`
+    : "";
+}
 type Draft = {
   text: string;
+  detached: boolean;
   decision: DecisionIdentity | null;
   weekly: WeeklyAnchor[];
   attempt: { id: string; text: string; applied: boolean } | null;
 };
 function empty(): Draft {
-  return { text: "", decision: null, weekly: [], attempt: null };
+  return { text: "", detached: false, decision: null, weekly: [], attempt: null };
 }
 // One in-memory draft for this signed-in client. Never retain decision callbacks or credentials.
 export function createManagerDraft() {
@@ -80,14 +89,19 @@ export function createManagerDraft() {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        link(decision: DecisionIdentity | null) {
+          if (!valid() || busy || value.attempt) return;
+          update({ ...value, decision, detached: !decision, weekly: [] });
+        },
         change(text: string, decision: DecisionIdentity | null, weekly: WeeklyAnchor[]) {
           if (!valid() || busy) return;
           if (!text.trim()) {
-            update({ ...empty(), text });
+            update({ ...empty(), detached: value.detached, text });
             return;
           }
           update({
             text,
+            detached: value.detached,
             decision: value.text.trim() ? value.decision : decision,
             weekly: value.text.trim() ? value.weekly : weekly,
             attempt: null,
@@ -104,10 +118,14 @@ export function createManagerDraft() {
           update({ ...value, attempt });
           return attempt;
         },
-        finish(attempt: NonNullable<Draft["attempt"]>, sent: boolean) {
+        finish(attempt: NonNullable<Draft["attempt"]>, sent: boolean, retainAttempt = true) {
           if (!valid() || value.attempt !== attempt) return;
           busy = false;
-          update(sent ? empty() : { ...value });
+          update(
+            sent
+              ? { ...empty(), detached: value.detached }
+              : { ...value, attempt: retainAttempt ? attempt : null },
+          );
         },
         busy: () => valid() && busy,
       };

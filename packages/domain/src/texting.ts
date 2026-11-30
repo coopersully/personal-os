@@ -303,3 +303,30 @@ export type TextingVerificationChallenge = z.infer<typeof textingVerificationCha
 
 export * from "./notification-policy.js";
 export * from "./texting-agent.js";
+
+// Linked replies retain their decision in the transport text so external agents see the same context.
+export function splitDecisionReply(text: string) {
+  const match = /^Decision: ([^\n]+) \[[^\n]+\]\n\n/.exec(text);
+  return match
+    ? { reference: match[1]!, body: text.slice(match[0].length) }
+    : { reference: null, body: text };
+}
+
+export function nextAgentCheckLabel(
+  nextCheckAt: string | null | undefined,
+  timeZone: string,
+  now = Date.now(),
+) {
+  const at = nextCheckAt ? Date.parse(nextCheckAt) : NaN;
+  if (!(at > now)) return null;
+  return (
+    "Next check · " +
+    new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+      timeZoneName: "short",
+    }).format(at)
+  );
+}

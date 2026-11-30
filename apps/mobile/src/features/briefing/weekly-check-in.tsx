@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
+import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 export function WeeklyCheckIn() {
@@ -42,115 +43,169 @@ export function WeeklyCheckIn() {
       setSaving(false);
     }
   }
-  const button = (text: string, action: () => void) => (
-    <Pressable
-      accessibilityRole="button"
-      onPress={action}
-      style={{ minHeight: 44, justifyContent: "center" }}
-    >
-      <Text style={{ color: t.ink, fontWeight: "600" }}>{text}</Text>
-    </Pressable>
-  );
-  const line = (value: string) => (
-    <Text key={value} style={{ color: t.secondary }}>
-      {value}
-    </Text>
-  );
+  const muted = { color: t.secondary, fontSize: 13, lineHeight: 19 };
+  const heading = { color: t.ink, fontSize: 14, fontWeight: "600" as const };
+  const date = (value: string) =>
+    new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).format(
+      new Date(value + "T12:00:00Z"),
+    );
+  function goalRow(key: string, label: string, value: string) {
+    return (
+      <View
+        key={key}
+        style={{
+          flexDirection: "row",
+          gap: spacing.sm,
+          alignItems: "baseline",
+          paddingVertical: spacing.xs,
+        }}
+      >
+        <Text style={{ ...muted, flex: 1, color: t.ink }}>{label}</Text>
+        <Text style={{ ...muted, fontVariant: ["tabular-nums"] }}>{value}</Text>
+      </View>
+    );
+  }
   return (
-    <View style={{ gap: spacing.sm }}>
-      {button(open ? "Close weekly check-in" : "Weekly check-in", () => {
-        setOpen(!open);
-        setWeek(undefined);
-      })}
+    <View style={{ marginTop: spacing.sm, borderTopWidth: 1, borderTopColor: t.line }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={open ? "Close weekly check-in" : "Weekly check-in"}
+        aria-expanded={open}
+        accessibilityState={{ expanded: open }}
+        onPress={() => {
+          setOpen(!open);
+          setWeek(undefined);
+        }}
+        style={{ minHeight: 44, flexDirection: "row", gap: spacing.sm, alignItems: "center" }}
+      >
+        <Icon name="calendar" size={16} color={t.secondary} />
+        <Text style={{ ...heading, flex: 1 }}>Weekly check-in</Text>
+        <View style={{ transform: [{ rotate: open ? "-90deg" : "90deg" }] }}>
+          <Icon name="chevron" size={14} color={t.secondary} />
+        </View>
+      </Pressable>
       {open && (
-        <View
-          style={{
-            backgroundColor: t.surface,
-            padding: spacing.md,
-            borderRadius: 12,
-            gap: spacing.sm,
-          }}
-        >
+        <View style={{ gap: spacing.md, paddingBottom: spacing.xs }}>
           {review && (
             <>
-              <Text
-                accessibilityRole="header"
-                style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}
-              >
-                {review.periodStart} – {review.periodEnd}
+              <Text accessibilityRole="header" style={{ ...heading, fontSize: 16 }}>
+                {date(review.periodStart)} – {date(review.periodEnd)}
               </Text>
               {(["tasks", "reminders"] as const).map((kind) => {
                 const group = review[kind];
-                return line(
-                  group
-                    ? group.completedByEnd +
-                        " of " +
-                        group.due +
-                        " " +
-                        kind +
-                        " due completed by week’s end · " +
-                        group.completedDuringWeek +
-                        " completed that week"
-                    : kind + " unavailable",
+                return (
+                  <View key={kind} style={{ gap: 2 }}>
+                    <Text style={heading}>{kind === "tasks" ? "Tasks" : "Reminders"}</Text>
+                    <Text style={muted}>
+                      {group
+                        ? `${group.completedByEnd} of ${group.due} due items finished by week’s end. ${group.completedDuringWeek} total completed that week.`
+                        : "Unavailable"}
+                    </Text>
+                    {group && review.saved && group.due > group.completedByEnd && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={"Create follow-up for unfinished " + kind}
+                        disabled={saving}
+                        onPress={() => void carryForward(kind)}
+                        style={{
+                          alignSelf: "flex-start",
+                          minHeight: 44,
+                          alignItems: "center",
+                          flexDirection: "row",
+                          gap: spacing.xs,
+                        }}
+                      >
+                        <Icon name="add" size={14} color={t.ink} />
+                        <Text style={heading}>Create follow-up</Text>
+                      </Pressable>
+                    )}
+                  </View>
                 );
               })}
-              {line(
-                "Goal progress as of " +
-                  new Intl.DateTimeFormat(undefined, {
+              <View>
+                <Text style={heading}>Goal progress</Text>
+                <Text style={muted}>
+                  As of{" "}
+                  {new Intl.DateTimeFormat(undefined, {
                     dateStyle: "medium",
                     timeZone: review.timezone,
-                  }).format(new Date(review.observedAt)),
-              )}
-              {review.goals?.map((goal) => line(goal.title + " · " + goal.progress + "%"))}
-              {!review.goals?.length &&
-                line(review.goals ? "No active personal goals." : "Personal goals unavailable.")}
-              {review.financeGoals?.map((goal) =>
-                line(
-                  goal.name +
-                    " · " +
-                    (goal.targetAmount > 0
-                      ? Math.round((100 * goal.currentAmount) / goal.targetAmount) + "% of target"
-                      : "No target set"),
-                ),
-              )}
-              {!review.financeGoals?.length &&
-                line(
-                  review.financeGoals
-                    ? "No active financial goals."
-                    : "Financial goals unavailable.",
+                  }).format(new Date(review.observedAt))}
+                </Text>
+                {review.goals?.map((goal) => goalRow(goal.id, goal.title, goal.progress + "%"))}
+                {!review.goals?.length && (
+                  <Text style={muted}>
+                    {review.goals ? "No active personal goals." : "Personal goals unavailable."}
+                  </Text>
                 )}
-              {(["tasks", "reminders"] as const).map((kind) => {
-                const group = review[kind];
-                return (
-                  group &&
-                  group.due > group.completedByEnd && (
-                    <Pressable
-                      key={kind}
-                      accessibilityRole="button"
-                      disabled={saving}
-                      onPress={() => void carryForward(kind)}
-                      style={{ minHeight: 44, justifyContent: "center" }}
-                    >
-                      <Text style={{ color: t.ink, fontWeight: "600" }}>
-                        Create follow-up for unfinished {kind}
-                      </Text>
-                    </Pressable>
-                  )
-                );
-              })}
-              {button("Previous week", () =>
-                setWeek(localDateToIso(addLocalDays(parseLocalDate(review.periodStart), -7))),
-              )}
+              </View>
+              <View>
+                <Text style={heading}>Financial goals</Text>
+                {review.financeGoals?.map((goal) =>
+                  goalRow(
+                    goal.id,
+                    goal.name,
+                    goal.targetAmount > 0
+                      ? Math.round((100 * goal.currentAmount) / goal.targetAmount) + "% of target"
+                      : "No target set",
+                  ),
+                )}
+                {!review.financeGoals?.length && (
+                  <Text style={muted}>
+                    {review.financeGoals
+                      ? "No active financial goals."
+                      : "Financial goals unavailable."}
+                  </Text>
+                )}
+              </View>
             </>
           )}
-          {query.isPending && line("Loading check-in…")}
-          {query.isError &&
-            line(
-              query.error instanceof ApiClientError && query.error.status === 404
+          {query.isPending && <Text style={muted}>Loading check-in…</Text>}
+          {query.isError && (
+            <Text style={muted}>
+              {query.error instanceof ApiClientError && query.error.status === 404
                 ? "No saved check-in for this week."
-                : "Weekly check-in unavailable.",
-            )}
-          {week && button("Latest week", () => setWeek(undefined))}
+                : "Weekly check-in unavailable."}
+            </Text>
+          )}
+          {(review || week) && (
+            <View
+              style={{
+                minHeight: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: spacing.sm,
+                flexWrap: "wrap",
+                borderTopWidth: 1,
+                borderTopColor: t.line,
+              }}
+            >
+              {review && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Previous week"
+                  onPress={() =>
+                    setWeek(localDateToIso(addLocalDays(parseLocalDate(review.periodStart), -7)))
+                  }
+                  style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 4 }}
+                >
+                  <View style={{ transform: [{ rotate: "180deg" }] }}>
+                    <Icon name="chevron" size={14} color={t.secondary} />
+                  </View>
+                  <Text style={muted}>Previous week</Text>
+                </Pressable>
+              )}
+              {week && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setWeek(undefined)}
+                  style={{ minHeight: 44, justifyContent: "center" }}
+                >
+                  <Text style={heading}>Latest week</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
         </View>
       )}
     </View>

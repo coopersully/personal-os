@@ -1,9 +1,13 @@
+import { ManagerPaneVisibility } from "./pane-visibility";
+import { splitDecisionReply, nextAgentCheckLabel } from "@personal-os/domain/texting";
+import { AgentWaitStatus } from "./wait-status";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect } from "expo-router";
 import {
   type ComponentRef,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -22,19 +26,28 @@ import {
 } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
+import { Collapsible } from "../../components/dashboard-ui";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
   answerFinanceDecisionReply,
   type FinanceDecisionReply,
+  type DecisionContext,
   FinanceDecisions,
 } from "../decisions/finance-decisions";
-import { managerDraft, weeklyProposals, weeklyReply } from "./conversation-draft";
+import { decisionPrefix, managerDraft, weeklyProposals, weeklyReply } from "./conversation-draft";
 import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
 import { managerWorkspaceLink } from "./workspace-link";
 
 export function ManagerConversation({ embedded = false }: { embedded?: boolean } = {}) {
+  const setOpen = useContext(ManagerPaneVisibility)?.setOpen;
+  useEffect(() => {
+    if (embedded && setOpen) {
+      setOpen(true);
+      return () => setOpen(false);
+    }
+  }, [embedded, setOpen]);
   return embedded ? <Conversation focused /> : <FocusedConversation />;
 }
 function FocusedConversation() {
@@ -88,23 +101,42 @@ function Conversation({ focused }: { focused: boolean }) {
     queryFn: () => session.api().getWeeklyReview(),
   });
   const proposals = weeklyOpen && !weekly.isError ? weeklyProposals(weekly.data) : [];
-  function change(value: string) {
+  const [decision, setDecision] = useState<DecisionContext | null>(null);
+  const linked =
+    !!decision && !draft.detached && (!draft.text.trim() || draft.decision?.key === decision.key);
+  function anchor() {
     const ref = currentDecision.current;
-    buffer.change(
-      value,
-      ref ? { id: ref.id, ...(ref.verb ? { verb: ref.verb } : {}) } : null,
-      proposals,
-    );
+    return ref && decision
+      ? {
+          id: ref.id,
+          key: decision.key,
+          label: decision.label,
+          ...(ref.verb ? { verb: ref.verb } : {}),
+        }
+      : null;
+  }
+  function change(value: string) {
+    buffer.change(value, linked ? anchor() : null, proposals);
   }
   async function send() {
     if (!ready) return;
+    if (draft.decision && !draft.attempt && !linked) {
+      toast.info("The decision changed. Unlink your draft or link it to the current decision.");
+      return;
+    }
+    const payload = decisionPrefix(draft.decision) + draft.text.trim();
+    if (payload.length > 1600) {
+      toast.info("Shorten your reply or unlink the decision.");
+      return;
+    }
     const message = buffer.begin(randomUUID);
     if (!message) return;
     let sent = false;
+    let posting = false;
     let toastId: ReturnType<typeof toast.loading> | undefined;
     try {
       if (!message.applied) {
-        const reply = weeklyReply(message.text, draft.weekly, proposals);
+        const reply = draft.decision ? null : weeklyReply(message.text, draft.weekly, proposals);
         if (reply === "ambiguous" || reply === "stale") {
           toast.info(
             reply === "ambiguous"
@@ -147,9 +179,10 @@ function Conversation({ focused }: { focused: boolean }) {
         "Sending message…",
         toastId === undefined ? undefined : { id: toastId },
       );
+      posting = true;
       await session.api().postManagerMessage({
         id: message.id,
-        text: message.text,
+        text: payload,
         ...(message.applied ? { recordOnly: true } : {}),
       });
       sent = true;
@@ -167,7 +200,7 @@ function Conversation({ focused }: { focused: boolean }) {
         toastId === undefined ? undefined : { id: toastId },
       );
     } finally {
-      buffer.finish(message, sent);
+      buffer.finish(message, sent, posting || message.applied);
     }
   }
   return (
@@ -183,6 +216,7 @@ function Conversation({ focused }: { focused: boolean }) {
     >
       <ScrollView
         ref={transcript}
+        {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
         keyboardShouldPersistTaps="handled"
         style={{ flex: 1 }}
         contentContainerStyle={{ gap: 12, paddingVertical: 8 }}
@@ -210,9 +244,12 @@ function Conversation({ focused }: { focused: boolean }) {
         {history.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
         {messages.map((message) => {
           const mine = message.direction === "inbound";
-          const { body, destination } = mine
+          const { body: rawBody, destination } = mine
             ? { body: message.text, destination: null }
             : managerWorkspaceLink(message.text);
+          const { reference, body } = mine
+            ? splitDecisionReply(rawBody)
+            : { reference: null, body: rawBody };
           return (
             <View
               key={message.id}
@@ -220,36 +257,81 @@ function Conversation({ focused }: { focused: boolean }) {
                 alignSelf: mine ? "flex-end" : "flex-start",
                 maxWidth: "90%",
                 minWidth: 0,
-                paddingVertical: 8,
-                paddingHorizontal: 12,
-                borderRadius: 14,
-                backgroundColor: mine ? theme.ink : theme.surface,
+                gap: 4,
               }}
             >
-              <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
-              {destination && (
-                <Pressable
-                  accessibilityRole="link"
-                  onPress={() => router.push(destination.path)}
-                  style={{ minHeight: 44, justifyContent: "center" }}
+              {reference && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    alignSelf: "flex-end",
+                    paddingHorizontal: 4,
+                    maxWidth: "100%",
+                  }}
                 >
-                  <Text style={{ color: theme.ink, fontWeight: "600" }}>
-                    Open {destination.title}
+                  <Icon name="reply" size={13} color={theme.secondary} />
+                  <Text style={{ flexShrink: 1, fontSize: 12, color: theme.secondary }}>
+                    {reference}
                   </Text>
-                </Pressable>
+                </View>
               )}
+              <View
+                style={{
+                  alignSelf: mine ? "flex-end" : "flex-start",
+                  maxWidth: "100%",
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  borderRadius: 14,
+                  backgroundColor: mine ? theme.ink : theme.ink + "0C",
+                }}
+              >
+                <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
+                {destination && (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => router.push(destination.path)}
+                    style={{ minHeight: 44, justifyContent: "center" }}
+                  >
+                    <Text
+                      style={{
+                        color: theme.information,
+                        textDecorationLine: "underline",
+                        fontWeight: "600",
+                      }}
+                    >
+                      Open {destination.title}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
           );
         })}
         {ready && (
-          <View style={{ gap: 4 }}>
+          <View
+            style={{
+              gap: 4,
+              borderRadius: 12,
+              backgroundColor: theme.information + "12",
+              paddingHorizontal: 10,
+            }}
+          >
             <Pressable
               accessibilityRole="button"
+              aria-expanded={weeklyOpen}
               accessibilityState={{ expanded: weeklyOpen }}
               onPress={() => setShowWeekly(!weeklyOpen)}
-              style={{ minHeight: 44, justifyContent: "center" }}
+              style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
             >
-              <Text style={{ color: theme.secondary }}>Sunday follow-ups</Text>
+              <Icon name="calendar" size={16} color={theme.information} />
+              <Text style={{ flex: 1, fontWeight: "500", color: theme.ink }}>
+                Sunday follow-ups
+              </Text>
+              <View style={{ transform: [{ rotate: weeklyOpen ? "-90deg" : "90deg" }] }}>
+                <Icon name="chevron" size={14} color={theme.secondary} />
+              </View>
             </Pressable>
             {weeklyOpen && weekly.isPending && (
               <ActivityIndicator accessibilityLabel="Loading check-in" />
@@ -262,7 +344,7 @@ function Conversation({ focused }: { focused: boolean }) {
             {proposals.map((item) => (
               <View
                 key={item.kind}
-                style={{ padding: 10, gap: 4, borderRadius: 12, backgroundColor: theme.surface }}
+                style={{ padding: 10, gap: 4, borderRadius: 12, backgroundColor: theme.canvas }}
               >
                 <Text style={{ color: theme.ink }}>
                   {item.unfinished} unfinished {item.kind} · week of {item.periodStart}
@@ -273,10 +355,19 @@ function Conversation({ focused }: { focused: boolean }) {
                 <Pressable
                   accessibilityRole="button"
                   disabled={sending || !!draft.text.trim()}
-                  onPress={() => change(`Carry forward ${item.kind}`)}
+                  onPress={() => {
+                    buffer.link(null);
+                    buffer.change(`Carry forward ${item.kind}`, null, proposals);
+                  }}
                   style={{ minHeight: 44, justifyContent: "center" }}
                 >
-                  <Text style={{ color: theme.ink, fontWeight: "600" }}>
+                  <Text
+                    style={{
+                      color: theme.information,
+                      textDecorationLine: "underline",
+                      fontWeight: "600",
+                    }}
+                  >
                     Reply “Carry forward {item.kind}”
                   </Text>
                 </Pressable>
@@ -284,44 +375,101 @@ function Conversation({ focused }: { focused: boolean }) {
             ))}
           </View>
         )}
-        {ready && <FinanceDecisions replyRef={currentDecision} />}
         {(latest?.thinking || !!latest?.queued) && (
-          <Text accessibilityLiveRegion="polite" style={{ color: theme.secondary }}>
-            {latest?.thinking ? "Agent is thinking…" : "Waiting for your agent…"}
-          </Text>
+          <AgentWaitStatus
+            thinking={latest.thinking}
+            nextCheck={latest.thinking ? null : nextAgentCheckLabel(latest.nextCheckAt, timeZone)}
+          />
         )}
       </ScrollView>
       <View
         style={{
-          flexDirection: "row",
-          alignItems: "flex-end",
-          gap: 8,
-          borderRadius: 14,
-          backgroundColor: theme.surface,
-          padding: 6,
+          maxHeight: linked ? "65%" : undefined,
+          flexShrink: 1,
+          minHeight: 0,
+          borderRadius: 16,
+          borderWidth: linked ? 1 : 0,
+          borderColor: decision?.color,
+          backgroundColor: linked ? theme.canvas : undefined,
         }}
       >
-        <DraftInput
-          value={draft.text}
-          enabled={!!ready && !sending}
-          submit={() => void send()}
-          change={change}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Send message"
-          disabled={!ready || sending || !draft.text.trim()}
-          onPress={() => void send()}
+        {ready && (decision || draft.decision) && (
+          <Pressable
+            accessibilityRole="button"
+            aria-expanded={linked}
+            accessibilityState={{ expanded: linked, disabled: sending || !!draft.attempt }}
+            accessibilityHint={
+              linked ? "Collapse and send general replies" : "Expand to reply to this decision"
+            }
+            disabled={sending || !!draft.attempt}
+            onPress={() => buffer.link(linked ? null : anchor())}
+            style={{
+              minHeight: 44,
+              paddingHorizontal: 12,
+              gap: 8,
+              flexDirection: "row",
+              alignItems: "center",
+            }}
+          >
+            <Text numberOfLines={1} style={{ flex: 1, color: theme.information, fontSize: 13 }}>
+              {decision
+                ? decision.count === 1
+                  ? "1 item needs your decision"
+                  : decision.count + " items need your decision"
+                : "Clear previous decision"}
+            </Text>
+            <View style={{ transform: [{ rotate: linked ? "-90deg" : "90deg" }] }}>
+              <Icon name="chevron" size={14} color={theme.secondary} />
+            </View>
+          </Pressable>
+        )}
+        {ready && (
+          <Collapsible expanded={linked || !decision}>
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              keyboardShouldPersistTaps="handled"
+              {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
+            >
+              <FinanceDecisions
+                replyRef={currentDecision}
+                onDecision={setDecision}
+                joined={linked}
+              />
+            </ScrollView>
+          </Collapsible>
+        )}
+        <View
           style={{
-            width: 44,
-            height: 44,
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: ready && !sending && draft.text.trim() ? 1 : 0.45,
+            flexDirection: "row",
+            alignItems: "flex-end",
+            gap: 8,
+            borderRadius: 14,
+            backgroundColor: theme.surface,
+            padding: 6,
           }}
         >
-          <Icon name="send" color={theme.ink} size={26} />
-        </Pressable>
+          <DraftInput
+            value={draft.text}
+            enabled={!!ready && !sending}
+            submit={() => void send()}
+            change={change}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
+            disabled={!ready || sending || !draft.text.trim()}
+            onPress={() => void send()}
+            style={{
+              width: 44,
+              height: 44,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: ready && !sending && draft.text.trim() ? 1 : 0.45,
+            }}
+          >
+            <Icon name="send" color={theme.ink} size={26} filled />
+          </Pressable>
+        </View>
       </View>
       {latest && !latest.ready && (
         <View

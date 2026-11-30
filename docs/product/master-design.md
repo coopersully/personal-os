@@ -212,7 +212,7 @@ Publishing the morning dashboard triggers one daily notification, including on q
 days. Later findings update that dashboard silently unless they need the person’s
 decision, are time-sensitive, or materially change today’s plans. Card order reflects
 the day’s timing and decision urgency. The manager may rearrange the whole dashboard each
-morning. A person can pin a card to its current position across days. When composing
+morning. A person can pin a card in place or drag it to a new slot to pin it there across days. Existing pins reserve their slots even while hidden. When composing
 or revising Today, the manager fills the remaining positions around those pins.
 Unpinning returns the card to the manager’s ordering on the next revision.
 
@@ -250,7 +250,7 @@ Each card also has an **Always hide** option in the Cards menu. While it is on,
 the manager must omit that card from every morning dashboard and intraday update.
 Turning it off makes the card eligible again. Hiding affects only the dashboard;
 underlying decisions and notification preferences are preserved. Pin and unpin are
-available from each visible card, and pins persist across days.
+available from each visible card, and pins persist across days. Opening manager chat moves the visible decision queue into chat until the pane closes. The dashboard keeps the saved card arrangement. Manager notes and goals expand downward from a footer disclosure. Supporting agent notes open from the note icon beside the drag handle, in a desktop dialog or mobile drawer. Empty cards use the page canvas with a dotted outline.
 A later manager update must preserve the latest user
 choices, including edits made after the manager began composing its revision.
 

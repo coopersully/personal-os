@@ -1,4 +1,4 @@
-import type { TextMessage } from "@personal-os/domain";
+import { splitDecisionReply, type TextMessage } from "@personal-os/domain";
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { DataViewEmpty } from "@/components/data-view-state";
@@ -144,6 +144,10 @@ export function ConversationView({
         const human = message.senderKind === "human" || message.direction === "inbound";
         const system = message.senderKind === "system";
         const parent = message.replyToMessageIds?.map((id) => byId.get(id)).find(Boolean);
+        const { reference, body } =
+          human && !system
+            ? splitDecisionReply(message.text)
+            : { reference: null, body: message.text };
         const previous = messages[index - 1];
         const firstOfDay = !previous || date(previous.occurredAt) !== date(message.occurredAt);
         return (
@@ -187,6 +191,12 @@ export function ConversationView({
                   )}
                 </div>
               )}
+              {reference && (
+                <div className="flex max-w-[92%] items-center gap-1 px-1 text-xs text-muted-foreground">
+                  <ReplyIcon aria-hidden="true" className="size-3 shrink-0" />
+                  <span>{reference}</span>
+                </div>
+              )}
               <div
                 className={cn(
                   system
@@ -200,7 +210,7 @@ export function ConversationView({
                 )}
               >
                 {human || system ? (
-                  <p>{message.text || "Message without text"}</p>
+                  <p>{body || "Message without text"}</p>
                 ) : (
                   <MessageMarkdown text={message.text || "Message without text"} />
                 )}
@@ -245,5 +255,26 @@ export function ConversationView({
         );
       })}
     </ol>
+  );
+}
+
+export function AgentWaitStatus({
+  label,
+  nextCheck,
+}: {
+  label: string;
+  nextCheck?: string | null;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex w-full flex-col items-center gap-1 py-2 text-center text-xs text-muted-foreground"
+    >
+      <span className="inline-flex items-center gap-2">
+        <span aria-hidden="true" data-agent-pulse="" className="size-1.5 rounded-full bg-current" />
+        {label}
+      </span>
+      {nextCheck && <span>{nextCheck}</span>}
+    </div>
   );
 }

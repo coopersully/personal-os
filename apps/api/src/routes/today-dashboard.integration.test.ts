@@ -127,7 +127,20 @@ it("serializes user and manager edits, keeps explicit pins, scopes reads and exp
   expect((await agent("PATCH", hourEdit)).status).toBe(403);
   await update("PATCH", { morningHour: 7 });
   expect((await request("PATCH", hourEdit)).status).toBe(409);
-  await update("PATCH", { card: "weather", action: "pin" });
+  await update("PATCH", { card: "weather", action: "pin", slot: 0 });
+  expect(board.slots[0]).toBe("weather");
+  expect(
+    (
+      await request("PATCH", {
+        date: board.date,
+        revision: board.revision,
+        card: "schedule",
+        action: "pin",
+        slot: 0,
+      })
+    ).status,
+  ).toBe(409);
+  await update("PATCH", { card: "weather", action: "pin", slot: 1 });
   await update("PATCH", { card: "money", action: "hide" });
   await update("PATCH", { card: "mail", action: "always" });
   const race = await Promise.all([

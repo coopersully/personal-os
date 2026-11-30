@@ -1,5 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { TextingAgentRun } from "@personal-os/domain";
+import { nextAgentCheckLabel, type TextingAgentRun } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -14,6 +14,7 @@ import { Button } from "../../components/ui/button.js";
 import { ConversationPreview, conversationPreviewMode } from "./conversation-preview.js";
 import { ConversationSetup } from "./conversation-setup.js";
 import {
+  AgentWaitStatus,
   ConversationNavigation,
   ConversationView,
   type ConversationWorkspace,
@@ -210,22 +211,16 @@ export function LiveConversation({
                 )}
               </>
             )}
-            {thinking && (
-              <p
-                role="status"
-                className="flex items-center gap-2 self-start rounded-2xl bg-muted px-3 py-2 text-xs text-muted-foreground"
-              >
-                <span aria-hidden="true" className="motion-safe:animate-pulse">
-                  •••
-                </span>
-                Agent is thinking…
-              </p>
-            )}
+            {thinking && <AgentWaitStatus label="Agent is thinking…" />}
             {Boolean(status.pendingCount) && (
-              <p className="text-center text-xs text-muted-foreground">
-                {status.pendingCount}{" "}
-                {status.pendingCount === 1 ? "message waiting" : "messages waiting"} for your agent.
-              </p>
+              <AgentWaitStatus
+                label={
+                  status.pendingCount +
+                  (status.pendingCount === 1 ? " message waiting" : " messages waiting") +
+                  " for your agent."
+                }
+                nextCheck={thinking ? null : nextAgentCheckLabel(status.nextCheckAt, timeZone)}
+              />
             )}
           </>
         )}

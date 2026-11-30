@@ -53,6 +53,7 @@ export function registerManagerConversationRoutes(
       : null;
     const messages = page?.messages ?? [];
     return c.json({
+      ...(ready && status?.nextCheckAt ? { nextCheckAt: status.nextCheckAt } : {}),
       ready,
       local: demo,
       thinking: demo

@@ -1,13 +1,13 @@
-import type { TextMessage } from "@personal-os/domain";
-import { useEffect, useRef, useState } from "react";
+import { nextAgentCheckLabel, type AgentAccessDomain, type TextMessage } from "@personal-os/domain";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/api";
-import { ArrowUpIcon } from "@/components/icons";
+import { ArrowUpIcon, ChevronDownIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { type ChatDecision, decisionReply } from "@/features/reviews/decision-reply";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
-import { ConversationView } from "./conversation-view";
+import { AgentWaitStatus, ConversationView } from "./conversation-view";
 
 export function isLocalChatDemo(email: string) {
   return (
@@ -19,12 +19,20 @@ export function isLocalChatDemo(email: string) {
 export function DemoConversation({ userId, timeZone }: { userId: string; timeZone: string }) {
   const [rows, setRows] = useState<TextMessage[]>([]);
   const [thinking, setThinking] = useState(false);
+  const [nextCheckAt, setNextCheckAt] = useState<string>();
   const [queued, setQueued] = useState(false);
   const attempt = useRef<{ id: string; text: string; recordOnly?: boolean } | null>(null);
   const visibleDecision = useRef<ChatDecision>(null);
   const draftDecision = useRef<ChatDecision>(null);
   const [draft, setDraft] = useState("");
   const [online, setOnline] = useState(false);
+  const [domain, setDomain] = useState<AgentAccessDomain | null>(null);
+  const [count, setCount] = useState(0);
+  const updateDecision = useCallback((value: AgentAccessDomain | null, size: number) => {
+    setDomain(value);
+    setCount(size);
+  }, []);
+  const [linked, setLinked] = useState(true);
   const [sending, setSending] = useState(false);
   useEffect(() => {
     let active = true;
@@ -36,6 +44,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
           setRows(page.messages);
           setThinking(page.thinking);
           setQueued(page.queued > 0);
+          setNextCheckAt(page.nextCheckAt);
           setOnline(page.ready);
         }
       } catch {
@@ -59,7 +68,14 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
     if (!online || sending || !draft.trim()) return;
     const message = draft.trim();
     const target = draftDecision.current;
-    const side = target && decisionReply(message, target);
+    const payload = target
+      ? `Decision: ${target.title.slice(0, 180)} [${target.id}]\n\n${message}`
+      : message;
+    if (payload.length > 1600 && !attempt.current) {
+      toast.info("Shorten your reply or unlink the decision.");
+      return;
+    }
+    const side = !attempt.current && target && decisionReply(message, target);
     let applied = false;
     if (side && target) {
       const current = visibleDecision.current;
@@ -76,10 +92,10 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
     }
     setSending(true);
     try {
-      if (!attempt.current || attempt.current.text !== message)
+      if (!attempt.current)
         attempt.current = {
           id: crypto.randomUUID(),
-          text: message,
+          text: payload,
           ...(applied ? { recordOnly: true } : {}),
         };
       await api.postManagerMessage(attempt.current);
@@ -103,54 +119,87 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
       </p>
       <div ref={history} className="chat-scroll flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <ConversationView messages={rows} timeZone={timeZone} workspace={undefined} />
-        <DemoDecisions replyRef={visibleDecision} stack chat userId={userId} timeZone={timeZone} />
-        {queued && !thinking && (
-          <p role="status" className="text-xs text-muted-foreground">
-            Waiting for your agent…
-          </p>
-        )}
-        {thinking && (
-          <p role="status" className="py-2 text-xs text-muted-foreground">
-            ••• Agent is thinking…
-          </p>
+        {(queued || thinking) && (
+          <AgentWaitStatus
+            label={thinking ? "Agent is thinking…" : "Waiting for your agent…"}
+            nextCheck={thinking ? null : nextAgentCheckLabel(nextCheckAt, timeZone)}
+          />
         )}
       </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
+      <div
+        className="flex max-h-[65%] min-h-0 flex-col rounded-xl"
+        style={
+          domain && linked ? { border: `1px solid var(--workspace-${domain}-accent)` } : undefined
+        }
       >
-        <InputGroup className="chat-composer">
-          <InputGroupTextarea
-            aria-label="Reply to your agent"
-            maxLength={1600}
-            placeholder="Reply to your agent…"
-            value={draft}
-            disabled={sending}
-            onChange={(e) => {
-              if (!draft.trim()) draftDecision.current = visibleDecision.current;
-              setDraft(e.target.value);
+        {domain && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-between text-muted-foreground"
+            disabled={sending || !!attempt.current}
+            aria-expanded={linked}
+            onClick={() => {
+              draftDecision.current = linked ? null : visibleDecision.current;
+              setLinked(!linked);
             }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                submit();
-              }
-            }}
+          >
+            {count === 1 ? "1 item needs your decision" : count + " items need your decision"}
+            <ChevronDownIcon className={linked ? "rotate-180" : undefined} />
+          </Button>
+        )}
+        <div
+          hidden={!!domain && !linked}
+          data-fading-scroll=""
+          className={`min-h-0 overflow-y-auto ${domain && linked ? "[&_.decision-card]:border-0" : ""}`}
+        >
+          <DemoDecisions
+            replyRef={visibleDecision}
+            onDecision={updateDecision}
+            stack
+            chat
+            userId={userId}
+            timeZone={timeZone}
           />
-          <InputGroupAddon align="block-end" className="justify-end">
-            <Button
-              type="submit"
-              size="icon-sm"
-              aria-label="Send message"
-              disabled={!online || sending || !draft.trim()}
-            >
-              <ArrowUpIcon />
-            </Button>
-          </InputGroupAddon>
-        </InputGroup>
-      </form>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <InputGroup className="chat-composer">
+            <InputGroupTextarea
+              aria-label="Reply to your agent"
+              maxLength={1600}
+              placeholder="Reply to your agent…"
+              value={draft}
+              disabled={sending}
+              onChange={(e) => {
+                attempt.current = null;
+                if (!draft.trim()) draftDecision.current = linked ? visibleDecision.current : null;
+                setDraft(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+            />
+            <InputGroupAddon align="block-end" className="justify-end">
+              <Button
+                type="submit"
+                size="icon-sm"
+                aria-label="Send message"
+                disabled={!online || sending || !draft.trim()}
+              >
+                <ArrowUpIcon />
+              </Button>
+            </InputGroupAddon>
+          </InputGroup>
+        </form>
+      </div>
     </div>
   );
 }

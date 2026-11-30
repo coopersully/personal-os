@@ -5,6 +5,7 @@ import type {
   MailSetupContext,
 } from "@personal-os/domain";
 import { Text, View } from "react-native";
+import { SecondaryItem } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { useTheme } from "../../theme";
 
@@ -56,13 +57,15 @@ export function RuleEvidence({
           },
         ] as const
       ).map((row) => (
-        <View key={row.label} style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
-          <Icon name={row.icon} color={t.secondary} size={15} />
-          <Text style={{ color: t.ink, flexShrink: 1 }}>
-            <Text style={{ fontWeight: "600" }}>{row.label} </Text>
-            {row.text}
-          </Text>
-        </View>
+        <SecondaryItem key={row.label}>
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+            <Icon name={row.icon} color={t.secondary} size={15} />
+            <Text style={{ color: t.ink, flexShrink: 1 }}>
+              <Text style={{ fontWeight: "600" }}>{row.label} </Text>
+              {row.text}
+            </Text>
+          </View>
+        </SecondaryItem>
       ))}
       <Text style={{ color: t.secondary }}>
         {rule.sourceIds

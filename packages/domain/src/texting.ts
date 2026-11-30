@@ -305,6 +305,14 @@ export * from "./notification-policy.js";
 export * from "./texting-agent.js";
 
 // Linked replies retain their decision in the transport text so external agents see the same context.
+/** Normalize a chat command while preserving punctuation inside the reply. */
+export function normalizeReplyCommand(text: string) {
+  const value = text.trim().toLowerCase();
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "." || value[end - 1] === "!")) end--;
+  return value.slice(0, end);
+}
+
 export function splitDecisionReply(text: string) {
   const match = /^Decision: ([^\n]+) \[[^\n]+\]\n\n/.exec(text);
   return match

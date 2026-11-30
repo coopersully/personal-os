@@ -2,6 +2,7 @@ import { createAccessTokenInputSchema } from "./auth.js";
 import {
   financeTextReplyStatusSchema,
   nextAgentCheckLabel,
+  normalizeReplyCommand,
   normalizeTextingPhoneNumber,
   parseTextReply,
   sendTextMessageInputSchema,
@@ -355,4 +356,11 @@ it("separates a linked reply and shows only a future check time", () => {
   expect(nextAgentCheckLabel(at, "America/New_York", Date.parse(at) - 1000)).toContain("10:00");
   expect(nextAgentCheckLabel(at, "America/New_York", Date.parse(at))).toBeNull();
   expect(nextAgentCheckLabel(null, "UTC")).toBeNull();
+});
+
+it("normalizes terminal punctuation without changing the meaning of a longer reply", () => {
+  expect(normalizeReplyCommand("  YES!.  ")).toBe("yes");
+  expect(normalizeReplyCommand("Yes! If the time works.")).toBe("yes! if the time works");
+  expect(normalizeReplyCommand("Move it?")).toBe("move it?");
+  expect(normalizeReplyCommand("...")).toBe("");
 });

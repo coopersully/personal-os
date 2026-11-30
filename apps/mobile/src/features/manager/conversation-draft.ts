@@ -1,5 +1,5 @@
 import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
-import type { WeeklyReview } from "@personal-os/domain";
+import { normalizeReplyCommand, type WeeklyReview } from "@personal-os/domain";
 
 export type WeeklyKind = "tasks" | "reminders";
 export type WeeklyAnchor = { periodStart: string; kind: WeeklyKind; unfinished: number };
@@ -12,10 +12,7 @@ export function weeklyProposals(review?: WeeklyReview): WeeklyAnchor[] {
   });
 }
 export function weeklyReply(text: string, captured: WeeklyAnchor[], current: WeeklyAnchor[]) {
-  const command = text
-    .trim()
-    .toLowerCase()
-    .replace(/[.!]+$/, "");
+  const command = normalizeReplyCommand(text);
   if (captured.length && /^(?:yes|yeah|sure|okay|ok|go ahead|accept|apply it|do it)$/.test(command))
     return "ambiguous";
   if (!/^(?:yes,? )?carry forward\b/.test(command)) return null;

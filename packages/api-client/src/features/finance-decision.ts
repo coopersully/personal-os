@@ -2,6 +2,7 @@ import {
   type FinanceInboxCase,
   type FinanceReviewResolution,
   financeReviewResolutionSchema,
+  normalizeReplyCommand,
 } from "@personal-os/domain";
 import type { PersonalOsApiClient } from "../client.js";
 
@@ -113,12 +114,7 @@ export async function answerFinanceDecisionReply(
   current: FinanceDecisionReply | null,
 ) {
   if (!captured) return "unmatched";
-  const words = text
-    .trim()
-    .toLowerCase()
-    .replace(/[.!]+$/, "")
-    .replace(/,\s*/g, " ")
-    .replace(/\s+/g, " ");
+  const words = normalizeReplyCommand(text).replace(/,\s*/g, " ").replace(/\s+/g, " ");
   const side =
     /^(?:(?:yes|yeah|yep|sure|ok|okay)(?: (?:accept|apply|use)(?: it| that| this)?)?|accept(?: it)?|apply it|use it|go ahead)$/.test(
       words,

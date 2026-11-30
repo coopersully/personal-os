@@ -3,6 +3,7 @@ import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, RefObject } from "react";
+import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
 import { ManagerConversation } from "./conversation";
@@ -30,12 +31,67 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   info: vi.fn(),
   decision: null as DecisionContext | null,
+  scrollToEnd: vi.fn(),
   activation: undefined as ((state: string) => void) | undefined,
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
+  const { useImperativeHandle } = await import("react");
+  function ScrollView({
+    children,
+    ref,
+    onScroll,
+    onContentSizeChange,
+  }: PropsWithChildren<{
+    ref?: RefObject<{ scrollToEnd: typeof h.scrollToEnd }>;
+    onContentSizeChange?: () => void;
+    onScroll?: (event: {
+      nativeEvent: {
+        contentSize: { height: number };
+        layoutMeasurement: { height: number };
+        contentOffset: { y: number };
+      };
+    }) => void;
+  }>) {
+    useImperativeHandle(ref, () => ({ scrollToEnd: h.scrollToEnd }), []);
+    return (
+      <div>
+        {children}
+        {onScroll && (
+          <>
+            {[0, 450].map((y) => (
+              <button
+                type="button"
+                key={y}
+                onClick={() =>
+                  onScroll({
+                    nativeEvent: {
+                      contentSize: { height: 1000 },
+                      layoutMeasurement: { height: 500 },
+                      contentOffset: { y },
+                    },
+                  })
+                }
+              >
+                Scroll to {y}
+              </button>
+            ))}
+            <button type="button" onClick={onContentSizeChange}>
+              Content resized
+            </button>
+          </>
+        )}
+      </div>
+    );
+  }
   return {
     ...native,
+    ScrollView,
+    KeyboardAvoidingView: ({ behavior, children }: PropsWithChildren<{ behavior?: string }>) => (
+      <div data-testid="keyboard-avoiding" data-behavior={behavior}>
+        {children}
+      </div>
+    ),
     Animated: { Value: class {}, View: native.View },
     AppState: {
       currentState: "active",
@@ -66,7 +122,14 @@ vi.mock("../../components/dashboard-ui", () => ({
     <div hidden={!expanded}>{children}</div>
   ),
 }));
-vi.mock("./draft-input", () => import("./draft-input.web"));
+vi.mock("./draft-input", async (loadOriginal) => {
+  const native = await loadOriginal<typeof import("./draft-input")>();
+  const web = await import("./draft-input.web");
+  return {
+    DraftInput: (props: import("./draft-input").DraftInputProps) =>
+      Platform.OS === "web" ? <web.DraftInput {...props} /> : <native.DraftInput {...props} />,
+  };
+});
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -330,4 +393,39 @@ it("uses the saved week on send and refuses an ambiguous or obsolete follow-up",
   await screen.findByText("No unfinished commitments in a saved check-in.");
   expect(h.accept).not.toHaveBeenCalled();
   expect(h.post).not.toHaveBeenCalled();
+});
+
+it("follows live replies near the bottom and preserves position when reading earlier messages", async () => {
+  mount();
+  await ready();
+  const resize = () => fireEvent.click(screen.getByRole("button", { name: "Content resized" }));
+  resize();
+  expect(h.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+  fireEvent.click(screen.getByRole("button", { name: "Scroll to 0" }));
+  resize();
+  expect(h.scrollToEnd).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Scroll to 450" }));
+  resize();
+  expect(h.scrollToEnd).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the native iOS composer above the keyboard and unlocks it after setup", async () => {
+  const platform = Platform.OS;
+  Platform.OS = "ios";
+  try {
+    h.history.mockResolvedValueOnce({ ...page, ready: false });
+    const { client } = mount(false);
+    await screen.findByText("Connect your agent");
+    expect(screen.getByTestId("keyboard-avoiding").getAttribute("data-behavior")).toBe("padding");
+    expect(input().disabled).toBe(true);
+    await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
+    await ready();
+    type("Check my calendar");
+    submit();
+    await waitFor(() =>
+      expect(h.post).toHaveBeenCalledWith({ id: "request-id", text: "Check my calendar" }),
+    );
+  } finally {
+    Platform.OS = platform;
+  }
 });

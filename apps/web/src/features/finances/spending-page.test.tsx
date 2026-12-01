@@ -261,7 +261,9 @@ it("keeps loading unknown and retries failed spending reads", async () => {
 it("queries comparable elapsed Trends periods with identical accounting filters and opens a bin", async () => {
   // It is already December in UTC, but November is still the current planning month.
   vi.useFakeTimers({ toFake: ["Date"] });
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   vi.setSystemTime(new Date("2026-12-01T03:00:00Z"));
   mount(
     "?view=trends&period=month&from=2026-11-01&pending=0&basis=full_outflow&refunds=0&accounts=&categories=food",

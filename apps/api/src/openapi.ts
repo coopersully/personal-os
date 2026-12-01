@@ -785,6 +785,39 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/texting/agent/connections": {
+        get: {
+          security,
+          summary: "List the owner’s connections with texting read, write, and execute access",
+          responses: { 200: { description: "Eligible connection IDs and labels" } },
+        },
+      },
+      "/v1/texting/agent/routine": {
+        put: {
+          security,
+          summary: "Register the owner’s Claude reply routine",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["connectionId", "triggerId", "token"],
+                  properties: {
+                    connectionId: { type: "string", format: "uuid" },
+                    triggerId: { type: "string" },
+                    token: { type: "string", writeOnly: true },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Registered routine ID" },
+            403: { description: "Owner session and eligible connection required" },
+          },
+        },
+      },
       "/v1/texting/notifications/preferences/finances": {
         delete: {
           security,

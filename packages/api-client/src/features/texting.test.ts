@@ -113,6 +113,18 @@ it("maps the bounded Texting agent protocol to owner-authenticated endpoints", a
   const api = createTextingApiClient(request, () => "");
   await api.getTextingAgentStatus();
   expect(request).toHaveBeenLastCalledWith("/v1/texting/agent", { cache: "no-store" });
+  await api.listTextingAgentConnections();
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/connections", { cache: "no-store" });
+  const registration = {
+    connectionId: crypto.randomUUID(),
+    triggerId: "trig_12345678901",
+    token: "fixture",
+  };
+  await api.registerTextingRoutine(registration);
+  expect(request).toHaveBeenLastCalledWith("/v1/texting/agent/routine", {
+    method: "PUT",
+    body: JSON.stringify(registration),
+  });
   await api.configureTextingAgent({ scheduleId: null });
   expect(request).toHaveBeenLastCalledWith("/v1/texting/agent", {
     method: "PUT",

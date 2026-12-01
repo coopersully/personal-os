@@ -808,3 +808,12 @@ automatically. A process interruption after queuing can leave a message without 
 confirmation. Operators can distinguish a queued handoff, suppressed notice, or exhausted retry
 through the owner-scoped dashboard notice and message records. Production delivery still depends
 on live Texting configuration, provider reachability and carrier acceptance.
+
+### Claude reply routine registration
+
+The signed-in owner lists eligible connections with `GET /v1/texting/agent/connections`.
+Enable the nohmi connector in the Claude routine and choose an API trigger. Submit its
+trigger ID, one-time token and eligible connection ID to `PUT /v1/texting/agent/routine`.
+The connection must grant texting read, write and execute. Registration stores the token
+encrypted and returns the routine ID. Use that ID to enable replies after confirming the
+subscription settings. A general inbound text and its delivered reply verify the chat path.

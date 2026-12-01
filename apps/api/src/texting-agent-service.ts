@@ -11,12 +11,14 @@ import {
   textMessages,
 } from "@personal-os/database";
 import {
+  isTextingRoutineScopeSet,
   type TextingAgentClaim,
   type TextingAgentStatus,
   textingAgentCheckpointSchema,
   textingAgentClaimSchema,
   textingAgentRecoverySchema,
   textingAgentReplySchema,
+  textingAgentScopes,
   textingAgentSettingsInputSchema,
   textingAgentWorkSchema,
 } from "@personal-os/domain";
@@ -43,15 +45,16 @@ import {
   type TextingAgentTransaction,
   textingAgentAuthority,
   textingAgentInstructions,
-  textingAgentScopes,
   textingHostBindingFingerprint,
 } from "./texting-agent-authority.js";
+import { textingRoutineRegistration } from "./texting-routine-registration.js";
 import type { createTextingService } from "./texting-service.js";
 import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 export function createTextingAgentService(options: {
   db: Database;
+  encryptionKey: string;
   enabled: () => boolean;
   now: () => Date;
   texting: Pick<ReturnType<typeof createTextingService>, "sendNotification">;
@@ -238,7 +241,11 @@ export function createTextingAgentService(options: {
         routines: schedules
           .filter(
             (s) =>
-              s.schedule.hostSurface === "claude_code_routine" && s.schedule.state === "active",
+              s.schedule.hostSurface === "claude_code_routine" &&
+              s.schedule.state === "active" &&
+              !!s.encryptedFireCredentials &&
+              (s.id === authority.settings?.scheduleId ||
+                isTextingRoutineScopeSet(s.schedule.effectiveScopes)),
           )
           .map((s) => ({ id: s.id, label: s.schedule.label })),
         runs: runs.slice(0, 20).map(publicTextingRun),
@@ -270,6 +277,8 @@ export function createTextingAgentService(options: {
           .for("share");
         if (
           !schedule ||
+          (schedule.id !== before?.scheduleId &&
+            !isTextingRoutineScopeSet(schedule.schedule.effectiveScopes)) ||
           schedule.schedule.hostSurface !== "claude_code_routine" ||
           schedule.schedule.state !== "active" ||
           !schedule.encryptedFireCredentials
@@ -832,5 +841,14 @@ export function createTextingAgentService(options: {
     });
     return status(principal);
   }
-  return { postMessage, status, configure, claim, checkpoint, reply, recover };
+  return {
+    ...textingRoutineRegistration(options),
+    postMessage,
+    status,
+    configure,
+    claim,
+    checkpoint,
+    reply,
+    recover,
+  };
 }

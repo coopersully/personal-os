@@ -14,7 +14,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "pnpm --filter './apps/**' --filter './packages/**' --filter '!@personal-os/desktop' --if-present run build",
+    "build": "turbo run build --filter=!@personal-os/desktop --concurrency=3",
     "check": "pnpm check:all",
     "check:all": "pnpm check:repo && pnpm lint && pnpm check:node",
     "check:node": "pnpm typecheck && pnpm test:coverage && pnpm build",
@@ -44,13 +44,15 @@
     "test:e2e": "playwright test",
     "test:expo-pwa": "node e2e/check-expo-pwa.mjs",
     "test:e2e:expo": "PERSONAL_OS_E2E_RENDERER=expo playwright test e2e/expo-workstation.spec.ts",
-    "typecheck": "tsc --noEmit -p integration/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json && pnpm --filter './apps/**' --filter './packages/**' --if-present run typecheck",
+    "typecheck": "tsc --noEmit -p integration/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json && turbo run typecheck --concurrency=3",
     "verify": "bash ./.codex/scripts/environment.sh verify",
     "test:desktop-release": "node --test apps/desktop/scripts/*.test.mjs",
-    "test:expo-web-host": "node --test apps/mobile/web-host/*.test.mjs"
+    "test:expo-web-host": "node --test apps/mobile/web-host/*.test.mjs",
+    "format:check": "biome format .",
+    "test:expo-routes": "vitest run apps/mobile/src/features/tasks/web-route.test.ts apps/mobile/src/features/mail/web-route.test.ts apps/mobile/src/features/calendar/web-route.test.ts apps/mobile/src/features/finances/web-route.test.ts apps/mobile/src/app-tests/web-layout.test.tsx"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.1.2",
+    "@biomejs/biome": "2.5.3",
     "@modelcontextprotocol/client": "^2.3.0",
     "@personal-os/api-client": "workspace:*",
     "@personal-os/database": "workspace:*",
@@ -70,6 +72,7 @@
     "react-dom": "19.2.7",
     "tsup": "^8.5.0",
     "tsx": "^4.20.3",
+    "turbo": "2.11.13",
     "typescript": "^5.8.3",
     "vite": "8.2.4",
     "vitest": "^3.2.4"

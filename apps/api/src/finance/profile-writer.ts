@@ -16,11 +16,11 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { decimalToCents } from "./amounts.js";
 import { type FinanceMutationContext, requireFinanceMutation } from "./context.js";
 import { lockFinanceProfileVersion } from "./profile-version-lock.js";
 
 type ProfileExecutor = Pick<Database, "execute" | "query" | "insert">;
-const toCents = (value: number) => Math.round((value + Number.EPSILON) * 100);
 const fromCents = (value: number) => value / 100;
 const defaultPreferences = {
   bufferTarget: null,
@@ -192,12 +192,12 @@ export async function appendFinanceProfile(
       debts: next.debts as unknown as Record<string, unknown>[],
       dependents: next.dependents,
       expectedMonthlyTakeHome:
-        next.expectedMonthlyTakeHome == null ? null : toCents(next.expectedMonthlyTakeHome),
+        next.expectedMonthlyTakeHome == null ? null : decimalToCents(next.expectedMonthlyTakeHome),
       householdSize: next.householdSize,
       incomeStability: next.incomeStability,
       insurance: next.insurance as unknown as Record<string, unknown>[],
       jurisdiction: next.jurisdiction,
-      liquidReserves: next.liquidReserves == null ? null : toCents(next.liquidReserves),
+      liquidReserves: next.liquidReserves == null ? null : decimalToCents(next.liquidReserves),
       preferences: next.preferences,
       planning: next.planning ?? null,
       employment: before?.employment ?? null,

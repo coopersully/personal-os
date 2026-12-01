@@ -1,5 +1,5 @@
 import { type Database, financeBudgetStartPolicies } from "@personal-os/database";
-import { financeMonthlyWorkSchema } from "@personal-os/domain";
+import { finalDayOfMonth, financeMonthlyWorkSchema } from "@personal-os/domain";
 import { desc, eq } from "drizzle-orm";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
@@ -15,14 +15,10 @@ export async function readFinanceMonthlyWork(db: Database, userId: string, at: D
       if (!policy?.firstMonth) return null;
       const attention = await readFinanceAttentionSnapshot(db, userId, at, tx);
       const budget = await readBudgetPlanContext(tx, userId, at);
-      const monthStart = new Date(`${budget.month}-01T00:00:00Z`);
-      const lastDay = new Date(
-        Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0),
-      ).getUTCDate();
       return financeMonthlyWorkSchema.parse({
         period: budget.month,
         enabled: policy.firstMonth <= budget.month,
-        scope: { type: "window", start: `${budget.month}-01`, end: `${budget.month}-${lastDay}` },
+        scope: { type: "window", start: `${budget.month}-01`, end: finalDayOfMonth(budget.month) },
         carryover: "none",
         attention,
         budget,

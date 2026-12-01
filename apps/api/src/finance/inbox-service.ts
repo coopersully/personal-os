@@ -27,6 +27,7 @@ import {
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
+import { decimalToCents } from "./amounts.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import {
   financeMaintenanceLineage,
@@ -62,10 +63,6 @@ type ReviewFinding = {
 
 function fromCents(amount: number): number {
   return amount / 100;
-}
-
-function toCents(amount: number): number {
-  return Math.round((amount + Number.EPSILON) * 100);
 }
 
 function caseValue(row: typeof financeReviewCases.$inferSelect): FinanceInboxCase {
@@ -278,7 +275,7 @@ export function createInboxService({ db, now }: Options) {
                 ? { clarification: existing.evidence.clarification }
                 : {}),
             },
-            impactAmount: toCents(input.impactAmount),
+            impactAmount: decimalToCents(input.impactAmount),
             lastSeenAt: now(),
             proposedResolution: input.proposedResolution ?? null,
             updatedAt: now(),
@@ -294,7 +291,7 @@ export function createInboxService({ db, now }: Options) {
           .values({
             economicEventId: input.economicEventId,
             evidence: input.evidence,
-            impactAmount: toCents(input.impactAmount),
+            impactAmount: decimalToCents(input.impactAmount),
             proposedResolution: input.proposedResolution ?? null,
             reasonCode: input.reason,
             stableKey,

@@ -198,17 +198,12 @@ unrelated tools.
 ### Product mark and name
 
 - Write the product name as lower-case **nohmi** in product prose and the wordmark.
-- The lowercase text wordmark is primary. Use the compact `n` mark for app icons
-  and constrained navigation, following the current brand foundation in
-  [`system.md`](system.md#brand-foundation). The previous provisional
-  `SideProfile` mark is retired. Do not introduce a new glyph or regenerate
-  artwork as part of a hostname or packaging-name change.
-- `apps/web/public/icon.svg` and `icon-maskable.svg` are the authored masters.
-  Every raster form — web, PWA, and the desktop `.icns`/`.ico` sets — is
-  regenerated from them by `node scripts/generate-app-mark.mjs`. Never hand-edit
-  a generated PNG.
-- In-product, compose `LogoMark` rather than repeating the frame markup; the
-  `.logo-mark` class owns the frame.
+- The lowercase wordmark is primary. The compact app mark is the preview’s glass orb on sky
+  blue, with a circular ring and two glossy eyes. Use the avatar alone for brand artwork.
+- `apps/web/public/icon.svg` is the rounded master and `icon-maskable.svg` is its full-bleed
+  counterpart for platform masking. Regenerate the web, PWA, Expo and Tauri raster assets with
+  `node scripts/generate-app-mark.mjs`.
+- In-product, use the shared brand components to display the same SVG at the appropriate size.
 - No illustration or photography language is established yet. Add one only
   from a real communication need and document its relationship to the quiet,
   material product character.

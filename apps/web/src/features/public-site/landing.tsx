@@ -110,11 +110,11 @@ export function ProductLanding() {
             {sceneryPaused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
           </Button>
           <img
-            className="public-hero__figure"
-            src="/brand/nohmi-chest-angle.webp"
+            className="public-hero__avatar"
+            src="/icon.svg"
             alt=""
-            width={1024}
-            height={1536}
+            width={512}
+            height={512}
             fetchPriority="high"
           />
         </section>

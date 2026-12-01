@@ -83,16 +83,14 @@ function StoryFinale() {
         <p>from the first plan to opening night. your agent keeps the loose ends together.</p>
       </div>
       <div className="public-finale-scene">
-        <div className="public-finale-figure" aria-hidden="true">
-          <img
-            src="/brand/nohmi-open-arms.webp"
-            width={1310}
-            height={1200}
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
-        </div>
+        <img
+          className="public-finale-avatar"
+          src="/icon.svg"
+          width={160}
+          height={160}
+          alt=""
+          loading="lazy"
+        />
         <div className="public-agent-conversation">
           <p className="public-agent-message">
             your goal was to finish a film and share it with an audience. you did it.
@@ -134,19 +132,6 @@ export function ProductPreviews() {
           </div>
           <figure className="public-product-preview__stage">
             <DeviceArtwork device={device} />
-            <div
-              className={`public-figure-overlay public-figure-overlay--${device}`}
-              aria-hidden="true"
-            >
-              <img
-                src={`/brand/devices/figure-${device}-v2.webp`}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                width={device === "laptop" || device === "monitor" ? 1024 : 1536}
-                height={device === "laptop" || device === "monitor" ? 1536 : 1024}
-              />
-            </div>
           </figure>
         </section>
       ))}

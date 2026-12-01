@@ -20,9 +20,8 @@ unrelated cards, or an AI chat surface.
   a repeated page subtitle.
 - **Posture:** neutral, capable, soft, and direct. nohmi is unafraid of color but
   unopinionated in its use: the product has no signature hue.
-- **Wordmark:** the lowercase text wordmark is primary. The compact `n` mark is
-  for constrained app-icon and navigation contexts. Neither uses a gradient,
-  glow, outline, or decorative symbol.
+- **Wordmark:** the lowercase text wordmark is primary. The sky-blue glass orb avatar identifies the app in launchers,
+  authentication and constrained navigation. Its dimensional finish belongs to the mark.
 - **Auth decoration:** the desktop-only neutral card may tile the static favicon
   glyph at low opacity. Tiles pulse independently with stable randomized delays
   and slow durations; no hover behavior, orbit, glow, or rapid flashing. Reduced

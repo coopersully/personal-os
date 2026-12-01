@@ -359,26 +359,12 @@ p {
 }
 
 .logo-mark {
-  align-items: center;
-  background: var(--surface-raised);
-  border-radius: var(--radius-lg);
-  border: 2px solid currentColor;
-  color: var(--content-primary);
-  display: inline-flex;
+  display: inline-block;
   height: 31px;
-  justify-content: center;
-  padding: 5px;
   width: 31px;
 }
-.logo-mark svg {
-  height: 100%;
-  width: 100%;
-}
 .logo-mark--compact {
-  border-radius: var(--radius-sm);
-  border-width: 1px;
   height: 1rem;
-  padding: 3px;
   width: 1rem;
 }
 .wordmark {
@@ -6328,20 +6314,9 @@ p {
 }
 
 .auth-brand-graphic__frame {
-  align-items: center;
-  background: var(--surface);
-  border-radius: var(--radius-xl);
-  display: flex;
-  justify-content: center;
   height: 2.75rem;
   width: 2.75rem;
   z-index: 1;
-}
-
-.auth-brand-graphic__mark {
-  fill: var(--content-primary);
-  height: 1.75rem;
-  width: 1.75rem;
 }
 
 .auth-brand-graphic__orbit {

@@ -4,9 +4,12 @@ import {
   automationHostSchedules,
   type Database,
 } from "@personal-os/database";
-import { automationHostScheduleSchema, idSchema, textingAgentScopes } from "@personal-os/domain";
+import {
+  automationHostScheduleSchema,
+  textingAgentScopes,
+  textingRoutineRegistrationSchema,
+} from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { z } from "zod";
 import { ensureAgentAccount } from "./agent-account-service.js";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
@@ -14,16 +17,6 @@ import { AppError } from "./errors.js";
 import { decryptJson, encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
 import type { Principal } from "./types.js";
-
-const inputSchema = z
-  .object({
-    connectionId: idSchema,
-    triggerId: z.string().regex(/^trig_[A-Za-z0-9]{10,100}$/),
-    token: z
-      .string()
-      .regex(/^sk-ant-oat01-[A-Za-z0-9_-]{10,500}$/, "Use the routine’s API trigger token."),
-  })
-  .strict();
 
 export function textingRoutineRegistration({
   db,
@@ -63,7 +56,7 @@ export function textingRoutineRegistration({
       requestId: string = crypto.randomUUID(),
     ) {
       const userId = owner(principal);
-      const input = inputSchema.parse(raw);
+      const input = textingRoutineRegistrationSchema.parse(raw);
       return db.transaction(async (tx) => {
         await lockTextingOwner(tx, userId);
         const [grant] = await tx

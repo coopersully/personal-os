@@ -39,6 +39,7 @@ import {
   specialistPromptSchema,
   specialistResultSchema,
   taskWorkspacePageSchema,
+  textingRoutineRegistrationSchema,
   todayPreferenceSchema,
   todayPublicationSchema,
   updateWorkspaceSettingsSchema,
@@ -787,28 +788,20 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/texting/agent/connections": {
         get: {
-          security,
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
           summary: "List the owner’s connections with texting read, write, and execute access",
           responses: { 200: { description: "Eligible connection IDs and labels" } },
         },
       },
       "/v1/texting/agent/routine": {
         put: {
-          security,
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
           summary: "Register the owner’s Claude reply routine",
           requestBody: {
             required: true,
             content: {
               "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["connectionId", "triggerId", "token"],
-                  properties: {
-                    connectionId: { type: "string", format: "uuid" },
-                    triggerId: { type: "string" },
-                    token: { type: "string", writeOnly: true },
-                  },
-                },
+                schema: z.toJSONSchema(textingRoutineRegistrationSchema),
               },
             },
           },

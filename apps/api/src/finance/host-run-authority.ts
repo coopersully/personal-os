@@ -5,6 +5,7 @@ import {
   type workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 
@@ -35,6 +36,7 @@ export async function requireHostRunAuthority(
     .where(
       and(
         eq(automationHostSchedules.id, run.automationScheduleId),
+        financeHostSchedule,
         eq(automationHostSchedules.userId, run.userId),
       ),
     )

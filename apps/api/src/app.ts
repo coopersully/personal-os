@@ -800,6 +800,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
   });
   const textingAgent = createTextingAgentService({
+    encryptionKey: dependencies.config.encryptionKey,
     db: dependencies.db,
     enabled: () => textingConfig.enabled,
     now,

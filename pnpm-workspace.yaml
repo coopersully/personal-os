@@ -5,6 +5,8 @@ packages:
 # Keep transitive runtime dependencies on patched releases until their parents
 # publish dependency ranges that include the fixes.
 overrides:
+  "terser@>=5.0.0 <5.51.3": "5.51.3"
+  "node-forge@>=1.0.0 <1.4.4": "1.4.4"
   "@modelcontextprotocol/node@2.1.0>@hono/node-server": "2.1.6"
   "@modelcontextprotocol/sdk@1.29.0>@hono/node-server": "2.1.6"
   "ajv@8.20.0>fast-uri": "3.1.4"

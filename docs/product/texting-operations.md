@@ -817,3 +817,7 @@ trigger ID, one-time token and eligible connection ID to `PUT /v1/texting/agent/
 The connection must grant texting read, write and execute. Registration stores the token
 encrypted and returns the routine ID. Use that ID to enable replies after confirming the
 subscription settings. A general inbound text and its delivered reply verify the chat path.
+
+### Claude reply connector
+
+Add **nohmi Texting** in Claude using the hosted MCP address ending in `/mcp/texting`. Approve the three texting permissions, then enable this connector on the reply routine. The routine can read the conversation, record its work and reply under the owner's existing SMS consent. Finance maintenance uses its own existing connection. Each OAuth grant can be refreshed or revoked independently, even if the host reuses its client ID.

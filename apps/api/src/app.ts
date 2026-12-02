@@ -22,6 +22,7 @@ import {
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
@@ -332,11 +333,24 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       dependencies.config.registrationMode ?? (dependencies.config.production ? "invite" : "open"),
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
-  const oauth = createOAuthService({
+  const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
+  const textingResource = `${resource}/texting`;
+  const oauth = createOAuthService({ db: dependencies.db, now, resource });
+  const textingOAuth = createOAuthService({
     db: dependencies.db,
     now,
-    resource: dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`,
+    resource: textingResource,
+    supportedScopes: textingAgentScopes,
+    tokenName: "nohmi Texting",
   });
+  function oauthForResource(requested: unknown) {
+    if (requested === resource) return oauth;
+    if (requested === textingResource) return textingOAuth;
+    throw new AppError(
+      "invalid_request",
+      "This authorization server only issues tokens for the nohmi MCP resource.",
+    );
+  }
   const email =
     dependencies.email ??
     createEmailDelivery({
@@ -623,7 +637,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       support: agentDomainSupport[domain],
       writeScope: featureAccessPolicies[domain].writeScope,
     })),
-    mcpUrl: dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`,
+    mcpUrl: resource,
+    textingMcpUrl: textingResource,
     skill: {
       displayName: "nohmi Guided Setup",
       installPrompt: `Install the ilo-setup skill from ${agentSkillSourceUrl}.`,
@@ -1200,35 +1215,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.get("/oauth/authorize", async (context) => {
     const query = oauthAuthorizeSchema.parse(context.req.query());
-    if (
-      query.resource !==
-      (dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`)
-    )
-      throw new AppError(
-        "invalid_request",
-        "This authorization server only issues tokens for the nohmi MCP resource.",
-      );
+    const grant = oauthForResource(query.resource);
     await oauthSession(context);
-    const client = await oauth.getAuthorizationClient(query.client_id, query.redirect_uri);
-    const scopes = oauth.parseScopes(query.scope);
+    const client = await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
+    const scopes = grant.parseScopes(query.scope);
     return context.html(oauthConsentPage({ clientName: client.name, query, scopes }));
   });
   app.post("/oauth/authorize", async (context) => {
     const input = oauthAuthorizeSchema.parse(await context.req.parseBody());
-    if (
-      input.resource !==
-      (dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`)
-    )
-      throw new AppError(
-        "invalid_request",
-        "This authorization server only issues tokens for the nohmi MCP resource.",
-      );
+    const grant = oauthForResource(input.resource);
     const principal = await oauthSession(context);
-    const code = await oauth.authorize({
+    const code = await grant.authorize({
       clientId: input.client_id,
       codeChallenge: input.code_challenge,
       redirectUri: input.redirect_uri,
-      scopes: oauth.parseScopes(input.scope),
+      scopes: grant.parseScopes(input.scope),
       userId: principal.userId,
     });
     const redirect = new URL(input.redirect_uri);
@@ -1241,7 +1242,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const grant = String(input.grant_type ?? "");
     if (grant === "authorization_code")
       return context.json(
-        await oauth.exchangeCode({
+        await oauthForResource(input.resource).exchangeCode({
           clientId: String(input.client_id),
           code: String(input.code),
           codeVerifier: String(input.code_verifier),
@@ -1251,7 +1252,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       );
     if (grant === "refresh_token")
       return context.json(
-        await oauth.refresh({
+        await oauthForResource(input.resource).refresh({
           clientId: String(input.client_id),
           refreshToken: String(input.refresh_token),
           resource: String(input.resource),
@@ -1266,10 +1267,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     if (authorization?.startsWith("Bearer ")) {
       const audience = context.req.header("x-personal-os-mcp-resource");
       const internalKey = context.req.header("x-personal-os-mcp-key");
+      if (
+        audience === textingResource &&
+        (!internalKey || internalKey !== dependencies.config.mcpInternalSecret)
+      ) {
+        throw new AppError("unauthorized", "The texting connector could not be authenticated.");
+      }
       principal = await auth.authenticateAccessToken(
         authorization.slice(7),
-        audience && internalKey === dependencies.config.mcpInternalSecret ? audience : undefined,
+        audience && internalKey && internalKey === dependencies.config.mcpInternalSecret
+          ? audience
+          : undefined,
         context.get("requestId"),
+        audience === textingResource,
       );
     } else if (authorization?.startsWith("Session ")) {
       principal = await auth.authenticateSession(authorization.slice(8));
@@ -1479,11 +1489,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     await auth.revokeAccessToken(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);
   });
-  app.get("/v1/oauth/clients", async (context) =>
-    context.json({ clients: await oauth.listAuthorizedClients(context.get("principal").userId) }),
-  );
+  app.get("/v1/oauth/clients", async (context) => {
+    const owner = context.get("principal").userId;
+    const [general, texting] = await Promise.all([
+      oauth.listAuthorizedClients(owner),
+      textingOAuth.listAuthorizedClients(owner),
+    ]);
+    return context.json({
+      clients: [
+        ...general,
+        ...texting.map((client) => ({
+          ...client,
+          id: `texting:${client.id}`,
+          name: `${client.name} · nohmi Texting`,
+        })),
+      ],
+    });
+  });
   app.delete("/v1/oauth/clients/:id", async (context) => {
-    await oauth.revokeAuthorizedClient(context.get("principal").userId, context.req.param("id"));
+    const id = context.req.param("id");
+    const dedicated = id.startsWith("texting:");
+    await (dedicated ? textingOAuth : oauth).revokeAuthorizedClient(
+      context.get("principal").userId,
+      dedicated ? id.slice("texting:".length) : id,
+    );
     return context.body(null, 204);
   });
 

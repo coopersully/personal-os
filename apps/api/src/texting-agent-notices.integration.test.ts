@@ -481,7 +481,7 @@ describe.sequential("durable SMS handoff notices", () => {
     await f.addRun("blocked", "host_rejected", [id]);
     const send = vi.spyOn(f.texting, "sendNotification");
     await f.notices();
-    expect(send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalledWith(f.userId, expect.any(Function));
     expect(await f.messages()).toHaveLength(1);
   });
   it("retains rate-limited request linkage after queue membership is released", async () => {

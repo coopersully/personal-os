@@ -11778,7 +11778,9 @@ describe("Personal OS web app", () => {
       });
     const browser = userEvent.setup();
     setup("/settings?page=texting");
-    expect(await screen.findByRole("heading", { name: "Phone", level: 2 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Optional SMS", level: 2 }),
+    ).toBeInTheDocument();
     await browser.click(await screen.findByRole("button", { name: "Edit Phone" }));
     await browser.click(screen.getByRole("button", { name: "Country" }));
     await browser.click(screen.getByRole("menuitemradio", { name: "United States" }));

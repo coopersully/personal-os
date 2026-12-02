@@ -301,6 +301,11 @@ function Conversation({ focused }: { focused: boolean }) {
           </Pressable>
         )}
         {history.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
+        {ready && !messages.length && (
+          <Text style={{ color: theme.secondary, textAlign: "center" }}>
+            Say hello to your agent.
+          </Text>
+        )}
         {messages.map((message) => {
           const mine = message.direction === "inbound";
           const { body: rawBody, destination } = mine
@@ -555,7 +560,7 @@ function Conversation({ focused }: { focused: boolean }) {
           >
             <Text style={{ color: theme.ink, fontWeight: "600" }}>Connect your agent</Text>
             <Text style={{ color: theme.secondary }}>
-              Finish Texting setup and receive your first agent reply to unlock this conversation.
+              Connect a Claude routine and enable automatic replies to start chatting.
             </Text>
           </View>
         </View>

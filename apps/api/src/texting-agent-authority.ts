@@ -57,7 +57,6 @@ export async function textingAgentAuthority(
   tx: TextingAgentTransaction,
   userId: string,
   now: Date,
-  enabled: boolean,
 ) {
   const [connection] = await tx
     .select()
@@ -100,8 +99,7 @@ export async function textingAgentAuthority(
     .where(eq(executionPolicySettings.userId, userId))
     .for("share");
   let readiness: TextingAgentStatus["readiness"] = "ready";
-  if (!enabled || !settings) readiness = "disabled";
-  else if (connection?.state !== "active") readiness = "consent_required";
+  if (!settings) readiness = "disabled";
   else if (
     !schedule ||
     schedule.schedule.state !== "active" ||

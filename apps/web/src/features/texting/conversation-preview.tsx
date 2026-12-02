@@ -1,4 +1,4 @@
-import type { TextingAgentStatus, TextingConnection, TextMessage } from "@personal-os/domain";
+import type { TextingAgentStatus, TextMessage } from "@personal-os/domain";
 import { ConversationSetup } from "./conversation-setup";
 import {
   ConversationNavigation,
@@ -14,20 +14,10 @@ export function conversationPreviewMode(url: URL) {
   return mode === "messages" || mode === "messages-locked" ? mode : null;
 }
 
-const connection: TextingConnection = {
-  id: "demo-connection",
-  state: "active",
-  senderPhoneNumber: "+1 888 555 0100",
-  maskedPhoneNumber: "••• ••• 0123",
-  providerReady: true,
-  consentEpoch: 1,
-  country: "US",
-  verifiedAt: "2026-11-05T12:00:00Z",
-};
 const status: TextingAgentStatus = {
-  enabled: true,
-  scheduleId: "demo-routine",
-  readiness: "ready",
+  enabled: false,
+  scheduleId: null,
+  readiness: "disabled",
   pendingCount: 0,
   routines: [],
   runs: [],
@@ -127,7 +117,7 @@ export function ConversationPreview({
       </p>
       <ConversationNavigation workspace={workspace} preview={mode} />
       {mode === "messages-locked" ? (
-        <ConversationSetup status={status} connection={connection} />
+        <ConversationSetup status={status} />
       ) : (
         <ConversationView
           messages={

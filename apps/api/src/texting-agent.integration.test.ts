@@ -140,7 +140,7 @@ describe.sequential("Texting agent lifecycle", () => {
     ).toHaveLength(before.length);
   });
   let phoneSequence = 123;
-  async function fixture() {
+  async function fixture(smsEnabled = true) {
     const phone = `+12125550${phoneSequence++}`;
     const userId = crypto.randomUUID(),
       tokenId = crypto.randomUUID(),
@@ -185,7 +185,7 @@ describe.sequential("Texting agent lifecycle", () => {
     const texting = createTextingService({
       db: database.db,
       now,
-      enabled: true,
+      enabled: smsEnabled,
       encryptionKey,
       apiBaseUrl: "https://api.example.com",
       senderPhoneNumber: "+18885550100",
@@ -193,17 +193,19 @@ describe.sequential("Texting agent lifecycle", () => {
     });
     // Unique numbers are not needed: this fixture disconnects the prior connection.
     await database.db.update(textingConnections).set({ state: "disconnected" });
-    const challenge = await texting.startVerification(userId, {
-      country: "US",
-      phoneNumber: phone,
-      consentAccepted: true,
-      consentVersion: "2026-10-07-v2",
-    });
-    await texting.checkVerification(userId, challenge.id, "123456");
+    if (smsEnabled) {
+      const challenge = await texting.startVerification(userId, {
+        country: "US",
+        phoneNumber: phone,
+        consentAccepted: true,
+        consentVersion: "2026-10-07-v2",
+      });
+      await texting.checkVerification(userId, challenge.id, "123456");
+    }
     const service = createTextingAgentService({
       encryptionKey,
       db: database.db,
-      enabled: () => true,
+      enabled: () => smsEnabled,
       now,
       texting,
     });
@@ -219,7 +221,7 @@ describe.sequential("Texting agent lifecycle", () => {
     );
     const dispatch = createTextingAgentDispatcher({
       db: database.db,
-      enabled: () => true,
+      enabled: () => smsEnabled,
       now,
       encryptionKey,
       fetch,
@@ -269,6 +271,79 @@ describe.sequential("Texting agent lifecycle", () => {
     await expect(f.service.registerRoutine(f.human, registration)).rejects.toMatchObject({
       code: "forbidden",
     });
+  });
+  it.each([
+    false,
+    true,
+  ])("keeps in-app replies in the conversation with SMS enabled=%s", async (smsEnabled) => {
+    const f = await fixture(smsEnabled);
+    const message = { id: crypto.randomUUID(), text: "What is on my calendar?" };
+    await f.service.postMessage(f.human, message);
+    if (smsEnabled) {
+      current = new Date(current.getTime() + 1000);
+      await f.inbound("An unrelated SMS");
+    }
+    current = new Date(current.getTime() + 6000);
+    await f.dispatch();
+    const run = (await f.service.status(f.human)).runs[0];
+    if (!run) throw new Error("Missing app run");
+    const invocationId = crypto.randomUUID();
+    const batch = await f.service.claim(f.agent, run.id, { invocationId });
+    expect(batch.messages.map((input) => input.id)).toEqual([message.id]);
+    await f.service.checkpoint(f.agent, run.id, {
+      invocationId,
+      annotations: [{ messageId: message.id, workspaces: ["calendar"] }],
+      work: [],
+    });
+    const reply = {
+      invocationId,
+      body: "Lunch at noon.",
+      workspaces: ["calendar"],
+      replyToMessageIds: [message.id],
+    };
+    await f.service.reply(f.agent, run.id, reply);
+    await f.service.reply(f.agent, run.id, reply);
+    expect(
+      await database.db.select().from(textMessages).where(eq(textMessages.agentRunId, run.id)),
+    ).toMatchObject([
+      {
+        body: reply.body,
+        status: "delivered",
+        providerSubmittedAt: null,
+        providerMessageSid: null,
+        deliveredAt: now(),
+      },
+    ]);
+    expect(f.twilio.sendMessage).not.toHaveBeenCalled();
+    expect((await f.service.status(f.human)).verifiedAt).toBe(now().toISOString());
+    if (smsEnabled) {
+      await f.dispatch();
+      const sms = (await f.service.status(f.human)).runs.find(
+        (candidate) => candidate.id !== run.id,
+      );
+      if (!sms) throw new Error("Missing SMS run");
+      const smsBatch = await f.service.claim(f.agent, sms.id, { invocationId });
+      expect(smsBatch.messages.map((input) => input.text)).toEqual(["An unrelated SMS"]);
+      const smsMessageId = smsBatch.messages[0]?.id;
+      if (!smsMessageId) throw new Error("Missing SMS input");
+      await f.service.checkpoint(f.agent, sms.id, {
+        invocationId,
+        work: [],
+        annotations: [{ messageId: smsMessageId, workspaces: [] }],
+      });
+      await f.service.reply(f.agent, sms.id, {
+        invocationId,
+        body: "SMS response",
+        workspaces: [],
+        replyToMessageIds: [smsMessageId],
+      });
+      expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
+      expect(
+        await database.db.query.textMessages.findFirst({
+          where: eq(textMessages.agentRunId, sms.id),
+        }),
+      ).toMatchObject({ body: "SMS response\nReply STOP to unsubscribe." });
+    }
   });
   async function runningFixture() {
     const f = await fixture();
@@ -1052,7 +1127,7 @@ describe.sequential("Texting agent lifecycle", () => {
   });
   it("classifies originals, filters before pagination and proves only a delivered current agent reply", async () => {
     const f = await fixture();
-    expect(await f.service.status(f.human)).toMatchObject({ chatReady: false, verifiedAt: null });
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: true, verifiedAt: null });
     await f.inbound("What is on my calendar and task list?");
     current = new Date(current.getTime() + 1000);
     await f.inbound("Also check mail");
@@ -1125,10 +1200,8 @@ describe.sequential("Texting agent lifecycle", () => {
         await f.texting.conversation(f.human, "UTC", { limit: 100, workspace: "mail" })
       ).messages.map((m) => m.text),
     ).toEqual([mail.text]);
-    expect(await f.service.status(f.human)).toMatchObject({ chatReady: false, verifiedAt: null });
-    await expect(
-      f.service.postMessage(f.human, { id: crypto.randomUUID(), text: "Before verification" }),
-    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: true, verifiedAt: null });
+
     const [outbound] = await database.db
       .select()
       .from(textMessages)
@@ -1167,7 +1240,7 @@ describe.sequential("Texting agent lifecycle", () => {
       .update(textMessages)
       .set({ senderKind: "system" })
       .where(eq(textMessages.id, outbound.id));
-    expect((await f.service.status(f.human)).chatReady).toBe(false);
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: true, verifiedAt: null });
     await database.db
       .update(textMessages)
       .set({ senderKind: "agent" })
@@ -1181,7 +1254,7 @@ describe.sequential("Texting agent lifecycle", () => {
       .update(automationHostSchedules)
       .set({ encryptedFireCredentials: encryptJson({ token: "rotated-token" }, encryptionKey) })
       .where(eq(automationHostSchedules.id, f.scheduleId));
-    expect((await f.service.status(f.human)).chatReady).toBe(false);
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: true, verifiedAt: null });
     await expect(f.service.claim(f.agent, run.id, { invocationId })).rejects.toMatchObject({
       code: "forbidden",
     });
@@ -1195,7 +1268,7 @@ describe.sequential("Texting agent lifecycle", () => {
         }),
       })
       .where(eq(automationHostSchedules.id, f.scheduleId));
-    expect((await f.service.status(f.human)).chatReady).toBe(false);
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: true, verifiedAt: null });
     await database.db
       .update(automationHostSchedules)
       .set({ schedule: scheduleBefore.schedule })
@@ -1208,12 +1281,12 @@ describe.sequential("Texting agent lifecycle", () => {
     });
     expect((await f.service.status(f.human)).chatReady).toBe(true);
     await f.service.configure(f.human, { scheduleId: null });
-    expect((await f.service.status(f.human)).chatReady).toBe(false);
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: false, verifiedAt: null });
     await f.service.configure(f.human, {
       scheduleId: f.scheduleId,
       subscriptionOnlyConfirmed: true,
     });
-    expect((await f.service.status(f.human)).chatReady).toBe(false);
+    expect(await f.service.status(f.human)).toMatchObject({ chatReady: true, verifiedAt: null });
     await f.service.reply(f.agent, run.id, {
       invocationId,
       body: "Your afternoon is free.",

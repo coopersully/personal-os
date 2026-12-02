@@ -887,16 +887,20 @@ async function expectFloatingActionInWorkspace(control: Locator) {
   await control.click({ trial: true });
 }
 
-test("Finance consolidates contextual controls and preserves responsive creation", async ({
-  page,
-  isMobile,
-}) => {
-  test.setTimeout(90_000);
+async function signInForFinanceControls(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+}
+
+test("Finance consolidates route controls and remembers the cash flow view", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  await signInForFinanceControls(page);
   const header = page.getByRole("navigation", { name: "Top navigation", exact: true });
   for (const [path, group, action] of [
     ["/finances/transactions", "Transaction controls", "Add in Transactions"],
@@ -1054,7 +1058,15 @@ test("Finance consolidates contextual controls and preserves responsive creation
   await expect(header.getByRole("button", { name: "Cash flow view" })).toHaveText("income");
   await page.reload();
   await expect(header.getByRole("button", { name: "Cash flow view" })).toHaveText("income");
+});
 
+test("Finance creation dialogs preserve drafts and responsive controls", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  await signInForFinanceControls(page);
+  const header = page.getByRole("navigation", { name: "Top navigation", exact: true });
   await page.goto("/finances/plan");
   await page.getByRole("button", { name: "Budget buckets", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Organize budget categories" })).toBeVisible();

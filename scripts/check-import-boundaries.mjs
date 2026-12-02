@@ -69,7 +69,7 @@ export function checkImports(repositoryRoot, directory) {
     return within(domain ? sourceDir : owner, file) && !testSource(file);
   }
 
-  function allowedImport(spec, resolved, file) {
+  function allowedImport(spec, resolved, file, mode) {
     const target = resolved && realpathSync(resolved.resolvedFileName);
     if (domain) {
       const library = resolved?.packageId?.name;
@@ -87,7 +87,7 @@ export function checkImports(repositoryRoot, directory) {
       return (
         (clientPackages.has(name) || bridge) &&
         manifest.dependencies?.[name] &&
-        exportedResolution(name, spec, file, target)
+        exportedResolution(name, spec, file, target, mode)
       );
     }
     if (
@@ -112,7 +112,7 @@ export function checkImports(repositoryRoot, directory) {
     resolvePackageJsonExports: true,
   };
   const exportCache = ts.createModuleResolutionCache(owner, (name) => name, exportOptions);
-  function exportedResolution(name, spec, file, target) {
+  function exportedResolution(name, spec, file, target, mode) {
     if (!manifests.has(name)) {
       manifests.set(
         name,
@@ -136,6 +136,8 @@ export function checkImports(repositoryRoot, directory) {
       exportOptions,
       ts.sys,
       exportCache,
+      undefined,
+      mode,
     ).resolvedModule;
     return (
       declared?.isExternalLibraryImport &&
@@ -145,10 +147,20 @@ export function checkImports(repositoryRoot, directory) {
   }
 
   const errors = [];
-  for (const file of ts.sys
-    .readDirectory(sourceDir, extensions)
-    .filter((file) => !testSource(file))) {
-    const source = ts.createSourceFile(file, ts.sys.readFile(file), ts.ScriptTarget.Latest);
+  const files = ts.sys.readDirectory(sourceDir, extensions);
+  if (!domain) {
+    files.push(...ts.sys.readDirectory(resolve(owner, "types"), [".d.ts", ".d.cts", ".d.mts"]));
+  }
+  for (const file of files.filter((file) => !testSource(file))) {
+    const source = ts.createSourceFile(
+      file,
+      ts.sys.readFile(file),
+      {
+        languageVersion: ts.ScriptTarget.Latest,
+        impliedNodeFormat: ts.getImpliedNodeFormatForFile(file, cache, ts.sys, parsed.options),
+      },
+      true,
+    );
     function report(
       pos,
       specifier,
@@ -184,14 +196,17 @@ export function checkImports(repositoryRoot, directory) {
           report(arg.getStart(source), "A computed module specifier");
         } else {
           const spec = arg.text;
+          const mode = ts.getModeForUsageLocation(source, arg, parsed.options);
           const resolved = ts.resolveModuleName(
             spec,
             file,
             parsed.options,
             ts.sys,
             cache,
+            undefined,
+            mode,
           ).resolvedModule;
-          if (!allowedImport(spec, resolved, file)) report(arg.getStart(source), spec);
+          if (!allowedImport(spec, resolved, file, mode)) report(arg.getStart(source), spec);
         }
       }
       ts.forEachChild(node, visit);

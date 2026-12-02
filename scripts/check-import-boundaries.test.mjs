@@ -140,4 +140,33 @@ test("client surfaces use public exports and the Expo host's declared bridge", (
       forbidden.map((_, i) => `${dir}/src/invalid.ts:${i + 1}`),
     );
   }
+  write("apps/web/types/host.d.ts", 'export * from "@personal-os/database";');
+  assert.ok(
+    checkImports(root, "apps/web").some((line) =>
+      line.includes("types/host.d.ts:1: @personal-os/database"),
+    ),
+  );
+
+  write("apps/mcp/tsconfig.json", JSON.stringify({ compilerOptions: { module: "NodeNext" } }));
+  write("apps/mcp/src/invalid.ts", "");
+  write(
+    "packages/api-client/package.json",
+    JSON.stringify({
+      name: "@personal-os/api-client",
+      version: "1.0.0",
+      exports: {
+        ".": "./src/index.ts",
+        "./esm": { import: "./src/index.ts" },
+        "./cjs": { require: "./src/index.ts" },
+      },
+    }),
+  );
+  write("apps/mcp/src/client.mts", 'import "@personal-os/api-client/esm";');
+  write("apps/mcp/src/client.cts", 'import client = require("@personal-os/api-client/cjs");');
+  assert.deepEqual(checkImports(root, "apps/mcp"), []);
+  write("apps/mcp/src/client.cts", 'import client = require("@personal-os/api-client/esm");');
+  assert.match(
+    checkImports(root, "apps/mcp").join("\n"),
+    /client\.cts:1: @personal-os\/api-client\/esm/,
+  );
 });

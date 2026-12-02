@@ -66,7 +66,7 @@ layout before, during, and after failures on desktop/mobile.
 Use the shared modal-priority contract: defer late-opening page dialogs during recovery, preserve
 already-open editors and drafts, and allow nested repair dialogs inside the recovery surface.
 
-- Place a vertical feature under `apps/web/src/features/<domain>`.
+- Place a vertical feature in its owning renderer: `apps/web/src/features/<domain>` for Vite and shared DOM features, or `apps/mobile/src/features/<domain>` for Expo-owned features.
 - Keep its page composition, query hooks, local state, and feature-only
   components together.
 - Use `@personal-os/api-client` and domain contracts; do not call providers or

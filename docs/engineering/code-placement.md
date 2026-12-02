@@ -60,8 +60,8 @@ Production modules may use other production files under `packages/domain/src` an
 libraries `zod` and `libphonenumber-js`. Review the library's dependencies and runtime requirements
 before extending the allowlist. Test files may use fixtures and test infrastructure.
 
-`pnpm lint:imports` includes the domain check and checks production sources under web, mobile and
-MCP. Import shared workspace code through a declared dependency and its package exports. Mobile
+`pnpm lint:imports` includes the domain check and scans the production `src/` trees in web, mobile and
+MCP, plus their package-level `types/` declarations. Build scripts and configuration are outside this scan. Import shared workspace code through a declared dependency and its package exports. Mobile
 can consume the web host through its published bridge exports. Keep product endpoint definitions
 in the typed API client. Native transports may supply credentials, replay metadata and delivery
 mechanics. The mobile session transport inspects paths for response-size limits and the web dev

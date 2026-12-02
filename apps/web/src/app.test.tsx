@@ -4849,6 +4849,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Complete Project" }));
     await screen.findByText("Choose what happens to open Tasks");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Choose what happens to open Tasks")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.completeTaskProject).toHaveBeenCalledTimes(1);
     completionView.unmount();
@@ -4863,6 +4864,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Preview Project move" }));
     await screen.findByText("Move Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.moveTaskProject).not.toHaveBeenCalled();
     previewView.unmount();
@@ -4892,6 +4894,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Move Task without its Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Task without its Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Refine task");
     expect(mocks.moveTask).not.toHaveBeenCalled();
     taskMoveView.unmount();

@@ -39,6 +39,7 @@ import {
   specialistPromptSchema,
   specialistResultSchema,
   taskWorkspacePageSchema,
+  textingRoutineRegistrationSchema,
   todayPreferenceSchema,
   todayPublicationSchema,
   updateWorkspaceSettingsSchema,
@@ -782,6 +783,31 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             400: { description: "Invalid search" },
             401: { description: "Authentication required" },
             403: { description: "Workspace read scope required" },
+          },
+        },
+      },
+      "/v1/texting/agent/connections": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "List the owner’s connections with texting read, write, and execute access",
+          responses: { 200: { description: "Eligible connection IDs and labels" } },
+        },
+      },
+      "/v1/texting/agent/routine": {
+        put: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "Register the owner’s Claude reply routine",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(textingRoutineRegistrationSchema),
+              },
+            },
+          },
+          responses: {
+            200: { description: "Registered routine ID" },
+            403: { description: "Owner session and eligible connection required" },
           },
         },
       },

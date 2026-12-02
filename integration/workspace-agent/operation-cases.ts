@@ -27,6 +27,16 @@ export const workspaceApiExceptions = {
     reason:
       "Human-only routine settings and paginated recovery history; agents claim one exact run with original connection authority.",
   },
+  listTextingAgentConnections: {
+    kind: "owner_interaction",
+    reason:
+      "The signed-in owner selects an eligible connection when setting up their reply routine.",
+  },
+  registerTextingRoutine: {
+    kind: "owner_consent",
+    reason:
+      "Only the signed-in owner may bind a Claude trigger credential to their texting connection.",
+  },
   configureTextingAgent: {
     kind: "owner_consent",
     reason:

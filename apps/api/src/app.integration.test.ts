@@ -161,6 +161,7 @@ describe.sequential("ilo API", () => {
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
     appConfig = {
+      mcpInternalSecret: "test-mcp-internal",
       allowedOrigins: ["https://app.example.com"],
       apiBaseUrl: "https://api.example.com",
       apiShutdownTimeoutMs: 105_000,
@@ -8646,6 +8647,23 @@ describe.sequential("ilo API", () => {
     expect(defaultConsentPage).not.toContain("<li>Read memory</li>");
     expect(defaultConsentPage).not.toContain("<li>Save memory</li>");
     expect(defaultConsentPage).toMatch(/name="scope" value="[^"]*knowledge:read knowledge:write/);
+    const textingAuthorize = new URL(defaultAuthorize);
+    textingAuthorize.searchParams.set("resource", "https://api.example.com/mcp/texting");
+    const consentHeaders = { authorization: `Session ${oauthSessionToken}` };
+    const textingConsent = await app.request(textingAuthorize.pathname + textingAuthorize.search, {
+      headers: consentHeaders,
+    });
+    expect(await textingConsent.text()).toContain(
+      'name="scope" value="texting:read texting:write texting:execute"',
+    );
+    textingAuthorize.searchParams.set("scope", "finances:read");
+    expect(
+      (
+        await app.request(textingAuthorize.pathname + textingAuthorize.search, {
+          headers: consentHeaders,
+        })
+      ).status,
+    ).toBe(400);
     const readOnlyMemory = new URL(authorize);
     readOnlyMemory.searchParams.set("scope", "tasks:read knowledge:read");
     const readOnlyMemoryPage = await (
@@ -8707,6 +8725,73 @@ describe.sequential("ilo API", () => {
       (await app.request("/v1/me", { headers: { authorization: `Bearer ${tokens.access_token}` } }))
         .status,
     ).toBe(401);
+    textingAuthorize.searchParams.delete("scope");
+    const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
+    const postForm = (path: string, fields: Record<string, string>, headers = {}) =>
+      app.request(path, {
+        method: "POST",
+        body: new URLSearchParams(fields),
+        headers: { ...formHeaders, ...headers },
+      });
+    const textingApproval = await postForm(
+      "/oauth/authorize",
+      Object.fromEntries(textingAuthorize.searchParams),
+      consentHeaders,
+    );
+    const textingCode = new URL(textingApproval.headers.get("location") ?? "").searchParams.get(
+      "code",
+    );
+    const tokenFields = {
+      client_id: client.client_id,
+      code: textingCode ?? "",
+      code_verifier: verifier,
+      grant_type: "authorization_code",
+      redirect_uri: authorize.searchParams.get("redirect_uri") ?? "",
+    };
+    const generalResource = "https://api.example.com/mcp";
+    const textingResource = `${generalResource}/texting`;
+    expect(
+      (await postForm("/oauth/token", { ...tokenFields, resource: generalResource })).status,
+    ).toBe(401);
+    const textingExchange = await postForm("/oauth/token", {
+      ...tokenFields,
+      resource: textingResource,
+    });
+    expect(textingExchange.status).toBe(200);
+    const textingTokens = await textingExchange.json();
+    const mcpRequest = (token: string, resource: string) =>
+      app.request("/v1/assistant/context", {
+        headers: {
+          authorization: `Bearer ${token}`,
+          "x-personal-os-mcp-resource": resource,
+          "x-personal-os-mcp-key": "test-mcp-internal",
+        },
+      });
+    expect((await mcpRequest(textingTokens.access_token, textingResource)).status).toBe(200);
+    expect((await mcpRequest(textingTokens.access_token, generalResource)).status).toBe(401);
+    expect((await mcpRequest(tokens.access_token, textingResource)).status).toBe(401);
+    const pat = await payload(
+      await app.request("/v1/access-tokens", {
+        method: "POST",
+        headers: { ...consentHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ name: "Personal", scopes: ["texting:read"] }),
+      }),
+    );
+    expect((await mcpRequest(pat.token.token, textingResource)).status).toBe(401);
+    const list = await (await app.request("/v1/oauth/clients", { headers: consentHeaders })).json();
+    const textingClient = list.clients.find((item: { scopes: string[] }) =>
+      item.scopes.includes("texting:execute"),
+    );
+    expect(textingClient.id).toBe(`texting:${client.client_id}`);
+    expect(
+      (
+        await app.request(`/v1/oauth/clients/${textingClient.id}`, {
+          method: "DELETE",
+          headers: consentHeaders,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await mcpRequest(textingTokens.access_token, textingResource)).status).toBe(401);
     const refreshed = await app.request("/oauth/token", {
       body: new URLSearchParams({
         client_id: client.client_id,

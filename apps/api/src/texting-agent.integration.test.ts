@@ -19,6 +19,7 @@ import {
 import { automationHostScheduleSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, isNull } from "drizzle-orm";
+import { createAutomationHostService } from "./automation-host-service.js";
 import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { encryptJson } from "./security.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
@@ -143,8 +144,7 @@ describe.sequential("Texting agent lifecycle", () => {
     const phone = `+12125550${phoneSequence++}`;
     const userId = crypto.randomUUID(),
       tokenId = crypto.randomUUID(),
-      connectionId = crypto.randomUUID(),
-      scheduleId = crypto.randomUUID();
+      connectionId = crypto.randomUUID();
     await database.db.insert(users).values({
       id: userId,
       email: `${userId}@example.com`,
@@ -160,27 +160,6 @@ describe.sequential("Texting agent lifecycle", () => {
       scopes: ["texting:read", "texting:write", "texting:execute"],
     });
     await database.db.insert(executionPolicySettings).values({ userId, reviewBypassEnabled: true });
-    await database.db.insert(automationHostSchedules).values({
-      id: scheduleId,
-      userId,
-      authorizationConnectionId: connectionId,
-      encryptedFireCredentials: encryptJson({ token: "fixture-routine-token" }, encryptionKey),
-      schedule: {
-        id: scheduleId,
-        version: 1,
-        tenantAuthorizationConnectionId: connectionId,
-        label: "Personal Claude",
-        effectiveScopes: ["finances:maintain"],
-        hostSurface: "claude_code_routine",
-        hostAutomationId: "trig_12345678901",
-        trigger: { type: "event", expectedMaximumLatencyMinutes: 5 },
-        state: "active",
-        nextExpectedAt: null,
-        lastObservedAt: null,
-        createdAt: now().toISOString(),
-        updatedAt: now().toISOString(),
-      },
-    });
     const agent: Principal = {
       userId,
       actorId: tokenId,
@@ -222,11 +201,18 @@ describe.sequential("Texting agent lifecycle", () => {
     });
     await texting.checkVerification(userId, challenge.id, "123456");
     const service = createTextingAgentService({
+      encryptionKey,
       db: database.db,
       enabled: () => true,
       now,
       texting,
     });
+    const registration = {
+      connectionId,
+      triggerId: "trig_12345678901",
+      token: "sk-ant-oat01-fixtureRoutineToken",
+    };
+    const { id: scheduleId } = await service.registerRoutine(human, registration);
     await service.configure(human, { scheduleId, subscriptionOnlyConfirmed: true });
     const fetch = vi.fn<typeof globalThis.fetch>(async () =>
       Response.json({ type: "routine_fire", claude_code_session_id: "session_12345678901" }),
@@ -243,6 +229,7 @@ describe.sequential("Texting agent lifecycle", () => {
     return {
       userId,
       tokenId,
+      connectionId,
       scheduleId,
       service,
       agent,
@@ -254,6 +241,35 @@ describe.sequential("Texting agent lifecycle", () => {
       fetch,
     };
   }
+  it("registers the chat routine with texting alone and isolates it from Finance", async () => {
+    const f = await fixture();
+    const registration = {
+      connectionId: f.connectionId,
+      triggerId: "trig_12345678901",
+      token: "sk-ant-oat01-fixtureRoutineToken",
+    };
+    expect(await f.service.replyConnections(f.human)).toEqual([
+      { id: registration.connectionId, label: "Claude" },
+    ]);
+    expect(await f.service.registerRoutine(f.human, registration)).toEqual({ id: f.scheduleId });
+    await expect(f.service.registerRoutine(f.agent, registration)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const finance = createAutomationHostService({ db: database.db, now, encryptionKey });
+    expect(await finance.list(f.human)).toEqual([]);
+    expect(await finance.connections(f.human)).toEqual([]);
+    await expect(
+      finance.saveFireToken(f.human, f.scheduleId, registration.token, 1),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await database.db
+      .update(accessTokens)
+      .set({ scopes: ["finances:maintain", "texting:read", "texting:write"] })
+      .where(eq(accessTokens.id, f.tokenId));
+    expect(await f.service.replyConnections(f.human)).toEqual([]);
+    await expect(f.service.registerRoutine(f.human, registration)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
   async function runningFixture() {
     const f = await fixture();
     await f.inbound();

@@ -733,7 +733,7 @@ Texting general inbox remains separately tracked; this candidate does not claim 
 
 ### Workspace conversation views and verified setup — November 5 candidate
 
-Messages remain one canonical SMS conversation. The agent classifies human messages and its own
+App messages and optional SMS messages share one owner-scoped conversation. The agent classifies human messages and its own
 replies into zero or more of Mail, Tasks, Calendar and Finances. Empty tags mean general; a missing
 classification stays global-only. Each workspace filter within Messages displays the full original message,
 without copied records, excerpts or rewritten human text. Reply references preserve context;
@@ -747,14 +747,9 @@ required by the generic SMS sender. Topic replies use stable per-run keys and at
 messages; replay of a reserved key never resubmits an uncertain send. Existing unclassified history
 is retained globally; no provider-backed retrospective classification is started automatically.
 
-Chat screens remain behind setup until current active phone consent, routine and agent grants are
-paired with an authenticated agent reply to a real incoming batch and provider-confirmed delivery.
-Proof is bound to the phone consent epoch, routine, authorization connection, current configuration
-and provider-trigger credential fingerprint. Saving an unchanged configuration preserves proof;
-changing the binding requires a fresh delivered reply.
-A queued SMS, accepted host session or system notice never unlocks Messages. Disabled/replaced setup
-locks the screens without deleting records; setup and failed-attempt recovery remain accessible.
-The initial test is a real text from the verified phone, followed by the agent's delivered reply.
+Agent Chat opens when the owner enables a registered reply routine with valid connection grants and review bypass. Start the first exchange directly in the app. The owner can add a verified SMS number later in Texting settings. Carrier availability, SMS consent and the first delivered SMS are independent of app readiness.
+
+An app message queues the orchestrator and its reply is stored directly in the conversation. SMS submissions and delivery receipts remain exclusive to the optional phone channel. A verified-reply timestamp is separate evidence of an actual reply under the current routine binding. Disabling the agent or revoking its grant locks chat while retaining conversation history.
 
 nohmi provides system-authored fallback SMS for rejected or uncertain handoffs, rate limits and
 sessions without a completed reply after five minutes without progress. One durable notice per run
@@ -773,7 +768,7 @@ Messages uses a compact, single-row app header. The standard Message views menu 
 All messages, the four workspace filters, and Texting settings. Workspace sidebars and mobile
 navigation do not contain Messages. Older workspace message URLs redirect to the standalone view. Do not repeat workspace tabs or introductory slogans above the
 conversation. Development previews use a quiet fictional-data label, with preview actions in
-the same menu. This presentation preserves the verified-reply gate and full original messages.
+the same menu. The conversation displays the full original messages.
 
 Reply references sit outside message bubbles. An adjacent reply uses a small linked reply glyph
 without quoting the immediately preceding message; replies to earlier messages show a compact
@@ -816,8 +811,8 @@ Enable the nohmi connector in the Claude routine and choose an API trigger. Subm
 trigger ID, one-time token and eligible connection ID to `PUT /v1/texting/agent/routine`.
 The connection must grant texting read, write and execute. Registration stores the token
 encrypted and returns the routine ID. Use that ID to enable replies after confirming the
-subscription settings. A general inbound text and its delivered reply verify the chat path.
+subscription settings. Send a greeting in Agent Chat and verify the orchestrator’s reply in the same thread. An optional SMS test separately verifies carrier delivery.
 
 ### Claude reply connector
 
-Add **nohmi Texting** in Claude using the hosted MCP address ending in `/mcp/texting`. Approve the three texting permissions, then enable this connector on the reply routine. The routine can read the conversation, record its work and reply under the owner's existing SMS consent. Finance maintenance uses its own existing connection. Each OAuth grant can be refreshed or revoked independently, even if the host reuses its client ID.
+Add **nohmi Texting** in Claude using the hosted MCP address ending in `/mcp/texting`. Approve the three texting permissions, then enable this connector on the reply routine. The routine can read the conversation, record its work and reply in Agent Chat. Replies to incoming SMS also require the owner’s active SMS consent. Finance maintenance uses its own existing connection. Each OAuth grant can be refreshed or revoked independently, even if the host reuses its client ID.

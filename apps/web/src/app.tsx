@@ -6306,8 +6306,8 @@ function SettingsPageContent({
       {section === "sessions" ? <SessionsSettings /> : null}
       {section === "texting" ? (
         <>
-          <TextingSettings />
           <TextingAgentSettings key={user.id} userId={user.id} />
+          <TextingSettings />
         </>
       ) : null}
       {section === "desktop" && !isTauri() ? <DesktopDownloads /> : null}

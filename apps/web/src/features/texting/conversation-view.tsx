@@ -125,7 +125,7 @@ export function ConversationView({
         description={
           workspace
             ? "Messages appear here when your agent connects them to this workspace."
-            : "Text nohmi from your verified phone. Your messages and replies appear here."
+            : "Say hello to your agent. Your messages and replies appear here."
         }
       >
         {workspace && (

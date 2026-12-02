@@ -97,7 +97,7 @@ export function TextingSettings({
 
   if (settingsPage && !profile && !inline) {
     return (
-      <SettingsSection layout="rows" title="Phone">
+      <SettingsSection layout="rows" title="Optional SMS">
         <TextingSettings profile inline />
         {current?.id && current.state !== "disconnected" ? (
           <FieldGroup>

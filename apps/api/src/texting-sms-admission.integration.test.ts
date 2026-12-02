@@ -6,6 +6,7 @@ import {
   type DatabaseClient,
   migrateDatabase,
   textInboundClaims,
+  textingAgentQueue,
   textingConnections,
   textingVerificationChallenges,
   textMessages,
@@ -152,6 +153,90 @@ describe.sequential("signed SMS child admission", () => {
       },
     });
   }
+
+  it("reads app history without exposing or activating an SMS connection", async () => {
+    const userId = randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.com`,
+      displayName: "App",
+      passwordHash: "unused",
+    });
+    const [connection] = await database.db
+      .insert(textingConnections)
+      .values({ userId, state: "disconnected" })
+      .returning();
+    if (!connection) throw new Error("Missing conversation");
+    await database.db.insert(textMessages).values({
+      userId,
+      connectionId: connection.id,
+      body: "From Today",
+      direction: "inbound",
+      occurredAt: new Date(),
+      occurredAtSource: "nohmi",
+      status: "delivered",
+    });
+    const texting = service();
+    const principal = {
+      userId,
+      actorId: userId,
+      actorType: "user" as const,
+      scopes: new Set(["texting:read" as const, "texting:write" as const]),
+    };
+    const page = await texting.conversation(principal, "UTC", { limit: 10 });
+    expect(page.messages.map((message) => message.text)).toEqual(["From Today"]);
+    expect(page.conversationReceipt).toBeNull();
+    expect(page.connection).toMatchObject({
+      id: null,
+      state: null,
+      maskedPhoneNumber: null,
+      verifiedAt: null,
+    });
+    await expect(texting.sendNotification(userId, async () => null)).rejects.toThrow(
+      "consent is not active",
+    );
+    await expect(
+      database.db
+        .update(textingConnections)
+        .set({ state: "active" })
+        .where(eq(textingConnections.id, connection.id)),
+    ).rejects.toThrow();
+    await texting.disconnect(userId);
+    expect(await texting.getConnection(userId)).toEqual(page.connection);
+  });
+
+  it("keeps queued app messages when the owner disconnects SMS", async () => {
+    const { userId, connection, claim } = await fixture();
+    const messageId = randomUUID();
+    const claimId = randomUUID();
+    await database.db.insert(textMessages).values({
+      id: messageId,
+      userId,
+      connectionId: connection.id,
+      body: "App message",
+      direction: "inbound",
+      occurredAt: new Date(),
+      occurredAtSource: "nohmi",
+      status: "delivered",
+    });
+    await database.db.insert(textInboundClaims).values({
+      id: claimId,
+      userId,
+      connectionId: connection.id,
+      consentEpoch: connection.consentEpoch,
+      messageId,
+    });
+    await database.db
+      .insert(textingAgentQueue)
+      .values([claim.id, claimId].map((id) => ({ userId, claimId: id, availableAt: new Date() })));
+    await service().disconnect(userId);
+    const queue = await database.db
+      .select()
+      .from(textingAgentQueue)
+      .where(eq(textingAgentQueue.userId, userId));
+    expect(queue.find((row) => row.claimId === claim.id)?.cancelledAt).toBeInstanceOf(Date);
+    expect(queue.find((row) => row.claimId === claimId)?.cancelledAt).toBeNull();
+  });
 
   async function singleBinding(f: Awaited<ReturnType<typeof fixture>>) {
     const operationId = randomUUID();
@@ -1684,7 +1769,7 @@ describe.sequential("signed SMS child admission", () => {
         .values({
           userId: f.userId,
           encryptedPhoneNumber: encryptJson({ e164: f.phone }, encryptionKey),
-          phoneFingerprint: f.connection.phoneFingerprint,
+          phoneFingerprint: createHmac("sha256", encryptionKey).update(f.phone).digest("hex"),
           phoneLastFour: "0001",
           country: "US",
           consentVersion: "test",

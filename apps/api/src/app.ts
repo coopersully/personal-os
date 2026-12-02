@@ -334,7 +334,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
   const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
-  const textingResource = `${resource}/texting`;
+  // Preserve the exact stored audience of existing grants. Canonicalize the new URL for MCP discovery.
+  const textingResource = new URL(`${resource.replace(/\/$/, "")}/texting`).href;
   const oauth = createOAuthService({ db: dependencies.db, now, resource });
   const textingOAuth = createOAuthService({
     db: dependencies.db,

@@ -25,13 +25,18 @@ if ! command -v docker >/dev/null 2>&1 && [[ -x /Applications/Docker.app/Content
   export PATH="/Applications/Docker.app/Contents/Resources/bin:$PATH"
 fi
 
-check_toolchain() {
-  require_command git; require_command node; require_command pnpm; require_command docker
+check_node_toolchain() {
+  require_command git; require_command node; require_command pnpm
   local node_major pnpm_major
   node_major="$(node -e 'process.stdout.write(process.versions.node.split(".")[0])')"
   pnpm_major="$(pnpm --version | cut -d. -f1)"
   ((node_major >= 22)) || die "Node 22 or newer is required; found $(node --version)."
   ((pnpm_major >= 11)) || die "pnpm 11 or newer is required; found $(pnpm --version)."
+}
+
+check_toolchain() {
+  check_node_toolchain
+  require_command docker
   docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required."
 }
 
@@ -125,7 +130,7 @@ command_fixtures() {
   node "$COMPOSE_MANAGER" fixtures --root "$ROOT"
 }
 
-usage() { printf '%s\n' 'Usage: bash ./.codex/scripts/environment.sh <setup|setup-dependencies|start|stop|restart|status|logs|config|gc|purge|production-start|production-stop|production-status|fixtures|test|e2e|verify|build>'; }
+usage() { printf '%s\n' 'Usage: bash ./.codex/scripts/environment.sh <setup|setup-dependencies|start|stop|restart|status|logs|config|gc|purge|production-start|production-stop|production-status|fixtures|test|e2e|e2e-expo|expo-routes|verify|build|typecheck|lint|format>'; }
 
 cd "$ROOT"
 case "${1:-}" in
@@ -144,6 +149,8 @@ case "${1:-}" in
   test) check_toolchain; require_docker; pnpm test:coverage ;;
   e2e) check_toolchain; require_docker; pnpm test:e2e ;;
   verify) check_toolchain; require_docker; python3 "$ROOT/.codex/scripts/verification-runner.py" -- bash -c 'pnpm check && pnpm test:e2e' ;;
-  build) check_toolchain; pnpm build ;;
+  e2e-expo) check_toolchain; require_docker; pnpm test:e2e:expo ;;
+  expo-routes) check_node_toolchain; pnpm test:expo-routes ;;
+  build | typecheck | lint | format) check_node_toolchain; pnpm run "$1" ;;
   *) usage; exit 2 ;;
 esac

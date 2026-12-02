@@ -74,3 +74,28 @@ command = "bash ./.codex/scripts/environment.sh verify"
 name = "Build"
 icon = "build"
 command = "bash ./.codex/scripts/environment.sh build"
+
+[[actions]]
+name = "Expo Route Tests"
+icon = "test"
+command = "bash ./.codex/scripts/environment.sh expo-routes"
+
+[[actions]]
+name = "Expo E2E"
+icon = "test"
+command = "bash ./.codex/scripts/environment.sh e2e-expo"
+
+[[actions]]
+name = "Typecheck"
+icon = "check"
+command = "bash ./.codex/scripts/environment.sh typecheck"
+
+[[actions]]
+name = "Lint"
+icon = "check"
+command = "bash ./.codex/scripts/environment.sh lint"
+
+[[actions]]
+name = "Format Workspace"
+icon = "run"
+command = "bash ./.codex/scripts/environment.sh format"

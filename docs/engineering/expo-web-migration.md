@@ -7,6 +7,40 @@ what ships; this page does not change any deployment.
 
 Execution tracking uses [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation).
 
+## Browser route and release matrix
+
+Use this table when choosing which screen to edit. **Local** means the browser opened from
+`pnpm env:start` (Expo/Metro). **Release** means the configured production web/PWA artifact and
+normal Tauri release, both built by Vite from `apps/web`. Plain `pnpm dev` also starts Vite.
+In the Expo host, the web shell resolves sign-in, setup and matching `?navigation=` section pages
+before selecting a workspace body. “Web” in the local column means that Metro renders the existing
+web UI. The iPhone router has its own entry and is outside this matrix.
+
+| Browser URL | Local route body | Vite release behavior | Evidence needed to retire the web path |
+| --- | --- | --- | --- |
+| `/today` | Expo Today | Web Today | Compare commitments, card actions and navigation after direct entry and reload on the Expo export. |
+| `/messages`, `/agent-chat` | Expo manager conversation. The shell also supplies its docked presentation. | Web Messages (demo or account conversation) at `/messages`. The workspace wildcard sends `/agent-chat` to Today. | Verify both URLs, back navigation, draft continuity across docked/full-screen chat, and sign-out cleanup. |
+| `/reviews`, `/{calendar,mail,tasks,finances}/decisions` | Expo queues | Demo accounts see demo decisions. Other accounts go to profile settings from `/reviews`, or the workspace with `?review=open` from its queue. | Verify account-specific entry, deep-linked decisions and return after an action. Resolve which release redirects remain supported. |
+| `/calendar` | Expo for day, agenda, or a valid event ID with no view. Only `view`, `date` (real YYYY-MM-DD) and `event` are accepted. Bare Calendar, week and other layouts use Web. | Web Calendar | Implement the default and remaining browser layouts, then verify bookmarked dates, event selection, and invalid-link recovery. |
+| `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Web takes other shapes, e.g. `?review=open` or `?archive=list`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
+| `/tasks/views`, `/tasks/lists`, `/tasks/projects` | Expo with no query. A query returns control to Web. | Workspace wildcard redirects to Today for these paths. | Verify direct entry, directory selection and query-bearing links, with an explicit destination for unsupported variants. |
+| `/mail` | Expo supports account(s), mailbox, thread, search up to 200 characters, new compose, unread, and snoozed/sent/starred/drafts views in the combinations accepted by the guard. Desktop layout, reply-compose links and mixed filters such as unread + starred use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |
+| `/finances`, `/finances/chat`, `/finances/accounts` | Expo for bare overview and chat, and accounts with optional `accountSearch`. Extra/repeated keys, chat message references and review links use Web. | Web Finance | Verify account search, referenced conversations, and review/recovery links with their original account and item selected. |
+| `/finances/spending`, `/finances/plan`, `/finances/assistant` | Expo spending accepts today/week/month/custom and Summary/Transactions. Plan accepts Budget/Cash flow/Wealth. Assistant accepts For you/Conversation/Activity. Other keys or values use Web. Other Finance subpaths, e.g. `/finances/transactions`, also use Web except the explicit decision queue. | Web Finance, including legacy Finance redirects | Verify expanded layouts, bulk actions, specialist subpaths and their query state before removing each guard. |
+| Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
+| `/settings`, `/setup`, sign-in and recovery | Web settings, setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, settings subpages, recovery and return to the requested URL. |
+| Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
+| Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. Generated public document HTML is Vite-owned. Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
+
+The [workspace switch](../../apps/web/src/app.tsx), [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
+and four feature guards define dispatch. Each guard has positive and fallback cases alongside it:
+[Calendar](../../apps/mobile/src/features/calendar/web-route.test.ts),
+[Tasks](../../apps/mobile/src/features/tasks/web-route.test.ts),
+[Mail](../../apps/mobile/src/features/mail/web-route.test.ts), and
+[Finances](../../apps/mobile/src/features/finances/web-route.test.ts).
+Update the affected row and guard cases together. Route parity allows a local fallback to retire.
+Switching the shipping artifact also requires the export acceptance and release cutover below.
+
 ## Local demo
 
 The worktree runtime runs Metro from `apps/mobile` on its assigned loopback origin.

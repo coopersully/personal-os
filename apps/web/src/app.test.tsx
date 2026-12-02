@@ -4795,7 +4795,7 @@ describe("Personal OS web app", () => {
     view.unmount();
   });
 
-  it("dismisses Task organization conflicts without committing their choices", async () => {
+  it("dismisses a Task List archive conflict without committing a choice", async () => {
     const browser = userEvent.setup();
     const listConflict = {
       code: "task_list_has_active_contents" as const,
@@ -4820,7 +4820,10 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mocks.archiveTaskList).toHaveBeenCalledTimes(1);
     listView.unmount();
+  });
 
+  it("dismisses a Project completion conflict without committing a choice", async () => {
+    const browser = userEvent.setup();
     const completionConflict = {
       code: "task_project_has_open_tasks" as const,
       currentRevisions: { destinationList: null, project: 8, sourceList: 4, task: null },
@@ -4846,10 +4849,14 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Complete Project" }));
     await screen.findByText("Choose what happens to open Tasks");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Choose what happens to open Tasks")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.completeTaskProject).toHaveBeenCalledTimes(1);
     completionView.unmount();
+  });
 
+  it("dismisses a Project move preview without moving the Project", async () => {
+    const browser = userEvent.setup();
     const previewView = setup(`/tasks?list=${secondId}`);
     await screen.findByText("Draft brief");
     await openTaskContainer(browser, "Launch");
@@ -4857,10 +4864,14 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Preview Project move" }));
     await screen.findByText("Move Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.moveTaskProject).not.toHaveBeenCalled();
     previewView.unmount();
+  });
 
+  it("dismisses a Task move preview without detaching its Project", async () => {
+    const browser = userEvent.setup();
     const placedTask = { ...task, listId: secondId, projectId: thirdId };
     mocks.listTasks.mockResolvedValue({ items: [placedTask], nextCursor: null });
     mocks.previewTaskMove.mockResolvedValueOnce({
@@ -4883,6 +4894,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Move Task without its Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Task without its Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Refine task");
     expect(mocks.moveTask).not.toHaveBeenCalled();
     taskMoveView.unmount();

@@ -843,3 +843,5 @@ attention count. Approved running batches are processing; stopped batches are te
 recovery. Dismissing a stopped continuation does not resolve its underlying transactions.
 Publishing a policy's own card must not invalidate that exact preview; policy application
 excludes only that self-reference from the financial-impact comparison.
+
+The Claude reply connector uses `/mcp/texting` and publishes its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/texting`. Its OAuth audience is the complete texting URL. Its default and maximum permissions are `texting:read`, `texting:write` and `texting:execute`. Setup clients can read the dedicated URL from `textingMcpUrl` in the owner connection guide.

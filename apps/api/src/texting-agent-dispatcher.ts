@@ -62,11 +62,12 @@ export function createTextingAgentDispatcher(options: {
           )
           .limit(1);
         if (active) {
+          // Only the owner can confirm a lost host session has stopped.
+          if (active.state === "uncertain") return null;
           const channel = await runChannel(tx, active);
           if (
             (channel === "app" ||
               (channel === "sms" &&
-                options.enabled() &&
                 authority.connection.state === "active" &&
                 active.consentEpoch === authority.connection.consentEpoch)) &&
             active.connectionId === authority.connection.id &&

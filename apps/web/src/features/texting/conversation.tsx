@@ -12,7 +12,7 @@ import { QueryFeedback } from "../../components/async-state.js";
 import { DataViewLoading } from "../../components/data-view-state.js";
 import { Button } from "../../components/ui/button.js";
 import { ConversationPreview, conversationPreviewMode } from "./conversation-preview.js";
-import { ConversationSetup } from "./conversation-setup.js";
+import { ConversationSetup, conversationSetupInstruction } from "./conversation-setup.js";
 import {
   AgentWaitStatus,
   ConversationNavigation,
@@ -151,7 +151,7 @@ export function LiveConversation({
   const thinking = runs.some((run) => run.state === "running");
   const lockReason = privateDenied
     ? "This account needs access to Messages before you can read or reply."
-    : "Connect a Claude routine and enable automatic replies in Texting settings.";
+    : conversationSetupInstruction(status?.readiness);
   return (
     <>
       <section

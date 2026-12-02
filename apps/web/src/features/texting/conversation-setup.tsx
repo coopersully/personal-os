@@ -9,6 +9,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+export function conversationSetupInstruction(readiness?: TextingAgentStatus["readiness"]) {
+  return readiness === "permission_required"
+    ? "Allow your connected agent to read, write and execute Texting."
+    : "Choose a Claude routine and enable automatic replies in Texting settings.";
+}
+
 export function ConversationSetup({ status }: { status: TextingAgentStatus }) {
   return (
     <section
@@ -21,11 +27,7 @@ export function ConversationSetup({ status }: { status: TextingAgentStatus }) {
             <LockIcon aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle>Connect your agent to unlock Messages</EmptyTitle>
-          <EmptyDescription>
-            {status.readiness === "permission_required"
-              ? "Allow your connected agent to read, write and execute Texting."
-              : "Choose a Claude routine and enable automatic replies in Texting settings."}
-          </EmptyDescription>
+          <EmptyDescription>{conversationSetupInstruction(status.readiness)}</EmptyDescription>
         </EmptyHeader>
       </Empty>
       <Button asChild>

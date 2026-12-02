@@ -821,10 +821,14 @@ describe.sequential("Texting agent lifecycle", () => {
     if (!run) throw new Error("Missing run");
     expect(run.state).toBe("uncertain");
     await f.inbound("STOP");
+    await f.service.postMessage(f.human, { id: crypto.randomUUID(), text: "Waiting in the app" });
+    await f.dispatch();
+    expect(f.fetch).toHaveBeenCalledTimes(1);
+    expect((await f.service.status(f.human)).runs[0]?.state).toBe("uncertain");
     await expect(
       f.service.claim(f.agent, run.id, { invocationId: crypto.randomUUID() }),
     ).rejects.toMatchObject({ code: "forbidden" });
-    expect((await f.texting.conversation(f.human, "UTC", { limit: 100 })).messages).toHaveLength(2);
+    expect((await f.texting.conversation(f.human, "UTC", { limit: 100 })).messages).toHaveLength(3);
   });
   it("keeps a reply recorded when SMS submission is uncertain without resending", async () => {
     const f = await fixture();

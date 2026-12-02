@@ -69,7 +69,7 @@ grep -Fq 'types: [edited, ready_for_review]' .github/workflows/pr-metadata.yml &
   exit 1
 }
 
-node --test scripts/check-domain-imports.test.mjs
+node --test scripts/check-import-boundaries.test.mjs
 node --test .github/scripts/collect-node-coverage.test.mjs
 node --test .github/scripts/collect-browser-diagnostics.test.mjs
 node --test .github/scripts/source-observation.test.mjs .github/scripts/wait-source-ci.test.mjs scripts/coverage-shards.test.mjs scripts/verification-plan.test.mjs scripts/development-plan.test.mjs

@@ -52,14 +52,22 @@ pure libraries. Keep app code, persistence, provider adapters and platform APIs 
 including type-only dependencies. Pass data or a domain-owned contract into the rule.
 Web, mobile and MCP use the typed client for authenticated operations. Cross-package consumers
 import declared exports. During the migration the Expo host uses the web package's
-`./expo-host` and `./dashboard-ui` interfaces.
+`./expo-host`, `./dashboard-ui` and `./message-markdown` interfaces.
 
 Run `pnpm lint:domain` for the automated production-domain import check. It resolves literal
 imports and re-exports with the domain TypeScript configuration, including type-only imports.
 Production modules may use other production files under `packages/domain/src` and the reviewed
 libraries `zod` and `libphonenumber-js`. Review the library's dependencies and runtime requirements
-before extending the allowlist. Test files may use fixtures and test infrastructure. The broader
-client and package-export boundaries above are checked in code review.
+before extending the allowlist. Test files may use fixtures and test infrastructure.
+
+`pnpm lint:imports` includes the domain check and checks production sources under web, mobile and
+MCP. Import shared workspace code through a declared dependency and its package exports. Mobile
+can consume the web host through its published bridge exports. Keep product endpoint definitions
+in the typed API client. Native transports may supply credentials, replay metadata and delivery
+mechanics. The mobile session transport inspects paths for response-size limits and the web dev
+preview matches paths to fixtures. These two files are exceptions to the endpoint literal check.
+Reviewers still trace computed URLs and transport behavior; static import and literal checks cover
+only what is visible in source.
 
 ## Where shared utilities belong
 

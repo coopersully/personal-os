@@ -54,6 +54,13 @@ Web, mobile and MCP use the typed client for authenticated operations. Cross-pac
 import declared exports. During the migration the Expo host uses the web package's
 `./expo-host` and `./dashboard-ui` interfaces.
 
+Run `pnpm lint:domain` for the automated production-domain import check. It resolves literal
+imports and re-exports with the domain TypeScript configuration, including type-only imports.
+Production modules may use other production files under `packages/domain/src` and the reviewed
+libraries `zod` and `libphonenumber-js`. Review the library's dependencies and runtime requirements
+before extending the allowlist. Test files may use fixtures and test infrastructure. The broader
+client and package-export boundaries above are checked in code review.
+
 ## Where shared utilities belong
 
 First search the domain owner and current shared helpers. Reuse an existing operation when its

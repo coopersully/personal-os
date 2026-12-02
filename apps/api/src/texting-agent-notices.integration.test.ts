@@ -465,6 +465,25 @@ describe.sequential("durable SMS handoff notices", () => {
     await f.notices();
     expect(f.twilio.sendMessage).toHaveBeenCalledTimes(1);
   });
+  it("keeps failed app requests off SMS even with active consent", async () => {
+    const f = await fixture();
+    const id = crypto.randomUUID();
+    await database.db.insert(textMessages).values({
+      id,
+      userId: f.userId,
+      connectionId: f.connectionId,
+      direction: "inbound",
+      status: "delivered",
+      body: "In-app question",
+      occurredAt: new Date(),
+      occurredAtSource: "nohmi",
+    });
+    await f.addRun("blocked", "host_rejected", [id]);
+    const send = vi.spyOn(f.texting, "sendNotification");
+    await f.notices();
+    expect(send).not.toHaveBeenCalledWith(f.userId, expect.any(Function));
+    expect(await f.messages()).toHaveLength(1);
+  });
   it("retains rate-limited request linkage after queue membership is released", async () => {
     const f = await fixture();
     const [input] = await database.db

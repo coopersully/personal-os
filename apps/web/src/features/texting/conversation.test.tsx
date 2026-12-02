@@ -187,11 +187,11 @@ it("hides cached messages and run details after authorization is denied", async 
   expect(screen.queryByText("Agent runs", { selector: "summary" })).not.toBeInTheDocument();
 });
 
-it("keeps every conversation locked and does not fetch history before delivered agent proof", async () => {
+it("keeps every conversation locked and does not fetch history before routine setup", async () => {
   mocks.getTextingAgentStatus.mockResolvedValue({ ...status, chatReady: false, verifiedAt: null });
   mount(<TextConversation userId="one" timeZone="UTC" />, "/messages?workspace=calendar");
   expect(await screen.findByText("Connect your agent to unlock Messages")).toBeVisible();
-  expect(screen.getByText(/Text “Hello nohmi”/)).toBeVisible();
+  expect(screen.getByText(/A phone number is optional/)).toBeVisible();
   expect(mocks.getTextConversation).not.toHaveBeenCalled();
   expect(screen.queryByRole("list", { name: "Conversation history" })).not.toBeInTheDocument();
 });
@@ -497,9 +497,10 @@ it("orders equal-time runs deterministically without dropping either record", as
   expect(rows[1]).toHaveTextContent("Saved request queued again");
 });
 
-it("keeps a failed send editable and retries the same message once with Enter", async () => {
+it("sends a first message without a phone and retries the same message after failure", async () => {
+  mocks.getTextingAgentStatus.mockResolvedValue({ ...status, verifiedAt: null });
   mocks.getTextConversation.mockResolvedValue({
-    connection: { state: "active" },
+    connection: { state: null },
     messages: [],
     hasEarlierMessages: false,
   });

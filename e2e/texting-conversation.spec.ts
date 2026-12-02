@@ -179,9 +179,9 @@ test("Messages gates every workspace and provides clearly labeled conversation p
   await page.route(/\/v1\/texting\/agent(?:\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        enabled: true,
-        scheduleId: "fixture",
-        readiness: "ready",
+        enabled: false,
+        scheduleId: null,
+        readiness: "disabled",
         chatReady: false,
         verifiedAt: null,
         pendingCount: 0,

@@ -551,6 +551,8 @@ The Activity view filters by material, actor, source, result, date, and reversib
 
 ### 6.9 Texting: the general nohmi inbox
 
+Agent Chat is the first-party conversation with the configured orchestrator. Connecting the routine and enabling replies unlocks chat in the app. Owners can optionally verify a phone number to use SMS. Messages sent in the app receive replies in the app, independently of carrier setup, consent and availability.
+
 Texting is a shared conversational channel rather than a fifth workspace. One durable conversation
 accepts free-form requests, exact answers, and reversible reviews; its coordinator routes work to
 Mail, Tasks, Calendar, Finances, or shared services and combines linked child results into one

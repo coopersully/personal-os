@@ -4421,20 +4421,32 @@ export const textingConnections = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    encryptedPhoneNumber: jsonb("encrypted_phone_number").$type<EncryptedCredentials>().notNull(),
-    phoneFingerprint: text("phone_fingerprint").notNull(),
-    phoneLastFour: text("phone_last_four").notNull(),
-    country: text("country").$type<TextingCountry>().notNull(),
+    encryptedPhoneNumber: jsonb("encrypted_phone_number").$type<EncryptedCredentials>(),
+    phoneFingerprint: text("phone_fingerprint"),
+    phoneLastFour: text("phone_last_four"),
+    country: text("country").$type<TextingCountry>(),
     state: text("state").$type<TextingConnectionState>().notNull().default("active"),
-    consentVersion: text("consent_version").notNull(),
+    consentVersion: text("consent_version"),
     consentEpoch: integer("consent_epoch").notNull().default(1),
     conversationRevision: integer("conversation_revision").notNull().default(0),
-    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
     optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
     disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
+    check(
+      "texting_connections_verified_phone_check",
+      sql`num_nonnulls(
+        ${table.encryptedPhoneNumber}, ${table.phoneFingerprint}, ${table.phoneLastFour},
+        ${table.country}, ${table.consentVersion}, ${table.verifiedAt}
+      ) = 6 OR (
+        ${table.state} = 'disconnected' AND num_nonnulls(
+          ${table.encryptedPhoneNumber}, ${table.phoneFingerprint}, ${table.phoneLastFour},
+          ${table.country}, ${table.consentVersion}, ${table.verifiedAt}
+        ) = 0
+      )`,
+    ),
     uniqueIndex("texting_connections_user_idx").on(table.userId),
     uniqueIndex("texting_connections_owner_id_idx").on(table.userId, table.id),
     uniqueIndex("texting_connections_active_phone_idx")

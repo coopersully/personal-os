@@ -204,6 +204,7 @@ it("shares a draft between the embedded pane and focused screen and sends with E
   const view = mount();
   await ready();
   expect(h.pane).toHaveBeenCalledWith(true);
+  expect(screen.getByText("Say hello to your agent.")).toBeTruthy();
   type("Plan the week");
   view.show(false);
   await ready();

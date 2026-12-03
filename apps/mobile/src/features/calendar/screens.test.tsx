@@ -204,6 +204,23 @@ it("shows today as all-day events above a timeline that marks overlapping events
   expect(h.push).toHaveBeenCalledWith({ pathname: "/calendar-event", params: { id: "Standup" } });
 });
 
+it("routes calendar dates and all view choices through the browser URL owner", async () => {
+  const setDay = vi.fn();
+  const setView = vi.fn();
+  mount(
+    <CalendarRoute
+      browser={{ day: { year: 2026, month: 11, day: 13 }, view: "Day", setDay, setView }}
+    />,
+  );
+  await screen.findByText("All day");
+  press("Next day");
+  expect(setDay).toHaveBeenCalledWith({ year: 2026, month: 11, day: 14 });
+  for (const view of ["Agenda", "Week", "Month"]) {
+    press(view);
+    expect(setView).toHaveBeenLastCalledWith(view);
+  }
+});
+
 it("moves between days with the arrows, the week strip and Today", async () => {
   mount(<CalendarRoute />);
   await screen.findByText("All day");

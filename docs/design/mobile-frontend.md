@@ -11,6 +11,8 @@ Share API/domain contracts, entity vocabulary, account preferences and product b
 Use native mobile presentation where it improves interaction; parity does not require identical
 layout. Follow the design system, feedback rules and account/record authority boundaries.
 Use theme tokens, shared atomic primitives and feature compositions instead of page-local copies.
+The Expo project's web target renders the shared web UI rather than these native screens; the
+[Expo web migration](../engineering/expo-web-migration.md) tracks moving web routing onto Expo Router.
 
 Use Apple's actual native tab bar on supported iOS, including system Liquid Glass, selection,
 dragging, labels and animation. Do not recreate it with a blurred custom bar. Native menus and
@@ -1237,3 +1239,15 @@ stay neutral and workspace subtrees retain their own accent. Routine pull refres
 spinner, silent success and one Sonner error, following Cooper's explicit preference. Native-stack
 controllers own status-bar contrast, including Today sky overrides; generated iOS configuration
 must enable controller-based status-bar appearance rather than suppress framework warnings.
+
+### First-launch workspace tour
+
+On native mobile, the first signed-out launch introduces Agent Chat, Tasks, Calendar, Mail,
+Finances and Today. Skip or finish to sign in. Settings → Tour nohmi replays the same examples.
+The phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source
+revision, screen surfaces, sample actions, viewport and matrix validation are recorded in
+[`apps/mobile/assets/tour/README.md`](../../apps/mobile/assets/tour/README.md). Crop the surrounding
+viewport to focus on the action. Keep Today’s sky behind the entire top safe area and use dark system
+status-bar content over the bright sky. Apply every safe-area inset, including left and right in
+landscape. Announce the new example title and position when a person moves between scenes. Reduced
+Motion shows each final state immediately.

@@ -39,6 +39,7 @@ export type MailApiClient = {
     attachmentId: string,
     signal?: AbortSignal,
   ): Promise<MailAttachmentContent>;
+  declineMailRule(id: string, expectedVersion: number): Promise<MailRule>;
   activateMailRule(
     id: string,
     input: ActivateMailRuleInput,
@@ -92,6 +93,14 @@ export function createMailApiClient(
         signal ? { signal } : {},
       );
       return result.attachment;
+    },
+    async declineMailRule(id, expectedVersion) {
+      return (
+        await request<{ rule: MailRule }>(`/v1/mail/rules/${encodeURIComponent(id)}/decline`, {
+          method: "POST",
+          body: JSON.stringify({ expectedVersion }),
+        })
+      ).rule;
     },
     async activateMailRule(id, input) {
       return request<{ preview: MailRulePreview; rule: MailRule }>(

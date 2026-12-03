@@ -12,7 +12,7 @@ use the [acceptance contract](acceptance-contract.md) for migration exceptions. 
 | Persistence, queries, constraints, migrations | `packages/database/src`, `packages/database/migrations` | UI state or provider side effects; cross-domain policy disguised as a query helper |
 | Provider transport, pagination and normalized adapter behavior | `packages/connectors/src/<provider>` or existing provider module | Tenant authorization or workspace judgment delegated to the provider |
 | Typed HTTP adapter | `packages/api-client/src/features/<domain>.ts` | Independent business rules or duplicated domain schemas |
-| Feature UI, view models, query hooks and interaction | `apps/web/src/features/<domain>` | Direct provider/SQL access or server authority inferred from local state |
+| Feature UI, view models, query hooks and interaction | `apps/web/src/features/<domain>` or `apps/mobile/src/features/<domain>`, according to the route owner | Direct provider/SQL access or server authority inferred from local state |
 | Reusable presentational primitive | `apps/web/src/components/ui`, `packages/ui` when its existing public contract owns the primitive | Workspace-specific policy, network calls or a kitchen-sink component with domain switches |
 | Stateless tool adapter | `apps/mcp/src/tools/<domain>.ts` | Durable orchestration or copies of API authorization/business logic |
 | Platform capability | `apps/desktop` behind its established bridge | A second domain implementation |
@@ -24,6 +24,50 @@ become a folder for ceremony; split when responsibilities, ownership or independ
 require it. Reference locations are a routing guide, not a claim that every existing file conforms.
 Tests belong beside the owning implementation where established; cross-boundary integration and
 E2E cases stay in `integration` and `e2e` respectively.
+
+## Renderer ownership and UI composition
+
+Start a browser change with the exact path, query string and host. Look up the local route body,
+Vite release behavior and fallback in the [Expo route matrix](expo-web-migration.md#browser-route-and-release-matrix).
+For example, local Expo owns Calendar day view while bare Calendar uses the web screen. Follow
+the guard to the owning feature and exercise the URL on each affected renderer.
+
+Organize by feature. Use these levels to assign responsibility within a feature or a design system.
+Name files after their purpose and introduce directories as the feature grows.
+
+| Level | Responsibility | Example |
+| --- | --- | --- |
+| Primitive (atom) | One control or visual element owns its semantics, tokens and interaction states. | A button handles focus, disabled state and activation. |
+| Reusable composition (molecule) | Combine primitives into a repeatable interaction with content slots or callbacks. | A responsive dialog owns dismissal and focus restoration. Its caller supplies the action. |
+| Feature component | Present workspace-specific data and coordinate the user's interaction through feature hooks and the typed client. | Finance Inbox presents a case and requests a decision. The API checks authority. |
+| Screen or shell | A screen composes a route body. The shell owns session gates, navigation and renderer selection. | The browser shell mounts the selected Finance screen inside the shared frame. |
+
+Share host-independent rules when their behavior agrees. DOM and native components each own
+their platform's focus, accessibility and interaction. The current `packages/ui` primitives render DOM.
+
+## Dependency direction
+
+Production domain modules own contracts and pure rules. They may import other domain modules and
+pure libraries. Keep app code, persistence, provider adapters and platform APIs outside that boundary,
+including type-only dependencies. Pass data or a domain-owned contract into the rule.
+Web, mobile and MCP use the typed client for authenticated operations. Cross-package consumers
+import declared exports. During the migration the Expo host uses the web package's
+`./expo-host`, `./dashboard-ui` and `./message-markdown` interfaces.
+
+Run `pnpm lint:domain` for the automated production-domain import check. It resolves literal
+imports and re-exports with the domain TypeScript configuration, including type-only imports.
+Production modules may use other production files under `packages/domain/src` and the reviewed
+libraries `zod` and `libphonenumber-js`. Review the library's dependencies and runtime requirements
+before extending the allowlist. Test files may use fixtures and test infrastructure.
+
+`pnpm lint:imports` includes the domain check and scans the production `src/` trees in web, mobile and
+MCP, plus their package-level `types/` declarations. Build scripts and configuration are outside this scan. Import shared workspace code through a declared dependency and its package exports. Mobile
+can consume the web host through its published bridge exports. Keep product endpoint definitions
+in the typed API client. Native transports may supply credentials, replay metadata and delivery
+mechanics. The mobile session transport inspects paths for response-size limits and the web dev
+preview matches paths to fixtures. These two files are exceptions to the endpoint literal check.
+Reviewers still trace computed URLs and transport behavior; static import and literal checks cover
+only what is visible in source.
 
 ## Where shared utilities belong
 
@@ -38,6 +82,16 @@ domain logic belongs in the domain package; transport mechanics belong beside th
 Do not create a global `utils`/`common` dumping ground or import application internals into a shared
 package. Shared utilities need named inputs/results, documented invariants when non-obvious, and
 focused tests. Avoid introducing a new package when an existing owner can hold the abstraction.
+
+Before promoting a module into a package, identify a distinct responsibility, actual consumers,
+and a public contract that can be tested independently. Keep the module with its current owner
+when that owner already serves the callers.
+
+| Shared operation | Placement decision |
+| --- | --- |
+| [Goal and motive serialization](../../apps/api/src/goal-serializers.ts) | Goals and Finance Status read the same database row shapes and expose the same fields. The API owns that mapping. |
+| [Final day of an ISO month](../../packages/domain/src/time.ts) | UTC calendar arithmetic applies across workspaces and has no storage or rendering dependency. |
+| [Decimal-to-cents conversion](../../apps/api/src/finance/amounts.ts) | Three Finance writers share forward rounding. Reverse conversions retain their caller-specific rounding behavior. |
 
 ## SOLID as review questions
 

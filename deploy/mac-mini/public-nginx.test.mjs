@@ -41,7 +41,6 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   const { stdout } = await execute("docker", [
     "run",
     "--detach",
-    "--rm",
     "--publish",
     "127.0.0.1::8080",
     "--volume",
@@ -54,22 +53,49 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   t.after(async () => {
     await execute("docker", ["rm", "--force", container]);
   });
-  const { stdout: port } = await execute("docker", ["port", container, "8080/tcp"]);
-  const origin = `http://${port.trim()}`;
+  let origin;
   const request = (path) =>
     fetch(`${origin}${path}`, {
       redirect: "manual",
       headers: { Host: "nohmi.coopersully.me", "X-Forwarded-Proto": "https" },
       signal: AbortSignal.timeout(2000),
     });
-  let ready = false;
-  for (let attempt = 0; attempt < 50 && !ready; attempt++) {
-    try {
-      ready = (await request("/health/live")).ok;
-    } catch {}
-    if (!ready) await new Promise((resolve) => setTimeout(resolve, 100));
+  let lastFailure;
+  try {
+    const { stdout: port } = await execute("docker", ["port", container, "8080/tcp"]);
+    assert.ok(port.trim(), "Docker did not publish the nginx port");
+    origin = `http://${port.trim()}`;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      try {
+        const response = await request("/health/live");
+        if (response.ok) {
+          lastFailure = undefined;
+          break;
+        }
+        lastFailure = `HTTP ${response.status}`;
+      } catch (error) {
+        lastFailure = String(error.cause ?? error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  } catch (error) {
+    lastFailure = error.message;
   }
-  assert.ok(ready, "Production nginx starts within five seconds");
+  if (lastFailure) {
+    const diagnostic = async (args) => {
+      try {
+        const { stdout, stderr } = await execute("docker", [...args, container]);
+        return (stdout + stderr).trim();
+      } catch (error) {
+        return error.message;
+      }
+    };
+    const state = await diagnostic(["inspect", "--format", "{{json .State}}"]);
+    const logs = await diagnostic(["logs", "--tail", "20"]);
+    assert.fail(
+      `nginx readiness failed: ${lastFailure}\nContainer state: ${state}\nRecent logs:\n${logs}`,
+    );
+  }
   const served = await request("/.well-known/apple-app-site-association");
   assert.equal(served.status, 200);
   assert.equal(served.headers.get("content-type"), "application/json");

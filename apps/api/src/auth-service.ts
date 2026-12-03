@@ -38,6 +38,9 @@ const allScopes = new Set<AccessScope>([
   "knowledge:read",
   "knowledge:write",
   "audit:read",
+  "today:read",
+  "today:delegate",
+  "today:publish",
   "automations:read",
   "automations:write",
   "bookmarks:read",
@@ -205,6 +208,7 @@ export function createAuthService(options: AuthServiceOptions) {
       token: string,
       audience?: string,
       requestId: string = randomUUID(),
+      requireExactAudience = false,
     ): Promise<Principal> {
       const currentTime = now();
       const [record] = await db
@@ -214,7 +218,9 @@ export function createAuthService(options: AuthServiceOptions) {
           and(
             eq(accessTokens.tokenHash, hashToken(token)),
             audience
-              ? or(isNull(accessTokens.audience), eq(accessTokens.audience, audience))
+              ? requireExactAudience
+                ? eq(accessTokens.audience, audience)
+                : or(isNull(accessTokens.audience), eq(accessTokens.audience, audience))
               : isNull(accessTokens.audience),
             isNull(accessTokens.revokedAt),
             or(isNull(accessTokens.expiresAt), gt(accessTokens.expiresAt, currentTime)),

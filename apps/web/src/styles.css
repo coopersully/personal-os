@@ -7,6 +7,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  --expo-canvas: light-dark(#faf9f7, #18181b);
   color: var(--ink);
   background: var(--paper-deep);
   color-scheme: light;
@@ -73,7 +74,7 @@
   --app-shell-background: var(--canvas);
   --navigation-surface: color-mix(in oklab, var(--card) 84%, transparent);
   --desktop-sidebar-background: var(--surface-subtle);
-  --workspace-rail-background: #f0f0f0;
+  --workspace-rail-background: var(--canvas);
   --control-hover-background: var(--surface-strong);
   --overlay-subtle: color-mix(in srgb, var(--inverse-surface) 18%, transparent);
   --overlay: color-mix(in srgb, var(--inverse-surface) 58%, transparent);
@@ -358,26 +359,12 @@ p {
 }
 
 .logo-mark {
-  align-items: center;
-  background: var(--surface-raised);
-  border-radius: var(--radius-lg);
-  border: 2px solid currentColor;
-  color: var(--content-primary);
-  display: inline-flex;
+  display: inline-block;
   height: 31px;
-  justify-content: center;
-  padding: 5px;
   width: 31px;
 }
-.logo-mark svg {
-  height: 100%;
-  width: 100%;
-}
 .logo-mark--compact {
-  border-radius: var(--radius-sm);
-  border-width: 1px;
   height: 1rem;
-  padding: 3px;
   width: 1rem;
 }
 .wordmark {
@@ -657,6 +644,10 @@ p {
   padding: 0.5rem;
   position: sticky;
   top: 0;
+}
+/* Expo-owned pages use the native canvas palette inside the web shell. */
+.app-shell:has(.expo-workspace-content:not([hidden])) {
+  --workspace-rail-background: var(--expo-canvas);
 }
 .workspace-rail__destinations {
   display: flex;
@@ -5968,7 +5959,7 @@ p {
   --status-warning-foreground: var(--status-warning);
   --app-shell-background: var(--canvas);
   --desktop-sidebar-background: var(--surface-subtle);
-  --workspace-rail-background: var(--surface-strong);
+  --workspace-rail-background: var(--canvas);
   --control-hover-background: var(--surface-strong);
   --overlay-subtle: color-mix(in srgb, var(--inverse-surface) 18%, transparent);
   --overlay: color-mix(in srgb, var(--inverse-surface) 58%, transparent);
@@ -6323,20 +6314,9 @@ p {
 }
 
 .auth-brand-graphic__frame {
-  align-items: center;
-  background: var(--surface);
-  border-radius: var(--radius-xl);
-  display: flex;
-  justify-content: center;
   height: 2.75rem;
   width: 2.75rem;
   z-index: 1;
-}
-
-.auth-brand-graphic__mark {
-  fill: var(--content-primary);
-  height: 1.75rem;
-  width: 1.75rem;
 }
 
 .auth-brand-graphic__orbit {
@@ -7130,8 +7110,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   padding-inline-start: 3rem;
 }
 /* A floating workspace icon needs room only in the upper search row. */
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]),
-.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-workspace="today"] {
+.app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar:not([data-header-layout="sentence"]) {
   padding-inline-start: 3rem;
 }
 .app-shell[data-rail-collapsed="true"]:not([data-sidebar-state]) .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) > .workspace-app-bar__context {
@@ -9011,6 +8990,13 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .app-shell[data-sidebar-state="collapsed"] .review-navigation[data-sidebar="menu-button"] { width: 2.75rem; height: 2.75rem; padding: .625rem; justify-content: center; overflow: visible; flex-shrink: 0; }
 .app-shell[data-sidebar-state="collapsed"] .review-navigation[data-sidebar="menu-button"] .review-navigation__count { display: inline-flex; clip-path: none; width: max-content; height: 1.125rem; overflow: visible; }
 
+/* Keep Mail search, account selection, and sync together at narrow phone widths. */
+@media (max-width: 22.5rem) {
+  .workspace-app-bar[data-workspace="mail"][data-header-layout="sentence"] {
+    grid-template-areas: "identity context context context" "title title page-actions actions";
+  }
+}
+
 /* Desktop page orientation precedes discovery. Keep the mobile composition. */
 @media (min-width: 901px) {
   .workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"]) {
@@ -9113,3 +9099,159 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
 .workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__context { display: none; }
 .workspace-app-bar[data-header-layout="compact"] > .workspace-app-bar__page-title { grid-area: title; min-width: 0; }
 .workspace-app-bar[data-header-layout="compact"] .workspace-page-breadcrumbs { display: none; }
+
+@media (min-width: 901px) {
+  .app-shell:has(> .agent-chat-preview) {
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    grid-template-rows: auto;
+  }
+  /* Keep workspace-fixed controls anchored to the preview as the chat rail resizes. */
+  .app-shell > .workspace {
+    contain: layout;
+  }
+  /* A finished route transition must release its transform so actions stay fixed while scrolling. */
+  .app-shell:has(> .agent-chat-preview) .workspace-route[data-direction] {
+    animation-fill-mode: backwards;
+  }
+}
+
+.agent-chat-toolbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: var(--chrome-height);
+  padding-inline: 1rem;
+}
+/* Two-row workspace headers center their upper controls in a 44px track with 6px insets. */
+.app-shell:has(.workspace-app-bar[data-header-layout="sentence"]:not([data-workspace="today"])) .agent-chat-toolbar {
+  height: 3.5rem;
+}
+.agent-chat-preview > .agent-chat-resize { position: absolute; inset-inline-start: 0; top: 0; background: transparent; }
+.agent-chat-preview > .agent-chat-resize:is(:hover,:focus-visible) { background: var(--content-primary); }
+
+.chat-markdown.rich-event-notes { font-size: .875rem; line-height: 1.6; text-transform: none; }
+.chat-markdown.rich-event-notes :is(h1,h2,h3,h4,h5,h6) { font-size: 1em; line-height: 1.4; font-weight: 650; }
+.chat-markdown.rich-event-notes :is(p, li) { white-space: normal; }
+.chat-markdown.rich-event-notes ul { list-style: disc; }
+.chat-markdown.rich-event-notes ol { list-style: decimal; }
+.chat-markdown.rich-event-notes a { text-decoration: underline; text-underline-offset: .15em; }
+.chat-markdown.rich-event-notes code { font-size: .9em; text-transform: none; }
+.chat-markdown.rich-event-notes > :first-child { margin-top: 0; }
+.chat-markdown.rich-event-notes > :last-child { margin-bottom: 0; }
+
+/* The gutter contains tilted card edges and focus rings inside the scrollport. */
+.chat-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-inline: .5rem;
+  overflow-wrap: anywhere;
+}
+.chat-scroll > * { flex-shrink: 0; min-width: 0; }
+.chat-scroll .decision-choice { min-width: 0; padding-inline: .375rem; }
+.chat-scroll .decision-choice svg { width: .875rem; }
+.chat-history { container-type: inline-size; }
+.chat-markdown.rich-event-notes pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+.chat-markdown.rich-event-notes table {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+  overflow: visible;
+}
+.chat-table-rows { display: none; }
+.chat-table-rows dl { margin-block: .5rem; border-bottom: 1px solid var(--border); }
+.chat-table-rows dl > div { padding-block: .25rem; }
+.chat-table-rows dt { font-weight: 600; }
+.chat-table[data-wide] table { display: none; }
+.chat-table[data-wide] .chat-table-rows { display: block; }
+@container (max-width: 24rem) {
+  .chat-markdown.rich-event-notes table { display: none; }
+  .chat-table-rows { display: block; }
+}
+
+/* Keep the send control beside the last line as the composer grows. */
+.chat-composer[data-slot="input-group"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  height: auto;
+  padding: .25rem;
+  border-radius: var(--radius-xl);
+  border-color: var(--border);
+}
+.chat-composer > textarea {
+  align-self: center;
+  min-width: 0;
+  width: 100%;
+  min-height: 2.5rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  text-transform: none;
+}
+.chat-composer > [data-slot="input-group-addon"] {
+  width: auto;
+  padding: .375rem;
+}
+
+.demo-today { display: grid; gap: 1rem; container-type: inline-size; }
+.demo-today-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 0.875rem; }
+.demo-today-card { min-width: 0; display: grid; gap: 0.75rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.demo-card-menu { width: min(21rem, calc(100vw - 1.5rem)); max-height: min(32rem, var(--radix-popover-content-available-height)); overflow-y: auto; padding: 0.875rem; border-color: var(--border); }
+@container (max-width: 42rem) { .demo-today-grid { grid-template-columns: minmax(0, 1fr); } }
+.decision-deck { position: relative; isolation: isolate; min-width: 0; }
+.decision-card { position: relative; touch-action: pan-y pinch-zoom; user-select: none; cursor: grab; background-color: var(--card); }
+.decision-card:active { cursor: grabbing; }
+.decision-card[data-swiping="right"] { --swipe-color: var(--success); }
+.decision-card[data-swiping="left"] { --swipe-color: var(--destructive); }
+.decision-swipe-overlay { pointer-events: none; position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--swipe-color) 22%, transparent); opacity: var(--swipe-strength); }
+.decision-swipe-overlay span { display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .8rem; border: 2px solid var(--swipe-color); border-radius: var(--radius); background: var(--surface); color: var(--foreground); font-weight: 650; }
+.decision-swipe-overlay svg { width: 1rem; height: 1rem; color: var(--swipe-color); }
+.decision-card .decision-choice { height: auto; min-height: 2rem; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .decision-card { transform: none !important; } }
+.decision-swipe-track { overflow: clip; overflow-clip-margin: 2px; }
+
+/* A native scroll view needs a bounded parent inside the desktop workspace pane. */
+.expo-workspace-content { display: flex; flex-direction: column; height: 100%; min-height: min(70dvh, 46rem); min-width: 0; }
+
+.chat-lock-backdrop { backdrop-filter: blur(4px); }
+
+/* The Expo briefing supplies its own hero and card gutters. */
+.app-shell[data-workspace="today"] .content:has(.expo-workspace-content) {
+  padding-inline: 0;
+  padding-top: 0;
+}
+.workspace-app-bar[data-workspace="today"] {
+  padding-inline: 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-drag-state="shifting"] { transition: transform 150ms ease-out; }
+}
+[data-drag-state="lifted"], [data-drag-state="lifted"] button { cursor: grabbing !important; }
+
+/* Keep the scroll lane stable while only its thumb fades. */
+@media (forced-colors: none) {
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])) {
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 240ms ease-out;
+  }
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"]))[data-scrolling] {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+    transition-duration: 0ms;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-fading-scroll], .chat-scroll, html:has(.app-shell[data-workspace="today"])) {
+    transition-duration: 0ms;
+  }
+}
+@keyframes agent-status-pulse {
+  50% { opacity: .35; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-agent-pulse] { animation: agent-status-pulse 1.8s ease-in-out infinite; }
+}

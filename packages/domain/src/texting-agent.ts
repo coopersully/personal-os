@@ -2,6 +2,17 @@ import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 import { textWorkspaceSchema } from "./texting-workspace.js";
 
+export const textingRoutineRegistrationSchema = z
+  .object({
+    connectionId: idSchema,
+    triggerId: z.string().regex(/^trig_[A-Za-z0-9]{10,100}$/),
+    token: z
+      .string()
+      .regex(/^sk-ant-oat01-[A-Za-z0-9_-]{10,500}$/, "Use the routine’s API trigger token.")
+      .meta({ writeOnly: true }),
+  })
+  .strict();
+
 export const textingAgentSettingsInputSchema = z
   .object({
     scheduleId: idSchema.nullable(),
@@ -77,6 +88,7 @@ export const textingAgentStatusSchema = z.object({
     "host_unavailable",
     "permission_required",
   ]),
+  nextCheckAt: isoDateTimeSchema.nullable().optional(),
   pendingCount: z.number().int().nonnegative(),
   routines: z.array(z.object({ id: idSchema, label: z.string() })),
   runs: z.array(textingAgentRunSchema),

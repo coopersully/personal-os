@@ -641,7 +641,14 @@ describe("Agent access", () => {
       expect.arrayContaining(["Mail permissions", "Finances permissions", "Tasks permissions"]),
     );
     const switches = screen.getAllByRole("switch").map((item) => item.getAttribute("aria-label"));
-    expect(switches).toHaveLength(26);
+    expect(switches).toHaveLength(29);
+    expect(switches).toEqual(
+      expect.arrayContaining([
+        "Read dashboard and manager summaries",
+        "Publish dashboard and manager summaries",
+        "Exchange prompts and replies with workspace specialists",
+      ]),
+    );
     expect(switches).toEqual(expect.arrayContaining(["Read mail", "Manage mail", "Read tasks"]));
     expect(headings()).toContain("Memory permissions");
     expect(switches).toEqual(expect.arrayContaining(["Read memory", "Save memory"]));

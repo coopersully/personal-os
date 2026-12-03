@@ -487,11 +487,13 @@ function FinanceReviewHistoryResolution({
 }
 
 export function ReviewQuestion({
+  initialResolution = "clarify",
   review,
   prompt,
   headline,
   onResponse,
 }: {
+  initialResolution?: ResolutionType;
   review: FinanceInboxCase;
   prompt: string;
   headline: string;
@@ -499,7 +501,7 @@ export function ReviewQuestion({
 }) {
   const parsedProposal = financeReviewResolutionSchema.safeParse(review.proposedResolution);
   const proposal = parsedProposal.success ? parsedProposal.data : null;
-  const [resolutionType, setResolutionType] = useState<ResolutionType>("clarify");
+  const [resolutionType, setResolutionType] = useState<ResolutionType>(initialResolution);
   const [answer, setAnswer] = useState("");
   const [categoryId, setCategoryId] = useState(
     proposal && "categoryId" in proposal ? proposal.categoryId : "",

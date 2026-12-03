@@ -48,7 +48,7 @@ const storeKey = (owner: string) =>
   `personal-os.mail.unconfirmed-sends.v1.${owner.replace(/[^A-Za-z0-9._-]/g, "_")}`;
 
 /** Loaded on first use, so screens that only read a conversation never load device storage. */
-const storage = () => import("expo-secure-store");
+const storage = () => import("./send-storage");
 
 /** Whether this person's draft still has a send this device could not confirm. */
 export function sendUnconfirmed(owner: string | undefined, draftId: string) {

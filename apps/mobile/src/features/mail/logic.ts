@@ -28,13 +28,17 @@ export const MAIL_SELECTION_LIMIT = 100;
 export type MailScope =
   | { kind: "inbox" }
   | { kind: "snoozed" }
+  | { kind: "unread" | "starred" | "sent" }
   | { kind: "mailbox"; mailboxId: string; title: string; account: string };
 
 export const inboxScope: MailScope = { kind: "inbox" };
 export const snoozedScope: MailScope = { kind: "snoozed" };
 
 export function scopeTitle(scope: MailScope) {
-  return scope.kind === "inbox" ? "Inbox" : scope.kind === "snoozed" ? "Snoozed" : scope.title;
+  if (scope.kind === "mailbox") return scope.title;
+  return { inbox: "Inbox", snoozed: "Snoozed", unread: "Unread", starred: "Starred", sent: "Sent" }[
+    scope.kind
+  ];
 }
 
 /** The name a scope's cached lists are kept under. */

@@ -1897,6 +1897,7 @@ export function createCalendarService({
       id: string,
       input: UpdateEventInput,
       context: MutationContext,
+      confirmDecision?: (tx: DatabaseTransaction) => Promise<void>,
     ): Promise<CalendarEvent> {
       requireAgentMutationRevisions(context, input, [
         "expectedBlockUpdatedAtById",
@@ -1908,6 +1909,17 @@ export function createCalendarService({
       assertExpectedUpdatedAt(before, expectedUpdatedAt);
       const calendar = await findCalendar(context.principal.userId, before.calendarId);
       requireWritable(calendar);
+      if (
+        confirmDecision &&
+        (calendar.provider !== "local" ||
+          before.provider !== "local" ||
+          before.remoteEventId ||
+          before.allDay ||
+          before.status === "cancelled" ||
+          before.attendees.length ||
+          before.recurrence.length)
+      )
+        throw new AppError("conflict", "Open this event in Calendar to review it.");
       const startsAt = changes.startsAt ? new Date(changes.startsAt) : before.startsAt;
       const endsAt = changes.endsAt ? new Date(changes.endsAt) : before.endsAt;
       if (endsAt <= startsAt) {
@@ -2049,6 +2061,7 @@ export function createCalendarService({
               reconciled.block.id,
             );
           }
+          await confirmDecision?.(transaction);
           return updated;
         }),
       );

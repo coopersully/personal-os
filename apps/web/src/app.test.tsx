@@ -36,6 +36,7 @@ import {
   todayTimelineItemRange,
   todayTimelineStartMinute,
 } from "./app.js";
+import { type ExpoWorkspace, ExpoWorkspaceContext } from "./components/expo-workspace.js";
 import { type Icon, StarIcon } from "./components/icons.js";
 import { MotionProvider } from "./components/motion-provider.js";
 import { loadAllTaskContainerPages } from "./features/tasks/page.js";
@@ -709,7 +710,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function setup(path = "/today") {
+function setup(path = "/today", expo: ExpoWorkspace | null = null) {
   // Page fixtures begin after acknowledging their deliberately broken default connector.
   // Restore that precondition for each renderer; dedicated recovery tests cover recurrence.
   const key = `nohmi:connection-snooze:${window.location.origin}:${user.id}`;
@@ -729,7 +730,9 @@ function setup(path = "/today") {
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
           <TestLocationObserver current={location} />
-          <App />
+          <ExpoWorkspaceContext.Provider value={expo}>
+            <App />
+          </ExpoWorkspaceContext.Provider>
         </MemoryRouter>
       </QueryClientProvider>
     </MotionProvider>,
@@ -2059,7 +2062,7 @@ describe("Personal OS web app", () => {
     ).toBe("1:30 AM EDT–1:30 AM EST");
   });
 
-  it("uses device location for header weather controls and shows their popover details", async () => {
+  it("shows device conditions in Today without duplicating controls in the header", async () => {
     const getCurrentPosition = vi.fn((success: PositionCallback) =>
       success({ coords: { latitude: 40.7, longitude: -74 } } as GeolocationPosition),
     );
@@ -2091,24 +2094,12 @@ describe("Personal OS web app", () => {
       });
 
       const view = setup();
-      const browser = userEvent.setup();
-      const weatherControl = await screen.findByRole("button", { name: "Rain, 72°F" });
-      await browser.click(weatherControl);
-      expect(screen.getByText("Updated")).toBeInTheDocument();
+      expect(await screen.findByText("72°")).toBeInTheDocument();
       expect(screen.getByText("3min ago")).toBeInTheDocument();
       expect(screen.getByText("Sensitive groups")).toBeInTheDocument();
-      await browser.click(screen.getByRole("button", { name: "Weather location: NYC" }));
-      expect(screen.getByTitle("Map of New York, New York, United States")).toBeInTheDocument();
-      expect(screen.getAllByText("Using this device")).not.toHaveLength(0);
-      expect(screen.getByText("40.7000, -74.0000")).toBeInTheDocument();
-      expect(
-        screen.getByRole("link", {
-          name: "Open New York, New York, United States in OpenStreetMap",
-        }),
-      ).toHaveAttribute(
-        "href",
-        "https://www.openstreetmap.org/?mlat=40.7&mlon=-74#map=12/40.7/-74",
-      );
+      expect(screen.getByText("NYC")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Rain, 72°F" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Weather location: NYC" })).toBeNull();
       expect(getCurrentPosition).toHaveBeenCalledWith(
         expect.any(Function),
         expect.any(Function),
@@ -2237,15 +2228,10 @@ describe("Personal OS web app", () => {
         usAqi: null,
       });
       const view = setup("/today");
-      const browser = userEvent.setup();
-
-      await browser.click(await screen.findByRole("button", { name: "Clear, 68°F" }));
-      // No alert band when nothing needs attention, and an honest reading
-      // rather than an invented air-quality number.
+      expect(await screen.findByText("68°")).toBeInTheDocument();
       expect(screen.getByText("Unavailable")).toBeInTheDocument();
       expect(screen.queryByText(/Air quality:/)).not.toBeInTheDocument();
-      await browser.click(screen.getByRole("button", { name: "Weather location: NYC" }));
-      expect(screen.getAllByText("Home location")).not.toHaveLength(0);
+      expect(screen.getByText("NYC")).toBeInTheDocument();
       view.unmount();
     } finally {
       if (originalGeolocation) Object.defineProperty(navigator, "geolocation", originalGeolocation);
@@ -2285,7 +2271,7 @@ describe("Personal OS web app", () => {
         usAqi: null,
       });
       const view = setup("/today");
-      await screen.findByRole("button", { name: "Clear, 68°F" });
+      expect(await screen.findByText("68°")).toBeInTheDocument();
       view.unmount();
     }
   });
@@ -3547,6 +3533,90 @@ describe("Personal OS web app", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("keeps keyboard focus on visible navigation when collapsing and restoring the rail", async () => {
+    const browser = userEvent.setup();
+    const view = setup("/tasks");
+    const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    const handle = screen.getByRole("separator", { name: "Minimize workspace rail" });
+    handle.focus();
+    await browser.keyboard("{Home}");
+
+    const switcher = await screen.findByRole("button", { name: "Switch workspace" });
+    await waitFor(() => expect(switcher).toHaveFocus());
+    expect(screen.queryByRole("navigation", { name: "Workspace navigation" })).toBeNull();
+    expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("true");
+
+    await browser.click(switcher);
+    await browser.click(screen.getByRole("menuitem", { name: "Show workspace rail" }));
+    await waitFor(() => expect(within(rail).getByRole("link", { name: "Tasks" })).toHaveFocus());
+    expect(view.location.value).toBe("/tasks");
+    expect(localStorage.getItem("nohmi.workspace-rail-collapsed.v1")).toBe("false");
+  });
+
+  it("preserves a legacy chat link’s preview and message anchor in the shared view", async () => {
+    const view = setup("/tasks/messages?preview=messages#message-demo-five");
+    await waitFor(() =>
+      expect(view.location.value).toBe(
+        "/messages?preview=messages&workspace=tasks#message-demo-five",
+      ),
+    );
+    expect(await screen.findByText(/Design preview · fictional messages/)).toBeVisible();
+    expect(
+      screen.getByText("Your reminder is set for 2 PM today: finish the proposal."),
+    ).toBeVisible();
+  });
+
+  it("keeps the manager draft when moving between Expo Today and compatibility Settings", async () => {
+    const browser = userEvent.setup();
+    const expo: ExpoWorkspace = {
+      pathname: "/today",
+      owns: (pathname) => pathname === "/today",
+      render: (active) => active && <h2>Published daily board</h2>,
+      wrap: (_account, content) => content,
+      enter: vi.fn(),
+      manager: () => <textarea aria-label="Manager draft" />,
+      onSignedOut: vi.fn(),
+    };
+    setup("/today", expo);
+    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "up next" })).toBeNull();
+    await browser.type(
+      screen.getByRole("textbox", { name: "Manager draft" }),
+      "Check tomorrow’s calendar",
+    );
+    const rail = screen.getByRole("navigation", { name: "Workspace navigation" });
+    await browser.click(within(rail).getByRole("link", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: "Profile", level: 2 })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
+      "Check tomorrow’s calendar",
+    );
+    await browser.click(within(rail).getByRole("link", { name: "Today at a Glance" }));
+    expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Manager draft" })).toHaveValue(
+      "Check tomorrow’s calendar",
+    );
+  });
+
+  it("clears the Expo account on a signed-out protected deep link before opening its workspace", async () => {
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const expo: ExpoWorkspace = {
+      pathname: "/today",
+      owns: () => true,
+      render: vi.fn(),
+      wrap: vi.fn(),
+      enter: vi.fn(),
+      manager: vi.fn(),
+      onSignedOut: vi.fn(),
+    };
+    const view = setup("/today?source=brief#decisions", expo);
+    await waitFor(() =>
+      expect(view.location.value).toBe("/login?next=%2Ftoday%3Fsource%3Dbrief%23decisions"),
+    );
+    expect(expo.onSignedOut).toHaveBeenCalled();
+    expect(expo.render).not.toHaveBeenCalled();
+    expect(expo.manager).not.toHaveBeenCalled();
+  });
+
   it("uses a direct workspace rail without hover previews or destination prefetch", async () => {
     const view = setup("/tasks");
     const browser = userEvent.setup();
@@ -4725,7 +4795,7 @@ describe("Personal OS web app", () => {
     view.unmount();
   });
 
-  it("dismisses Task organization conflicts without committing their choices", async () => {
+  it("dismisses a Task List archive conflict without committing a choice", async () => {
     const browser = userEvent.setup();
     const listConflict = {
       code: "task_list_has_active_contents" as const,
@@ -4750,7 +4820,10 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(mocks.archiveTaskList).toHaveBeenCalledTimes(1);
     listView.unmount();
+  });
 
+  it("dismisses a Project completion conflict without committing a choice", async () => {
+    const browser = userEvent.setup();
     const completionConflict = {
       code: "task_project_has_open_tasks" as const,
       currentRevisions: { destinationList: null, project: 8, sourceList: 4, task: null },
@@ -4776,10 +4849,14 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Complete Project" }));
     await screen.findByText("Choose what happens to open Tasks");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Choose what happens to open Tasks")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.completeTaskProject).toHaveBeenCalledTimes(1);
     completionView.unmount();
+  });
 
+  it("dismisses a Project move preview without moving the Project", async () => {
+    const browser = userEvent.setup();
     const previewView = setup(`/tasks?list=${secondId}`);
     await screen.findByText("Draft brief");
     await openTaskContainer(browser, "Launch");
@@ -4787,10 +4864,14 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Preview Project move" }));
     await screen.findByText("Move Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Manage Launch");
     expect(mocks.moveTaskProject).not.toHaveBeenCalled();
     previewView.unmount();
+  });
 
+  it("dismisses a Task move preview without detaching its Project", async () => {
+    const browser = userEvent.setup();
     const placedTask = { ...task, listId: secondId, projectId: thirdId };
     mocks.listTasks.mockResolvedValue({ items: [placedTask], nextCursor: null });
     mocks.previewTaskMove.mockResolvedValueOnce({
@@ -4813,6 +4894,7 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("Move Task without its Project?");
     await browser.keyboard("{Escape}");
+    expect(screen.queryByText("Move Task without its Project?")).not.toBeInTheDocument();
     expect(screen.getByRole("dialog")).toHaveTextContent("Refine task");
     expect(mocks.moveTask).not.toHaveBeenCalled();
     taskMoveView.unmount();
@@ -11708,7 +11790,9 @@ describe("Personal OS web app", () => {
       });
     const browser = userEvent.setup();
     setup("/settings?page=texting");
-    expect(await screen.findByRole("heading", { name: "Phone", level: 2 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Optional SMS", level: 2 }),
+    ).toBeInTheDocument();
     await browser.click(await screen.findByRole("button", { name: "Edit Phone" }));
     await browser.click(screen.getByRole("button", { name: "Country" }));
     await browser.click(screen.getByRole("menuitemradio", { name: "United States" }));

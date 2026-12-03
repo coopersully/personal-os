@@ -15,6 +15,7 @@ import {
   type FinancePeriodReview,
   type FinancePositionEvidenceCheckpoint,
   type FinanceStatus,
+  finalDayOfMonth,
   financeCandidateLedgerProjectionSchema,
   financeLedgerChallengeChecks,
   financePeriodReviewSchema,
@@ -65,12 +66,6 @@ async function retrySerializationFailure<Result>(
     }
   }
   throw new Error("Unreachable serialization retry state.");
-}
-
-function finalDayOfMonth(month: string): string {
-  const year = Number(month.slice(0, 4));
-  const monthNumber = Number(month.slice(5, 7));
-  return new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
 }
 
 function periodFor(scope: MaintenanceScope, positionEvidence: FinancePositionEvidenceCheckpoint) {

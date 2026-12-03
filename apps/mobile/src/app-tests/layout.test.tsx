@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -82,7 +84,11 @@ it("admits only the correct routes and remounts account data when the owner chan
   h.user = { id: "one" };
   rerender(<RootLayout />);
   expect(screen.queryByText("sign-in")).not.toBeInTheDocument();
-  expect(screen.getByText("task-editor")).toBeVisible();
+  // Expo registers an omitted file as an unprotected route, including on a signed-out launch.
+  const privateRoutes = readdirSync(resolve("apps/mobile/src/app")).filter(
+    (file) => /^[a-z][a-z-]*\.tsx$/.test(file) && file !== "sign-in.tsx",
+  );
+  for (const file of privateRoutes) expect(screen.getByText(file.slice(0, -4))).toBeVisible();
   expect(screen.getByText("(workspaces)")).toBeVisible();
   expect(screen.getByTestId("links")).toBeVisible();
   h.user = { id: "two" };

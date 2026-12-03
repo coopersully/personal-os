@@ -39,7 +39,13 @@ export function TaskEditorScreen() {
   const params = useLocalSearchParams<TaskEditorParams>();
   return <TaskEditorRecord key={`${params.kind}:${params.id}:${params.deleted}`} params={params} />;
 }
-function TaskEditorRecord({ params }: { params: TaskEditorParams }) {
+export function TaskEditorRecord({
+  params,
+  close,
+}: {
+  params: TaskEditorParams;
+  close?: () => void;
+}) {
   const t = useTheme();
   const api = useTaskApi();
   const kind = params.kind === "reminder" ? "reminder" : "task";
@@ -65,9 +71,10 @@ function TaskEditorRecord({ params }: { params: TaskEditorParams }) {
       <>
         <Stack.Screen
           options={{
+            ...(close ? { headerShown: true } : {}),
             title: `${kind} details`,
             ...editorActionsOptions("Record actions", [], t),
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: close ?? (() => router.back()) }),
           }}
         />
         <State
@@ -83,6 +90,7 @@ function TaskEditorRecord({ params }: { params: TaskEditorParams }) {
       kind={kind}
       initial={record.data}
       params={params}
+      close={close}
       refresh={() => void record.refetch()}
     />
   );
@@ -92,11 +100,13 @@ function TaskEditor({
   initial,
   params,
   refresh,
+  close,
 }: {
   kind: "task" | "reminder";
   initial?: Task | Reminder;
   params: { listId?: string; projectId?: string; readOnly?: string; deleted?: string };
   refresh: () => void;
+  close?: (() => void) | undefined;
 }) {
   const api = useTaskApi();
   const t = useTheme();
@@ -187,7 +197,7 @@ function TaskEditor({
     )
       setUncertain(true);
   };
-  const finish = () => router.back();
+  const finish = close ?? (() => router.back());
   const save = () =>
     void action.run(
       "Saving…",
@@ -307,6 +317,7 @@ function TaskEditor({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
+          ...(close ? { headerShown: true } : {}),
           title: persisted ? `${kind} details` : `new ${kind}`,
           gestureEnabled: false,
           ...editorDismissOptions({

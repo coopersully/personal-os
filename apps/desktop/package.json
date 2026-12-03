@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:expo-demo": "node scripts/build-expo-demo.mjs",
     "build": "tauri build --bundles app --ci",
     "bundle:dmg": "bash macos/scripts/release.sh",
     "dev": "tauri dev",

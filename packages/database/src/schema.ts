@@ -63,6 +63,7 @@ import type {
   MaterialSourceReference,
   NotificationDeliveryState,
   NotificationPreferences,
+  SpecialistWorkspace,
   TaskContainerAvailability,
   TaskLifecycle,
   TaskListIcon,
@@ -74,7 +75,10 @@ import type {
   TextMessageStatus,
   TextOccurredAtSource,
   Theme,
+  TodayComposition,
+  TodayOverrides,
   TransactionDirection,
+  WeeklyReview,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -94,6 +98,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -133,6 +138,118 @@ export const users = pgTable("users", {
     .default(17 * 60),
   ...timestamps,
 });
+
+export const todayDashboardSettings = pgTable(
+  "today_dashboard_settings",
+  {
+    weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
+    morningHour: integer("morning_hour").notNull().default(8),
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull().default(0),
+    preferences: jsonb("preferences").$type<TodayOverrides>().notNull().default({}),
+  },
+  (t) => [
+    check("today_dashboard_settings_morning_hour_check", sql`${t.morningHour} between 0 and 23`),
+  ],
+);
+export const managerSpecialistRequests = pgTable(
+  "manager_specialist_requests",
+  {
+    id: uuid("id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<SpecialistWorkspace>().notNull(),
+    prompt: text("prompt").notNull(),
+    answer: text("answer"),
+    lease: uuid("lease"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    index("manager_specialist_requests_thread").on(t.userId, t.workspace, t.createdAt, t.id),
+  ],
+);
+export const todayWeeklyReviews = pgTable(
+  "today_weekly_reviews",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    periodStart: text("period_start").notNull(),
+    snapshot: jsonb("snapshot").$type<WeeklyReview>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.periodStart] })],
+);
+
+export const workspaceDecisionDeferrals = pgTable(
+  "workspace_decision_deferrals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<"finances" | "mail" | "calendar" | "tasks">().notNull(),
+    id: uuid("decision_id").notNull(),
+    revision: text("revision").notNull(),
+    planningDate: date("planning_date").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace, table.id] }),
+    check(
+      "workspace_decision_deferrals_workspace_check",
+      sql`${table.workspace} IN ('finances','mail','tasks','calendar')`,
+    ),
+  ],
+);
+
+export const workspaceScheduleProposals = pgTable(
+  "workspace_schedule_proposals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: uuid("id").notNull(),
+    sourceId: uuid("source_id").notNull(),
+    workspace: text("workspace").$type<"tasks" | "calendar">().notNull(),
+    proposal: jsonb("proposal").$type<import("@personal-os/domain").ScheduleProposal>().notNull(),
+    status: text("status")
+      .$type<"pending" | "accepted" | "declined" | "stale">()
+      .default("pending")
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    check(
+      "workspace_schedule_proposals_workspace_check",
+      sql`${t.workspace} IN ('tasks','calendar')`,
+    ),
+    check(
+      "workspace_schedule_proposals_status_check",
+      sql`${t.status} IN ('pending','accepted','declined','stale')`,
+    ),
+    index("workspace_schedule_pending_idx")
+      .on(t.userId, t.workspace, t.createdAt)
+      .where(sql`${t.status}='pending'`),
+  ],
+);
+
+export const todayDashboardDays = pgTable(
+  "today_dashboard_days",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("planning_date").notNull(),
+    composition: jsonb("composition").$type<TodayComposition>().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.date] })],
+);
 
 type MaintenanceSafeError = { code: string; message: string };
 
@@ -1359,6 +1476,7 @@ export const mailRules = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     profileId: uuid("profile_id").references(() => domainProfiles.id, { onDelete: "set null" }),
     name: text("name").notNull(),
+    declinedVersion: integer("declined_version"),
     legacyQuery: text("query").notNull().default("__ilo_rule_v2__"),
     legacyAction: text("action").$type<LegacyMailRuleAction>().notNull().default("archive"),
     description: text("description").notNull().default(""),
@@ -4303,20 +4421,32 @@ export const textingConnections = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    encryptedPhoneNumber: jsonb("encrypted_phone_number").$type<EncryptedCredentials>().notNull(),
-    phoneFingerprint: text("phone_fingerprint").notNull(),
-    phoneLastFour: text("phone_last_four").notNull(),
-    country: text("country").$type<TextingCountry>().notNull(),
+    encryptedPhoneNumber: jsonb("encrypted_phone_number").$type<EncryptedCredentials>(),
+    phoneFingerprint: text("phone_fingerprint"),
+    phoneLastFour: text("phone_last_four"),
+    country: text("country").$type<TextingCountry>(),
     state: text("state").$type<TextingConnectionState>().notNull().default("active"),
-    consentVersion: text("consent_version").notNull(),
+    consentVersion: text("consent_version"),
     consentEpoch: integer("consent_epoch").notNull().default(1),
     conversationRevision: integer("conversation_revision").notNull().default(0),
-    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
     optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
     disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
+    check(
+      "texting_connections_verified_phone_check",
+      sql`num_nonnulls(
+        ${table.encryptedPhoneNumber}, ${table.phoneFingerprint}, ${table.phoneLastFour},
+        ${table.country}, ${table.consentVersion}, ${table.verifiedAt}
+      ) = 6 OR (
+        ${table.state} = 'disconnected' AND num_nonnulls(
+          ${table.encryptedPhoneNumber}, ${table.phoneFingerprint}, ${table.phoneLastFour},
+          ${table.country}, ${table.consentVersion}, ${table.verifiedAt}
+        ) = 0
+      )`,
+    ),
     uniqueIndex("texting_connections_user_idx").on(table.userId),
     uniqueIndex("texting_connections_owner_id_idx").on(table.userId, table.id),
     uniqueIndex("texting_connections_active_phone_idx")
@@ -4409,7 +4539,51 @@ export const textMessages = pgTable(
   ],
 );
 
-/** Created only by the validated inbound webhook, never from a public message or SID assertion. */
+export const todayDashboardNotices = pgTable(
+  "today_dashboard_notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    date: text("planning_date").notNull(),
+    revision: integer("revision").notNull(),
+    kind: text("kind").$type<"morning" | "weekly" | "plans_changed">().notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    failures: integer("failures").notNull().default(0),
+    state: text("state")
+      .$type<"pending" | "submitted" | "suppressed" | "failed">()
+      .notNull()
+      .default("pending"),
+    messageId: uuid("message_id"),
+  },
+  (t) => [
+    unique().on(t.userId, t.date, t.revision),
+    check(
+      "today_dashboard_notices_kind_check",
+      sql`${t.kind} IN ('morning','weekly','plans_changed')`,
+    ),
+    check(
+      "today_dashboard_notices_state_check",
+      sql`${t.state} IN ('pending','submitted','suppressed','failed')`,
+    ),
+    foreignKey({
+      columns: [t.userId, t.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.userId, t.messageId],
+      foreignColumns: [textMessages.userId, textMessages.id],
+    }),
+    index("today_dashboard_notices_due_idx")
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`${t.state} = 'pending'`),
+  ],
+);
+
+/** Admission of an inbound message from the signed SMS webhook or authenticated web conversation. The message records its origin. */
 export const textInboundClaims = pgTable(
   "text_inbound_claims",
   {

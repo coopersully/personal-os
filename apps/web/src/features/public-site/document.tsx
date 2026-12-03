@@ -29,36 +29,13 @@ export function PublicDocument({
                 <h1>{title}</h1>
                 <p>{intro}</p>
               </div>
-              <div className="public-editorial-figure" aria-hidden="true">
-                <img
-                  src="/brand/nohmi-standing-icon.webp"
-                  width={1024}
-                  height={1536}
-                  alt=""
-                  className="public-editorial-person"
-                />
-                <img
-                  src="/icon.svg"
-                  width={512}
-                  height={512}
-                  alt=""
-                  className="public-editorial-tablet-mark"
-                />
-                <img
-                  src="/brand/nohmi-standing-icon.webp"
-                  width={1024}
-                  height={1536}
-                  alt=""
-                  className="public-editorial-hand public-editorial-hand--left"
-                />
-                <img
-                  src="/brand/nohmi-standing-icon.webp"
-                  width={1024}
-                  height={1536}
-                  alt=""
-                  className="public-editorial-hand public-editorial-hand--right"
-                />
-              </div>
+              <img
+                className="public-editorial-avatar"
+                src="/icon.svg"
+                width={256}
+                height={256}
+                alt=""
+              />
             </div>
           </header>
           <div className={`${publicContainer} public-editorial-body`}>

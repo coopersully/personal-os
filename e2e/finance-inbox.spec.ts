@@ -1,16 +1,16 @@
 import { expect, test } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 
-const demoAccount = qaFixtureAccounts.find((account) => account.key === "demo-full");
-if (!demoAccount) throw new Error("The demo-full QA fixture is required.");
+const standardAccount = qaFixtureAccounts.find((account) => account.key === "qa-loaded");
+if (!standardAccount) throw new Error("The loaded QA fixture is required.");
 
 test("Finance outstanding items open with context and retain notes for maintenance", async ({
   page,
   isMobile,
 }, testInfo) => {
   await page.goto("/login");
-  await page.getByLabel("Email").fill(demoAccount.email);
-  await page.getByLabel("Password", { exact: true }).fill(demoAccount.password);
+  await page.getByLabel("Email").fill(standardAccount.email);
+  await page.getByLabel("Password", { exact: true }).fill(standardAccount.password);
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
 

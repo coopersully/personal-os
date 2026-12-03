@@ -1206,13 +1206,20 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
       return serializeTask(row);
     },
 
-    async update(id: string, input: UpdateTaskInput, context: MutationContext): Promise<Task> {
+    async update(
+      id: string,
+      input: UpdateTaskInput,
+      context: MutationContext,
+      confirmDecision?: (tx: DbTransaction) => Promise<void>,
+    ): Promise<Task> {
       requireAgentRevision(context, input.expectedRevision);
       const observed = await findTask(context.principal.userId, id, false);
       assertExpectedRevision(observed, input.expectedRevision);
       const row = await db.transaction(async (transaction) => {
         const { task: before } = await lockHierarchy(transaction, observed, { deleted: false });
         assertExpectedRevision(before, input.expectedRevision);
+        if (confirmDecision && before.taskLifecycle !== "open")
+          throw new AppError("conflict", "This task is no longer open.");
         const changedAt = now();
         const scheduledAt =
           input.scheduledAt === undefined
@@ -1276,6 +1283,7 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
             ...context,
           }),
         );
+        await confirmDecision?.(transaction);
         return after;
       });
       return serializeTask(row);

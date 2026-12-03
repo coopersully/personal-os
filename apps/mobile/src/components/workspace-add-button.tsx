@@ -5,7 +5,11 @@ import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 
 /** Contextual capture for Tasks. Calendar and Mail have no add button until they can create. */
-export function WorkspaceAddButton() {
+export function WorkspaceAddButton({
+  browserOwnsTaskCapture = false,
+}: {
+  browserOwnsTaskCapture?: boolean;
+} = {}) {
   const [, owner, page] = usePathname().split("/");
   const container =
     owner === "tasks" && (page === "lists" || page === "projects")
@@ -14,6 +18,8 @@ export function WorkspaceAddButton() {
         : "project"
       : null;
   const theme = useTheme();
+  // The browser task workspace owns capture in its active list or directory.
+  if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   if (owner === "tasks" && page === "views") return null;
   if (owner !== "tasks") return null;
   return (

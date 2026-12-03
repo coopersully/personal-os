@@ -20,9 +20,8 @@ unrelated cards, or an AI chat surface.
   a repeated page subtitle.
 - **Posture:** neutral, capable, soft, and direct. nohmi is unafraid of color but
   unopinionated in its use: the product has no signature hue.
-- **Wordmark:** the lowercase text wordmark is primary. The compact `n` mark is
-  for constrained app-icon and navigation contexts. Neither uses a gradient,
-  glow, outline, or decorative symbol.
+- **Wordmark:** the lowercase text wordmark is primary. The sky-blue glass orb avatar identifies the app in launchers,
+  authentication and constrained navigation. Its dimensional finish belongs to the mark.
 - **Auth decoration:** the desktop-only neutral card may tile the static favicon
   glyph at low opacity. Tiles pulse independently with stable randomized delays
   and slow durations; no hover behavior, orbit, glow, or rapid flashing. Reduced
@@ -339,6 +338,14 @@ canvas, selected, and highlighted surfaces without a decorative border or
 shadow.
 
 ### Interface copy
+
+Lead each decision title with its workspace icon. Keep all cards on the same horizontal centerline. Only the cards behind the active one have a slight resting rotation. In manager chat, a clear typed answer invokes the same choice as the visible card. Bind it to the decision visible when typing began. Questions and qualified replies continue the conversation.
+
+Flatten workspace reviews into swipeable decisions wherever the user can choose between two concrete outcomes. Show the evidence needed to decide on the card. For a proposed mail rule, show its condition, account scope, actions, timing and current match count. Let the user inspect individual matches inline. Swiping right accepts the reviewed rule and swiping left declines it. Give buttons and typed chat answers the same semantics. Reserve a separate review flow for decisions that need additional input, editing, or more choices than the card can represent.
+
+Finance decision cards show the transaction and proposed ledger change together. Include the merchant, amount, currency when known, date, and transaction status. Use Accept and Decline for a concrete proposal. Open a category picker or answer form when the person needs to supply a different value or missing information.
+
+Decision cards put the specifics in the question. Use one word per answer button when clear, or a short phrase such as “Keep as is.” For “Move your focus block to 3:30?”, use “Keep as is” on the left and “Move” on the right. Omit yes/no prefixes and details the question already supplies. Keep enough wording to distinguish actions with different consequences.
 
 Copy earns its space by changing a decision. Apply these rules mechanically:
 

@@ -49,6 +49,19 @@ export function AgentConnectionGuide() {
           selectable
         />
       </Section>
+      {guide.data.textingMcpUrl && (
+        <Section title="Claude reply routine">
+          <SectionNote>
+            Add a custom connector named nohmi Texting in Claude. Copy this address, approve texting
+            access, then select nohmi Texting in your reply routine.
+          </SectionNote>
+          <DetailBlock
+            label="Texting connector address"
+            lines={[guide.data.textingMcpUrl]}
+            selectable
+          />
+        </Section>
+      )}
       <Section title="What agents can help with">
         {guide.data.domains.length === 0 && (
           <SectionNote ink>Agents can’t help in any workspace yet.</SectionNote>

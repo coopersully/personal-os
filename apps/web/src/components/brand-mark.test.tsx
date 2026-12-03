@@ -13,7 +13,7 @@ describe("BrandMark", () => {
 
   it("renders the accessible compact mark", () => {
     render(<BrandMark compact />);
-    expect(screen.getByRole("img", { name: "nohmi" })).toHaveTextContent("n");
+    expect(screen.getByRole("img", { name: "nohmi" })).toHaveAttribute("src", "/icon.svg");
   });
 
   it("renders the auth mark with a hidden-at-rest orbit", () => {

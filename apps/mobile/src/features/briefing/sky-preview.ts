@@ -35,5 +35,9 @@ export function skyPreview(name: string | undefined, development: boolean) {
       isDay: name !== "night",
     },
   };
-  return { sky: todaySky(now, "UTC", weather), label: `Preview · ${name} · ${weather.condition}` };
+  return {
+    weather,
+    sky: todaySky(now, "UTC", weather),
+    label: `Preview · ${name} · ${weather.condition}`,
+  };
 }

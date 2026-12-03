@@ -10,7 +10,8 @@ final class NativeTests: XCTestCase {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
 
-    defaults.set("saved", forKey: "ilo.native.identityFingerprint")
+    let identity = "https://api.example.com|a"
+    defaults.set(stableID(identity), forKey: "ilo.native.identityFingerprint")
     defaults.set("older", forKey: "ilo.native.serverFingerprint")
     defaults.set("current", forKey: NativePreference.serverFingerprint.key)
     defaults.set(["alert": 100.0], forKey: "ilo.notificationLedger.v1")
@@ -18,7 +19,10 @@ final class NativeTests: XCTestCase {
     NativePreference.migrate(in: defaults)
     NativePreference.migrate(in: defaults)
 
-    XCTAssertEqual(defaults.string(forKey: NativePreference.identityFingerprint.key), "saved")
+    XCTAssertEqual(
+      defaults.string(forKey: NativePreference.identityFingerprint.key), nativeFingerprint(identity))
+    XCTAssertTrue(nativeFingerprint(identity).hasPrefix("personal-os."))
+    XCTAssertNotEqual(nativeFingerprint(identity), nativeFingerprint("https://api.example.com|b"))
     XCTAssertEqual(defaults.string(forKey: NativePreference.serverFingerprint.key), "current")
     XCTAssertEqual(
       defaults.dictionary(forKey: NativePreference.notificationLedger.key) as? [String: Double],

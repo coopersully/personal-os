@@ -40,7 +40,7 @@ does not claim the repository-wide migration below is complete. In particular:
   setup handoff together. Reinstall the skill and refresh discovery in registered hosts, then
   verify orientation, setup, resource reads and scoped access before declaring the cutover live.
   Restore the previous MCP and setup builds together if host verification fails.
-- The desktop app migrates its saved fingerprints and notification ledger on startup. The first
+- The desktop app migrates its saved fingerprint keys and values and the notification ledger on startup. The first
   widget cache read moves an existing snapshot to the Personal OS filename under the shared lock.
   Logout and session revocation remove both filenames. New notification categories use the
   Personal OS namespace. At launch the app retains older categories only when pending or delivered

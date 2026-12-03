@@ -173,7 +173,7 @@ final class NativeCompanion {
       var s = try JSONDecoder().decode(
         NativeSettings.self, from: JSONSerialization.data(withJSONObject: raw))
       s.serverUrl = try canonicalOrigin(s.serverUrl)
-      let serverFingerprint = stableID(s.serverUrl)
+      let serverFingerprint = nativeFingerprint(s.serverUrl)
       if UserDefaults.standard.string(forKey: NativePreference.serverFingerprint.key) != serverFingerprint {
         clear(preservingColdResponses: settings == nil && snapshot == nil)
       }
@@ -210,7 +210,7 @@ final class NativeCompanion {
       guard s.schemaVersion == 1, s.serverUrl == settings.serverUrl, !s.accountId.isEmpty,
         TimeZone(identifier: s.timeZone) != nil
       else { throw NativeError.message("Invalid snapshot identity, version or timezone") }
-      let identityFingerprint = stableID(s.identity)
+      let identityFingerprint = nativeFingerprint(s.identity)
       if UserDefaults.standard.string(forKey: NativePreference.identityFingerprint.key)
         != identityFingerprint
       {

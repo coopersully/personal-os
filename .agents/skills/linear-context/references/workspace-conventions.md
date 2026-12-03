@@ -95,7 +95,7 @@ Use live names. Choose the least advanced state definitely supported by evidence
 | Evidence | Preferred current status/category |
 | --- | --- |
 | Planned or not started | `Backlog` or `Todo` |
-| Active implementation or branch work | `In Progress` |
+| Active implementation or an active branch without a review-ready PR | `In Progress` |
 | Draft PR | `In Progress` |
 | PR ready for review | `In Review` when available, otherwise `In Progress` |
 | Full issue acceptance evidenced, including any required PR merges and release/adoption criteria | `Done` |

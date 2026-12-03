@@ -108,6 +108,8 @@ it("opens every registered destination from the grouped root without a Settings 
     fireEvent.click(screen.getByRole("button", { name: destination.label }));
     expect(h.push).toHaveBeenLastCalledWith(settingsPath(destination.id));
   }
+  fireEvent.click(screen.getByRole("button", { name: "Tour nohmi" }));
+  expect(h.push).toHaveBeenLastCalledWith("/settings/workspace-tour");
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("button", { name: "About" })).toBeNull();
   expect(screen.getByText("nohmi 2.4.1 · Build 81")).toBeTruthy();
@@ -122,7 +124,7 @@ it("filters mounted rows by field keywords, reports no results, and restores the
   expect(screen.getByText("No settings found")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   fireEvent.change(search, { target: { value: "" } });
-  expect(screen.getAllByRole("button")).toHaveLength(settingsDestinations.length);
+  expect(screen.getAllByRole("button")).toHaveLength(settingsDestinations.length + 1);
   expect(h.push).not.toHaveBeenCalled();
 });
 

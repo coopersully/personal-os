@@ -16,6 +16,7 @@ import { SettingsSearch } from "./settings-search";
 export function SettingsHome() {
   const t = useTheme();
   const [query, setQuery] = useState("");
+  const showTour = "tour nohmi workspace onboarding".includes(query.trim().toLowerCase());
   const destinations = searchSettings(
     query,
     Object.keys(settingsScreens) as SettingsDestinationId[],
@@ -60,11 +61,18 @@ export function SettingsHome() {
           </View>
         ) : null;
       })}
+      {showTour && (
+        <SettingsRow
+          label="Tour nohmi"
+          icon="info"
+          onPress={() => router.push("/settings/workspace-tour")}
+        />
+      )}
       <Text selectable style={{ color: t.secondary, textAlign: "center", fontSize: 13 }}>
         nohmi {Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Development"} · Build{" "}
         {Constants.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber ?? "Development"}
       </Text>
-      {destinations.length === 0 && (
+      {destinations.length === 0 && !showTour && (
         <Text style={{ color: t.secondary, textAlign: "center" }}>No settings found</Text>
       )}
     </ScrollView>

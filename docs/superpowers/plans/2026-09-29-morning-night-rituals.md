@@ -118,7 +118,7 @@ COO-51 — Harden macOS desktop connection and window reliability is an integrat
 **Files**
 - Create apps/desktop/src-tauri/src/ritual_schedule.rs and ritual_outbox.rs, with Rust unit tests.
 - Modify apps/desktop/src-tauri/src/coordinator.rs, desktop.rs, preferences.rs, lifecycle.rs, native.rs and lib.rs only at bridge/lifecycle seams.
-- Modify apps/desktop/macos/Sources/IloNative/Bridge.swift and Storage.swift for wake/unlock and secure persistence integration.
+- Modify apps/desktop/macos/Sources/PersonalOsNative/Bridge.swift and Storage.swift for wake/unlock and secure persistence integration.
 - Create apps/web/src/features/desktop/ritual-bridge.ts and ritual-bridge.test.ts.
 
 **Interfaces**
@@ -139,7 +139,7 @@ COO-51 — Harden macOS desktop connection and window reliability is an integrat
 ## Task 5 — Native backdrop and guided checklist
 
 **Files**
-- Create apps/desktop/macos/Sources/IloNative/RitualOverlay.swift and corresponding native tests.
+- Create apps/desktop/macos/Sources/PersonalOsNative/RitualOverlay.swift and corresponding native tests.
 - Create apps/web/src/features/tracking/ritual-overlay.tsx and ritual-overlay.test.tsx.
 - Modify native bridge/window registration and desktop web entry routing for a dedicated overlay surface.
 - Update apps/web/src/styles.css only for semantic overlay tokens/layout.

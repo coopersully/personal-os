@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make every Google and X browser authorization callback finish on ilo with a durable safe outcome, S256 PKCE, verified granted capabilities, and one clear recovery action.
+**Goal:** Make every Google and X browser authorization callback finish on nohmi with a durable safe outcome, S256 PKCE, verified granted capabilities, and one clear recovery action.
 
 **Architecture:** Extend the existing `oauth_states` row into the provider-neutral authorization-attempt record. A focused API service owns state creation/consumption/outcomes; provider services exchange codes and persist accounts; callback routes always convert results to allowlisted `303` redirects. The authenticated web client reads a closed public outcome and renders it with the Connections account state.
 

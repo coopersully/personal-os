@@ -25,7 +25,7 @@
 
 ### Task 1: Geometry and presentation state
 
-Files: create `apps/desktop/macos/Sources/IloNative/PetGeometry.swift`, `PetPlacement.swift`, and `Tests/IloNativeTests/PetGeometryTests.swift`; extend `PetMotion.swift` and its tests.
+Files: create `apps/desktop/macos/Sources/PersonalOsNative/PetGeometry.swift`, `PetPlacement.swift`, and `Tests/PersonalOsNativeTests/PetGeometryTests.swift`; extend `PetMotion.swift` and its tests.
 
 Interfaces: geometry consumes display bounds, obstacles, card/pet size, anchor, and cursor; produces fitted rectangles, attachment, and idle poses. Placement persists separate compact/card state per display. Idle eligibility consumes closed/hover/drag/anchor facts with an injectable clock.
 

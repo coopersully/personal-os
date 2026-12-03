@@ -14,7 +14,6 @@ const proseScope = {
   prose_only: true,
   full: false,
   repo: true,
-  terraform: false,
   node: false,
   database: false,
   browser: false,

@@ -52,13 +52,13 @@ export async function runOwned(command, args, { env = process.env, timeout = 4 *
   }
 }
 
-const releaseRepository = /^ilo-local\/(api|mcp|web)$/;
+const releaseRepository = /^personal-os-local\/(api|mcp|web)$/;
 const revision = /^[a-f0-9]{40}$/;
 const imageId = /^sha256:[a-f0-9]{64}$/;
 // Bounded build cache keeps dependency layers warm without regrowing the disk.
 export const buildCacheKeep = "3GB";
 
-// Pure retention decision. Only exact `ilo-local/{api,mcp,web}:<sha>` tags are
+// Pure retention decision. Only exact `personal-os-local/{api,mcp,web}:<sha>` tags are
 // candidates; kept revisions, configured images and any image referenced by a
 // container (running or stopped) are never removed. Removal is by tag, so an
 // image still carrying a kept tag is merely untagged, never deleted.
@@ -272,7 +272,7 @@ export function controllerIO(repository, overrides = {}) {
           "ls",
           "--no-trunc",
           "--filter",
-          "reference=ilo-local/*",
+          "reference=personal-os-local/*",
           "--format",
           "{{.Repository}}\t{{.Tag}}\t{{.ID}}",
         ])
@@ -298,7 +298,7 @@ export function controllerIO(repository, overrides = {}) {
             .filter(Boolean)
         : [];
       // Configuration may pin ancillary images as repo@sha256 digests. Those
-      // can never be local ilo-local release images, so only exact IDs matter.
+      // can never be local personal-os-local release images, so only exact IDs matter.
       const configured = [...Object.values(runtime.config.images), ...keep.images].filter((value) =>
         imageId.test(value),
       );

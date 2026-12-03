@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Establish Today, Calendar, Tasks, Mail, and Finances as ilo's only workspaces, with stable sidebars and a full-page Account utility.
+**Goal:** Establish Today, Calendar, Tasks, Mail, and Finances as nohmi's only workspaces, with stable sidebars and a full-page Account utility.
 
 **Architecture:** An Integration-owned route manifest resolves every authenticated route to a workspace or `account-utility`. The shell selects a single sidebar from that manifest. Feature modules export their local sidebar composition; they never select the global sidebar.
 

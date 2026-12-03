@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make ilo page only on actionable, unplanned production failures while continuously detecting stale automatically managed connectors.
+**Goal:** Make nohmi page only on actionable, unplanned production failures while continuously detecting stale automatically managed connectors.
 
 **Architecture:** Terraform retains raw diagnostic metric alarms but removes recovery email routes, adds a heartbeat-backed API-deployment alarm, and pages API availability through a composite alarm. The deployment script owns a bounded CloudWatch heartbeat around the serial drain. The API scheduler emits one privacy-bounded aggregate freshness observation per pass, which CloudWatch converts into a sustained current-staleness alarm.
 
@@ -43,7 +43,7 @@ Replace the completion-gap filter with:
     '{ $.event = "connector_sync_freshness_observed" && $.freshnessAgeMs = * }',
   metricTransformations: [{
     metricName: "ConnectorSyncFreshnessAgeMs",
-    metricNamespace: "ilo/Connectors",
+    metricNamespace: "<connector namespace>",
     metricValue: "$.freshnessAgeMs",
   }],
 }
@@ -159,7 +159,7 @@ git commit -m "fix: observe current connector freshness"
 
 **Interfaces:**
 - Produces: metric alarm `<name>-api-deployment-in-progress`, composite alarm `<name>-api-availability-actionable`, and updated connector freshness filter/alarm.
-- Consumes: namespace `ilo/Deployments`, metric `ApiDeploymentInProgress`, raw alarm `<name>-api-public-health`, and the existing operations SNS topic.
+- Consumes: namespace `<deployment namespace>`, metric `ApiDeploymentInProgress`, raw alarm `<name>-api-public-health`, and the existing operations SNS topic.
 
 - [ ] **Step 1: Add Terraform declarations that satisfy the failing contract**
 
@@ -174,7 +174,7 @@ Remove every `ok_actions` route. Change ECS CPU, ECS memory, and unhealthy-targe
 
 - [ ] **Step 2: Add least-privileged deploy metric authority**
 
-Add `cloudwatch:PutMetricData` on `*` with a `StringEquals` condition for `cloudwatch:namespace = ilo/Deployments` to the GitHub deploy policy. Keep `DescribeAlarms` read authority unchanged.
+Add `cloudwatch:PutMetricData` on `*` with a `StringEquals` condition for `cloudwatch:namespace = <deployment namespace>` to the GitHub deploy policy. Keep `DescribeAlarms` read authority unchanged.
 
 - [ ] **Step 3: Update production preflight validation**
 

@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- The public product name is always `nohmi`; never render `Nomi`, `Nohmi`, or product-name `Ilo` in current user-facing copy.
-- Preserve compatibility identifiers including `personal-os`, `ilo://`, `ui://ilo`, `$ilo-setup`, migrations, headers, persisted keys, API property names, and historical documentation.
+- The public product name is always `nohmi`; never render a capitalized spelling or a previous product name in current user-facing copy.
+- Preserve compatibility identifiers including `personal-os` and the then-current protocol and artifact names, migrations, headers, persisted keys, API property names, and historical documentation.
 - Preserve the current setup step sequence, setup persistence payloads, Google OAuth behavior, Apple credential flow, Plaid Link flow, workspace identifiers, and service mappings.
 - Reuse `apps/web/src/components/responsive-dialog.tsx`; do not add another modal abstraction or dependency.
 - Use icons only through `@/components/icons` and provider artwork only through `BrandMark` in `@/components/brand-marks`.
@@ -102,7 +102,7 @@
 
 **Interfaces:**
 - Produces: `BRAND_NAME: "nohmi"` and `NohmiBrandMark(props: { auth?: boolean; compact?: boolean }): JSX.Element`.
-- Preserves: `BrandMark`, `brandTitle`, `hasBrandMark`, `BRAND_PROMISE`, and compatibility identifiers containing lowercase `ilo`.
+- Preserves: `BrandMark`, `brandTitle`, `hasBrandMark`, `BRAND_PROMISE`, and compatibility identifiers that existed before the rebrand.
 
 - [ ] **Step 1: Make the public identity tests fail on the current casing**
 
@@ -151,7 +151,7 @@ export function NohmiBrandMark({
 }
 ```
 
-Update the document title to `<title>nohmi</title>`. Replace current user-facing product copy that says `Nomi` with `nohmi` in web, API response copy, connector failure copy, fixtures intended for display, and matching tests. Preserve strings such as `$ilo-setup`, `get_ilo_setup`, `ilo://`, internal type/function names, and historical docs whose subject is explicitly the former system.
+Update the document title to `<title>nohmi</title>`. Replace current user-facing product copy that says `Nomi` with `nohmi` in web, API response copy, connector failure copy, fixtures intended for display, and matching tests. Preserve strings such as `$nohmi-setup`, `get_nohmi_setup`, `nohmi://`, internal type/function names, and historical docs whose subject is explicitly the former system.
 
 Update the design system contract to say the name is `nohmi`, always lowercase. Update setup documentation to match the approved spec rather than the superseded wordmark/footer layout.
 

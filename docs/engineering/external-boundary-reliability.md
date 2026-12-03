@@ -418,9 +418,7 @@ and owner checks. The link is not an authority; a signed-out or different accoun
 
 Degraded behaviour is the browser: when the file is missing, stale, blocked, or the entitlement
 is absent, the link opens the web app as before. Rollback is removing the file or the
-entitlement; removing the file takes effect only after Apple's cache expires. The AWS web path
-(`infra/web.tf`, S3 behind CloudFront) does not set a content type for this extensionless file
-and is not covered by this change.
+entitlement; removing the file takes effect only after Apple's cache expires.
 
 Tests prove link parsing and rejection, that the file and the parser agree, that the file names
 this app, and that the production nginx image serves it as JSON with 200 and a missing file as

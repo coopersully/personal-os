@@ -6,7 +6,7 @@
 
 ## Goal
 
-Make the Plaid boundary safe enough to support Ilo's always-available Finance status and
+Make the Plaid boundary safe enough to support nohmi's always-available Finance status and
 maintenance tools. One Plaid Item must have one authoritative credential, cursor, synchronization
 lease, retry state, and freshness record. Account projections must not independently infer the
 ordering of opaque Plaid cursors.
@@ -196,7 +196,7 @@ Finance synchronization capacity bound. The Item claim fences every page and fin
   automatic due time.
 - Transport, timeout, rate-limit, and safe provider failures become durable retrying state using
   the repository backoff contract.
-- Configuration or encryption failures expose safe Ilo-authored codes and recovery ownership;
+- Configuration or encryption failures expose safe nohmi-authored codes and recovery ownership;
   provider bodies, tokens, and ciphertext never enter public results, audits, or logs.
 - A stale Item claim is recoverable after its lease. The next worker resumes from the last committed
   Item cursor.
@@ -261,7 +261,7 @@ playbook or recovery algorithm.
 | --- | --- |
 | Capability and owner | `apps/api` reads Plaid account and transaction evidence through `packages/connectors`; the Finance service owns durable projection, health, and recovery. |
 | Configuration and authority | The API requires the existing Plaid production environment, client identity, secret, encrypted Item access token, separately consented `finances:maintain` maintenance authority, and owned user/Item/account relationships. MCP receives none of these provider credentials. |
-| Transport | The deployed API calls Plaid over HTTPS/TCP 443 through the existing production egress contract. Web and MCP call only the public Ilo API. |
+| Transport | The deployed API calls Plaid over HTTPS/TCP 443 through the existing production egress contract. Web and MCP call only the public nohmi API. |
 | Time and capacity | Each Plaid request uses the repository 15-second provider timeout beneath the 60-second public edge timeout. Scheduler passes select at most 25 Items with three workers. Pagination continues only through durable background work; interactive maintenance returns after its durable run handoff. |
 | Commit point | Maintenance is accepted when its run commits. Provider progress is accepted only when a fenced page projection, redacted audits, and the new Item cursor commit together. |
 | Delivery semantics | Item identity and provider pages may be requested again after timeout or process loss. Stable provider identities, idempotent projection constraints, run-attributed effects, and the single Item cursor make replay safe. Cursor divergence forces full replay rather than inference. |

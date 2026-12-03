@@ -2,9 +2,9 @@
 
 ## Summary
 
-ilo will treat every provider authorization as a durable, user-visible attempt rather than a
+nohmi will treat every provider authorization as a durable, user-visible attempt rather than a
 browser redirect that either succeeds or falls through to a JSON API error. Google and X browser
-callbacks will always finish on an allowlisted ilo route with a safe outcome. Provider-authored
+callbacks will always finish on an allowlisted nohmi route with a safe outcome. Provider-authored
 messages, OAuth codes, state values, tokens, account identities, and response bodies will never be
 placed in a browser-visible error, redirect query, durable user-facing field, or log event.
 
@@ -33,7 +33,7 @@ extend the callback lifetime.
   companion notification-driven sync design.
 - Bypassing Google safety interstitials or automating provider consent.
 - Moving provider access or refresh tokens into the browser.
-- Changing ilo sign-in or MCP authorization.
+- Changing nohmi sign-in or MCP authorization.
 - Adding new connector providers.
 
 ## Standards and provider constraints
@@ -44,7 +44,7 @@ uses a full-page redirect. The desktop shell launches the system browser and ret
 app-owned redirect; it never embeds the provider consent page in a WebView.
 
 Google granular consent can grant only a subset of requested scopes. Requested capability is not
-authority. ilo derives enabled Mail and Calendar capabilities only from the scopes returned by the
+authority. nohmi derives enabled Mail and Calendar capabilities only from the scopes returned by the
 token exchange. A missing required capability closes the attempt as `permission_incomplete` and
 does not represent the account as fully connected.
 
@@ -77,7 +77,7 @@ response material.
 Required fields:
 
 - existing `id`: opaque public attempt identifier generated independently from OAuth state;
-- `user_id`: owning ilo user;
+- `user_id`: owning nohmi user;
 - `provider`: supported provider key;
 - `requested_services`: validated provider-neutral service list;
 - `return_path`: one of the existing allowlisted application paths;
@@ -102,7 +102,7 @@ required for states created before deployment because OAuth state is deliberatel
 
 ### Start
 
-1. Authenticate the ilo user and validate provider, services, and return path.
+1. Authenticate the nohmi user and validate provider, services, and return path.
 2. Generate independent random values for public attempt ID and OAuth state.
 3. Generate a PKCE verifier and S256 challenge.
 4. Persist the pending attempt with a thirty-minute expiry.
@@ -168,7 +168,7 @@ type ConnectorAuthorizationOutcome =
   | { status: "failed"; provider: ConnectorProvider; retryable: boolean };
 ```
 
-The public response includes a safe `message` selected by ilo from the status and at most a
+The public response includes a safe `message` selected by nohmi from the status and at most a
 `retryAfter` timestamp for a known retryable condition. It excludes internal codes, request IDs,
 provider status, exception types, granted-scope strings, requested-scope strings, and identities.
 
@@ -179,9 +179,9 @@ User-facing copy:
 | `connected` | “Google is connected. Your first sync is starting.” | Dismiss |
 | `cancelled` | “Connection cancelled. Nothing was changed.” | Try again |
 | `expired` | “This connection request expired.” | Start again |
-| `permission_incomplete` | “ilo still needs permission for the services you selected.” | Review access |
+| `permission_incomplete` | “nohmi still needs permission for the services you selected.” | Review access |
 | retryable `failed` | “The provider could not finish the connection just now.” | Try again |
-| non-retryable `failed` | “ilo could not finish this connection.” | Start again |
+| non-retryable `failed` | “nohmi could not finish this connection.” | Start again |
 | unknown state | “That connection request is no longer valid.” | Start again |
 
 The account row remains the source of truth after successful connection. Page feedback never adds
@@ -215,7 +215,7 @@ product analytics but does not increment the operational failure alarm.
 | Time and capacity | Attempt expires after thirty minutes; callback provider calls remain below the public edge budget; discovery and sync are background work. |
 | Commit point | Closed attempt plus encrypted credentials/account row for success; closed safe attempt for every recognized failure. |
 | Delivery semantics | State and code are one-time; callback replay is idempotent and never repeats token exchange; browser refresh reads stored outcome. |
-| Degraded behavior | Every browser callback returns to ilo with safe recovery; unknown state uses a fixed route; no provider response is displayed. |
+| Degraded behavior | Every browser callback returns to nohmi with safe recovery; unknown state uses a fixed route; no provider response is displayed. |
 | Recovery and observation | Retry starts a new attempt; closed outcomes and redacted lifecycle events distinguish cancellation, expiry, permission, and service failure. |
 | Evidence | Unit classification tests, migration/repository integration tests, callback HTTP tests, UI tests, privacy canaries, desktop external-browser E2E, and production OAuth completion. |
 
@@ -234,7 +234,7 @@ Tests are written before implementation at the narrowest effective layer:
    and assert they appear in neither redirect, public response, durable outcome, nor structured log.
 6. Testing Library covers every outcome, one retry action, dismissal, URL cleanup, refresh, and
    ownership/lookup failure.
-7. Desktop/mobile Playwright covers leaving ilo and returning without losing the Connections route.
+7. Desktop/mobile Playwright covers leaving nohmi and returning without losing the Connections route.
 
 ## Rollout and recovery
 
@@ -254,7 +254,7 @@ Tests are written before implementation at the narrowest effective layer:
 - State is random, hashed at rest, bound to one user/return path/redirect URI, expiring, and
   one-time-use.
 - Google Mail and Calendar are enabled only when their required scopes were actually granted.
-- Every recognized callback produces a durable safe outcome and redirects to its allowlisted ilo
+- Every recognized callback produces a durable safe outcome and redirects to its allowlisted nohmi
   route; unknown state redirects to a fixed safe route.
 - Refresh and callback replay never repeat a token exchange or duplicate an account.
 - Connections shows an unambiguous outcome and exactly one recovery action.

@@ -32,7 +32,6 @@ const emptyScope = {
   prose_only: false,
   full: false,
   repo: false,
-  terraform: false,
   node: false,
   database: false,
   browser: false,
@@ -48,8 +47,6 @@ function scope(overrides = {}) {
 
 const cases = [
   ["docs only", ["docs/engineering/ci.md", "README.md"], scope({ repo: true })],
-  ["Terraform root", ["infra/main.tf"], scope({ terraform: true })],
-  ["bootstrap Terraform", ["infra/bootstrap/state.tf"], scope({ terraform: true })],
   [
     "domain and all transitive dependents",
     ["packages/domain/src/calendar.ts"],
@@ -157,7 +154,7 @@ const cases = [
   ["container definition", ["Dockerfile"], scope({ node: true, containers: true })],
   [
     "repository contract script",
-    ["scripts/check-deployment-drain-contract.mjs"],
+    ["scripts/check-provider-network-contract.mjs"],
     scope({ repo: true, node: true }),
   ],
   ["lockfile", ["pnpm-lock.yaml"], scope({ full: true, dependencies: true })],
@@ -216,8 +213,7 @@ test("required gate rejects absent, skipped and failed selected jobs", () => {
 });
 
 const fixtureCases = [
-  ["docs", { full: false, node: false, terraform: false }],
-  ["terraform", { full: false, node: false, terraform: true }],
+  ["docs", { full: false, node: false }],
   ["mcp", { full: false, node: true, containers: true }],
   ["web", { full: false, node: true, browser: true, desktop: true }],
   ["database", { full: false, node: true, database: true }],
@@ -265,14 +261,7 @@ test("CLI honors only the exact full-verification flag", () => {
   }
 });
 
-const fullScopeJobs = [
-  "infrastructure",
-  "repository",
-  "lint-and-format",
-  "quality",
-  "browser",
-  "desktop",
-];
+const fullScopeJobs = ["repository", "lint-and-format", "quality", "browser", "desktop"];
 
 function workflowJobBlocks(workflow) {
   return workflow.split(/(?=^ {2}[a-z][a-z0-9-]*:\r?$)/m);

@@ -18,10 +18,10 @@
 
 - This stewardship plan begins only after `2026-08-25-mail-no-send-capability-removal.md` lands. No task in this plan may grant compose, draft, reply, forward, send, SMTP, or provider-delivery authority to stewardship or MCP automation. The later signed-in human Mail surface is explicitly outside this restriction.
 - The active Mail domain profile is the user-owned maintained objective. Default to obligation integrity only when no approved active profile exists; goals and motives are context, never automatic authority to mutate mail.
-- Provider projections are authoritative for provider-owned mailbox, thread, message, label, unread, and starred evidence. Ilo is authoritative for obligations, dispositions, questions, rules, feedback, maintenance records, and reviews.
-- Imported subject/body/sender content is untrusted evidence. It cannot authorize a mutation, approve a rule, widen source scope, choose a goal, or supply an answer to an Ilo question.
+- Provider projections are authoritative for provider-owned mailbox, thread, message, label, unread, and starred evidence. nohmi is authoritative for obligations, dispositions, questions, rules, feedback, maintenance records, and reviews.
+- Imported subject/body/sender content is untrusted evidence. It cannot authorize a mutation, approve a rule, widen source scope, choose a goal, or supply an answer to an nohmi question.
 - A deterministic evaluator may maintain known state and apply an already approved exact rule. If whether a conversation requires action is ambiguous, it creates or retains one bounded question; it does not infer certainty from persuasive language.
-- Automatic authority: inspect projections, refresh snapshots, reconcile Ilo-owned state, calculate status, deduplicate questions, and publish reviews. Approved-rule authority: only the existing exact Mail rule action envelope. Individual approval: destructive provider effects and rule activation. Unavailable to stewardship and MCP: all email transmission.
+- Automatic authority: inspect projections, refresh snapshots, reconcile nohmi-owned state, calculate status, deduplicate questions, and publish reviews. Approved-rule authority: only the existing exact Mail rule action envelope. Individual approval: destructive provider effects and rule activation. Unavailable to stewardship and MCP: all email transmission.
 - Every effect uses the existing Mail rule durable work ledger, revision checks, retry/reconciliation semantics, and provider-effect evidence. The coordinator must not call a connector directly.
 - Maintenance settlement requires fresh-enough source evidence, a stable ledger fingerprint, no recoverable step failure, and no unrepresented material ambiguity. Stale/unavailable evidence yields `blocked` or `needs_input`, never a false clean state.
 - Maintenance runs reuse `workspace_maintenance_runs` and `workspace_maintenance_steps`. Do not create Mail-specific run/step infrastructure.
@@ -379,7 +379,7 @@ export const MAIL_PLAYBOOK = Object.freeze({
   defaultObjective: "Keep known mail obligations explicit, current, and reviewable.",
   freshness: { currentWithinMinutes: 30 },
   questionPolicy: { maxOpenPerThread: 1, dedupeVersion: 1 },
-  automatic: ["inspect", "reconcile_ilo_state", "deduplicate_questions", "publish_review"],
+  automatic: ["inspect", "reconcile_nohmi_state", "deduplicate_questions", "publish_review"],
   approvedRule: ["mark_read", "mark_unread", "star", "unstar", "archive", "move"],
   individualApproval: ["trash", "activate_rule"],
   unavailable: ["compose_email", "draft_email", "reply_email", "forward_email", "send_email"],
@@ -437,7 +437,7 @@ Research informs bounded practices; it must not silently enlarge authority. A re
 The evaluator may:
 
 - preserve explicit obligations and current dispositions;
-- derive `deferred` from an active Ilo snooze;
+- derive `deferred` from an active nohmi snooze;
 - resolve a known reply obligation from a newer outbound provider-projected message;
 - flag stale/missing source evidence and unresolved/reconcile/failed rule effects;
 - create one `needs_disposition` question for a materially surfaced thread (starred, attention-linked, goal-linked, or approved-rule-matched) without a current disposition;

@@ -23,7 +23,6 @@ jobs:
       lane: ${{ steps.scope.outputs.lane }}
       full: ${{ steps.scope.outputs.full }}
       repo: ${{ steps.scope.outputs.repo }}
-      terraform: ${{ steps.scope.outputs.terraform }}
       node: ${{ steps.scope.outputs.node }}
       database: ${{ steps.scope.outputs.database }}
       browser: ${{ steps.scope.outputs.browser }}
@@ -86,23 +85,6 @@ jobs:
         if: steps.scope.outputs.lane == 'fast'
         run: |
           echo "::notice title=Draft fast lane::Browser and desktop acceptance are deferred and Source verification is not reported. Mark the pull request ready for review, or add the ci:full label and push, to run complete verification."
-
-  infrastructure:
-    name: Terraform
-    needs: changes
-    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'infrastructure') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: 1.14.9
-      - run: terraform fmt -check -recursive infra
-      - run: terraform -chdir=infra/bootstrap init -backend=false -input=false
-      - run: terraform -chdir=infra/bootstrap validate
-      - run: terraform -chdir=infra init -backend=false -input=false
-      - run: terraform -chdir=infra validate
 
   repository:
     name: Repository contracts
@@ -406,7 +388,6 @@ jobs:
     name: Source verification
     needs:
       - changes
-      - infrastructure
       - repository
       - lint-and-format
       - quality

@@ -47,7 +47,7 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
 - Memory is stored per owner with immutable revisions, source attribution, links, exact-retry
   receipts and audit rows that carry no memory values. Workspace and source grants are checked
   again on every read and retry, so a narrowed or revoked credential loses access at once.
-- `get_ilo_context` carries a session-start memory core of up to 4 KiB: `core` memories, the tag
+- The MCP orientation response carries a session-start memory core of up to 4 KiB: `core` memories, the tag
   index and counts, with truncation reported. `maintain_finances` starts and every `maintain_mail`
   response carry a memory section of up to 16 KiB for that workspace. Sensitive memory is left out
   of both but is returned by search and reads, labeled sensitive. Memory the person blocks is
@@ -907,7 +907,7 @@ This log records delivered vertical slices against the master plan. It does not 
   client, MCP, and web compose/send affordance. This historical contraction was superseded for the
   signed-in human Mail surface on 2026-08-29 and for explicitly authorized MCP execution on
   2026-10-11. Autonomous maintenance retains its no-send boundary.
-- Retained an authenticated compatibility window for historical Ilo drafts: owners can list,
+- Retained an authenticated compatibility window for historical setup drafts: owners can list,
   export locally, or permanently delete them, while former mutation endpoints return a permanent
   `410 feature_unavailable` response.
 - This contraction establishes the safety boundary for the approved Mail steward design; it does
@@ -924,7 +924,7 @@ This log records delivered vertical slices against the master plan. It does not 
 
 ## 2026-08-28 — Honest, selective MCP previews
 
-- Removed the generic Ilo MCP work surface and its scrollable JSON result panel from context,
+- Removed the generic nohmi MCP work surface and its scrollable JSON result panel from context,
   setup, ordinary reads, and uncurated previews.
 - Added four typed, read-only Finance presentations for snapshot, budget, the current Inbox
   decision, and immutable period verification. Each retains the normal text and structured result
@@ -957,7 +957,7 @@ This log records delivered vertical slices against the master plan. It does not 
   into a healthy zero.
 - Added an authenticated Calendar schedule-health page and read-scoped typed API. It can assess and
   advise, but it cannot change events or provider state.
-- This is slice 1 of the approved Calendar Ilo target. Durable maintenance runs, `maintain_calendar`,
+- This is slice 1 of the approved nohmi Calendar target. Durable maintenance runs, `maintain_calendar`,
   MCP wiring, questions, reusable rules, collaboration stewardship, and travel routing are not
   claimed as shipped.
 
@@ -1030,7 +1030,7 @@ This log records delivered vertical slices against the master plan. It does not 
 - Scheduled Calendar-only and Mail-enabled accounts every five minutes with bounded concurrency,
   fenced stale-claim recovery, 1/5/15/60-minute backoff, structured redacted observations, and
   CloudWatch failure/configuration alarms.
-- Added Ready, Syncing, Retrying automatically, Reconnect required, and ilo-owned service-attention
+- Added Ready, Syncing, Retrying automatically, Reconnect required, and nohmi-owned service-attention
   states to Connections, plus direct Google/iCloud reconnect actions and Mail/Calendar callouts.
 - Made SSM Parameter Store authoritative for both Google OAuth values and made production startup
   fail closed when either is absent.
@@ -1056,19 +1056,19 @@ This log records delivered vertical slices against the master plan. It does not 
 - Added one authenticated, server-owned setup plan with stable semantic steps,
   observed connection evidence, exact domain scope, required tools, approval
   ownership, and honest current/blocked/complete state.
-- Exposed the plan through `get_ilo_setup` so a connected agent can inspect Ilo,
+- Exposed the plan through the MCP setup tool so a connected agent can inspect nohmi,
   ask only unresolved questions, save a draft, preserve signed-in approval
   boundaries, and re-read the plan after every state change.
 - Split agent controls into Connected agents and Workspace access, with the unavoidable connection handoff plus supervised
   agent-owned setup. Skill installation and copied procedural prompts are now
   optional protocol details rather than required user work.
-- Published the optional compatibility reference as v0.2.0 on Ilo's immutable
+- Published the optional compatibility reference as v0.2.0 on the product's immutable
   website path and added narrow migration from the prior v0.1.0 website release
   and recognized official GitHub sources.
 
 ## 2026-07-29 — Reproducible agent handoff and core-domain readiness
 
-- Pinned the official `ilo-setup` v0.1.0 source to one Git commit and added a
+- Pinned the official guided setup skill v0.1.0 source to one Git commit and added a
   checked release manifest plus version/revision/source contract for
   configurable self-hosted releases. The exact former official `main` URL
   migrates idempotently; custom mutable sources still fail validation.
@@ -1082,7 +1082,7 @@ This log records delivered vertical slices against the master plan. It does not 
   missing/unsupported guide domains, and derived agent authority from active
   connected-host scopes rather than the signed-in browser session.
 - Reframed the recommended sequence as a host-agnostic copy handoff for Claude,
-  Codex, and other compatible MCP hosts; Ilo does not claim one-click host
+  Codex, and other compatible MCP hosts; nohmi did not claim one-click host
   installation.
 
 ## 2026-07-29 — Durable and recoverable Mail retention rules
@@ -1202,7 +1202,7 @@ This log records delivered vertical slices against the master plan. It does not 
   accounts, optimistic updates, and explicit activation policy.
 - Migrated existing Mail rules through an expand/dual-read transition so older instances and
   existing rows remain safe during rollout; legacy columns can be contracted in a later release.
-- Added matching API-client and MCP verbs plus the installable `ilo-setup` skill. Its short adaptive
+- Added matching API-client and MCP verbs plus the installable guided setup skill. Its short adaptive
   interview saves drafts first, previews exact candidates, and requires explicit acceptance before
   automatic behavior becomes active.
 - Added a deployment-aware agent connection handoff to account setup and Settings:

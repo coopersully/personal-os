@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (- [ ]) syntax for tracking.
 
-**Goal:** Rebuild ilo Finance so a fully scoped agent can set up, budget, maintain, reconcile, and audit the user's finances entirely through an understandable MCP surface.
+**Goal:** Rebuild nohmi Finance so a fully scoped agent can set up, budget, maintain, reconcile, and audit the user's finances entirely through an understandable MCP surface.
 
 **Architecture:** Finance domain schemas define the capability manifest, durable protocols, and shared response envelope. PostgreSQL stores versioned plans, transaction relationships, review lineage, provenance, and caller-driven runs; focused API services enforce those invariants, and MCP tools remain thin, discoverable adapters over the typed API client. Existing web projections keep compiling, but this plan contains no Finance web UI work and no automation scheduler.
 
@@ -15,8 +15,8 @@
 - Do not design or implement Finance web UI.
 - Do not create, configure, schedule, inspect, or persist external automations.
 - No Finance operation may depend on an internal queue or hidden worker.
-- With finances:read, finances:write, and enabled bypass, every ilo-owned Finance capability must be executable through MCP.
-- External-provider authentication may return a secure handoff; ilo web-app handoffs are forbidden.
+- With finances:read, finances:write, and enabled bypass, every nohmi-owned Finance capability must be executable through MCP.
+- External-provider authentication may return a secure handoff; nohmi web-app handoffs are forbidden.
 - Interactive review asks one question at a time and applies each answer before returning the next question.
 - Unattended maintenance settles after creating deduplicated review cases; unanswered questions never block a run.
 - Imported evidence retains stable transaction identity and attributed revisions.
@@ -1171,7 +1171,7 @@ Each description uses this structure:
 
 ~~~ts
 const setupDescription =
-  "Use this when the user asks to set up their finances, create or finish a financial profile, or make their first budget. The tool inspects existing state, returns one question at a time, persists each answer, and guides the caller through budget approval and initial maintenance. Do not ask the user to name a tool or visit the ilo web app.";
+  "Use this when the user asks to set up their finances, create or finish a financial profile, or make their first budget. The tool inspects existing state, returns one question at a time, persists each answer, and guides the caller through budget approval and initial maintenance. Do not ask the user to name a tool or visit the nohmi web app.";
 ~~~
 
 Annotations must accurately distinguish reads, idempotent writes, external-provider access, and destructive operations. Keep the production server on the complete legacy registration until Task 14 can replace it atomically.
@@ -1251,7 +1251,7 @@ Reuse domain input schemas wherever the MCP SDK accepts their Zod shapes. Give e
 
 The get_finance_inbox description must tell the agent to ask only communication.nextQuestion.prompt. The answer_finance_review description must tell it to call the tool immediately after the user's answer, briefly acknowledge changes, and then ask only the returned next question.
 
-Connection tools return provider handoffs directly in structured content. Their descriptions prohibit sending the user to the ilo web application.
+Connection tools return provider handoffs directly in structured content. Their descriptions prohibit sending the user to the nohmi web application.
 
 - [ ] **Step 4: Run MCP ledger, server, security, and type tests**
 
@@ -1368,7 +1368,7 @@ const cases = [
 ] as const;
 ~~~
 
-The acceptance harness should validate tool descriptions, response envelopes, continuation instructions, and simulated caller behavior. It must prove four answers create four mutations, bypass self-approval avoids ilo web handoff, a stale source permits unrelated settlement, and a provider error supplies a precise external remedy.
+The acceptance harness should validate tool descriptions, response envelopes, continuation instructions, and simulated caller behavior. It must prove four answers create four mutations, bypass self-approval avoids nohmi web handoff, a stale source permits unrelated settlement, and a provider error supplies a precise external remedy.
 
 Seed legacy rows before applying migrations in the preservation test. Assert transaction IDs remain unchanged, existing resolved reviews remain resolved, active duplicate review cases collapse to one stable identity, and legacy budget rows become inactive incomplete history rather than an active balanced plan.
 
@@ -1388,7 +1388,7 @@ Update docs/mcp.md with:
 - bypass and required Finance scopes;
 - external-provider handoff behavior;
 - the generated capability inventory;
-- the absence of ilo automation and queue semantics.
+- the absence of nohmi automation and queue semantics.
 
 Do not add web UI documentation or instructions telling users to visit the web application.
 
@@ -1413,7 +1413,7 @@ git status --short
 git diff --stat HEAD~14..HEAD
 ~~~
 
-Confirm no unrelated dirty-worktree files are staged, no Finance route retains requireHuman, no MCP response contains an ilo web-app handoff, and no automation code was added.
+Confirm no unrelated dirty-worktree files are staged, no Finance route retains requireHuman, no MCP response contains an nohmi web-app handoff, and no automation code was added.
 
 Commit:
 

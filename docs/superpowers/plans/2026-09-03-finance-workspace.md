@@ -85,7 +85,7 @@ Files: Finance `page.tsx`, `navigation.tsx`, new `cashflow-page.tsx`, associated
   ownership-scoped search, setup cross-surface behavior, and MCP argument forwarding passed.
 - Independent review found and corrected unsupported forecast scopes, terminal idempotency retries,
   profile multiline-note preservation, and mobile filter density.
-- Browser QA used the repository `qa+loaded@ilo.test` fixture. All seven destinations were inspected;
+- Browser QA used the repository `qa+loaded@nohmi.test` fixture. All seven destinations were inspected;
   setup was resumed across a reload, a balanced proposal was created and approved at its exact version,
   maintenance remained honestly pending for agent judgment, legacy review remained reachable, and the
   transaction ledger was exercised at desktop and 390px widths with no browser console errors.

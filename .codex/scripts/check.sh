@@ -25,9 +25,6 @@ required_files=(
   ".codex/scripts/environment.test.sh"
   ".codex/scripts/compose-runtime-manager.mjs"
   ".codex/scripts/worktree-runtime.mjs"
-  ".codex/scripts/production-runtime.mjs"
-  ".codex/scripts/production-runtime.test-helper.mjs"
-  ".codex/scripts/production-runtime.test.ts"
 )
 
 for file in "${required_files[@]}"; do

@@ -32,8 +32,8 @@
 
 Native scene: `PetScene.swift`; artwork: `Pet.swift`; placement: `PetGeometry.swift`,
 `PetPlacement.swift`; animation: `PetMotion.swift`; Dock: `PetDock.swift`, all under
-`apps/desktop/macos/Sources/IloNative/`. New pure silhouette and shoo policies stay beside them.
-Native tests live under `apps/desktop/macos/Tests/IloNativeTests/`.
+`apps/desktop/macos/Sources/PersonalOsNative/`. New pure silhouette and shoo policies stay beside them.
+Native tests live under `apps/desktop/macos/Tests/PersonalOsNativeTests/`.
 Transport/settings: `apps/desktop/src-tauri/src/{desktop,pet,coordinator,lifecycle,ritual,lib}.rs`.
 UI: `apps/web/src/features/desktop/{bridge,settings,pet-overlay}.tsx` (bridge is `.ts`).
 Color input: `apps/web/src/components/ui/color-picker.tsx`.

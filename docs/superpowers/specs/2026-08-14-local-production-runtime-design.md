@@ -5,7 +5,7 @@
 
 ## Goal
 
-Run the API, MCP server, and web application from any registered ilo worktree while connecting the
+Run the API, MCP server, and web application from any registered nohmi worktree while connecting the
 local API directly to the live production PostgreSQL database. The local product must retain normal
 read, write, authentication, MCP, connector, and provider behavior.
 
@@ -32,7 +32,7 @@ Terraform creates a dedicated local-production-runtime IAM role. The role can:
 
 - discover, start, and stop only the tagged tunnel instance;
 - start, resume, and terminate Session Manager sessions only for that instance;
-- read only the exact ilo runtime parameters under `/personal-os/prod`;
+- read only the exact nohmi runtime parameters under `/personal-os/prod`;
 - decrypt those parameters through Parameter Store; and
 - inspect the production RDS instance needed to validate the target.
 
@@ -51,7 +51,7 @@ pnpm env:prod:status
 ```
 
 `env:prod:start` requires the exact acknowledgement
-`ILO_PRODUCTION_RUNTIME=I_UNDERSTAND_THIS_IS_PRODUCTION`. It then:
+`PERSONAL_OS_PRODUCTION_RUNTIME=I_UNDERSTAND_THIS_IS_PRODUCTION`. It then:
 
 1. verifies the worktree's stable runtime tier and loopback ports;
 2. assumes the scoped AWS role and validates the live RDS identifier, private state, endpoint, and

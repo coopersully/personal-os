@@ -10,7 +10,7 @@ installed shadcn `ToggleGroup`. It maps four mutually exclusive scopes to the
 existing Mail query contract. Sync and Compose stay in the app-bar action slot.
 
 **Tech Stack:** React, React Router search parameters, TanStack Query, shadcn
-`ToggleGroup`, Vitest + Testing Library, local ilo fixture runtime.
+`ToggleGroup`, Vitest + Testing Library, local nohmi fixture runtime.
 
 ## Global Constraints
 

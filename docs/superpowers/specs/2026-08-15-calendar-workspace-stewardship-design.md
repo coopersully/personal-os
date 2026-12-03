@@ -1,4 +1,4 @@
-# Calendar workspace Ilo design
+# Calendar workspace nohmi design
 
 - Status: Approved target design
 - Date: 2026-08-15
@@ -10,7 +10,7 @@
 Make Calendar an expert, persistent steward of a person's schedule rather than a collection of
 event tools or an MCP-host procedure.
 
-The Calendar Ilo continually keeps the person's schedule trustworthy, feasible, intentional, and
+The Calendar nohmi continually keeps the person's schedule trustworthy, feasible, intentional, and
 recoverable; protects declared availability and preparation needs; isolates decisions requiring
 human judgment; and explains schedule health without silently rearranging hard commitments.
 
@@ -20,7 +20,7 @@ The current implementation slice is identified separately.
 ## Motivation
 
 The workspace-stewardship doctrine established that an MCP client can express intent but cannot be
-the source of Ilo's expertise, sequencing, learning, authority, or completion judgment. Calendar
+the source of nohmi's expertise, sequencing, learning, authority, or completion judgment. Calendar
 already has event management, guided profile semantics, safe commitment previews, guarded
 mutations, connector health, and partial-effect recovery. It does not yet have the durable domain
 layer that interprets those records as a maintained schedule.
@@ -60,12 +60,12 @@ maintenance turn. MCP remains a small stateless intent surface over the typed AP
 - **User outcome:** The person can trust what is scheduled, see what is infeasible or unprotected,
   answer only irreducible questions, recover uncertain work, and understand how the schedule is
   changing.
-- **Ilo promise:** Keep the schedule trustworthy, feasible, intentional, and recoverable while
+- **nohmi promise:** Keep the schedule trustworthy, feasible, intentional, and recoverable while
   preserving the person's authority over commitments and collaboration.
 
 ### Explicit non-goals
 
-The Calendar Ilo does not:
+The Calendar nohmi does not:
 
 - silently move, resize, cancel, delete, or replace hard or non-flexible commitments;
 - infer consent, attendance, recipients, or reusable preferences from imported content;
@@ -172,7 +172,7 @@ Retain:
 ### 2.7 Authority, freshness, provenance, and reconciliation
 
 - Providers are authoritative for provider-owned event fields. Local Calendar is authoritative for
-  local events and Ilo-owned annotations, questions, rules, decisions, and reviews.
+  local events and nohmi-owned annotations, questions, rules, decisions, and reviews.
 - Cross-domain material remains native to its owning domain and is linked by typed source reference.
   Calendar never flattens it into a generic event or work record.
 - Provider reset replaces disposable projections and cursors only. It does not delete annotations,
@@ -221,7 +221,7 @@ version.
 | Cross-time-zone burden | [Large-Scale Characteristics of Synchronous Collaboration Across Time Zones](https://www.microsoft.com/en-us/research/wp-content/uploads/2023/02/Large-Scale-Characteristics-of-Synchronous-Collaboration-Across-Time-Zones-CHI-2023.pdf) | Explain out-of-hours asymmetry and tradeoffs without prohibiting collaboration |
 | Protected focus time | [Focus Time](https://www.microsoft.com/en-us/research/?p=957483) | Support evidence-bound focus protection recommendations |
 | Break and recovery signals | [NIOSH sleep and work guidance](https://www.cdc.gov/niosh/bulletin/2012/sleep-and-work.html) | Conservative, non-medical break and recovery prompts |
-| Long-hours risk | [WHO/ILO joint estimates](https://www.who.int/news/item/17-05-2021-long-working-hours-increasing-deaths-from-heart-disease-and-stroke) | Explain sustained long-hours signals without diagnosis |
+| Long-hours risk | [WHO and International Labour Organization joint estimates](https://www.who.int/news/item/17-05-2021-long-working-hours-increasing-deaths-from-heart-disease-and-stroke) | Explain sustained long-hours signals without diagnosis |
 | Future live routing | [Google Routes API route-matrix guidance](https://developers.google.com/maps/documentation/routes/compute_route_matrix) | Potential timestamped distance and duration evidence; not current authority |
 
 Protocol and provider material is reviewed on each relevant connector change and at least quarterly.
@@ -313,7 +313,7 @@ The domain/API owns these exact operation classes.
 | Annotate | Hard/flexible meaning, preparation need, travel mode, protected intent, exception, source meaning, and not-a-concern decision |
 | Correct | Guarded event edit, recurrence-instance edit, block repair, projection reconciliation, duplicate-link correction, and stale-finding retirement |
 | Approve | One exact proposal, one question resolution, or one separately reviewed reusable rule |
-| Recover | Synchronize before replay, reconcile an ambiguous effect, resume or cancel a run, retry a safe step, restore material, disable a rule, and roll back an Ilo-owned annotation or block |
+| Recover | Synchronize before replay, reconcile an ambiguous effect, resume or cancel a run, retry a safe step, restore material, disable a rule, and roll back an nohmi-owned annotation or block |
 | Verify | Re-read exact provider and local state and settle only from durable evidence |
 
 Every mutation carries owner, actor, policy, expected revisions, source references, idempotency

@@ -2,7 +2,7 @@
 
 ## Summary
 
-ilo will draw every interface glyph from one icon pack, `reicon-react`, reached through one
+nohmi will draw every interface glyph from one icon pack, `reicon-react`, reached through one
 reviewed registry module. Today the web application imports 90 identifiers from `lucide-react`
 and 18 from `@phosphor-icons/react` across 30 files, and the application mark inlines Lucide's
 volleyball path data into a checked-in SVG asset. Two packs, two visual grammars, and duplicate
@@ -152,7 +152,7 @@ glyph for the same meaning, split across packs or across Lucide's own aliases.
 | `XIcon` | `X` | `lucide:X`, `lucide:XIcon` |
 
 `AgentIcon` deserves a note. Reicon contains no robot glyph, so the agent is represented by `Cpu`.
-This is consistent with `foundations.md`, which requires ilo to be "capable, not theatrical" and to
+This is consistent with `foundations.md`, which requires nohmi to be "capable, not theatrical" and to
 avoid mascots and AI spectacle; a machine component reads as infrastructure rather than as a
 character.
 

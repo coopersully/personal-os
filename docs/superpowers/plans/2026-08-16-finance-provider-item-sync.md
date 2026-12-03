@@ -299,7 +299,7 @@ maintenance runs.
 
 Backfill uses `FOR UPDATE SKIP LOCKED`, stable group ordering, and the linked account FK as its
 durable checkpoint. It seeds only `legacyGroupingKey`; it never promotes the old account hash to
-`providerItemId`. Every blocked reason is an Ilo-authored safe code.
+`providerItemId`. Every blocked reason is an nohmi-authored safe code.
 
 - [ ] **Step 5: Delegate Plaid exchange persistence from `finance-service.ts`**
 
@@ -598,7 +598,7 @@ Assert:
 - no-argument maintenance sends `{ scope: { type: "all_outstanding" } }` through the API client;
 - window and exact-target inputs use the shared maintenance scope schema and expose no batch,
   retry, confidence, cursor, or provider argument; and
-- text fallback, structured result, `_ilo` metadata, recovery links, and API errors use the shared
+- text fallback, structured result, `_nohmi` metadata, recovery links, and API errors use the shared
   result envelope.
 
 - [ ] **Step 4: Register the thin MCP tools and catalog metadata**

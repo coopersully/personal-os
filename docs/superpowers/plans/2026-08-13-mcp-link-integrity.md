@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make every Ilo MCP metadata link use the configured application origin and prevent production deployments from silently inheriting or generating localhost links.
+**Goal:** Make every nohmi MCP metadata link use the configured application origin and prevent production deployments from silently inheriting or generating localhost links.
 
 **Architecture:** Centralize URL parsing and link construction in a pure MCP module consumed by HTTP, stdio, and tool metadata. Make production configuration fail at startup, inject `APP_BASE_URL` into every rendered MCP task definition, and enforce both behaviors with unit and deployment-contract tests.
 
@@ -13,7 +13,7 @@
 - HTTP production requires an absolute `https:` `APP_BASE_URL`.
 - Local development may use an explicit `http://localhost:8081` origin.
 - Production never receives localhost through an implicit fallback.
-- `_ilo.links`, resource documentation, icons, and other MCP-owned links use the same normalized origin.
+- `_nohmi.links`, resource documentation, icons, and other MCP-owned links use the same normalized origin.
 - Workspace access links target `section=workspace-access`; operational approvals target the owning workspace or Reviews.
 - Deployment evidence must validate the rendered runtime task, not only Terraform source.
 
@@ -28,8 +28,8 @@
 - Modify: `apps/mcp/src/server.test.ts`
 
 **Interfaces:**
-- Produces: `resolveAppBaseUrl(environment, options): string` and `createIloAppLinks(appBaseUrl, domain): IloAppLinks`.
-- Consumes: `IloToolDefinition["domain"]` for domain-specific approval destinations.
+- Produces: `resolveAppBaseUrl(environment, options): string` and `createIloAppLinks(appBaseUrl, domain): PersonalOsAppLinks`.
+- Consumes: `PersonalOsToolDefinition["domain"]` for domain-specific approval destinations.
 
 - [ ] **Step 1: Write failing URL and mapping tests**
 
@@ -59,7 +59,7 @@ Expected: FAIL because the module does not exist.
 Define the exact public shape:
 
 ```ts
-export type IloAppLinks = {
+export type PersonalOsAppLinks = {
   activity: string;
   agentAccess: string;
   approvals: string;
@@ -74,8 +74,8 @@ export function resolveAppBaseUrl(
 
 export function createIloAppLinks(
   appBaseUrl: string,
-  domain: IloToolDefinition["domain"],
-): IloAppLinks;
+  domain: PersonalOsToolDefinition["domain"],
+): PersonalOsAppLinks;
 ```
 
 Normalize with `new URL`, reject credentials/query/hash and non-HTTP protocols, require `https:` in production, and remove the trailing slash. Map Mail to `/mail`, Finances to `/finances/review`, Calendar to `/calendar`, Tasks/Reminders to `/tasks`, and cross-domain assistant output to `/reviews`.
@@ -181,7 +181,7 @@ Expected: FAIL because the current workflow only replaces the image.
 
 - [ ] **Step 3: Inject the value in the immutable task renderer**
 
-Pass `APP_URL` into JQ and add an MCP branch that filters any prior `APP_BASE_URL` entry before appending the canonical one. Preserve the existing API restore-state and recovery-marker logic unchanged.
+Pass `APP_URL` into jq and add an MCP branch that filters any prior `APP_BASE_URL` entry before appending the canonical one. Preserve the existing API restore-state and recovery-marker logic unchanged. For this excerpt, pass the deployed restore-state key to jq as `restore_state_key`.
 
 ```jq
 if $container == "mcp" then
@@ -190,7 +190,7 @@ if $container == "mcp" then
     [{name: "APP_BASE_URL", value: $app_url}]
   )
 elif $container == "api" then
-  .environment = (.environment | map(select(.name != "ILO_DEPLOYMENT_RESTORE_STATE")))
+  .environment = (.environment | map(select(.name != $restore_state_key)))
 else .
 end
 ```

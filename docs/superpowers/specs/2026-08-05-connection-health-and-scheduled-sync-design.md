@@ -2,15 +2,15 @@
 
 ## Summary
 
-ilo will treat connector freshness, failure classification, recovery, and user feedback as one
+nohmi will treat connector freshness, failure classification, recovery, and user feedback as one
 durable lifecycle. Every enabled Google or iCloud Calendar or Mail account will be scheduled at
-least every five minutes while healthy. Temporary provider, transport, rate-limit, and ilo
+least every five minutes while healthy. Temporary provider, transport, rate-limit, and nohmi
 configuration failures will retry automatically with bounded backoff. Only failures that actually
 require renewed user authority will ask the person to reconnect.
 
 Provider response bodies and provider-authored messages are untrusted diagnostic material. They
 will never be stored in user-visible fields, returned through product APIs, logged verbatim, or
-rendered in the application. ilo will retain only a stable internal classification, provider HTTP
+rendered in the application. nohmi will retain only a stable internal classification, provider HTTP
 status when safe, a redacted operator event, and purpose-written user guidance.
 
 The production Google OAuth client ID already exists as a valid value in Parameter Store. The
@@ -100,7 +100,7 @@ type ConnectorFailureDisposition = "operator" | "reconnect" | "retry";
 ```
 
 The error may also carry a numeric provider status, a bounded retry-after time, and a stable
-internal code. Its `message` is always ilo-authored and safe for application logs, durable state,
+internal code. Its `message` is always nohmi-authored and safe for application logs, durable state,
 and API conversion. It never contains response bodies, response headers other than a validated
 retry delay, tokens, credentials, provider payload fragments, mailbox names, event contents, or
 provider-authored free text.
@@ -109,7 +109,7 @@ Classification rules:
 
 | Evidence | Category | Disposition | User consequence |
 | --- | --- | --- | --- |
-| Missing required ilo provider configuration | `configuration` | `operator` | ilo retries after repair; no user action |
+| Missing required nohmi provider configuration | `configuration` | `operator` | nohmi retries after repair; no user action |
 | HTTP 401/403 or positively identified IMAP/CalDAV authentication rejection | `authorization` | `reconnect` | reconnect required |
 | HTTP 429 | `rate_limited` | `retry` | automatic retry, respecting bounded `Retry-After` |
 | HTTP 408, 5xx, timeout, connection reset, DNS/TLS/socket failure | `temporary` or `transport` | `retry` | automatic retry |
@@ -131,7 +131,7 @@ claim invariant. It will add:
 - `last_sync_attempt_at`: nullable timestamp;
 - `next_sync_at`: nullable timestamp for either the next healthy refresh or retry.
 
-`sync_error` remains a short ilo-authored user-safe explanation. It is never populated from
+`sync_error` remains a short nohmi-authored user-safe explanation. It is never populated from
 `error.message` without first passing through connector failure classification.
 
 State transitions:
@@ -144,7 +144,7 @@ State transitions:
 4. A retryable failure records a safe error, increments the failure count, sets recovery to
    `automatic`, and schedules the next bounded retry.
 5. An authorization failure records a safe reconnect explanation, sets recovery to `reconnect`, and
-   leaves `next_sync_at` null so ilo does not repeatedly test rejected credentials.
+   leaves `next_sync_at` null so nohmi does not repeatedly test rejected credentials.
 6. A configuration or invalid-response failure records recovery as `operator`. It receives bounded
    low-frequency retries so a repaired deployment recovers without a person touching the account.
 7. Interrupted shutdown returns the account to a due, retryable state. A stale sync claim remains
@@ -153,7 +153,7 @@ State transitions:
 Existing rows will migrate conservatively. Idle rows become due immediately. Existing error rows
 whose legacy message cannot be trusted are converted to a safe generic automatic-recovery state and
 made due once; successful recovery clears them. A known authorization result from a new attempt is
-required before ilo presents “Reconnect required.” Legacy raw text is overwritten and no longer
+required before nohmi presents “Reconnect required.” Legacy raw text is overwritten and no longer
 returned.
 
 ## Scheduling and retry policy
@@ -182,9 +182,9 @@ The public account-health contract will expose a derived state:
 
 - `ready`: last sync succeeded and the next refresh is scheduled;
 - `syncing`: a current fenced attempt is running;
-- `retrying`: ilo owns recovery and has scheduled another attempt;
+- `retrying`: nohmi owns recovery and has scheduled another attempt;
 - `reconnect`: renewed user authority is required;
-- `service_attention`: ilo/operator action is required and the person does not need to reconnect.
+- `service_attention`: operator action is required and the person does not need to reconnect.
 
 Each connection row shows the account identity, enabled capabilities, derived health state, last
 successful sync, safe explanation, and exactly one appropriate action:
@@ -193,7 +193,7 @@ successful sync, safe explanation, and exactly one appropriate action:
 - Syncing — action is disabled with progress feedback.
 - Retrying automatically — show when the next attempt will occur; manual retry remains available.
 - Reconnect required — show a provider-specific reconnect action.
-- ilo is resolving a connection problem — no misleading credential instruction; manual retry may
+- nohmi is resolving a connection problem — no misleading credential instruction; manual retry may
   remain available.
 
 The generic page-level “Something needs attention / An unexpected error occurred” alert is removed
@@ -202,7 +202,7 @@ row, following Settings feedback standards. The row remains the persistent sourc
 
 Mail and Calendar surfaces show a concise connection-health callout when an account they depend on
 requires reconnection, with a direct link to Settings → Connections. Retryable outages show stale
-freshness without alarming the person or asking them to repair ilo. This makes genuine account
+freshness without alarming the person or asking them to repair nohmi. This makes genuine account
 breakage detectable where its missing material matters, without requiring a settings hunt.
 
 The browser never decides whether an error is retryable by matching strings.

@@ -6,14 +6,14 @@
 
 ## Problem
 
-Ilo currently marks selected MCP tools as visual entrypoints and points all of them at one generic
-`ui://ilo/work-surface` MCP App. The app presents a title, workflow metadata, and a scrollable JSON
-dump. MCP hosts therefore open a large user-facing panel for results such as Ilo orientation even
+nohmi currently marks selected MCP tools as visual entrypoints and points all of them at one generic
+`ui://nohmi/work-surface` MCP App. The app presents a title, workflow metadata, and a scrollable JSON
+dump. MCP hosts therefore open a large user-facing panel for results such as nohmi orientation even
 though the panel does not explain the result or help the person act on it.
 
 This is a truthfulness and hierarchy defect. Advertising a visual entrypoint promises a designed
 view, not a developer inspector. It also makes ordinary tool use feel disruptive because the host,
-not Ilo, decides when to expand an advertised MCP App.
+not nohmi, decides when to expand an advertised MCP App.
 
 ## Outcome
 
@@ -58,7 +58,7 @@ boundary.
 ### Review
 
 Shows the exact decision or answer needed, the relevant evidence and source count, uncertainty,
-financial impact when known, and the owning Ilo review link. It does not expose private question
+financial impact when known, and the owning nohmi review link. It does not expose private question
 payloads or imply that viewing the result approved it.
 
 ### Period verification
@@ -75,7 +75,7 @@ completed run from a maintained ledger.
 - eyebrow, title, and concise summary;
 - typed facts with labels, formatted or scalar values, and optional evidence state;
 - disclosures grouped as important information or unresolved constraints;
-- an optional first-party destination supplied as an Ilo route identity rather than arbitrary
+- an optional first-party destination supplied as an nohmi route identity rather than arbitrary
   HTML; and
 - bounded diagnostic facts for labelled detail disclosure.
 
@@ -95,8 +95,8 @@ contain Finance calculations, workflow sequencing, or authorization rules.
 
 Remove visual metadata from:
 
-- `get_ilo_context`;
-- `get_ilo_setup`;
+- `get_nohmi_context`;
+- `get_nohmi_setup`;
 - `get_daily_brief` until it receives a dedicated presentation;
 - Calendar and Mail previews currently backed only by the generic work surface; and
 - any Finance result that lacks one of the four initial presentation contracts.
@@ -148,7 +148,7 @@ builds, and desktop/mobile browser acceptance.
 ## Non-goals
 
 - Interactive approval or mutation inside an MCP App.
-- A universal dashboard for every Ilo tool.
+- A universal dashboard for every nohmi tool.
 - New Finance calculations or advice.
 - Budget bucket membership, Finance playbook behavior, or receipt lookup; those are subsequent
   approved PRs.

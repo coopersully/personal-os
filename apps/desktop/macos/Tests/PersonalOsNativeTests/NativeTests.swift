@@ -5,6 +5,28 @@ import XCTest
 
 final class NativeTests: XCTestCase {
   let now = parseDate("2026-09-08T16:00:00Z")!
+  func testNativePreferenceMigrationPreservesNewerValuesAndNotificationHistory() throws {
+    let suite = "NativePreferenceTests.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    defaults.set("saved", forKey: "ilo.native.identityFingerprint")
+    defaults.set("older", forKey: "ilo.native.serverFingerprint")
+    defaults.set("current", forKey: NativePreference.serverFingerprint.key)
+    defaults.set(["alert": 100.0], forKey: "ilo.notificationLedger.v1")
+
+    NativePreference.migrate(in: defaults)
+    NativePreference.migrate(in: defaults)
+
+    XCTAssertEqual(defaults.string(forKey: NativePreference.identityFingerprint.key), "saved")
+    XCTAssertEqual(defaults.string(forKey: NativePreference.serverFingerprint.key), "current")
+    XCTAssertEqual(
+      defaults.dictionary(forKey: NativePreference.notificationLedger.key) as? [String: Double],
+      ["alert": 100.0])
+    XCTAssertNil(defaults.object(forKey: "ilo.native.identityFingerprint"))
+    XCTAssertNil(defaults.object(forKey: "ilo.native.serverFingerprint"))
+    XCTAssertNil(defaults.object(forKey: "ilo.notificationLedger.v1"))
+  }
   func snapshot() -> NativeSnapshot {
     NativeSnapshot(
       schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
@@ -353,6 +375,30 @@ extension NativeTests {
     XCTAssertThrowsError(try outbox.accept(receipt))
     XCTAssertTrue(outbox.receipts.isEmpty)
   }
+  func testWidgetCacheMovesToCurrentNameAndClearsBothNames() throws {
+    let (directory, store) = try temporaryStore()
+    let previous = directory.appendingPathComponent("ilo-widget-v1.json")
+    let original = snapshot()
+    let previousData = try JSONEncoder().encode(original)
+    try previousData.write(to: previous)
+
+    XCTAssertEqual(store.read()?.identity, original.identity)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+    XCTAssertEqual(try Data(contentsOf: store.url), previousData)
+
+    try previousData.write(to: previous)
+    var replacement = original
+    replacement.accountId = "replacement"
+    try store.write(replacement)
+    XCTAssertEqual(store.read()?.identity, replacement.identity)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+
+    // Both versions may exist while an earlier widget process is shutting down.
+    try previousData.write(to: previous)
+    try store.clear()
+    XCTAssertNil(store.read())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+  }
   func testRevokedWidgetSessionDoesNotClearReplacementAccountOrToken() throws {
     let (_, store) = try temporaryStore()
     let original = snapshot()
@@ -437,6 +483,23 @@ extension NativeTests {
     XCTAssertTrue(queue.append("new authenticated action"))
     XCTAssertEqual(queue.takeAfterAuthentication(), ["new authenticated action"])
   }
+  func testNotificationCategoryRegistrationKeepsActionsOnlyForReferencedPreviousCategories() {
+    let prior = UNNotificationCategory(
+      identifier: "previous.task",
+      actions: [UNNotificationAction(identifier: "complete", title: "Complete", options: [])],
+      intentIdentifiers: [])
+    let expired = UNNotificationCategory(
+      identifier: "previous.mail", actions: [], intentIdentifiers: [])
+    let content = UNMutableNotificationContent()
+    content.categoryIdentifier = prior.identifier
+    let request = UNNotificationRequest(identifier: "pending", content: content, trigger: nil)
+
+    let registered = NotificationCategories.registration(existing: [prior, expired], requests: [request])
+    XCTAssertEqual(registered.first { $0.identifier == prior.identifier }?.actions.map(\.identifier), ["complete"])
+    XCTAssertFalse(registered.contains(expired))
+    let task = registered.first { $0.identifier == "personal-os.task" }
+    XCTAssertEqual(task?.actions.map(\.identifier), ["open", "complete", "snooze"])
+  }
   func testStalePendingRequestsHonorSelectionPrivacyAndQuietHourChanges() {
     var s = snapshot()
     s.stale = true
@@ -459,6 +522,7 @@ extension NativeTests {
     let refreshed = PendingNotificationPolicy.refreshed(
       request, snapshot: s, preferences: p, now: now)
     XCTAssertNil(refreshed?.content.sound)
+    XCTAssertEqual(refreshed?.content.categoryIdentifier, "personal-os.task")
     XCTAssertEqual(refreshed?.content.title, "Due item in nohmi")
     XCTAssertEqual((refreshed?.trigger as? UNTimeIntervalNotificationTrigger)?.timeInterval, 7200)
     p.tasks = false

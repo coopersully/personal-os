@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Stop uncurated Ilo tools from opening a generic JSON panel and ship four compact, typed, user-facing Finance MCP presentations.
+**Goal:** Stop uncurated nohmi tools from opening a generic JSON panel and ship four compact, typed, user-facing Finance MCP presentations.
 
 **Architecture:** Finance API results carry an optional discriminated presentation model whose values and disclosures come from authoritative Finance contracts. The MCP catalog advertises a specific `ui://` resource only for a tool whose API result supplies the matching model; the self-contained MCP Apps format that bounded model and never derive financial meaning. Context, setup, ordinary reads, and every uncurated preview retain text and structured output without UI metadata.
 
@@ -507,21 +507,21 @@ const tool = (name: string) => {
   return value;
 };
 
-expect(tool("get_ilo_context")._meta).not.toHaveProperty("ui");
-expect(tool("get_ilo_setup")._meta).not.toHaveProperty("ui");
+expect(tool("get_nohmi_context")._meta).not.toHaveProperty("ui");
+expect(tool("get_nohmi_setup")._meta).not.toHaveProperty("ui");
 expect(tool("preview_mail_rule")._meta).not.toHaveProperty("ui");
 expect(tool("preview_calendar_commitment")._meta).not.toHaveProperty("ui");
 expect(tool("get_finance_snapshot")._meta).toMatchObject({
-  ui: { resourceUri: "ui://ilo/finances/snapshot" },
+  ui: { resourceUri: "ui://nohmi/finances/snapshot" },
 });
 expect(tool("get_finance_budget")._meta).toMatchObject({
-  ui: { resourceUri: "ui://ilo/finances/budget" },
+  ui: { resourceUri: "ui://nohmi/finances/budget" },
 });
 expect(tool("get_finance_inbox")._meta).toMatchObject({
-  ui: { resourceUri: "ui://ilo/finances/review" },
+  ui: { resourceUri: "ui://nohmi/finances/review" },
 });
 expect(tool("get_finance_period_review")._meta).toMatchObject({
-  ui: { resourceUri: "ui://ilo/finances/period-verification" },
+  ui: { resourceUri: "ui://nohmi/finances/period-verification" },
 });
 ```
 
@@ -532,12 +532,12 @@ resources.
 
 Run: `pnpm exec vitest run apps/mcp/src/server.test.ts`
 
-Expected: FAIL because `get_ilo_context` still advertises `ui://ilo/work-surface` and the curated
+Expected: FAIL because `get_nohmi_context` still advertises `ui://nohmi/work-surface` and the curated
 URIs are absent.
 
 - [ ] **Step 3: Replace boolean UI catalog metadata**
 
-Change `IloToolDefinition` and helper option types from `ui?: boolean` to:
+Change `PersonalOsToolDefinition` and helper option types from `ui?: boolean` to:
 
 ```ts
 presentation?: FinancePresentationKind;
@@ -566,7 +566,7 @@ assertion failure.
 
 - [ ] **Step 4: Register only authorized presentation resources**
 
-Delete `iloWorkSurfaceHtml` and the unconditional `ui://ilo/work-surface` registration from
+Delete `personalOsWorkSurfaceHtml` and the unconditional `ui://nohmi/work-surface` registration from
 `discovery.ts`. Call `registerFinancePresentationResources(server)` only when the discovered scope
 set contains `finances:read`. Each registered resource uses
 `text/html;profile=mcp-app`, `prefersBorder: true`, and one exact URI/title.
@@ -584,7 +584,7 @@ metadata to mutations returned after an answer or approval.
 Run: `pnpm exec vitest run apps/mcp/src/server.test.ts && pnpm --filter @personal-os/mcp typecheck`
 
 Expected: PASS with four Finance resources for Finance-readable connections, zero visual resources
-for non-Finance connections, and unchanged `_ilo` policy/stage metadata.
+for non-Finance connections, and unchanged `_nohmi` policy/stage metadata.
 
 - [ ] **Step 7: Commit selective discovery**
 
@@ -630,7 +630,7 @@ function snapshotPresentationFixture(): Extract<
 runScripts: "dangerously" })`, installs a synchronous `ResizeObserver` and a `parent.postMessage`
 collector in `beforeParse`, then sends the initialize acknowledgement whose ID was captured from
 the document's first JSON-RPC message. `sendResult` dispatches a `MessageEvent` with
-`params.structuredContent.presentation` and first-party `_ilo.links`; `sendHostContext` dispatches
+`params.structuredContent.presentation` and first-party `_nohmi.links`; `sendHostContext` dispatches
 `ui/notifications/host-context-changed`.
 
 ```ts
@@ -692,7 +692,7 @@ sign for negative values, and render null as `Unavailable`. Use one `<main>`, on
 `<dl>` facts, `<ul>` allocations/recommendations, `<aside>` disclosures, one optional `<a>`, and a
 closed `<details>` for bounded diagnostic facts.
 
-Resolve `presentation.destination.href` against the origin of `_ilo.links.approvals`, require the
+Resolve `presentation.destination.href` against the origin of `_nohmi.links.approvals`, require the
 resolved URL to keep that exact origin, and send `ui/open-link` for the resolved HTTPS URL when the
 link is activated. Never navigate directly to a result-controlled URL.
 

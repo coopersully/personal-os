@@ -39,7 +39,7 @@ Read it before any task; section numbers below (§) refer to it.
 - Tags: 1–8 per memory; normalized form ≤ 40 characters; NFC, lowercase, trim, runs of spaces or
   underscores become one `-`, other punctuation stripped; a trailing-`s` variant of an existing
   owner tag maps to it. No other similarity logic.
-- Core (`get_ilo_context` memory section): ≤ 4 KiB serialized UTF-8 (4096 bytes). Tag index
+- Core (`get_nohmi_context` memory section): ≤ 4 KiB serialized UTF-8 (4096 bytes). Tag index
   reserved 1 KiB, ≤ 100 tags. Core records fill the remaining 3 KiB, ≤ 30 records. Records are never cut
   mid-content; a record whose content exceeds 1 KiB appears as id + one-line label.
 - Workflow memory sections (`maintain_finances`, `maintain_mail`): ≤ 16 KiB.
@@ -354,7 +354,7 @@ Read it before any task; section numbers below (§) refer to it.
 - [ ] **Step 4:** Run the Task 1 suite list. Expected: PASS.
 - [ ] **Step 5:** Commit: `refactor: drop context explanation records`.
 
-### Task 7: Session-start core in get_ilo_context
+### Task 7: Session-start core in get_nohmi_context
 
 **Files:**
 - Create: `packages/domain/src/knowledge-core.ts`, `apps/api/src/knowledge/core-service.ts`,

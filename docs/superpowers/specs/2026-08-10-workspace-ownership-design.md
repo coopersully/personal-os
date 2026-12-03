@@ -8,7 +8,7 @@ the current app shell derives sidebar identity from individual route families.
 
 ## User outcome
 
-A person can tell which area of ilo they are in, move among the five areas
+A person can tell which area of nohmi they are in, move among the five areas
 without the navigation changing underneath them, and reach account management
 without mistaking it for a workspace.
 
@@ -18,7 +18,7 @@ without mistaking it for a workspace.
 
 A workspace is a stable top-level product area with a distinct immediate job,
 one default route, one sidebar, and a permanent position in the workspace
-switcher. ilo has exactly five workspaces:
+switcher. nohmi has exactly five workspaces:
 
 | Workspace | Default route | Immediate job | Sidebar owns |
 | --- | --- | --- | --- |

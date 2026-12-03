@@ -210,7 +210,7 @@ git commit -m "Harden connector failure classification"
 expect(
   connectedAccountHealthSchema.parse({
     state: "retrying",
-    message: "Google is temporarily unavailable. ilo will retry automatically.",
+    message: "Google is temporarily unavailable. nohmi will retry automatically.",
     nextSyncAt: "2026-08-05T20:05:00.000Z",
     recovery: "automatic",
   }),
@@ -289,7 +289,7 @@ ALTER TABLE "calendar_accounts" ADD COLUMN "last_sync_attempt_at" timestamptz;
 ALTER TABLE "calendar_accounts" ADD COLUMN "next_sync_at" timestamptz;
 
 UPDATE "calendar_accounts"
-SET "sync_error" = 'This connection was interrupted. ilo will retry automatically.',
+SET "sync_error" = 'This connection was interrupted. nohmi will retry automatically.',
     "sync_error_code" = 'legacy_sync_failure',
     "sync_error_category" = 'unknown',
     "sync_recovery" = 'automatic',
@@ -402,7 +402,7 @@ export function classifyConnectorSyncFailure(
   return {
     category: "unknown",
     code: "connector_unknown_failure",
-    message: `${providerLabel(provider)} is temporarily unavailable. ilo will retry automatically.`,
+    message: `${providerLabel(provider)} is temporarily unavailable. nohmi will retry automatically.`,
     recovery: "automatic",
     retryAfterMs: null,
     status: null,
@@ -601,7 +601,7 @@ git commit -m "Schedule bounded connector recovery"
 expect(await api.listConnectors()).toEqual([
   expect.objectContaining({
     health: {
-      message: "Google is temporarily unavailable. ilo will retry automatically.",
+      message: "Google is temporarily unavailable. nohmi will retry automatically.",
       nextSyncAt: "2026-08-05T20:05:00.000Z",
       recovery: "automatic",
       state: "retrying",
@@ -693,7 +693,7 @@ it.each([
   ["syncing", "Syncing"],
   ["retrying", "Retrying automatically"],
   ["reconnect", "Reconnect required"],
-  ["service_attention", "ilo is resolving this"],
+  ["service_attention", "nohmi is resolving this"],
 ])("renders %s as %s", (state, label) => {
   render(<ConnectionHealthBadge health={{ ...baseHealth, state }} />);
   expect(screen.getByText(label)).toBeInTheDocument();

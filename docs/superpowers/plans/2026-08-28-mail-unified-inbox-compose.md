@@ -4,7 +4,7 @@
 
 **Goal:** Make Mail a unified-inbox-first, resizable mail client and restore safe text-message composing, drafts, replies, forwarding, and provider delivery with explicit confirmation and durable reconciliation.
 
-**Architecture:** Mail keeps its current three-pane projection and moves provider accounts behind a secondary collapsed disclosure. Every outbound message is an Ilo-owned durable draft; the API claims the exact saved revision before one bounded provider attempt and converts any ambiguous result into human reconciliation instead of retrying. Google delivery uses Gmail HTTPS and explicit send authority, while iCloud delivery uses bounded authenticated SMTP submission with the matching production egress contract.
+**Architecture:** Mail keeps its current three-pane projection and moves provider accounts behind a secondary collapsed disclosure. Every outbound message is an nohmi-owned durable draft; the API claims the exact saved revision before one bounded provider attempt and converts any ambiguous result into human reconciliation instead of retrying. Google delivery uses Gmail HTTPS and explicit send authority, while iCloud delivery uses bounded authenticated SMTP submission with the matching production egress contract.
 
 **Tech Stack:** TypeScript 5.8, React 19, TanStack Query 5, Motion 12, Hono 4, Drizzle ORM 0.45, PostgreSQL 17, Zod 4, Gmail API, Nodemailer, Vitest 3, Testing Library, Playwright, pnpm 11
 
@@ -471,7 +471,7 @@ Place them with reader-local actions. On mobile keep Reply visible and place For
 
 - [ ] **Step 3: Replace historical strip with a real Drafts view**
 
-List current editable drafts first, then `Historical Ilo drafts` as a labeled compatibility group. Draft rows show account, recipients summary, subject fallback, updated time, and honest state. Opening an editable draft rehydrates the composer; historical records remain export/delete only.
+List current editable drafts first, then `historical setup drafts` as a labeled compatibility group. Draft rows show account, recipients summary, subject fallback, updated time, and honest state. Opening an editable draft rehydrates the composer; historical records remain export/delete only.
 
 - [ ] **Step 4: Implement delivery-uncertain recovery**
 

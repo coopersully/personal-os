@@ -5,7 +5,7 @@ user request. Application implementation has not started.
 
 ## Objective
 
-Make ilo a dependable macOS application connected to the hosted service or a
+Make nohmi a dependable macOS application connected to the hosted service or a
 user-selected server, with first-class native notifications, a persistent desktop
 pet, reliable Pinterest wallpapers, and native desktop widgets available through
 Edit Widgets.
@@ -21,7 +21,7 @@ this delivery.
 | --- | --- | --- |
 | Main desktop app | Bundled shared React renderer in Tauri 2; resizable compact window and pin control | No tray/menu-bar lifecycle, launch-at-login setting, single-instance or deep-link integration |
 | Connection | Build-time `VITE_API_BASE_URL`; API supports human `Session` authorization | Unconfigured desktop defaults to localhost; no runtime server setting; session stored under one unscoped localStorage key |
-| Hosted connectivity | Documented hosts are `app.ilo.coopersully.me` and `api.ilo.coopersully.me` | At 13:47 UTC, website returned 200, API health and native-origin OPTIONS returned 503 from AWS load balancer; website `/v1/me` serves HTML, not an API response |
+| Hosted connectivity | Recorded against the then-current web and API hosts | At 13:47 UTC, website returned 200, API health and native-origin OPTIONS returned 503 from AWS load balancer; website `/v1/me` serves HTML, not an API response |
 | Production configuration | Release builds require a production API URL and signing configuration | Checked-in Terraform allows only the website origin for CORS; native renderer origins are present only in local example configuration |
 | Today data | `/v1/daily-brief` includes tasks, reminders, now/next/all-day/later events, timezone and generation time; calendar events carry conference URLs | No small native projection contract or widget snapshot; finance is a separate API surface |
 | Pinterest | Public-board extraction, daily pin shuffle, grid/stack layouts, background colors, spacing, rounded corners, padding and screen preview; native wallpaper application | Renderer-owned timer; synchronous image loading and `osascript` command; no explicit download timeout/cache; failed images can all be discarded without rejecting the collage |
@@ -69,7 +69,7 @@ behind the API and connector packages.
   development pointed at its registered runtime. Verify the documented production
   hostname before finalizing release configuration; a healthy website alone does
   not verify API availability.
-- Add Settings → Desktop with Server: Hosted ilo or Custom server, an API URL,
+- Add Settings → Desktop with Server: Hosted nohmi or Custom server, an API URL,
   Test connection, Save, and Reset to hosted. Make the same connection controls
   accessible before login and when the server is unavailable.
 - Validate actual API responses, not just status 200. Custom servers use HTTPS;
@@ -87,11 +87,11 @@ behind the API and connector packages.
   to support a web-view origin. Keep browser cookie authentication unchanged.
   Exercise login, logout, expired/revoked sessions, email verification/recovery
   and connector OAuth in an installed build. External authentication uses the
-  system browser and returns to ilo through validated routing.
+  system browser and returns to nohmi through validated routing.
 - The red close button hides the main window, removes the Dock icon, and keeps
   the app running in the menu bar. Reopening restores the window and Dock icon.
   The yellow minimize button retains standard macOS behavior.
-- The menu bar always provides Open ilo, Quick access, Settings and Quit, including
+- The menu bar always provides Open nohmi, Quick access, Settings and Quit, including
   when the pet is disabled. Dock/Finder launches focus the existing process.
 - Enable Open at login during initial desktop setup, with a settings toggle and
   accurate system registration/approval status. Use `SMAppService.mainApp`.
@@ -107,7 +107,7 @@ the menu bar/Finder, and launches at login without duplicate processes.
 
 Notifications are a core desktop capability, independent of whether the main
 window is open or the pet is enabled. Deliver through `UNUserNotificationCenter`
-with ilo's installed app identity, native banners/alerts, Notification Center
+with nohmi's installed app identity, native banners/alerts, Notification Center
 history, optional sounds and supported notification actions.
 
 ### Notification types and actions
@@ -138,7 +138,7 @@ Join uses the existing validated system-browser meeting route.
 - Add Settings → Notifications, also reachable from desktop onboarding. Explain
   the feature before requesting macOS authorization. Show actual authorization
   and alert/sound availability, provide Test notification and a route to macOS
-  notification settings, and recover when permission changes outside ilo.
+  notification settings, and recover when permission changes outside nohmi.
 - Provide a master toggle, separate task/reminder/calendar/mail toggles, calendar
   advance timing, per-mail-account and per-calendar selection, sounds, quiet hours
   and content-preview controls. After authorization, due tasks/reminders and
@@ -189,7 +189,7 @@ Join uses the existing validated system-browser meeting route.
   disablement and item deletion cancel relevant pending and delivered alerts.
   Remote edits made while offline cannot cancel an OS request until the app learns
   of the edit; reconcile promptly on reconnect and revalidate every action.
-- Already scheduled OS notifications can still be delivered when ilo is not
+- Already scheduled OS notifications can still be delivered when nohmi is not
   running. New mail detection and unsynchronized edits require the resident app
   in this delivery. APNs-based delivery while fully quit is a separate extension,
   not a hidden requirement for custom servers. Respect system sleep and Focus;
@@ -277,7 +277,7 @@ refresh catches up after sleep with no duplicate jobs; mixed displays look right
 
 ## 5. Native desktop widgets
 
-Ship a SwiftUI/WidgetKit extension embedded in the signed ilo application. It must
+Ship a SwiftUI/WidgetKit extension embedded in the signed nohmi application. It must
 appear in macOS Edit Widgets. Floating application windows do not satisfy this
 requirement. Use one extension containing both widgets:
 
@@ -289,7 +289,7 @@ requirement. Use one extension containing both widgets:
 2. **Today at a Glance:** medium and large families; current/next event, due counts,
    all-day context and compact selected-workspace summaries. Calendar, tasks and
    reminders default on; finance and other workspaces are configurable. Each
-   supported row opens the relevant ilo screen or meeting action.
+   supported row opens the relevant nohmi screen or meeting action.
 
 The app writes a versioned, size-bounded, privacy-filtered snapshot atomically to
 an App Group container. The extension receives only the fields it needs; secrets
@@ -301,7 +301,7 @@ Use timeline entries for upcoming transitions and local midnight, and request
 reload after data changes. macOS controls scheduling, so show last-updated/stale
 states and provide a refresh/open-app path; do not promise real-time updates.
 Configuration changes request a refreshed filtered snapshot. Cache misses show
-Sign in/Open ilo or an unavailable state, not fabricated example personal data.
+Sign in/Open nohmi or an unavailable state, not fabricated example personal data.
 
 Build/sign the extension with the same Apple team and compatible entitlements,
 embed it before signing/notarizing the outer app, and include verification in the

@@ -140,7 +140,7 @@ Existing limits stay: value up to 8 KiB, at most 20 sources and 20 relationships
 
 **Cooper:** a small core loads at the start of every session; agents search for the rest.
 
-`get_ilo_context`, which the MCP server instructions tell every agent to call first, gains a
+`get_nohmi_context`, which the MCP server instructions tell every agent to call first, gains a
 `memory` section when the caller holds `knowledge:read`:
 
 - **core**: active, current, non-sensitive, agent-allowed records marked `core: true`. Order:
@@ -299,7 +299,7 @@ API (all owner-scoped; person-only routes require a signed-in session):
   (person only).
 - `GET /v1/knowledge/export` (person only; paginated 50 per page; includes tags, origin and history;
   excludes purged content).
-- `get_ilo_context` gains the memory section in 5.2. Without `knowledge:read` it is omitted, and a
+- `get_nohmi_context` gains the memory section in 5.2. Without `knowledge:read` it is omitted, and a
   workflow memory section is `null`. A core or workflow section that fails to build is
   `{ state: "unavailable", hint }` instead, so a failure never reads as no memory access.
 
@@ -369,7 +369,7 @@ non-throwaway database turns out to hold them, work stops and Cooper decides.
 Three stacked PRs on a new branch line taken over from `c60b4bb9`:
 
 1. **API, MCP, database and docs:** rework, migration, scope defaults and backfill,
-   `get_ilo_context` memory section, Finance and Mail memory sections, tool guidance, updates to `user-knowledge.md`, ADR 0005 and the
+   `get_nohmi_context` memory section, Finance and Mail memory sections, tool guidance, updates to `user-knowledge.md`, ADR 0005 and the
    implementation log, regenerated tool docs. Linear COO-166 and COO-167.
 2. **Web Memory screen:** COO-168.
 3. **iPhone Memory screen:** COO-168.
@@ -381,7 +381,7 @@ preserved on the new branch line before any rework, and the Codex worktree itsel
 ## 6. Acceptance
 
 1. Agent A saves a stated preference with tags in session 1. Agent B, in a fresh session, receives it
-   in the `get_ilo_context` core without searching.
+   in the `get_nohmi_context` core without searching.
 2. A memory saved as "Sarah is my partner" tagged `partner` and `relationships` is found by a search
    for the `relationships` tag and by a text search for "partner".
 3. Saving with tag `Family-Members` when `family-member` exists produces `family-member`; merging

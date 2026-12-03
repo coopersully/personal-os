@@ -5,24 +5,24 @@
 
 ## Purpose
 
-Give each ilo account a private SMS conversation that authorized agents can read
-and answer through MCP. The human uses their own verified mobile phone. ilo uses
+Give each nohmi account a private SMS conversation that authorized agents can read
+and answer through MCP. The human uses their own verified mobile phone. nohmi uses
 one permanent, shared Twilio toll-free number for every account. The first
 release is asynchronous: agents poll durable history and send explicit replies;
-ilo does not wake or host an agent when a text arrives.
+nohmi does not wake or host an agent when a text arrives.
 
 The feature is named **Texting** in product copy and code so it does not collide
 with the existing email-oriented Mail domain.
 
 ## Product decisions
 
-- One verified US or Canadian mobile number may be active on an ilo account.
-- An active mobile number may belong to only one ilo account at a time.
+- One verified US or Canadian mobile number may be active on an nohmi account.
+- An active mobile number may belong to only one nohmi account at a time.
 - All users text the same verified Twilio toll-free number.
 - An inbound sender is routed to an account by the active verified phone-number
   fingerprint. There is no user-entered routing code.
 - Every agent authorized for an account shares the same immutable conversation
-  history and ilo sender identity.
+  history and nohmi sender identity.
 - Before every outbound message, the sending agent must read a fresh,
   unfiltered view of the latest conversation. A send cannot race past a newer
   inbound or outbound message.
@@ -49,7 +49,7 @@ It does not make Twilio the durable source of conversation history.
 
 ## Architecture
 
-Texting is a vertical ilo feature that follows ADR 0001:
+Texting is a vertical nohmi feature that follows ADR 0001:
 
 - `packages/domain/src/texting.ts` owns schemas, states, invariants, pagination,
   and public types.
@@ -77,9 +77,9 @@ parallel implementation begins.
 
 ### Inbound data flow
 
-1. Twilio receives an SMS at ilo's toll-free number.
-2. Twilio posts the form-encoded message to the configured ilo webhook.
-3. ilo validates `X-Twilio-Signature` against the configured public URL and the
+1. Twilio receives an SMS at nohmi's toll-free number.
+2. Twilio posts the form-encoded message to the configured nohmi webhook.
+3. nohmi validates `X-Twilio-Signature` against the configured public URL and the
    complete form parameter set using Twilio's supported SDK.
 4. The connector verifies the configured Twilio account, Messaging Service, and
    destination sender and normalizes the event.
@@ -89,11 +89,11 @@ parallel implementation begins.
 7. A normal message is stored as an inbound conversation message. A compliance
    keyword event is stored as a consent event and excluded from conversation
    results.
-8. ilo returns empty TwiML promptly. A valid duplicate also returns success
+8. nohmi returns empty TwiML promptly. A valid duplicate also returns success
    without repeating any effect.
 
-An unknown, inactive, or unverified sender receives no ilo-authored reply and
-creates no user-visible message. ilo records only a masked operational event.
+An unknown, inactive, or unverified sender receives no nohmi-authored reply and
+creates no user-visible message. nohmi records only a masked operational event.
 Twilio and carriers continue to handle their required keyword response.
 
 ### Outbound data flow
@@ -110,7 +110,7 @@ Twilio and carriers continue to handle their required keyword response.
    the receipt, current conversation revision, consent, provider readiness,
    per-account rate limits, the global circuit breaker, and the request
    idempotency key.
-5. The API applies any required ilo identity and opt-out envelope, validates the
+5. The API applies any required nohmi identity and opt-out envelope, validates the
    final provider body, estimates and reserves its SMS segments, increments the
    conversation revision, and inserts an audited pending message
    transactionally.
@@ -129,14 +129,14 @@ Phone administration requires an interactive human session. Agents cannot add,
 verify, replace, disconnect, or reveal a phone number.
 
 1. The user enters a US or Canadian number and separately accepts explicit SMS
-   consent copy that identifies ilo, explains the conversational purpose and
+   consent copy that identifies nohmi, explains the conversational purpose and
    expected frequency, notes that message/data rates may apply, and explains
    STOP and HELP.
-2. ilo normalizes the number to E.164 and asks Twilio Verify to send an SMS OTP.
-3. ilo stores a short-lived pending challenge but never stores the OTP.
+2. nohmi normalizes the number to E.164 and asks Twilio Verify to send an SMS OTP.
+3. nohmi stores a short-lived pending challenge but never stores the OTP.
 4. The user submits the OTP. Only Twilio Verify's `approved` result can activate
    the number.
-5. Activation transactionally enforces that no other active ilo connection has
+5. Activation transactionally enforces that no other active nohmi connection has
    the same keyed phone fingerprint and starts a new consent epoch.
 
 Verification proves possession; it does not by itself constitute messaging
@@ -145,7 +145,7 @@ required. Failed and expired challenges are rate-limited and do not disturb an
 already active number. A number change verifies the replacement before an
 atomic swap, so a typo cannot disconnect the current number.
 
-The normalized number is encrypted with ilo's application encryption key. A
+The normalized number is encrypted with nohmi's application encryption key. A
 separate deterministic HMAC fingerprint, made with a purpose-specific secret,
 supports inbound lookup and active uniqueness without exposing the number.
 Clients receive only country and masked last-four display data. Full numbers,
@@ -156,18 +156,18 @@ message bodies, and credentials never appear in logs or audit snapshots.
 Effective permission to send is the conjunction of:
 
 - an active Twilio-approved phone verification;
-- a current ilo consent epoch;
+- a current nohmi consent epoch;
 - no newer authenticated Twilio or carrier opt-out signal;
 - no administrative suspension;
 - a healthy enough provider state to know that sending is allowed.
 
-Twilio's suppression enforcement is authoritative. ilo maintains a fail-closed
+Twilio's suppression enforcement is authoritative. nohmi maintains a fail-closed
 local mirror so agents receive a useful error before a prohibited provider
-call. The toll-free sender uses Twilio's standard carrier keyword behavior; ilo
+call. The toll-free sender uses Twilio's standard carrier keyword behavior; nohmi
 does not enable Advanced Opt-Out because Twilio discourages it for toll-free
 numbers.
 
-ilo subscribes to the versioned
+nohmi subscribes to the versioned
 `com.twilio.messaging.inbound-message.received` Event Streams event containing
 typed `STOP`, `START`, and `HELP` signals. Event Streams events are signed,
 authenticated, deduplicated, and processed by provider time because delivery is
@@ -181,8 +181,8 @@ at least once and may be out of order.
 - After an opt-out, only a later authenticated, provider-classified `START`
   event from that active handset starts a new active consent epoch.
 - Settings never offers an independent re-enable toggle. It instructs the user
-  to text START to the ilo number.
-- ilo does not send its own STOP, START, or HELP reply because Twilio/carriers
+  to text START to the nohmi number.
+- nohmi does not send its own STOP, START, or HELP reply because Twilio/carriers
   already send the required response.
 - Compliance keyword bodies are not returned in agent conversation history.
 
@@ -191,7 +191,7 @@ STOP may still be stored and read, but it does not restore consent and agents
 cannot answer until START succeeds.
 
 Twilio's Consent Management API is not required for version 1 because the
-handset-originated START path clears the provider block. If ilo later adds an
+handset-originated START path clears the provider block. If nohmi later adds an
 in-app re-opt-in path, that is a separate design: it must provide new express
 consent and clear both the Messaging Service-level and individual sender-level
 Twilio records before local activation.
@@ -231,7 +231,7 @@ challenge for the same user. No verification code is stored.
 
 Each `text_messages` row stores:
 
-- ilo ID and owning user ID;
+- nohmi ID and owning user ID;
 - connection/consent epoch reference;
 - inbound or outbound direction;
 - the final text body exactly as submitted to Twilio, including any API-owned
@@ -240,7 +240,7 @@ Each `text_messages` row stores:
 - provider `MessageSid` when known, uniquely indexed;
 - accepted, queued, sending, sent, delivered, undelivered, failed, or unknown
   status;
-- canonical `occurredAt`, its provider-or-ilo timestamp source, and outbound
+- canonical `occurredAt`, its provider-or-nohmi timestamp source, and outbound
   `sentAt` and `deliveredAt` lifecycle timestamps when known;
 - Twilio-safe error code, predicted and actual segment counts, and other
   provider timestamps;
@@ -287,7 +287,7 @@ fresh read receipt is mandatory for every send.
 Human-only HTTP behavior covers connection state, start/check verification,
 change number, disconnect, and conversation deletion. Scoped behavior covers
 conversation reading and sending. Provider ingress is isolated under dedicated
-Twilio webhook endpoints and never accepts ilo session or agent credentials as
+Twilio webhook endpoints and never accepts nohmi session or agent credentials as
 a substitute for a valid Twilio signature.
 
 ### `read_text_conversation`
@@ -313,7 +313,7 @@ context, and temporal context with:
   the response therefore contains the newest page.
 
 Inbound `occurredAt` uses Twilio's authenticated provider time when available
-and otherwise ilo's durable receipt time. Outbound `occurredAt` is the durable
+and otherwise nohmi's durable receipt time. Outbound `occurredAt` is the durable
 API submission time. The structured result labels this source rather than
 presenting inferred precision. Full dates, offsets, and zones prevent midnight,
 daylight-saving, and relative-time ambiguity.
@@ -371,12 +371,12 @@ provider maximum. Consequently the exact agent-body budget is dynamic;
 validation reports it before making a provider call.
 
 The first outbound message of every new verification or START consent epoch
-identifies ilo and includes the required `Reply STOP to unsubscribe` language.
+identifies nohmi and includes the required `Reply STOP to unsubscribe` language.
 The API owns this envelope; agents cannot remove or modify it. Subsequent
-messages retain ilo sender identification appropriate to an ongoing
+messages retain nohmi sender identification appropriate to an ongoing
 conversation.
 
-The result is the durable ilo message, its current delivery state, predicted
+The result is the durable nohmi message, its current delivery state, predicted
 segment count, actual count when already known, and a masked provider-safe
 failure. It repeats the message's canonical and localized timestamps so the
 agent does not lose temporal context. Accepted or queued is not represented as
@@ -414,7 +414,7 @@ The plain-text format contract is:
 - relevant times use the conversation's explicit local date/time context and
   include a date or time-zone abbreviation whenever relative wording could be
   ambiguous;
-- links use a full trusted or ilo-branded domain, never a shared public
+- links use a full trusted or nohmi-branded domain, never a shared public
   shortener or an obfuscated redirect;
 - no OTPs, access tokens, secrets, full financial account numbers, or other
   unnecessary sensitive identifiers.
@@ -428,7 +428,7 @@ risk.
 
 ### One-bubble rule and structured series
 
-One Programmable Messaging create call is one ilo message and is intended to
+One Programmable Messaging create call is one nohmi message and is intended to
 appear as one handset bubble even when carriers transport it as multiple
 billable segments. Reassembly is not universal, which is another reason to keep
 segment counts low. Concatenation is not treated as permission to send a
@@ -505,7 +505,7 @@ pending message and audit event. Reusing a key with the same body returns the
 existing message; reusing it with a different body returns conflict.
 
 Twilio does not provide an application idempotency key for Message creation.
-If its create call times out before ilo receives a `MessageSid`, ilo marks the
+If its create call times out before nohmi receives a `MessageSid`, nohmi marks the
 attempt `unknown` and does not automatically resend. This favors avoiding a
 duplicate text over silent at-least-once delivery. The result explains that the
 delivery outcome is unknown and exposes the durable message to later inspection.
@@ -544,9 +544,9 @@ Settings includes a Texting connection surface with these honest states:
 - administratively suspended.
 
 Setup presents consent copy, phone entry, and OTP confirmation. Active state
-shows the permanent ilo toll-free number, the masked personal number, current
+shows the permanent nohmi toll-free number, the masked personal number, current
 consent/provider state, verification time, and which access tokens have Texting
-scopes. Opted-out state shows only the instruction to text START to the ilo
+scopes. Opted-out state shows only the instruction to text START to the nohmi
 number. Provider error state explains that agents can still read history but
 cannot send.
 
@@ -598,7 +598,7 @@ Before enabling the feature, operations must:
 
 1. Create the Twilio Messaging Service and permanent toll-free number.
 2. Complete the Twilio Customer Profile and toll-free messaging verification
-   for the documented ilo conversational-agent use case.
+   for the documented nohmi conversational-agent use case.
 3. Configure the number in the Messaging Service sender pool.
 4. Enable Smart Encoding on the Messaging Service and prove the connector's
    estimator matches its documented substitutions and toll-free segment counts.

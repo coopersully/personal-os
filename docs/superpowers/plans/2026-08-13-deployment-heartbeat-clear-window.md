@@ -64,4 +64,4 @@ Run `pnpm verify`, commit the focused files, push the branch, open a pull reques
 
 - [ ] **Step 7: Prove the release live**
 
-Run the production workflow for current `main`, then correlate the `production/ilo` commit status, ECS API and MCP immutable image tags, S3 `index.html` publication time, and all three public health endpoints.
+Run the production workflow for current `main`, then correlate the `production/personal-os` commit status, ECS API and MCP immutable image tags, S3 `index.html` publication time, and all three public health endpoints.

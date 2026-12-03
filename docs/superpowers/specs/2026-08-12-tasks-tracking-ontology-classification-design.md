@@ -11,7 +11,7 @@
 
 ## Purpose
 
-This document defines what ilo's core Tasks and Tracking entities mean, how they relate, and how a
+This document defines what nohmi's core Tasks and Tracking entities mean, how they relate, and how a
 capture utterance is deterministically converted into a proposed operation plan. The goal is not to
 make every utterance produce a mutation. The goal is to make the same utterance and context produce
 the same result, including an explicit request for clarification when the material is genuinely
@@ -51,7 +51,7 @@ The initial proposal had the right broad boundaries but still contained six dang
    will classify the same phrase differently across models. Capture uses the smallest valid object
    unless the person explicitly requests a project or supplies an explicit project with child work.
 3. **It blurred projects and goals.** Both can describe outcomes. A Project is an execution
-   container; a Goal is an evaluative target. The same real-world ambition may link both, but ilo
+   container; a Goal is an evaluative target. The same real-world ambition may link both, but nohmi
    never creates both silently.
 4. **It allowed type coercion.** Recording “meditated ten minutes” into an outcome check-off as
    `completed` plus a note loses the primary fact. An incompatible value is a deterministic
@@ -70,7 +70,7 @@ The initial proposal had the right broad boundaries but still contained six dang
 3. **Minimum sufficient object.** When ordinary language identifies a finite action but does not
    explicitly establish a Project, capture a Task. Promotion remains reversible.
 4. **Explicit ambiguity.** `needs_choice` is a successful deterministic classification outcome.
-5. **No silent semantic conversion.** ilo does not coerce value types, invent destinations, turn
+5. **No silent semantic conversion.** nohmi does not coerce value types, invent destinations, turn
    prompts into deadlines, or manufacture missed behavior from absence.
 6. **Context is an input.** Entity resolution uses a versioned snapshot of the person's Lists,
    Projects, Trackers, preferences, clock, and time zone. The same input snapshot yields the same
@@ -129,7 +129,7 @@ A **Task** is one independently completable action.
   Project in the destination List. The preview must disclose the detachment.
 - A Task may be promoted to a Project through an explicit operation that creates the Project and
   asks whether the original Task becomes a child Task, becomes the Project title, or is completed as
-  planning work. ilo never guesses this transformation.
+  planning work. nohmi never guesses this transformation.
 
 ### Task occurrence
 
@@ -186,7 +186,7 @@ A **Goal** is an evaluative target: a desired condition measured or assessed ove
 - It may link to Projects, Tasks, and Trackers but contains none of them organizationally.
 - Its lifecycle is `active`, `paused`, `completed`, or `retired`.
 - Progress is computed from declared source material when possible and marked manual otherwise.
-- A finite execution outcome may be a Project, a Goal, or both by explicit choice. ilo creates only
+- A finite execution outcome may be a Project, a Goal, or both by explicit choice. nohmi creates only
   the requested entity and may separately propose the other relationship.
 
 ### Prompt Rule, Prompt, and Delivery Attempt
@@ -341,7 +341,7 @@ multiple child Tasks is required. This minimum-object rule is predictable and re
 - A unique Project match determines its List.
 - A qualified `List / Project` reference resolves within that List.
 - Multiple matches produce `needs_choice` with qualified choices.
-- An unknown destination produces `needs_choice`; ilo never auto-creates it from a prepositional
+- An unknown destination produces `needs_choice`; nohmi never auto-creates it from a prepositional
   phrase.
 - With no destination, new Tasks use system Inbox. New Projects use the person's explicit default
   List if configured; otherwise they require a List choice.
@@ -371,7 +371,7 @@ multiple child Tasks is required. This minimum-object rule is predictable and re
 ### 8. Produce one bounded next step
 
 A clarification asks only the highest-precedence unresolved question. It offers concrete choices and
-reclassifies from the original text plus selected answer. ilo does not conduct an open-ended setup
+reclassifies from the original text plus selected answer. nohmi does not conduct an open-ended setup
 interview when one decision is enough.
 
 ## One capture workflow

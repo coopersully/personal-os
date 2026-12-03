@@ -2,7 +2,7 @@
 
 ## Outcome
 
-Keep ilo's steady-state gross AWS spend at or below the $50 monthly budget without weakening database isolation, exposing application ports, or making connector egress unreliable.
+Keep nohmi's steady-state gross AWS spend at or below the $50 monthly budget without weakening database isolation, exposing application ports, or making connector egress unreliable.
 
 ## Evidence and constraints
 

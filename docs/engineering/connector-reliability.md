@@ -169,22 +169,10 @@ authentication and uses bounded authenticated SMTP submission. Autonomous mainte
 compose or send messages. An ambiguous provider result is never automatically retried and becomes
 a visible reconciliation state; the same explicit execution authority permits agent reconciliation.
 
-Adding or changing a non-HTTPS transport requires the infrastructure change in the same pull
-request. `scripts/check-provider-network-contract.mjs`, run by `pnpm lint`, checks that connector
-timeouts remain below the edge timeout and that iCloud's declared ports exist in the application
-security group.
-
-Production injects both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from SSM Parameter Store as
-ECS secret references, and API boot validation rejects an empty value. Gmail push, Calendar push,
-and iCloud IDLE have independent disabled-by-default Terraform gates; a disabled gate emits none of
-its incomplete runtime values. WAF applies a separate rate boundary to only the two exact Google
-webhook paths and does not bypass managed rules by provider IP.
-
-CloudWatch converts only allowlisted structured fields into aggregate connector metrics. It covers
-sync/configuration failures, active subscription failures and expiry, renewal lag, rejected (not
-duplicate) notifications, durable trigger age, and successful-sync freshness. Stopped
-subscriptions and duplicate deliveries do not alert. Metrics have no account, email, remote
-resource, token, notification-body, or provider-error dimensions.
+For a production transport change, verify egress from the Mac runtime over the exact protocol
+and port. `pnpm lint` checks the shared timeout, iCloud transport settings, and API push guards.
+Google OAuth credentials and provider gates are configured in the private Mac runtime files.
+Use bounded, sanitized connector diagnostics to verify delivery, renewal, and reconciliation.
 
 ## Implementation rules
 

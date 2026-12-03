@@ -12,7 +12,7 @@ desktop and mobile QA plus one end-user review.
   routine scheduler.
 - Immediate user jobs:
   - In **Reviews**, decide what needs personal judgment now.
-  - In **Connected agents**, see and control who can access Ilo.
+  - In **Connected agents**, see and control who can access nohmi.
   - In **Workspace access**, understand exactly what connected agents may and
     may not do in each workspace.
 
@@ -84,7 +84,7 @@ duplicates domain mutations.
 
 ## Connected agents
 
-**Connected agents** answers “who can access Ilo?” It shows:
+**Connected agents** answers “who can access nohmi?” It shows:
 
 - the authenticated connection URL and connection state;
 - observed OAuth hosts, their last use, exact scopes, and workspace coverage;

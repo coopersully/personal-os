@@ -55,7 +55,7 @@ struct TodayProvider: AppIntentTimelineProvider {
 }
 func widgetRoute(_ path: String) -> URL {
   var c = URLComponents()
-  c.scheme = "ilo"
+  c.scheme = "nohmi"
   c.host = "open"
   c.queryItems = [URLQueryItem(name: "path", value: path)]
   return c.url!
@@ -63,7 +63,7 @@ func widgetRoute(_ path: String) -> URL {
 
 func widgetMeetingRoute(_ url: URL, snapshot: NativeSnapshot) -> URL {
   var c = URLComponents()
-  c.scheme = "ilo"
+  c.scheme = "nohmi"
   c.host = "join"
   c.queryItems = [
     URLQueryItem(name: "url", value: url.absoluteString),

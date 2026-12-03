@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Move ilo production from AWS to the Mac Mini with automatic, provenance-verified deployment after a successful `main` merge, an hourly immutable-backup RPO, deterministic crash recovery, and a tested AWS return window.
+**Goal:** Move nohmi production from AWS to the Mac Mini with automatic, provenance-verified deployment after a successful `main` merge, an hourly immutable-backup RPO, deterministic crash recovery, and a tested AWS return window.
 
 **Architecture:** GitHub-hosted Actions build and attest digest-pinned multi-architecture images and a release bundle. A fixed launcher on the Mac verifies that bundle and invokes its versioned controller. The controller serializes backup, migration, deployment, validation, rollback, and recovery through durable state before Cloudflare Tunnel exposes the release. PostgreSQL lives in a dedicated Colima named volume; encrypted logical backups are copied to FileVault storage and immutable Backblaze B2 storage.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Execute in a fresh `cooper/mac-mini-self-hosting` worktree based on current `main`. Preserve and reconcile the existing uncommitted local-runtime/config work; do not overwrite it.
-- Keep `compose.yaml` for development. Production uses `compose.production.yaml`, project name `ilo-production`, and an explicit `DOCKER_HOST` for the `ilo-production` Colima profile.
+- Keep `compose.yaml` for development. Production uses `compose.production.yaml`, project name `nohmi-production`, and an explicit `DOCKER_HOST` for the `nohmi-production` Colima profile.
 - Do not edit an already published migration. Current `main` ends at `0065_finance_period_reviews.sql`. At execution time, rebase before generating `0066_mac_deployment_idempotency.sql`; if `main` has advanced, allocate the next journal number and update this plan's expected filename in the implementing commit.
 - Never store production secrets, Tunnel credentials, Backblaze credentials, database dumps, recovery keys, Terraform/OpenTofu state, or deployment state in Git.
 - Do not place a GitHub Actions runner or any write-capable GitHub credential on the Mac.
@@ -187,7 +187,7 @@ expect(await request("/v1/connectors/google/callback?code=x&state=y")).toHaveSta
 - Modify: `package.json`
 
 - [ ] Write raw-YAML and resolved-model policy fixtures that fail for aliases/merge keys, mutable tags, `build:`, `include`, `extends`, `env_file`, providers, lifecycle hooks, configs, published ports, Docker socket, privileged mode, host namespaces, unapproved bind mounts, writable root filesystems, added capabilities, cross-service networks, unknown keys, or any secret declaration/mount outside the exact fixed root-owned host-source-to-`/run/secrets/<name>` map.
-- [ ] Before invoking Docker Compose, use the installed root-owned validator, closed schema, policy, and compatibility manifest to parse raw YAML with a resource-bounded safe parser, so resolution cannot read candidate-selected host files, environment files, configs, providers, includes, extensions, or lifecycle commands. Then run the fixed manifest's pinned Compose version in a credential-free isolated directory over only the prevalidated file, inspect `docker compose -p ilo-production -f compose.production.yaml config --format json`, and enforce the fixed service-specific resolved allowlist. Candidate copies are CI/reference inputs only and never authorize themselves. Test both stages, reject Compose version drift, and prove substitution of any candidate validator/schema/policy/compatibility file cannot affect the installed decision.
+- [ ] Before invoking Docker Compose, use the installed root-owned validator, closed schema, policy, and compatibility manifest to parse raw YAML with a resource-bounded safe parser, so resolution cannot read candidate-selected host files, environment files, configs, providers, includes, extensions, or lifecycle commands. Then run the fixed manifest's pinned Compose version in a credential-free isolated directory over only the prevalidated file, inspect `docker compose -p nohmi-production -f compose.production.yaml config --format json`, and enforce the fixed service-specific resolved allowlist. Candidate copies are CI/reference inputs only and never authorize themselves. Test both stages, reject Compose version drift, and prove substitution of any candidate validator/schema/policy/compatibility file cannot affect the installed decision.
 - [ ] Define digest-only services: `postgres`, one-shot `migrate`, `api`, `scheduler`, `mcp`, `web`, and `cloudflared`. Use a Linux named volume for PGDATA. Approve only the read-only runtime-control directory mount and secret files. Publish no ports.
 - [ ] Give each origin a distinct ingress network; give MCP/API a distinct internal network; give only API, scheduler, migrate, backup/restore jobs database access. Set read-only roots, tmpfs, dropped capabilities, resource limits, health checks, and `restart: "no"` for every application/ingress writer controlled by the launcher.
 - [ ] Add a multi-stage web image and distinct API `main`, `combined`, `migrate`, and `scheduler` targets/commands. Build for `linux/arm64` locally and run the policy validator.
@@ -304,7 +304,7 @@ expect(await request("/v1/connectors/google/callback?code=x&state=y")).toHaveSta
 - Modify: `infra/README.md`
 
 - [ ] Inventory the live zone, sibling hostnames, current HSTS, certificates, DNS records, WAF/rate rules, and plan entitlements with read-only Cloudflare/AWS queries. Save sanitized command output references in the migration runbook, not secrets/state in Git.
-- [ ] Define the complete independent Cloudflare root: Tunnel/routes, three host records, exact-host HTTPS redirect/HSTS, managed WAF, coarse auth/MCP rate limits, certificate coverage, and existing Resend records. Scope every rule to the ilo hostnames unless the inventory proves zone-wide safety. Store state in an encrypted, versioned Backblaze S3-compatible backend separate from the AWS state backend, and escrow a recoverable encrypted snapshot.
+- [ ] Define the complete independent Cloudflare root: Tunnel/routes, three host records, exact-host HTTPS redirect/HSTS, managed WAF, coarse auth/MCP rate limits, certificate coverage, and existing Resend records. Scope every rule to the nohmi hostnames unless the inventory proves zone-wide safety. Store state in an encrypted, versioned Backblaze S3-compatible backend separate from the AWS state backend, and escrow a recoverable encrypted snapshot.
 - [ ] Write and rehearse exact `terraform state mv`/`tofu import` commands. Apply `removed` blocks without destroying live records, import into the new backend, and require both roots to plan with zero unintended changes before any target switch.
 - [ ] Prove the new backend and credentials recover without AWS, and prove the AWS root can no longer manage or revert any Cloudflare resource.
 - [ ] Validate all roots and commit: `infra: separate cloudflare production ownership from aws`.
@@ -316,11 +316,11 @@ expect(await request("/v1/connectors/google/callback?code=x&state=y")).toHaveSta
 - Create: `deploy/mac-mini/host-firewall.sh`
 - Create: `deploy/mac-mini/vm-firewall.sh`
 - Create: `deploy/mac-mini/verify-host.sh`
-- Create: `deploy/mac-mini/launchagents/me.coopersully.ilo.{colima,launcher,watch,backup}.plist`
+- Create: `deploy/mac-mini/launchagents/me.coopersully.nohmi.{colima,launcher,watch,backup}.plist`
 - Create: `deploy/mac-mini/README.md`
 
 - [ ] Make `verify-host.sh` fail unless running as the dedicated non-admin production account with FileVault enabled, automatic login disabled, sleep disabled on AC, at least 25% host memory free, at least 20% disk free, and exact compatibility-manifest versions.
-- [ ] Configure the named `ilo-production` Colima profile with explicit CPU, memory, root disk, data disk, architecture, runtime, `COLIMA_HOME`, and socket. Verify effective VM resources from inside the VM.
+- [ ] Configure the named `nohmi-production` Colima profile with explicit CPU, memory, root disk, data disk, architecture, runtime, `COLIMA_HOME`, and socket. Verify effective VM resources from inside the VM.
 - [ ] Install LaunchAgents that use absolute paths and explicit environment, run Colima foreground, and invoke only the fixed launcher, watch, and backup entrypoints. No application container gets autonomous restart ownership.
 - [ ] Inventory every current provider protocol from code and AWS egress rules. Implement macOS PF rules in `host-firewall.sh` and Colima-VM/container-forwarding rules in `vm-firewall.sh` for LAN, loopback, link-local, multicast, host-gateway, private IPv4, ULA and globally addressed LAN IPv6. Allow destination-scoped DNS/HTTPS, iCloud IMAP TCP 993, iCloud SMTP TCP 587, and documented Tunnel endpoint flows; verify provider sync/IDLE/move/send, TCP/UDP 7844, QUIC preference, and HTTP/2 fallback. Reapply VM rules through the checked-in Colima provisioning lifecycle after every VM start.
 - [ ] Run positive probes for named Compose flows and negative probes for every prohibited address class from every service container.
@@ -333,10 +333,10 @@ expect(await request("/v1/connectors/google/callback?code=x&state=y")).toHaveSta
 - Create: `deploy/mac-mini/witness.sh`
 - Create: `deploy/mac-mini/rehearse.sh`
 - Create: `deploy/mac-mini/rehearsals/**`
-- Create: `deploy/witness/ilo-restore-witness.service`
-- Create: `deploy/witness/ilo-restore-witness.timer`
-- Create: `deploy/witness/ilo-checkpoint-witness.service`
-- Create: `deploy/witness/ilo-checkpoint-witness.timer`
+- Create: `deploy/witness/personal-os-restore-witness.service`
+- Create: `deploy/witness/personal-os-restore-witness.timer`
+- Create: `deploy/witness/personal-os-checkpoint-witness.service`
+- Create: `deploy/witness/personal-os-checkpoint-witness.timer`
 - Create: `deploy/witness/README.md`
 - Create: `infra/witness/{versions,variables,main,outputs}.tf`
 - Create: `infra/witness/terraform.tfvars.example`
@@ -347,7 +347,7 @@ expect(await request("/v1/connectors/google/callback?code=x&state=y")).toHaveSta
 - [ ] Make maintenance leases signed, bounded, and release-specific. They may suppress expected availability alerts but never heartbeat, backup, mismatch, or overrun alerts.
 - [ ] Provision the witness control plane explicitly: a minimal Debian Hetzner Cloud VPS outside AWS/GitHub/Cloudflare/Backblaze/Mac, no standing inbound access, encrypted disk where supported, provider firewall, a separately escrowed OpenTofu state snapshot, a B2 read-only recovery-set credential, a write-only non-overwriting witness-evidence prefix, and a Healthchecks.io dead-man alert owned outside the Mac uploader context. Use an exact-IP one-time bootstrap rule/key, then remove both and prove console/rescue recovery. Record the selected SKU, region, owner, alert destination, and quoted recurring cost; require Cooper's approval before apply.
 - [ ] Implement an independent witness that validates the full offsite database/manifest/OCI/attestation set and writes accepted-checkpoint evidence unavailable to the Mac uploader. Give the Mac only read access to witness evidence. Configure the weekly clean-room restore with the checked-in systemd timer and prove missed runs alert; do not schedule it through GitHub, AWS, Cloudflare, Backblaze jobs, or the production Mac.
-- [ ] Run checkpoint discovery/validation every 10 minutes with `ilo-checkpoint-witness.timer`, independently of the weekly full-restore timer. Alert when acceptance latency exceeds 30 minutes, a timer run is missed, or accepted-checkpoint age approaches one hour; make stale acceptance block deployments before the RPO is exceeded.
+- [ ] Run checkpoint discovery/validation every 10 minutes with `personal-os-checkpoint-witness.timer`, independently of the weekly full-restore timer. Alert when acceptance latency exceeds 30 minutes, a timer run is missed, or accepted-checkpoint age approaches one hour; make stale acceptance block deployments before the RPO is exceeded.
 - [ ] Add deterministic rehearsals for killed migration, killed controller at every state transition, corrupt state, stale pointer, pointer race, bad attestation, digest substitution, incompatible schema, broken candidate controller, Colima `Broken`, sleep/wake, reboot-after-login, Tunnel QUIC failure, and forced MCP retry.
 - [ ] Run the full rehearsal suite plus `pnpm verify`; retain sanitized evidence paths in the runbook.
 - [ ] Commit: `test: add mac deployment failure and recovery rehearsals`.

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Reduce ilo's steady-state gross AWS forecast from $78.21 to at most $50 per month while preserving connector egress, database isolation, and actionable production monitoring.
+**Goal:** Reduce nohmi's steady-state gross AWS forecast from $78.21 to at most $50 per month while preserving connector egress, database isolation, and actionable production monitoring.
 
 **Architecture:** Use two production releases. Release 1 moves the API and MCP Fargate tasks to existing public subnets with public IPv4 egress while the NAT rollback path remains. After production proof, Release 2 removes the unused NAT path, retains one outside-in app probe, and changes AWS Config to daily recording.
 
@@ -91,9 +91,9 @@ api_tasks="$(aws ecs list-tasks --cluster personal-os-prod --service-name person
 mcp_tasks="$(aws ecs list-tasks --cluster personal-os-prod --service-name personal-os-prod-mcp --desired-status RUNNING --query 'taskArns' --output text)"
 eni_ids="$(aws ecs describe-tasks --cluster personal-os-prod --tasks $api_tasks $mcp_tasks --query 'tasks[].attachments[].details[?name==`networkInterfaceId`].value' --output text)"
 aws ec2 describe-network-interfaces --network-interface-ids $eni_ids --query 'NetworkInterfaces[].{PublicIp:Association.PublicIp,Groups:Groups[].GroupName,Subnet:SubnetId}'
-curl -fsS https://app.ilo.coopersully.me/
-curl -fsS https://api.ilo.coopersully.me/health/ready
-curl -fsS https://mcp.ilo.coopersully.me/health/live
+curl -fsS "${APP_URL%/}/"
+curl -fsS "${API_URL%/}/health/ready"
+curl -fsS "${MCP_ORIGIN%/}/health/live"
 ECS_CLUSTER=personal-os-prod node .github/scripts/check-connector-observability.mjs
 ```
 
@@ -178,4 +178,4 @@ aws configservice describe-configuration-recorders
 aws budgets describe-budget --account-id 686584420666 --budget-name personal-os-prod-monthly
 ```
 
-Expected: no ilo NAT gateway remains, the app probe is healthy, Config records daily, all endpoints and connector freshness pass, and the amortized steady-state forecast is at most $50.
+Expected: no nohmi NAT gateway remains, the app probe is healthy, Config records daily, all endpoints and connector freshness pass, and the amortized steady-state forecast is at most $50.

@@ -1,7 +1,7 @@
 {
   "$schema": "./tasks-tracking-classification-fixture.schema.json",
   "classificationVersion": "tasks-tracking-v1",
-  "description": "Golden semantic fixtures for ilo Tasks and Tracking capture. Structured decisions are normative; explanatory prose is not.",
+  "description": "Golden semantic fixtures for nohmi Tasks and Tracking capture. Structured decisions are normative; explanatory prose is not.",
   "context": {
     "contextVersion": "fixture-context-v1",
     "locale": "en-US",
@@ -643,7 +643,7 @@
         "speechAct": "mutate"
       },
       "id": "REP-007",
-      "input": { "text": "I want ilo to check in about meditation regularly" }
+      "input": { "text": "I want nohmi to check in about meditation regularly" }
     },
     {
       "category": "entries",

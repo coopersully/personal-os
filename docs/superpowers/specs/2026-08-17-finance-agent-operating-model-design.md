@@ -7,7 +7,7 @@
 
 ## Context
 
-The Finance workspace is an accounting ledger and planning workspace. A person connects financial accounts and data in the signed-in ilo application, then grants an agent access to the ilo MCP. The agent should be able to understand the person's financial position, interview them for material missing facts, help establish a budget and plan, maintain the ledger, surface uncertainty, and monitor the plan over time.
+The Finance workspace is an accounting ledger and planning workspace. A person connects financial accounts and data in the signed-in nohmi application, then grants an agent access to the nohmi MCP. The agent should be able to understand the person's financial position, interview them for material missing facts, help establish a budget and plan, maintain the ledger, surface uncertainty, and monitor the plan over time.
 
 The Finance MCP does not connect institutions, administer provider connections, move money, trade, pay bills, or file taxes. Those are not latent capabilities waiting for more permission; they are outside the product boundary.
 
@@ -31,15 +31,15 @@ The existing Finance implementation already contains accounts, transactions, cat
 - Moving money or initiating transfers.
 - Buying, selling, or rebalancing investments.
 - Paying bills.
-- Filing taxes or presenting ilo as a tax preparer.
-- Presenting ilo as a licensed accountant, fiduciary, or financial adviser.
+- Filing taxes or presenting nohmi as a tax preparer.
+- Presenting nohmi as a licensed accountant, fiduciary, or financial adviser.
 - Treating model confidence as evidence.
 - Turning every user answer into a permanent merchant or categorization rule.
 - Adding a separate MCP tool for every professional role, calculator, or maintenance step.
 
 ## Product Model
 
-The Finance Ilo combines the useful responsibilities of five professional disciplines:
+The Finance nohmi combines the useful responsibilities of five professional disciplines:
 
 1. **Bookkeeper / ledger accountant:** ingest, reconcile, classify, preserve support, and isolate exceptions.
 2. **Management accountant:** connect goals to budgets and forecasts, explain material variance, and propose corrective action.
@@ -116,7 +116,7 @@ Facts, inferences, preferences, recommendations, and permissions remain distinct
 The normal onboarding and planning path is:
 
 ```text
-get_ilo_context
+get_nohmi_context
 → get_finance_status
 → interview only for material missing facts
 → update_finance_profile
@@ -314,7 +314,7 @@ After challenge resolution:
 
 The ledger challenge is a semantic second pass, not a renamed deterministic verification step. It asks whether the proposed final ledger makes sense.
 
-The connected agent performs the challenge. Ilo does not introduce a hidden server-side model provider that duplicates the connected agent and creates another credential, transport, cost, and recovery boundary.
+The connected agent performs the challenge. nohmi does not introduce a hidden server-side model provider that duplicates the connected agent and creates another credential, transport, cost, and recovery boundary.
 
 ### Durable checkpoint
 
@@ -435,7 +435,7 @@ Every completed maintenance turn produces a durable `FinancePeriodReview` contai
 - challenge coverage, findings, corrections, and cleared checks;
 - approvals waiting, unanswered questions, unresolved exceptions, and missing support;
 - recommendations with evidence, assumptions, rationale, alternatives, tradeoffs, and disposition;
-- what ilo will monitor next and which material changes the person should report.
+- what nohmi will monitor next and which material changes the person should report.
 
 The review is reproducible from stored inputs and revisions. It is not an ungrounded narrative.
 

@@ -1,7 +1,7 @@
 # nohmi naming contract
 
 - Status: Accepted target contract; repository-wide migration pending
-- Last reconciled: 2026-10-26
+- Last reconciled: 2026-12-02
 
 ## Names
 
@@ -40,18 +40,28 @@ does not claim the repository-wide migration below is complete. In particular:
   setup handoff together. Reinstall the skill and refresh discovery in registered hosts, then
   verify orientation, setup, resource reads and scoped access before declaring the cutover live.
   Restore the previous MCP and setup builds together if host verification fails.
-- Existing browser storage keys, native preferences, widget cache files and notification category
-  identifiers retain their stored names to preserve device identity, preferences and pending work.
+- The desktop app migrates its saved fingerprints and notification ledger on startup. The first
+  widget cache read moves an existing snapshot to the Personal OS filename under the shared lock.
+  Logout and session revocation remove both filenames. New notification categories use the
+  Personal OS namespace. At launch the app retains older categories only when pending or delivered
+  notifications still reference them. The compatibility lock, stable notification request IDs, and
+  encrypted ritual identifiers still preserve coordination and access across releases.
 - Finance playbook IDs and Texting provenance values are serialized domain values, distinct from
-  implementation constant/type names. Connector notification identity hashes and the internal
-  calendar overflow MIME type also require a data compatibility check before changing their names.
+  implementation constant/type names. Gmail renewals and matching authenticated notifications
+  populate the new Personal OS digest.
+  The previous digest remains authoritative during rollback. Before removing it, verify the Mac
+  deployment, confirm all live Gmail subscriptions have the new digest, and retire pre-transition
+  rollback images. New calendar overflow attachments use the internal Personal OS MIME type.
 - The setup release manifest still recognizes previous official artifacts so existing deployments
   load the new release metadata. Validate that upgrade path before retiring the migration entries.
-- The installed desktop deep-link scheme, deployment drain header, production account, Compose and
-  launch-agent identities, monitoring labels, DNS names and cloud resources need runtime migration
-  and production evidence before their identifiers change.
-- GitHub release jobs map existing account-level signing secrets and updater variables to
-  `PERSONAL_OS_*` process variables. Those external bindings retain their configured names.
+- The desktop app and bundled widgets register and emit `nohmi://` together. Verify open and join
+  actions after installing the signed bundle. The retired cloud deployment workflow and its operational bindings have been removed. Live DNS
+  and Mac runtime changes still require production evidence. New local release images use
+  `personal-os-local/{api,mcp,web}` and pruning selects only that namespace, preserving existing
+  images referenced by rollback configuration.
+- The desktop release workflow consumes standardized signing secrets and keychain configuration.
+  Keep the previous GitHub bindings available until a signed release from the updated workflow
+  passes so retries of earlier runs can still sign.
 - Historical migrations, plans, release metadata and legacy recovery values remain evidence of
   existing state. They must not be rewritten to imply that a runtime cutover has already happened.
 

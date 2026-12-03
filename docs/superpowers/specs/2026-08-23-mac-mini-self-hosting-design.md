@@ -7,7 +7,7 @@
 
 ## Summary
 
-Move ilo production from AWS ECS, RDS, ALB, WAF, S3, and CloudFront to the always-on Mac Mini while preserving the existing hostnames and automatic deployment after successful CI on `main`. Optimize for one user, fast cutover, deterministic recovery, and low cost rather than high availability or zero downtime.
+Move nohmi production from AWS ECS, RDS, ALB, WAF, S3, and CloudFront to the always-on Mac Mini while preserving the existing hostnames and automatic deployment after successful CI on `main`. Optimize for one user, fast cutover, deterministic recovery, and low cost rather than high availability or zero downtime.
 
 The Mac will run the Linux containers in a dedicated Colima profile. Cloudflare Tunnel will provide ingress without inbound router ports. GitHub-hosted Actions will publish an attested release bundle containing exact multi-architecture image digests. A fixed Mac bootstrap will verify and install the bundle's matching deployment controller. That controller will reconcile deployments through a durable state machine, create an immutable offsite backup, replace services, and prove the expected revision is public before recording success.
 
@@ -15,7 +15,7 @@ PostgreSQL will run locally with hourly encrypted backups and independently escr
 
 ## Goals
 
-- Serve `app.ilo.coopersully.me`, `api.ilo.coopersully.me`, and `mcp.ilo.coopersully.me` from the Mac.
+- Serve `nohmi.coopersully.me`, `nohmi-api.coopersully.me`, and `nohmi-mcp.coopersully.me` from the Mac.
 - Deploy every eligible successful `main` commit without interactive Mac access after the 72-hour recovery window.
 - Begin an eligible deployment within 30 seconds of release publication.
 - Require no inbound router forwarding or static residential IP.
@@ -51,11 +51,11 @@ PostgreSQL will run locally with hourly encrypted backups and independently escr
 
 ### 1. Dedicated and explicitly sized Colima production runtime
 
-Release images include `linux/arm64` and `linux/amd64`. Production uses a dedicated Colima profile and socket selected through explicit `DOCKER_HOST`, never the global Docker context. Its Compose project is `ilo-production`; volumes, networks, and runtime directories cannot overlap development Compose or `.codex` lifecycle actions.
+Release images include `linux/arm64` and `linux/amd64`. Production uses a dedicated Colima profile and socket selected through explicit `DOCKER_HOST`, never the global Docker context. Its Compose project is `nohmi-production`; volumes, networks, and runtime directories cannot overlap development Compose or `.codex` lifecycle actions.
 
 The checked-in profile sets CPU, memory, data-disk, root-disk, architecture, and runtime. Bootstrap verifies the effective allocation inside the VM and leaves at least 25% host memory and 20% host disk free. A host-runtime compatibility manifest records the tested macOS build, Colima, Lima, virtualization backend, Docker Engine, Compose, profile schema, and launchd definitions. Bootstrap rejects drift from that manifest.
 
-The dedicated production account is FileVault-enabled and is the required post-boot login identity. A checked-in user LaunchAgent, not the generic Homebrew service definition, starts `colima start ilo-production --foreground` with explicit `COLIMA_PROFILE`, `COLIMA_HOME`, and `DOCKER_HOST`. The fixed launcher, not Docker restart policy, owns API, MCP, web, scheduler, and `cloudflared` startup. Those containers cannot autonomously restart around reconciliation; ingress and writers remain stopped until the launcher has reconciled durable state. PostgreSQL may restart internally, but no application writer or ingress starts merely because Docker or the VM returned. A power cycle requires FileVault unlock and login to that account; after that step, no shell command is allowed. Controlled reboot, Colima `Broken`, sleep/wake, and process-crash rehearsals are cutover gates. If unreliable, use a small Linux VM or VPS rather than weakening disk or login security.
+The dedicated production account is FileVault-enabled and is the required post-boot login identity. A checked-in user LaunchAgent, not the generic Homebrew service definition, starts `colima start nohmi-production --foreground` with explicit `COLIMA_PROFILE`, `COLIMA_HOME`, and `DOCKER_HOST`. The fixed launcher, not Docker restart policy, owns API, MCP, web, scheduler, and `cloudflared` startup. Those containers cannot autonomously restart around reconciliation; ingress and writers remain stopped until the launcher has reconciled durable state. PostgreSQL may restart internally, but no application writer or ingress starts merely because Docker or the VM returned. A power cycle requires FileVault unlock and login to that account; after that step, no shell command is allowed. Controlled reboot, Colima `Broken`, sleep/wake, and process-crash rehearsals are cutover gates. If unreliable, use a small Linux VM or VPS rather than weakening disk or login security.
 
 Host-runtime changes are versioned infrastructure releases. They require a fresh immutable backup, export of the prior packages/configuration, an attended reboot rehearsal, volume and network verification, and an explicit rollback target. When macOS itself cannot be safely downgraded, the tested alternate Linux/Mac recovery host is the rollback target. Pending restart-required updates alert remotely and are installed only inside a bounded attended maintenance window.
 
@@ -112,7 +112,7 @@ Transient failures get at most three bounded retries. A terminally failed or rol
 
 A remotely managed Tunnel routes the three existing hostnames to pinned internal containers. Each origin has a separate internal network shared only with `cloudflared`; MCP reaches API through another explicit service network. Database access is limited to API and administrative backup/restore jobs. No database, API, MCP, web, Docker, SSH, or deployment port is published to the router or LAN.
 
-Cloudflare enforces HTTPS redirects, the exact current two-year HSTS header, the available managed WAF ruleset, and a coarse rate-limit rule covering authentication and MCP abuse. Redirects, response-header rules, WAF exceptions, and rate limits are explicitly scoped to the three ilo hostnames; zone-wide settings are rejected unless every sibling hostname is inventoried and proven compatible. Actual plan capabilities and recurring certificate/add-on cost are recorded and approved. Phase 0 inventories the authoritative zone and proves active edge-certificate coverage for all three multi-level hostnames. For a full `coopersully.me` zone, advanced or custom certificates covering the exact Tunnel hostnames are provisioned before cutover because Universal SSL and Tunnel-excluded Total TLS are insufficient. Application authentication and per-token controls remain authoritative.
+Cloudflare enforces HTTPS redirects, the exact current two-year HSTS header, the available managed WAF ruleset, and a coarse rate-limit rule covering authentication and MCP abuse. Redirects, response-header rules, WAF exceptions, and rate limits are explicitly scoped to the three nohmi hostnames; zone-wide settings are rejected unless every sibling hostname is inventoried and proven compatible. Actual plan capabilities and recurring certificate/add-on cost are recorded and approved. Phase 0 inventories the authoritative zone and proves active edge-certificate coverage for all three multi-level hostnames. For a full `coopersully.me` zone, advanced or custom certificates covering the exact Tunnel hostnames are provisioned before cutover because Universal SSL and Tunnel-excluded Total TLS are insufficient. Application authentication and per-token controls remain authoritative.
 
 The current first-value `X-Forwarded-For` behavior is not trusted. Declared Cloudflare mode uses `CF-Connecting-IP` only from the exact authenticated `cloudflared` hop on a per-origin network and ignores caller forwarding headers. A peer application container is never a trusted proxy. Tests forge both `X-Forwarded-For` and `CF-Connecting-IP` from every non-edge network and prove neither can affect API authentication or MCP rate-limit identity.
 
@@ -186,7 +186,7 @@ Files under `deploy/mac-mini/` have one responsibility:
 - `backup.sh`: create, verify, encrypt, upload, and report backups;
 - `restore.sh`: restore only an independently accepted named checkpoint into a verified empty target, require an explicit final-cutover or disaster-recovery class, and refuse ingress until that class's credential policy passes;
 - `verify.sh`: test exact revisions, database, Tunnel, HTTPS/HSTS, isolation, and monitoring; and
-- launchd definitions: start the explicit `ilo-production` Colima profile after production-account login, reconcile, start the stable stack/Tunnel, watch, and schedule hourly backup.
+- launchd definitions: start the explicit `nohmi-production` Colima profile after production-account login, reconcile, start the stable stack/Tunnel, watch, and schedule hourly backup.
 
 State, logs, secrets, controller versions, and metadata live outside the checkout in permission-restricted directories.
 
@@ -324,7 +324,7 @@ Any disaster recovery from a non-final-frozen backup restores authentication dat
 - Stable and candidate controllers can parse every recovery-state version they may encounter; incompatible state writes are rejected before mutation.
 - Normal deployments expose maintenance, never mixed API/MCP/web revisions.
 - A valid bounded maintenance lease prevents expected probe paging without suppressing heartbeat, backup, revision-mismatch, or overrun alerts.
-- Native images, the explicit `ilo-production` Colima profile, production-account LaunchAgent, AC sleep policy, and named Linux data volume pass.
+- Native images, the explicit `nohmi-production` Colima profile, production-account LaunchAgent, AC sleep policy, and named Linux data volume pass.
 - Local/public health reports expected revisions.
 - Revision probes bypass caches, reject stale responses, and distinguish published, held/deferred, deploying, and stable status.
 - Forged `X-Forwarded-For` or `CF-Connecting-IP` from every non-edge network cannot alter identity or limits.

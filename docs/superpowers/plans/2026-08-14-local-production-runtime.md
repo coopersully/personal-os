@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Run any registered ilo worktree's local API, MCP server, and web app directly against live production PostgreSQL with full product behavior through a private SSM tunnel.
+**Goal:** Run any registered nohmi worktree's local API, MCP server, and web app directly against live production PostgreSQL with full product behavior through a private SSM tunnel.
 
 **Architecture:** Terraform provisions one stopped-when-idle, no-ingress EC2 Session Manager tunnel host and a scoped operator role. A focused Node lifecycle helper assumes the role, mirrors the deployed API task's public and secret configuration into memory, forwards the worktree database port to private RDS, and is composed into the existing worktree lifecycle script.
 
@@ -15,7 +15,7 @@
 - Production secrets remain only in process memory and never appear in logs, files, command arguments, or Git.
 - Every worktree retains its stable tier ports and owns only its own processes and SSM session.
 - Normal `pnpm env:start` remains local-Docker-only.
-- Starting production mode requires `ILO_PRODUCTION_RUNTIME=I_UNDERSTAND_THIS_IS_PRODUCTION`.
+- Starting production mode requires `PERSONAL_OS_PRODUCTION_RUNTIME=I_UNDERSTAND_THIS_IS_PRODUCTION`.
 
 ---
 
@@ -187,7 +187,7 @@ Expected: lint, types, coverage, builds, desktop E2E, and mobile E2E pass.
 Run with the named administrator profile and the existing private backend/tfvars:
 
 ```bash
-AWS_PROFILE=<named-ilo-admin-profile> terraform -chdir=infra plan -out=.codex-local-production-runtime.tfplan
+AWS_PROFILE=<named-production-admin-profile> terraform -chdir=infra plan -out=.codex-local-production-runtime.tfplan
 terraform -chdir=infra show .codex-local-production-runtime.tfplan
 ```
 
@@ -198,8 +198,8 @@ Expected: only the tunnel instance/roles/profile/security-group rules and docume
 Run:
 
 ```bash
-AWS_PROFILE=<named-ilo-admin-profile> terraform -chdir=infra apply .codex-local-production-runtime.tfplan
-AWS_PROFILE=<named-ilo-admin-profile> aws ec2 stop-instances --region us-east-1 --instance-ids <tunnel-instance-id>
+AWS_PROFILE=<named-production-admin-profile> terraform -chdir=infra apply .codex-local-production-runtime.tfplan
+AWS_PROFILE=<named-production-admin-profile> aws ec2 stop-instances --region us-east-1 --instance-ids <tunnel-instance-id>
 ```
 
 Expected: apply succeeds and the idle tunnel reaches `stopped`.
@@ -209,8 +209,8 @@ Expected: apply succeeds and the idle tunnel reaches `stopped`.
 Run:
 
 ```bash
-ILO_PRODUCTION_SOURCE_PROFILE=<named-ilo-admin-profile> \
-ILO_PRODUCTION_RUNTIME=I_UNDERSTAND_THIS_IS_PRODUCTION \
+PERSONAL_OS_PRODUCTION_SOURCE_PROFILE=<named-production-admin-profile> \
+PERSONAL_OS_PRODUCTION_RUNTIME=I_UNDERSTAND_THIS_IS_PRODUCTION \
 pnpm env:prod:start
 ```
 

@@ -33,7 +33,7 @@ valid.
 
 The page presents four workspace choices with access language, readiness
 progress, a checks dialog, a server-owned setup plan, and a persistent
-**Let the agent set up Ilo** disclosure. The same setup prompt remains visible
+**Let the agent set up nohmi** disclosure. The same setup prompt remains visible
 after setup is complete. A person cannot tell whether a status describes agent
 authority, source health, agent-owned setup work, or a decision they personally
 must make.
@@ -47,7 +47,7 @@ readiness; **Workspace access** still showed the agent-setup disclosure.
 
 Production MCP responses exposed a separate trust defect during the same
 journey. Tool-owned content used the production application origin, while the
-standard `_ilo.links` metadata used `http://localhost:8081`. The MCP process
+standard `_nohmi.links` metadata used `http://localhost:8081`. The MCP process
 silently falls back to that local origin when `APP_BASE_URL` is absent. The
 running production MCP task lacked the variable, and deployment preserves that
 drift because it replaces only the image in the live task definition.
@@ -154,7 +154,7 @@ become a false action badge.
 
 ### 2. Configuration and guidance
 
-Configuration decisions that define how Ilo or an agent should behave are
+Configuration decisions that define how nohmi or an agent should behave are
 reviewed directly on the workspace Settings page. Examples include Finance
 guidance, workspace automation rules, and equivalent future Mail, Calendar, or
 Tasks policies.
@@ -185,7 +185,7 @@ is incomplete.
 
 Once setup is complete, both setup instructions and the troubleshooting
 disclosure disappear. **No settings action needed**, **Let the agent set up
-Ilo**, completed steps, and waiting steps are not permanent page sections.
+nohmi**, completed steps, and waiting steps are not permanent page sections.
 
 Required source health and connection state live here because they determine
 whether this workspace works. Provider authorization and reconnection actions
@@ -269,7 +269,7 @@ workspaces.
 ## MCP link integrity
 
 Every MCP response link uses one canonical configured application origin.
-Tool-owned links and `_ilo.links` metadata call the same link builder; neither
+Tool-owned links and `_nohmi.links` metadata call the same link builder; neither
 constructs its own fallback origin.
 
 For the HTTP production MCP entry point, `APP_BASE_URL` is required, parsed as

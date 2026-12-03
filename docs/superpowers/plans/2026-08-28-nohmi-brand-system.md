@@ -13,7 +13,7 @@
 ## Global constraints
 
 - Public spelling is lowercase `nohmi`; pronunciation is “know me”; the verbal promise is “know what matters.”
-- Preserve stable internal identifiers: `personal-os`, `@personal-os/*`, `PERSONAL_OS_*`, database and runtime names, `x-ilo-client`, existing deployed `*.ilo.coopersully.me` URLs, and `app.personal-os.desktop`. Renaming compatibility identifiers requires a separate migration.
+- Preserve stable internal identifiers: `personal-os`, `@personal-os/*`, `PERSONAL_OS_*`, database and runtime names, the then-current client header and deployment URLs, and `app.personal-os.desktop`. Renaming compatibility identifiers requires a separate migration.
 - Preserve domain boundaries. This work changes presentation and public copy only; it does not change domain models, persistence, API routes, auth scopes, or connector behavior.
 - Resting UI uses flat fills and whitespace. Do not add decorative borders, box/drop shadows, gradients, translucency, backdrop blur, or glass. Borders remain only where they encode real structure, such as calendar/table grids, separators, focus, invalid state, and selection geometry.
 - nohmi owns no accent color. Product chrome, primary actions, active navigation, selection, and focus are grayscale. Color comes only from user/provider material or conventional semantic state, and no available hue receives more saturation, area, or hierarchy than another.
@@ -136,7 +136,7 @@
 
 2. Update API and MCP focused tests to expect `nohmi` in email subjects, OAuth consent copy, OpenAPI title, Plaid client name, user-agent strings, stderr startup copy, tool descriptions, and object descriptions.
 
-3. Run the affected tests. Expected: FAIL on old `ilo` copy.
+3. Run the affected tests. Expected: FAIL on pre-rebrand copy.
 
 4. Rename runtime/public copy across the named files. Preserve the compatibility identifiers in Global constraints. Specific outcomes:
 
@@ -145,12 +145,12 @@
    - API consent/email/OpenAPI/client-name copy becomes `nohmi`.
    - MCP human-readable descriptions and startup/error copy become `nohmi`.
    - iCalendar `PRODID` becomes `-//nohmi//EN`.
-   - Existing hostnames such as `mcp.ilo.coopersully.me`, sender domains, route names, and `x-ilo-client` remain unchanged.
+   - The plan preserved the then-current hostnames, sender domains, route names, and client header.
 
-5. Implement `check-public-brand-contract.mjs`. It scans runtime source, tests, manifests, README/current docs, and reports standalone `ilo` tokens after stripping the explicit compatibility forms:
+5. Implement `check-public-brand-contract.mjs`. It scans runtime source, tests, manifests, README/current docs, and reports tokens matching the former product name after stripping the explicit compatibility forms:
 
-   - `x-ilo-client`
-   - `*.ilo.coopersully.me`
+   - The then-current client header
+   - The then-current deployment hosts
    - historical spec files under `docs/superpowers/specs`
 
    It must not scan `.git`, `.superpowers`, dependencies, build output, lockfiles, or migrations.
@@ -164,7 +164,7 @@
    pnpm exec vitest run apps/web/src/app.test.tsx apps/api/src/app.integration.test.ts apps/api/src/email-delivery.test.ts apps/api/src/pinterest-service.test.ts apps/mcp/src/server.test.ts
    ```
 
-   Expected: PASS, with no unexpected public `ilo` token.
+   Expected: PASS, with no unexpected use of the former product name.
 
 8. Commit:
 

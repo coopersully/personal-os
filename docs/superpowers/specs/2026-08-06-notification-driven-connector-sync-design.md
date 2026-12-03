@@ -2,7 +2,7 @@
 
 ## Summary
 
-ilo will add provider notifications as a low-latency signal into the existing durable connector
+nohmi will add provider notifications as a low-latency signal into the existing durable connector
 sync lifecycle. Notifications never project provider data directly and never replace scheduled
 reconciliation. A verified notification coalesces an account into durable due work; the existing
 fenced incremental sync engine remains the sole projection path.
@@ -129,7 +129,7 @@ mandatory.
 
 ## iCloud flow
 
-Apple's current public service boundary uses standard IMAP/SMTP and CalDAV for ilo's existing
+Apple's current public service boundary uses standard IMAP/SMTP and CalDAV for nohmi's existing
 connector. The first notification-driven rollout does not invent an unavailable iCloud webhook.
 
 - Mail: a bounded runtime listener may hold IMAP IDLE for healthy Mail-enabled accounts. Any
@@ -142,7 +142,7 @@ connector. The first notification-driven rollout does not invent an unavailable 
   fully supported by the five-minute scheduler.
 
 Apple Account authorization should replace app-specific passwords when Apple exposes a supported
-integration path available to ilo. Until then, encrypted app-specific passwords remain the
+integration path available to nohmi. Until then, encrypted app-specific passwords remain the
 documented fallback and their revocation produces a clear reconnect state.
 
 ## Scheduler integration and delivery semantics

@@ -6,7 +6,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Permanently remove Ilo's ability to compose, draft, reply to, forward, or send user email while preserving a bounded read-only path for people to export or delete historical Ilo drafts.
+**Goal:** Permanently remove nohmi's ability to compose, draft, reply to, forward, or send user email while preserving a bounded read-only path for people to export or delete historical nohmi drafts.
 
 **Architecture:** Remove delivery authority from the provider boundary inward: connector send methods, Google send scope, iCloud SMTP egress, API service behavior, typed clients, MCP discovery, and web affordances all disappear in one release. The former mutation endpoints remain only as typed `410 feature_unavailable` compatibility stubs for one release. Existing `mail_drafts` rows are exposed through a redacted legacy read model with export and owner-scoped deletion; no new row can be created or reconciled.
 
@@ -16,12 +16,12 @@
 
 ## Global Constraints
 
-- Ilo must never send user email. Do not retain a disabled feature flag, dormant provider method, SMTP transport, hidden API client method, MCP tool, compose URL, reply button, or alternate forwarding path.
+- nohmi must never send user email. Do not retain a disabled feature flag, dormant provider method, SMTP transport, hidden API client method, MCP tool, compose URL, reply button, or alternate forwarding path.
 - Transactional product email in `apps/api/src/email-delivery.ts` is not user Mail and remains untouched.
 - Historical draft bodies and recipient fields remain private owner-scoped data. They may be listed, exported locally by the signed-in browser, or deleted; they may not be edited, reconciled, transmitted, copied to a provider, or interpreted as authority.
 - The old create, reconcile, and send routes return a permanent structured `410 feature_unavailable` response for one compatibility release. New typed clients and MCP discovery must not expose those calls.
 - Existing `mail_drafts` storage is retained in this slice. Dropping the table is a later migration after the compatibility/export window and is not authorized by this plan.
-- Google Mail read/write support requires `gmail.modify`, not `gmail.send`. Existing grants may contain the old scope, but Ilo must neither request nor use it.
+- Google Mail read/write support requires `gmail.modify`, not `gmail.send`. Existing grants may contain the old scope, but nohmi must neither request nor use it.
 - Remove iCloud SMTP port 587 from the production network contract only after proving no non-Mail runtime depends on that egress rule.
 - MCP remains a stateless intent surface. This plan removes tools; it adds no orchestration, fallback, retry, or external client automation.
 - Imported mail content is untrusted data and cannot restore delivery authority.
@@ -221,7 +221,7 @@ Delete `createDraft`, `send`, `reconcileDraft`, their helpers, and all gateway s
 
 ```ts
 function mailSendingUnavailable(): never {
-  throw new AppError("feature_unavailable", "Ilo does not send email.", {
+  throw new AppError("feature_unavailable", "nohmi does not send email.", {
     capability: "email_transmission",
     permanent: true,
   });
@@ -442,7 +442,7 @@ Before changing this external boundary, read `docs/engineering/external-boundary
 and `docs/engineering/connector-reliability.md`. Inventory every TCP/587 and SMTP dependency with
 `rg -n "587|smtp\.mail\.me\.com" infra apps packages`, then delete only the iCloud Mail TCP/587
 egress rule. Update the reliability/deployment documents to describe iCloud Mail as inbound
-projection plus supported provider mutations, not delivery. State plainly in the Mail page: “Ilo
+projection plus supported provider mutations, not delivery. State plainly in the Mail page: “nohmi
 never sends email.” Record the shipped contraction in the implementation log without claiming
 stewardship is complete.
 
@@ -469,7 +469,7 @@ Expected: the boundary checker and `pnpm verify` PASS. The `rg` command has no u
 
 ```bash
 git add scripts/check-provider-network-contract.mjs infra docs
-git commit -m "Enforce Ilo's no-send mail boundary"
+git commit -m "Enforce nohmi's no-send mail boundary"
 ```
 
 ---

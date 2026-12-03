@@ -6,9 +6,9 @@
 
 ## Objective
 
-Rebuild ilo Finance so an MCP-connected agent can set up, maintain, account for,
+Rebuild nohmi Finance so an MCP-connected agent can set up, maintain, account for,
 budget, reconcile, and audit a user's finances without requiring the user to
-know tool names or visit the ilo web application.
+know tool names or visit the nohmi web application.
 
 The agent works for the user. It performs authorized work immediately, asks
 only irreducible questions, applies each answer before asking the next one, and
@@ -35,7 +35,7 @@ projections, but Finance web-interface design and implementation are explicitly
 out of scope. The web application is not a privileged Finance control plane.
 MCP completeness is measured against Finance domain capabilities.
 
-External automation systems are also out of scope. ilo does not create,
+External automation systems are also out of scope. nohmi does not create,
 configure, schedule, inspect, or persist external automations. Any external
 caller may invoke Finance MCP tools on its own schedule.
 
@@ -44,13 +44,13 @@ caller may invoke Finance MCP tools on its own schedule.
 ### MCP completeness
 
 With bypass mode enabled and all appropriate Finance scopes granted, an agent
-can perform every ilo-owned Finance operation. A normal Finance tool must never
-direct the user to complete work in the ilo web application.
+can perform every nohmi-owned Finance operation. A normal Finance tool must never
+direct the user to complete work in the nohmi web application.
 
 An external provider may require the user to authenticate or grant consent. In
 that case the MCP initiates the operation, returns the secure provider handoff,
 observes completion, and resumes the workflow. That is an external-provider
-handoff, not an ilo web-app handoff.
+handoff, not an nohmi web-app handoff.
 
 ### Natural-language routing
 
@@ -93,7 +93,7 @@ adapter over those operations; it does not reimplement accounting rules.
 
 The caller is the reasoning worker. `maintain_finances` is a synchronous,
 resumable protocol that returns bounded reasoning work, accepts judgments, and
-advances immediately. There is no ilo Finance scheduler or hidden background
+advances immediately. There is no nohmi Finance scheduler or hidden background
 worker.
 
 Existing granular operations remain available for direct user intents. The
@@ -192,7 +192,7 @@ With bypass enabled and the required scope present:
 - the agent may approve its own budget proposals;
 - the agent immediately applies user answers;
 - redundant confirmation is not requested;
-- every ilo-owned operation remains available through MCP.
+- every nohmi-owned operation remains available through MCP.
 
 Without the required scope, the MCP returns the exact missing scope and no
 ambiguous human-only explanation.
@@ -483,7 +483,7 @@ At minimum, supported agent hosts must demonstrate:
 2. Agreement to review four items immediately produces one question.
 3. Each answer is applied before the next question.
 4. Four answers resolve four cases and produce a recalculated summary.
-5. Bypass completes all authorized ilo-owned work without a web-app handoff.
+5. Bypass completes all authorized nohmi-owned work without a web-app handoff.
 6. A stale source does not block unrelated maintenance.
 7. Provider errors are explained precisely without agent speculation.
 8. A disclosed budget proposal may be self-approved when authorized.

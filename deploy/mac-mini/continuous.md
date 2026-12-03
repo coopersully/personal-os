@@ -187,7 +187,7 @@ controller now bounds that growth itself, under the same operation lock:
 - **Retention.** After a successful switch (skipped while maintenance is
   requested) it keeps the new revision and the rollback release; a preflight
   reclaim keeps the serving revision, the candidate and the rollback release.
-  Every other `ilo-local/{api,mcp,web}:<40-hex SHA>` tag is removed in batches
+  Every other `personal-os-local/{api,mcp,web}:<40-hex SHA>` tag is removed in batches
   of 50. Images referenced by any container (running or stopped), the active
   configuration's image IDs and the rollback image IDs are excluded, under any
   tag. A container whose image identity is not an exact ID fails the reclaim
@@ -199,7 +199,7 @@ controller now bounds that growth itself, under the same operation lock:
 - A reclaim failure records `retentionError: image-retention-failed` in `status`
   and never blocks or rolls back a release; the next reclaim retries and clears it.
 - Pruning build cache means the next build re-downloads and re-verifies pinned
-  remote files such as the AWS RDS CA bundle. A rotated upstream file then fails
+  remote files. A rotated upstream file then fails
   that build (`prepare-failed`, live release unaffected) until its checksum pin
   is updated.
 
@@ -218,7 +218,7 @@ ls` and `docker builder du` (the builder pruned through the dedicated socket);
 compared with the controller's `dockerFree`. Also confirm `docker builder prune
 --keep-storage` is still accepted (newer releases deprecate it for
 `--reserved-space`). With a large existing backlog, the first reclaim may hold
-the operation lock for several minutes; an attended prune of old `ilo-local`
+the operation lock for several minutes; an attended prune of old `personal-os-local`
 tags at installation avoids that.
 
 ## Bounds and evidence

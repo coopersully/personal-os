@@ -10,7 +10,7 @@
 ## Global constraints
 
 - macOS 14 minimum for native additions; retain Windows compilation.
-- Production API default `https://api.ilo.coopersully.me`; HTTPS custom origins and HTTP loopback only.
+- Production API default `https://nohmi-api.coopersully.me`; HTTPS custom origins and HTTP loopback only.
 - Credentials are Keychain-owned and never serialized to web storage, notification payloads or widget snapshots.
 - Account/server changes invalidate in-flight operations and erase ambient snapshots and queued notifications.
 - Explicit Quit exits. Close hides; menu bar remains available.
@@ -29,7 +29,7 @@ Interface: `desktop_request({path,method,body,serverUrl}) -> {status,body}` send
 ## Task 2: Swift native companion and widgets
 
 Ownership: `apps/desktop/macos/**` only. Interface contract: `docs/superpowers/plans/2026-09-08-macos-native-bridge.md`.
-- [x] Compile a Swift static library with `ilo_native_dispatch` and callback registration; no provider calls in UI.
+- [x] Compile a Swift static library with `personal_os_native_dispatch` and callback registration; no provider calls in UI.
 - [x] Implement login-item status, scoped Keychain credentials, native notification authorization/actions, pet panel and snapshot writer.
 - [x] Test pure notification planning, filtering and position clamping before wiring native presentation.
 - [x] Add both WidgetKit families, configuration, App Group snapshot reading, action routing, explicit stale/empty states and build/embed script.

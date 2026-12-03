@@ -508,7 +508,7 @@ Each dimension contains `rating`, `evidence`, `missingInputs`, `trend`, and `nex
 2. exclude pending and transfer transactions from posted budget spending;
 3. compare current and forecast spending with the approved budget only;
 4. use explicit profile targets where approved and the default policy otherwise;
-5. return `unknown` for evidence that ilo cannot observe; and
+5. return `unknown` for evidence that nohmi cannot observe; and
 6. keep the optional CFPB score outside this assessment.
 
 No pure-assessment function may read PostgreSQL or call Plaid.
@@ -825,7 +825,7 @@ expect(toolCatalog.maintain_finances).toMatchObject({
 
 Prove a read-only or write-only token sees status but not maintenance, a separately consented
 `finances:maintain` token sees both, no-argument invocation sends `all_outstanding`, and results
-contain `_ilo` metadata plus useful text.
+contain `_nohmi` metadata plus useful text.
 
 - [ ] **Step 5: Register the two tools**
 
@@ -1036,7 +1036,7 @@ git commit -m "feat: observe Finance production maintenance"
 
 - [ ] **Step 1: Expand Finance QA fixtures**
 
-Keep `demo+full@ilo.test` values stable and add named fixture states for:
+Keep `demo+full@nohmi.test` values stable and add named fixture states for:
 
 - current/clean with an approved budget;
 - stale configuration blocker;

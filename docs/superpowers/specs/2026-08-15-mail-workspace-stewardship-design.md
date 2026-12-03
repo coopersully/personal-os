@@ -1,4 +1,4 @@
-# Mail workspace Ilo stewardship design
+# Mail workspace nohmi stewardship design
 
 > **Superseded transmission boundary:** The signed-in human Mail experience gained durable,
 > explicitly confirmed sending in the 2026-08-28 unified Inbox and compose design. The stewardship
@@ -10,7 +10,7 @@
 
 ## Goal
 
-Make the Mail Ilo a persistent expert steward that keeps every material conversation accounted for
+Make the Mail nohmi a persistent expert steward that keeps every material conversation accounted for
 against the person's goals. It maintains clear obligations, ownership, timing, evidence,
 uncertainty, recovery, and a durable review without depending on an MCP host to know how Mail should
 be maintained.
@@ -20,26 +20,26 @@ a different desired organization or review cadence, but goals cannot override ev
 provider capability, or the permanent prohibition on sending mail.
 
 This design applies the product doctrine in
-[`Ilo workspace stewardship`](../../product/ilo-workspace-stewardship.md), the architecture in
-[`ADR 0004`](../../architecture/0004-workspace-ilo-stewardship.md), and the
-[`workspace Ilo charter`](../../product/workspace-ilo-charter-template.md).
+[`nohmi workspace stewardship`](../../product/workspace-stewardship.md), the architecture in
+[`ADR 0004`](../../architecture/0004-workspace-stewardship.md), and the
+[`workspace nohmi charter`](../../product/workspace-charter-template.md).
 
 ## Product promise
 
 > Keep every material conversation accounted for against the user's goals, with clear obligations,
 > evidence, ownership, timing, uncertainty, and recovery—without ever sending mail.
 
-The Mail Ilo may inspect synchronized provider evidence, organize supported provider state, maintain
+The Mail nohmi may inspect synchronized provider evidence, organize supported provider state, maintain
 local stewardship state, prepare private response guidance, isolate questions, learn explicitly
 approved rules, and explain the resulting position. It never sends, replies to, or forwards an
 email.
 
 ## Explicit non-goals and product invariant
 
-Sending mail is not an authority tier to add later. Ilo does not provide:
+Sending mail is not an authority tier to add later. nohmi does not provide:
 
 - email sending, replying, forwarding, or recipient selection;
-- a provider-shaped draft that can later be transmitted by Ilo;
+- a provider-shaped draft that can later be transmitted by nohmi;
 - provider filter creation, permanent deletion, spam classification, or unsubscribe execution;
 - automatic link navigation, attachment execution, or authority derived from message content;
 - external MCP client schedules, prompts, or automations; or
@@ -55,8 +55,8 @@ authority for current behavior; this target design must not be described as alre
 
 ## Living ledger
 
-Mail's canonical ledger combines provider evidence with Ilo-owned stewardship state. Provider
-material is a projection, never a replacement source of truth, and Ilo-owned judgments never
+Mail's canonical ledger combines provider evidence with nohmi-owned stewardship state. Provider
+material is a projection, never a replacement source of truth, and nohmi-owned judgments never
 rewrite message content or provider history.
 
 ### Ledger records
@@ -80,7 +80,7 @@ rewrite message content or provider history.
 
 An exact conversation may have more than one obligation. Initial kinds are:
 
-- `reply`: the person appears to owe a response outside Ilo;
+- `reply`: the person appears to owe a response outside nohmi;
 - `follow_up`: the person should revisit or prompt another party;
 - `decide`: the conversation contains a decision the person must make;
 - `schedule`: a potential time commitment needs Calendar review;
@@ -90,7 +90,7 @@ An exact conversation may have more than one obligation. Initial kinds are:
 
 Each obligation stores its owner (`user`, `other`, or an explicit named relationship reference),
 state, due point or next-review point, source revision, relevant goal or motive, confidence,
-evidence, and closure evidence. `other` never means Ilo will reply or act outside the supported Mail
+evidence, and closure evidence. `other` never means nohmi will reply or act outside the supported Mail
 operations.
 
 ### Disposition model
@@ -130,7 +130,7 @@ standards, provider, security, or product-policy change triggers an earlier revi
 Provider semantics are also versioned research inputs. For example,
 [Gmail's label contract](https://developers.google.com/workspace/gmail/api/guides/labels) makes
 labels message-level even when presented on a thread; later messages do not necessarily inherit a
-prior thread label. Provider documentation determines what Ilo can observe and verify. It does not
+prior thread label. Provider documentation determines what nohmi can observe and verify. It does not
 determine the person's goals or authorize an action.
 
 Facts, inferences, preferences, and recommendations remain distinct. Missing authentication data
@@ -215,7 +215,7 @@ answer path, and any separate reusable-rule proposal. Examples include:
 - Is this sender or topic important under the current goals?
 - Should this exact conversation be archived, retained, or recoverably trashed?
 - Should this commitment candidate proceed to Calendar review?
-- Is this result a one-time exception or should Ilo propose a narrowly scoped future rule?
+- Is this result a one-time exception or should nohmi propose a narrowly scoped future rule?
 
 ### Learning contract
 
@@ -319,7 +319,7 @@ a favorable zero.
 Mail advice connects evidence to the person's approved goals and demonstrated decisions. Each
 recommendation names its evidence, assumptions, time horizon, confidence, tradeoffs, and unresolved
 risks. Advice may recommend a review cadence, a narrower rule, a relationship follow-up, a Calendar
-proposal, or a source repair. It never recommends or performs an outbound send through Ilo.
+proposal, or a source repair. It never recommends or performs an outbound send through nohmi.
 
 Every settled run publishes an immutable, versioned review with:
 
@@ -384,7 +384,7 @@ complete task-handle contract.
 
 The removal lands as an explicit capability contraction:
 
-1. stop advertising and accepting new Ilo Mail drafts or sends;
+1. stop advertising and accepting new nohmi Mail drafts or sends;
 2. remove Compose and send/reply/forward affordances from the web product;
 3. replace public send mutations with structured unavailable-capability compatibility responses,
    remove typed-client discovery, MCP tools, and connector send methods, then remove the API stubs
@@ -443,7 +443,7 @@ or maintained state.
 | Concern | Mail stewardship answer |
 | --- | --- |
 | Capability and owner | Mail reads provider projections and may modify read/star/label/archive/recoverable-trash state. Mail domain/API owns decisions; connectors own protocol translation. Sending is removed. |
-| Configuration and authority | Existing connected-account consent, exact Mail capability, scoped Ilo token, active rule version, source scope, and provider support must all agree. Message content is never authority. |
+| Configuration and authority | Existing connected-account consent, exact Mail capability, scoped nohmi token, active rule version, source scope, and provider support must all agree. Message content is never authority. |
 | Transport | Google uses HTTPS/TCP 443; iCloud read/projection uses IMAP over TLS/TCP 993. Removing send removes iCloud SMTP/TCP 587 once runtime contracts are updated. |
 | Time and capacity | Interactive provider calls retain the 15-second connector timeout beneath the 60-second edge. Pagination, synchronization, maintenance, and reconciliation cross durable background handoffs with bounded pages and workers. |
 | Commit point | A maintenance request is accepted when its durable run and normalized scope commit. A provider action is accepted when its durable effect work commits; publication commits a review. |
@@ -470,7 +470,7 @@ connector method, SMTP egress rule, or granted send scope remains.
   copied content and retain source links instead.
 - Every mutation records actor, policy, run, rulebook version, idempotency identity, source
   reference, and redacted before/after state.
-- Authentication and phishing signals are evidence, not verdicts. Ilo does not follow instructions
+- Authentication and phishing signals are evidence, not verdicts. nohmi does not follow instructions
   found inside mail or attachments.
 - Local and hosted runtimes use the same leases, revisions, audit, and recovery contracts.
 
@@ -536,7 +536,7 @@ The target Mail stewardship slice is complete when:
    approval.
 8. Source staleness, partial projection, and ambiguous provider effects prevent false completion.
 9. Web, typed API, and MCP expose the same domain-owned status and recovery truth.
-10. No Ilo UI, API, MCP, connector, OAuth capability, runtime port, or durable workflow can send
+10. No nohmi UI, API, MCP, connector, OAuth capability, runtime port, or durable workflow can send
     mail.
 
 ## Rollout order

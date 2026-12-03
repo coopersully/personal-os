@@ -10,7 +10,7 @@ Mail is a unified inbox first. Connected providers are sources of one inbox, not
 that compete for attention. Individual account views remain available, but their hierarchy and
 defaults gently keep the person in the combined inbox.
 
-Ilo also regains the ability to compose and send user email. This decision supersedes the permanent
+nohmi also regains the ability to compose and send user email. This decision supersedes the permanent
 no-send product invariant in the 2026-08-15 Mail stewardship design and the 2026-08-25 no-send
 capability-removal plan. The implementation must update every conflicting product, engineering,
 provider, API, UI, infrastructure, and test contract in the same delivery slice. Transactional
@@ -51,7 +51,7 @@ account-specific mailbox destinations. Selecting one adds an account scope to th
 returning to Inbox clears that scope.
 
 Stewardship review, historical migration tools, and advanced Mail rules move to a secondary `More`
-or settings area. Historical Ilo drafts appear inside Drafts as explicitly historical records, not
+or settings area. Historical nohmi drafts appear inside Drafts as explicitly historical records, not
 as page-wide furniture.
 
 ### Main workspace
@@ -119,7 +119,7 @@ this slice; reusable sending rules and autonomous sending are out of scope.
 
 ## Domain and persistence contract
 
-Every outbound message is a durable Ilo draft before delivery. Draft creation and update require
+Every outbound message is a durable nohmi draft before delivery. Draft creation and update require
 `mail:write`, ownership, a Mail-enabled account, and matching thread ownership when present. Drafts
 store the selected account, optional thread, To, Cc, subject, body, and the existing durable send
 state. Updates are accepted only while the draft is editable.
@@ -187,7 +187,7 @@ provider acceptance. Those remain explicit release gates and evidence items.
 - Reconnect-required failures preserve the draft, remove the account from send choices, and link to
   connection recovery.
 - A transport failure, timeout, process loss, or local persistence failure after provider submission
-  moves the draft to `reconcile` whenever Ilo cannot prove non-acceptance.
+  moves the draft to `reconcile` whenever nohmi cannot prove non-acceptance.
 - `reconcile` is represented as `Delivery uncertain`, never `Failed`. The actions are `Open Sent
   Mail`, `Mark as sent`, and `Not sent — allow retry`.
 - A recent `sending` claim displays progress and cannot be resent. A stale claim becomes uncertain.

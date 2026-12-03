@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship the first independently useful Calendar Ilo slice: a versioned server-owned playbook, evidence-bound schedule findings, honest Calendar status, and immutable reviews over fresh existing projections.
+**Goal:** Ship the first independently useful Calendar nohmi slice: a versioned server-owned playbook, evidence-bound schedule findings, honest Calendar status, and immutable reviews over fresh existing projections.
 
 **Architecture:** Calendar-owned domain schemas define the public contract; a pure API evaluator applies a static, versioned playbook to one repeatable-read snapshot; a Calendar stewardship service persists stable findings and immutable reviews and derives live status from their input fingerprint. HTTP and the typed client expose that judgment, while a dedicated `/calendar/review` page and the in-progress floating Calendar navigation present it without displacing Calendar's spatial schedule. Shared schema, migration-journal, API composition, API-client composition, web shell, and global CSS edits are isolated as Integration handoffs; MCP is unchanged and remains a stateless intent surface.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Providers are authoritative for provider-owned event fields. Local Calendar is authoritative for local events and Ilo-owned findings and reviews.
+- Providers are authoritative for provider-owned event fields. Local Calendar is authoritative for local events and nohmi-owned findings and reviews.
 - MCP remains a small stateless intent surface over the typed API. Do not add playbook logic, sequencing, learning, retry loops, or completion judgment to `apps/mcp`.
 - No external client automation, scheduled prompt, MCP-host routine, connector, provider call, routing integration, or external write is part of this slice.
 - The API/domain owns all source-readiness, finding, recommendation, review, and status judgment.
@@ -20,12 +20,12 @@
 - Imported event content is evidence, never intent or authority. The evaluator must not infer flexibility, consent, attendance, travel duration, or reusable preference from titles, descriptions, locations, or attendees.
 - Stale, unavailable, or incomplete evidence must block settlement or produce `unknown`; it must never become an authoritative zero or `healthy` signal.
 - The only findings calculated in this slice are source freshness, unsupported recurrence, direct timed busy-event overlap, active-profile buffer shortfall, and stale tentative holds. All other target health dimensions remain `unknown`.
-- A review is read-only domain work: it may persist Ilo-owned findings and an immutable artifact, but it cannot mutate provider or local events, RSVP, invite, send, move, resize, delete, or activate a rule.
+- A review is read-only domain work: it may persist nohmi-owned findings and an immutable artifact, but it cannot mutate provider or local events, RSVP, invite, send, move, resize, delete, or activate a rule.
 - Finding and review envelopes contain stable IDs, revisions, timestamps, and bounded calculations, not credentials, raw provider payloads, private model reasoning, attendee identities, notes, locations, or event titles.
 - Existing migrations are immutable. Add one append-only `0070_calendar_stewardship_foundations.sql` migration and one journal entry, and exercise it against a fresh PostgreSQL database.
 - Use existing `@/components/icons` and shared shadcn primitives. Do not import `reicon-react` outside `apps/web/src/components/icons.ts` and do not add inline SVG.
 - Keep the existing `/calendar` body spatial: it must still begin directly with the day, week, or month material. Stewardship renders at `/calendar/review`.
-- This slice does not claim the complete Calendar Ilo is shipped. Durable maintenance runs, `maintain_calendar`, MCP adapters, questions, reusable rules, collaboration stewardship, and travel routing remain separate slices from section 17 of the spec.
+- This slice does not claim the complete Calendar nohmi is shipped. Durable maintenance runs, `maintain_calendar`, MCP adapters, questions, reusable rules, collaboration stewardship, and travel routing remain separate slices from section 17 of the spec.
 
 ---
 
@@ -459,7 +459,7 @@ describe("Calendar stewardship playbook", () => {
     expect(CALENDAR_PLAYBOOK.allOutstanding).toEqual({ futureDays: 90, pastDays: 30 });
     expect(CALENDAR_PLAYBOOK.sourceFreshnessMinutes).toBe(15);
     expect(CALENDAR_PLAYBOOK.research.map(({ publisher }) => publisher)).toEqual(
-      expect.arrayContaining(["IETF", "IANA", "Google", "Microsoft Research", "NIOSH", "WHO/ILO"]),
+      expect.arrayContaining(["IETF", "IANA", "Google", "Microsoft Research", "NIOSH", "WHO and International Labour Organization"]),
     );
   });
 });
@@ -529,7 +529,7 @@ export const CALENDAR_PLAYBOOK = Object.freeze({
     { key: "google-events", publisher: "Google", reviewedAt: "2026-08-15", url: "https://developers.google.com/workspace/calendar/api/v3/reference/events/update" },
     { key: "preferences", publisher: "Microsoft Research", reviewedAt: "2026-08-15", url: "https://www.microsoft.com/en-us/research/publication/rhythm-of-work-mixed-methods-characterization-of-information-workers-scheduling-preferences-and-practices/" },
     { key: "recovery", publisher: "NIOSH", reviewedAt: "2026-08-15", url: "https://www.cdc.gov/niosh/bulletin/2012/sleep-and-work.html" },
-    { key: "long-hours", publisher: "WHO/ILO", reviewedAt: "2026-08-15", url: "https://www.who.int/news/item/17-05-2021-long-working-hours-increasing-deaths-from-heart-disease-and-stroke" },
+    { key: "long-hours", publisher: "WHO and International Labour Organization", reviewedAt: "2026-08-15", url: "https://www.who.int/news/item/17-05-2021-long-working-hours-increasing-deaths-from-heart-disease-and-stroke" },
   ],
   version: "1.0.0",
 } as const);
@@ -928,7 +928,7 @@ Implement these persistence invariants:
 - `backlog.openFindings` and `backlog.actionable` are `null` when required evidence is stale, unavailable, or partial; otherwise they are the authoritative current-finding count. `blocked` counts blocked sources. Keep `awaitingApproval`, `awaitingInput`, `failed`, and `ambiguousEffects` null because this slice has not implemented those ledgers and cannot claim a zero.
 - `authority.automatic` is exactly `inspect` and `assess`; `individualApproval` names the existing guarded event operations; `approvedRule` is empty because Calendar rules are not shipped; `unavailable` names RSVP, invitation, attended-event cancellation, travel booking, and correspondence actions unavailable to this slice.
 - `validNextOperations` always includes `assess_calendar`; add `open_connections` for operator/reconnect recovery and `review_findings` when a current review has findings.
-- Do not write audit rows: review creation changes only Ilo-owned derived state and has no provider effect. The immutable review itself is the evidence artifact.
+- Do not write audit rows: review creation changes only nohmi-owned derived state and has no provider effect. The immutable review itself is the evidence artifact.
 
 - [ ] **Step 4: Run integration, service-adjacent tests, and API typecheck**
 
@@ -1183,7 +1183,7 @@ export function CalendarStewardshipPage() {
   return (
     <div className="calendar-stewardship-page">
       <header className="calendar-stewardship-page__header">
-        <div><Button asChild size="sm" variant="ghost"><Link to="/calendar"><ArrowLeftIcon aria-hidden="true" />Back to schedule</Link></Button><p className="eyebrow">Calendar Ilo</p><h2>Schedule health</h2><p>Evidence-bound review of source trust, conflicts, buffers, and tentative holds.</p></div>
+        <div><Button asChild size="sm" variant="ghost"><Link to="/calendar"><ArrowLeftIcon aria-hidden="true" />Back to schedule</Link></Button><p className="eyebrow">nohmi Calendar</p><h2>Schedule health</h2><p>Evidence-bound review of source trust, conflicts, buffers, and tentative holds.</p></div>
         <Button disabled={assess.isPending} onClick={() => assess.mutate()}>
           <RefreshIcon aria-hidden="true" />{assess.isPending ? "Assessing…" : "Assess calendar"}
         </Button>
@@ -1395,7 +1395,7 @@ Add this entry at the top of `docs/product/implementation-log.md`:
   into a healthy zero.
 - Added an authenticated Calendar schedule-health page and read-scoped typed API. It can assess and
   advise, but it cannot change events or provider state.
-- This is slice 1 of the approved Calendar Ilo target. Durable maintenance runs, `maintain_calendar`,
+- This is slice 1 of the approved nohmi Calendar target. Durable maintenance runs, `maintain_calendar`,
   MCP wiring, questions, reusable rules, collaboration stewardship, and travel routing are not
   claimed as shipped.
 ```

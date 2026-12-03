@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give each ilo account one verified SMS conversation that authorized agents can read and answer through two safe MCP tools backed by a shared Twilio toll-free number.
+**Goal:** Give each nohmi account one verified SMS conversation that authorized agents can read and answer through two safe MCP tools backed by a shared Twilio toll-free number.
 
-**Architecture:** Add Texting as a vertical domain: canonical contracts in `packages/domain`, five durable PostgreSQL tables and a repository in `packages/database`, all Twilio behavior behind `packages/connectors`, policy and orchestration in `apps/api`, a typed client shared by the web and MCP surfaces, and a human-only Settings panel. MCP remains stateless; Twilio webhooks enter through dedicated unauthenticated routes whose provider authentication is independent from ilo sessions.
+**Architecture:** Add Texting as a vertical domain: canonical contracts in `packages/domain`, five durable PostgreSQL tables and a repository in `packages/database`, all Twilio behavior behind `packages/connectors`, policy and orchestration in `apps/api`, a typed client shared by the web and MCP surfaces, and a human-only Settings panel. MCP remains stateless; Twilio webhooks enter through dedicated unauthenticated routes whose provider authentication is independent from nohmi sessions.
 
 **Tech Stack:** TypeScript 5.8, Zod 4, Drizzle/PostgreSQL 17, Hono, Twilio Programmable Messaging and Verify, React 19, TanStack Query, shadcn/Base UI, MCP SDK 1.29, Vitest, Testing Library, and Playwright.
 
@@ -141,7 +141,7 @@ export const textMessageSchema = z.object({
   id: idSchema,
   localDateTime: z.string().min(1),
   occurredAt: isoDateTimeSchema,
-  occurredAtSource: z.enum(["provider", "ilo"]),
+  occurredAtSource: z.enum(["provider", "nohmi"]),
   predictedSegments: z.int().positive().nullable(),
   sentAt: isoDateTimeSchema.nullable(),
   seriesId: z.uuid().nullable(),
@@ -1008,7 +1008,7 @@ Details may contain segment encoding/count, retry-after, a signed length token, 
 
 - [ ] **Step 4: Enforce receipt, state, envelope, and segment gates before persistence**
 
-`sendMessage(principal, input, requestedTimeZone, mutation)` performs this order: idempotency replay lookup; receipt signature/expiry/token/user/zone verification; locked connection/revision/epoch check; active/provider-ready/outbound-enabled check; API-owned identity/opt-out envelope; series label; Smart Encoding estimate; graduated stop; one-bubble/series check; rolling quotas; atomic reservation/audit/revision increment; provider call; durable result update. A graduated stop may append its redacted audit event, but it does not persist a message, consume the receipt or idempotency key, advance revision, or reserve quota. Any body change recomputes the segment class and invalidates both length tokens. The exact ordinary envelope is `ilo: {body}`. The first message in each consent epoch is `ilo: {body}\nReply STOP to unsubscribe.` A series uses `ilo (part/total): {body}` and adds the opt-out line to part one when required.
+`sendMessage(principal, input, requestedTimeZone, mutation)` performs this order: idempotency replay lookup; receipt signature/expiry/token/user/zone verification; locked connection/revision/epoch check; active/provider-ready/outbound-enabled check; API-owned identity/opt-out envelope; series label; Smart Encoding estimate; graduated stop; one-bubble/series check; rolling quotas; atomic reservation/audit/revision increment; provider call; durable result update. A graduated stop may append its redacted audit event, but it does not persist a message, consume the receipt or idempotency key, advance revision, or reserve quota. Any body change recomputes the segment class and invalidates both length tokens. The exact ordinary envelope is `nohmi: {body}`. The first message in each consent epoch is `nohmi: {body}\nReply STOP to unsubscribe.` A series uses `nohmi (part/total): {body}` and adds the opt-out line to part one when required.
 
 For 4–6 segments, return a signed `lengthReviewToken` until the unchanged body has non-`concise` content kind and a 1–240 character necessity. For 7–10, require the first token, then a second signed `exceptionalLengthToken`, and permit only `structured_data`, `requested_large_content`, or `safety_critical`. More than 10 always fails. Both tokens bind access-token ID, receipt hash, final body hash, segment class, content kind, and five-minute expiry. Do not persist the necessity.
 
@@ -1142,7 +1142,7 @@ POST   /v1/texting/messages
 
 Availability and all administration routes require `authenticate` plus `requireHuman`. Reading requires `texting:read`; sending requires `requireFeatureAccess("texting")`, which enforces `approved_rule`. Pass `X-Personal-OS-Timezone`, principal, request ID, and trusted client IP into service calls. Accept `Idempotency-Key` only on send and bound it to user/access-token/operation.
 
-- [ ] **Step 5: Register provider-authenticated webhook routes before ilo authentication**
+- [ ] **Step 5: Register provider-authenticated webhook routes before nohmi authentication**
 
 ```ts
 POST /webhooks/twilio/inbound
@@ -1150,7 +1150,7 @@ POST /webhooks/twilio/status
 POST /webhooks/twilio/events
 ```
 
-Register these routes whenever the complete provider configuration exists, even if `TEXTING_ENABLED=false`, so a rollout pause does not lose inbound messages or STOP/START events. Delegate raw requests to `TextingWebhookHandlers`. Do not attach ilo session/access-token middleware. Keep request IDs and secure headers, but do not allow the general JSON body helper to consume bodies before provider validation.
+Register these routes whenever the complete provider configuration exists, even if `TEXTING_ENABLED=false`, so a rollout pause does not lose inbound messages or STOP/START events. Delegate raw requests to `TextingWebhookHandlers`. Do not attach nohmi session/access-token middleware. Keep request IDs and secure headers, but do not allow the general JSON body helper to consume bodies before provider validation.
 
 - [ ] **Step 6: Add the typed Texting client**
 
@@ -1236,7 +1236,7 @@ Expected: FAIL because the two tools are not registered.
 `send_text_message` accepts only the Task 1 fields and no destination/provider field. Annotate `openWorldHint: true`, with no `readOnlyHint` or `idempotentHint`. The description must include:
 
 ```text
-Read the newest conversation immediately before every send. Ordinary replies are one bubble with no more than three short paragraphs: lead with the answer/action, omit greetings, filler acknowledgements, narration, repeated context, and sign-offs, use exact dates/numbers/actions, contain at most one question/action, and avoid Markdown tables/headings/emphasis/code fences or decorative punctuation. Prefer one segment, target one or two, treat three as the normal ceiling. Use short numbered lists only when sequence matters and normally no more than five items. Use a two- or three-part numbered series only for structured data or user-requested large content. Use full trusted or ilo-branded URLs, never shared public shorteners. Preserve intentional language/accessibility characters; use emoji only when meaningful and consistent with the user. Never send secrets, OTPs, access tokens, full financial account numbers, or unnecessary sensitive identifiers.
+Read the newest conversation immediately before every send. Ordinary replies are one bubble with no more than three short paragraphs: lead with the answer/action, omit greetings, filler acknowledgements, narration, repeated context, and sign-offs, use exact dates/numbers/actions, contain at most one question/action, and avoid Markdown tables/headings/emphasis/code fences or decorative punctuation. Prefer one segment, target one or two, treat three as the normal ceiling. Use short numbered lists only when sequence matters and normally no more than five items. Use a two- or three-part numbered series only for structured data or user-requested large content. Use full trusted or nohmi-branded URLs, never shared public shorteners. Preserve intentional language/accessibility characters; use emoji only when meaningful and consistent with the user. Never send secrets, OTPs, access tokens, full financial account numbers, or unnecessary sensitive identifiers.
 ```
 
 - [ ] **Step 5: Preserve graduated API errors as actionable tool results**
@@ -1299,7 +1299,7 @@ Review the added source for Base UI compatibility, project aliases, icon library
 - [ ] **Step 2: Write failing Testing Library coverage for all honest states**
 
 ```tsx
-it("verifies a consenting user and then shows the shared ilo sender", async () => {
+it("verifies a consenting user and then shows the shared nohmi sender", async () => {
   renderTextingPage({ connection: disconnectedConnection });
   await user.type(screen.getByLabelText("Mobile number"), "2125550123");
   await user.click(screen.getByRole("checkbox", { name: /I agree to receive conversational texts/i }));
@@ -1328,11 +1328,11 @@ In `texting-settings.md`, state the immediate job: “Connect or manage the one 
 
 - [ ] **Step 5: Implement setup and verification states**
 
-Use `Card` anatomy supplied by the existing Settings wrapper, `FieldGroup`/`Field`, country selection (`US`/`CA`), phone `Input`, consent `Checkbox`, official `InputOTP`, and pending buttons with `Spinner`. The consent copy identifies ilo, purpose/frequency, possible message/data rates, and STOP/HELP. Form errors use an adjacent destructive `Alert`; successful start/approval uses Sonner. Keep the already-active number visible while a replacement challenge is pending.
+Use `Card` anatomy supplied by the existing Settings wrapper, `FieldGroup`/`Field`, country selection (`US`/`CA`), phone `Input`, consent `Checkbox`, official `InputOTP`, and pending buttons with `Spinner`. The consent copy identifies nohmi, purpose/frequency, possible message/data rates, and STOP/HELP. Form errors use an adjacent destructive `Alert`; successful start/approval uses Sonner. Keep the already-active number visible while a replacement challenge is pending.
 
 - [ ] **Step 6: Implement active and blocked states**
 
-Active state shows the permanent ilo sender, masked personal number, active/provider state badge, verification time, and active token names carrying Texting scopes. `opted_out` renders an informational/warning `Alert` whose only recovery instruction is texting START from the handset. `sync_error` explains reads remain available and sends are blocked. `suspended` exposes no bypass. Loading uses `Skeleton`; API failure uses a retryable `Alert`.
+Active state shows the permanent nohmi sender, masked personal number, active/provider state badge, verification time, and active token names carrying Texting scopes. `opted_out` renders an informational/warning `Alert` whose only recovery instruction is texting START from the handset. `sync_error` explains reads remain available and sends are blocked. `suspended` exposes no bypass. Loading uses `Skeleton`; API failure uses a retryable `Alert`.
 
 - [ ] **Step 7: Implement rare and destructive controls**
 
@@ -1340,7 +1340,7 @@ Place change-number and disconnect controls in a labelled `Collapsible`. Use `Al
 
 - [ ] **Step 8: Wire availability and token scope UX through Integration-owned roots**
 
-Add Texting under the Settings “Automation” group before Agent access only when `getTextingAvailability().available` is true. A direct `?section=texting` URL redirects to Profile when unavailable. Add `texting:read`/`texting:write` labels to Agent access; selecting write automatically selects read, removing read removes write, and the Full ilo preset includes both.
+Add Texting under the Settings “Automation” group before Agent access only when `getTextingAvailability().available` is true. A direct `?section=texting` URL redirects to Profile when unavailable. Add `texting:read`/`texting:write` labels to Agent access; selecting write automatically selects read, removing read removes write, and the Full nohmi preset includes both.
 
 - [ ] **Step 9: Add focused shell tests and responsive acceptance**
 
@@ -1408,7 +1408,7 @@ export function createFakeTwilioTextingConnector(): TwilioTextingConnector {
 
 - [ ] **Step 2: Extend desktop/mobile Playwright acceptance**
 
-Add one flow that opens Settings → Texting, accepts consent, verifies `+1 212-555-0123` with `123456`, sees the shared ilo number and active state, and creates an agent token with both Texting scopes. Use Playwright's API request context with the displayed one-time agent token to read the newest empty conversation in `America/New_York`, send one concise proactive message with its receipt, poll the conversation, and assert the returned outbound message has canonical and localized timestamps. Return to Settings, verify a replacement number before it becomes active, exercise disconnect, and confirm conversation deletion requires its separate destructive dialog. Assert no horizontal overflow in desktop and mobile projects.
+Add one flow that opens Settings → Texting, accepts consent, verifies `+1 212-555-0123` with `123456`, sees the shared nohmi number and active state, and creates an agent token with both Texting scopes. Use Playwright's API request context with the displayed one-time agent token to read the newest empty conversation in `America/New_York`, send one concise proactive message with its receipt, poll the conversation, and assert the returned outbound message has canonical and localized timestamps. Return to Settings, verify a replacement number before it becomes active, exercise disconnect, and confirm conversation deletion requires its separate destructive dialog. Assert no horizontal overflow in desktop and mobile projects.
 
 - [ ] **Step 3: Document environment and MCP behavior**
 

@@ -12,7 +12,7 @@
 
 - Workspace access reports only observed agent authority and capability boundaries.
 - Configuration approvals happen in Settings; transaction, message, event, and task-item reviews remain in their operational workspace.
-- Completed workspaces never keep showing **Let the agent set up Ilo**.
+- Completed workspaces never keep showing **Let the agent set up nohmi**.
 - Failed or unavailable queries never become zero, ready, or not-allowed claims.
 - Existing domain APIs and mutations remain authoritative; Settings does not duplicate persistence logic.
 - The layout must work at 320 px with visible text labels and no horizontal overflow.
@@ -40,7 +40,7 @@ expect(screen.getByText("Mail").closest('[data-workspace-access-row="mail"]')).t
   "Can read and prepare changes",
 );
 expect(screen.queryByText("Mail readiness")).not.toBeInTheDocument();
-expect(screen.queryByText("Let the agent set up Ilo")).not.toBeInTheDocument();
+expect(screen.queryByText("Let the agent set up nohmi")).not.toBeInTheDocument();
 
 renderSettings("/settings?section=finances");
 expect(await screen.findByRole("heading", { name: "Finances settings" })).toBeVisible();
@@ -152,7 +152,7 @@ export function FinanceSettings() {
 }
 ```
 
-On activation success invalidate `domain-profile/finances`, `finance-guided-setup`, `finances/guided-setup`, `ilo-setup-plan/finances`, and `assistant-setup-status`. Label `monthly_review` and related preferences as guidance, never as a persisted schedule.
+On activation success invalidate `domain-profile/finances`, `finance-guided-setup`, `finances/guided-setup`, `nohmi-setup-plan/finances`, and `assistant-setup-status`. Label `monthly_review` and related preferences as guidance, never as a persisted schedule.
 
 - [ ] **Step 4: Remove the duplicate operational profile surface**
 

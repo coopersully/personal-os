@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ilo.local/schemas/tasks-tracking-classification-fixture.schema.json",
-  "title": "ilo Tasks and Tracking classification golden corpus",
+  "$id": "https://personal-os.local/schemas/tasks-tracking-classification-fixture.schema.json",
+  "title": "nohmi Tasks and Tracking classification golden corpus",
   "type": "object",
   "additionalProperties": false,
   "required": ["$schema", "classificationVersion", "description", "context", "cases", "version"],

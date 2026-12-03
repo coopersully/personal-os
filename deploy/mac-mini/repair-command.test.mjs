@@ -7,7 +7,7 @@ import { repairTasks } from "./commands.mjs";
 import { privateFile, validateRestoreReceipt, writePrivate } from "./safety.mjs";
 
 test("repair failure blocks activation and successful retry retains the release/data receipt", async () => {
-  const root = mkdtempSync(join(tmpdir(), "ilo-repair-command-test-"));
+  const root = mkdtempSync(join(tmpdir(), "personal-os-repair-command-test-"));
   const config = { revision: "a".repeat(40), images: { postgres: `sha256:${"b".repeat(64)}` } };
   const receipt = {
     status: "restored",

@@ -6,7 +6,7 @@
 
 ## Problem
 
-ilo's production alert channel pages on expected deployment behavior and sends a second email when
+nohmi's production alert channel pages on expected deployment behavior and sends a second email when
 an alarm recovers. Between July 27 and August 8, CloudWatch published 95 messages to the operations
 topic. The serial API deployment intentionally drains the only API task, so external health, target,
 CPU, and memory alarms report the planned gap as an incident. CPU, memory, and target alarms also
@@ -77,7 +77,7 @@ connector subscription alarms retain their existing actionable thresholds and al
 
 ### Deployment heartbeat and API availability composite
 
-The deployment script emits an aggregate `ilo/Deployments` metric named `ApiDeploymentInProgress`
+The deployment script emits an aggregate `<deployment namespace>` metric named `ApiDeploymentInProgress`
 with value `1` before it scales the API service to zero. A background heartbeat republishes `1` every
 30 seconds while the serial drain and rollout are active. Cleanup stops the heartbeat and publishes
 `0` on success and every handled failure path.

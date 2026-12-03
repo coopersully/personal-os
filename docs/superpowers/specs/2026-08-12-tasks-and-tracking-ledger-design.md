@@ -20,7 +20,7 @@ adopted on 2026-08-15.
 
 ## Decision summary
 
-ilo will have two sibling workspaces:
+nohmi will have two sibling workspaces:
 
 - **Tasks** is for finite things a person intends to do.
 - **Tracking** is for repeated observations, habits, routines, and personal measurements.
@@ -74,7 +74,7 @@ require `tasks:read`; reads require `tasks:read`, and all other mutations requir
 
 ## Problem
 
-ilo currently exposes tasks, reminders, goals, and motives as separate agent domains even though
+nohmi currently exposes tasks, reminders, goals, and motives as separate agent domains even though
 the distinctions are inconsistent:
 
 - tasks and reminders share one database table but have different API, authorization, and MCP
@@ -258,7 +258,7 @@ saving transitions.
 
 Frequency targets do not imply daily occurrences. “Three workouts per week” can remain an event log
 with one open weekly progress window; it does not generate seven opportunities and four synthetic
-failures. Occurrences are materialized only for check-ins the person actually asked ilo to present.
+failures. Occurrences are materialized only for check-ins the person actually asked nohmi to present.
 
 A durable **Check-in Occurrence** is created separately from any notification. Its lifecycle is:
 
@@ -356,14 +356,14 @@ preserved during migration and converted only when their intended task semantics
 
 | Evidence-informed principle | Product behavior | Guardrail |
 | --- | --- | --- |
-| Repetition in a stable context supports habit formation. | A habit can store an optional cue, place, or “after I…” context and reuse it in a short check-in. | ilo never claims a behavior is formed after a fixed number of days; reported formation times vary widely. |
-| Self-monitoring and goal setting can support behavior change. | Fast entry, visible history, clear targets, and descriptive progress are first-class. | Tracking is always optional and editable; ilo does not assume monitoring helps every person or behavior. |
+| Repetition in a stable context supports habit formation. | A habit can store an optional cue, place, or “after I…” context and reuse it in a short check-in. | nohmi never claims a behavior is formed after a fixed number of days; reported formation times vary widely. |
+| Self-monitoring and goal setting can support behavior change. | Fast entry, visible history, clear targets, and descriptive progress are first-class. | Tracking is always optional and editable; nohmi does not assume monitoring helps every person or behavior. |
 | Specific when/where plans can improve follow-through. | A tracker or task may record an implementation cue and turn it into a schedule suggestion. | The person reviews the suggestion; an agent does not silently impose routines. |
-| Frequent or long assessment increases burden. | A check-in asks one primary question by default, remembers sensible value defaults, and limits follow-ups. Quiet hours, pause, and batching are first-class. | Research thresholds from intensive assessment studies are design signals, not universal limits for ilo. |
+| Frequent or long assessment increases burden. | A check-in asks one primary question by default, remembers sensible value defaults, and limits follow-ups. Quiet hours, pause, and batching are first-class. | Research thresholds from intensive assessment studies are design signals, not universal limits for nohmi. |
 | Real self-tracking includes lapses and resumption. | Pause, resume, skip, backfill, and change-target flows are ordinary actions with preserved history. | No shame copy, reset punishment, or fabricated negative entry. |
 | Streaks can motivate but a broken highlighted streak can reduce engagement. | Streak display is opt-in and may offer a transparent repair rule. | Counts and trends remain available without streaks; repair never alters source entries. |
 | Personal observations vary in structure and precision. | Each custom tracker uses one typed primary value with an optional note and attachments. System configurations add supplemental fields only where needed. | Estimated values are labelled estimated; imported or device-derived data is not presented as diagnosis or clinical-grade truth. |
-| Goal adjustment can be adaptive. | Goals can be revised, paused, or retired with a reason and intact history. | ilo does not equate target revision with failure. |
+| Goal adjustment can be adaptive. | Goals can be revised, paused, or retired with a reason and intact history. | nohmi does not equate target revision with failure. |
 
 ## Illustrative tracker configurations
 
@@ -380,7 +380,7 @@ Example: “Did I take a walk after lunch?” with a target of four times per we
 
 An interval across midnight with optional fields for perceived quality, awakenings, and notes. A
 morning check-in can prefill a likely interval but the person confirms it. Imported device sessions
-retain their source and can coexist with a subjective diary; ilo does not silently merge them into a
+retain their source and can coexist with a subjective diary; nohmi does not silently merge them into a
 single supposedly exact value.
 
 ### Event log
@@ -397,18 +397,18 @@ A number, duration, rating, or range with unit and optional note. Example: cups 
 minutes, or energy from one to five. The UI makes the scale definition visible so a later rating has
 the same meaning.
 
-## ilo's superpowers
+## nohmi's superpowers
 
-The ledger becomes more useful when ilo can act across capture, prompting, and retrieval while
+The ledger becomes more useful when nohmi can act across capture, prompting, and retrieval while
 remaining faithful to the person's records.
 
 1. **Natural-language capture with confirmation.** “I need to send the invoice this week,” “ask me
    about sleep every morning,” and “track what I eat” become previews of a task or tracker before the
    material write when interpretation is uncertain.
-2. **Durable conversational check-ins.** ilo can find open occurrences, ask the configured short
+2. **Durable conversational check-ins.** nohmi can find open occurrences, ask the configured short
    question, record the exact response, and safely retry without creating duplicates. A conversation
    is a delivery channel, not the schedule of record.
-3. **Precise personal queries.** ilo can answer “what did I eat yesterday?”, “how many workouts did I
+3. **Precise personal queries.** nohmi can answer “what did I eat yesterday?”, “how many workouts did I
    log this month?”, and “what do I still need to do this week?” with time zone, window, source, and
    missing-data semantics intact.
 4. **Honest summaries.** Counts, averages, ranges, period comparisons, and correlations state sample
@@ -416,11 +416,11 @@ remaining faithful to the person's records.
    causation.
 5. **Low-friction correction.** “That was Tuesday, not today” or “I slept until 7:30” creates a
    traceable correction through the same interface.
-6. **Schedule suggestions from actual use.** ilo can notice repeated deferrals, nonresponses, or
+6. **Schedule suggestions from actual use.** nohmi can notice repeated deferrals, nonresponses, or
    entries at a different time and propose a new window. It does not change the schedule until the
    person approves it.
 7. **Cross-workspace context without type confusion.** A goal may connect tasks and trackers, and
-   Today can prioritize both. ilo still completes tasks and records entries through distinct domain
+   Today can prioritize both. nohmi still completes tasks and records entries through distinct domain
    operations.
 
 ## Agent and MCP contract
@@ -496,36 +496,36 @@ deduplication, aggregation, authorization, and audit behavior.
 
 ### “Remind me to do this tomorrow at 7 pm”
 
-ilo previews a Task scheduled for 7:00 p.m. in the person's current time zone with a prompt at the
+nohmi previews a Task scheduled for 7:00 p.m. in the person's current time zone with a prompt at the
 same time. Confirmation creates the task and prompt. Completing the task closes the commitment;
 delivery history remains diagnostic.
 
-If the person says only “I need to do this tomorrow at 7,” ilo creates the scheduled task and
+If the person says only “I need to do this tomorrow at 7,” nohmi creates the scheduled task and
 follows the person's reviewed default for timed-task notifications. The preview always makes the
 presence or absence of a prompt explicit.
 
 ### “I need to do this sometime this week”
 
-ilo creates a Task with a due window ending at the person's end of week, without inventing an exact
+nohmi creates a Task with a due window ending at the person's end of week, without inventing an exact
 appointment. Today can surface it increasingly near the end of the window without pretending it was
 scheduled for a specific hour.
 
 ### “Check in about my sleep every morning”
 
-ilo previews a Sleep Diary tracker, morning local-time window, requested fields, and prompt. Each
+nohmi previews a Sleep Diary tracker, morning local-time window, requested fields, and prompt. Each
 morning generates a durable occurrence. The answer records an overnight interval; ignoring the
 prompt expires the occurrence without recording zero sleep.
 
 ### “Track what I eat” as an ordinary event log
 
-ilo creates a generic event-log tracker named by the person. “Lunch was leftover curry” records the
+nohmi creates a generic event-log tracker named by the person. “Lunch was leftover curry” records the
 description and time using the same primitives as any other event log. This does not activate a
 food-specific application, nutrition model, or calorie workflow. A later photograph or nutrient
 estimate is source-labelled and reviewable rather than silently treated as ground truth.
 
 ### “Work out three times a week”
 
-ilo creates a Habit tracker with a check-off primary value and a weekly count target. The person
+nohmi creates a Habit tracker with a check-off primary value and a weekly count target. The person
 can log three workouts on any days; the model does not create seven daily failures.
 
 ## Architecture and ownership
@@ -573,7 +573,7 @@ mixed sources and duplicate exclusions.
 - Entries, corrections, prompt deliveries, agent reads/writes, and imports are auditable.
 - Export and deletion include definitions, entries, source metadata, and attachments. Soft deletion
   precedes irreversible purge.
-- ilo does not diagnose sleep disorders, eating disorders, mental health conditions, or medical
+- nohmi does not diagnose sleep disorders, eating disorders, mental health conditions, or medical
   causes from ledger data.
 - It does not infer `not_completed` from silence, treat model-extracted values as facts, or treat a
   wearable estimate as clinical measurement.
@@ -690,7 +690,7 @@ repository tests. As of 2026-08-12 no production release or observation claim is
 
 ## Refinement findings incorporated
 
-The first refinement pass reconciled the product with ilo's current contracts. It added task
+The first refinement pass reconciled the product with nohmi's current contracts. It added task
 occurrences, source-scoped tracking grants, revision-safe mutations, explicit compatibility behavior,
 and a separation between prompts, deliveries, and underlying commitments.
 
@@ -707,14 +707,14 @@ identity/deduplication.
   multi-field forms are out of scope for v1.
 - Tracking v1 has no food-specific vertical. Food works through the same generic event-log shape as
   any other subject; food databases, nutrient modeling, and calorie workflows are out of scope.
-- Agent check-ins are channel-agnostic in the domain. The first implementation should use ilo's
+- Agent check-ins are channel-agnostic in the domain. The first implementation should use nohmi's
   existing in-product agent/notification path before adding external channels.
 - Tracker goals support count, sum, average, duration, range, and manually assessed outcomes first;
   arbitrary formulas are out of scope.
 - Correlation is descriptive and opt-in. Predictive recommendations or causal claims are out of
   scope.
 - A tracker asks one primary question. A system configuration may reveal its optional supplemental
-  fields after the primary answer. There is no universal hard cap on daily check-ins, but ilo warns
+  fields after the primary answer. There is no universal hard cap on daily check-ins, but nohmi warns
   before creating a high-burden schedule and requires confirmation to increase prompt frequency.
 
 ## Research basis
@@ -759,5 +759,5 @@ The redesign succeeds when a person can understand the model without product exp
 - something to observe repeatedly belongs in Tracking;
 - a reminder merely brings either one to attention;
 - Today shows what needs attention now;
-- ilo can reliably capture, check in, correct, and answer questions without exaggerating what the
+- nohmi can reliably capture, check in, correct, and answer questions without exaggerating what the
   data says.

@@ -1149,6 +1149,20 @@
       "when": 1794585600016,
       "tag": "0156_phone_free_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1796262803374,
+      "tag": "0157_mail_rule_default_naming",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1796263946131,
+      "tag": "0158_gmail_subscription_identity_v2",
+      "breakpoints": true
     }
   ]
 }

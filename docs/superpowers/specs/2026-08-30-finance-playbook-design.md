@@ -1,4 +1,4 @@
-# Ilo Finance playbook
+# nohmi Finance playbook
 
 - Status: Approved and implemented
 - Version: `1.1.0` (rubric, ledger rules, alert tiers and dated limits added November 13, 2026)

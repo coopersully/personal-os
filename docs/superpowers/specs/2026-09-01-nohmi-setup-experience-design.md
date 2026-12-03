@@ -7,7 +7,7 @@
 
 Redesign setup as a quiet, mobile-first extension of the authentication experience. The flow should feel lightweight and centered, preserve the existing setup state and integrations, and use the shared shadcn-based components already established in the app.
 
-The public product name is always written **`nohmi`**. It is never title-cased or capitalized. Existing user-visible `Nomi` and `Ilo` branding is a regression and must be corrected wherever the setup work touches shared brand surfaces.
+The public product name is always written **`nohmi`**. It is never title-cased or capitalized. Existing user-visible former branding is a regression and must be corrected wherever the setup work touches shared brand surfaces.
 
 ## User outcome
 
@@ -35,7 +35,7 @@ The user can:
 Do not mechanically rename internal or compatibility identifiers that are not user-visible. The following may remain when changing them would break compatibility or exceed this project:
 
 - the repository and internal system identifier `personal-os`;
-- legacy protocol and storage identifiers such as `ilo://`, `ui://ilo`, `$ilo-setup`, migrations, headers, or persisted keys;
+- the then-current protocol identifiers, setup artifact, migrations, headers, and persisted keys;
 - historical references that explicitly document the old product name.
 
 Where a compatibility identifier becomes visible to a user, render it through a public `nohmi` label.
@@ -207,7 +207,7 @@ No database migration or public API change is expected.
 
 ## Copy guidelines
 
-- Write `nohmi`, never `Nomi`, `Nohmi`, or `Ilo`, in current product-facing copy.
+- Write `nohmi`, never a capitalized spelling or former name, in current product-facing copy.
 - Use sentence case.
 - Prefer short, human instructions over setup jargon.
 - Name providers and consequences directly.

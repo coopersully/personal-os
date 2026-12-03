@@ -10,7 +10,7 @@
 
 ## Summary
 
-Rename the product from **ilo** to **nohmi** and establish one enforceable brand
+Rename the product from **nohmi** to **nohmi** and establish one enforceable brand
 system for the web app, desktop app, product copy, documentation, and future UI
 work. The system keeps shadcn/ui's neutral, component-led grammar and removes
 decorative borders, shadows, gradients, blur, and glass. The experience gains
@@ -144,7 +144,7 @@ The following become **nohmi**:
   release documentation.
 - Tests and fixtures that assert user-visible copy.
 
-Historical records may retain **ilo** when rewriting them would misrepresent a
+Historical records may retain **nohmi** when rewriting them would misrepresent a
 past decision. A short note can identify nohmi as the current name.
 
 ### Preserve internally
@@ -470,7 +470,7 @@ Extend deterministic checks to reject new brand drift:
 - Feature-level overrides of `primary`, `accent`, `ring`, or sidebar theme roles.
 - Parallel primitives for Card, Item, Alert, Empty, Field, Sidebar, overlay, or
   toast behavior.
-- Public user-facing uses of **ilo** after the rebrand allowlist is applied.
+- Public user-facing uses of **nohmi** after the rebrand allowlist is applied.
 
 The checks allow documented functional exceptions such as chart data, a flat
 modal scrim, focus indicators, high-contrast outlines, and historical records.
@@ -499,7 +499,7 @@ states.
 - Extend the theme-token contract to validate light/dark contrast, equivalent
   neutral hierarchy, and material foreground/surface pairs.
 - Add a style-contract check for forbidden shadows, gradients, blur, glass, raw
-  feature colors, and unapproved public **ilo** copy.
+  feature colors, and unapproved public **nohmi** copy.
 - Add focused Testing Library coverage for the branded shell, authentication,
   sidebar, reference components, and accessible names.
 - Update existing tests that intentionally assert user-visible product naming.

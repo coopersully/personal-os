@@ -4615,25 +4615,23 @@ describe.sequential("Personal OS API", () => {
       .returning();
     if (!account) throw new Error("Gmail push account was not created.");
     const privacyKey = Buffer.alloc(32, 1).toString("base64");
+    const hashMailbox = (namespace: string, email = "push-mailbox@example.com") =>
+      createHmac(
+        "sha256",
+        Buffer.from(
+          hkdfSync("sha256", Buffer.from(privacyKey, "base64"), Buffer.alloc(0), namespace, 32),
+        ),
+      )
+        .update(email)
+        .digest("hex");
+    const previousHash = hashMailbox("ilo/connector-notification/remote-identity/v1");
+    const currentHash = hashMailbox("personal-os/connector-notification/remote-identity/v2");
     await database.db.insert(connectorSubscriptions).values({
       accountId: account.id,
       kind: "gmail_mailbox",
       provider: "google",
       providerCursor: "100",
-      remoteIdentityHash: createHmac(
-        "sha256",
-        Buffer.from(
-          hkdfSync(
-            "sha256",
-            Buffer.from(privacyKey, "base64"),
-            Buffer.alloc(0),
-            "ilo/connector-notification/remote-identity/v1",
-            32,
-          ),
-        ),
-      )
-        .update("push-mailbox@example.com")
-        .digest("hex"),
+      remoteIdentityHash: previousHash,
       status: "active",
     });
     const envelope = (emailAddress: string, historyId: string) => ({
@@ -4658,6 +4656,15 @@ describe.sequential("Personal OS API", () => {
         .from(connectorSyncTriggers)
         .where(eq(connectorSyncTriggers.accountId, account.id)),
     ).resolves.toEqual([expect.objectContaining({ notificationCount: 1, reason: "notification" })]);
+    await expect(
+      database.db
+        .select({
+          previous: connectorSubscriptions.remoteIdentityHash,
+          current: connectorSubscriptions.remoteIdentityHashV2,
+        })
+        .from(connectorSubscriptions)
+        .where(eq(connectorSubscriptions.accountId, account.id)),
+    ).resolves.toEqual([{ previous: previousHash, current: currentHash }]);
     const duplicate = await request("/v1/connectors/google/gmail/notifications", {
       auth: "none",
       body: envelope("push-mailbox@example.com", "101"),
@@ -4670,12 +4677,33 @@ describe.sequential("Personal OS API", () => {
         .from(connectorSyncTriggers)
         .where(eq(connectorSyncTriggers.accountId, account.id)),
     ).resolves.toEqual([{ notificationCount: 1 }]);
+    await database.db
+      .update(connectorSubscriptions)
+      .set({
+        remoteIdentityHashV2: hashMailbox(
+          "personal-os/connector-notification/remote-identity/v2",
+          "unknown@example.com",
+        ),
+      })
+      .where(eq(connectorSubscriptions.accountId, account.id));
     const unknown = await request("/v1/connectors/google/gmail/notifications", {
       auth: "none",
       body: envelope("unknown@example.com", "102"),
       headers: { authorization: "Bearer valid-pubsub-token" },
     });
     expect(unknown.status).toBe(404);
+    const replayAfterRollback = await request("/v1/connectors/google/gmail/notifications", {
+      auth: "none",
+      body: envelope("push-mailbox@example.com", "101"),
+      headers: { authorization: "Bearer valid-pubsub-token" },
+    });
+    expect(replayAfterRollback.status).toBe(204);
+    await expect(
+      database.db
+        .select({ current: connectorSubscriptions.remoteIdentityHashV2 })
+        .from(connectorSubscriptions)
+        .where(eq(connectorSubscriptions.accountId, account.id)),
+    ).resolves.toEqual([{ current: currentHash }]);
     const unauthorized = await request("/v1/connectors/google/gmail/notifications", {
       auth: "none",
       body: envelope("push-mailbox@example.com", "102"),
@@ -5083,7 +5111,6 @@ describe.sequential("Personal OS API", () => {
       },
       db: database.db,
     });
-    expect((await betaApp.request("/health/ready")).headers.get("x-ilo-drain-protocol")).toBeNull();
     const signUp = (email: string, inviteCode?: string) =>
       betaApp.request("/v1/auth/register", {
         body: JSON.stringify({
@@ -5547,12 +5574,10 @@ describe.sequential("Personal OS API", () => {
     expect(await payload(live)).toEqual({
       status: "ok",
     });
-    expect(live.headers.get("x-ilo-drain-protocol")).toBeNull();
     const ready = await request("/health/ready", { auth: "none" });
     expect(await payload(ready)).toEqual({
       status: "ready",
     });
-    expect(ready.headers.get("x-ilo-drain-protocol")).toBe("quiesce-v1");
     expect(ready.headers.get("cache-control")).toBe("no-store");
     const openApiDocument = await payload(await request("/openapi.json", { auth: "none" }));
     expect(openApiDocument.servers).toEqual([{ url: "https://api.example.com" }]);

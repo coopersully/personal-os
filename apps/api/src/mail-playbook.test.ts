@@ -13,7 +13,7 @@ describe("Mail stewardship playbook", () => {
     ]);
     expect(MAIL_PLAYBOOK.automatic).toEqual([
       "inspect",
-      "reconcile_ilo_state",
+      "reconcile_nohmi_state",
       "deduplicate_questions",
       "publish_review",
     ]);

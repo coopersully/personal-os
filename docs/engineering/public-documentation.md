@@ -179,7 +179,7 @@ review, not just these pages.
 [PR #237 — Add public product and policy pages](https://github.com/coopersully/personal-os/pull/237)
 merged on October 11 at `933e5b8cf52abc908711e5910f8c3b161b975f52`. Its final source head
 `b4511c839de50a8baadfa79602a865947ed357c7` has successful repository-contract, lint,
-Node-quality, browser-acceptance, macOS/Windows desktop, Terraform, and required CI checks.
+Node-quality, browser-acceptance, macOS/Windows desktop, and required CI checks.
 These final hosted results supersede the incomplete branch-verification status in the dated
 attempts below. They do not turn those earlier attempts into passes or establish production
 publication, installed-PWA acceptance, live messaging behavior, or provider approval.

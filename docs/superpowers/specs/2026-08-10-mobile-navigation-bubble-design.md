@@ -6,7 +6,7 @@
 
 ## Context
 
-At widths of 900 px and below, ilo currently exposes three navigation
+At widths of 900 px and below, nohmi currently exposes three navigation
 mechanisms: a top-left hamburger button, a five-item bottom navigation bar, and
 the sidebar drawer reached from the hamburger. This repeats destinations and
 leaves less room for the page body.

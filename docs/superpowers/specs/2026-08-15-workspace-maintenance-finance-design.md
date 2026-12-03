@@ -6,18 +6,18 @@
 
 ## Goal
 
-Give every ilo workspace a predictable maintenance contract while shipping Finances as the first
+Give every nohmi workspace a predictable maintenance contract while shipping Finances as the first
 complete implementation. An authorized MCP client should be able to express only the intent
-`maintain finances`; ilo must inspect current state, perform every action allowed by the approved
+`maintain finances`; nohmi must inspect current state, perform every action allowed by the approved
 rulebook, isolate genuine uncertainty, prepare consequential proposals, verify the result, and
 return an honest health assessment.
 
-The MCP client is not part of the implementation. Ilo does not configure, schedule, or rely on any
+The MCP client is not part of the implementation. nohmi does not configure, schedule, or rely on any
 external host. Correctness, progress, authorization, recovery, and auditability remain server-owned.
 
 ## Problem
 
-Ilo currently exposes useful low-level Finance reads and one categorization preview, but no
+nohmi currently exposes useful low-level Finance reads and one categorization preview, but no
 authoritative operating loop. A client must decide which tools to call, paginate the ledger, order
 work, remember progress, interpret confidence, and verify the result. Different clients can reach
 different outcomes, and an interrupted run has no durable checkpoint.
@@ -317,7 +317,7 @@ rebalances category limits simply to make current spending appear healthy.
 
 ## Financial-health assessment
 
-Ilo reports data confidence separately from financial health. Missing or stale evidence lowers
+nohmi reports data confidence separately from financial health. Missing or stale evidence lowers
 confidence and may make an assessment provisional or unavailable; it does not silently count as a
 negative financial outcome.
 
@@ -355,10 +355,10 @@ Each dimension returns a rating, evidence, missing inputs, trend, and next actio
 The structure adapts the Financial Health Network's Spend, Save, Borrow, and Plan indicators. FINRA
 guidance grounds cash flow, net worth, high-interest debt, and emergency reserves. Investor.gov
 guidance grounds time horizon, regular contributions, diversification, allocation, and fee
-awareness. Ilo labels the result as its own evidence-based assessment, not a validated score,
+awareness. nohmi labels the result as its own evidence-based assessment, not a validated score,
 fiduciary recommendation, credit decision, or promise of investment performance.
 
-The validated CFPB Financial Well-Being Scale remains a separate optional assessment. Ilo preserves
+The validated CFPB Financial Well-Being Scale remains a separate optional assessment. nohmi preserves
 the exact questionnaire and scoring method and does not blend its subjective 0–100 result into the
 objective Finance assessment. The Finance profile records goals, motives, emergency-reserve target,
 budget style, savings priorities, debt strategy, investment horizon, and risk preferences. Missing
@@ -414,7 +414,7 @@ global queue is a projection only; Finance owns every decision and mutation.
 
 ## Client-agnostic contract
 
-Ilo does not create or manage external schedules, prompts, or automations. Any authorized MCP host
+nohmi does not create or manage external schedules, prompts, or automations. Any authorized MCP host
 may invoke the tools manually or on its own schedule. Tool descriptions and structured results are
 self-contained so a natural-language request such as `maintain finances`, `maintain finances for
 August`, or `clean up this transaction` is sufficient for a capable host to select the intended

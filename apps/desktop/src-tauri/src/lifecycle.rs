@@ -52,7 +52,7 @@ pub async fn forward(app: &tauri::AppHandle, value: Value) {
     let _ = app.emit("desktop-action", ());
 }
 pub fn deep_link(app: &tauri::AppHandle, url: url::Url) {
-    if url.scheme() != "ilo" || !url.username().is_empty() || url.password().is_some() {
+    if url.scheme() != "nohmi" || !url.username().is_empty() || url.password().is_some() {
         return;
     }
     let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();

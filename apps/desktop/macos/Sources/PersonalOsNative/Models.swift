@@ -1,6 +1,25 @@
 import CryptoKit
 import Foundation
 
+enum NativePreference: String, CaseIterable {
+  case serverFingerprint = "native.serverFingerprint"
+  case identityFingerprint = "native.identityFingerprint"
+  case notificationLedger = "notificationLedger.v1"
+
+  var key: String { "personal-os." + rawValue }
+
+  static func migrate(in defaults: UserDefaults) {
+    for preference in allCases {
+      let legacyKey = "ilo." + preference.rawValue
+      guard let legacyValue = defaults.object(forKey: legacyKey) else { continue }
+      if defaults.object(forKey: preference.key) == nil {
+        defaults.set(legacyValue, forKey: preference.key)
+      }
+      defaults.removeObject(forKey: legacyKey)
+    }
+  }
+}
+
 struct NotificationPreferences: Codable {
   var enabled = false
   var tasks = true

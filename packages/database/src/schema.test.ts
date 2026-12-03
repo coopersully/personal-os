@@ -550,6 +550,8 @@ describe("database schema contracts", () => {
       "0154_today_weekly_preference",
       "0155_today_dashboard_notices",
       "0156_phone_free_conversations",
+      "0157_managed_mail",
+      "0158_managed_mail_notices",
     ]);
   });
 

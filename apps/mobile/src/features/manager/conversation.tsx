@@ -151,8 +151,33 @@ function Conversation({ focused }: { focused: boolean }) {
   });
   const proposals = weeklyOpen && !weekly.isError ? weeklyProposals(weekly.data) : [];
   const [decision, setDecision] = useState<DecisionContext | null>(null);
+  const [taggedThread, setTaggedThread] = useState<string>(
+    () => buffer.read().decision?.key.match(/^mail-decision:([^@]+)@/)?.[1] ?? "",
+  );
+  useEffect(() => {
+    if (!owner || Platform.OS !== "web" || typeof window === "undefined") return;
+    const host = window as Window & {
+      nohmiMailDecisionChat?: { threadId: string; version: number; title: string };
+    };
+    const consume = () => {
+      const tag = host.nohmiMailDecisionChat;
+      if (!tag) return;
+      delete host.nohmiMailDecisionChat;
+      setTaggedThread(tag.threadId);
+      buffer.link({
+        key: `mail-decision:${tag.threadId}@${tag.version}`,
+        id: `managed-mail:${owner}:${tag.threadId}:${tag.version}`,
+        label: tag.title,
+      });
+    };
+    consume();
+    window.addEventListener("nohmi:mail-decision-chat", consume);
+    return () => window.removeEventListener("nohmi:mail-decision-chat", consume);
+  }, [buffer, owner]);
   const linked =
-    !!decision && !draft.detached && (!draft.text.trim() || draft.decision?.key === decision.key);
+    !!decision &&
+    !draft.detached &&
+    (draft.decision ? draft.decision.key === decision.key : !draft.text.trim());
   function anchor() {
     const ref = currentDecision.current;
     return ref && decision
@@ -165,7 +190,7 @@ function Conversation({ focused }: { focused: boolean }) {
       : null;
   }
   function change(value: string) {
-    buffer.change(value, linked ? anchor() : null, proposals);
+    buffer.change(value, draft.decision ?? (linked ? anchor() : null), proposals);
   }
   async function send() {
     if (!ready) return;
@@ -210,7 +235,7 @@ function Conversation({ focused }: { focused: boolean }) {
           await api.acceptWeeklyFollowUp(current.periodStart, current.kind);
           message.applied = true;
           void client.invalidateQueries({ queryKey: ["tasks"] });
-        } else {
+        } else if (!draft.decision?.id.startsWith("managed-mail:")) {
           const result = await answerFinanceDecisionReply(
             message.text,
             draft.decision,
@@ -495,6 +520,7 @@ function Conversation({ focused }: { focused: boolean }) {
               {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
             >
               <FinanceDecisions
+                preferredMailThread={taggedThread}
                 replyRef={currentDecision}
                 onDecision={setDecision}
                 joined={linked}

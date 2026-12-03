@@ -1,0 +1,424 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import {
+  calendarAccounts,
+  createDatabaseClient,
+  type DatabaseClient,
+  mailboxes,
+  mailDrafts,
+  mailMessages,
+  mailThreads,
+  migrateDatabase,
+  users,
+} from "@personal-os/database";
+import { createManagedMailListSchema, upsertManagedMailDecisionSchema } from "@personal-os/domain";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
+import type { ConnectedMailGateway } from "./connector-service.js";
+import { createMailService } from "./mail-service.js";
+import type { Principal } from "./types.js";
+
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Expected the Mail fixture to exist.");
+  return value;
+}
+describe.sequential("managed Mail", () => {
+  let container: StartedPostgreSqlContainer,
+    client: DatabaseClient,
+    owner: Principal,
+    other: Principal,
+    accountId: string,
+    service: ReturnType<typeof createMailService>;
+  let current = new Date("2026-03-07T23:00:00Z");
+  const send = vi.fn(async () => {});
+  const gateway: ConnectedMailGateway = { send, update: vi.fn() };
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine")
+      .withTmpFs({ "/var/lib/postgresql/data": "rw,size=256m" })
+      .withDatabase("personal_os")
+      .withUsername("personal_os")
+      .withPassword("personal_os")
+      .start();
+    client = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(client.db, resolve("packages/database/migrations"));
+    const people = await client.db
+      .insert(users)
+      .values(
+        ["owner", "other"].map((name) => ({
+          email: `${name}@example.com`,
+          passwordHash: "fixture",
+          displayName: name,
+          planningTimezone: "America/New_York",
+        })),
+      )
+      .returning();
+    function principal(userId: string): Principal {
+      return {
+        userId,
+        actorId: userId,
+        actorType: "user",
+        scopes: new Set(["mail:read", "mail:write"]),
+      };
+    }
+    owner = principal(required(people[0]).id);
+    other = principal(required(people[1]).id);
+    [accountId] = (
+      await client.db
+        .insert(calendarAccounts)
+        .values({
+          userId: owner.userId,
+          provider: "google",
+          label: "Mail",
+          email: "owner@example.com",
+          mailEnabled: true,
+        })
+        .returning()
+    ).map((r) => r.id) as [string];
+    await client.db.insert(mailboxes).values({
+      accountId,
+      provider: "google",
+      userId: owner.userId,
+      name: "Inbox",
+      role: "inbox",
+      remoteMailboxId: "inbox",
+    });
+    service = createMailService({
+      db: client.db,
+      gateway,
+      now: () => current,
+      reviewSigningKey: "test",
+    });
+  }, 60_000);
+  afterAll(async () => {
+    await client?.close();
+    await container?.stop();
+  });
+  async function fixture(sender = "fixture@example.com") {
+    const from = { name: null, address: sender };
+    const [thread] = await client.db
+      .insert(mailThreads)
+      .values({
+        userId: owner.userId,
+        accountId,
+        provider: "google",
+        remoteThreadId: randomUUID(),
+        subject: "Review this",
+        bodyText: "Message",
+        from,
+        snippet: "Message",
+        receivedAt: current,
+        remoteMailboxIds: ["inbox"],
+      })
+      .returning();
+    const [msg] = await client.db
+      .insert(mailMessages)
+      .values({
+        threadId: required(thread).id,
+        remoteMessageId: randomUUID(),
+        from,
+        receivedAt: current,
+        bodyText: "Message",
+      })
+      .returning();
+    const input = upsertManagedMailDecisionSchema.parse({
+      sourceMessageId: required(msg).id,
+      sourceThreadRevision: required(thread).updatedAt.toISOString(),
+      expectedVersion: 0,
+      title: "Review",
+      summary: "Reply requested",
+      evidence: "Latest source asks for a reply",
+      category: "reply",
+      candidates: [
+        {
+          id: "yes",
+          label: "Yes",
+          segments: [
+            { kind: "text", value: "Yes, " },
+            { kind: "freeform", value: "" },
+          ],
+        },
+      ],
+    });
+    return { thread: required(thread), msg: required(msg), input };
+  }
+  it("keeps active local list membership and expiry independent of the provider inbox", async () => {
+    const { thread, msg, input } = await fixture();
+    const { lists } = await service.managed.state(owner.userId);
+    expect(lists.map((l) => l.title).sort()).toEqual([
+      "Needs action",
+      "Unsubscribe from",
+      "Waiting for follow-up",
+    ]);
+    const waiting = required(lists.find((l) => l.kind === "waiting"));
+    const agent = { ...owner, actorType: "agent" as const };
+    await service.managed.link(agent, waiting.id, msg.id);
+    expect((await service.navigationCounts(owner.userId)).all).toBe(0);
+    expect(
+      await service.listThreads(owner.userId, { mailboxRole: "inbox", limit: 10 }),
+    ).toHaveLength(0);
+    expect(
+      await service.listThreads(owner.userId, { mailboxRole: "inbox", query: "Review", limit: 10 }),
+    ).toHaveLength(1);
+    await expect(service.managed.link(other, waiting.id, msg.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await service.managed.updateList(owner, waiting.id, { enabled: false });
+    expect((await service.navigationCounts(owner.userId)).all).toBe(1);
+    const custom = await service.managed.createList(
+      agent,
+      createManagedMailListSchema.parse({ title: "Travel" }),
+    );
+    current = new Date(current.getTime() + 3600000);
+    expect((await service.managed.link(agent, custom.id, msg.id)).expiresAt).toBe(custom.expiresAt);
+    const missed = await service.managed.readList(owner.userId, custom.id, true, custom.updatedAt);
+    expect(missed.read).toBe(false);
+    const changed = await service.managed.readList(owner.userId, custom.id, true, missed.updatedAt);
+    expect(changed.read).toBe(true);
+    expect((await service.managed.link(agent, custom.id, msg.id)).read).toBe(true);
+    const quiet = await service.managed.upsert(agent, thread.id, { ...input, category: "receipt" });
+    expect((await service.managed.state(owner.userId)).decisions).not.toContainEqual(quiet);
+    expect((await service.navigationCounts(owner.userId)).all).toBe(0);
+    await service.managed.upsert(agent, thread.id, {
+      ...input,
+      consequential: true,
+      expectedVersion: quiet.version,
+    });
+    expect((await service.navigationCounts(owner.userId)).all).toBe(1);
+  });
+  it("preserves owner edits, wakes for consequential evidence and sends a reviewed revision once", async () => {
+    const { thread, input } = await fixture();
+    const managed = service.managed;
+    const first = await managed.upsert(owner, thread.id, input);
+    await expect(
+      managed.send(
+        owner.userId,
+        thread.id,
+        { expectedVersion: first.version, candidateId: "yes", body: "Yes" },
+        async () => {},
+      ),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const edits = [
+      { id: "yes", label: "Yes", segments: [{ kind: "text" as const, value: "Yes, Friday." }] },
+    ];
+    const edited = await managed.change(owner.userId, thread.id, {
+      action: "edit",
+      expectedVersion: first.version,
+      candidates: edits,
+    });
+    const asleep = await managed.change(owner.userId, thread.id, {
+      action: "snooze",
+      expectedVersion: edited.version,
+    });
+    expect(asleep.snoozedUntil).toBe("2026-03-08T05:00:00.000Z");
+    current = new Date(current.getTime() + 1000);
+    const [msg] = await client.db
+      .insert(mailMessages)
+      .values({
+        threadId: thread.id,
+        remoteMessageId: randomUUID(),
+        from: thread.from,
+        receivedAt: current,
+        bodyText: "An important change",
+      })
+      .returning();
+    const incidental = await managed.upsert(owner, thread.id, {
+      ...input,
+      sourceMessageId: required(msg).id,
+      consequential: true,
+      evidence: "A reply is requested.",
+      expectedVersion: asleep.version,
+    });
+    expect(incidental.state).toBe("snoozed");
+    const decision = await managed.upsert(owner, thread.id, {
+      ...input,
+      sourceMessageId: required(msg).id,
+      consequential: true,
+      evidence: incidental.evidence,
+      deadlineAt: new Date(current.getTime() + 3600000).toISOString(),
+      expectedVersion: incidental.version,
+      expectedReplyAt: new Date(current.getTime() + 86400000).toISOString(),
+    });
+    expect(decision).toMatchObject({ state: "open", candidates: edits });
+    const body = { expectedVersion: decision.version, candidateId: "yes", body: "Yes, Friday." };
+    const submit = (input: { draftId: string; confirmedUpdatedAt: string }) =>
+      service.sendDraft(owner.userId, input, { principal: owner, requestId: "managed-send" });
+    expect((await managed.send(owner.userId, thread.id, body, submit)).state).toBe("resolved");
+    expect((await managed.send(owner.userId, thread.id, body, submit)).state).toBe("resolved");
+    expect(send).toHaveBeenCalledTimes(1);
+    current = new Date(current.getTime() + 86400001);
+    expect(
+      (await managed.state(owner.userId)).decisions.find((c) => c.threadId === thread.id)?.category,
+    ).toBe("follow_up");
+    await managed.send(owner.userId, thread.id, body, submit);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(
+      await client.db.select().from(mailDrafts).where(eq(mailDrafts.threadId, thread.id)),
+    ).toHaveLength(1);
+  });
+  it("applies repeated-dismissal preferences only to the approved sender and category", async () => {
+    for (let i = 0; i < 3; i++) {
+      const { thread, input } = await fixture("a@example.com");
+      const card = await service.managed.upsert(owner, thread.id, input);
+      await service.managed.change(owner.userId, thread.id, {
+        expectedVersion: card.version,
+        action: "dismiss",
+      });
+      expect((await service.managed.upsert(owner, thread.id, input)).state).toBe("dismissed");
+    }
+    const state = await service.managed.state(owner.userId);
+    const suggestion = required(state.suggestions[0]);
+    expect(suggestion.summary).toContain("a@example.com");
+    await service.managed.adopt(owner.userId, suggestion.id);
+    for (const [sender, urgent, visible] of [
+      ["a@example.com", false, false],
+      ["a@example.com", true, true],
+      ["b@example.com", false, true],
+    ] as const) {
+      const { thread, input } = await fixture(sender);
+      await service.managed.upsert(owner, thread.id, {
+        ...input,
+        consequential: urgent,
+        urgency: urgent ? "urgent" : "digest",
+      });
+      expect(
+        (await service.managed.state(owner.userId)).decisions.some((c) => c.threadId === thread.id),
+      ).toBe(visible);
+    }
+    const after = await service.managed.state(owner.userId);
+    expect(after.appliedPreferences).toContainEqual(suggestion);
+    expect(after.decisions[0]?.urgency).toBe("urgent");
+    await service.managed.removePreference(owner.userId, suggestion.id);
+    const removed = await service.managed.state(owner.userId);
+    expect(removed.appliedPreferences).toEqual([]);
+    expect(removed.decisions.length).toBe(after.decisions.length + 1);
+  });
+  it("keeps ambiguous sends bound to one draft, and stops sending after newer source evidence", async () => {
+    const { thread, input } = await fixture();
+    const card = await service.managed.upsert(owner, thread.id, input);
+    const sendReply = (body: string) =>
+      service.managed.send(
+        owner.userId,
+        thread.id,
+        { expectedVersion: card.version, body },
+        (input) => service.sendDraft(owner.userId, input, { principal: owner, requestId: "retry" }),
+      );
+    send.mockRejectedValueOnce(new Error("lost response"));
+    const calls = send.mock.calls.length;
+    await expect(sendReply("My reply")).rejects.toMatchObject({ details: { partialEffect: true } });
+    await expect(sendReply("My reply")).rejects.toMatchObject({ code: "conflict" });
+    expect(send).toHaveBeenCalledTimes(calls + 1);
+    const [draft] = await client.db
+      .select()
+      .from(mailDrafts)
+      .where(eq(mailDrafts.threadId, thread.id));
+    await service.reconcileDraft(owner.userId, required(draft).id, "not_sent", {
+      principal: owner,
+      requestId: "review",
+    });
+    current = new Date(current.getTime() + 5000);
+    await client.db.insert(mailMessages).values({
+      threadId: thread.id,
+      remoteMessageId: randomUUID(),
+      from: thread.from,
+      receivedAt: current,
+      bodyText: "A correction",
+    });
+    await expect(sendReply("My reply")).rejects.toMatchObject({ code: "conflict" });
+    expect(send).toHaveBeenCalledTimes(calls + 1);
+  });
+  it("keeps one unsubscribe entry per sender and retires an answered follow-up", async () => {
+    const a = await fixture("newsletter@example.com");
+    const unsubscribe = required(
+      (await service.managed.state(owner.userId)).lists.find((l) => l.kind === "unsubscribe"),
+    );
+    await service.managed.link(owner, unsubscribe.id, a.msg.id);
+    current = new Date(current.getTime() + 10000);
+    const b = await fixture("newsletter@example.com");
+    const list = await service.managed.link(owner, unsubscribe.id, b.msg.id);
+    expect(list.messages.map((m) => m.messageId)).toEqual([b.msg.id]);
+    const card = await service.managed.upsert(owner, b.thread.id, {
+      ...b.input,
+      category: "follow_up",
+      expectedReplyAt: new Date(current.getTime() + 3600000).toISOString(),
+    });
+    current = new Date(current.getTime() + 7200000);
+    await client.db.insert(mailMessages).values({
+      threadId: b.thread.id,
+      remoteMessageId: randomUUID(),
+      from: b.thread.from,
+      receivedAt: current,
+      bodyText: "Here is the answer",
+    });
+    expect(
+      (await service.managed.state(owner.userId)).decisions.some(
+        (c) => c.threadId === card.threadId,
+      ),
+    ).toBe(false);
+    expect((await service.managed.getDecision(owner.userId, b.thread.id))?.state).toBe("resolved");
+  });
+  it("saves setup atomically, preserves a permanent list and expires a temporary list despite new links", async () => {
+    const initial = await service.managed.state(other.userId);
+    const chosen = required(initial.lists.find((l) => l.kind === "needs_action"));
+    await expect(
+      service.managed.updateList(other, chosen.id, { retention: "30_days" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      service.managed.updateProfile(other.userId, {
+        setupComplete: true,
+        enabledListIds: [randomUUID()],
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect((await service.managed.state(other.userId)).profile.setupComplete).toBe(false);
+    await service.managed.updateProfile(other.userId, {
+      setupComplete: true,
+      preset: "proactive",
+      alerts: "quiet",
+      enabledListIds: [chosen.id],
+    });
+    const configured = await service.managed.state(other.userId);
+    expect(configured.profile).toMatchObject({
+      flag: "proactive",
+      alerts: "quiet",
+      followUp: "proactive",
+      setupComplete: true,
+    });
+    expect(configured.lists.filter((l) => l.enabled).map((l) => l.id)).toEqual([chosen.id]);
+    const temporary = await service.managed.createList(
+      owner,
+      createManagedMailListSchema.parse({ title: "Files to review" }),
+    );
+    const permanent = await service.managed.createList(
+      owner,
+      createManagedMailListSchema.parse({ title: "Keep", retention: "permanent" }),
+    );
+    current = new Date(Date.parse(required(temporary.expiresAt ?? undefined)) - 1);
+    const { msg } = await fixture();
+    const touched = await service.managed.link(owner, temporary.id, msg.id);
+    expect(touched.expiresAt).toBe(temporary.expiresAt);
+    current = new Date(current.getTime() + 1);
+    const kept = await service.managed.state(owner.userId);
+    expect(kept.lists.some((l) => l.id === temporary.id)).toBe(false);
+    expect(kept.lists.find((l) => l.id === permanent.id)?.expiresAt).toBe(null);
+  });
+  it("excludes message links, decisions and dismissal evidence when the owner disables the source", async () => {
+    const { thread, input, msg } = await fixture();
+    await service.managed.upsert(owner, thread.id, input);
+    const list = await service.managed.createList(
+      owner,
+      createManagedMailListSchema.parse({ title: "Source filter" }),
+    );
+    await service.managed.link(owner, list.id, msg.id);
+    await client.db
+      .update(calendarAccounts)
+      .set({ mailEnabled: false })
+      .where(eq(calendarAccounts.id, accountId));
+    const state = await service.managed.state(owner.userId);
+    expect(state.decisions).toEqual([]);
+    expect(state.lists.flatMap((l) => l.messages)).toEqual([]);
+    expect(state.suggestions).toEqual([]);
+    expect(await service.managed.getDecision(owner.userId, thread.id)).toBe(null);
+    await expect(service.managed.link(owner, list.id, msg.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+});

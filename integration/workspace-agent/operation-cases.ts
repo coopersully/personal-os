@@ -2,6 +2,42 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  updateManagedMailProfile: {
+    kind: "owner_consent",
+    reason:
+      "The owner chooses Mail goals, enabled lists, setup completion, and notification preferences.",
+  },
+  cancelManagedMailHost: {
+    kind: "owner_consent",
+    reason:
+      "Only the owner can disconnect a registered external host and retire its abandoned Mail run.",
+  },
+  deleteManagedMailList: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner may delete a complete managed list and its memberships. Agents can remove individual stale memberships.",
+  },
+  markManagedMailListRead: {
+    kind: "owner_interaction",
+    reason: "Only the owner marks their private list read or unread.",
+  },
+  updateManagedMailDecision: {
+    kind: "owner_interaction",
+    reason:
+      "These actions record the owner's edit, snooze, dismissal or resolution against a reviewed decision.",
+  },
+  sendManagedMailDecision: {
+    kind: "owner_consent",
+    reason: "The owner chooses the exact response to send; preparation has no delivery authority.",
+  },
+  removeManagedMailPreference: {
+    kind: "owner_consent",
+    reason: "Only the owner can remove an adopted Mail preference.",
+  },
+  adoptManagedMailSuggestion: {
+    kind: "owner_consent",
+    reason: "Only the owner may turn repeated feedback into a standing preference.",
+  },
   declineMailRule: {
     kind: "owner_consent",
     reason:

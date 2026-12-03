@@ -643,7 +643,15 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           />
         )}
         {workspace === "finances" && <FinanceConfigurationSettings />}
-        {workspace === "mail" && <MailRules />}
+        {workspace === "mail" && (
+          <>
+            <Action
+              label="Manage Mail settings"
+              onPress={() => router.push({ pathname: "/mail/managed", params: { view: "setup" } })}
+            />
+            <MailRules />
+          </>
+        )}
         {workspace === "calendar" && <CalendarSources />}
         {guidance.data ? (
           <Action

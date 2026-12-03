@@ -1,0 +1,118 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { PersonalOsApiClient } from "@personal-os/api-client";
+import {
+  createManagedMailListSchema,
+  idSchema,
+  loadManagedMailHostSchema,
+  registerManagedMailHostSchema,
+  updateManagedMailListSchema,
+  upsertManagedMailDecisionSchema,
+} from "@personal-os/domain";
+import { apiResult } from "../tool-result.js";
+
+export function registerManagedMailTools(server: McpServer, api: PersonalOsApiClient) {
+  server.registerTool(
+    "get_managed_mail_state",
+    {
+      title: "Get managed Mail state",
+      description:
+        "Read Mail goals, preset, custom instructions, lists and their exact message memberships, decisions, reply choices and suggested preference changes.",
+      inputSchema: {},
+    },
+    async () => apiResult(() => api.getManagedMailState()),
+  );
+  server.registerTool(
+    "get_managed_mail_host_setup",
+    {
+      title: "Get Manage Mail host setup",
+      description:
+        "Read host installation instructions, registered external schedules and last observed invocations.",
+      inputSchema: {},
+    },
+    async () => apiResult(() => api.getManagedMailHostSetup()),
+  );
+  server.registerTool(
+    "register_managed_mail_host",
+    {
+      title: "Register Manage Mail host",
+      description:
+        "Register the calling Mail connection's actual external automation ID and existing cadence. Returns the server-issued bootstrap. Registration grants no Mail execution or sending authority.",
+      inputSchema: registerManagedMailHostSchema,
+    },
+    async (input) => apiResult(() => api.registerManagedMailHost(input)),
+  );
+  server.registerTool(
+    "load_mail_host_instructions",
+    {
+      title: "Load current Manage Mail instructions",
+      description:
+        "At each actual invocation load the current workflow on the original connection. Records the invocation and observed or projected next scheduled time.",
+      inputSchema: loadManagedMailHostSchema,
+    },
+    async (input) => apiResult(() => api.loadManagedMailHostInstructions(input)),
+  );
+  server.registerTool(
+    "create_managed_mail_list",
+    {
+      title: "Create a managed Mail list",
+      description:
+        "Create an owner-scoped list with a purpose, retention and enabled state. List membership is independent of provider mailboxes.",
+      inputSchema: createManagedMailListSchema,
+    },
+    async (input) => apiResult(() => api.createManagedMailList(input)),
+  );
+  server.registerTool(
+    "update_managed_mail_list",
+    {
+      title: "Update a managed Mail list",
+      description:
+        "Update a custom list's title and filing instructions. Retention and enablement belong to the owner.",
+      inputSchema: updateManagedMailListSchema
+        .pick({ title: true, description: true })
+        .extend({ listId: idSchema }),
+    },
+    async ({ listId, ...input }) => apiResult(() => api.updateManagedMailList(listId, input)),
+  );
+  server.registerTool(
+    "add_managed_mail_list_message",
+    {
+      title: "File a message in a managed Mail list",
+      description:
+        "Add one exact source message to a managed list. Matching membership is safe to retry.",
+      inputSchema: { listId: idSchema, messageId: idSchema },
+    },
+    async ({ listId, messageId }) =>
+      apiResult(() => api.addManagedMailListMessage(listId, messageId)),
+  );
+  server.registerTool(
+    "get_managed_mail_decision",
+    {
+      title: "Get managed Mail decision",
+      description:
+        "Read the exact saved decision for one owned thread, including hidden items, state and current version.",
+      inputSchema: { threadId: idSchema },
+    },
+    async ({ threadId }) => apiResult(() => api.getManagedMailDecision(threadId)),
+  );
+  server.registerTool(
+    "remove_managed_mail_list_message",
+    {
+      title: "Remove managed Mail list membership",
+      description:
+        "Remove one exact message from its local list after its classification changes. Provider mail is unaffected.",
+      inputSchema: { listId: idSchema, messageId: idSchema },
+    },
+    async ({ listId, messageId }) =>
+      apiResult(() => api.removeManagedMailListMessage(listId, messageId)),
+  );
+  server.registerTool(
+    "put_managed_mail_decision",
+    {
+      title: "Prepare a managed Mail decision",
+      description:
+        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. Ordered reply segments support editable details, dates and times. Does not send mail.",
+      inputSchema: upsertManagedMailDecisionSchema.safeExtend({ threadId: idSchema }),
+    },
+    async ({ threadId, ...input }) => apiResult(() => api.putManagedMailDecision(threadId, input)),
+  );
+}

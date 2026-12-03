@@ -17,6 +17,7 @@ import { registerFinancePolicyManagementTools } from "./tools/finances-policy-ma
 import { registerFinanceStewardshipTools } from "./tools/finances-stewardship.js";
 import { registerKnowledgeTools } from "./tools/knowledge.js";
 import { registerMailTools } from "./tools/mail.js";
+import { registerManagedMailTools } from "./tools/mail-managed.js";
 import { registerMailManagementTools } from "./tools/mail-management.js";
 import { registerMailStewardshipTools } from "./tools/mail-stewardship.js";
 import { registerPlanningTools } from "./tools/planning.js";
@@ -97,6 +98,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   registerWorkspaceSettingsTools(tools, options.api);
   registerFinancePolicyManagementTools(tools, options.api);
   registerMailManagementTools(tools, options.api);
+  registerManagedMailTools(tools, options.api);
   registerFinanceStewardshipTools(tools, options.api);
   registerXBookmarkTools(tools, options.api);
   registerTextingTools(tools, options.api, options.timeZone);

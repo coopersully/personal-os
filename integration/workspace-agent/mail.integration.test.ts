@@ -1,5 +1,13 @@
-import { calendarAccounts } from "@personal-os/database";
+import {
+  calendarAccounts,
+  mailMessages,
+  mailThreads,
+  workspaceMaintenanceRuns,
+} from "@personal-os/database";
+import { eq, sql } from "drizzle-orm";
+import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
+import { connectHumanFinanceClient } from "./human-finance.js";
 
 describe("Mail MCP execution", () => {
   let f: WorkspaceFixture;
@@ -38,5 +46,341 @@ describe("Mail MCP execution", () => {
     );
     await call("delete_mail_draft", { draftId: draft.id });
     expect(await call("list_mail_drafts")).toEqual([]);
+  });
+});
+
+describe("Manage Mail host binding", () => {
+  let f: WorkspaceFixture;
+  beforeAll(async () => {
+    f = await createMcpWorkspaceFixture();
+  }, 120_000);
+  afterAll(async () => {
+    await f?.close();
+  });
+  it("files exact messages and prepares versioned choices without provider execution or owner authority", async () => {
+    const { client, api } = await f.connectAgent(["mail:read", "mail:write"]);
+    async function call<T>(name: string, args: Record<string, unknown> = {}) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      return (result.structuredContent as { result: T }).result;
+    }
+    const from = { address: "sender@example.com", name: "Sender" },
+      receivedAt = new Date("2026-10-11T14:00:00Z");
+    const [account] = await f.db
+      .insert(calendarAccounts)
+      .values({ userId: f.owner.id, provider: "google", label: "Managed Mail", mailEnabled: true })
+      .returning();
+    if (!account) throw Error("Missing account fixture");
+    const [thread] = await f.db
+      .insert(mailThreads)
+      .values({
+        accountId: account.id,
+        userId: f.owner.id,
+        provider: "google",
+        remoteThreadId: "ledger-message",
+        subject: "Meet tomorrow?",
+        snippet: "Confirm a time",
+        bodyText: "Could you confirm a time?",
+        from,
+        to: [],
+        receivedAt,
+      })
+      .returning();
+    if (!thread) throw Error("Missing thread fixture");
+    const [message] = await f.db
+      .insert(mailMessages)
+      .values({
+        threadId: thread.id,
+        remoteMessageId: "source",
+        bodyText: "Could you confirm a time?",
+        from,
+        to: [],
+        receivedAt,
+      })
+      .returning();
+    if (!message) throw Error("Missing message fixture");
+    const state = await call<{ lists: unknown[] }>("get_managed_mail_state");
+    expect(state.lists).toHaveLength(3);
+    const { id: listId } = await call<{ id: string }>("create_managed_mail_list", {
+      title: "Meetings",
+      description: "Scheduling requests",
+    });
+    await call("update_managed_mail_list", {
+      listId,
+      description: "Scheduling requests awaiting a reply",
+    });
+    const args = { listId, messageId: message.id };
+    expect(await call("add_managed_mail_list_message", args)).toMatchObject({
+      messages: [{ messageId: message.id, threadId: thread.id }],
+    });
+    await call("add_managed_mail_list_message", args);
+    const proposed = {
+      threadId: thread.id,
+      sourceMessageId: message.id,
+      sourceThreadRevision: thread.updatedAt.toISOString(),
+      expectedVersion: 0,
+      title: "Choose a time",
+      summary: "The sender requested a meeting.",
+      evidence: "Could you confirm a time?",
+      category: "reply",
+      candidates: [
+        {
+          id: "accept",
+          label: "Suggest a time",
+          segments: [
+            { kind: "text", value: "Can we meet at " },
+            { kind: "time", label: "Meeting time", value: "" },
+          ],
+        },
+      ],
+    };
+    expect(await call("put_managed_mail_decision", proposed)).toMatchObject({
+      state: "open",
+      version: 1,
+    });
+    expect(await call("get_managed_mail_decision", { threadId: thread.id })).toMatchObject({
+      version: 1,
+      candidates: proposed.candidates,
+    });
+    expect(await call("remove_managed_mail_list_message", args)).toMatchObject({ messages: [] });
+    await expect(
+      api.sendManagedMailDecision(thread.id, { expectedVersion: 1, body: "Hello" }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(api.deleteManagedMailList(listId)).rejects.toMatchObject({ status: 403 });
+  });
+  it("binds Mail turns and recovers them only through the originating host, isolated from Finance", async () => {
+    const { api } = await f.connectAgent([
+      "mail:read",
+      "mail:write",
+      "finances:read",
+      "finances:write",
+      "finances:maintain",
+    ]);
+    const hostInput = {
+      hostSurface: "codex_desktop",
+      hostAutomationId: "bound-host",
+      trigger: {
+        type: "recurring",
+        recurrence: { type: "interval", everyMinutes: 60, timeZone: "UTC" },
+      },
+      nextExpectedAt: "2026-10-11T16:00:00Z",
+    } as const;
+    const { schedule } = await api.registerManagedMailHost(hostInput);
+    expect(await api.listAutomationHostSchedules()).toEqual([]);
+    await expect(
+      api.loadFinanceHostInstructions(schedule.id, { operationId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      api.maintainFinances({
+        operation: "start",
+        scope: { type: "all_outstanding" },
+        automationScheduleId: schedule.id,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    const host = { scheduleId: schedule.id, expectedVersion: schedule.version },
+      scope = { type: "all_outstanding" } as const;
+    const { run } = await api.maintainMail({ host, scope });
+    const predicate = eq(workspaceMaintenanceRuns.id, run.id);
+    const record = await f.db.query.workspaceMaintenanceRuns.findFirst({ where: predicate });
+    expect(record).toMatchObject({
+      domain: "mail",
+      authorizationConnectionId: schedule.tenantAuthorizationConnectionId,
+      automationScheduleId: schedule.id,
+    });
+    await f.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "queued", leaseExpiresAt: null, leaseClaimId: null, retryAt: null })
+      .where(predicate);
+    const workspace = createWorkspaceMaintenanceService({ db: f.db, now: () => new Date() });
+    expect(await workspace.listDueRunIds("mail", 25)).not.toContain(run.id);
+    expect(await workspace.claim(run.id, "finances")).toBeNull();
+    const sibling = await api.registerManagedMailHost({
+      ...hostInput,
+      hostAutomationId: "sibling-host",
+    });
+    await expect(
+      api.maintainMail({ scope, host: { scheduleId: sibling.schedule.id, expectedVersion: 1 } }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(api.maintainMail({ scope })).rejects.toMatchObject({ status: 409 });
+    expect((await api.maintainMail({ scope, host: { ...host, runId: run.id } })).run.id).toBe(
+      run.id,
+    );
+    await expect(
+      api.maintainMail({
+        scope,
+        host: { scheduleId: sibling.schedule.id, expectedVersion: 1, runId: run.id },
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    await f.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "blocked", leaseExpiresAt: null, leaseClaimId: null, retryAt: null })
+      .where(predicate);
+    expect((await api.maintainMail({ scope, host })).run.id).toBe(run.id);
+    const successor = await api.maintainMail({ scope, host: { ...host, runId: run.id } });
+    expect(successor.run.id).not.toBe(run.id);
+    expect(
+      await f.db.query.workspaceMaintenanceRuns.findFirst({
+        where: eq(workspaceMaintenanceRuns.id, successor.run.id),
+      }),
+    ).toMatchObject({
+      automationScheduleId: schedule.id,
+      authorizationConnectionId: schedule.tenantAuthorizationConnectionId,
+    });
+    expect((await api.maintainMail({ scope, host: { ...host, runId: run.id } })).run.status).toBe(
+      "failed_terminal",
+    );
+  });
+  it("retires an orphan after credential revocation, leaves a live lease fenced, and lets the owner disconnect a deleted external schedule", async () => {
+    const first = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id }),
+      second = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });
+    const register = {
+      hostSurface: "codex_desktop",
+      hostAutomationId: "first-external",
+      trigger: {
+        type: "recurring",
+        recurrence: { type: "interval", everyMinutes: 30, timeZone: "UTC" },
+      },
+      nextExpectedAt: "2026-10-11T15:30:00Z",
+    } as const;
+    const { schedule: a } = await first.api.registerManagedMailHost(register),
+      { schedule: b } = await second.api.registerManagedMailHost({
+        ...register,
+        hostAutomationId: "second-external",
+      });
+    const scope = { type: "all_outstanding" } as const,
+      hostA = { scheduleId: a.id, expectedVersion: 1 },
+      hostB = { scheduleId: b.id, expectedVersion: 1 };
+    const { run: before } = await first.api.maintainMail({ host: hostA, scope });
+    await f.db
+      .update(workspaceMaintenanceRuns)
+      .set({
+        status: "running",
+        leaseClaimId: crypto.randomUUID(),
+        leaseExpiresAt: sql`NOW() + INTERVAL '1 hour'`,
+      })
+      .where(eq(workspaceMaintenanceRuns.id, before.id));
+    await first.revoke();
+    await expect(second.api.maintainMail({ host: hostB, scope })).rejects.toMatchObject({
+      status: 409,
+    });
+    await f.db
+      .update(workspaceMaintenanceRuns)
+      .set({ leaseExpiresAt: sql`NOW() - INTERVAL '1 second'` })
+      .where(eq(workspaceMaintenanceRuns.id, before.id));
+    const { run: after } = await second.api.maintainMail({ host: hostB, scope });
+    expect(after.id).not.toBe(before.id);
+    const old = await f.db.query.workspaceMaintenanceRuns.findFirst({
+      where: eq(workspaceMaintenanceRuns.id, before.id),
+    });
+    expect(old).toMatchObject({
+      status: "failed_terminal",
+      automationScheduleId: a.id,
+      lastSafeError: { code: "host_unavailable" },
+    });
+    await expect(second.api.cancelManagedMailHost(b.id, 1)).rejects.toMatchObject({ status: 403 });
+    const human = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
+    await f.db
+      .update(workspaceMaintenanceRuns)
+      .set({ status: "blocked", leaseClaimId: null, leaseExpiresAt: null })
+      .where(eq(workspaceMaintenanceRuns.id, after.id));
+    await expect(human.cancelManagedMailHost(b.id, 20)).rejects.toMatchObject({ status: 409 });
+    const closed = await human.cancelManagedMailHost(b.id, 1);
+    expect(closed).toMatchObject({
+      retiredRunId: after.id,
+      schedule: { id: b.id, state: "revoked", version: 2 },
+    });
+    expect(await human.cancelManagedMailHost(b.id, 1)).toEqual(closed);
+    await expect(second.api.maintainMail({ scope, host: hostB })).rejects.toMatchObject({
+      status: 409,
+    });
+    expect((await human.maintainMail({ scope })).run.id).not.toBe(after.id);
+  });
+  it("projects a scheduled Claude routine in its owner timezone and rejects an invented observation", async () => {
+    const agent = await f.connectAgent(["mail:read", "mail:write"]);
+    const registered = await agent.api.registerManagedMailHost({
+      hostSurface: "claude_code_routine",
+      hostAutomationId: "scheduled-mail",
+      trigger: { type: "scheduled", timeZone: "America/New_York", localTimes: ["12:30"] },
+    });
+    expect(registered.schedule.nextExpectedAt).toBe("2026-10-11T16:30:00.000Z");
+    const load = {
+      scheduleId: registered.schedule.id,
+      expectedVersion: registered.schedule.version,
+    };
+    await expect(
+      agent.api.loadManagedMailHostInstructions({
+        ...load,
+        nextExpectedAt: "2026-10-11T16:30:00.000Z",
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect((await agent.api.loadManagedMailHostInstructions(load)).schedule.lastObservedAt).toBe(
+      "2026-10-11T15:00:00.000Z",
+    );
+  });
+  it("installs on the calling connection, reads fresh instructions, and isolates the host from other credentials", async () => {
+    const agent = await f.connectAgent(["mail:read", "mail:write"]);
+    const input = {
+      hostSurface: "codex_desktop",
+      hostAutomationId: "manage-mail-host",
+      trigger: {
+        type: "recurring",
+        recurrence: { type: "interval", everyMinutes: 60, timeZone: "UTC" },
+      },
+      nextExpectedAt: "2026-10-11T16:00:00Z",
+    } as const;
+    const setup = await agent.client.callTool({
+      name: "get_managed_mail_host_setup",
+      arguments: {},
+    });
+    expect(setup.structuredContent).toMatchObject({
+      result: { bootstrap: expect.stringContaining("register_managed_mail_host") },
+    });
+    const first = await agent.client.callTool({
+      name: "register_managed_mail_host",
+      arguments: input,
+    });
+    expect(first.isError, JSON.stringify(first)).not.toBe(true);
+    const { schedule, bootstrap } = (
+      first.structuredContent as {
+        result: {
+          schedule: { id: string; version: number; lastObservedAt: null };
+          bootstrap: string;
+        };
+      }
+    ).result;
+    expect(schedule.lastObservedAt).toBeNull();
+    expect(bootstrap).toContain(schedule.id);
+    expect((await agent.api.registerManagedMailHost(input)).schedule.id).toBe(schedule.id);
+    const load = {
+      scheduleId: schedule.id,
+      expectedVersion: schedule.version,
+      nextExpectedAt: input.nextExpectedAt,
+    };
+    const other = await f.connectAgent(["mail:read", "mail:write"]);
+    expect((await other.api.getManagedMailHostSetup()).schedules).toEqual([]);
+    await expect(other.api.loadManagedMailHostInstructions(load)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      agent.api.loadManagedMailHostInstructions({ ...load, expectedVersion: 99 }),
+    ).rejects.toMatchObject({ status: 409 });
+    const loaded = await agent.client.callTool({
+      name: "load_mail_host_instructions",
+      arguments: load,
+    });
+    expect(loaded.structuredContent).toMatchObject({
+      result: {
+        version: 1,
+        instructions: expect.stringContaining("get_managed_mail_state"),
+        schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
+      },
+    });
+    expect((await agent.api.getManagedMailHostSetup()).schedules.map((s) => s.id)).toEqual([
+      schedule.id,
+    ]);
+    await agent.revoke();
+    await expect(agent.api.loadManagedMailHostInstructions(load)).rejects.toMatchObject({
+      status: 401,
+    });
   });
 });

@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { PanelLeftIcon, SparklesIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { mailDecisionChatEvent } from "@/features/mail/decision-chat";
 import { LiveConversation } from "@/features/texting/conversation";
 import { DemoConversation } from "@/features/texting/demo-conversation";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -45,6 +46,17 @@ export function AgentChatPane({
   const [width, setWidth] = useState(() =>
     Math.max(240, Math.min(560, Number(readPanePreference("agent-chat-width")) || 320)),
   );
+  useEffect(() => {
+    const reveal = () => {
+      setCollapsed(false);
+      setOpen(true);
+    };
+    window.addEventListener(mailDecisionChatEvent, reveal);
+    return () => {
+      window.removeEventListener(mailDecisionChatEvent, reveal);
+      delete window.nohmiMailDecisionChat;
+    };
+  }, []);
   const toggle = () => {
     savePanePreference("agent-chat-hidden", String(!collapsed));
     setCollapsed(!collapsed);

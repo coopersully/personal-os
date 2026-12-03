@@ -1,7 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { Action, Section, SectionItem, SectionNote } from "../../components/forms/form-rows";
+import {
+  Action,
+  NavigationRow,
+  Section,
+  SectionItem,
+  SectionNote,
+} from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -138,6 +144,13 @@ export function MailboxesScreen({
         <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
           Mailboxes
         </Text>
+        <Section>
+          <NavigationRow
+            label="Review lists"
+            icon="mail"
+            onPress={() => router.push("/mail/managed")}
+          />
+        </Section>
         {accounts.isPending ? (
           <ActivityIndicator accessibilityLabel="Loading mailboxes" />
         ) : !accounts.data ? (

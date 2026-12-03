@@ -1,0 +1,58 @@
+import {
+  idSchema,
+  loadManagedMailHostSchema,
+  registerManagedMailHostSchema,
+} from "@personal-os/domain";
+import type { Hono } from "hono";
+import { z } from "zod";
+import type { createManagedMailHostService } from "../mail-host-service.js";
+import type { AppEnv } from "../types.js";
+import { parseBody, requireHuman, requireScope } from "./support.js";
+
+export function registerManagedMailHostRoutes(
+  app: Hono<AppEnv>,
+  hosts: ReturnType<typeof createManagedMailHostService>,
+) {
+  app.get("/v1/mail/managed/hosts", requireScope("mail:read"), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(await hosts.setup(c.get("principal")));
+  });
+  app.post("/v1/mail/managed/hosts", requireScope("mail:write"), async (c) =>
+    c.json(
+      await hosts.register(
+        c.get("principal"),
+        await parseBody(c, registerManagedMailHostSchema),
+        c.get("requestId"),
+      ),
+    ),
+  );
+  app.post(
+    "/v1/mail/managed/hosts/:id/cancel",
+    requireScope("mail:write"),
+    requireHuman,
+    async (c) => {
+      const { expectedVersion } = await parseBody(
+        c,
+        z.object({ expectedVersion: z.int().positive() }).strict(),
+      );
+      return c.json(
+        await hosts.cancel(
+          c.get("principal"),
+          idSchema.parse(c.req.param("id")),
+          expectedVersion,
+          c.get("requestId"),
+        ),
+      );
+    },
+  );
+  app.post("/v1/mail/managed/hosts/instructions", requireScope("mail:write"), async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await hosts.load(
+        c.get("principal"),
+        await parseBody(c, loadManagedMailHostSchema),
+        c.get("requestId"),
+      ),
+    );
+  });
+}

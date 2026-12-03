@@ -20,6 +20,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({}),
   Redirect: ({ href }: { href: string }) => <a href={href}>Continue</a>,
 }));
 vi.mock("../components/screen", () => ({

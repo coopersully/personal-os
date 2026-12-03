@@ -94,6 +94,9 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({
   listScheduleProposals: vi.fn().mockResolvedValue([]),
+  updateManagedMailDecision: vi.fn(),
+  sendManagedMailDecision: vi.fn(),
+  getManagedMailState: vi.fn().mockResolvedValue({ decisions: [] }),
   listMailRules: vi.fn().mockResolvedValue([]),
   listDecisionDeferrals: vi.fn().mockResolvedValue({ date: "2026-11-25", deferred: [] }),
   getFinanceInbox: vi.fn(),
@@ -110,6 +113,13 @@ const h = vi.hoisted(() => ({
   getFinanceReviewHistoryItem: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+}));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
+vi.mock("../mail/reader", () => ({ MailReader: () => null }));
+vi.mock("../mail/data", () => ({
+  managedMailKey: (owner: string) => ["mail", owner, "managed"],
+  useMail: () => ({ api: h, owner: "demo", timeZone: "UTC" }),
+  useMailThreadRead: () => vi.fn(),
 }));
 vi.mock("../finances/data", () => ({ useFinance: () => ({ api: h, owner: "demo" }) }));
 vi.mock("sonner-native", () => ({
@@ -374,4 +384,50 @@ it("requires the reviewed Mail preview and an active profile before enabling a r
     expect.objectContaining({ expectedVersion: 3, expectedCandidateIds: ["t"] }),
   );
   expect(h.success).toHaveBeenCalledWith("Rule enabled", { id: "toast" });
+});
+
+it("prepares a complete reply in the card and sends the exact saved revision", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  const decision = {
+    threadId: "thread",
+    sourceMessageId: "message",
+    version: 1,
+    state: "open",
+    title: "Schedule the repair",
+    summary: "The technician needs your availability.",
+    evidence: "Requested by email today",
+    recipients: ["office@example.test"],
+    candidates: [
+      {
+        id: "time",
+        label: "Offer a time",
+        segments: [
+          { kind: "text", value: "I can do " },
+          { kind: "freeform", label: "Availability", value: "" },
+        ],
+      },
+    ],
+  };
+  h.getManagedMailState.mockResolvedValue({ decisions: [decision] });
+  h.updateManagedMailDecision.mockResolvedValue({ ...decision, version: 2 });
+  h.sendManagedMailDecision.mockImplementation(async () => {
+    h.getManagedMailState.mockResolvedValue({ decisions: [] });
+    return { ...decision, state: "resolved" };
+  });
+  mountWorkspace("mail");
+  await screen.findByText("Schedule the repair");
+  expect(btn("Send")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Friday morning." } });
+  fireEvent.click(btn("Send"));
+  await waitFor(() =>
+    expect(h.sendManagedMailDecision).toHaveBeenCalledWith("thread", {
+      candidateId: "time",
+      expectedVersion: 2,
+      body: "I can do Friday morning.",
+    }),
+  );
+  expect(h.updateManagedMailDecision).toHaveBeenCalledWith(
+    "thread",
+    expect.objectContaining({ action: "edit", expectedVersion: 1 }),
+  );
 });

@@ -121,6 +121,30 @@ In v1, nohmi does not infer intent from prose and does not use model judgment fo
 a bounded question when explicit evidence is absent. Maintenance does not initiate delivery;
 the signed-in Mail surface and separately authorized exact-draft MCP calls use the delivery service.
 
+### Recurring Manage Mail
+
+The owner shares setup instructions with their external agent. Codex registers its actual routine ID,
+interval, timezone and next slot. Claude registers its actual routine ID and local scheduled times.
+The authenticated API binds that registration to its owner and durable connection. It uses the
+existing Mail read/write HTTPS API and MCP transport. The scheduler runs outside nohmi.
+
+At each invocation the original connection loads fresh instructions, including the saved schedule
+ID and version. nohmi records the load time. Codex supplies its next slot and nohmi calculates
+Claude's next slot from the declared local cadence. These observations describe host activity.
+The durable Mail run provides evidence of maintenance progress, pending effects and settlement.
+
+The host passes its binding to `maintain_mail` on start and resume. A retry can supply the exact
+run ID and scope. A blocked retry retains the binding in its successor. Unfinished bound runs wait
+for the host's next invocation. An authorized replacement can retire an abandoned run when its
+original grant becomes unavailable and its lease has expired. Completed steps and provider-effect
+records remain available for reconciliation. The owner can disconnect a deleted external schedule
+in Mail settings, which revokes its nohmi registration and retires its abandoned work. The external
+scheduler owns changes to the routine itself.
+
+Mail read and write access permit filing and preparing reply choices. The owner reviews the exact
+reply and recipients before sending. The host receives suggestions from repeated dismissals, and
+the person can adopt or remove those preferences.
+
 ## Acceptance
 
 - Mail uses the full workspace body: the conversation list and reader fill the

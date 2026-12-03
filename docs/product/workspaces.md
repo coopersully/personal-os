@@ -134,6 +134,38 @@ inbox while always preserving account identity, provider capabilities, and sourc
 - Maintain Mail toward zero untriaged important communication, producing questions and a durable
   review rather than hiding uncertainty.
 
+### Manage Mail
+
+During setup the person chooses Quiet, Balanced (default), or Proactive and can tune three
+independent judgments: what deserves attention, when an alert should interrupt them, and when
+to suggest following up. They can change these settings, their inbox goal, and standing instructions
+later. Seeing more possible concerns need not increase interruptions. Balanced favors a digest for
+ordinary decisions and an early alert when waiting would cost an opportunity. Existing channel,
+privacy, quiet-hour and action permissions still apply.
+
+Needs action, Waiting for follow-up, and Unsubscribe from are permanent starter lists, all
+selected during setup and individually switchable afterward. A list has a title, description,
+linked messages, read state, and last meaningful update. Custom lists expire after 30 days by
+default and may be kept permanently. Opening a list acknowledges its current contents; harmless
+maintenance retries do not make it unread. Expiration removes the grouping while retaining the
+underlying mail. Waiting for follow-up is a local tag. An enabled waiting list hides those threads
+from the normal nohmi inbox without archiving at the provider. A reply that requires a decision or
+an overdue follow-up brings the thread back. Receipts, deliveries, and promotions can be filed
+quietly; exceptional action or a consequential deadline can supersede the routine classification.
+
+Each decision explains why it matters, links to the evidence, and can offer several distinct replies
+in the person's voice. The person can switch candidates, edit one, or write and send their own reply
+inside the card. Unknown details can be filled inline with text, date, or time fields or an original
+phrase. Sending requires a complete reviewed reply for current evidence and recipients. Chat can
+reference a specific decision and request another candidate. Snoozing defaults to tomorrow and
+preserves edits. A new consequence that cannot wait breaks that snooze. The secondary permanent
+dismissal applies to that decision. Repeated similar dismissals may prompt a suggested preference
+that only takes effect after acceptance.
+
+External automation owns scheduling. On invocation it obtains current instructions and policy,
+reads relevant evidence, maintains lists and decisions, and resumes outstanding work. Guidance
+can shape a draft or a suggestion; learning and list membership cannot authorize provider effects.
+
 ## Tasks
 
 On Expo mobile, the native tab order is Today, Projects, Lists, Browse. Projects and Lists

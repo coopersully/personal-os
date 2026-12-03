@@ -7,7 +7,12 @@ import {
   readFinanceDecisions,
   readMailDecisions,
 } from "@personal-os/api-client/decisions";
-import type { MailRule, ScheduleProposal, WorkspaceDecisionRef } from "@personal-os/domain";
+import type {
+  MailRule,
+  ManagedMailDecision,
+  ScheduleProposal,
+  WorkspaceDecisionRef,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
@@ -19,7 +24,9 @@ import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
+import { managedMailKey } from "../mail/data";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
+import { MailReplyCard } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
 
 export {
@@ -29,6 +36,7 @@ export {
 
 type Decision = WorkspaceDecisionRef &
   (
+    | { workspace: "mail"; managed: ManagedMailDecision }
     | { workspace: "mail"; rule: MailRule }
     | { workspace: "finances"; review: FinanceDecision }
     | { workspace: "tasks" | "calendar"; schedule: ScheduleProposal }
@@ -40,9 +48,11 @@ type Props = {
   joined?: boolean;
   replyRef?: Ref<FinanceDecisionReply>;
   list?: boolean;
+  preferredMailThread?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
 function refId(card: WorkspaceDecisionRef) {
+  if ("managed" in card) return `mail-decision:${card.id}@${card.revision}`;
   return [card.workspace, card.id, card.revision].join(":");
 }
 function timeLabel(value: string, zone: string) {
@@ -57,6 +67,7 @@ function timeLabel(value: string, zone: string) {
   }).format(new Date(value));
 }
 function title(card: Decision) {
+  if ("managed" in card) return card.managed.title;
   if ("schedule" in card)
     return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
@@ -72,6 +83,7 @@ export function FinanceDecisions(props: Props) {
 
 export function WorkspaceDecisions({
   replyRef,
+  preferredMailThread,
   list = false,
   workspace,
   onEmptyChange,
@@ -99,6 +111,19 @@ export function WorkspaceDecisions({
     queryKey: ["decisions", owner, "mail"],
     queryFn: () => readMailDecisions(api),
   });
+  const managed = useQuery({
+    ...settings,
+    enabled: !!owner && show("mail"),
+    queryKey: managedMailKey(owner),
+    queryFn: () => api.getManagedMailState(),
+  });
+  useEffect(() => {
+    if (managed.isError)
+      toast.error("Couldn’t load Mail decisions.", {
+        id: `managed-mail-load-${owner}`,
+        action: { label: "Retry", onClick: () => void managed.refetch() },
+      });
+  }, [managed.isError, managed.refetch, owner]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -117,12 +142,18 @@ export function WorkspaceDecisions({
     queryFn: () => api.listDecisionDeferrals(),
   });
   const [selected, setSelected] = useState("");
+  useEffect(() => {
+    if (preferredMailThread) setSelected(preferredMailThread);
+  }, [preferredMailThread]);
   const [deferring, setDeferring] = useState(false);
   useEffect(() => {
     if (!owner || typeof BroadcastChannel !== "function") return;
     const channel = new BroadcastChannel("nohmi.decisions");
     channel.onmessage = ({ data }) => {
-      if (data === owner) void client.invalidateQueries({ queryKey: ["decisions", owner] });
+      if (data === owner) {
+        void client.invalidateQueries({ queryKey: ["decisions", owner] });
+        void client.invalidateQueries({ queryKey: managedMailKey(owner) });
+      }
     };
     return () => channel.close();
   }, [client, owner]);
@@ -134,6 +165,7 @@ export function WorkspaceDecisions({
     }
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["mail", owner] }),
       client.invalidateQueries({ queryKey: ["finances", owner] }),
       client.invalidateQueries({ queryKey: ["calendar", owner] }),
       client.invalidateQueries({ queryKey: ["tasks"] }),
@@ -141,6 +173,14 @@ export function WorkspaceDecisions({
   }
   const deferred = new Set(deferrals.data?.deferred.map(refId));
   const rows: Decision[] = [
+    ...(!show("mail") ? [] : (managed.data?.decisions.filter((d) => d.state === "open") ?? [])).map(
+      (managed) => ({
+        workspace: "mail" as const,
+        id: managed.threadId,
+        revision: String(managed.version),
+        managed,
+      }),
+    ),
     ...(!show("finances") ? [] : (finance.data ?? [])).map((review) => ({
       workspace: "finances" as const,
       id: review.id,
@@ -193,7 +233,7 @@ export function WorkspaceDecisions({
     (!show("finances") || finance.isSuccess) &&
     (!show("tasks") || tasks.isSuccess) &&
     (!show("calendar") || calendar.isSuccess) &&
-    (!show("mail") || mail.isSuccess);
+    (!show("mail") || (mail.isSuccess && managed.isSuccess));
   useEffect(() => {
     onEmptyChange?.(empty);
   }, [onEmptyChange, empty]);
@@ -231,37 +271,60 @@ export function WorkspaceDecisions({
       )}
       <View style={{ gap: 8 }}>
         {(!list && top ? [top] : rows).map((card) => (
-          <View key={refId(card)} style={{ gap: 4 }}>
-            <DecisionCard
-              card={card}
-              joined={!!joined}
-              replyRef={replyRef}
-              refresh={refresh}
-              moreActions={
-                <CardActionsDropdown
-                  label="More decision actions"
-                  actions={[
-                    {
-                      id: "tomorrow",
-                      label: "Remind me tomorrow",
-                      icon: "clock",
-                      disabled: deferring,
-                      onPress: () => void defer(card),
-                    },
-                    ...(!list && next
-                      ? [
-                          {
-                            id: "next",
-                            label: `Next · ${index + 1} of ${rows.length}`,
-                            icon: "chevron" as const,
-                            onPress: () => setSelected(next.id),
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
-              }
-            />
+          <View key={"managed" in card ? "managed:" + card.id : refId(card)} style={{ gap: 4 }}>
+            {"managed" in card ? (
+              <MailReplyCard
+                decision={card.managed}
+                refresh={refresh}
+                replyRef={replyRef}
+                moreActions={
+                  !list && next ? (
+                    <CardActionsDropdown
+                      label="More decision actions"
+                      actions={[
+                        {
+                          id: "next",
+                          label: `Next · ${index + 1} of ${rows.length}`,
+                          icon: "chevron",
+                          onPress: () => setSelected(next.id),
+                        },
+                      ]}
+                    />
+                  ) : null
+                }
+              />
+            ) : (
+              <DecisionCard
+                card={card}
+                joined={!!joined}
+                replyRef={replyRef}
+                refresh={refresh}
+                moreActions={
+                  <CardActionsDropdown
+                    label="More decision actions"
+                    actions={[
+                      {
+                        id: "tomorrow",
+                        label: "Remind me tomorrow",
+                        icon: "clock",
+                        disabled: deferring,
+                        onPress: () => void defer(card),
+                      },
+                      ...(!list && next
+                        ? [
+                            {
+                              id: "next",
+                              label: `Next · ${index + 1} of ${rows.length}`,
+                              icon: "chevron" as const,
+                              onPress: () => setSelected(next.id),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                }
+              />
+            )}
           </View>
         ))}
         {empty && !replyRef && (
@@ -279,7 +342,7 @@ function DecisionCard({
   moreActions,
   refresh,
 }: {
-  card: Decision;
+  card: Exclude<Decision, { managed: ManagedMailDecision }>;
   joined: boolean;
   moreActions: React.ReactNode;
   replyRef: Ref<FinanceDecisionReply> | undefined;

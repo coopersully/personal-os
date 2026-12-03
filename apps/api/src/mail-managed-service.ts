@@ -1,0 +1,1105 @@
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import {
+  calendarAccounts,
+  type Database,
+  mailDrafts,
+  mailMessages,
+  mailThreads,
+  managedMailDecisions,
+  managedMailDismissals,
+  managedMailLinks,
+  managedMailLists,
+  managedMailProfiles,
+  managedMailSendReceipts,
+  users,
+} from "@personal-os/database";
+import type {
+  createManagedMailListSchema,
+  ManagedMailDecision,
+  ManagedMailList,
+  ManagedMailProfile,
+  ManagedMailState,
+  sendManagedMailDecisionSchema,
+  updateManagedMailDecisionSchema,
+  updateManagedMailListSchema,
+  updateManagedMailProfileSchema,
+  upsertManagedMailDecisionSchema,
+} from "@personal-os/domain";
+import {
+  managedMailMuteKey,
+  managedMailProfileSchema,
+  managedReplyText,
+} from "@personal-os/domain";
+import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import type { z } from "zod";
+import { AppError } from "./errors.js";
+import { syncManagedMailNotice } from "./mail-managed-notices.js";
+import type { Principal } from "./types.js";
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type List = typeof managedMailLists.$inferSelect;
+type Stored = typeof managedMailDecisions.$inferSelect;
+const defaults: ManagedMailProfile = {
+  preset: "balanced",
+  flag: "balanced",
+  alerts: "balanced",
+  followUp: "balanced",
+  goal: "",
+  instructions: "",
+  setupComplete: false,
+};
+const starters = [
+  {
+    kind: "needs_action",
+    title: "Needs action",
+    description: "Conversations that need a decision or reply.",
+  },
+  {
+    kind: "waiting",
+    title: "Waiting for follow-up",
+    description: "Conversations where someone owes you a response.",
+  },
+  {
+    kind: "unsubscribe",
+    title: "Unsubscribe from",
+    description: "Subscriptions you may want to stop receiving.",
+  },
+] as const;
+function missing(): never {
+  throw new AppError("not_found", "This managed Mail record could not be found.");
+}
+function stale(): never {
+  throw new AppError("conflict", "Mail changed. Refresh the conversation and review it again.");
+}
+function quiet(category: ManagedMailDecision["category"]) {
+  return ["delivery", "receipt", "promotion"].includes(category);
+}
+function replySubject(subject: string) {
+  return /^re:/i.test(subject) ? subject : `Re: ${subject}`;
+}
+function muted(keys: string[], card: ManagedMailDecision) {
+  return (
+    !card.consequential && card.urgency !== "urgent" && keys.includes(managedMailMuteKey(card))
+  );
+}
+function preference(key: string) {
+  const [category, sender] = JSON.parse(key) as [ManagedMailDecision["category"], string];
+  return {
+    id: suggestionId(key),
+    category,
+    summary: `Keep routine ${category.replace("_", " ")} decisions from ${sender} out of my deck.`,
+  };
+}
+function suggestionId(key: string) {
+  return createHash("sha256").update(key).digest("hex");
+}
+const expiry = 30 * 24 * 60 * 60 * 1000;
+async function getList(tx: Tx, userId: string, id: string) {
+  const [list] = await tx
+    .select()
+    .from(managedMailLists)
+    .where(and(eq(managedMailLists.userId, userId), eq(managedMailLists.id, id)));
+  return list ?? missing();
+}
+function enabledAccount(userId: string) {
+  return and(
+    eq(calendarAccounts.id, mailThreads.accountId),
+    eq(calendarAccounts.userId, userId),
+    eq(calendarAccounts.mailEnabled, true),
+  );
+}
+async function materialize(tx: Tx, userId: string, lists: List[]): Promise<ManagedMailList[]> {
+  if (!lists.length) return [];
+  const links = await tx
+    .select({
+      listId: managedMailLinks.listId,
+      messageId: mailMessages.id,
+      threadId: mailThreads.id,
+      subject: mailThreads.subject,
+      sender: sql<string>`${mailMessages.from}->>'address'`,
+      receivedAt: mailMessages.receivedAt,
+    })
+    .from(managedMailLinks)
+    .innerJoin(mailMessages, eq(mailMessages.id, managedMailLinks.messageId))
+    .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+    .innerJoin(calendarAccounts, enabledAccount(userId))
+    .where(
+      and(
+        inArray(
+          managedMailLinks.listId,
+          lists.map((l) => l.id),
+        ),
+        eq(mailThreads.userId, userId),
+        isNull(mailThreads.deletedAt),
+      ),
+    )
+    .orderBy(desc(mailMessages.receivedAt));
+  return lists.map(({ userId: _owner, quietCategory: _classification, updatedAt, ...list }) => ({
+    ...list,
+    updatedAt: updatedAt.toISOString(),
+    expiresAt: list.expiresAt?.toISOString() ?? null,
+    messages: links
+      .filter((l) => l.listId === list.id)
+      .map(({ listId: _list, receivedAt, ...link }) => ({
+        ...link,
+        receivedAt: receivedAt.toISOString(),
+      })),
+  }));
+}
+async function source(tx: Tx, userId: string, threadId: string) {
+  const [row] = await tx
+    .select({ message: mailMessages, thread: mailThreads, email: calendarAccounts.email })
+    .from(mailThreads)
+    .innerJoin(
+      calendarAccounts,
+      and(
+        eq(calendarAccounts.id, mailThreads.accountId),
+        eq(calendarAccounts.userId, userId),
+        eq(calendarAccounts.mailEnabled, true),
+      ),
+    )
+    .innerJoin(mailMessages, eq(mailMessages.threadId, mailThreads.id))
+    .where(
+      and(
+        eq(mailThreads.id, threadId),
+        eq(mailThreads.userId, userId),
+        isNull(mailThreads.deletedAt),
+      ),
+    )
+    .orderBy(desc(mailMessages.receivedAt), desc(mailMessages.id))
+    .limit(1)
+    .for("share");
+  if (!row) missing();
+  const self = row.email?.toLowerCase();
+  const to =
+    row.message.from.address.toLowerCase() === self
+      ? row.message.to
+      : row.message.replyTo.length
+        ? row.message.replyTo
+        : [row.message.from];
+  return { ...row, to: to.filter((address) => address.address.toLowerCase() !== self) };
+}
+async function decision(tx: Tx, userId: string, threadId: string) {
+  const [row] = await tx
+    .select({ row: managedMailDecisions })
+    .from(managedMailDecisions)
+    .innerJoin(
+      mailThreads,
+      and(
+        eq(mailThreads.id, threadId),
+        eq(mailThreads.userId, userId),
+        isNull(mailThreads.deletedAt),
+      ),
+    )
+    .innerJoin(calendarAccounts, enabledAccount(userId))
+    .where(
+      and(eq(managedMailDecisions.userId, userId), eq(managedMailDecisions.threadId, threadId)),
+    )
+    .for("update", { of: managedMailDecisions });
+  return row?.row;
+}
+async function releaseDraft(tx: Tx, row: Stored) {
+  if (!row.draftId) return;
+  const [draft] = await tx
+    .select()
+    .from(mailDrafts)
+    .where(eq(mailDrafts.id, row.draftId))
+    .for("update");
+  if (draft?.sendStatus === "sent" && row.card.state === "resolved") return;
+  if (draft?.sendStatus !== "draft")
+    throw new AppError(
+      "conflict",
+      "Review the existing send outcome before changing this decision.",
+    );
+  await tx
+    .update(managedMailDecisions)
+    .set({ draftId: null, draftRevision: null, sendVersion: null })
+    .where(eq(managedMailDecisions.threadId, row.threadId));
+  await tx.delete(mailDrafts).where(eq(mailDrafts.id, row.draftId));
+}
+export function createManagedMailService(db: Database, now: () => Date) {
+  const listUpdatedAt = () =>
+    sql`greatest(date_trunc('milliseconds',${managedMailLists.updatedAt}) + interval '1 millisecond',${now().toISOString()}::timestamptz)`;
+  async function classify(tx: Tx, userId: string, card: ManagedMailDecision, hide: boolean) {
+    const passive = quiet(card.category) && !card.consequential;
+    const waiting =
+      card.category === "follow_up" &&
+      card.expectedReplyAt &&
+      Date.parse(card.expectedReplyAt) > now().getTime();
+    let lists = await tx.select().from(managedMailLists).where(eq(managedMailLists.userId, userId));
+    if (passive && !lists.some((list) => list.quietCategory === card.category)) {
+      const titles: Record<string, string> = {
+        delivery: "Deliveries",
+        receipt: "Receipts",
+        promotion: "Promotions",
+      };
+      const created = await tx
+        .insert(managedMailLists)
+        .values({
+          userId,
+          kind: "custom",
+          title: titles[card.category] ?? card.category,
+          description: "Routine conversations collected here by Mail.",
+          quietCategory: card.category,
+          enabled: true,
+          retention: "30_days",
+          expiresAt: new Date(now().getTime() + expiry),
+          updatedAt: now(),
+        })
+        .returning();
+      lists = [...lists, ...created];
+    }
+    const memberIds = tx
+      .select({ id: mailMessages.id })
+      .from(mailMessages)
+      .where(eq(mailMessages.threadId, card.threadId));
+    for (const list of lists) {
+      if (list.kind !== "needs_action" && list.kind !== "waiting" && !list.quietCategory) continue;
+      const keep =
+        list.enabled &&
+        (list.quietCategory
+          ? passive && list.quietCategory === card.category
+          : card.state !== "dismissed" &&
+            card.state !== "resolved" &&
+            !passive &&
+            !hide &&
+            (list.kind === "waiting" ? !!waiting : !waiting));
+      const removed = await tx
+        .delete(managedMailLinks)
+        .where(
+          and(
+            eq(managedMailLinks.listId, list.id),
+            inArray(managedMailLinks.messageId, memberIds),
+            keep ? sql`${managedMailLinks.messageId}<>${card.sourceMessageId}` : undefined,
+          ),
+        )
+        .returning();
+      const added = keep
+        ? await tx
+            .insert(managedMailLinks)
+            .values({ listId: list.id, messageId: card.sourceMessageId })
+            .onConflictDoNothing()
+            .returning()
+        : [];
+      if (added.length || removed.length)
+        await tx
+          .update(managedMailLists)
+          .set({ updatedAt: listUpdatedAt(), read: false })
+          .where(eq(managedMailLists.id, list.id));
+    }
+  }
+  async function notify(tx: Tx, userId: string, card: ManagedMailDecision) {
+    const [profile] = await tx
+      .select()
+      .from(managedMailProfiles)
+      .where(eq(managedMailProfiles.userId, userId));
+    await classify(tx, userId, card, profile ? muted(profile.mutedCategories, card) : false);
+    if (profile && !muted(profile.mutedCategories, card))
+      await syncManagedMailNotice(tx, userId, card, profile.profile, now());
+  }
+  async function save(
+    tx: Tx,
+    row: Stored,
+    patch: Partial<ManagedMailDecision>,
+    clearDraft = false,
+  ) {
+    const card = { ...row.card, ...patch, version: row.card.version + 1 };
+    await tx
+      .update(managedMailDecisions)
+      .set({
+        card,
+        ...(clearDraft ? { draftId: null, draftRevision: null, sendVersion: null } : {}),
+      })
+      .where(eq(managedMailDecisions.threadId, row.threadId));
+    await notify(tx, row.userId, card);
+    return card;
+  }
+  async function owned<T>(
+    userId: string,
+    run: (tx: Tx, profile: typeof managedMailProfiles.$inferSelect) => Promise<T>,
+    principal?: Principal,
+  ) {
+    return db.transaction(async (tx) => {
+      if (
+        principal?.actorType === "agent" &&
+        (!principal.scopes.has("mail:write") || !principal.scopes.has("mail:read"))
+      )
+        throw new AppError("forbidden", "Managing Mail requires mail:read and mail:write access.");
+      const created = await tx
+        .insert(managedMailProfiles)
+        .values({ userId, profile: defaults })
+        .onConflictDoNothing()
+        .returning({ id: managedMailProfiles.userId });
+      const [profile] = await tx
+        .select()
+        .from(managedMailProfiles)
+        .where(eq(managedMailProfiles.userId, userId))
+        .for("update");
+      if (!profile) missing();
+      if (created.length)
+        await tx.insert(managedMailLists).values(
+          starters.map((starter) => ({
+            ...starter,
+            userId,
+            retention: "permanent" as const,
+            enabled: true,
+            read: true,
+            updatedAt: now(),
+          })),
+        );
+      await tx
+        .delete(managedMailLists)
+        .where(
+          and(
+            eq(managedMailLists.userId, userId),
+            eq(managedMailLists.kind, "custom"),
+            lte(managedMailLists.expiresAt, now()),
+          ),
+        );
+      return run(tx, profile);
+    });
+  }
+  async function settleSend(tx: Tx, row: Stored) {
+    const card = await save(tx, row, {
+      state: "resolved",
+      snoozedUntil: null,
+      ...(row.card.category === "follow_up" &&
+      row.card.expectedReplyAt &&
+      Date.parse(row.card.expectedReplyAt) <= now().getTime()
+        ? { expectedReplyAt: null }
+        : {}),
+    });
+    if (card.expectedReplyAt) {
+      const [waiting] = await tx
+        .select()
+        .from(managedMailLists)
+        .where(
+          and(
+            eq(managedMailLists.userId, row.userId),
+            eq(managedMailLists.kind, "waiting"),
+            eq(managedMailLists.enabled, true),
+          ),
+        );
+      if (waiting) {
+        const linked = await tx
+          .insert(managedMailLinks)
+          .values({ listId: waiting.id, messageId: card.sourceMessageId })
+          .onConflictDoNothing()
+          .returning();
+        if (linked.length)
+          await tx
+            .update(managedMailLists)
+            .set({ updatedAt: listUpdatedAt(), read: false })
+            .where(eq(managedMailLists.id, waiting.id));
+      }
+    }
+    return card;
+  }
+  async function patterns(tx: Tx, userId: string) {
+    const rows = await tx
+      .select({ category: managedMailDismissals.category, sender: managedMailDismissals.sender })
+      .from(managedMailDismissals)
+      .innerJoin(
+        mailThreads,
+        and(
+          eq(mailThreads.id, managedMailDismissals.threadId),
+          eq(mailThreads.userId, userId),
+          isNull(mailThreads.deletedAt),
+        ),
+      )
+      .innerJoin(calendarAccounts, enabledAccount(userId))
+      .where(
+        and(
+          eq(managedMailDismissals.userId, userId),
+          sql`lower(${managedMailDismissals.sender}) is distinct from lower(${calendarAccounts.email})`,
+        ),
+      )
+      .groupBy(managedMailDismissals.category, managedMailDismissals.sender)
+      .having(sql`count(distinct ${managedMailDismissals.threadId})>=3`);
+    return rows.map(({ category, sender }) => {
+      const key = managedMailMuteKey({ category, sourceSender: sender });
+      return { key, ...preference(key) };
+    });
+  }
+  async function snapshot(
+    tx: Tx,
+    profile: typeof managedMailProfiles.$inferSelect,
+  ): Promise<ManagedMailState> {
+    const userId = profile.userId;
+    // An incoming reply ends an outstanding wait even before a host reassesses it.
+    const cleared = await tx.execute<{
+      list_id: string;
+    }>(sql`delete from managed_mail_links link using managed_mail_lists list, mail_messages source, mail_threads thread, calendar_accounts account
+      where link.list_id=list.id and list.user_id=${userId} and list.kind='waiting'
+      and source.id=link.message_id and thread.id=source.thread_id and thread.user_id=list.user_id and account.id=thread.account_id and account.user_id=list.user_id and account.mail_enabled
+      and exists(select 1 from mail_messages newer where newer.thread_id=thread.id and (newer.received_at,newer.id)>(source.received_at,source.id)
+      and lower(newer.from_address->>'address') is distinct from lower(account.email))
+      returning link.list_id`);
+    const listIds = [...new Set(cleared.rows.map((r) => r.list_id))];
+    if (listIds.length)
+      await tx
+        .update(managedMailLists)
+        .set({ read: false, updatedAt: listUpdatedAt() })
+        .where(inArray(managedMailLists.id, listIds));
+    const rows = await tx
+      .select({
+        record: managedMailDecisions,
+        sendStatus: mailDrafts.sendStatus,
+        sentAt: mailDrafts.sentAt,
+      })
+      .from(managedMailDecisions)
+      .innerJoin(
+        mailThreads,
+        and(eq(mailThreads.id, managedMailDecisions.threadId), isNull(mailThreads.deletedAt)),
+      )
+      .innerJoin(calendarAccounts, enabledAccount(userId))
+      .leftJoin(mailDrafts, eq(managedMailDecisions.draftId, mailDrafts.id))
+      .where(eq(managedMailDecisions.userId, userId))
+      .orderBy(desc(mailThreads.receivedAt));
+    const decisions: ManagedMailDecision[] = [];
+
+    for (const { record, sendStatus, sentAt } of rows) {
+      let card = record.card;
+      if (sendStatus === "sent" && card.state !== "resolved") card = await settleSend(tx, record);
+      if (
+        card.expectedReplyAt &&
+        ((card.state === "resolved" && sentAt) ||
+          (card.category === "follow_up" && ["open", "snoozed"].includes(card.state)))
+      ) {
+        const latest = await source(tx, userId, record.threadId);
+        const fromOwner =
+          latest.email && latest.message.from.address.toLowerCase() === latest.email.toLowerCase();
+        if (latest.message.id !== card.sourceMessageId && !fromOwner) {
+          card = await save(
+            tx,
+            { ...record, card },
+            { state: "resolved", expectedReplyAt: null, snoozedUntil: null },
+          );
+        } else if (
+          card.state === "resolved" &&
+          sentAt &&
+          Date.parse(card.expectedReplyAt) <= now().getTime()
+        ) {
+          card = await save(
+            tx,
+            { ...record, card },
+            {
+              state: "open",
+              category: "follow_up",
+              obligationKey: `follow_up:${card.expectedReplyAt}`,
+              title: "Follow up",
+              summary: "The expected reply is late.",
+              evidence: `A reply was expected by ${card.expectedReplyAt}.`,
+              sourceMessageId: latest.message.id,
+              sourceThreadRevision: latest.thread.updatedAt.toISOString(),
+              recipients: latest.to.map((a) => a.address),
+              consequential: false,
+              urgency: "digest",
+              deadlineAt: null,
+              candidates: [
+                {
+                  id: "follow-up",
+                  label: "Follow up",
+                  segments: [
+                    {
+                      kind: "text",
+                      value:
+                        "Hi, I wanted to follow up on my last message. Could you let me know when you have an update?",
+                    },
+                  ],
+                },
+              ],
+            },
+            true,
+          );
+        }
+      }
+
+      if (
+        card.state === "snoozed" &&
+        card.snoozedUntil &&
+        Date.parse(card.snoozedUntil) <= now().getTime()
+      )
+        card = await save(tx, record, { state: "open", snoozedUntil: null });
+      if (
+        card.state !== "open" ||
+        muted(profile.mutedCategories, card) ||
+        (quiet(card.category) && !card.consequential)
+      )
+        continue;
+      if (
+        card.category === "follow_up" &&
+        card.expectedReplyAt &&
+        Date.parse(card.expectedReplyAt) > now().getTime()
+      )
+        continue;
+      if (card.category === "follow_up" && card.expectedReplyAt) await notify(tx, userId, card);
+      decisions.push(card);
+    }
+    const suggestions = (await patterns(tx, userId))
+      .filter((p) => !profile.mutedCategories.includes(p.key))
+      .map(({ key: _key, ...s }) => s);
+    const lists = await materialize(
+      tx,
+      userId,
+      await tx
+        .select()
+        .from(managedMailLists)
+        .where(eq(managedMailLists.userId, userId))
+        .orderBy(asc(managedMailLists.updatedAt), asc(managedMailLists.id)),
+    );
+    const rank = { urgent: 0, digest: 1, silent: 2 };
+    decisions.sort(
+      (a, b) =>
+        rank[a.urgency] - rank[b.urgency] ||
+        (a.deadlineAt ? Date.parse(a.deadlineAt) : Number.MAX_SAFE_INTEGER) -
+          (b.deadlineAt ? Date.parse(b.deadlineAt) : Number.MAX_SAFE_INTEGER),
+    );
+    return {
+      profile: profile.profile,
+      lists,
+      decisions,
+      suggestions,
+      appliedPreferences: profile.mutedCategories.map(preference),
+    };
+  }
+  async function one(tx: Tx, userId: string, id: string) {
+    return (await materialize(tx, userId, [await getList(tx, userId, id)]))[0] ?? missing();
+  }
+  return {
+    state(userId: string) {
+      return owned(userId, snapshot);
+    },
+    getDecision(userId: string, id: string) {
+      return owned(userId, async (tx) => (await decision(tx, userId, id))?.card ?? null);
+    },
+    updateProfile(userId: string, input: z.infer<typeof updateManagedMailProfileSchema>) {
+      return owned(userId, async (tx, row) => {
+        const { enabledListIds, preset, ...changes } = input;
+        if (enabledListIds) {
+          const builtins = await tx
+            .select()
+            .from(managedMailLists)
+            .where(
+              and(eq(managedMailLists.userId, userId), sql`${managedMailLists.kind} <> 'custom'`),
+            );
+          if (enabledListIds.some((id) => !builtins.some((l) => l.id === id)))
+            throw new AppError("invalid_request", "Choose one of your suggested Mail lists.");
+          for (const list of builtins)
+            if (list.enabled !== enabledListIds.includes(list.id))
+              await tx
+                .update(managedMailLists)
+                .set({ enabled: !list.enabled, updatedAt: listUpdatedAt() })
+                .where(eq(managedMailLists.id, list.id));
+        }
+        const profile = managedMailProfileSchema.parse({
+          ...row.profile,
+          ...(preset ? { preset, flag: preset, alerts: preset, followUp: preset } : {}),
+          ...changes,
+        });
+        await tx
+          .update(managedMailProfiles)
+          .set({ profile })
+          .where(eq(managedMailProfiles.userId, userId));
+        return profile;
+      });
+    },
+    createList(principal: Principal, input: z.infer<typeof createManagedMailListSchema>) {
+      const userId = principal.userId;
+      return owned(
+        userId,
+        async (tx) => {
+          const [row] = await tx
+            .insert(managedMailLists)
+            .values({
+              ...input,
+              userId,
+              kind: "custom",
+              expiresAt: input.retention === "30_days" ? new Date(now().getTime() + expiry) : null,
+              updatedAt: now(),
+            })
+            .returning();
+          return one(tx, userId, (row ?? missing()).id);
+        },
+        principal,
+      );
+    },
+    updateList(
+      principal: Principal,
+      id: string,
+      input: z.infer<typeof updateManagedMailListSchema>,
+    ) {
+      const userId = principal.userId;
+      return owned(
+        userId,
+        async (tx) => {
+          const list = await getList(tx, userId, id);
+          if (list.kind !== "custom" && input.retention === "30_days")
+            throw new AppError(
+              "invalid_request",
+              "Suggested Mail lists stay permanent. Turn the list off to remove it from your workspace.",
+            );
+
+          if (
+            principal.actorType === "agent" &&
+            (input.enabled !== undefined || input.retention !== undefined || list.kind !== "custom")
+          )
+            throw new AppError("forbidden", "Only the owner can change these list settings.");
+          if (Object.entries(input).some(([key, value]) => list[key as keyof List] !== value))
+            await tx
+              .update(managedMailLists)
+              .set({
+                ...input,
+                ...(input.retention && input.retention !== list.retention
+                  ? {
+                      expiresAt:
+                        input.retention === "permanent" ? null : new Date(now().getTime() + expiry),
+                    }
+                  : {}),
+                read: false,
+                updatedAt: listUpdatedAt(),
+              })
+              .where(eq(managedMailLists.id, id));
+          return one(tx, userId, id);
+        },
+        principal,
+      );
+    },
+    deleteList(userId: string, id: string) {
+      return owned(userId, async (tx) => {
+        const list = await getList(tx, userId, id);
+        if (list.kind === "custom")
+          await tx.delete(managedMailLists).where(eq(managedMailLists.id, id));
+        else
+          await tx
+            .update(managedMailLists)
+            .set({ enabled: false, updatedAt: listUpdatedAt() })
+            .where(eq(managedMailLists.id, id));
+      });
+    },
+    readList(userId: string, id: string, read = true, expectedUpdatedAt?: string) {
+      return owned(userId, async (tx) => {
+        const current = await getList(tx, userId, id);
+        if (
+          expectedUpdatedAt !== undefined &&
+          Date.parse(expectedUpdatedAt) !== current.updatedAt.getTime()
+        )
+          return one(tx, userId, id);
+        await tx.update(managedMailLists).set({ read }).where(eq(managedMailLists.id, id));
+        return one(tx, userId, id);
+      });
+    },
+    link(principal: Principal, id: string, messageId: string, remove = false) {
+      const userId = principal.userId;
+      return owned(
+        userId,
+        async (tx) => {
+          const list = await getList(tx, userId, id);
+          if (!list.enabled && !remove)
+            throw new AppError("conflict", "This managed list is turned off.");
+          const [item] = await tx
+            .select({
+              id: mailMessages.id,
+              from: mailMessages.from,
+              at: mailMessages.receivedAt,
+              threadId: mailThreads.id,
+            })
+            .from(mailMessages)
+            .innerJoin(mailThreads, eq(mailMessages.threadId, mailThreads.id))
+            .innerJoin(calendarAccounts, enabledAccount(userId))
+            .where(
+              and(
+                eq(mailMessages.id, messageId),
+                eq(mailThreads.userId, userId),
+                isNull(mailThreads.deletedAt),
+              ),
+            );
+          if (!item) missing();
+          if (!remove && (list.kind === "unsubscribe" || list.kind === "waiting")) {
+            const group =
+              list.kind === "unsubscribe"
+                ? sql`lower(${mailMessages.from}->>'address')=lower(${item.from.address})`
+                : eq(mailMessages.threadId, item.threadId);
+            const matching = await tx
+              .select({ id: mailMessages.id, at: mailMessages.receivedAt })
+              .from(managedMailLinks)
+              .innerJoin(mailMessages, eq(mailMessages.id, managedMailLinks.messageId))
+              .innerJoin(
+                mailThreads,
+                and(
+                  eq(mailThreads.id, mailMessages.threadId),
+                  eq(mailThreads.userId, userId),
+                  isNull(mailThreads.deletedAt),
+                ),
+              )
+              .innerJoin(calendarAccounts, enabledAccount(userId))
+              .where(and(eq(managedMailLinks.listId, id), group));
+            if (matching.some((m) => m.at > item.at || m.id === item.id))
+              return one(tx, userId, id);
+            if (matching.length)
+              await tx.delete(managedMailLinks).where(
+                and(
+                  eq(managedMailLinks.listId, id),
+                  inArray(
+                    managedMailLinks.messageId,
+                    matching.map((m) => m.id),
+                  ),
+                ),
+              );
+          }
+          const changes = remove
+            ? await tx
+                .delete(managedMailLinks)
+                .where(
+                  and(eq(managedMailLinks.listId, id), eq(managedMailLinks.messageId, messageId)),
+                )
+                .returning()
+            : await tx
+                .insert(managedMailLinks)
+                .values({ listId: id, messageId })
+                .onConflictDoNothing()
+                .returning();
+          if (changes.length)
+            await tx
+              .update(managedMailLists)
+              .set({ updatedAt: listUpdatedAt(), read: false })
+              .where(eq(managedMailLists.id, id));
+          return one(tx, userId, id);
+        },
+        principal,
+      );
+    },
+    upsert(
+      principal: Principal,
+      threadId: string,
+      input: z.infer<typeof upsertManagedMailDecisionSchema>,
+    ) {
+      const userId = principal.userId;
+      return owned(
+        userId,
+        async (tx) => {
+          const row = await decision(tx, userId, threadId);
+          const { expectedVersion, reviseCandidates, ...data } = input;
+          const obligationKey = data.obligationKey ?? data.category;
+          const newEvidence =
+            !row ||
+            row.card.sourceMessageId !== data.sourceMessageId ||
+            (row.card.sourceThreadRevision !== data.sourceThreadRevision &&
+              (row.card.evidence !== data.evidence || row.card.deadlineAt !== data.deadlineAt));
+          if (row) {
+            const [past] = await tx
+              .select()
+              .from(managedMailDismissals)
+              .where(
+                and(
+                  eq(managedMailDismissals.threadId, threadId),
+                  eq(managedMailDismissals.obligationKey, obligationKey),
+                ),
+              );
+            if (past || (row.card.state === "dismissed" && !newEvidence)) return row.card;
+          }
+          if ((row?.card.version ?? 0) !== expectedVersion) stale();
+          const latest = await source(tx, userId, threadId);
+          if (
+            latest.thread.updatedAt.toISOString() !== data.sourceThreadRevision ||
+            latest.message.id !== data.sourceMessageId
+          )
+            stale();
+          if (row?.card.state === "resolved" && !newEvidence) return row.card;
+          const earlierDeadline =
+            row?.card.snoozedUntil &&
+            data.deadlineAt &&
+            data.deadlineAt !== row.card.deadlineAt &&
+            Date.parse(data.deadlineAt) > now().getTime() &&
+            Date.parse(data.deadlineAt) < Date.parse(row.card.snoozedUntil);
+          const wake =
+            row?.card.state === "snoozed" &&
+            data.consequential &&
+            (earlierDeadline ||
+              (data.urgency === "urgent" && (newEvidence || row.card.urgency !== data.urgency)));
+
+          const retained =
+            row?.card.candidates.filter(
+              (candidate) =>
+                row.editedCandidates.includes(candidate.id) &&
+                (!reviseCandidates || candidate.id === "write_my_own"),
+            ) ?? [];
+          const candidates = [
+            ...retained,
+            ...data.candidates.filter(
+              (candidate) =>
+                candidate.id !== "write_my_own" &&
+                !retained.some((existing) => existing.id === candidate.id),
+            ),
+          ].slice(0, retained.some((candidate) => candidate.id === "write_my_own") ? 9 : 8);
+          const card: ManagedMailDecision = {
+            ...data,
+            obligationKey,
+            sourceSender: latest.message.from.address.toLowerCase(),
+            candidates,
+            threadId,
+            recipients: latest.to.map((a) => a.address),
+            version: expectedVersion + 1,
+            state:
+              !row || wake || row.card.state === "dismissed" || row.card.state === "resolved"
+                ? "open"
+                : row.card.state,
+            snoozedUntil: wake ? null : (row?.card.snoozedUntil ?? null),
+          };
+          if (row && isDeepStrictEqual({ ...card, version: row.card.version }, row.card))
+            return row.card;
+          if (row?.draftId) await releaseDraft(tx, row);
+          await tx
+            .insert(managedMailDecisions)
+            .values({ userId, threadId, card })
+            .onConflictDoUpdate({
+              target: managedMailDecisions.threadId,
+              set: {
+                card,
+                draftId: null,
+                draftRevision: null,
+                sendVersion: null,
+                ...(reviseCandidates ? { editedCandidates: retained.map((c) => c.id) } : {}),
+              },
+            });
+          await notify(tx, userId, card);
+          return card;
+        },
+        principal,
+      );
+    },
+    change(userId: string, id: string, input: z.infer<typeof updateManagedMailDecisionSchema>) {
+      return owned(userId, async (tx) => {
+        const row = (await decision(tx, userId, id)) ?? missing();
+        if (
+          row.card.version !== input.expectedVersion ||
+          !["open", "snoozed"].includes(row.card.state)
+        )
+          stale();
+        await releaseDraft(tx, row);
+        if (input.action === "edit") {
+          const editedCandidates = input.candidates
+            .filter(
+              (c) =>
+                row.editedCandidates.includes(c.id) ||
+                !isDeepStrictEqual(
+                  c,
+                  row.card.candidates.find((old) => old.id === c.id),
+                ),
+            )
+            .map((c) => c.id);
+          await tx
+            .update(managedMailDecisions)
+            .set({ editedCandidates })
+            .where(eq(managedMailDecisions.threadId, id));
+          return save(tx, row, { candidates: input.candidates }, true);
+        }
+        if (input.action === "dismiss")
+          await tx
+            .insert(managedMailDismissals)
+            .values({
+              threadId: id,
+              userId,
+              obligationKey: row.card.obligationKey,
+              category: row.card.category,
+              sender: row.card.sourceSender,
+            })
+            .onConflictDoNothing();
+        if (input.action === "snooze") {
+          const result = await tx
+            .select({
+              until: sql<string>`((date_trunc('day', ${now().toISOString()}::timestamptz at time zone ${users.planningTimezone}) + interval '1 day') at time zone ${users.planningTimezone})`,
+            })
+            .from(users)
+            .where(eq(users.id, userId));
+          return save(
+            tx,
+            row,
+            {
+              state: "snoozed",
+              snoozedUntil: new Date((result[0] ?? missing()).until).toISOString(),
+            },
+            true,
+          );
+        }
+        return save(
+          tx,
+          row,
+          { state: input.action === "dismiss" ? "dismissed" : "resolved", snoozedUntil: null },
+          true,
+        );
+      });
+    },
+    adopt(userId: string, id: string) {
+      return owned(userId, async (tx, row) => {
+        const pattern = (await patterns(tx, userId)).find((p) => p.id === id) ?? missing();
+        if (row.mutedCategories.includes(pattern.key)) return row.profile;
+        await tx
+          .update(managedMailProfiles)
+          .set({ mutedCategories: [...row.mutedCategories, pattern.key] })
+          .where(eq(managedMailProfiles.userId, userId));
+        return row.profile;
+      });
+    },
+    removePreference(userId: string, id: string) {
+      return owned(userId, async (tx, row) => {
+        const next = row.mutedCategories.filter((key) => suggestionId(key) !== id);
+        if (next.length !== row.mutedCategories.length)
+          await tx
+            .update(managedMailProfiles)
+            .set({ mutedCategories: next })
+            .where(eq(managedMailProfiles.userId, userId));
+        return row.profile;
+      });
+    },
+    async send(
+      userId: string,
+      id: string,
+      input: z.infer<typeof sendManagedMailDecisionSchema>,
+      sendDraft: (input: { draftId: string; confirmedUpdatedAt: string }) => Promise<void>,
+    ) {
+      const prepared = await owned(userId, async (tx) => {
+        const row = (await decision(tx, userId, id)) ?? missing();
+        const [receipt] = await tx
+          .select({ draft: mailDrafts })
+          .from(managedMailSendReceipts)
+          .innerJoin(mailDrafts, eq(mailDrafts.id, managedMailSendReceipts.draftId))
+          .where(
+            and(
+              eq(managedMailSendReceipts.threadId, id),
+              eq(managedMailSendReceipts.version, input.expectedVersion),
+              eq(mailDrafts.userId, userId),
+            ),
+          );
+        if (receipt?.draft.sendStatus === "sent" && row.sendVersion !== input.expectedVersion) {
+          if (receipt.draft.body !== input.body) stale();
+          return { card: row.card };
+        }
+        if (row.draftId && row.sendVersion === input.expectedVersion) {
+          const [draft] = await tx.select().from(mailDrafts).where(eq(mailDrafts.id, row.draftId));
+          if (!draft || draft.body !== input.body) stale();
+          if (draft.sendStatus === "sent")
+            return {
+              card: row.card.state === "resolved" ? row.card : await settleSend(tx, row),
+            };
+          if (row.card.version !== input.expectedVersion || !row.draftRevision) stale();
+          if (
+            draft.sendStatus === "draft" &&
+            draft.updatedAt.getTime() !== row.draftRevision.getTime()
+          ) {
+            const latest = await source(tx, userId, id);
+            if (
+              draft.threadId !== id ||
+              draft.accountId !== latest.thread.accountId ||
+              draft.cc.length ||
+              draft.subject !== replySubject(latest.thread.subject) ||
+              JSON.stringify(draft.to) !== JSON.stringify(latest.to)
+            )
+              stale();
+            await tx
+              .update(managedMailDecisions)
+              .set({ draftRevision: draft.updatedAt })
+              .where(eq(managedMailDecisions.threadId, id));
+            return { draftId: draft.id, confirmedUpdatedAt: draft.updatedAt.toISOString() };
+          }
+          return { draftId: draft.id, confirmedUpdatedAt: row.draftRevision.toISOString() };
+        }
+        if (row.card.version !== input.expectedVersion || row.card.state !== "open" || row.draftId)
+          stale();
+        if (input.candidateId) {
+          const candidate = row.card.candidates.find((c) => c.id === input.candidateId) ?? stale();
+          if (
+            candidate.segments.some((s) => s.kind !== "text" && !s.value.trim()) ||
+            managedReplyText(candidate).trim() !== input.body
+          )
+            throw new AppError(
+              "invalid_request",
+              "Complete and save the reply fields before sending.",
+            );
+        }
+        const latest = await source(tx, userId, id);
+        if (
+          latest.thread.updatedAt.toISOString() !== row.card.sourceThreadRevision ||
+          latest.message.id !== row.card.sourceMessageId ||
+          !isDeepStrictEqual(
+            latest.to.map((a) => a.address),
+            row.card.recipients,
+          ) ||
+          !latest.to.length
+        )
+          stale();
+        const [draft] = await tx
+          .insert(mailDrafts)
+          .values({
+            userId,
+            threadId: id,
+            accountId: latest.thread.accountId,
+            subject: replySubject(latest.thread.subject),
+            to: latest.to,
+            body: input.body,
+            updatedAt: now(),
+          })
+          .returning();
+        if (!draft) missing();
+        await tx
+          .insert(managedMailSendReceipts)
+          .values({ threadId: id, version: input.expectedVersion, draftId: draft.id });
+        await tx
+          .update(managedMailDecisions)
+          .set({
+            draftId: draft.id,
+            draftRevision: draft.updatedAt,
+            sendVersion: input.expectedVersion,
+          })
+          .where(eq(managedMailDecisions.threadId, id));
+        return { draftId: draft.id, confirmedUpdatedAt: draft.updatedAt.toISOString() };
+      });
+      if (prepared.card) return prepared.card;
+      await sendDraft({
+        draftId: prepared.draftId,
+        confirmedUpdatedAt: prepared.confirmedUpdatedAt,
+      });
+      return owned(userId, async (tx) => {
+        const row = (await decision(tx, userId, id)) ?? missing();
+        if (row.draftId !== prepared.draftId) stale();
+        return row.card.state === "resolved" ? row.card : settleSend(tx, row);
+      });
+    },
+  };
+}
+
+/** Bind the provider send claim to the decision revision in the same transaction. */
+export async function verifyManagedMailSend(
+  tx: Tx,
+  principal: Principal,
+  draftId: string,
+  confirmedUpdatedAt: string,
+) {
+  const [row] = await tx
+    .select()
+    .from(managedMailDecisions)
+    .where(
+      and(
+        eq(managedMailDecisions.draftId, draftId),
+        eq(managedMailDecisions.userId, principal.userId),
+      ),
+    )
+    .for("update");
+  if (!row) return;
+  if (principal.actorType !== "user")
+    throw new AppError("forbidden", "Only the owner can send a decision reply.");
+  const latest = await source(tx, principal.userId, row.threadId);
+  if (
+    row.card.version !== row.sendVersion ||
+    row.card.state !== "open" ||
+    row.draftRevision?.toISOString() !== confirmedUpdatedAt ||
+    latest.message.id !== row.card.sourceMessageId ||
+    !isDeepStrictEqual(
+      latest.to.map((a) => a.address),
+      row.card.recipients,
+    ) ||
+    latest.thread.updatedAt.toISOString() !== row.card.sourceThreadRevision
+  )
+    stale();
+}

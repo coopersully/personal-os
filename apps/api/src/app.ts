@@ -108,7 +108,9 @@ import { createKnowledgeSearchService } from "./knowledge/search-service.js";
 import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
 import { createLocalManagerDemo } from "./local-manager-demo.js";
+import { createManagedMailHostService } from "./mail-host-service.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
+import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
 import { createMailService } from "./mail-service.js";
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
@@ -140,6 +142,7 @@ import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
+import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
 import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
@@ -667,7 +670,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   let knowledgePurgeRunning = false;
   const goalService = createGoalsService({ db: dependencies.db, now });
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
+  const managedMailHosts = createManagedMailHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
+    beginHostRun: managedMailHosts.beginRun,
+    refreshManagedMail: mail.managed.state,
     dispatchApprovedRules: async (userId, threadIds) => {
       const result = await connectors.dispatchDueMailRuleWork(userId, threadIds);
       return {
@@ -872,10 +878,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     enabled: () => !localManagerDemo && textingConfig.enabled,
     texting,
   });
+  const dispatchManagedMailNotices = createManagedMailNoticeDispatcher({
+    db: dependencies.db,
+    now,
+    enabled: () => !localManagerDemo && textingConfig.enabled,
+    origin: dependencies.config.appBaseUrl,
+    texting,
+  });
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
     await dashboardNotices.dispatch(shouldContinue);
+    await dispatchManagedMailNotices(shouldContinue);
     const result = await textingRecoveryDispatcher.runPass({ shouldContinue });
     if (result.failed) {
       throw new Error(`Texting recovery failed for ${result.failed} claims.`);
@@ -1678,6 +1692,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
+  registerManagedMailHostRoutes(app, managedMailHosts);
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,

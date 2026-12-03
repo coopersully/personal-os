@@ -13,6 +13,7 @@ import {
   mailRuleWorkItems,
   mailSnoozes,
   mailThreads,
+  managedMailDecisions,
 } from "@personal-os/database";
 import type {
   ActivateMailRuleInput,
@@ -55,6 +56,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
 import {
   auditAttentionItemMetadata,
@@ -85,6 +87,13 @@ export function createMailService({
   now: () => Date;
   reviewSigningKey: string;
 }) {
+  async function managedDraft(userId: string, id: string, executor: Pick<Database, "select"> = db) {
+    const [record] = await executor
+      .select({ id: managedMailDecisions.threadId })
+      .from(managedMailDecisions)
+      .where(and(eq(managedMailDecisions.userId, userId), eq(managedMailDecisions.draftId, id)));
+    return !!record;
+  }
   function previewFingerprint(
     preview: Omit<MailRulePreview, "fingerprint">,
     reviewedAt = preview.previewedAt,
@@ -493,6 +502,25 @@ export function createMailService({
         sql`${mailThreads.remoteMailboxIds} @> ${JSON.stringify([mailbox.remoteMailboxId])}::jsonb`,
       );
     }
+    if (query.mailboxRole === "inbox" && !query.query) {
+      conditions.push(sql`not exists (
+        select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
+        join mail_messages m on m.id=links.message_id
+        where l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
+          and (l.kind='waiting' or exists (
+            select 1 from managed_mail_decisions d where d.thread_id=m.thread_id and d.user_id=l.user_id
+            and d.card->>'category'=l.quiet_category and d.card->>'consequential'='false'
+            and d.card->>'sourceMessageId'=m.id::text
+          ))
+          and (l.expires_at is null or l.expires_at > ${now()})
+          and not exists (
+            select 1 from mail_messages newer
+            join calendar_accounts account on account.id=${mailThreads.accountId}
+            where newer.thread_id=m.thread_id and (newer.received_at,newer.id)>(m.received_at,m.id)
+            and (l.kind<>'waiting' or lower(newer.from_address->>'address') is distinct from lower(account.email))
+          )
+      )`);
+    }
     if (query.mailboxRole) {
       conditions.push(sql`exists (
           select 1 from ${mailboxes}
@@ -510,6 +538,7 @@ export function createMailService({
   }
 
   return {
+    managed: createManagedMailService(db, now),
     async searchReceiptCandidates(
       userId: string,
       input: { amount: number; from: string; merchant: string; to: string },
@@ -619,6 +648,8 @@ export function createMailService({
         .where(and(eq(mailDrafts.id, id), eq(mailDrafts.userId, userId)))
         .limit(1);
       if (!before) throw new AppError("not_found", "The Mail draft was not found.");
+      if (await managedDraft(userId, id))
+        throw new AppError("conflict", "Edit this reply from its Mail decision.");
       if (before.sendStatus !== "draft" || before.sentAt) {
         throw new AppError("conflict", "This Mail draft is no longer editable.");
       }
@@ -704,6 +735,8 @@ export function createMailService({
     },
 
     async deleteDraft(userId: string, id: string): Promise<void> {
+      if (await managedDraft(userId, id))
+        throw new AppError("conflict", "Dismiss this reply from its Mail decision.");
       const [deleted] = await db
         .delete(mailDrafts)
         .where(
@@ -794,6 +827,7 @@ export function createMailService({
       const claimId = randomUUID();
       const claimedAt = now();
       await db.transaction(async (tx) => {
+        await verifyManagedMailSend(tx, context.principal, input.draftId, input.confirmedUpdatedAt);
         await tx
           .select({ id: mailDrafts.id })
           .from(mailDrafts)
@@ -991,6 +1025,11 @@ export function createMailService({
         if (draft.sendStatus !== "reconcile" && !staleSending) {
           throw new AppError("conflict", "This draft has no uncertain delivery to reconcile.");
         }
+        if (context.principal.actorType !== "user" && (await managedDraft(userId, id, transaction)))
+          throw new AppError(
+            "forbidden",
+            "Only the owner can reconcile delivery of a decision reply.",
+          );
         const reconciledAt = now();
         const [reconciled] = await transaction
           .update(mailDrafts)

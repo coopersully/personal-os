@@ -4,9 +4,15 @@ import type { TwilioConnector } from "@personal-os/connectors";
 import {
   accessTokens,
   automationHostSchedules,
+  calendarAccounts,
   createDatabaseClient,
   type DatabaseClient,
   executionPolicySettings,
+  mailMessages,
+  mailThreads,
+  managedMailDecisions,
+  managedMailNotices,
+  managedMailProfiles,
   migrateDatabase,
   notificationPreferences,
   textingAgentRuns,
@@ -16,11 +22,20 @@ import {
   todayDashboardNotices,
   users,
 } from "@personal-os/database";
-import { defaultNotificationPreferences, textingConsentVersion } from "@personal-os/domain";
+import {
+  defaultNotificationPreferences,
+  managedMailDecisionSchema,
+  managedMailProfileSchema,
+  textingConsentVersion,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { AppError, errorResponse } from "./errors.js";
+import {
+  createManagedMailNoticeDispatcher,
+  syncManagedMailNotice,
+} from "./mail-managed-notices.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { encryptJson } from "./security.js";
 import { textingHostBindingFingerprint } from "./texting-agent-authority.js";
@@ -162,6 +177,132 @@ describe.sequential("durable SMS handoff notices", () => {
       },
     };
   }
+
+  it("consolidates managed mail at the local digest hour and submits a changed urgent decision only once", async () => {
+    const f = await fixture();
+    let instant = new Date("2026-12-02T07:00:00Z");
+    const now = () => instant;
+    const db = database.db;
+    await db.update(users).set({ planningTimezone: "UTC" }).where(eq(users.id, f.userId));
+    const accountId = crypto.randomUUID();
+    await db.insert(calendarAccounts).values({
+      id: accountId,
+      userId: f.userId,
+      label: "Mail",
+      provider: "google",
+      mailEnabled: true,
+    });
+    const profile = managedMailProfileSchema.parse({
+      preset: "balanced",
+      alerts: "balanced",
+      flag: "balanced",
+      followUp: "balanced",
+      goal: "",
+      instructions: "",
+      setupComplete: true,
+    });
+    await db.insert(managedMailProfiles).values({ userId: f.userId, profile });
+    async function createCard() {
+      const id = crypto.randomUUID();
+      await db.insert(mailThreads).values({
+        id,
+        userId: f.userId,
+        accountId,
+        provider: "google",
+        remoteThreadId: id,
+        subject: "Private source",
+        snippet: "",
+        bodyText: "",
+        from: { address: "other@example.test", name: null },
+        receivedAt: instant,
+      });
+      const card = managedMailDecisionSchema.parse({
+        threadId: id,
+        sourceMessageId: crypto.randomUUID(),
+        sourceThreadRevision: instant.toISOString(),
+        sourceSender: "other@example.test",
+        obligationKey: "reschedule",
+        title: "Confirm date",
+        summary: "Please confirm.",
+        evidence: "Thread requested confirmation",
+        category: "reply",
+        urgency: "digest",
+        consequential: false,
+        recipients: [],
+        version: 1,
+        state: "open",
+        candidates: [],
+        snoozedUntil: null,
+      });
+      await db.insert(mailMessages).values({
+        id: card.sourceMessageId,
+        threadId: id,
+        remoteMessageId: card.sourceMessageId,
+        from: { name: null, address: "other@example.test" },
+        bodyText: "Please confirm",
+        receivedAt: instant,
+      });
+      await db.insert(managedMailDecisions).values({ threadId: id, userId: f.userId, card });
+      await db.transaction((tx) => syncManagedMailNotice(tx, f.userId, card, profile, instant));
+      return card;
+    }
+    const first = await createCard();
+    await createCard();
+    const dispatch = createManagedMailNoticeDispatcher({
+      db,
+      now,
+      enabled: () => true,
+      origin: "https://app.example.test",
+      texting: f.texting,
+    });
+    await dispatch(() => true);
+    expect(await f.messages()).toHaveLength(0);
+    instant = new Date("2026-12-02T08:01:00Z");
+    await Promise.all([dispatch(() => true), dispatch(() => true)]);
+    expect(await f.messages()).toHaveLength(1);
+    const notices = await db
+      .select()
+      .from(managedMailNotices)
+      .where(eq(managedMailNotices.userId, f.userId));
+    expect(notices.map((n) => n.state)).toEqual(["submitted", "submitted"]);
+    expect(notices[0]?.messageId).toBe(notices[1]?.messageId);
+    const urgent = {
+      ...first,
+      version: 2,
+      urgency: "urgent" as const,
+      consequential: true,
+      deadlineAt: "2026-12-02T12:00:00Z",
+      sourceMessageId: crypto.randomUUID(),
+    };
+    await db.insert(mailMessages).values({
+      id: urgent.sourceMessageId,
+      threadId: first.threadId,
+      remoteMessageId: urgent.sourceMessageId,
+      from: { name: null, address: "other@example.test" },
+      bodyText: "Deadline",
+      receivedAt: instant,
+    });
+    await db
+      .update(managedMailDecisions)
+      .set({ card: urgent })
+      .where(eq(managedMailDecisions.threadId, first.threadId));
+    for (let i = 0; i < 2; i++)
+      await db.transaction((tx) => syncManagedMailNotice(tx, f.userId, urgent, profile, instant));
+    await dispatch(() => true);
+    await dispatch(() => true);
+    expect(await f.messages()).toHaveLength(2);
+    const stale = await createCard();
+    await db.insert(mailMessages).values({
+      threadId: stale.threadId,
+      remoteMessageId: crypto.randomUUID(),
+      from: { name: null, address: "other@example.test" },
+      bodyText: "Resolved",
+      receivedAt: new Date(instant.getTime() + 100),
+    });
+    instant = new Date("2026-12-03T08:01:00Z");
+    await dispatch(() => true);
+    expect(await f.messages()).toHaveLength(2);
+  });
 
   it("commits publication and notice together, defers quiet hours and claims one SMS across workers and retries", async () => {
     const f = await fixture();

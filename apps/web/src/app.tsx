@@ -314,6 +314,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
+import { ManagedMailPage } from "@/features/mail/managed-page";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
 import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
@@ -1225,6 +1226,8 @@ function AuthenticatedApp({ user }: { user: User }) {
   const sidebarState = sidebarWidth === collapsedSidebarWidth ? "collapsed" : "expanded";
   const location = useLocation();
   const shellPathname = normalizeShellPathname(location.pathname);
+  const isMailInbox =
+    shellPathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
   const activeWorkspace = workspaceForPath(location.pathname);
   const sectionOwner = activeWorkspace?.id ?? "settings";
@@ -1488,7 +1491,7 @@ function AuthenticatedApp({ user }: { user: User }) {
         />
         <WorkspaceLayout
           contentMode={
-            !navigationSection && !isMessageView && (isCalendarWorkspace || sidebarMode === "mail")
+            !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
               ? "panes"
               : "page"
           }
@@ -1600,7 +1603,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           }
         >
           <main
-            className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && shellPathname === "/mail" ? " content--mail" : ""}`}
+            className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
             id="main-content"
             data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
           >
@@ -1760,7 +1763,22 @@ function WorkspaceRoutes({
           key={workspace}
           path={`/${workspace}/decisions`}
           element={
-            isLocalChatDemo(user.email) ? (
+            workspace === "mail" ? (
+              <>
+                <ManagedMailPage view="decisions" />
+                {isLocalChatDemo(user.email) ? (
+                  <DemoDecisions
+                    userId={user.id}
+                    timeZone={user.planningTimezone}
+                    workspace="mail"
+                  />
+                ) : (
+                  <ShadcnButton asChild variant="ghost">
+                    <Link to="/mail?review=open">Review Mail rules and other requests</Link>
+                  </ShadcnButton>
+                )}
+              </>
+            ) : isLocalChatDemo(user.email) ? (
               <DemoDecisions
                 key={user.id}
                 userId={user.id}

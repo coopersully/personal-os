@@ -224,3 +224,5 @@ export function useMailRevalidation() {
     }, [client, owner]),
   );
 }
+
+export const managedMailKey = (owner?: string) => ["mail", owner, "managed"] as const;

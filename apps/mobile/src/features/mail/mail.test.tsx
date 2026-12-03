@@ -471,7 +471,15 @@ it("lists each account's mailboxes and switches between them", async () => {
   expect(await screen.findByRole("heading", { name: "Personal · me@example.test" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Work · work@example.test" })).toBeTruthy();
   const rows = screen.getAllByRole("button").map((row) => row.textContent);
-  expect(rows).toEqual(["All inboxes", "Snoozed", "Inbox3", "Sent", "Receipts", "Inbox"]);
+  expect(rows).toEqual([
+    "Review lists",
+    "All inboxes",
+    "Snoozed",
+    "Inbox3",
+    "Sent",
+    "Receipts",
+    "Inbox",
+  ]);
   // The unread count is part of the row's name; a mailbox with none is named plainly.
   expect(screen.getByRole("button", { name: "Inbox, 3 unread" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Inbox" })).toBeTruthy();

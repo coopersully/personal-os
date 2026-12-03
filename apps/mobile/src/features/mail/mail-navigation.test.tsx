@@ -62,8 +62,8 @@ vi.mock("./data", () => ({
   useMail: () => ({ owner: "me" }),
   useMailAccounts: () => ({
     data: [
-      { accountId: "a", label: "Personal" },
-      { accountId: "b", label: "Work" },
+      { accountId: "a", label: "Cooper", email: "personal@example.test" },
+      { accountId: "b", label: "Cooper", email: "work@example.test" },
     ],
   }),
 }));
@@ -76,11 +76,13 @@ afterEach(cleanup);
 it("starts with every inbox checked, updates the dock title and composes from the selected account", () => {
   render(<MailNavigation />);
   expect(screen.getByText(/All Inboxes/)).toBeTruthy();
-  const personal = screen.getByRole("checkbox", { name: "Personal" }) as HTMLInputElement;
-  const work = screen.getByRole("checkbox", { name: "Work" }) as HTMLInputElement;
+  const personal = screen.getByRole("checkbox", {
+    name: "personal@example.test",
+  }) as HTMLInputElement;
+  const work = screen.getByRole("checkbox", { name: "work@example.test" }) as HTMLInputElement;
   expect(personal.checked && work.checked).toBe(true);
   fireEvent.click(personal);
-  expect(screen.getByText(/Work ⌄/)).toBeTruthy();
+  expect(screen.getByText(/work@example.test ⌄/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
   expect(screen.getByText("Compose from b")).toBeTruthy();
   fireEvent.click(work);

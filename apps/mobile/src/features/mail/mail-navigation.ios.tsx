@@ -26,12 +26,16 @@ function MailPages() {
   const { data: accounts = [] } = useMailAccounts();
   const [excluded, setExcluded] = useState<string[]>([]);
   const [composeFrom, setComposeFrom] = useState<string | null>(null);
+  const inboxName = (account: (typeof accounts)[number]) =>
+    accounts.some((other) => other.accountId !== account.accountId && other.label === account.label)
+      ? (account.email ?? account.label)
+      : account.label;
   const selected = accounts.filter((a) => !excluded.includes(a.accountId));
   const all = selected.length === accounts.length;
   const title = all
     ? "All Inboxes"
     : selected.length === 1 && selected[0]
-      ? selected[0].label
+      ? inboxName(selected[0])
       : selected.length
         ? `${selected.length} Inboxes`
         : "No Inboxes";
@@ -74,7 +78,7 @@ function MailPages() {
           {accounts.map((a) => (
             <Toggle
               key={a.accountId}
-              label={a.label}
+              label={inboxName(a)}
               modifiers={[menuActionDismissBehavior("disabled")]}
               isOn={!excluded.includes(a.accountId)}
               onIsOnChange={(v) => toggle(a.accountId, v)}

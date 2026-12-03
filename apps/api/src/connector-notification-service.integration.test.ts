@@ -11,7 +11,7 @@ import {
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { createConnectorNotificationService } from "./connector-notification-service.js";
 import { decryptJson, encryptJson } from "./security.js";
 import type { RequestLog } from "./types.js";
@@ -273,6 +273,38 @@ describe.sequential("connector notification service", () => {
         expect.objectContaining({ notificationDisposition: "duplicate" }),
       ]),
     );
+  });
+
+  it("routes and deduplicates Gmail pushes after the previous digest is retired", async () => {
+    await service.ensureGoogleSubscriptions(accountId);
+    await service.renewDueSubscriptions();
+    const [subscription] = await database.db
+      .update(connectorSubscriptions)
+      .set({ remoteIdentityHash: null })
+      .where(
+        and(
+          eq(connectorSubscriptions.accountId, accountId),
+          eq(connectorSubscriptions.kind, "gmail_mailbox"),
+        ),
+      )
+      .returning({ current: connectorSubscriptions.remoteIdentityHashV2 });
+    expect(subscription?.current).toMatch(/^[a-f0-9]{64}$/);
+
+    await expect(service.receiveGmailNotification("unrelated@example.com", "101")).resolves.toBe(
+      "unknown",
+    );
+    await expect(
+      service.receiveGmailNotification(" NOTIFICATION@example.com ", "101"),
+    ).resolves.toBe("accepted");
+    await expect(service.receiveGmailNotification("notification@example.com", "101")).resolves.toBe(
+      "duplicate",
+    );
+    await expect(
+      database.db
+        .select({ count: connectorSyncTriggers.notificationCount })
+        .from(connectorSyncTriggers)
+        .where(eq(connectorSyncTriggers.accountId, accountId)),
+    ).resolves.toEqual([{ count: 1 }]);
   });
 
   it("fans one mailbox notification out to every matching owner account", async () => {

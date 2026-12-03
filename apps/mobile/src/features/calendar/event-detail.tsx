@@ -44,9 +44,12 @@ function open(url: string) {
  * Block time wherever another calendar can take a block, even for an event that is read only.
  */
 export function CalendarEventScreen() {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  return <CalendarEventRecord id={id} />;
+}
+export function CalendarEventRecord({ id, close }: { id?: string; close?: () => void }) {
   const t = useTheme();
   const tint = workspaceColor(t, "calendar");
-  const { id } = useLocalSearchParams<{ id?: string }>();
   const { timeZone = "UTC" } = useCalendarScope();
   const query = useCalendarEvent(typeof id === "string" ? id : undefined);
   const calendars = useCalendars();
@@ -112,50 +115,53 @@ export function CalendarEventScreen() {
         .join(" "),
       () =>
         void writes.remove(event).then((result) => {
-          if (result.ok && shown.current) router.back();
+          if (result.ok && shown.current) (close ?? (() => router.back()))();
         }),
       true,
     );
   return (
     <Screen>
       <Stack.Screen
-        options={editorActionsOptions(
-          "Event actions",
-          [
-            ...(blockable
-              ? [
-                  {
-                    id: "block",
-                    label: "Block time",
-                    icon: "calendar" as const,
-                    disabled: writes.pending,
-                    onPress: openBlocks,
-                  },
-                ]
-              : []),
-            ...(changeable
-              ? [
-                  {
-                    id: "edit",
-                    label: "Edit",
-                    icon: "edit" as const,
-                    disabled: writes.pending,
-                    onPress: () =>
-                      router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
-                  },
-                  {
-                    id: "delete",
-                    label: "Delete",
-                    icon: "trash" as const,
-                    destructive: true,
-                    disabled: writes.pending,
-                    onPress: remove,
-                  },
-                ]
-              : []),
-          ],
-          t,
-        )}
+        options={{
+          ...(close ? { headerShown: true } : {}),
+          ...editorActionsOptions(
+            "Event actions",
+            [
+              ...(blockable
+                ? [
+                    {
+                      id: "block",
+                      label: "Block time",
+                      icon: "calendar" as const,
+                      disabled: writes.pending,
+                      onPress: openBlocks,
+                    },
+                  ]
+                : []),
+              ...(changeable
+                ? [
+                    {
+                      id: "edit",
+                      label: "Edit",
+                      icon: "edit" as const,
+                      disabled: writes.pending,
+                      onPress: () =>
+                        router.push({ pathname: "/calendar-event-edit", params: { id: event.id } }),
+                    },
+                    {
+                      id: "delete",
+                      label: "Delete",
+                      icon: "trash" as const,
+                      destructive: true,
+                      disabled: writes.pending,
+                      onPress: remove,
+                    },
+                  ]
+                : []),
+            ],
+            t,
+          ),
+        }}
       />
       <View style={{ gap: spacing.lg }}>
         <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>

@@ -18,6 +18,7 @@ export function TaskRow({
   details,
   list,
   project,
+  compact = false,
   marked,
   selecting,
   pending,
@@ -33,6 +34,7 @@ export function TaskRow({
   /** Names of the owning List and Project, left out where the screen already names them. */
   list?: string;
   project?: string;
+  compact?: boolean;
   marked: boolean;
   selecting: boolean;
   pending: boolean;
@@ -54,15 +56,21 @@ export function TaskRow({
   return (
     <View
       style={[
-        styles.row,
-        { alignItems: "flex-start", paddingVertical: spacing.lg, gap: spacing.xs },
+        compact ? { flexDirection: "row", minHeight: 36, paddingHorizontal: 0 } : styles.row,
+        {
+          alignItems: compact ? "center" : "flex-start",
+          paddingVertical: compact ? 2 : spacing.lg,
+          gap: spacing.xs,
+        },
         groupEdges(first, last),
         {
-          backgroundColor: marked
-            ? `${workspaceColor(t, "tasks")}22`
-            : overdue
-              ? `${t.destructive}0D`
-              : t.surface,
+          backgroundColor: compact
+            ? "transparent"
+            : marked
+              ? `${workspaceColor(t, "tasks")}22`
+              : overdue
+                ? `${t.destructive}0D`
+                : t.surface,
           borderBottomColor: t.line,
           borderBottomWidth: last ? 0 : 0.5,
         },
@@ -79,16 +87,16 @@ export function TaskRow({
         disabled={pending || (!selecting && (item.readOnly || !!item.deletedAt))}
         onPress={() => (selecting ? onSelect() : onComplete())}
         style={{
-          minWidth: 36,
-          minHeight: 44,
-          justifyContent: "flex-start",
+          minWidth: compact ? 24 : 36,
+          minHeight: compact ? 32 : 44,
+          justifyContent: compact ? "center" : "flex-start",
           alignItems: "flex-start",
         }}
       >
         <View
           style={{
-            width: 25,
-            height: 25,
+            width: compact ? 16 : 25,
+            height: compact ? 16 : 25,
             borderRadius: 13,
             borderWidth: 1.5,
             borderColor: done || marked ? workspaceColor(t, "tasks") : t.secondary,
@@ -109,21 +117,22 @@ export function TaskRow({
         style={{
           flex: 1,
           minWidth: 0,
-          minHeight: 44,
-          justifyContent: "flex-start",
+          minHeight: compact ? 32 : 44,
+          justifyContent: compact ? "center" : "flex-start",
           gap: spacing.xs,
         }}
       >
         <Text
+          numberOfLines={compact ? 2 : undefined}
           style={{
             color: t.ink,
-            fontSize: 17,
+            fontSize: compact ? 14 : 17,
             textDecorationLine: done ? "line-through" : "none",
           }}
         >
           {item.record.title}
         </Text>
-        {metadata.length > 0 && (
+        {!compact && metadata.length > 0 && (
           <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 12 }}>
             {metadata.map((part, index) => (
               <Text

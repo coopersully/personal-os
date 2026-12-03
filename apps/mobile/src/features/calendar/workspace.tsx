@@ -1,7 +1,7 @@
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -31,12 +31,12 @@ import {
 } from "./logic";
 import {
   AddEventButton,
+  CalendarEventNavigation,
   type CalendarsById,
   Card,
   Copy,
   EventRow,
   eventColor,
-  openEvent,
   SectionTitle,
   Segments,
 } from "./ui";
@@ -46,14 +46,26 @@ const hourHeight = 56;
 const gutter = 52;
 
 /** Calendar on iPhone: one day's timeline or a rolling agenda, never the web week grid. */
-export function CalendarScreen() {
+export function CalendarScreen({
+  browser,
+}: {
+  browser?: {
+    day: LocalDate | null;
+    view: "Day" | "Agenda";
+    setDay: (day: LocalDate | null) => void;
+    setView: (view: "Day" | "Agenda" | "Week" | "Month") => void;
+  };
+} = {}) {
   const t = useTheme();
   const tint = workspaceColor(t, "calendar");
   const { timeZone } = useCalendarScope();
   const today = useToday(timeZone);
-  const [picked, setPicked] = useState<LocalDate | null>(null);
-  const [view, setView] = useState<(typeof views)[number]>("Day");
+  const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
+  const [nativeView, setNativeView] = useState<(typeof views)[number]>("Day");
   const [choosing, setChoosing] = useState(false);
+  const picked = browser ? browser.day : nativePicked;
+  const setPicked = browser?.setDay ?? setNativePicked;
+  const view = browser?.view ?? nativeView;
   const day = picked ?? today;
   const weekStart = useWeekStart();
   const week = useMemo(() => (day && weekStart ? weekDays(day, weekStart) : []), [day, weekStart]);
@@ -114,7 +126,15 @@ export function CalendarScreen() {
             </Pressable>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-            <Segments value={view} options={views} onChange={setView} />
+            {browser ? (
+              <Segments
+                value={view}
+                options={["Day", "Agenda", "Week", "Month"] as const}
+                onChange={browser.setView}
+              />
+            ) : (
+              <Segments value={view} options={views} onChange={setNativeView} />
+            )}
             {!isToday && (
               <Pressable
                 accessibilityRole="button"
@@ -364,6 +384,7 @@ function Timeline({
   calendars: CalendarsById;
 }) {
   const t = useTheme();
+  const openEvent = useContext(CalendarEventNavigation);
   const { startHour, endHour } = timelineHours(layouts);
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
   return (

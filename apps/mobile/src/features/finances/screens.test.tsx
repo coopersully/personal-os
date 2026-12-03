@@ -1,4 +1,10 @@
 // @vitest-environment jsdom
+import {
+  defaultTodayComposition,
+  localDateAt,
+  localDateToIso,
+  resolveTodayDashboard,
+} from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -76,6 +82,18 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "save"),
   api: {
+    getTodayDashboard: vi.fn(),
+    getDailyBrief: vi.fn().mockResolvedValue({ capacity: { availableMinutes: 120 } }),
+    listGoals: vi.fn().mockResolvedValue([]),
+    listEvents: vi.fn().mockResolvedValue([]),
+    listCalendars: vi.fn().mockResolvedValue([]),
+    listAttentionItems: vi.fn().mockResolvedValue([]),
+    listMailThreadSummaries: vi.fn().mockResolvedValue([]),
+    getMailSetupContext: vi.fn().mockResolvedValue({ accounts: [] }),
+    getFinanceInbox: vi.fn().mockResolvedValue({ outcome: "completed", data: [] }),
+    listMailRules: vi.fn().mockResolvedValue([]),
+    listScheduleProposals: vi.fn().mockResolvedValue([]),
+    listDecisionDeferrals: vi.fn(),
     listTaskWorkspace: vi.fn(),
     listFinanceAccounts: vi.fn(),
     getFinanceSpending: vi.fn(),
@@ -127,6 +145,20 @@ vi.mock("react-native", () => {
     );
   };
   return {
+    Animated: {
+      Value: class {
+        interpolate() {
+          return 0;
+        }
+      },
+      timing: () => ({ start: () => {}, stop: () => {} }),
+      View: ({
+        children,
+        accessibilityElementsHidden,
+      }: PropsWithChildren<{ accessibilityElementsHidden: boolean }>) => (
+        <div hidden={accessibilityElementsHidden}>{children}</div>
+      ),
+    },
     Linking: { openURL: h.openURL },
     StyleSheet: {
       create: (value: unknown) => value,
@@ -321,6 +353,11 @@ function mount(node: ReactNode) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  const date = () => localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC"));
+  h.api.getTodayDashboard.mockImplementation(async () =>
+    resolveTodayDashboard(date(), 1, {}, defaultTodayComposition, true),
+  );
+  h.api.listDecisionDeferrals.mockImplementation(async () => ({ date: date(), deferred: [] }));
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
   h.owner = "owner-a";
@@ -2679,7 +2716,14 @@ it("builds Today from owner-scoped live reads and opens canonical details", asyn
         : [
             {
               kind: "task",
-              record: { id: "live-task", title: "Send the proposal", dueAt, priority: "high" },
+              record: {
+                id: "live-task",
+                title: "Send the proposal",
+                dueAt,
+                priority: "high",
+                lifecycle: "open",
+                tags: [],
+              },
               readOnly: false,
             },
           ],
@@ -2689,12 +2733,12 @@ it("builds Today from owner-scoped live reads and opens canonical details", asyn
   const view = mount(<TodayHome />);
   expect(await screen.findByText("Send the proposal")).toBeTruthy();
   expect(screen.getByText("7 to-do")).toBeTruthy();
-  expect(screen.getByText("Overdue · High priority")).toBeTruthy();
+  expect(screen.getByLabelText("Complete Send the proposal")).toBeTruthy();
   expect(h.api.listTaskWorkspace).toHaveBeenCalledWith({
     view: "today",
     status: "open",
     sort: "auto",
-    limit: 3,
+    limit: 100,
   });
   expect(h.api.listFinanceActivity).toHaveBeenCalledWith(
     expect.objectContaining({ actor: "agent", type: "financial_action" }),
@@ -2705,7 +2749,7 @@ it("builds Today from owner-scoped live reads and opens canonical details", asyn
       .getAll()
       .every((query) => query.queryKey[1] === "owner-a"),
   ).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: /Send the proposal/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Open task: Send the proposal" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/task-editor",
     params: { id: "live-task", kind: "task", readOnly: "0" },
@@ -2757,15 +2801,16 @@ it("Today requires the user's timezone before reading date-scoped records", asyn
   expect(h.api.listTaskWorkspace).not.toHaveBeenCalled();
   expect(h.api.listFinanceRecurringOccurrences).not.toHaveBeenCalled();
 });
-it("Today gives descriptions the width below the heading and value", async () => {
+it("Today keeps review details out of the spending card", async () => {
   h.api.getFinanceReviewQueue.mockResolvedValue([{ status: "open", transaction }]);
   mount(<TodayHome />);
-  const description = await screen.findByText(transaction.merchant);
-  const value = screen.getByText("Review");
-  expect(description.parentElement).toBe(value.parentElement?.parentElement);
+  expect(await screen.findByText("Spending")).toBeTruthy();
+  const amounts = await screen.findAllByText("$42.00");
+  expect(amounts.filter((amount) => !amount.closest("[hidden]"))).toHaveLength(1);
+  expect(screen.queryByText(transaction.merchant)).toBeNull();
 });
 
-it("Today merges scheduled work and expected payments chronologically, excluding settled payments", async () => {
+it("Today shows expected payments separately from tasks and excludes settled payments", async () => {
   h.timezone = "UTC";
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   h.api.listTaskWorkspace.mockImplementation(async (query) => ({
@@ -2801,23 +2846,25 @@ it("Today merges scheduled work and expected payments chronologically, excluding
     unavailableSources: [],
   });
   mount(<TodayHome />);
-  expect(await screen.findByText("Prepare presentation")).toBeTruthy();
+  expect(await screen.findByText("Apartment rent")).toBeTruthy();
+  expect(screen.queryByText("Prepare presentation")).toBeNull();
   expect(screen.queryByText("Already paid")).toBeNull();
   expect(screen.getByText("−$2,800.00")).toBeTruthy();
-  const names = screen.getAllByRole("button").map((button) => button.textContent ?? "");
-  expect(names.findIndex((name) => name.includes("Apartment rent"))).toBeLessThan(
-    names.findIndex((name) => name.includes("Prepare presentation")),
-  );
-  fireEvent.click(screen.getByRole("button", { name: /Prepare presentation/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Apartment rent/ }));
   expect(h.push).toHaveBeenCalledWith({
-    pathname: "/task-editor",
-    params: { id: "scheduled", kind: "reminder", readOnly: "0" },
+    pathname: "/finances/plan",
+    params: { view: "Cash flow" },
   });
 });
-it("Today routes budget exceptions directly to their category and respects missing payment coverage", async () => {
+it("Today explains its budget badge on demand and respects missing payment coverage", async () => {
   h.api.getFinanceBudgetStatus.mockResolvedValue([
     {
-      budget: { id: "dining-limit", category: "Dining", month: "2026-11", limit: 100 },
+      budget: {
+        id: "dining-limit",
+        category: "Dining",
+        month: localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC")).slice(0, 7),
+        limit: 100,
+      },
       spent: 125,
     },
   ]);
@@ -2826,14 +2873,11 @@ it("Today routes budget exceptions directly to their category and respects missi
     unavailableSources: [{ id: "missing" }],
   });
   mount(<TodayHome />);
-  expect(await screen.findByText("$25.00 over")).toBeTruthy();
+  expect(await screen.findByText("Over budget")).toBeTruthy();
   expect(screen.getByText("Payments incomplete")).toBeTruthy();
   expect(screen.queryByText("0 payments")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Dining/ }));
-  expect(h.push).toHaveBeenCalledWith({
-    pathname: "/finance-budget-category",
-    params: { id: "dining-limit", month: "2026-11" },
-  });
+  fireEvent.click(screen.getByRole("button", { name: /Budget details: 125%/ }));
+  expect(screen.getByText("$125.00 spent ÷ $100.00 budget = 125%")).toBeTruthy();
 });
 
 it("refreshes delayed Finance replies only while focused and foregrounded", async () => {

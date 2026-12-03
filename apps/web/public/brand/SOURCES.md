@@ -22,6 +22,10 @@ Together the nine large exports are 1,121,920 bytes and the small exports 488,23
 The hero remains full-bleed with proportional cover sizing, a half-second scene cadence,
 a pause control, and a still first frame for reduced motion.
 
+## Archived campaign artwork
+
+The current public pages display the orb from `/icon.svg`. These earlier assets remain available for cached pages.
+
 `nohmi-open-arms.webp` reuses the original generated arms-outstretched transparent figure from this design conversation, compressed from `nohmi-figure-transparent.png` (1310 × 1200) at WebP quality 85 with full-quality alpha.
 
 - `nohmi-seated-tablet.webp`: generated for nohmi with the built-in image generation tool, October 23, 2026. Transparent seated mannequin holding a blank square tablet. Master retained in `Documents/Codex/nohmi-brand-assets/nohmi-seated-tablet.png`; WebP quality 88, alpha quality 100. The actual app mark is overlaid separately from `/icon.svg`.

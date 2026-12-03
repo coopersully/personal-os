@@ -1,3 +1,4 @@
+import { createRitualsApiClient } from "@personal-os/api-client/rituals";
 import type {
   RitualActionInput,
   RitualActionResult,
@@ -20,30 +21,31 @@ export const readRitualState = () =>
 export const enableRitualPresentation = (enabled: boolean) =>
   isDesktop() ? invoke("ritual_preferences", { enabled }) : Promise.resolve();
 export const openCurrentRitual = () => (isDesktop() ? invoke("ritual_open") : Promise.resolve());
+function nativeRitualMutations(autoConfirmRequestId?: string) {
+  return createRitualsApiClient(<T>(path: string, init?: RequestInit) =>
+    invoke<T>("ritual_mutate", {
+      path,
+      method: init?.method,
+      body: JSON.parse(String(init?.body)),
+      ...(autoConfirmRequestId ? { autoConfirmRequestId } : {}),
+    }),
+  );
+}
 export const submitRitualResponse = (id: string, stepId: string, input: RitualResponseInput) =>
-  isDesktop()
-    ? invoke<RitualState>("ritual_mutate", {
-        path: `/v1/rituals/occurrences/${encodeURIComponent(id)}/responses/${encodeURIComponent(stepId)}`,
-        method: "PUT",
-        body: input,
-      })
-    : api.saveRitualResponse(id, stepId, input);
+  (isDesktop() ? nativeRitualMutations() : api).saveRitualResponse(id, stepId, input);
 export async function submitRitualAction(
   id: string,
   input: RitualActionInput,
 ): Promise<RitualActionResult> {
   if (!isDesktop()) return api.recordRitualAction(id, input);
-  // Persist the follow-up identifier with the press, so native replay can finish
-  // an immediate snooze even if the webview exits before the request returns.
-  return invoke<RitualActionResult>("ritual_mutate", {
-    path: `/v1/rituals/occurrences/${encodeURIComponent(id)}/actions`,
-    method: "POST",
-    body: {
+  // Persist the follow-up identifier with the press so native replay can finish after webview exit.
+  if (input.kind === "snooze") {
+    return nativeRitualMutations(crypto.randomUUID()).recordRitualAction(id, {
       ...input,
-      ...(input.kind === "snooze" ? { requireConfirmation: true } : {}),
-    },
-    ...(input.kind === "snooze" ? { autoConfirmRequestId: crypto.randomUUID() } : {}),
-  });
+      requireConfirmation: true,
+    });
+  }
+  return nativeRitualMutations().recordRitualAction(id, input);
 }
 
 export const showRitualPreview = (state: RitualState | null, completed = false) =>

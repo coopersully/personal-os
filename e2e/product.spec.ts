@@ -182,13 +182,13 @@ test("desktop navigation fills the viewport while long content scrolls independe
         .getByRole("navigation", { name: "Workspace navigation" })
         .getByRole("link", { name: "Finances", exact: true }),
     ).toBeFocused();
-    const railEdge = await page
-      .getByRole("separator", { name: "Minimize workspace rail" })
-      .boundingBox();
+    // Pointer coordinates belong to the restored rail after its opening transition.
+    await expect.poll(async () => (await railHandle.boundingBox())?.x).toBeGreaterThan(60);
+    await railHandle.hover({ position: { x: 0, y: 100 } });
+    const railEdge = await railHandle.boundingBox();
     if (!railEdge) throw new Error("Missing rail drag handle");
-    await page.mouse.move(railEdge.x, railEdge.y + 100);
     await page.mouse.down();
-    await page.mouse.move(railEdge.x - 60, railEdge.y + 100);
+    await page.mouse.move(railEdge.x - 60, railEdge.y + 100, { steps: 4 });
     await page.mouse.up();
     await expect(page.getByRole("navigation", { name: "Workspace navigation" })).toHaveCount(0);
     const switcher = page.getByRole("button", { name: "Switch workspace", exact: true });
@@ -337,7 +337,7 @@ test("Reviews and agent controls separate decisions from configuration", async (
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page).toHaveURL(/\/today$/);
   const rulesResponse = page.waitForResponse(
     (response) =>
       response.url().endsWith("/v1/mail/rules") && response.request().method() === "GET",
@@ -349,16 +349,20 @@ test("Reviews and agent controls separate decisions from configuration", async (
   };
   const rule = rules.find((candidate) => candidate.name === "Fixture newsletters");
   if (!rule) throw new Error("Missing fixture review rule");
-  await page.getByRole("button", { name: /\d+ items? needs? review/ }).click();
+  await page.getByRole("button", { name: "Open workspace decisions", exact: true }).click();
+  await expect(page).toHaveURL(/\/mail\/decisions$/);
+  const list = page.getByRole("region", { name: "Decision list" });
+  await expect(list.getByRole("searchbox", { name: "Search decisions" })).toBeVisible();
+  await expect(list.getByRole("button", { name: "Accept", exact: true }).first()).toBeVisible();
   const dialog = page.getByRole("dialog", { name: "Mail reviews" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Later", exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await page.goto(`/settings?page=mail&review=${encodeURIComponent(`mail-rule:${rule.id}`)}`);
-  const activate = dialog.getByRole("button", { name: "Activate reviewed rule" });
+  const activate = dialog.getByRole("button", { name: "Turn on rule" });
   await expect(activate).toBeEnabled();
-  await expect(dialog.getByText(/Rule scope:/)).toBeVisible();
-  await expect(dialog.getByText("Future actions", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("demo+full@nohmi.test", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("If", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Sender contains “news”", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Then", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Mark as read right away", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/settings\?page=mail&review=mail-rule/);
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page).toHaveURL(/settings\?page=mail$/);
@@ -397,8 +401,12 @@ test("Reviews and agent controls separate decisions from configuration", async (
       },
     });
   });
-  await page.goto("/mail?review=open");
-  await expect(page.getByText("You’re caught up")).toBeVisible();
+  await page.goto(`/mail?review=${encodeURIComponent(`mail-rule:${rule.id}`)}`);
+  await expect(
+    page
+      .getByRole("dialog", { name: "Mail reviews" })
+      .getByText("This review is no longer available. It may already be resolved."),
+  ).toBeVisible();
 });
 
 test("a person and an agent share one reminder and calendar surface", async ({

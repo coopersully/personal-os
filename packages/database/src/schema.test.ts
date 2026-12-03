@@ -541,6 +541,15 @@ describe("database schema contracts", () => {
       "0145_finance_decision_declines",
       "0146_persistent_memory",
       "0147_memory_trash_version",
+      "0148_today_dashboard",
+      "0149_weekly_reviews",
+      "0150_workspace_decisions",
+      "0151_specialist_requests",
+      "0152_schedule_proposals",
+      "0153_today_morning_hour",
+      "0154_today_weekly_preference",
+      "0155_today_dashboard_notices",
+      "0156_phone_free_conversations",
     ]);
   });
 

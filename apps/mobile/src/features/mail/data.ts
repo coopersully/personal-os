@@ -42,7 +42,7 @@ export function useMail() {
  * Body-free thread summaries for one scope. Search runs on the server so it covers mail that has
  * not been paged in; typing is debounced and each search keeps its own pages.
  */
-export function useMailThreads(scope: MailScope, search: string) {
+export function useMailThreads(scope: MailScope, search: string, accountIds: string[] = []) {
   const { api, owner } = useMail();
   const typed = search.trim();
   const [query, setQuery] = useState(typed);
@@ -52,17 +52,25 @@ export function useMailThreads(scope: MailScope, search: string) {
   }, [typed]);
   const target = scopeTarget(scope);
   const threads = useInfiniteQuery({
-    queryKey: ["mail", owner, "summaries", target, query],
+    queryKey: [
+      "mail",
+      owner,
+      "summaries",
+      target,
+      query,
+      ...(accountIds.length ? [accountIds] : []),
+    ],
     meta,
     enabled: !!owner,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
     queryFn: ({ pageParam }) =>
       api.listMailThreadSummaries({
-        ...(scope.kind === "inbox"
-          ? { mailboxRole: "inbox" as const }
-          : scope.kind === "snoozed"
-            ? { snoozed: true }
-            : { mailboxId: scope.mailboxId }),
+        ...(scope.kind === "mailbox"
+          ? { mailboxId: scope.mailboxId }
+          : scope.kind === "inbox" || scope.kind === "sent"
+            ? { mailboxRole: scope.kind }
+            : { [scope.kind]: true }),
+        ...(accountIds.length && scope.kind !== "mailbox" ? { accountIds } : {}),
         limit: MAIL_PAGE_SIZE,
         ...(query ? { query } : {}),
         ...pageParam,

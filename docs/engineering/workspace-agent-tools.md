@@ -618,6 +618,14 @@ Record the user's answer against its exact case. A classify or link resolution a
       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
       "description": "nohmi object identifier"
     },
+    "expectedTransactionRevision": {
+      "type": "string",
+      "pattern": "^[1-9]\\d{0,18}$"
+    },
+    "expectedRevision": {
+      "type": "string",
+      "pattern": "^[1-9]\\d{0,18}$"
+    },
     "answer": {
       "type": "string",
       "minLength": 1,
@@ -807,6 +815,54 @@ Answer a stewardship question from established evidence; uncertainty is not perm
     "answer",
     "expectedVersion",
     "questionId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## answer_specialist_request
+
+Record a result for the current claim. Report actual domain receipts for any changes.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:delegate.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `answerSpecialistRequest`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "finances",
+        "mail",
+        "calendar",
+        "tasks"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "lease": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "answer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    }
+  },
+  "required": [
+    "workspace",
+    "id",
+    "lease",
+    "answer"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -1059,6 +1115,48 @@ Archive one loaded Project. Archive is destructive visibility and organization l
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## ask_workspace_specialist
+
+Queue an attributed request for the selected workspace. Reuse the same request ID on retry. The specialist keeps its existing permissions.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:delegate, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `askSpecialist`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "finances",
+        "mail",
+        "calendar",
+        "tasks"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000
+    }
+  },
+  "required": [
+    "workspace",
+    "id",
+    "prompt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 
@@ -1574,6 +1672,42 @@ Save pending work before an action and its domain record or operation references
     "runId",
     "invocationId",
     "work"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## claim_specialist_request
+
+Claim a queued specialist request for five minutes before processing it.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:delegate.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `claimSpecialistRequest`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "finances",
+        "mail",
+        "calendar",
+        "tasks"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "workspace",
+    "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -2268,7 +2402,7 @@ Register metadata for an externally managed schedule using this caller's existin
         },
         "requestedScopes": {
           "minItems": 1,
-          "maxItems": 28,
+          "maxItems": 31,
           "type": "array",
           "items": {
             "type": "string",
@@ -2290,6 +2424,9 @@ Register metadata for an externally managed schedule using this caller's existin
               "goals:write",
               "tracking:read",
               "tracking:write",
+              "today:read",
+              "today:delegate",
+              "today:publish",
               "automations:read",
               "automations:write",
               "audit:read",
@@ -2372,7 +2509,7 @@ Register metadata for an externally managed schedule using this caller's existin
         },
         "requestedScopes": {
           "minItems": 1,
-          "maxItems": 28,
+          "maxItems": 31,
           "type": "array",
           "items": {
             "type": "string",
@@ -2394,6 +2531,9 @@ Register metadata for an externally managed schedule using this caller's existin
               "goals:write",
               "tracking:read",
               "tracking:write",
+              "today:read",
+              "today:delegate",
+              "today:publish",
               "automations:read",
               "automations:write",
               "audit:read",
@@ -8239,6 +8379,46 @@ Read the redacted status of one signed Finance SMS reply by its inbound message 
 }
 ```
 
+## get_today_dashboard
+
+Read the current planning date, revision, pinned slots, daily layout and manager summaries.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getTodayDashboard`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_weekly_check_in
+
+Review the previous complete Sunday through Saturday in the planning timezone, or read a saved week. Unavailable domains return null.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getWeeklyReview`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "periodStart": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## import_finance_transactions
 
 Import a PayPal, Venmo, or Zelle CSV into its matching account. Stable source identifiers deduplicate retries and preserve imported evidence.
@@ -9419,6 +9599,36 @@ List a bounded page of the user's reminders. Pass a returned nextCursor as curso
       "maxLength": 200
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_specialist_requests
+
+Read recent manager requests and specialist replies in an authorized workspace.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:delegate.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `listSpecialistRequests`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "finances",
+        "mail",
+        "calendar",
+        "tasks"
+      ]
+    }
+  },
+  "required": [
+    "workspace"
+  ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -12681,6 +12891,65 @@ Prepare conservative category proposals for transactions needing review. This re
 }
 ```
 
+## propose_schedule_decision
+
+Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. Read the source revision first and reuse the same proposal ID on retry.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `createScheduleProposal`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "tasks",
+        "calendar"
+      ]
+    },
+    "sourceId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedSourceRevision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "scheduledAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    }
+  },
+  "required": [
+    "id",
+    "workspace",
+    "sourceId",
+    "expectedSourceRevision",
+    "scheduledAt",
+    "reason"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## publish_finance_chat_card
 
 Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.
@@ -12770,6 +13039,94 @@ Publish a short attributed agent note with one to twelve actual saved record ref
     "text",
     "idempotencyKey",
     "recordRefs"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## publish_today_dashboard
+
+Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `publishTodayDashboard`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "date": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "morning",
+        "plans_changed",
+        "content_update"
+      ]
+    },
+    "cards": {
+      "maxItems": 11,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "decisions",
+          "schedule",
+          "tasks",
+          "time",
+          "mail",
+          "weather",
+          "money",
+          "goals",
+          "note",
+          "review",
+          "upcomingMoney"
+        ]
+      }
+    },
+    "summaries": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "enum": [
+          "decisions",
+          "schedule",
+          "tasks",
+          "time",
+          "mail",
+          "weather",
+          "money",
+          "goals",
+          "note",
+          "review",
+          "upcomingMoney"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 800
+      }
+    }
+  },
+  "required": [
+    "date",
+    "revision",
+    "reason",
+    "cards",
+    "summaries"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -17068,6 +17425,23 @@ Save memory as soon as the person says something important; do not wait for the 
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## save_weekly_check_in
+
+Save this week's dated check-in once. Goals are measured as of the observation date.
+
+- Domain: today; stage: commit; policy: approved_rule.
+- Grants (all): today:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `saveWeeklyReview`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 

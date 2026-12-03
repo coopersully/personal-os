@@ -32,28 +32,29 @@ import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
 
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
+export function createMobileQueryClient() {
+  return new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        // Authoritative denial invalidates this query's private data, even when a refresh owns its toast.
+        // setState preserves the error without reset/refetch or clearing unrelated reads.
+        if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
+          query.setState({ data: undefined });
+        }
+        if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
+          toast.error(errorMessage(error));
+      },
+    }),
+    defaultOptions: {
+      queries: { retry: false, staleTime: 30_000, gcTime: 300_000 },
+      mutations: { retry: false },
+    },
+  });
+}
+
 export function MobileDataProvider({ children }: PropsWithChildren) {
   const [search, setSearch] = useState("");
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        queryCache: new QueryCache({
-          onError: (error, query) => {
-            // Authoritative denial invalidates this query's private data, even when a refresh owns its toast.
-            // setState preserves the error without reset/refetch or clearing unrelated reads.
-            if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
-              query.setState({ data: undefined });
-            }
-            if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
-              toast.error(errorMessage(error));
-          },
-        }),
-        defaultOptions: {
-          queries: { retry: false, staleTime: 30_000, gcTime: 300_000 },
-          mutations: { retry: false },
-        },
-      }),
-  );
+  const [client] = useState(createMobileQueryClient);
   useEffect(() => () => client.clear(), [client]);
   return (
     <QueryClientProvider client={client}>
@@ -61,6 +62,7 @@ export function MobileDataProvider({ children }: PropsWithChildren) {
     </QueryClientProvider>
   );
 }
+export const TaskSearchProvider = Search.Provider;
 export const useTaskSearch = () => useContext(Search);
 export function useTaskApi() {
   return useAuth().session.api();

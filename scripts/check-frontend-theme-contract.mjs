@@ -34,6 +34,8 @@ const forbiddenPatterns = [
 
 const stylesheet = await readFile(resolve(root, "styles.css"), "utf8");
 const stylesheetForDecorativeChecks = stylesheet
+  // The blocked conversation blurs its contents behind the consent notice.
+  .replace(/(\.chat-lock-backdrop\s*\{\s*)backdrop-filter: blur\(4px\);/g, "$1")
   // The approved mobile edge fade extends blur around the floating pill.
   // Only these exact declarations on its decorative sibling are exempt.
   .replace(/\.workspace-app-bar-backdrop\s*\{[^}]*\}/g, (block) =>

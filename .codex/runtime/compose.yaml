@@ -28,6 +28,23 @@ x-app-common: &app-common
         target: /workspace/apps/web
         ignore: *source-ignore
       - action: sync
+        path: ../../apps/mobile/src
+        target: /workspace/apps/mobile/src
+      - action: sync
+        path: ../../apps/mobile/assets
+        target: /workspace/apps/mobile/assets
+      - action: sync+restart
+        path: ../../apps/mobile/web-host
+        target: /workspace/apps/mobile/web-host
+      - action: sync+restart
+        path: ../../apps/mobile/metro.config.cjs
+        target: /workspace/apps/mobile/metro.config.cjs
+      - action: sync+restart
+        path: ../../apps/mobile/babel.config.cjs
+        target: /workspace/apps/mobile/babel.config.cjs
+      - action: rebuild
+        path: ../../apps/mobile/package.json
+      - action: sync
         path: ../../apps/mcp
         target: /workspace/apps/mcp
         ignore: *source-ignore
@@ -96,7 +113,7 @@ services:
 
   web:
     <<: *app-common
-    command: pnpm --filter @personal-os/web run dev:container
+    command: pnpm --filter @personal-os/mobile run web:container
     depends_on:
       api:
         condition: service_started
@@ -104,9 +121,10 @@ services:
         condition: service_started
     environment:
       # Bound the dev server on hosts running several worktree runtimes.
-      NODE_OPTIONS: --max-old-space-size=512
+      NODE_OPTIONS: --max-old-space-size=2048
+      EXPO_NO_TELEMETRY: "1"
       RAYON_NUM_THREADS: "1"
-      VITE_API_BASE_URL: ""
+      EXPO_PUBLIC_API_BASE_URL: ""
       VITE_PROXY_API_TARGET: http://api:8787
       VITE_PROXY_MCP_TARGET: http://mcp:8788
     healthcheck:

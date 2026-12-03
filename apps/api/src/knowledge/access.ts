@@ -12,6 +12,7 @@ import {
   knowledgeTags,
   sessions,
   textInboundClaims,
+  textMessages,
   users,
 } from "@personal-os/database";
 import {
@@ -906,6 +907,14 @@ export function createKnowledgeAccess(now: () => Date) {
       const [claim] = await tx
         .select({ id: textInboundClaims.id })
         .from(textInboundClaims)
+        .innerJoin(
+          textMessages,
+          and(
+            eq(textMessages.id, textInboundClaims.messageId),
+            eq(textMessages.userId, userId),
+            eq(textMessages.occurredAtSource, "provider"),
+          ),
+        )
         .where(
           and(eq(textInboundClaims.userId, userId), eq(textInboundClaims.messageId, evidence.id)),
         )

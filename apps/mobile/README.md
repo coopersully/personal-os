@@ -8,7 +8,9 @@ plus category/notes editing, category budget limits and conversation sending. To
 Tasks and Finance reads with a time/weather hero and optional foreground location. Other workspace experiences
 retain their existing preview boundaries. Full Finance web parity (creation, approvals, imports and automation configuration)
 remains in progress.
-The existing web and Tauri desktop UI remain separate consumers of shared domain/API contracts.
+On web, this Expo project now renders the full nohmi web UI from `apps/web` instead of the native
+screens; Vite still builds the production PWA and the Tauri desktop UI. See the
+[Expo web migration](../../docs/engineering/expo-web-migration.md) for how that works and what remains.
 
 Sessions use SecureStore; domain reads stay in memory and writes require connectivity. Encrypted
 offline caching is not implemented in this increment. Signed builds claim nohmi record links on
@@ -30,7 +32,8 @@ From the repository root:
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter @personal-os/mobile start
-pnpm --filter @personal-os/mobile web
+pnpm --filter @personal-os/mobile web          # the shared web UI on Expo web
+pnpm --filter @personal-os/mobile export:web
 pnpm --filter @personal-os/mobile typecheck
 pnpm --filter @personal-os/mobile export
 ```
@@ -47,7 +50,7 @@ pnpm --filter @personal-os/mobile archive
 ```
 
 The Release simulator build needs no signing identity. Archive uses Xcode automatic signing
-for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version `0.1.0`, build `11`.
+for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version and build number from `app.json`.
 Archive builds explicitly bind to `https://nohmi-api.coopersully.me`, reject development API
 overrides and disable dotenv loading. Verify the signed archive against the committed source.
 Increment `ios.buildNumber` before every new App Store Connect upload and regenerate native files.

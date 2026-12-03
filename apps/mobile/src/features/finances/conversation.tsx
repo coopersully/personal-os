@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
+import { agentMessageText } from "../../components/agent-message-text";
 import { radius, spacing, useTheme } from "../../theme";
 import { ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
@@ -16,25 +17,6 @@ const referenceLabels = {
   review_case: "View review case",
   contextual_question: "View question",
 } as const;
-
-/** Render the agent's supported formatting as native text. Record references own navigation. */
-function agentMessageText(text: string) {
-  const content = text.replace(/^([ \t]*)[-*][ \t]+(?=\S)/gm, "$1• ");
-  const spans = [];
-  let cursor = 0;
-  for (const match of content.matchAll(/\*\*([^*\r\n]+)\*\*/g)) {
-    const start = match.index;
-    spans.push(content.slice(cursor, start));
-    spans.push(
-      <Text key={start} style={{ fontWeight: "700" }}>
-        {match[1]}
-      </Text>,
-    );
-    cursor = start + match[0].length;
-  }
-  spans.push(content.slice(cursor));
-  return spans;
-}
 
 /** The transcript scrolls independently; composer and page controls never join its content. */
 export function Conversation() {

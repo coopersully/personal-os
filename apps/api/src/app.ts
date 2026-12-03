@@ -22,6 +22,7 @@ import {
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
   startGoogleAuthorizationInputSchema,
+  textingAgentScopes,
   updateAccountSetupInputSchema,
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
@@ -106,6 +107,7 @@ import { createKnowledgeRecordService } from "./knowledge/record-service.js";
 import { createKnowledgeSearchService } from "./knowledge/search-service.js";
 import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
+import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
 import { createMailService } from "./mail-service.js";
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
@@ -116,6 +118,7 @@ import { createNotificationService } from "./notification-service.js";
 import { createOAuthService } from "./oauth-service.js";
 import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
+import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
 import { readinessPayload } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
@@ -125,6 +128,7 @@ import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
@@ -137,10 +141,13 @@ import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
 import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
+import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
+import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
   parseBody,
@@ -155,6 +162,8 @@ import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
+import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
@@ -168,6 +177,7 @@ import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
+import { createDashboardNotices } from "./today-dashboard-notices.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -323,11 +333,25 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       dependencies.config.registrationMode ?? (dependencies.config.production ? "invite" : "open"),
     sessionTtlDays: dependencies.config.sessionTtlDays,
   });
-  const oauth = createOAuthService({
+  const resource = dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`;
+  // Preserve the exact stored audience of existing grants. Canonicalize the new URL for MCP discovery.
+  const textingResource = new URL(`${resource.replace(/\/$/, "")}/texting`).href;
+  const oauth = createOAuthService({ db: dependencies.db, now, resource });
+  const textingOAuth = createOAuthService({
     db: dependencies.db,
     now,
-    resource: dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`,
+    resource: textingResource,
+    supportedScopes: textingAgentScopes,
+    tokenName: "nohmi Texting",
   });
+  function oauthForResource(requested: unknown) {
+    if (requested === resource) return oauth;
+    if (requested === textingResource) return textingOAuth;
+    throw new AppError(
+      "invalid_request",
+      "This authorization server only issues tokens for the nohmi MCP resource.",
+    );
+  }
   const email =
     dependencies.email ??
     createEmailDelivery({
@@ -614,7 +638,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       support: agentDomainSupport[domain],
       writeScope: featureAccessPolicies[domain].writeScope,
     })),
-    mcpUrl: dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`,
+    mcpUrl: resource,
+    textingMcpUrl: textingResource,
     skill: {
       displayName: "nohmi Guided Setup",
       installPrompt: `Install the ilo-setup skill from ${agentSkillSourceUrl}.`,
@@ -791,6 +816,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
   });
   const textingAgent = createTextingAgentService({
+    encryptionKey: dependencies.config.encryptionKey,
     db: dependencies.db,
     enabled: () => textingConfig.enabled,
     now,
@@ -835,9 +861,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     db: dependencies.db,
     recovery: textingRecovery,
   });
+  const localManagerDemo =
+    qaFixtureClockEnabled(process.env, dependencies.config.databaseUrl) &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(new URL(dependencies.config.appBaseUrl).hostname)
+      ? createLocalManagerDemo(dependencies.db, dependencies.config.encryptionKey, now)
+      : undefined;
+  const dashboardNotices = createDashboardNotices({
+    db: dependencies.db,
+    now,
+    enabled: () => !localManagerDemo && textingConfig.enabled,
+    texting,
+  });
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
+    await dashboardNotices.dispatch(shouldContinue);
     const result = await textingRecoveryDispatcher.runPass({ shouldContinue });
     if (result.failed) {
       throw new Error(`Texting recovery failed for ${result.failed} claims.`);
@@ -1178,35 +1216,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.get("/oauth/authorize", async (context) => {
     const query = oauthAuthorizeSchema.parse(context.req.query());
-    if (
-      query.resource !==
-      (dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`)
-    )
-      throw new AppError(
-        "invalid_request",
-        "This authorization server only issues tokens for the nohmi MCP resource.",
-      );
+    const grant = oauthForResource(query.resource);
     await oauthSession(context);
-    const client = await oauth.getAuthorizationClient(query.client_id, query.redirect_uri);
-    const scopes = oauth.parseScopes(query.scope);
+    const client = await grant.getAuthorizationClient(query.client_id, query.redirect_uri);
+    const scopes = grant.parseScopes(query.scope);
     return context.html(oauthConsentPage({ clientName: client.name, query, scopes }));
   });
   app.post("/oauth/authorize", async (context) => {
     const input = oauthAuthorizeSchema.parse(await context.req.parseBody());
-    if (
-      input.resource !==
-      (dependencies.config.mcpResourceUrl ?? `${dependencies.config.apiBaseUrl}/mcp`)
-    )
-      throw new AppError(
-        "invalid_request",
-        "This authorization server only issues tokens for the nohmi MCP resource.",
-      );
+    const grant = oauthForResource(input.resource);
     const principal = await oauthSession(context);
-    const code = await oauth.authorize({
+    const code = await grant.authorize({
       clientId: input.client_id,
       codeChallenge: input.code_challenge,
       redirectUri: input.redirect_uri,
-      scopes: oauth.parseScopes(input.scope),
+      scopes: grant.parseScopes(input.scope),
       userId: principal.userId,
     });
     const redirect = new URL(input.redirect_uri);
@@ -1219,7 +1243,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const grant = String(input.grant_type ?? "");
     if (grant === "authorization_code")
       return context.json(
-        await oauth.exchangeCode({
+        await oauthForResource(input.resource).exchangeCode({
           clientId: String(input.client_id),
           code: String(input.code),
           codeVerifier: String(input.code_verifier),
@@ -1229,7 +1253,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       );
     if (grant === "refresh_token")
       return context.json(
-        await oauth.refresh({
+        await oauthForResource(input.resource).refresh({
           clientId: String(input.client_id),
           refreshToken: String(input.refresh_token),
           resource: String(input.resource),
@@ -1244,10 +1268,19 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     if (authorization?.startsWith("Bearer ")) {
       const audience = context.req.header("x-personal-os-mcp-resource");
       const internalKey = context.req.header("x-personal-os-mcp-key");
+      if (
+        audience === textingResource &&
+        (!internalKey || internalKey !== dependencies.config.mcpInternalSecret)
+      ) {
+        throw new AppError("unauthorized", "The texting connector could not be authenticated.");
+      }
       principal = await auth.authenticateAccessToken(
         authorization.slice(7),
-        audience && internalKey === dependencies.config.mcpInternalSecret ? audience : undefined,
+        audience && internalKey && internalKey === dependencies.config.mcpInternalSecret
+          ? audience
+          : undefined,
         context.get("requestId"),
+        audience === textingResource,
       );
     } else if (authorization?.startsWith("Session ")) {
       principal = await auth.authenticateSession(authorization.slice(8));
@@ -1282,6 +1315,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
   app.use("/v1/workspaces/*", authenticate);
+  // A client cache must never serve another session's private dashboard, decisions or chat.
+  for (const prefix of ["/v1/manager/*", "/v1/today/*", "/v1/decisions/*"]) {
+    app.use(
+      prefix,
+      async (c, next) => {
+        c.header("Cache-Control", "no-store");
+        await next();
+      },
+      authenticate,
+    );
+  }
+
   app.use("/v1/texting/*", authenticate);
   app.use("/v1/texting", authenticate);
   app.use("/v1/calendars/*", authenticate);
@@ -1445,11 +1490,30 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     await auth.revokeAccessToken(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);
   });
-  app.get("/v1/oauth/clients", async (context) =>
-    context.json({ clients: await oauth.listAuthorizedClients(context.get("principal").userId) }),
-  );
+  app.get("/v1/oauth/clients", async (context) => {
+    const owner = context.get("principal").userId;
+    const [general, texting] = await Promise.all([
+      oauth.listAuthorizedClients(owner),
+      textingOAuth.listAuthorizedClients(owner),
+    ]);
+    return context.json({
+      clients: [
+        ...general,
+        ...texting.map((client) => ({
+          ...client,
+          id: `texting:${client.id}`,
+          name: `${client.name} · nohmi Texting`,
+        })),
+      ],
+    });
+  });
   app.delete("/v1/oauth/clients/:id", async (context) => {
-    await oauth.revokeAuthorizedClient(context.get("principal").userId, context.req.param("id"));
+    const id = context.req.param("id");
+    const dedicated = id.startsWith("texting:");
+    await (dedicated ? textingOAuth : oauth).revokeAuthorizedClient(
+      context.get("principal").userId,
+      dedicated ? id.slice("texting:".length) : id,
+    );
     return context.body(null, 204);
   });
 
@@ -1590,6 +1654,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     });
   });
 
+  registerSpecialistRequests(app, dependencies.db, now);
+  registerWeeklyReview(app, dependencies.db, now, tasks);
+  registerScheduleProposals(app, { db: dependencies.db, calendar, tasks, now });
+  registerDecisionDeferrals(app, dependencies.db, now);
+  registerTodayDashboard(
+    app,
+    dependencies.db,
+    now,
+    localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
+  );
   registerWorkspaceSearchRoutes({
     app,
     now,
@@ -1706,6 +1780,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerTextingRecoveryRoutes({ app, recovery: textingRecovery });
   registerTextingAgentRoutes(app, textingAgent);
+  registerManagerConversationRoutes(app, {
+    texting,
+    agent: textingAgent,
+    ...(localManagerDemo ? { local: localManagerDemo } : {}),
+  });
   registerAgentAccountRoutes({
     app,
     accounts: createAgentAccountService({ db: dependencies.db, now }),
@@ -1967,6 +2046,9 @@ const oauthScopeLabels: Record<string, string> = {
   "texting:execute":
     "With review bypass enabled, manage notification preferences and disconnect the verified Texting destination, without widening the global disclosure ceiling.",
   "audit:read": "Read nohmi activity history",
+  "today:read": "Read your daily dashboard and manager summaries",
+  "today:delegate": "Exchange prompts and replies with workspace specialists",
+  "today:publish": "Publish your daily dashboard and manager summaries",
   "automations:read": "Read the generated daily brief",
   "automations:write": "Legacy automation access (inactive)",
   "bookmarks:read": "Read synchronized bookmarks",

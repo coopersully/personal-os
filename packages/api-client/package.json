@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/client.ts"
+    ".": "./src/client.ts",
+    "./decisions": "./src/features/finance-decision.ts",
+    "./rituals": "./src/features/rituals.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

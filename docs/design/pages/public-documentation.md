@@ -58,8 +58,7 @@ build. A production deployment and Twilio approval require separate evidence.
 
 The brand category and line are **“a personal harness.”** Explain it through the person's
 context, tools, and controls. The landing hero says “your digital exoskeleton.” Its bounded
-760–900px desktop composition places live text above a smaller central chest-angle figure,
-crops the torso at its lower boundary, and fades into the white content below. Mobile uses a
+760–900px desktop composition places live text above the glass orb avatar and fades into the white content below. Mobile uses a
 790px minimum composition with readable text clearance. Decorative images have empty alternative
 text. Four equally weighted workspace cards describe familiar work; the control section explains
 access, review, and revocation. Signup remains an invitation-based alpha.
@@ -92,7 +91,7 @@ repeated assurances, and unsupported comparisons. Keep the master-plan vision di
 from available behavior, and retain consent, permission, and recovery details where they matter.
 
 The hero uses nine locally hosted nature scenes supplied by the user behind the nav, copy, and
-figure. Provenance is recorded in `apps/web/public/brand/SOURCES.md`. Remove embedded collage
+avatar. Provenance is recorded in `apps/web/public/brand/SOURCES.md`. Remove embedded collage
 separators before export; retain proportions and use responsive 960/1920-pixel WebP files.
 Scenery is static without JavaScript; animation starts only once its pause control is available. Scenes repeat at a smaller scale with alternating horizontal and vertical reflection so adjacent edges match with an eight-pixel blur and a light irregular noise layer, revealing more of each image rather than cropping it to cover the banner. Nine scenes crossfade on a 4.5-second cycle (one scene every half second);
 a compact pause/play button in the lower corner freezes the sequence, and reduced motion shows the first still. A stable
@@ -107,25 +106,15 @@ screening, prepares the final week, and settles production expenses. Use fiction
 never personal or production data. Screenshots show real recorded state, not invented agent actions.
 Provide a full-size screenshot link for closer inspection. Keep fixture provenance in this specification rather than repeating demo captions below the devices.
 
-`product-previews.tsx` owns the composition. Device bodies, screenshots and figures remain three
-independent layers. Each device has a different pose: an open palm supporting the phone, a
-figure leaning in to type on the laptop, an inverted figure peeking around the monitor, and a
-reclining figure behind the tablet. Keep authored text and screen content clear. Fingers may
-sit above the keyboard; other figures sit behind devices. Cropped limbs must fade, pass behind a device, or exit at a viewport
-edge rather than ending inside the composition. The laptop and tablet use distinct soft neutral
-backgrounds. Center every device within its full-width section and stack copy above it at every breakpoint. Keep device size capped and anchor the surrounding figures to the device geometry.
-
-Device width and horizontal position are controlled by `--device-width` and `--device-left`;
-figure scale and position derive from the same device dimensions. Preserve each PNG's existing
-alpha instead of adding hand-traced masks. Screenshot dimensions match the visible aperture;
-never stretch the UI. Keep descriptive alternative text, lazy loading, and optional subtle
-animated dither confined to figure silhouettes. The dither uses a 4×4 Bayer threshold matrix and four quantized luminance levels within the original image alpha. Three matrix phases animate the ordered pattern for eight 600ms cycles, then settle on a still dithered silhouette without random TV-static noise. Do not add a periodic dot overlay. Devices and screenshots stay still. Reduced-motion mode disables both effects.
-
-Keep the main hero bounded to 760–900px on desktop and 790px on mobile. The smaller central portrait fades into the page; it does not need full-width shoulders.
+`product-previews.tsx` owns the composition. Device bodies and fixture screenshots remain independent layers.
+Center each device in its section, keep its aspect ratio, and position the screenshot in the visible
+aperture. Keep descriptive alternative text, lazy loading, and links to the full-size screenshots.
+The orb avatar is the only nohmi character used in current compositions.
 
 Published image URLs remain available when formats change so cached public pages keep working.
 
-The closing campaign scene pairs the original arms-outstretched white figure with an illustrative agent-texting wrap-up of the premiere story. Keep devices out of this closing scene. Arrange the messages around the centered figure as one composition; crop the figure at the section boundary to show its upper half. Preserve message reading order and legibility on mobile. Calendar and Finances figures sit in front of their devices; Mail places the hand on the trackpad, while Tasks leaves a clear gap above the supporting hand. It connects the completed filmmaking goal, reconciled budget, follow-up email, and protected calendar time. Drafts remain subject to review. These are campaign story beats, not evidence of production actions. Workspace labels compose the existing shadcn Badge with the same scoped glass tokens as the public navigation.
+The closing campaign scene pairs the orb avatar with an illustrative agent-texting wrap-up of
+the premiere story. Preserve message reading order and legibility on mobile. It connects the completed filmmaking goal, reconciled budget, follow-up email, and protected calendar time. Drafts remain subject to review. These are campaign story beats, not evidence of production actions. Workspace labels compose the existing shadcn Badge with the same scoped glass tokens as the public navigation.
 
 The application cursor is adapted from Cooper’s portfolio worktree (`7399f03`, `src/lib/dot-cursor.ts`). Preserve native text/resize/action semantics, keyboard and touch fallbacks, forced-color/high-contrast opt-out, and reduced-motion behavior; remove all listeners and restore the native cursor on unmount.
 
@@ -133,13 +122,13 @@ The application cursor is adapted from Cooper’s portfolio worktree (`7399f03`,
 ### Document layout families
 
 About, Guide, and Support use the company editorial layout: a quiet campaign hero,
-large typography, the original figure, open prose, and compact product navigation.
+large typography, the orb avatar, open prose, and compact product navigation.
 Privacy, Terms, Data Use, and Texting Terms retain the plain policy reading layout.
 New document types must explicitly opt into the editorial family; unknown types default to policy.
 Agent-texting campaign messages always align left; only the person's replies align right,
 including the compact composition on mobile.
 
-Decorative article heroes use an upright upper-body mannequin holding the actual rounded-square app icon. Crop all artwork at the hero boundary. Mask the blank tablet face, overlay the exact square icon, and retain foreground fingers. Dither the figure while keeping the icon sharp; do not reserve space beneath the hero for artwork.
+Decorative article heroes use the app avatar from the canonical SVG beside the heading.
 
 ### Workspace guide coverage
 

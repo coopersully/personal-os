@@ -202,7 +202,58 @@ Failure UX: expired OAuth, app-password rejection, partial capability grant, uns
 
 ### 6.2 Today: the daily operating surface
 
-Today is intentionally minimal. It is ordered by time and decision urgency, not source app.
+In the target experience, the manager composes Today at a Glance each morning. Through
+MCP it can inspect available card types and their current contents, select and order
+cards, and leave notes explaining what matters across workspaces. Cards include the
+day’s tasks and reminders, schedule, weather, and plans or requests found in email.
+Cards link to the underlying records so people can inspect and act on the evidence.
+
+Publishing the morning dashboard triggers one daily notification, including on quiet
+days. Later findings update that dashboard silently unless they need the person’s
+decision, are time-sensitive, or materially change today’s plans. Card order reflects
+the day’s timing and decision urgency. The manager may rearrange the whole dashboard each
+morning. A person can pin a card in place or drag it to a new slot to pin it there across days. Existing pins reserve their slots even while hidden. When composing
+or revising Today, the manager fills the remaining positions around those pins.
+Unpinning returns the card to the manager’s ordering on the next revision.
+
+During the day, a material change to the plan can reorder unpinned cards. A small
+update refreshes the affected card in place. Pin positions survive both kinds of update.
+
+Sunday’s morning brief also reviews the previous completed Sunday through Saturday in the
+person’s planning time zone. Show completions against the commitments due in that week and
+separately report work completed during the week. Date personal and financial goal measurements
+at observation. Use the grants for each source. Keep a dated check-in, let the person revisit
+past weeks, and create a carry-forward only when they accept it. A missed Sunday check-in
+belongs to its original period and appears in the next eligible brief.
+
+#### Proposed Today card catalog
+
+| Card | What it helps the person do |
+| --- | --- |
+| Manager note | Understand why the day’s priorities changed and follow links to the evidence. |
+| Schedule | See meetings, reserved blocks, travel and gaps on the day’s timeline. |
+| Tasks & reminders | Act on due commitments, see estimates and mark work complete. |
+| Available time | Identify a usable opening and a task that fits before the next commitment. |
+| Mail highlights | See requests, changed plans, deadlines and threads that need a reply. |
+| Weather | See conditions and expected changes during an outing or commute. |
+| Decisions | Answer questions raised by specialists and inspect the underlying proposals. |
+| Money | Review a consequential spending change, upcoming bill or financial goal. |
+| Goal progress | Connect an active personal goal to a realistic action today. |
+| Day in review | See completed commitments and choose what to carry forward. |
+
+**Dashboard controls (proposed).** Keep a **Cards** button in the Today header on
+desktop and mobile, including when every card is hidden. Its menu lists the whole
+catalog, including hidden cards. **Show today** adds a card immediately. The default
+hide action, **Hide for today**, keeps it off the dashboard for the rest of the
+person’s local day. Tomorrow the manager can include it again if it matters.
+Each card also has an **Always hide** option in the Cards menu. While it is on,
+the manager must omit that card from every morning dashboard and intraday update.
+Turning it off makes the card eligible again. Hiding affects only the dashboard;
+underlying decisions and notification preferences are preserved. Pin and unpin are
+available from each visible card, and pins persist across days. Opening manager chat moves the visible decision queue into chat until the pane closes. The dashboard keeps the saved card arrangement. Manager notes and goals expand downward from a footer disclosure. Supporting agent notes open from the note icon beside the drag handle, in a desktop dialog or mobile drawer. Empty cards use the page canvas with a dotted outline.
+A later manager update must preserve the latest user
+choices, including edits made after the manager began composing its revision.
+
 
 ```
 Now
@@ -499,6 +550,8 @@ an invocation mechanism, not the source of workflow logic or completion truth.
 The Activity view filters by material, actor, source, result, date, and reversible state. Every event links to the affected material and source evidence.
 
 ### 6.9 Texting: the general nohmi inbox
+
+Agent Chat is the first-party conversation with the configured orchestrator. Connecting the routine and enabling replies unlocks chat in the app. Owners can optionally verify a phone number to use SMS. Messages sent in the app receive replies in the app, independently of carrier setup, consent and availability.
 
 Texting is a shared conversational channel rather than a fifth workspace. One durable conversation
 accepts free-form requests, exact answers, and reversible reviews; its coordinator routes work to

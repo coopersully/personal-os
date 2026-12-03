@@ -27,6 +27,7 @@ import {
   financeToolResultSchema,
   idSchema,
   maintenanceRunStatusSchema,
+  morningTimeSchema,
   prepareFinanceEvidenceRefreshInputSchema,
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchInputSchema,
@@ -35,14 +36,26 @@ import {
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
+  specialistPromptSchema,
+  specialistResultSchema,
   taskWorkspacePageSchema,
+  textingRoutineRegistrationSchema,
+  todayPreferenceSchema,
+  todayPublicationSchema,
   updateWorkspaceSettingsSchema,
+  weeklyPreferenceSchema,
   workspaceSettingsSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
 
 export function createOpenApiDocument(apiBaseUrl: string) {
   const security = [{ bearerAuth: [] }, { cookieAuth: [] }, { sessionAuth: [] }];
+  const specialistWorkspaceParameter = {
+    in: "path",
+    name: "workspace",
+    required: true,
+    schema: { type: "string", enum: ["tasks", "calendar", "mail", "finances"] },
+  };
   const taskReadScope = ["tasks:read"];
   const taskWriteScope = ["tasks:write"];
   const taskIdParameter = {
@@ -104,6 +117,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
   return {
     components: {
       schemas: {
+        MorningTime: z.toJSONSchema(morningTimeSchema, { io: "input" }),
+        TodayPreference: z.toJSONSchema(todayPreferenceSchema.or(weeklyPreferenceSchema), {
+          io: "input",
+        }),
+        TodayPublication: z.toJSONSchema(todayPublicationSchema, { io: "input" }),
+        SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
+        SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
@@ -766,6 +786,31 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/texting/agent/connections": {
+        get: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "List the owner’s connections with texting read, write, and execute access",
+          responses: { 200: { description: "Eligible connection IDs and labels" } },
+        },
+      },
+      "/v1/texting/agent/routine": {
+        put: {
+          security: [{ cookieAuth: [] }, { sessionAuth: [] }],
+          summary: "Register the owner’s Claude reply routine",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: z.toJSONSchema(textingRoutineRegistrationSchema),
+              },
+            },
+          },
+          responses: {
+            200: { description: "Registered routine ID" },
+            403: { description: "Owner session and eligible connection required" },
+          },
+        },
+      },
       "/v1/texting/notifications/preferences/finances": {
         delete: {
           security,
@@ -921,6 +966,131 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             200: { description: "Mail arrivals, durable cursor, and hasMore" },
             401: { description: "Sign-in required" },
             403: { description: "Human session required" },
+          },
+        },
+      },
+      "/v1/today/dashboard": {
+        get: {
+          security,
+          summary: "Read the current planning day, card slots, preferences and revision",
+          responses: {
+            200: {
+              description:
+                "Owner dashboard; cross-workspace summaries are redacted when source grants are incomplete",
+            },
+          },
+        },
+        put: {
+          security,
+          summary: "Publish or refresh the daily layout",
+          requestBody: jsonRequest("TodayPublication"),
+          responses: {
+            200: { description: "Persisted dashboard" },
+            409: { description: "Stale date, revision or publication state" },
+          },
+        },
+      },
+      "/v1/today/morning-time": {
+        patch: {
+          security,
+          summary: "Set the daily brief hour in the user's planning timezone",
+          requestBody: jsonRequest("MorningTime"),
+          responses: {
+            200: { description: "Updated dashboard and morning hour" },
+            403: { description: "Human session required" },
+            409: { description: "Dashboard changed" },
+          },
+        },
+      },
+      "/v1/today/preferences": {
+        patch: {
+          security,
+          summary: "Save one interactive dashboard preference",
+          requestBody: jsonRequest("TodayPreference"),
+          responses: {
+            200: { description: "Resolved dashboard" },
+            409: { description: "Dashboard changed" },
+          },
+        },
+      },
+      "/v1/today/weekly-review": {
+        get: {
+          security,
+          parameters: [queryParameter("periodStart", { type: "string", format: "date" })],
+          responses: {
+            200: {
+              description:
+                "Latest check-in or saved period with source-scoped counts and observations",
+            },
+          },
+        },
+        post: {
+          security,
+          responses: {
+            200: {
+              description: "Immutable snapshot for the latest completed Sunday–Saturday period",
+            },
+          },
+        },
+      },
+      "/v1/today/weekly-review/carry-forward": {
+        post: {
+          security,
+          summary: "Create the owner's chosen weekly follow-up once",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["periodStart", "kind"],
+                  properties: {
+                    periodStart: { type: "string", format: "date" },
+                    kind: { enum: ["tasks", "reminders"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Saved follow-up task" },
+            409: { description: "No unfinished commitments in this check-in" },
+          },
+        },
+      },
+      "/v1/today/specialists/{workspace}/requests": {
+        parameters: [specialistWorkspaceParameter],
+        get: {
+          security,
+          responses: { 200: { description: "Latest 50 requests in the authorized workspace" } },
+        },
+        post: {
+          security,
+          requestBody: jsonRequest("SpecialistPrompt"),
+          responses: {
+            200: { description: "Queued request or exact replay" },
+            409: { description: "Request ID reused with different data" },
+          },
+        },
+      },
+      "/v1/today/specialists/{workspace}/requests/{id}/claim": {
+        parameters: [specialistWorkspaceParameter, taskIdParameter],
+        post: {
+          security,
+          responses: {
+            200: { description: "Five-minute claim" },
+            409: { description: "Request already claimed or answered" },
+          },
+        },
+      },
+      "/v1/today/specialists/{workspace}/requests/{id}/result": {
+        parameters: [specialistWorkspaceParameter, taskIdParameter],
+        put: {
+          security,
+          requestBody: jsonRequest("SpecialistResult"),
+          responses: {
+            200: { description: "Saved specialist answer" },
+            409: { description: "Stale claim or conflicting answer" },
           },
         },
       },

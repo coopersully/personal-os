@@ -1,0 +1,156 @@
+# Expo web migration
+
+nohmi's web UI and its iPhone app are moving into one Expo project (`apps/mobile`), so both
+platforms build from one routing tree and one set of shared modules. This document is the plan and
+the record of what has landed. Code, tests and the implementation log remain the authority for
+what ships; this page does not change any deployment.
+
+Execution tracking uses [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation).
+
+## Browser route and release matrix
+
+Use this table when choosing which screen to edit. **Local** means the browser opened from
+`pnpm env:start` (Expo/Metro). **Release** means the configured production web/PWA artifact and
+normal Tauri release, both built by Vite from `apps/web`. Plain `pnpm dev` also starts Vite.
+In the Expo host, the web shell resolves sign-in, setup and matching `?navigation=` section pages
+before selecting a workspace body. “Web” in the local column means that Metro renders the existing
+web UI. The iPhone router has its own entry and is outside this matrix.
+
+| Browser URL | Local route body | Vite release behavior | Evidence needed to retire the web path |
+| --- | --- | --- | --- |
+| `/today` | Expo Today | Web Today | Compare commitments, card actions and navigation after direct entry and reload on the Expo export. |
+| `/messages`, `/agent-chat` | Expo manager conversation. The shell also supplies its docked presentation. | Web Messages (demo or account conversation) at `/messages`. The workspace wildcard sends `/agent-chat` to Today. | Verify both URLs, back navigation, draft continuity across docked/full-screen chat, and sign-out cleanup. |
+| `/reviews`, `/{calendar,mail,tasks,finances}/decisions` | Expo queues | Demo accounts see demo decisions. Other accounts go to profile settings from `/reviews`, or the workspace with `?review=open` from its queue. | Verify account-specific entry, deep-linked decisions and return after an action. Resolve which release redirects remain supported. |
+| `/calendar` | Expo for day, agenda, or a valid event ID with no view. Only `view`, `date` (real YYYY-MM-DD) and `event` are accepted. Bare Calendar, week and other layouts use Web. | Web Calendar | Implement the default and remaining browser layouts, then verify bookmarked dates, event selection, and invalid-link recovery. |
+| `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Web takes other shapes, e.g. `?review=open` or `?archive=list`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
+| `/tasks/views`, `/tasks/lists`, `/tasks/projects` | Expo with no query. A query returns control to Web. | Workspace wildcard redirects to Today for these paths. | Verify direct entry, directory selection and query-bearing links, with an explicit destination for unsupported variants. |
+| `/mail` | Expo supports account(s), mailbox, thread, search up to 200 characters, new compose, unread, and snoozed/sent/starred/drafts views in the combinations accepted by the guard. Desktop layout, reply-compose links and mixed filters such as unread + starred use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |
+| `/finances`, `/finances/chat`, `/finances/accounts` | Expo for bare overview and chat, and accounts with optional `accountSearch`. Extra/repeated keys, chat message references and review links use Web. | Web Finance | Verify account search, referenced conversations, and review/recovery links with their original account and item selected. |
+| `/finances/spending`, `/finances/plan`, `/finances/assistant` | Expo spending accepts today/week/month/custom and Summary/Transactions. Plan accepts Budget/Cash flow/Wealth. Assistant accepts For you/Conversation/Activity. Other keys or values use Web. Other Finance subpaths, e.g. `/finances/transactions`, also use Web except the explicit decision queue. | Web Finance, including legacy Finance redirects | Verify expanded layouts, bulk actions, specialist subpaths and their query state before removing each guard. |
+| Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
+| `/settings`, `/setup`, sign-in and recovery | Web settings, setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, settings subpages, recovery and return to the requested URL. |
+| Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
+| Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. Generated public document HTML is Vite-owned. Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
+
+The [workspace switch](../../apps/web/src/app.tsx), [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
+and four feature guards define dispatch. Each guard has positive and fallback cases alongside it:
+[Calendar](../../apps/mobile/src/features/calendar/web-route.test.ts),
+[Tasks](../../apps/mobile/src/features/tasks/web-route.test.ts),
+[Mail](../../apps/mobile/src/features/mail/web-route.test.ts), and
+[Finances](../../apps/mobile/src/features/finances/web-route.test.ts).
+Update the affected row and guard cases together. Route parity allows a local fallback to retire.
+Switching the shipping artifact also requires the export acceptance and release cutover below.
+
+## Local demo
+
+The worktree runtime runs Metro from `apps/mobile` on its assigned loopback origin.
+The browser uses the signed-in web shell for the rail, preview and docked manager.
+Expo Router supplies Today, full-screen manager chat, Tasks and Reminders, the Mail reader
+and composer, Calendar day and agenda views, supported Finance views, native detail links,
+and the four workspace decision queues. The route guards preserve advanced browser layouts
+and unsupported query options. Both chat presentations share the account’s conversation,
+draft and native feature cache. Browser requests use the account cookie. The desktop demo
+uses the native HTTP and Keychain bridge, and iOS uses its secure native session.
+Direct URLs, reloads, and links from compatibility pages can enter the shared routes.
+
+- `apps/mobile/src/app/_layout.web.tsx` supplies an Expo Router slot for migrated
+  paths. The shell mounts the slot after its account and setup checks. Folder navigators
+  retain the active URL while the compatibility UI is visible. Inactive Expo screens stay unmounted.
+  `+not-found.web.tsx` leaves unknown paths to the compatibility router.
+- `apps/web/src/web-root.tsx` owns the host-independent provider tree (motion, query client,
+  router, desktop overlays). The Vite entry (`main.tsx`) and the Expo host both render it, so the
+  two bundles cannot drift. The Vite entry registers its shipping PWA worker. The Expo export generates a separate browser-only worker.
+- `apps/web/types/expo-host.d.ts` is the typed boundary: the Expo project type-checks against the
+  declaration instead of compiling web sources with mobile compiler options.
+- `apps/mobile/web-host/` teaches Metro what Vite already does: the `@/` alias and NodeNext `.js`
+  specifiers (`resolve.cjs`), one React copy per bundle, `import.meta.env` mapped to Expo values
+  (`import-meta-env.cjs`), Tailwind through PostCSS (`postcss.config.mjs`), Geist font URLs
+  (`font-urls.mjs`) and the same-origin `/v1`, `/health` and `/mcp` proxy in development
+  (`dev-proxy.cjs`). Native platforms resolve the web host to an empty module, so the DOM UI
+  never enters the iOS bundle.
+- `apps/mobile/scripts/sync-web-public.mjs` copies `apps/web/public` assets and the Geist font
+  files into the ignored `apps/mobile/public/`; `public/index.html` mirrors the web document
+  without Expo's react-native-web scroll reset.
+
+Environment mapping: `import.meta.env.DEV`/`PROD`/`MODE` follow `NODE_ENV`; `VITE_<KEY>` becomes
+`EXPO_PUBLIC_<KEY>` (for example `EXPO_PUBLIC_API_BASE_URL`). An unmapped key fails the build.
+
+Vite remains the production builder for the PWA, the Tauri desktop shell, Docker images and
+Playwright acceptance. Nothing in deployment reads the Expo web export yet.
+
+### Running it
+
+```sh
+pnpm env:start                                  # worktree-owned Expo, API, MCP and database
+pnpm --filter @personal-os/desktop build:expo-demo  # local macOS app bundle with Expo assets
+pnpm --filter @personal-os/mobile web          # standalone Metro with its configured proxy targets
+pnpm --filter @personal-os/mobile export:web   # static export in apps/mobile/dist
+```
+
+`PERSONAL_OS_WEB_API_PROXY_TARGET` (or the existing `VITE_PROXY_API_TARGET`) points the dev proxy
+at another API; `PERSONAL_OS_WEB_MCP_PROXY_TARGET` does the same for MCP. A static host for the
+export must serve `index.html` for unknown paths, as nginx already does for the Vite build.
+
+The desktop demo uses a separate bundle identifier and the current worktree’s
+loopback origin for a fresh native profile. It runs a clean Expo export before
+packaging the unsigned debug app. The normal desktop build continues to use
+its existing release configuration.
+
+Run `pnpm test:e2e:expo` with Docker available to exercise the Metro workstation on
+desktop and phone Chromium. The harness creates its own PostgreSQL container and
+seeds demo and QA accounts. Each viewport signs into its assigned account through two
+independent browser sessions, pins a
+dashboard card, opens a task from Today and returns, and records a decision deferral
+through the real API. The test has no Claude dependency. `pnpm test:e2e` continues
+to use the shipping web renderer.
+
+## Remaining phases
+
+Each phase is its own PR and keeps Vite working until the cutover phase.
+
+1. **Routes onto Expo Router.** Replace the React Router tree in `app.tsx` one workspace at a time
+   (Today, Calendar, Tasks/Reminders, Mail, Finances, Messages, Settings, public pages) with Expo
+   Router web routes that render the existing feature pages, and move `Link`/`useNavigate`/
+   `useLocation`/`useSearchParams` callers onto an adapter over Expo Router. Exit: no
+   `react-router-dom` import remains and deep links, redirects and search parameters behave the
+   same in the Playwright suite.
+2. **Shared modules.** Move host-neutral view models, query hooks and formatting from
+   `apps/web/src/features` and `apps/mobile/src/features` into shared ownership where both
+   platforms encode the same rule, per `code-placement.md`. Presentation stays per platform
+   (DOM/Tailwind on web, native components on iOS) unless a component is genuinely shared.
+3. **Web platform features on Expo.** Verify the exported offline shell on release infrastructure, migrate
+   the generated public documentation pages and agent-skill files that `vite.config.ts` emits,
+   and the Tauri desktop shell's dev server and `frontendDist`.
+4. **Acceptance on the Expo export.** Run the Playwright suite (`e2e/serve.ts`) against the Expo
+   web build, including production style checks, and compare bundle size and load time with Vite.
+5. **Cutover.** Point the Docker web image, deploy workflow, desktop release workflows and CI at the
+   Expo export, then remove Vite and its plugins. This phase changes production and needs explicit
+   approval.
+
+## Known differences in phase 1
+
+- The Expo web bundle also contains the native screens' lazy route chunks; migrated routes render
+  the shared screens on web. Trim unused chunks when remaining routes have moved.
+- The web UI runs on the Expo project's React version (19.3) in this target and on the web app's
+  (19.2) under Vite until the cutover aligns them.
+- A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
+- Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
+
+### Local manager host
+
+Run `python3 scripts/dev/local-demo-claude.py` on the Mac after starting the worktree
+and signing in to the Claude CLI. Leave it running to answer pane messages and check the
+dashboard hourly, or use `--chat-only` when Claude Desktop owns the hourly schedule. Use `--routine` for a single hourly invocation or `--once` for one
+pending message. While the computer is asleep, messages remain queued in PostgreSQL.
+The first check at or after the configured morning hour (8 am by default) in the demo account’s planning timezone publishes the morning board.
+Sunday includes the previous completed week. Later checks consider changes to the current board.
+
+The adapter authenticates the seeded fictional user at the exact loopback worktree origin.
+Host claim and completion require an additional worktree credential. The API stores each
+message in the canonical Texting transcript on a disconnected fixture connection. A short-lived
+scoped token publishes Today and reads permitted domains. Specialist consultations use separate
+requests, target-specific grants and model invocations. The Claude CLI runs in a temporary
+directory with tools disabled and receives only the supplied records. Host failures remain
+visible in the conversation. An expired claim can be recovered. The local path has no SMS
+provider submission or delivery receipt. A running CLI host and a Claude Desktop scheduled
+routine have separate lifecycle and verification requirements.

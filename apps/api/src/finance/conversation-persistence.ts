@@ -35,7 +35,7 @@ import {
   projectFinanceConversationReadiness,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 import { enqueueNativePushEvent } from "../native-push-service.js";
 import type { Principal } from "../types.js";
@@ -219,7 +219,11 @@ export function createFinanceConversationService({
       .select()
       .from(automationHostSchedules)
       .where(
-        and(eq(automationHostSchedules.userId, userId), eq(automationHostSchedules.id, scheduleId)),
+        and(
+          financeHostSchedule,
+          eq(automationHostSchedules.userId, userId),
+          eq(automationHostSchedules.id, scheduleId),
+        ),
       )
       .for("share");
     if (!schedule) throw new AppError("not_found", "The Finance host registration was not found.");
@@ -251,6 +255,7 @@ export function createFinanceConversationService({
       .from(automationHostSchedules)
       .where(
         and(
+          financeHostSchedule,
           eq(automationHostSchedules.userId, userId),
           scheduleId ? eq(automationHostSchedules.id, scheduleId) : undefined,
         ),

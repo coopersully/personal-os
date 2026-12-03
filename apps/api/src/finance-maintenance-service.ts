@@ -9,6 +9,7 @@ import {
   type FinancePositionEvidenceCheckpoint,
   type FinancePositionReadScope,
   type FinanceStatus,
+  finalDayOfMonth,
   financeBudgetEvaluationCheckpointSchema,
   financePositionEvidenceCheckpointSchema,
   financePositionFactNames,
@@ -417,12 +418,6 @@ function errorCode(error: unknown): string {
 function safeErrorMessage(error: unknown): string {
   if (error instanceof AppError) return error.message;
   return "Finance maintenance could not finish this step.";
-}
-
-function finalDayOfMonth(month: string): string {
-  const year = Number(month.slice(0, 4));
-  const monthNumber = Number(month.slice(5, 7));
-  return new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
 }
 
 function positionScopeFor(

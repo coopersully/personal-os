@@ -11,9 +11,11 @@ export function RecordRow({
   value,
   leading,
   centered = false,
+  compact = false,
   valueTone,
   accessibilityHint,
   onPress,
+  interactive = true,
 }: {
   title: string;
   subtitle?: string;
@@ -21,9 +23,11 @@ export function RecordRow({
   value?: string;
   leading: ReactNode;
   centered?: boolean;
+  compact?: boolean;
   valueTone?: "attention" | "incorrect";
   accessibilityHint?: string;
   onPress?: () => void;
+  interactive?: boolean;
 }) {
   const t = useTheme();
   const body = (
@@ -32,36 +36,58 @@ export function RecordRow({
         flexDirection: "row",
         alignItems: centered ? "center" : "flex-start",
         gap: 12,
-        paddingVertical: 14,
-        minHeight: 56,
+        paddingVertical: compact ? 2 : 14,
+        minHeight: compact ? 44 : 56,
       }}
     >
       <View style={{ paddingTop: centered ? 0 : 2 }}>{leading}</View>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <View
-          style={{ flexDirection: "row", alignItems: centered ? "center" : "flex-start", gap: 12 }}
-        >
-          <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "500" }}>{title}</Text>
-          {!!value && (
-            <Text
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+          <Text
+            style={{
+              flex: 1,
+              minWidth: 0,
+              color: t.ink,
+              fontSize: 16,
+              lineHeight: 21,
+              fontWeight: "500",
+            }}
+          >
+            {title}
+          </Text>
+          {(!!value || !!onPress) && (
+            <View
               style={{
-                color:
-                  valueTone === "attention"
-                    ? t.warning
-                    : valueTone === "incorrect"
-                      ? t.destructive
-                      : t.ink,
-                fontSize: 15,
-                fontWeight: "600",
-                maxWidth: "42%",
-                textAlign: "right",
-                fontVariant: ["tabular-nums"],
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                minHeight: 21,
+                flexShrink: 0,
               }}
             >
-              {value}
-            </Text>
+              {!!value && (
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    color:
+                      valueTone === "attention"
+                        ? t.warning
+                        : valueTone === "incorrect"
+                          ? t.destructive
+                          : t.ink,
+                    fontSize: 15,
+                    fontWeight: "600",
+                    maxWidth: 112,
+                    textAlign: "right",
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {value}
+                </Text>
+              )}
+              {!!onPress && <Icon name="chevron" size={16} color={t.secondary} />}
+            </View>
           )}
-          {!!onPress && <Icon name="chevron" size={16} color={t.secondary} />}
         </View>
         {!!subtitle && (
           <Text
@@ -74,8 +100,13 @@ export function RecordRow({
       </View>
     </View>
   );
-  return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityHint={accessibilityHint} onPress={onPress}>
+  return onPress && interactive ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint={accessibilityHint}
+      onPress={onPress}
+      style={{ width: "100%" }}
+    >
       {body}
     </Pressable>
   ) : accessibilityHint ? (

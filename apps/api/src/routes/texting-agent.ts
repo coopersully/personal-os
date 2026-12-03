@@ -9,12 +9,33 @@ export function registerTextingAgentRoutes(
   app: Hono<AppEnv>,
   agent: ReturnType<typeof createTextingAgentService>,
 ) {
+  app.get("/v1/texting/agent/connections", requireHuman, async (c) =>
+    c.json(await agent.replyConnections(c.get("principal"))),
+  );
+  app.put("/v1/texting/agent/routine", requireHuman, async (c) =>
+    c.json(
+      await agent.registerRoutine(
+        c.get("principal"),
+        await parseBody(c, z.unknown()),
+        c.get("requestId"),
+      ),
+    ),
+  );
   app.get("/v1/texting/agent", requireHuman, async (c) =>
     c.json(
       await agent.status(
         c.get("principal"),
         c.req.query("beforeRun") ? idSchema.parse(c.req.query("beforeRun")) : undefined,
       ),
+    ),
+  );
+  app.post("/v1/texting/conversation/messages", requireHuman, async (c) =>
+    c.json(
+      await agent.postMessage(
+        c.get("principal"),
+        await parseBody(c, z.object({ id: idSchema, text: z.string().trim().min(1).max(1600) })),
+      ),
+      201,
     ),
   );
   app.put("/v1/texting/agent", requireHuman, async (c) =>

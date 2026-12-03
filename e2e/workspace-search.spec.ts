@@ -1,8 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import type {
   WorkspacePreferences,
   WorkspaceSettings,
 } from "../packages/domain/src/workspace-settings.js";
+import { renderer } from "./renderer.js";
 import { selectSetting } from "./settings-controls.js";
 import { revealWorkspaceOptions } from "./workspace-header-controls.js";
 
@@ -567,7 +568,7 @@ test("workspace settings edit Tasks display and Mail layout preferences", async 
     await page.getByLabel("Conversation list width (%)", { exact: true }).fill("42");
     await page.getByLabel("Conversation list width (%)", { exact: true }).press("Tab");
     await writing;
-    await page.goto("/mail");
+    await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
     const row = page.locator(".mail-thread-row").first();
     await expect(row).toHaveAttribute("data-density", "compact");
     expect(
@@ -621,7 +622,7 @@ test("Mail opens at its latest message and retains scrollable conversation histo
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-  await page.goto("/mail");
+  await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
   await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
   const messages = page.locator(".mail-reader__message");
   await expect(messages).toHaveCount(2);
@@ -666,7 +667,7 @@ test("Mail single-message reader keeps the title at the top and uses the full ca
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-  await page.goto("/mail");
+  await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
   await page
     .locator(".mail-thread-row")
     .filter({ hasText: "Your July statement is ready" })
@@ -707,7 +708,7 @@ test("Mail saves full-width conversation layout and supports returning to the li
     mailConversationLayout: "split",
   });
   try {
-    await page.goto("/mail");
+    await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
     await revealWorkspaceOptions(page);
     await page.getByRole("button", { name: "Message list layout", exact: true }).click();
     const saved = page.waitForResponse(
@@ -735,6 +736,11 @@ test("Mail saves full-width conversation layout and supports returning to the li
     await expectFullWidth(list);
     if (!isMobile) {
       const row = page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" });
+      const dockedSubject = await row.locator("strong").boundingBox();
+      const dockedSnippet = await row.locator(".mail-thread-row__snippet").boundingBox();
+      expect(dockedSnippet!.y).toBeGreaterThan(dockedSubject!.y);
+      await page.getByRole("button", { name: "Hide agent chat" }).click();
+      await expectFullWidth(list);
       const subject = await row.locator("strong").boundingBox();
       const preview = await row.locator(".mail-thread-row__snippet").boundingBox();
       expect(subject).not.toBeNull();
@@ -775,8 +781,8 @@ test("Collapsing the workspace sidebar preserves the header review icon and badg
   test.skip(isMobile, "Mobile uses the header review control.");
   await page.setViewportSize({ width: 920, height: 844 });
   await page.goto("/login");
-  await page.getByLabel("Email").fill("demo+full@nohmi.test");
-  await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
+  await page.getByLabel("Email").fill("qa+loaded@nohmi.test");
+  await page.getByLabel("Password", { exact: true }).fill("Testing12345!");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
   await page.goto("/mail");
@@ -850,7 +856,7 @@ test("Mail attachments download, retry failures, and preview safely", async ({ p
       });
     }
   });
-  await page.goto("/mail");
+  await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
   await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
   await page.getByRole("button", { name: "Download notes.txt", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -865,16 +871,36 @@ test("Mail attachments download, retry failures, and preview safely", async ({ p
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("Finance consolidates contextual controls and preserves responsive creation", async ({
-  page,
-  isMobile,
-}) => {
-  test.setTimeout(90_000);
+async function expectFloatingActionInWorkspace(control: Locator) {
+  await expect(control).toBeInViewport();
+  await expect
+    .poll(() =>
+      control.evaluate((button) => {
+        const workspace = button.closest(".workspace");
+        if (!workspace) return false;
+        const bounds = button.getBoundingClientRect();
+        const gap = workspace.getBoundingClientRect().right - bounds.right;
+        return gap >= 0 && gap < 40 && bounds.top > window.innerHeight / 2;
+      }),
+    )
+    .toBe(true);
+  await control.click({ trial: true });
+}
+
+async function signInForFinanceControls(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+}
+
+test("Finance consolidates route controls and remembers the cash flow view", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  await signInForFinanceControls(page);
   const header = page.getByRole("navigation", { name: "Top navigation", exact: true });
   for (const [path, group, action] of [
     ["/finances/transactions", "Transaction controls", "Add in Transactions"],
@@ -883,7 +909,18 @@ test("Finance consolidates contextual controls and preserves responsive creation
     ["/finances/plan", "Budget controls", "Budget buckets"],
     ["/finances/cashflow", "Cash flow views", "Cash flow view"],
   ] as const) {
-    await page.goto(path);
+    if (!isMobile && path === "/finances/transactions") {
+      await page.getByRole("link", { name: "Finances", exact: true }).click();
+      await page
+        .getByRole("navigation", { name: "Money", exact: true })
+        .getByRole("link", { name: "Transactions", exact: true })
+        .click();
+      await expectFloatingActionInWorkspace(
+        page.getByRole("button", { name: action, exact: true }),
+      );
+    } else {
+      await page.goto(path);
+    }
     await expect(page.getByRole("button", { name: action, exact: true })).toBeVisible();
     if (group) await expect(header.getByRole("group", { name: group, exact: true })).toBeVisible();
     if (path === "/finances/plan") {
@@ -959,21 +996,43 @@ test("Finance consolidates contextual controls and preserves responsive creation
       await expect(tableActions).toBeFocused();
     } else if (path === "/finances/accounts") {
       await expect(header.getByRole("link", { name: "Import records", exact: true })).toBeVisible();
-      await expect(
-        page
-          .locator(".floating-action-region")
-          .getByRole("button", { name: "Add account", exact: true }),
-      ).toBeVisible();
+      const create = page
+        .locator(".floating-action-region")
+        .getByRole("button", { name: "Add account", exact: true });
+      await expectFloatingActionInWorkspace(create);
+      if (!isMobile) {
+        const chat = page.getByRole("complementary", { name: "Agent chat" });
+        const resize = chat.getByRole("separator", { name: "Resize agent chat" });
+        const before = await create.boundingBox();
+        if (!before) throw new Error("Account creation button is missing");
+        await resize.press("ArrowLeft");
+        await expect.poll(async () => (await create.boundingBox())?.x).toBeLessThan(before.x);
+        await expectFloatingActionInWorkspace(create);
+        const workspace = page.locator(".app-shell > .workspace");
+        const docked = await workspace.boundingBox();
+        const pane = await chat.boundingBox();
+        if (!docked || !pane) throw new Error("Docked workspace geometry is missing");
+        await header.getByRole("button", { name: "Hide agent chat" }).click();
+        await expect(chat).toHaveCount(0);
+        await expect
+          .poll(async () => (await workspace.boundingBox())?.width)
+          .toBeCloseTo(docked.width + pane.width, 0);
+        await expectFloatingActionInWorkspace(create);
+        await page.getByRole("button", { name: "Open agent chat" }).click();
+        await resize.press("ArrowRight");
+        await expectFloatingActionInWorkspace(create);
+      }
+      await create.click();
+      const dialog = page.getByRole("dialog", { name: "How would you like to add an account?" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Close", exact: true }).click();
     } else if (path === "/finances/wealth") {
       const create = page
         .locator(".floating-action-region")
         .getByRole("button", { name: "Create goal", exact: true });
       await expect(create).toBeVisible();
       await expect(header.getByRole("button", { name: "Create goal", exact: true })).toHaveCount(0);
-      const createBox = await create.boundingBox();
-      expect(createBox).not.toBeNull();
-      expect(createBox!.x + createBox!.width).toBeGreaterThan(page.viewportSize()!.width - 40);
-      expect(createBox!.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+      await expectFloatingActionInWorkspace(create);
     } else if (path === "/finances/plan") {
       await expect(header.getByRole("button", { name: action, exact: true })).toBeVisible();
     }
@@ -999,7 +1058,15 @@ test("Finance consolidates contextual controls and preserves responsive creation
   await expect(header.getByRole("button", { name: "Cash flow view" })).toHaveText("income");
   await page.reload();
   await expect(header.getByRole("button", { name: "Cash flow view" })).toHaveText("income");
+});
 
+test("Finance creation dialogs preserve drafts and responsive controls", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  await signInForFinanceControls(page);
+  const header = page.getByRole("navigation", { name: "Top navigation", exact: true });
   await page.goto("/finances/plan");
   await page.getByRole("button", { name: "Budget buckets", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Organize budget categories" })).toBeVisible();
@@ -1023,10 +1090,7 @@ test("Finance consolidates contextual controls and preserves responsive creation
   const add = page
     .locator(".floating-action-region")
     .getByRole("button", { name: "Add in Transactions", exact: true });
-  const addBox = await add.boundingBox();
-  expect(addBox).not.toBeNull();
-  expect(addBox!.x + addBox!.width).toBeGreaterThan(page.viewportSize()!.width - 40);
-  expect(addBox!.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+  await expectFloatingActionInWorkspace(add);
   await add.click();
   for (const name of ["Add transaction", "Add category", "Import transactions"]) {
     await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();

@@ -2,14 +2,14 @@ import {
   type CalendarEvent,
   localDateAt,
   localDateTimeToUtc,
-  localDateToIso,
   type MailThreadSummary,
   parseLocalDate,
   type TaskWorkspaceItem,
 } from "@personal-os/domain";
 import { type Href, router, Stack } from "expo-router";
-import { useContext, useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
+import { SecondaryItem } from "../../components/dashboard-ui";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -17,20 +17,19 @@ import {
   useWorkspaceHeaderInset,
   WorkspaceHeroVisibility,
 } from "../../components/workspace-header-inset";
-import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { spacing, useTheme, workspaceColor } from "../../theme";
 import { eventOccursOnDay, eventTimeLabel } from "../calendar/logic";
-import { budgetPace, categoryIcon } from "../finances/category-presentation";
-import {
-  expectedAmount,
-  financeLabel,
-  formatLocalDate,
-  formatMoney,
-} from "../finances/presentation";
-import { mailAttention } from "../mail/logic";
+import { FinanceDecisions } from "../decisions/finance-decisions";
+import { expectedAmount, financeLabel, formatLocalDate } from "../finances/presentation";
 import { MailReader } from "../mail/reader";
+import { TaskRow } from "../tasks/task-row";
+import { BriefCard, BriefText, GoalProgressCard } from "./brief-card";
+import { TodayCards } from "./dashboard-cards";
 import { useTodayData } from "./live-data";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
+import { TodaySpending } from "./today-spending";
+import { WeeklyCheckIn } from "./weekly-check-in";
 
 type Row = {
   id: string;
@@ -38,6 +37,7 @@ type Row = {
   subtitle: string;
   value?: string;
   tone?: "attention" | "incorrect";
+  needsAttention?: boolean;
   icon: IconName;
   workspace: "tasks" | "finances" | "calendar" | "mail";
   href: Href;
@@ -45,6 +45,21 @@ type Row = {
   onPress?: () => void;
   at?: string;
 };
+function clothingSuggestion(temperatureF: number, condition: string) {
+  const layers =
+    temperatureF < 32
+      ? "Winter coat, hat and gloves"
+      : temperatureF < 50
+        ? "Sweater and jacket"
+        : temperatureF < 65
+          ? "Light jacket"
+          : temperatureF < 80
+            ? "Short sleeves"
+            : "Light, breathable clothing";
+  if (/snow|sleet|ice|freezing/i.test(condition)) return layers + " · waterproof boots";
+  if (/rain|drizzle|shower|storm/i.test(condition)) return layers + " · rain shell";
+  return layers;
+}
 const clip = (text: string) => (text.length > 140 ? `${text.slice(0, 137).trimEnd()}…` : text);
 /** What is left of today: events still running or ahead by start time, then all-day events. */
 function remainingEvents(events: CalendarEvent[], timezone: string, now: Date) {
@@ -63,96 +78,72 @@ function remainingEvents(events: CalendarEvent[], timezone: string, now: Date) {
         a.title.localeCompare(b.title),
     );
 }
-function taskRow(item: TaskWorkspaceItem, timezone: string, now: Date, upcoming = false): Row {
-  const due = upcoming ? item.relevantAt : item.record.dueAt;
-  const overdue = !!due && Date.parse(due) < now.getTime();
-  const when = due
-    ? new Intl.DateTimeFormat("en-US", {
-        timeZone: timezone,
-        month: "short",
-        day: "numeric",
-      }).format(new Date(due))
-    : "No due date";
-  return {
-    id: `${item.kind}:${item.record.id}`,
-    title: item.record.title,
-    subtitle: `${overdue ? "Overdue" : item.kind === "reminder" ? "Reminder" : "Task"}${item.record.priority === "high" ? " · High priority" : ""}`,
-    value: when,
-    tone: overdue ? "incorrect" : undefined,
-    icon: item.kind === "reminder" ? "clock" : "tasks",
-    workspace: "tasks",
-    at: due ?? undefined,
-    href: {
-      pathname: "/task-editor",
-      params: { id: item.record.id, kind: item.kind, readOnly: item.readOnly ? "1" : "0" },
-    },
-  };
-}
 function BriefSection({
   title,
+  subsection = false,
+  color,
   caption,
   rows,
   empty,
+  footer,
 }: {
   title: string;
+  subsection?: boolean;
+  color: string;
   caption?: string;
   rows: Row[];
   empty: string;
+  footer?: ReactNode;
 }) {
   const t = useTheme();
+  const renderRow = (row: Row) => (
+    <SecondaryItem
+      key={row.id}
+      attention={row.needsAttention ?? !!row.tone}
+      onPress={row.onPress ?? (() => router.push(row.href))}
+    >
+      <RecordRow
+        compact
+        title={row.title}
+        subtitle={row.subtitle}
+        subtitleLines={2}
+        value={row.value}
+        valueTone={row.tone}
+        onPress={row.onPress ?? (() => router.push(row.href))}
+        interactive={false}
+        leading={
+          <Icon
+            name={row.needsAttention || row.tone ? "attention" : row.icon}
+            color={row.needsAttention || row.tone ? t.warning : color}
+            size={16}
+          />
+        }
+      />
+    </SecondaryItem>
+  );
   return (
-    <View style={{ gap: spacing.sm }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text
-          accessibilityRole="header"
-          style={{ color: t.ink, fontSize: 19, fontWeight: "600", flex: 1 }}
-        >
-          {title}
-        </Text>
-        {caption && <Text style={{ color: t.secondary, fontSize: 12 }}>{caption}</Text>}
-      </View>
-      <View
-        style={{
-          backgroundColor: t.surface,
-          borderRadius: radius.panel,
-          paddingHorizontal: spacing.md,
-        }}
-      >
-        {rows.length ? (
-          rows.map((row) => (
-            <RecordRow
-              key={row.id}
-              title={row.title}
-              subtitle={row.subtitle}
-              value={row.value}
-              valueTone={row.tone}
-              leading={<Icon name={row.icon} color={workspaceColor(t, row.workspace)} />}
-              onPress={row.onPress ?? (() => router.push(row.href))}
-            />
-          ))
-        ) : (
-          <Text
-            style={{
-              color: t.secondary,
-              fontSize: 15,
-              lineHeight: 21,
-              paddingVertical: spacing.md,
-            }}
-          >
-            {empty}
-          </Text>
-        )}
-      </View>
-    </View>
+    <BriefCard
+      title={title}
+      subsection={subsection}
+      moreCount={rows.length - 2}
+      caption={caption ?? (rows.length > 2 ? String(rows.length) : undefined)}
+      footer={footer}
+      details={
+        rows.length > 2 ? (
+          <View style={{ gap: spacing.xs }}>{rows.slice(2).map(renderRow)}</View>
+        ) : undefined
+      }
+    >
+      {rows.length ? rows.slice(0, 2).map(renderRow) : <BriefText text={empty} />}
+    </BriefCard>
   );
 }
 export default function TodayHome() {
   const t = useTheme();
+  const [decisionsEmpty, setDecisionsEmpty] = useState(false);
   const atmosphere = useTodaySky();
   const headerInset = useWorkspaceHeaderInset();
   const heroHeight = useRef(400);
-  // Counts conversation opens so a slower, superseded or closed read cannot open the reader.
-  const conversationRequest = useRef(0);
   const reportHero = useContext(WorkspaceHeroVisibility);
   useEffect(() => {
     reportHero.current(true);
@@ -173,52 +164,29 @@ export default function TodayHome() {
         />
       </Screen>
     );
-  const tasks = data.tasks.data?.items.map((item) => taskRow(item, timezone, now)) ?? [];
-  const attention: Row[] = tasks.slice(0, 1);
-  const reviews = data.reviews.data?.filter((review) => review.status !== "resolved") ?? [];
-  if (reviews.length)
-    attention.push({
-      id: "reviews",
-      title: `${reviews.length} ${reviews.length === 1 ? "transaction needs" : "transactions need"} your input`,
-      subtitle:
-        reviews.length === 1
-          ? reviews[0].transaction.merchant
-          : "Review categories and transaction details",
-      value: "Review",
-      tone: "attention",
-      icon: "categoryTags",
-      workspace: "finances",
-      href:
-        reviews.length === 1
-          ? { pathname: "/finance-transaction", params: { id: reviews[0].transaction.id } }
-          : { pathname: "/finances/assistant", params: { view: "For you" } },
-    });
-  const budgetAlerts = (data.budgets.data ?? [])
-    .map((item) => ({ ...item, pace: budgetPace(item.spent, item.budget.limit, timezone, now) }))
-    .filter((item) => item.pace === "over" || item.pace === "high")
-    .sort((a, b) => Number(b.pace === "over") - Number(a.pace === "over"));
-  const budget = budgetAlerts[0];
-  if (budget)
-    attention.push({
-      id: "budget",
-      title: budget.budget.category,
-      subtitle:
-        budgetAlerts.length > 1
-          ? `${budgetAlerts.length} budget categories need attention`
-          : "Monthly budget",
-      value:
-        budget.pace === "over"
-          ? `${formatMoney(budget.spent - budget.budget.limit, "USD")} over`
-          : "Pacing high",
-      tone: budget.pace === "over" ? "incorrect" : "attention",
-      icon: categoryIcon(budget.budget.category),
-      workspace: "finances",
-      href: {
-        pathname: "/finance-budget-category",
-        params: { id: budget.budget.id, month: budget.budget.month },
-      },
-    });
-  attention.push(...tasks.slice(1, 3 - attention.length + 1));
+  const tasks = data.tasks.data?.items ?? [];
+  function checklistItem(item: TaskWorkspaceItem) {
+    return (
+      <TaskRow
+        compact
+        key={item.kind + item.record.id}
+        item={item}
+        marked={false}
+        selecting={false}
+        first={false}
+        last={false}
+        pending={data.completing}
+        onOpen={() =>
+          router.push({
+            pathname: "/task-editor",
+            params: { id: item.record.id, kind: item.kind, readOnly: item.readOnly ? "1" : "0" },
+          })
+        }
+        onSelect={() => {}}
+        onComplete={() => void data.complete(item)}
+      />
+    );
+  }
   const end = new Date(`${data.range?.from}T12:00:00Z`);
   end.setUTCDate(end.getUTCDate() + 6);
   const through = end.toISOString().slice(0, 10);
@@ -229,13 +197,8 @@ export default function TodayHome() {
       item.localDate >= (data.range?.from ?? "") &&
       item.localDate <= through,
   );
-  const upcoming: Row[] = [
-    ...(data.nextTasks.data?.items ?? [])
-      .map((item) => taskRow(item, timezone, now, true))
-      .filter(
-        (item) => item.at && localDateToIso(localDateAt(new Date(item.at), timezone)) <= through,
-      ),
-    ...occurrences.map(
+  const upcomingMoney: Row[] = occurrences
+    .map(
       (item): Row => ({
         id: item.key,
         title: item.displayName,
@@ -246,8 +209,7 @@ export default function TodayHome() {
         at: localDateTimeToUtc(parseLocalDate(item.localDate), 0, timezone).toISOString(),
         href: { pathname: "/finances/plan", params: { view: "Cash flow" } },
       }),
-    ),
-  ]
+    )
     .sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
     .slice(0, 3);
   const handled: Row[] = (data.activity.data?.entries ?? [])
@@ -273,6 +235,9 @@ export default function TodayHome() {
       };
     });
   const today = localDateAt(now, timezone);
+  const sundayCheckIn =
+    data.board?.data?.weeklyReviewEnabled &&
+    new Date(Date.UTC(today.year, today.month - 1, today.day)).getUTCDay() === 0;
   const events = remainingEvents(data.events.data ?? [], timezone, now);
   const calendars = data.calendars.data;
   const noCalendars = calendars?.length === 0;
@@ -317,7 +282,7 @@ export default function TodayHome() {
             href: { pathname: "/calendar-event", params: { id: event.id } },
           };
         });
-  const mailItems = mailAttention(data.mail.data ?? [], now);
+  const mailItems = data.mail.data ?? [];
   const noMailAccounts = data.mailAccounts.data?.length === 0;
   // Without the calendar or account list the screen cannot tell an empty day or a clear inbox
   // from a workspace that is not set up, so the section says the read failed instead.
@@ -335,33 +300,19 @@ export default function TodayHome() {
             href: "/settings",
           },
         ]
-      : mailItems.slice(0, 3).map((item): Row => {
-          const threadId = item.relatedEntityType === "mail_thread" ? item.relatedEntityId : null;
-          return {
-            id: `mail:${item.id}`,
-            title: item.title,
-            subtitle: clip(item.summary),
-            value:
-              item.importance === "critical"
-                ? "Critical"
-                : item.importance === "high"
-                  ? "High"
-                  : undefined,
-            tone: item.importance === "critical" ? "incorrect" : "attention",
+      : mailItems.map(
+          (thread): Row => ({
+            id: thread.id,
+            title: thread.subject || "No subject",
+            subtitle: [thread.from.name || thread.from.address, thread.snippet]
+              .filter(Boolean)
+              .join(" · "),
             icon: "mail",
             workspace: "mail",
             href: "/mail",
-            onPress: threadId
-              ? () => {
-                  conversationRequest.current += 1;
-                  const request = conversationRequest.current;
-                  void data.readMailThread(threadId).then((thread) => {
-                    if (thread && request === conversationRequest.current) setConversation(thread);
-                  });
-                }
-              : undefined,
-          };
-        });
+            onPress: () => setConversation(thread),
+          }),
+        );
   const unread = (data.mailAccounts.data ?? [])
     .flatMap((account) => account.mailboxes)
     .filter((mailbox) => mailbox.role === "inbox")
@@ -369,15 +320,12 @@ export default function TodayHome() {
   const coverage = ["Tasks", noCalendars ? null : "Calendar", noMailAccounts ? null : "Mail"]
     .filter(Boolean)
     .join(", ");
-  const attentionUnavailable = data.tasks.isError || data.reviews.isError || data.budgets.isError;
-  const attentionLoading = data.tasks.isPending || data.reviews.isPending || data.budgets.isPending;
   const upcomingUnavailable =
-    data.nextTasks.isError ||
-    data.upcoming.isError ||
-    !!data.upcoming.data?.unavailableSources.length;
+    data.upcoming.isError || !!data.upcoming.data?.unavailableSources.length;
   const bills = occurrences.filter((item) => item.source.kind === "obligation").length;
-  const chips: { label: string; href: Href; tone?: "incorrect" }[] = [
+  const chips: { icon: IconName; label: string; href: Href; tone?: "incorrect" }[] = [
     {
+      icon: "tasks",
       label: data.tasks.data
         ? `${data.tasks.data.total} to-do${data.tasks.isError ? " · cached" : ""}`
         : data.tasks.isPending
@@ -388,6 +336,7 @@ export default function TodayHome() {
     ...(data.overdue.data?.total
       ? [
           {
+            icon: "attention" as const,
             label: `${data.overdue.data.total} overdue`,
             tone: "incorrect" as const,
             href: {
@@ -398,6 +347,7 @@ export default function TodayHome() {
         ]
       : []),
     {
+      icon: "calendar",
       label: data.events.data
         ? `${events.length} ${events.length === 1 ? "event" : "events"} left${data.events.isError ? " · cached" : ""}`
         : data.events.isPending
@@ -405,8 +355,11 @@ export default function TodayHome() {
           : "Events unavailable",
       href: "/calendar",
     },
-    ...(unread ? [{ label: `${unread} unread`, href: "/mail" as const }] : []),
+    ...(unread
+      ? [{ icon: "mail" as const, label: `${unread} unread`, href: "/mail" as const }]
+      : []),
     {
+      icon: "wallet",
       label: data.upcoming.data?.unavailableSources.length
         ? "Payments incomplete"
         : data.upcoming.data
@@ -421,6 +374,7 @@ export default function TodayHome() {
     <Screen
       chrome
       edgeToEdge
+      fadingScrollbar
       bounces={false}
       onScroll={({ nativeEvent }) => {
         const visible = nativeEvent.contentOffset.y < heroHeight.current - headerInset;
@@ -439,21 +393,23 @@ export default function TodayHome() {
             heroHeight.current = nativeEvent.layout.height;
           }}
           style={{
-            gap: spacing.md,
-            paddingHorizontal: spacing.page,
-            paddingTop: headerInset + spacing.xl,
-            paddingBottom: spacing.xxl * 2,
+            gap: spacing.xs,
+            paddingHorizontal: spacing.lg,
+            paddingTop: headerInset + spacing.lg,
+            paddingBottom: spacing.xl + spacing.md,
           }}
         >
           <TodayHeroBackdrop />
-          <Text style={{ color: atmosphere.sky.secondary, fontSize: 13 }}>
-            {new Intl.DateTimeFormat("en-US", {
-              timeZone: timezone,
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-            }).format(now)}
-          </Text>
+          {Platform.OS !== "web" && (
+            <Text style={{ color: atmosphere.sky.secondary, fontSize: 13 }}>
+              {new Intl.DateTimeFormat("en-US", {
+                timeZone: timezone,
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              }).format(now)}
+            </Text>
+          )}
           <Text
             accessibilityRole="header"
             style={{
@@ -464,7 +420,7 @@ export default function TodayHome() {
               lineHeight: 39,
             }}
           >
-            Your day,{"\n"}at a glance.
+            Your day, at a glance.
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -484,30 +440,39 @@ export default function TodayHome() {
           style={{
             flexGrow: 1,
             backgroundColor: t.canvas,
-            marginTop: -spacing.xxl,
-            borderTopLeftRadius: spacing.xxl,
-            borderTopRightRadius: spacing.xxl,
-            paddingHorizontal: spacing.page,
-            paddingTop: spacing.xl,
+            marginTop: -spacing.lg,
+            borderTopLeftRadius: spacing.lg,
+            borderTopRightRadius: spacing.lg,
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.lg,
             paddingBottom: spacing.xl,
-            gap: spacing.xl,
+            gap: spacing.md,
           }}
         >
-          <View style={{ gap: spacing.sm }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              {chips.map((chip) => (
-                <Pressable
-                  key={chip.label}
-                  accessibilityRole="button"
-                  onPress={() => router.push(chip.href)}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {chips.map((chip) => (
+              <Pressable
+                key={chip.label}
+                accessibilityRole="button"
+                onPress={() => router.push(chip.href)}
+                style={{ minHeight: 44, justifyContent: "center" }}
+              >
+                <View
                   style={{
-                    minHeight: 44,
-                    justifyContent: "center",
+                    minHeight: 28,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
                     paddingHorizontal: spacing.md,
                     backgroundColor: t.surface,
-                    borderRadius: radius.control,
+                    borderRadius: 99,
                   }}
                 >
+                  <Icon
+                    name={chip.icon}
+                    size={14}
+                    color={chip.tone ? t.destructive : t.secondary}
+                  />
                   <Text
                     style={{
                       color: chip.tone === "incorrect" ? t.destructive : t.ink,
@@ -516,116 +481,315 @@ export default function TodayHome() {
                   >
                     {chip.label}
                   </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Refresh Today"
-              disabled={data.refreshing}
-              onPress={() => void data.refresh()}
-              style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-            >
-              <Icon name="clock" color={data.failed ? t.warning : t.secondary} size={16} />
-              <Text style={{ color: t.secondary, fontSize: 12, flex: 1 }}>
-                {data.failed
-                  ? "Some data unavailable · showing available results"
-                  : data.loading
-                    ? "Loading your day…"
-                    : data.refreshing
-                      ? "Refreshing…"
-                      : `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(data.updatedAt)} · ${coverage} & Finances`}
-              </Text>
-              <Text style={{ color: t.secondary, fontSize: 12 }}>Refresh</Text>
-            </Pressable>
+                </View>
+              </Pressable>
+            ))}
           </View>
-          <BriefSection
-            title="Needs you"
-            caption={attentionUnavailable ? "Partial" : undefined}
-            rows={attention.slice(0, 3)}
-            empty={
-              attentionUnavailable
-                ? "Attention items unavailable. Tap Refresh to try again."
-                : attentionLoading
-                  ? "Loading priorities…"
-                  : "Nothing needs your attention right now."
+          <TodayCards
+            status={
+              <View
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.xs,
+                }}
+              >
+                <Text style={{ color: t.secondary, fontSize: 12, flexShrink: 1 }}>
+                  {data.failed
+                    ? "Some data unavailable · showing available results"
+                    : data.loading
+                      ? "Loading your day…"
+                      : data.refreshing
+                        ? "Refreshing…"
+                        : `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(data.updatedAt)}`}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Refresh Today"
+                  accessibilityHint={`Refresh ${coverage} & Finances`}
+                  disabled={data.refreshing}
+                  onPress={() => void data.refresh()}
+                  style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+                >
+                  <Icon name="refresh" color={t.secondary} size={15} />
+                </Pressable>
+              </View>
             }
-          />
-          <BriefSection
-            title="Today’s events"
-            caption={
-              data.events.isError || data.calendars.isError
-                ? "Partial"
-                : events.length > 3 && schedule.length === 3
-                  ? `3 of ${events.length}`
-                  : undefined
-            }
-            rows={data.events.data || noCalendars ? schedule : []}
-            empty={
-              calendarUnknown
-                ? "Calendar is unavailable. Tap Refresh to try again."
-                : data.events.isPending
-                  ? "Loading today’s events…"
-                  : data.events.data?.some(
-                        (event) =>
-                          event.status !== "cancelled" && eventOccursOnDay(event, today, timezone),
-                      )
-                    ? "Nothing else scheduled today."
-                    : "Nothing scheduled today."
-            }
-          />
-          <BriefSection
-            title="Mail"
-            caption={
-              data.mail.isError || data.mailAccounts.isError
-                ? "Needs you · Partial"
-                : mailItems.length > 3
-                  ? `Needs you · 3 of ${mailItems.length}`
-                  : "Needs you"
-            }
-            rows={data.mail.data ? mail : []}
-            empty={
-              mailUnknown
-                ? "Mail is unavailable. Tap Refresh to try again."
-                : data.mail.isPending
-                  ? "Loading mail that needs you…"
-                  : "No mail needs you right now."
-            }
-          />
-          <BriefSection
-            title="Coming up"
-            caption={upcomingUnavailable ? "Next 7 days · Partial" : "Next 7 days"}
-            rows={upcoming}
-            empty={
-              upcomingUnavailable
-                ? "Some upcoming items are unavailable."
-                : data.nextTasks.isPending || data.upcoming.isPending
-                  ? "Loading what’s next…"
-                  : "No upcoming tasks or expected payments in the next 7 days."
-            }
-          />
-          <BriefSection
-            title="Handled for you"
-            caption="Finance · today"
-            rows={handled}
-            empty={
-              data.activity.isError
-                ? "Activity is unavailable."
-                : data.activity.isPending
-                  ? "Loading confirmed activity…"
-                  : data.activity.data?.nextCursor
-                    ? "No confirmed actions in recent activity. Open Finance activity for more."
-                    : "No confirmed agent actions today."
-            }
-          />
-          <View style={{ height: spacing.md }} />
+            emptyCards={{
+              upcomingMoney: !!data.upcoming.data && !upcomingMoney.length && !upcomingUnavailable,
+              decisions: decisionsEmpty,
+              schedule: !schedule.length && !calendarUnknown && !!data.events.data,
+              mail: !mail.length && !mailUnknown && !!data.mail.data,
+              tasks: !tasks.length && !!data.tasks.data && !data.tasks.isError,
+              goals:
+                !!data.goals?.data && !data.goals.data.some((goal) => goal.status === "active"),
+              note: !data.board?.data?.composition.summaries.note,
+              weather: atmosphere.sky.source === "time",
+              review:
+                !sundayCheckIn && !!data.activity.data && !handled.length && !data.activity.isError,
+            }}
+            board={data.board?.data}
+            busy={data.savingCard}
+            save={data.saveCard}
+            saveMorningHour={data.saveMorningHour}
+            saveWeeklyPreference={data.saveWeeklyPreference}
+            timezone={timezone}
+          >
+            {{
+              decisions: <FinanceDecisions onEmptyChange={setDecisionsEmpty} />,
+              schedule: (
+                <BriefSection
+                  title="Today’s events"
+                  color={workspaceColor(t, "calendar")}
+                  caption={
+                    data.events.isError || data.calendars.isError
+                      ? "Partial"
+                      : events.length > 3 && schedule.length === 3
+                        ? `3 of ${events.length}`
+                        : undefined
+                  }
+                  rows={data.events.data || noCalendars ? schedule : []}
+                  empty={
+                    calendarUnknown
+                      ? "Calendar is unavailable. Tap Refresh to try again."
+                      : data.events.isPending
+                        ? "Loading today’s events…"
+                        : data.events.data?.some(
+                              (event) =>
+                                event.status !== "cancelled" &&
+                                eventOccursOnDay(event, today, timezone),
+                            )
+                          ? "Nothing else scheduled today."
+                          : "Nothing scheduled today."
+                  }
+                />
+              ),
+              mail: (
+                <BriefSection
+                  title="Mail"
+                  color={workspaceColor(t, "mail")}
+                  caption={data.mail.isError ? "Partial" : "Unread inbox"}
+                  rows={data.mail.data ? mail : []}
+                  empty={
+                    mailUnknown
+                      ? "Mail is unavailable. Tap Refresh to try again."
+                      : data.mail.isPending
+                        ? "Loading mail that needs you…"
+                        : "No unread inbox messages."
+                  }
+                />
+              ),
+              tasks: (
+                <BriefCard
+                  title="Tasks & reminders"
+                  moreCount={Math.max(0, tasks.length - 3)}
+                  details={
+                    tasks.length > 3 ? <View>{tasks.slice(3).map(checklistItem)}</View> : undefined
+                  }
+                  footer={
+                    data.tasks.data?.nextCursor ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() =>
+                          router.push({
+                            pathname: "/task-browser",
+                            params: { view: "today", status: "open" },
+                          })
+                        }
+                      >
+                        <Text style={{ color: t.secondary }}>All tasks for today</Text>
+                      </Pressable>
+                    ) : undefined
+                  }
+                >
+                  {tasks.length ? (
+                    tasks.slice(0, 3).map(checklistItem)
+                  ) : (
+                    <BriefText
+                      text={
+                        data.tasks.isError
+                          ? "Tasks unavailable."
+                          : data.tasks.isPending
+                            ? "Loading tasks…"
+                            : "No tasks due today."
+                      }
+                    />
+                  )}
+                </BriefCard>
+              ),
+              review: (
+                <BriefSection
+                  title="Handled for you"
+                  color={workspaceColor(t, "finances")}
+                  caption="Finance · today"
+                  rows={handled}
+                  footer={<WeeklyCheckIn />}
+                  empty={
+                    data.activity.isError
+                      ? "Activity is unavailable."
+                      : data.activity.isPending
+                        ? "Loading confirmed activity…"
+                        : data.activity.data?.nextCursor
+                          ? "No confirmed actions in recent activity. Open Finance activity for more."
+                          : "No confirmed agent actions today."
+                  }
+                />
+              ),
+              money: <TodaySpending data={data} timezone={timezone} />,
+              upcomingMoney: (
+                <BriefSection
+                  title="Coming up"
+                  color={workspaceColor(t, "finances")}
+                  caption={
+                    data.upcoming.isError
+                      ? "Refresh needed"
+                      : upcomingUnavailable
+                        ? "Confirmed · next 7 days"
+                        : "Next 7 days"
+                  }
+                  rows={upcomingMoney}
+                  empty={
+                    upcomingUnavailable
+                      ? "Some upcoming payments are unavailable."
+                      : data.upcoming.isPending
+                        ? "Loading expected payments…"
+                        : "No expected payments in the next 7 days."
+                  }
+                />
+              ),
+              weather: (
+                <View style={{ borderRadius: 16, overflow: "hidden" }}>
+                  {atmosphere.weather && atmosphere.sky.source === "weather" && (
+                    <TodayHeroBackdrop />
+                  )}
+                  <BriefCard
+                    title="Weather"
+                    headerColor={
+                      atmosphere.sky.source === "weather" ? atmosphere.sky.ink : t.secondary
+                    }
+                  >
+                    {atmosphere.weather && atmosphere.sky.source === "weather" ? (
+                      <View
+                        style={{
+                          overflow: "hidden",
+                          paddingVertical: spacing.sm,
+                          flexDirection: "row",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                          gap: spacing.md,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 48,
+                            fontWeight: "500",
+                            letterSpacing: -2,
+                            color: atmosphere.sky.ink,
+                          }}
+                        >
+                          {Math.round(atmosphere.weather.temperatureF)}°F
+                        </Text>
+                        <View style={{ flexGrow: 1, flexShrink: 1, gap: 2 }}>
+                          <Text
+                            style={{ fontSize: 16, fontWeight: "600", color: atmosphere.sky.ink }}
+                          >
+                            {atmosphere.weather.location.shortLabel}
+                          </Text>
+                          <Text style={{ fontSize: 14, color: atmosphere.sky.ink }}>
+                            {atmosphere.weather.condition}
+                          </Text>
+                        </View>
+                        <Text style={{ width: "100%", fontSize: 14, color: atmosphere.sky.ink }}>
+                          Wear ·{" "}
+                          {clothingSuggestion(
+                            atmosphere.weather.temperatureF,
+                            atmosphere.weather.condition,
+                          )}
+                        </Text>
+                      </View>
+                    ) : (
+                      <BriefText text="Local weather is unavailable." />
+                    )}
+                  </BriefCard>
+                </View>
+              ),
+              goals: (
+                <GoalProgressCard
+                  goals={data.goals?.data?.filter((goal) => goal.status === "active") ?? []}
+                  empty={
+                    data.goals?.isError
+                      ? "Goals unavailable."
+                      : data.goals?.isPending
+                        ? "Loading goals…"
+                        : "No active goals."
+                  }
+                />
+              ),
+              time: (
+                <BriefCard title="Available time">
+                  {data.brief?.data ? (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "baseline",
+                        gap: spacing.sm,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 30,
+                          fontWeight: "600",
+                          color: t.ink,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {data.brief.data.capacity.availableMinutes}
+                      </Text>
+                      <Text style={{ color: t.secondary }}>min available today</Text>
+                    </View>
+                  ) : (
+                    <BriefText
+                      text={
+                        data.brief?.isPending
+                          ? "Loading availability…"
+                          : "Calendar availability unavailable."
+                      }
+                    />
+                  )}
+                </BriefCard>
+              ),
+              note: (
+                <View style={{ padding: spacing.lg, gap: spacing.sm }}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      marginRight: 40,
+                      minHeight: 24,
+                    }}
+                  >
+                    <Text accessibilityRole="header" style={{ fontSize: 12, color: t.secondary }}>
+                      Manager note
+                    </Text>
+                  </View>
+                  <BriefText
+                    prominent
+                    text={data.board?.data?.composition.summaries.note ?? "No note yet today."}
+                  />
+                </View>
+              ),
+            }}
+          </TodayCards>
         </View>
       </View>
       {conversation && (
         <MailReader
           thread={conversation}
           close={() => {
-            conversationRequest.current += 1;
             setConversation(null);
           }}
         />

@@ -1,4 +1,8 @@
-import type { TaskWorkspaceItem, TaskWorkspaceQuery } from "@personal-os/domain";
+import type {
+  TasksWorkspacePreferences,
+  TaskWorkspaceItem,
+  TaskWorkspaceQuery,
+} from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -57,11 +61,18 @@ export function TaskListScreen({
   scope,
   standalone = false,
   initialFilters = {},
+  browser,
 }: {
   title: string;
   scope: Partial<TaskWorkspaceQuery>;
   standalone?: boolean;
   initialFilters?: Partial<TaskWorkspaceQuery>;
+  browser?: {
+    setFilters: (filters: Partial<TaskWorkspaceQuery>) => void;
+    open: (item: TaskWorkspaceItem) => void;
+    details?: TasksWorkspacePreferences["taskRowDetails"] | undefined;
+    defaultStatus?: TaskWorkspaceQuery["status"];
+  };
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
@@ -75,7 +86,16 @@ export function TaskListScreen({
     const timer = setTimeout(() => setDebounced(search.trim()), 250);
     return () => clearTimeout(timer);
   }, [search]);
-  const [filters, setFilters] = useState<Partial<TaskWorkspaceQuery>>(initialFilters);
+  const [localFilters, setLocalFilters] = useState<Partial<TaskWorkspaceQuery>>(initialFilters);
+  const filters = browser ? initialFilters : localFilters;
+  function setFilters(
+    update:
+      | Partial<TaskWorkspaceQuery>
+      | ((previous: Partial<TaskWorkspaceQuery>) => Partial<TaskWorkspaceQuery>),
+  ) {
+    if (browser) browser.setFilters(typeof update === "function" ? update(filters) : update);
+    else setLocalFilters(update);
+  }
   const [showFilters, setShowFilters] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const action = useTaskAction();
@@ -95,7 +115,11 @@ export function TaskListScreen({
     group: scope.group ?? preferences?.taskGroup ?? "none",
     status:
       scope.status ??
-      (widenSearch ? ("all" as const) : viewStatus(scope, preferences?.showCompletedTasks)),
+      (browser
+        ? browser.defaultStatus
+        : widenSearch
+          ? ("all" as const)
+          : viewStatus(scope, preferences?.showCompletedTasks)),
     ...filters,
     // Lists and projects only hold tasks; narrowing by one never returns reminders.
     ...(filters.listId || filters.projectId ? { kind: "task" as const } : {}),
@@ -266,15 +290,17 @@ export function TaskListScreen({
     }));
   };
   const edit = (item: TaskWorkspaceItem) =>
-    router.push({
-      pathname: "/task-editor",
-      params: {
-        id: item.record.id,
-        kind: item.kind,
-        readOnly: item.readOnly ? "1" : "0",
-        deleted: item.deletedAt ? "1" : "0",
-      },
-    });
+    browser
+      ? browser.open(item)
+      : router.push({
+          pathname: "/task-editor",
+          params: {
+            id: item.record.id,
+            kind: item.kind,
+            readOnly: item.readOnly ? "1" : "0",
+            deleted: item.deletedAt ? "1" : "0",
+          },
+        });
   const perform = (records: TaskWorkspaceItem[], operation: ItemAction) => {
     const outcome = {
       complete: "completed",
@@ -388,7 +414,7 @@ export function TaskListScreen({
                   onChange={updateFilter}
                   onAdvanced={() => setShowFilters(true)}
                   onReset={() => {
-                    setFilters(initialFilters);
+                    setFilters(browser ? {} : initialFilters);
                     setSearch("");
                   }}
                 />
@@ -548,7 +574,7 @@ export function TaskListScreen({
               )}
               <TaskRow
                 item={item}
-                details={preferences?.taskRowDetails}
+                details={browser?.details ?? preferences?.taskRowDetails}
                 list={task && !query.listId ? listNames.get(task.listId) : undefined}
                 project={
                   task?.projectId && !query.projectId ? projectNames.get(task.projectId) : undefined

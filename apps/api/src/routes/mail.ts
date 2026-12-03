@@ -21,7 +21,7 @@ import type { createMailService } from "../mail-service.js";
 import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
-import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
+import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 
@@ -126,6 +126,19 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       ),
     }),
   );
+  app.post("/v1/mail/rules/:id/decline", requireHuman, async (context) => {
+    const { expectedVersion } = await parseBody(
+      context,
+      activateMailRuleInputSchema.pick({ expectedVersion: true }),
+    );
+    return context.json({
+      rule: await mail.declineRule(
+        context.req.param("id"),
+        expectedVersion,
+        mutationContext(context),
+      ),
+    });
+  });
   app.post("/v1/mail/rules/:id/activate", async (context) =>
     context.json(
       await mail.activateRule(

@@ -28,6 +28,7 @@ import { getFinanceBudgetApprovalReadiness } from "@personal-os/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
+import { decimalToCents } from "./amounts.js";
 import { requireBudgetApproval } from "./budget-authority.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
 import { budgetRoomCommunication } from "./budget-room.js";
@@ -49,10 +50,6 @@ import { appendFinanceProfile, profileValue } from "./profile-writer.js";
 type FinanceTransaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Options = { db: Database; now: () => Date; executor?: FinanceTransaction };
 type FinanceExecutor = Pick<Database, "insert" | "query" | "select" | "update" | "execute">;
-
-function toCents(amount: number): number {
-  return Math.round((amount + Number.EPSILON) * 100);
-}
 
 function fromCents(amount: number): number {
   return Math.round(amount) / 100;
@@ -253,8 +250,14 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       )
     )
       throw new AppError("invalid_request", "Plan amounts must be non-negative exact cents.");
-    const resourceTotal = input.resources.reduce((sum, item) => sum + toCents(item.amount), 0);
-    const allocatedTotal = input.allocations.reduce((sum, item) => sum + toCents(item.amount), 0);
+    const resourceTotal = input.resources.reduce(
+      (sum, item) => sum + decimalToCents(item.amount),
+      0,
+    );
+    const allocatedTotal = input.allocations.reduce(
+      (sum, item) => sum + decimalToCents(item.amount),
+      0,
+    );
     if (resourceTotal > 2_147_483_647 || allocatedTotal > 2_147_483_647)
       throw new AppError("invalid_request", "The monthly plan exceeds the supported amount range.");
     if (
@@ -292,7 +295,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           rationale: input.rationale,
           resources: input.resources.map((resource) => ({
             ...resource,
-            amount: toCents(resource.amount),
+            amount: decimalToCents(resource.amount),
           })),
           status: input.status ?? "proposed",
           profileVersionId: currentProfile?.id ?? null,
@@ -306,7 +309,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
           input.allocations.map((allocation) => ({
             accountId: allocation.kind === "debt" ? allocation.accountId : null,
             allocationKey: allocation.key,
-            amount: toCents(allocation.amount),
+            amount: decimalToCents(allocation.amount),
             budgetVersionId: version.id,
             categoryId: allocation.kind === "spending" ? (allocation.categoryId ?? null) : null,
             description: allocation.description ?? null,
@@ -758,7 +761,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                 deadline: input.deadline,
                 name: input.name,
                 priority: input.priority,
-                targetAmount: toCents(input.targetAmount),
+                targetAmount: decimalToCents(input.targetAmount),
                 userId: context.userId,
               })
               .returning();
@@ -809,7 +812,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
                     ? { priority: input.changes.priority }
                     : {}),
                   ...(input.changes.targetAmount !== undefined
-                    ? { targetAmount: toCents(input.changes.targetAmount) }
+                    ? { targetAmount: decimalToCents(input.changes.targetAmount) }
                     : {}),
                 }
               : {

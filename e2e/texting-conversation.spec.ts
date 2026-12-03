@@ -1,13 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+
+async function signIn(page: Page) {
+  const account = qaFixtureAccounts.find((row) => row.key === "qa-loaded");
+  if (!account) throw Error("Missing loaded QA fixture");
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(account.email);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/today$/);
+}
 
 test("Messages preserves SMS history and remains readable on desktop and mobile", async ({
   page,
 }, info) => {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("demo+full@nohmi.test");
-  await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await signIn(page);
   const message = (
     id: string,
     direction: "inbound" | "outbound",
@@ -163,11 +170,7 @@ test("Messages preserves SMS history and remains readable on desktop and mobile"
 test("Messages gates every workspace and provides clearly labeled conversation previews", async ({
   page,
 }, info) => {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill("demo+full@nohmi.test");
-  await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
-  await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await signIn(page);
   let historyRequests = 0;
   await page.route("**/v1/texting/conversation?*", (route) => {
     historyRequests++;
@@ -176,9 +179,9 @@ test("Messages gates every workspace and provides clearly labeled conversation p
   await page.route(/\/v1\/texting\/agent(?:\?.*)?$/, (route) =>
     route.fulfill({
       json: {
-        enabled: true,
-        scheduleId: "fixture",
-        readiness: "ready",
+        enabled: false,
+        scheduleId: null,
+        readiness: "disabled",
         chatReady: false,
         verifiedAt: null,
         pendingCount: 0,

@@ -80,6 +80,11 @@ def check_skill(folder):
 
 
 def main():
+    claude_skills = ROOT / ".claude" / "skills"
+    if not claude_skills.is_symlink() or claude_skills.resolve() != SKILLS.resolve():
+        print(f"{claude_skills}: must symlink to {SKILLS}", file=sys.stderr)
+        return 1
+
     folders = sorted(p.parent for p in SKILLS.glob("*/SKILL.md"))
     errors = [error for folder in folders for error in check_skill(folder)]
     for error in errors:

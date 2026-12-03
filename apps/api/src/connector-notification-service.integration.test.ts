@@ -106,7 +106,7 @@ describe.sequential("connector notification service", () => {
       calendarWebhookUrl: "https://api.example.com/v1/connectors/google/calendar/notifications",
       db: database.db,
       encryptionKey,
-      gmailTopicName: "projects/ilo/topics/gmail-notifications",
+      gmailTopicName: "projects/personal-os/topics/gmail-notifications",
       google,
       log: (entry) => logs.push(entry),
       now: () => timestamp,
@@ -208,7 +208,7 @@ describe.sequential("connector notification service", () => {
       calendarWebhookUrl: "https://api.example.com/v1/connectors/google/calendar/notifications",
       db: database.db,
       encryptionKey,
-      gmailTopicName: "projects/ilo/topics/gmail-notifications",
+      gmailTopicName: "projects/personal-os/topics/gmail-notifications",
       google,
       now: () => timestamp,
     });
@@ -502,7 +502,7 @@ describe.sequential("connector notification service", () => {
       calendarWebhookUrl: "https://api.example.com/v1/connectors/google/calendar/notifications",
       db: database.db,
       encryptionKey,
-      gmailTopicName: "projects/ilo/topics/gmail-notifications",
+      gmailTopicName: "projects/personal-os/topics/gmail-notifications",
       google: {} as GoogleConnector,
       now: () => timestamp,
     });

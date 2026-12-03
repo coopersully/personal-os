@@ -89,7 +89,7 @@ operational ledger. The historical AWS workflows/statuses are not release gates.
 | Variable | Purpose |
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL |
-| `EMAIL_FROM` | Verified transactional sender, for example `ilo <noreply@example.com>` |
+| `EMAIL_FROM` | Verified transactional sender, for example `nohmi <noreply@example.com>` |
 | `APP_BASE_URL` | Canonical browser application URL and OAuth return destination |
 | `API_BASE_URL` | Canonical API URL advertised by OpenAPI |
 | `API_SHUTDOWN_TIMEOUT_MS` | Bounded API quiesce budget in milliseconds; production uses `105000` inside ECS `stopTimeout = 120` |
@@ -208,11 +208,11 @@ Never claim all integrations are healthy from secret inventory or process health
 ## Images
 
 The root Dockerfile has `api`, `mcp`, and `web` targets. The API image runs migrations before accepting traffic, runs as an unprivileged user, and exposes liveness/readiness endpoints. The web target uses unprivileged Nginx with immutable asset caching and SPA fallback.
-The MCP image binds to all container interfaces, requires an ilo bearer token for every protocol request, and exposes only an unauthenticated liveness endpoint. The endpoint is meant to be public: terminate TLS at the edge, rate-limit it there, and keep bearer tokens out of query strings and logs. Browser-originated MCP requests can be restricted with `MCP_ALLOWED_ORIGINS`; native and agent clients do not send an Origin header and remain supported.
+The MCP image binds to all container interfaces, requires a nohmi bearer token for every protocol request, and exposes only an unauthenticated liveness endpoint. The endpoint is meant to be public: terminate TLS at the edge, rate-limit it there, and keep bearer tokens out of query strings and logs. Browser-originated MCP requests can be restricted with `MCP_ALLOWED_ORIGINS`; native and agent clients do not send an Origin header and remain supported.
 
 ## MCP OAuth
 
-The public MCP endpoint publishes protected-resource metadata and directs clients to ilo's OAuth authorization server. A person signs in to ilo once and consents to the MCP client; Google, iCloud, and other connected services remain internal to that ilo account. The consent screen names the registered client and translates every requested scope into a user-facing permission. OAuth clients use dynamic registration, exact redirect-URI matching, S256 PKCE, five-minute one-time authorization codes, one-hour MCP audience-bound access tokens, and rotating refresh tokens. Do not reuse `MCP_INTERNAL_SECRET` outside the API and MCP containers, and use distinct values per environment.
+The public MCP endpoint publishes protected-resource metadata and directs clients to nohmi's OAuth authorization server. A person signs in to nohmi once and consents to the MCP client; Google, iCloud, and other connected services remain internal to that ilo account. The consent screen names the registered client and translates every requested scope into a user-facing permission. OAuth clients use dynamic registration, exact redirect-URI matching, S256 PKCE, five-minute one-time authorization codes, one-hour MCP audience-bound access tokens, and rotating refresh tokens. Do not reuse `MCP_INTERNAL_SECRET` outside the API and MCP containers, and use distinct values per environment.
 
 The authenticated connection-guide API derives its MCP URL from
 `MCP_RESOURCE_URL` and its optional skill-reference link from
@@ -220,7 +220,7 @@ The authenticated connection-guide API derives its MCP URL from
 blank. It publishes `AGENT_SKILL_VERSION` and `AGENT_SKILL_REVISION` beside that
 link and refuses an override that does not contain its revision. The web build
 copies the repository-owned skill tree to
-`/skills/ilo-setup/v0.2.1/`, with `SKILL.md` as the advertised entrypoint. A
+`/skills/nohmi-setup/v0.3.0/`, with `SKILL.md` as the advertised entrypoint. A
 self-contained release path is served read-only and cached as immutable by the
 production web edge; publishing changed bytes requires a new release path. A
 self-hosted deployment may publish its own public, immutable artifact URL and
@@ -255,12 +255,12 @@ than silently overwritten.
 
 ### Optional setup-reference distribution boundary
 
-nohmi setup is driven by the authenticated `get_ilo_setup` MCP tool. The hosted
+nohmi setup is driven by the authenticated `get_nohmi_setup` MCP tool. The hosted
 skill is an optional compatibility reference, not a prerequisite or completion
 signal. nohmi publishes its configured artifact identity but does not fetch or
 install it. A host may read the versioned website tree over public HTTPS without
 a nohmi credential. A denied, unreachable, rate-limited, or malformed reference
-must not block a host that can call `get_ilo_setup`; it cannot grant more nohmi
+must not block a host that can call `get_nohmi_setup`; it cannot grant more nohmi
 scope or activate a profile or rule. The host owns its download timeout, cache,
 and installation error, while the deployment owner repairs the published
 artifact or advances to a new immutable release.
@@ -272,7 +272,7 @@ from the repository skill tree during the web build. A server can still return
 different bytes at a version-looking URL, so local tests and API readiness do
 not prove immutability, public reachability, or compatible-host installation.
 Release evidence must separately record an HTTPS fetch from outside the runtime
-and one least-privileged `get_ilo_setup` invocation in a supported host. A skill
+and one least-privileged `get_nohmi_setup` invocation in a supported host. A skill
 install smoke is useful compatibility evidence, but it is not required setup
 evidence.
 
@@ -529,12 +529,12 @@ ready for people outside the development team. Before enabling Google connection
   and terms URLs on owned domains;
 - reconcile the consent-screen scope inventory with the exact scopes requested by the API, then
   obtain Google's approval for every sensitive or restricted scope;
-- when Gmail restricted-scope data is accessed or stored by ilo's servers, complete Google's
+- when Gmail restricted-scope data is accessed or stored by nohmi's servers, complete Google's
   required security assessment and assign an owner and renewal date for its annual recurrence;
 - retain non-secret evidence of the production project, publishing status, approved scopes,
   verification decision, assessment status, owner, and renewal date in the release record; and
 - prove with an account that is not a configured test user that the standard Google consent screen
-  appears without a **Google hasn't verified this app** warning, the callback returns to ilo, and
+  appears without a **Google hasn't verified this app** warning, the callback returns to nohmi, and
   both Mail and Calendar reach **Ready**.
 
 An unverified-app click-through is useful only for explicitly authorized development/test access.
@@ -567,7 +567,7 @@ Cloud project:
    completed for the same project.
 
 Calendar push requires the exact public Calendar notification URL and successful watch creation for
-the calendar list plus every selected calendar. Google does not sign Calendar webhook bodies, so ilo
+the calendar list plus every selected calendar. Google does not sign Calendar webhook bodies, so nohmi
 accepts only an exact durable channel ID, resource ID, hashed random channel token, and strictly newer
 message number. Both webhook handlers acknowledge only after their coalesced trigger commits.
 
@@ -597,7 +597,7 @@ Mail change, and scheduled fallback before enabling this gate in production.
 
 ### X Bookmarks
 
-Create an X OAuth 2.0 app, register the exact public `X_REDIRECT_URI`, and set its client ID (plus client secret for a confidential client). The connector requests only `bookmark.read`, `tweet.read`, `users.read`, and `offline.access`. After connecting in **Settings → Connections**, select one bookmark folder. ilo stores the OAuth refresh token encrypted, projects only that folder's posts, and exposes the projection to agents through the `bookmarks:read` scope and the `list_x_bookmarks` MCP tool. It never writes to X.
+Create an X OAuth 2.0 app, register the exact public `X_REDIRECT_URI`, and set its client ID (plus client secret for a confidential client). The connector requests only `bookmark.read`, `tweet.read`, `users.read`, and `offline.access`. After connecting in **Settings → Connections**, select one bookmark folder. nohmi stores the OAuth refresh token encrypted, projects only that folder's posts, and exposes the projection to agents through the `bookmarks:read` scope and the `list_x_bookmarks` MCP tool. It never writes to X.
 
 ## Twilio texting configuration
 

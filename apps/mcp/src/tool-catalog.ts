@@ -355,8 +355,8 @@ export const personalOsToolCatalog = {
   create_mail_stewardship_feedback: write("mail", ["mail:write", "mail:execute"], {
     policy: "approved_rule",
   }),
-  get_ilo_context: read("assistant", [], "context"),
-  get_ilo_setup: read("assistant", [], "context"),
+  get_nohmi_context: read("assistant", [], "context"),
+  get_nohmi_setup: read("assistant", [], "context"),
   get_agent_setup_status: { ...read("assistant", [], "context"), compatibility: true },
   get_domain_profile: read("assistant", domainReadScopes),
   save_domain_profile: write("assistant", domainWriteScopes),

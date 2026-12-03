@@ -109,8 +109,8 @@ start_api_deployment_heartbeat() {
   publish_api_deployment_state 1
   api_deployment_heartbeat_started=true
   if test "$api_deployment_heartbeat_background_enabled" = "true"; then
-    api_deployment_heartbeat_failure_file="$(mktemp "${RUNNER_TEMP:-/tmp}/ilo-api-heartbeat.XXXXXX")"
-    api_deployment_heartbeat_ready_file="$(mktemp "${RUNNER_TEMP:-/tmp}/ilo-api-heartbeat-ready.XXXXXX")"
+    api_deployment_heartbeat_failure_file="$(mktemp "${RUNNER_TEMP:-/tmp}/personal-os-api-heartbeat.XXXXXX")"
+    api_deployment_heartbeat_ready_file="$(mktemp "${RUNNER_TEMP:-/tmp}/personal-os-api-heartbeat-ready.XXXXXX")"
     python3 .github/scripts/deployment-heartbeat-worker.py \
       "$AWS_REGION" \
       "$api_deployment_heartbeat_interval_seconds" \
@@ -184,7 +184,7 @@ stop_api_deployment_heartbeat() {
 }
 
 capture_interruptible() {
-  capture_file="$(mktemp "${RUNNER_TEMP:-/tmp}/ilo-api-deploy.XXXXXX")"
+  capture_file="$(mktemp "${RUNNER_TEMP:-/tmp}/personal-os-api-deploy.XXXXXX")"
   api_captured_output=""
   if run_interruptible "$@" >"$capture_file"; then
     api_captured_output="$(<"$capture_file")"
@@ -262,7 +262,7 @@ persist_failed_rollout_marker() {
       --arg failedTaskDefinitionArn "$API_TASK_DEFINITION" \
       '{version: 1, failedTaskDefinitionArn: $failedTaskDefinitionArn}'
   )"
-  recovery_task_file="$(mktemp "${RUNNER_TEMP:-/tmp}/ilo-api-recovery.XXXXXX")"
+  recovery_task_file="$(mktemp "${RUNNER_TEMP:-/tmp}/personal-os-api-recovery.XXXXXX")"
   jq \
     --arg marker "$recovery_marker" \
     '
@@ -344,7 +344,7 @@ clear_successful_recovery_marker() {
       .recoveryAuthorized = false
     ' <<<"$api_restore_state"
   )"
-  cleanup_task_file="$(mktemp "${RUNNER_TEMP:-/tmp}/ilo-api-recovery-clear.XXXXXX")"
+  cleanup_task_file="$(mktemp "${RUNNER_TEMP:-/tmp}/personal-os-api-recovery-clear.XXXXXX")"
   jq \
     --arg restore "$cleared_restore_state" \
     '

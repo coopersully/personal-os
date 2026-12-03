@@ -35,12 +35,18 @@ pages, notifications, and published installer filenames retain the user-facing b
 Existing state and external contracts still require a coordinated migration. This source cleanup
 does not claim the repository-wide migration below is complete. In particular:
 
-- MCP orientation/setup tool names, resource URIs and metadata keys still use their existing
-  protocol identities; callers and published setup references must move together.
+- The source cutover pairs `get_nohmi_context` and `get_nohmi_setup` with the `nohmi://`
+  resource namespace and the versioned `nohmi-setup` v0.3.0 artifact. Roll MCP and the web/API
+  setup handoff together. Reinstall the skill and refresh discovery in registered hosts, then
+  verify orientation, setup, resource reads and scoped access before declaring the cutover live.
+  Restore the previous MCP and setup builds together if host verification fails.
 - Existing browser storage keys, native preferences, widget cache files and notification category
   identifiers retain their stored names to preserve device identity, preferences and pending work.
 - Finance playbook IDs and Texting provenance values are serialized domain values, distinct from
-  implementation constant/type names.
+  implementation constant/type names. Connector notification identity hashes and the internal
+  calendar overflow MIME type also require a data compatibility check before changing their names.
+- The setup release manifest still recognizes previous official artifacts so existing deployments
+  load the new release metadata. Validate that upgrade path before retiring the migration entries.
 - The installed desktop deep-link scheme, deployment drain header, production account, Compose and
   launch-agent identities, monitoring labels, DNS names and cloud resources need runtime migration
   and production evidence before their identifiers change.

@@ -1,5 +1,5 @@
 ---
-name: ilo-setup
+name: nohmi-setup
 description: Configure a user's nohmi domain preferences, source meanings, categories, rules, and attention workflow through a short adaptive interview. Use when a user connects nohmi to an agent, asks to set up or refine mail/calendar/reminder/task/finance behavior, wants the agent to learn what signal and noise mean to them, or wants to preview and install a nohmi automation rule.
 ---
 
@@ -8,16 +8,16 @@ description: Configure a user's nohmi domain preferences, source meanings, categ
 Create durable preferences in nohmi so they remain consistent across agent hosts. Do not store the
 user's personal preferences in this skill or rely on conversation memory as their source of truth.
 
-This skill is an optional compatibility reference. The authenticated `get_ilo_context` response
-is the orientation contract, and `get_ilo_setup` is the authoritative setup plan, including the
+This skill is an optional compatibility reference. The authenticated `get_nohmi_context` response
+is the orientation contract, and `get_nohmi_setup` is the authoritative setup plan, including the
 current semantic step, completion evidence, required tools, and human approval boundary. A host
 does not need to install this skill when it can call those tools.
 
 ## Run setup
 
-1. Call `get_ilo_context`. Use its identity, local time, granted scopes, available tools,
+1. Call `get_nohmi_context`. Use its identity, local time, granted scopes, available tools,
    readiness, and first-party links; do not infer a broader surface from this reference.
-2. Call `get_ilo_setup`, passing the requested domain when one is known.
+2. Call `get_nohmi_setup`, passing the requested domain when one is known.
 3. Follow the returned `currentStepId` and that step's instructions and `requiredTools`. If the
    person or host requests context for a specific semantic step, pass its stable ID back as
    `stepId`; `selectedStepId` then identifies the requested view, but it does not advance the
@@ -36,7 +36,7 @@ does not need to install this skill when it can call those tools.
    the saved rule immediately before activation.
 9. Preserve the approval boundary returned by nohmi. State what will happen automatically, what will
    remain in review, and what will never happen.
-10. Call `get_ilo_setup` again after saving, approval, or any capability change. Finish only when nohmi
+10. Call `get_nohmi_setup` again after saving, approval, or any capability change. Finish only when nohmi
    reports `complete`, or clearly explain the current blocked or human-owned action.
 
 Never treat an installed skill, broad token, or confident inference as user approval. nohmi's API

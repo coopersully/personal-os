@@ -1,6 +1,6 @@
 # External Boundary Reliability
 
-An external dependency is any system whose availability, authority, timing, or state ilo does not
+An external dependency is any system whose availability, authority, timing, or state nohmi does not
 fully control. This includes provider APIs, databases, queues, object stores, mail protocols,
 webhooks, model hosts, operating-system bridges, deployment services, and browser redirects.
 

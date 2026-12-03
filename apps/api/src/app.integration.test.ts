@@ -55,7 +55,7 @@ type RequestOptions = {
   rawBody?: string;
 };
 
-describe.sequential("ilo API", () => {
+describe.sequential("Personal OS API", () => {
   it("serves public desktop distribution status without requiring a session", async () => {
     const response = await app.request("/v1/desktop-release");
     expect(response.status).toBe(200);
@@ -174,8 +174,8 @@ describe.sequential("ilo API", () => {
       googleCalendarPushEnabled: true,
       googleCalendarWebhookUrl:
         "https://api.example.com/v1/connectors/google/calendar/notifications",
-      googleGmailPubsubSubscription: "projects/ilo/subscriptions/gmail-push",
-      googleGmailPubsubTopic: "projects/ilo/topics/gmail-push",
+      googleGmailPubsubSubscription: "projects/personal-os/subscriptions/gmail-push",
+      googleGmailPubsubTopic: "projects/personal-os/topics/gmail-push",
       googleGmailPushAudience: "https://api.example.com/v1/connectors/google/gmail/notifications",
       googleGmailPushEnabled: true,
       googleGmailPushServiceAccount: "pubsub@example.iam.gserviceaccount.com",
@@ -4533,7 +4533,7 @@ describe.sequential("ilo API", () => {
     });
   });
 
-  it("returns every connector callback to ilo when persistence fails unexpectedly", async () => {
+  it("returns every connector callback to nohmi when persistence fails unexpectedly", async () => {
     const callbackLogs = vi.fn();
     const failingDatabase = new Proxy(database.db, {
       get(target, property, receiver) {
@@ -4641,7 +4641,7 @@ describe.sequential("ilo API", () => {
         data: Buffer.from(JSON.stringify({ emailAddress, historyId })).toString("base64"),
         messageId: `message-${historyId}`,
       },
-      subscription: "projects/ilo/subscriptions/gmail-push",
+      subscription: "projects/personal-os/subscriptions/gmail-push",
     });
     logs.mockClear();
 
@@ -4765,7 +4765,7 @@ describe.sequential("ilo API", () => {
               data: Buffer.alloc(8_193).toString("base64"),
               messageId: "oversized-decoded-payload",
             },
-            subscription: "projects/ilo/subscriptions/gmail-push",
+            subscription: "projects/personal-os/subscriptions/gmail-push",
           }),
         )
       ).status,
@@ -8569,7 +8569,7 @@ describe.sequential("ilo API", () => {
     });
   });
 
-  it("issues and rotates ilo MCP OAuth tokens with PKCE", async () => {
+  it("issues and rotates nohmi MCP OAuth tokens with PKCE", async () => {
     const userRegistration = await request("/v1/auth/register", {
       auth: "none",
       body: {

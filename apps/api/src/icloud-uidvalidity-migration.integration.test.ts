@@ -29,7 +29,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
     const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
     migrationsBeforeUidValidity = await migrationsWithout(
       migrationsFolder,
-      "ilo-icloud-uidvalidity-migration-",
+      "personal-os-icloud-uidvalidity-migration-",
       [
         "0047_icloud_uidvalidity_identity",
         "0048_connector_sync_generation",

@@ -56,7 +56,7 @@ if (!mcpAppBaseUrlFilter) {
   throw new Error("Production workflow must expose the MCP APP_BASE_URL validation filter.");
 }
 
-function checkMcpAppBaseUrl(taskDefinition, appUrl = "https://app.ilo.test") {
+function checkMcpAppBaseUrl(taskDefinition, appUrl = "https://app.personal-os.test") {
   return spawnSync("jq", ["-e", "--arg", "app_url", appUrl, mcpAppBaseUrlFilter], {
     encoding: "utf8",
     input: JSON.stringify(taskDefinition),
@@ -67,7 +67,7 @@ const validMcpTaskDefinition = {
   containerDefinitions: [
     {
       name: "mcp",
-      environment: [{ name: "APP_BASE_URL", value: "https://app.ilo.test" }],
+      environment: [{ name: "APP_BASE_URL", value: "https://app.personal-os.test" }],
     },
   ],
 };
@@ -86,8 +86,8 @@ for (const invalidDefinition of [
       {
         name: "mcp",
         environment: [
-          { name: "APP_BASE_URL", value: "https://app.ilo.test" },
-          { name: "APP_BASE_URL", value: "https://app.ilo.test" },
+          { name: "APP_BASE_URL", value: "https://app.personal-os.test" },
+          { name: "APP_BASE_URL", value: "https://app.personal-os.test" },
         ],
       },
     ],
@@ -96,7 +96,7 @@ for (const invalidDefinition of [
     containerDefinitions: [
       {
         name: "mcp",
-        environment: [{ name: "APP_BASE_URL", value: "https://wrong.ilo.test" }],
+        environment: [{ name: "APP_BASE_URL", value: "https://wrong.personal-os.test" }],
       },
     ],
   },

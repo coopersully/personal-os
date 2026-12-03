@@ -22,7 +22,7 @@ browser behavior. Treat QA as a contract check, not a screenshot tour.
 
 4. If the runtime is unhealthy, use the checked-in `pnpm env:*` actions. Do not
    invent another server process.
-5. Use `demo+full@ilo.test` for populated coverage. Use the `qa+` personas only
+5. Use `demo+full@nohmi.test` for populated coverage. Use the `qa+` personas only
    for the state they name.
 
 Fixture writes are disposable, but ordinary local accounts are not. Only mutate

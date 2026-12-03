@@ -328,7 +328,7 @@ function AgentAccessSettings({
   const capability = domainCapability(
     selectedDomain,
     selectedSupport,
-    guide.data?.skill.invocation ?? "$ilo-setup",
+    guide.data?.skill.invocation ?? "$nohmi-setup",
   );
   const readiness = selectedDomainEnabled
     ? domainReadiness({

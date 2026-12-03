@@ -138,7 +138,7 @@ preferences was removed; those preferences are ordinary memories that agents or 
 
 ### Recall
 
-Every session starts with a compact memory core in `get_ilo_context`: memories marked `core`
+Every session starts with a compact memory core in `get_nohmi_context`: memories marked `core`
 (lasting preferences, standing constraints and identity-level facts), the tag index with counts,
 and totals. It is capped at 4 KiB and reports truncation. Agents search by text and tags for
 everything else. Sensitive memories are returned by search and reads, labeled `sensitive`, but never
@@ -214,7 +214,7 @@ Each requested child operation enforces workspace access and disclosure policy i
 
 The agent interface is:
 
-- `get_ilo_context`: identity, time, authority, workspace readiness, available tools, and, with
+- `get_nohmi_context`: identity, time, authority, workspace readiness, available tools, and, with
   `knowledge:read`, the session-start memory core and tag index;
 - `get_context_for_intent`: a bounded context pack for an optional purpose, workspace, and target;
 - `search_user_knowledge`: text and tag search with kind, workspace, purpose, status and origin
@@ -290,7 +290,7 @@ merged or deployed; the [implementation log](implementation-log.md) records what
   tombstones in PostgreSQL. Full-text search is a PostgreSQL index; there is no vector search.
 - **API.** `POST/GET /v1/knowledge`, `GET /v1/knowledge/:id`, `/:id/history`, `/:id/actions`,
   `/search`, `/context`, `/tags`, `/tags/merge`, `/tags/unmerge` and `/export`, with typed client
-  methods. `get_ilo_context` carries the memory core, and `maintain_finances` starts and
+  methods. `get_nohmi_context` carries the memory core, and `maintain_finances` starts and
   `maintain_mail` responses carry a 16 KiB workspace memory section, both without sensitive memory.
   Without `knowledge:read` the core is omitted and a workflow section is `null`; a section that
   could not be built reads `{ state: "unavailable", hint }`, so a failure never looks like no

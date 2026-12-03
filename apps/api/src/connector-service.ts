@@ -346,7 +346,7 @@ export function createConnectorService({
   google,
   googleCalendarWebhookUrl,
   googleGmailTopicName,
-  googleRedirectUri = "https://api.ilo.invalid/v1/connectors/google/callback",
+  googleRedirectUri = "https://api.nohmi.invalid/v1/connectors/google/callback",
   icloud = createICloudConnector(),
   icloudMailIdleConcurrency,
   icloudMailIdleEnabled,

@@ -642,12 +642,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     textingMcpUrl: textingResource,
     skill: {
       displayName: "nohmi Guided Setup",
-      installPrompt: `Install the ilo-setup skill from ${agentSkillSourceUrl}.`,
-      invocation: "$ilo-setup",
-      name: "ilo-setup",
+      installPrompt: `Install the nohmi-setup skill from ${agentSkillSourceUrl}.`,
+      invocation: "$nohmi-setup",
+      name: "nohmi-setup",
       revision: agentSkillRevision,
       setupPrompt:
-        "Set up nohmi for me. Start with get_ilo_context, then call get_ilo_setup and do the work it assigns before asking me for input.",
+        "Set up nohmi for me. Start with get_nohmi_context, then call get_nohmi_setup and do the work it assigns before asking me for input.",
       sourceUrl: agentSkillSourceUrl,
       version: agentSkillVersion,
     },

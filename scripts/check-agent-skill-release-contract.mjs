@@ -74,6 +74,16 @@ assert.match(
   previousWebsiteMigration.content,
   new RegExp(`AGENT_SKILL_REVISION=${manifest.revision}`),
 );
+const immediatePreviousRelease = `APP_BASE_URL=https://app.example.com
+AGENT_SKILL_SOURCE_URL=https://app.example.com${manifest.legacySourcePaths.at(-1)}
+AGENT_SKILL_VERSION=${manifest.legacyVersions.at(-1)}
+AGENT_SKILL_REVISION=${manifest.legacyRevisions.at(-1)}
+`;
+const immediateMigration = migrateLegacyAgentSkillEnvironment(immediatePreviousRelease, manifest);
+assert.equal(immediateMigration.changed, true);
+assert.doesNotMatch(immediateMigration.content, /^AGENT_SKILL_SOURCE_URL=/m);
+assert.ok(immediateMigration.content.includes(`AGENT_SKILL_VERSION=${manifest.version}`));
+assert.ok(immediateMigration.content.includes(`AGENT_SKILL_REVISION=${manifest.revision}`));
 const previousDerivedRelease = `APP_BASE_URL=https://app.example.com
 AGENT_SKILL_SOURCE_URL=
 AGENT_SKILL_VERSION=${manifest.legacyVersions[0]}

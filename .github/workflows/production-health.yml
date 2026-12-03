@@ -43,7 +43,7 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
 
-      - name: Check ilo public surfaces
+      - name: Check nohmi public surfaces
         run: |
           check() {
             local name="$1"
@@ -73,7 +73,7 @@ jobs:
           RESULT: ${{ job.status }}
         run: |
           {
-            echo "## ilo production health"
+            echo "## nohmi production health"
             echo
             echo "- Result: **${RESULT}**"
             echo "- App: https://app.ilo.coopersully.me"
@@ -115,7 +115,7 @@ jobs:
             gh issue create \
               --repo "$GITHUB_REPOSITORY" \
               --title "Production health check is failing" \
-              --body "At least one public ilo surface failed its hourly check.
+              --body "At least one public nohmi surface failed its hourly check.
 
           Workflow: ${RUN_URL}"
           fi

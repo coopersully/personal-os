@@ -1,7 +1,7 @@
 # Connector Reliability
 
 Provider integration code crosses three independent failure boundaries: the public HTTP edge, the
-provider's network and API, and ilo's durable projection. A connector is complete only when those
+provider's network and API, and nohmi's durable projection. A connector is complete only when those
 boundaries agree in application code, infrastructure, tests, and operations.
 
 This document specializes the repository-wide
@@ -67,7 +67,7 @@ trigger commit together. Connector callbacks do not launch in-memory fire-and-fo
 
 Google and X authorization starts use a random hashed state and S256 PKCE. The encrypted verifier,
 exact redirect URI, selected capabilities, safe return path, and thirty-minute expiry live in one
-durable attempt row before the browser leaves ilo. A callback claims that attempt atomically and is
+durable attempt row before the browser leaves nohmi. A callback claims that attempt atomically and is
 idempotent under provider or browser replay. An authenticated outcome read atomically closes a
 processing claim that outlives its two-minute provider window, so process loss becomes a retryable
 failure instead of leaving the browser pending indefinitely.
@@ -75,7 +75,7 @@ failure instead of leaving the browser pending indefinitely.
 Token exchange uses the redirect URI stored with that authorization attempt. An in-flight callback
 therefore remains valid while a rolling deployment changes the configured URI for new attempts.
 
-Every callback branch returns a `303` to an allowlisted ilo path with cache disabled, a no-referrer
+Every callback branch returns a `303` to an allowlisted nohmi path with cache disabled, a no-referrer
 policy, and either an opaque attempt UUID or the fixed `restart_required` result. Provider error
 text, response bodies, codes, scopes, identities, state, and PKCE material never enter a redirect,
 public response, account description, or log. Authenticated clients can read only the provider,
@@ -98,7 +98,7 @@ automatic retries.
 ## Durable health and scheduling
 
 Every non-local Calendar/Mail account stores a safe failure code/category, recovery owner,
-consecutive failure count, last attempt, and next due time. `sync_error` is short ilo-authored copy;
+consecutive failure count, last attempt, and next due time. `sync_error` is short nohmi-authored copy;
 provider response bodies and unknown exception messages never populate it.
 
 - A successful account is scheduled again five minutes after completion.

@@ -543,7 +543,7 @@ jobs:
             -f description="$DESCRIPTION" \
             -f target_url="$RUN_URL"
           {
-            echo "## ilo production"
+            echo "## nohmi production"
             echo
             echo "- Commit: \`${RELEASE_SHA}\`"
             echo "- Result: **${STATE}**"

@@ -14,7 +14,7 @@ auto-merge, or mutate another Linear Project.
 
 - Target `main` unless the user explicitly names another base.
 - Use a `cooper/<short-kebab-description>` branch by default. For a new branch with a known primary
-  issue, prefer `cooper/coo-123-<short-description>`.
+  issue, prefer `cooper/noh-123-<short-description>`.
 - Never push directly to `main`, stage unrelated user changes, rename a shared branch for cosmetics,
   merge the PR, enable auto-merge, or alter branch protection.
 - Default new PRs to draft unless the user asks for ready-for-review. Preserve the state of an

@@ -20,7 +20,7 @@ Linear link on each issue. Never use `{TEAM}-NEW`, route repository work to anot
 silently leave it unprojected.
 
 Use one primary issue key in a new branch name when possible:
-`cooper/coo-123-short-description`. One PR may advance multiple independently shippable issues, but
+`cooper/noh-123-short-description`. One PR may advance multiple independently shippable issues, but
 its Work map must link all of them and explain each contribution. Do not add issue keys to the PR
 title merely as decoration.
 
@@ -71,7 +71,7 @@ One or two sentences that stand alone: what changed and why it matters.
 
 - Project: [Nohmi](<live-project-url>) — how this PR advances it.
 - Milestone: [Milestone](<live-milestone-url>) — contribution. <!-- omit when absent -->
-- Task: [COO-123](<live-issue-url>) — how this PR advances or completes it.
+- Task: [NOH-123](<live-issue-url>) — how this PR advances or completes it.
 - Reference: [Current doc](<path-or-url>) — the rule, contract, or behavior needed for review.
 - Related: prior PR, discussion, design, incident, or source artifact — only when it changes review.
 

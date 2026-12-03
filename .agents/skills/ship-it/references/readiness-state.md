@@ -63,8 +63,8 @@ requires source references but does not authenticate their contents; inspect eac
     "verified": true,
     "paginationComplete": true,
     "project": "Nohmi",
-    "directIssueKeys": ["COO-123"],
-    "workMapIssueKeys": ["COO-123"],
+    "directIssueKeys": ["NOH-123"],
+    "workMapIssueKeys": ["NOH-123"],
     "structuredBacklinksComplete": true,
     "statusesCompatible": true
   },

@@ -28,7 +28,7 @@ Linear should link to durable context rather than duplicate it.
   unrelated assignment, taxonomy or other mutations need their own authority.
 - Preserve the current human assignee unless the user requests a change. Do not assign work to an
   agent account merely because an agent performs the implementation.
-- The five portfolio Projects are ongoing containers. Every repository issue must belong to the
+- Select and verify the dedicated `nohmi` workspace first. Every repository issue must belong to the
   unique live `Nohmi` Project. A missing or ambiguous Nohmi Project blocks repository-derived writes.
   Cycles remain optional.
 - For write runs, append a sanitized audit record under `.context/linear-*` containing the source,

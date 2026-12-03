@@ -5,30 +5,25 @@ differ.
 
 ## Current Snapshot
 
-- Workspace: `Cooper Sullivan` (`https://linear.app/coopersully`)
-- Team: `Cooper Sullivan`
+- Workspace: `nohmi` (`https://linear.app/nohmi`)
+- Team: `Nohmi` (`NOH`)
 - Human owner: `Cooper Sullivan`
-- Statuses: `Backlog`, `Todo`, `In Progress`, `Done`, `Canceled`, `Duplicate`
+- Statuses: `Backlog`, `Todo`, `In Progress`, `In Review`, `Done`, `Canceled`, `Duplicate`
 - Type labels: `Bug`, `Feature`, `Improvement`
 - Area label group: `Area`
 - Area leaves: `Desktop`, `Mobile`, `Platform`, `Integration`, `Workspace/Today`,
   `Workspace/Finance`, `Workspace/Mail`, `Workspace/Calendar`, `Workspace/Tasks`
-- Projects: `Nohmi`, `Cooper Sullivan Games`, `Notepad++ for Mac`, `Portfolio`, `Upper Thought`
-- Cycles: none configured as of 2026-09-09
+- Repository project: `Nohmi`
+- Cycles: none configured as of 2026-12-03
 
 Do not hardcode UUIDs. Resolve every identifier through live tools before a write. Issue examples in
-these skills use the workspace key form `COO-123`; examples are placeholders, not lookup evidence.
+these skills use the workspace key form `NOH-123`; examples are placeholders, not lookup evidence.
 
-## Portfolio Model
+## Delivery model
 
-Keep the single `Cooper Sullivan` team and use the five ongoing Projects as the top-level work
-containers. Every issue belongs to exactly one of those Projects. The existing `Bug`, `Feature`, and
-`Improvement` labels classify work type. Nohmi issues also carry one leaf from the `Area` group to
-identify the primary owning surface; do not duplicate Project identity with product labels.
-
-Use project views and issue filters for portfolio navigation. Initiatives are optional and should be
-introduced only for a broader objective that intentionally spans Projects. Cycles are optional; if
-enabled, one shared team cycle can represent Cooper's near-term commitments across Projects.
+Use milestones for finite delivery outcomes, parent issues for multi-part work, and issue relations
+for dependencies. Resolve historical COO references by title, scope, and linked evidence before
+using a current issue. Numeric suffixes do not establish identity.
 
 ## Repository Isolation
 
@@ -41,7 +36,7 @@ This repository is permanently mapped to the exact live Project named `Nohmi`.
 - Create repository issues directly in `Nohmi`. Update only issues whose live Project is `Nohmi`.
 - Do not update an issue assigned to another Project or no Project, even when its title resembles
   the repository work. Report the collision and continue without mutation.
-- Do not use the GitHub `{TEAM}-NEW` magic word: it creates into the shared team before the Nohmi
+- Do not use the GitHub `{TEAM}-NEW` magic word: it creates into the team before the Nohmi
   Project boundary can be guaranteed. Create and validate an issue in `Nohmi` first, then use its
   existing key in the branch or PR.
 - Workspace-wide read-only portfolio requests may inspect other products. Repository-scoped task,
@@ -62,7 +57,7 @@ This repository is permanently mapped to the exact live Project named `Nohmi`.
 - Before opening a repository PR, resolve or create every direct issue in the live `Nohmi` Project.
   Search for duplicates first. Never use `{TEAM}-NEW`.
 - Put the primary issue key in a new branch name when possible, for example
-  `cooper/coo-123-short-description`. When one PR advances several issues, use one primary key in the
+  `cooper/noh-123-short-description`. When one PR advances several issues, use one primary key in the
   branch and link every direct issue in the PR Work map.
 - The PR Work map links the live Nohmi Project, each direct issue, the live milestone when present,
   and current source-of-truth documentation. It describes how the PR advances each item.
@@ -80,6 +75,7 @@ This repository is permanently mapped to the exact live Project named `Nohmi`.
 
 ## Live Lookup Rules
 
+- With the multi-workspace MCP, call `list_workspaces` and await `switch_workspace("nohmi")` if needed. Verify `get_workspace` returns `https://linear.app/nohmi` and resolve team `NOH` before looking up the project. Stop if scope cannot be verified.
 - Call `get_workspace`, `list_teams`, and `get_user("me")` to establish scope and identity.
 - Call `list_issue_statuses` and map by status category before exact name.
 - Call `list_issue_labels`; resolve one live type label and one live `Area` leaf for Nohmi issue
@@ -100,7 +96,8 @@ Use live names. Choose the least advanced state definitely supported by evidence
 | --- | --- |
 | Planned or not started | `Backlog` or `Todo` |
 | Active implementation or branch work | `In Progress` |
-| PR open or awaiting review | `In Progress` unless a live review status is added |
+| Draft PR | `In Progress` |
+| PR ready for review | `In Review` when available, otherwise `In Progress` |
 | Full issue acceptance evidenced, including any required PR merges and release/adoption criteria | `Done` |
 | Deliberately abandoned | `Canceled` |
 | Confirmed duplicate | `Duplicate` |

@@ -65,7 +65,7 @@ this skill.
 ```markdown
 | Issue | Evidence | Proposed action | Result |
 | --- | --- | --- | --- |
-| COO-123 | PR #123 open | add structured PR link | pending confirmation |
+| NOH-123 | PR #123 open | add structured PR link | pending confirmation |
 ```
 
 List ambiguous cases and the audit path. For dry runs, ask for `confirm` to apply exactly the shown

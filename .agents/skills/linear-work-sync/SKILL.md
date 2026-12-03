@@ -83,7 +83,8 @@ Never merge separate shippable concerns into one issue merely because they touch
 | Evidence | Current Nohmi status |
 | --- | --- |
 | Planned, future intent | `Backlog` or `Todo` |
-| Active implementation, branch, or open PR | `In Progress` |
+| Active implementation, branch, or draft PR | `In Progress` |
+| PR ready for review | `In Review` when available, otherwise `In Progress` |
 | Full issue acceptance evidenced, including any required PR merges and release/adoption criteria | `Done` |
 | Deliberately abandoned | `Canceled` |
 | Confirmed duplicate | `Duplicate` |

@@ -42,7 +42,12 @@ export function useMail() {
  * Body-free thread summaries for one scope. Search runs on the server so it covers mail that has
  * not been paged in; typing is debounced and each search keeps its own pages.
  */
-export function useMailThreads(scope: MailScope, search: string, accountIds: string[] = []) {
+export function useMailThreads(
+  scope: MailScope,
+  search: string,
+  accountIds: string[] = [],
+  enabled = true,
+) {
   const { api, owner } = useMail();
   const typed = search.trim();
   const [query, setQuery] = useState(typed);
@@ -58,10 +63,10 @@ export function useMailThreads(scope: MailScope, search: string, accountIds: str
       "summaries",
       target,
       query,
-      ...(accountIds.length ? [accountIds] : []),
+      ...(accountIds.length || !enabled ? [accountIds] : []),
     ],
     meta,
-    enabled: !!owner,
+    enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
     queryFn: ({ pageParam }) =>
       api.listMailThreadSummaries({

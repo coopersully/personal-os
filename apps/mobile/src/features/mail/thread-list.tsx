@@ -1,6 +1,6 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
@@ -22,6 +22,7 @@ import {
   useMailThreads,
 } from "./data";
 import { newStart } from "./draft-logic";
+import { InboxControls } from "./inbox-controls";
 import {
   conversations,
   MAIL_SELECTION_LIMIT,
@@ -34,6 +35,7 @@ import {
 } from "./logic";
 import { MailReader } from "./reader";
 import { SnoozeSheet } from "./snooze-sheet";
+import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
 import { type BulkAction, useMailTriage } from "./triage";
 
@@ -61,13 +63,17 @@ export function MailThreadList({
   const t = useTheme();
   const inset = useWorkspaceHeaderInset();
   const { mailSearch = "" } = useLocalSearchParams<{ mailSearch?: string }>();
+  const controls = useContext(InboxControls);
+  const inboxFilter = scope.kind === "inbox" ? controls?.accountIds : undefined;
+  const emptyFilter = inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
     browser?.query ?? mailSearch,
-    browser?.accountIds,
+    browser?.accountIds ?? inboxFilter,
+    !emptyFilter,
   );
   const accounts = useMailAccounts();
-  const inbox = scope.kind === "inbox" && !browser?.accountIds.length;
+  const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   const attention = useMailAttention(inbox);
   const readThread = useMailThreadRead();
   const reading = useRef(0);
@@ -86,14 +92,12 @@ export function MailThreadList({
   const setOpen = (thread: MailThreadSummary | null) =>
     browser ? browser.open(thread?.id ?? null) : setNativeOpen(thread);
   const snoozed = scope.kind === "snoozed";
-  const rows = withMailChanges(
-    mergeMailPages(threads.data?.pages),
-    triage.changes,
-    scopeTarget(scope),
-  );
+  const rows = emptyFilter
+    ? []
+    : withMailChanges(mergeMailPages(threads.data?.pages), triage.changes, scopeTarget(scope));
   // The reader follows the listed conversation, so its actions act on the current state.
   const open = opened && (rows.find((thread) => thread.id === opened.id) ?? opened);
-  const title = scopeTitle(scope);
+  const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const selecting = picked.length > 0;
@@ -163,7 +167,7 @@ export function MailThreadList({
             offset={inset}
             onRefresh={() =>
               Promise.all([
-                confirmMailRead(threads.refetch()),
+                ...(!emptyFilter ? [confirmMailRead(threads.refetch())] : []),
                 confirmMailRead(accounts.refetch()),
                 ...(inbox ? [confirmMailRead(attention.refetch())] : []),
               ])
@@ -176,12 +180,16 @@ export function MailThreadList({
               <BackLink label="Mailboxes" accessibilityLabel="Back to mailboxes" onPress={onBack} />
             )}
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              <Text
-                accessibilityRole="header"
-                style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
-              >
-                {title}
-              </Text>
+              {scope.kind === "inbox" && controls ? (
+                controls.heading
+              ) : (
+                <Text
+                  accessibilityRole="header"
+                  style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
+                >
+                  {title}
+                </Text>
+              )}
               {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
               {sender && browser ? (
                 <Pressable
@@ -193,6 +201,7 @@ export function MailThreadList({
                   <Icon name="edit" size={22} color={t.ink} />
                 </Pressable>
               ) : (
+                !controls &&
                 sender && (
                   <SettingsAccentProvider workspace="mail">
                     <Action label="New message" onPress={() => setWriting(true)} />
@@ -282,21 +291,26 @@ export function MailThreadList({
             {inbox && !selecting && !query && <MailAttention onOpen={openThread} />}
           </View>
         }
-        renderItem={({ item }) => (
-          <ThreadRow
-            thread={item}
-            wake={
-              snoozed && item.snoozedUntil
-                ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
-                : undefined
-            }
-            actions={actions(item)}
-            selecting={selecting}
-            marked={selected.includes(item.id)}
-            onSelect={() => toggle(item.id)}
-            onOpen={() => setOpen(item)}
-          />
-        )}
+        renderItem={({ item }) => {
+          const rowActions = actions(item);
+          return (
+            <SwipeConversation actions={rowActions} selecting={selecting}>
+              <ThreadRow
+                thread={item}
+                wake={
+                  snoozed && item.snoozedUntil
+                    ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
+                    : undefined
+                }
+                actions={rowActions}
+                selecting={selecting}
+                marked={selected.includes(item.id)}
+                onSelect={() => toggle(item.id)}
+                onOpen={() => setOpen(item)}
+              />
+            </SwipeConversation>
+          );
+        }}
         ItemSeparatorComponent={() => (
           <View style={{ marginLeft: 28, height: 0.5, backgroundColor: t.line }} />
         )}
@@ -304,7 +318,9 @@ export function MailThreadList({
           <View
             style={{ padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }}
           >
-            {searching ? null : threads.isPending ? (
+            {emptyFilter ? (
+              <Text style={{ color: t.secondary }}>Select an inbox to see its conversations.</Text>
+            ) : searching ? null : threads.isPending ? (
               <ActivityIndicator accessibilityLabel={`Loading ${title}`} />
             ) : threads.isError ? (
               <>

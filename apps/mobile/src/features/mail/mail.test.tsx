@@ -12,6 +12,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
+import { InboxControls } from "./inbox-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { MailReader } from "./reader";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
@@ -1898,4 +1899,30 @@ it("counts a conversation that already has a change in flight as not confirmed",
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Marked as read", { id: "single" }),
   );
+});
+
+it("filters the iPhone inbox by checked account and keeps an empty selection empty", async () => {
+  const inbox = (accountIds: string[] | undefined) =>
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    );
+  const view = render(inbox(undefined));
+  await screen.findByText("Board packet · 2");
+  expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
+  view.rerender(inbox(["work"]));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith({
+      mailboxRole: "inbox",
+      limit: MAIL_PAGE_SIZE,
+      accountIds: ["work"],
+    }),
+  );
+  view.rerender(inbox([]));
+  expect(screen.getByText("Select an inbox to see its conversations.")).toBeTruthy();
+  expect(screen.queryByText("Board packet · 2")).toBeNull();
+  expect(h.summaries).toHaveBeenCalledTimes(2);
 });

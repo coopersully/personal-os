@@ -254,3 +254,5 @@ Sent filters and selected accounts; Drafts mirrors the owner-wide unsent draft v
 The counts use shared sidebar metadata and refresh with conversation/draft changes.
 
 Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Snoozed, Sent, and Drafts, reusing sidebar rows/counts and preserving selected accounts. Compose stays in a bottom-right floating action above the section app bar.
+
+On iPhone, the bottom dock groups the inbox and Mailboxes at the left, with a separate compose button on the right. The inbox menu starts with every connected account checked and filters conversations to the chosen inboxes. Swiping a conversation right toggles read status. Swiping left archives it when the conversation is in an inbox.

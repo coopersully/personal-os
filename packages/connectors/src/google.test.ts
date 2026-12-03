@@ -134,6 +134,17 @@ describe("Google Calendar connector", () => {
       calendarAttachmentProjectionOverflow("part:projection-overflow"),
     ]);
 
+    expect(
+      projectGmailAttachments({
+        body: { attachmentId: "inline-logo", size: 20 },
+        filename: "",
+        headers: [{ name: "Content-ID", value: "<logo@example.test>" }],
+        mimeType: "image/png",
+        partId: "1",
+        parts: [],
+      }),
+    ).toMatchObject([{ id: "inline-logo", contentId: "logo@example.test" }]);
+
     const excessiveCalendarParts = {
       body: {},
       filename: "",

@@ -1,5 +1,3 @@
-import { Host, Menu, RNHostView, Toggle } from "@expo/ui/swift-ui";
-import { accessibilityLabel, menuActionDismissBehavior } from "@expo/ui/swift-ui/modifiers";
 import { router, Stack, usePathname } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -9,11 +7,23 @@ import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { useSettingsResource } from "../settings/data";
-import { AccountMenuLabel } from "./account-menu-picture.ios";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
+import { MailFilterMenu } from "./filter-menu.ios";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
+
+const folderIcons = {
+  inbox: "inbox",
+  snoozed: "clock",
+  starred: "star",
+  sent: "send",
+  scheduled: "calendar",
+  drafts: "edit",
+  spam: "attention",
+  trash: "trash",
+  archive: "archive",
+} as const;
 
 export function MailNavigation() {
   const { owner } = useMail();
@@ -57,70 +67,48 @@ function MailPages() {
           ),
         }
       : { kind: folder };
-  function menuLabel(label: string) {
-    return (
-      <RNHostView matchContents>
-        <View style={{ minHeight: 40, justifyContent: "center" }}>
-          <Text
-            numberOfLines={1}
-            style={{ fontSize: 14, fontWeight: "600", color: theme.secondary }}
-          >
-            {label}
-          </Text>
-        </View>
-      </RNHostView>
-    );
-  }
   const heading = (
     <View
       style={{
         flex: 1,
         flexDirection: "row",
         alignItems: "center",
-        flexWrap: "wrap",
+
         columnGap: 4,
       }}
     >
-      <Host matchContents ignoreSafeArea="all">
-        <Menu
-          label={menuLabel(conversationFolders[folder])}
-          modifiers={[
-            accessibilityLabel(`${conversationFolders[folder]}, choose conversation view`),
-          ]}
-        >
-          {(Object.keys(conversationFolders) as ConversationFolder[]).map((key) => (
-            <Toggle
-              key={key}
-              label={conversationFolders[key]}
-              isOn={folder === key}
-              onIsOnChange={() => setFolder(key)}
-            />
-          ))}
-        </Menu>
-      </Host>
+      <MailFilterMenu
+        title={conversationFolders[folder]}
+        choices={(Object.keys(conversationFolders) as ConversationFolder[]).map((key) => ({
+          id: key,
+          name: conversationFolders[key],
+          icon: folderIcons[key],
+          checked: folder === key,
+          toggle: () => setFolder(key),
+        }))}
+      />
       <Text style={{ fontSize: 13, color: theme.secondary }}>Across</Text>
-      <Host matchContents style={{ flexShrink: 1, maxWidth: "100%" }} ignoreSafeArea="all">
-        <Menu label={menuLabel(title)} modifiers={[accessibilityLabel(`${title}, choose inboxes`)]}>
-          <Toggle
-            label="All Inboxes"
-            isOn={all}
-            onIsOnChange={(checked) => setExcluded(checked ? [] : accounts.map((a) => a.accountId))}
-          />
-          {accounts.map((a) => (
-            <Toggle
-              key={a.accountId}
-              modifiers={[accessibilityLabel(inboxName(a)), menuActionDismissBehavior("disabled")]}
-              isOn={!excluded.includes(a.accountId)}
-              onIsOnChange={(v) => toggle(a.accountId, v)}
-            >
-              <AccountMenuLabel
-                name={inboxName(a)}
-                url={connectors.data?.find((c) => c.id === a.accountId)?.avatarUrl}
-              />
-            </Toggle>
-          ))}
-        </Menu>
-      </Host>
+      <MailFilterMenu
+        accounts
+        title={title}
+        choices={[
+          {
+            id: "all-inboxes",
+            icon: "inbox",
+            name: "All Inboxes",
+            checked: all,
+            toggle: () => setExcluded(all ? accounts.map((a) => a.accountId) : []),
+          },
+          ...accounts.map((a) => ({
+            id: a.accountId,
+            icon: "profile" as const,
+            name: inboxName(a),
+            photo: connectors.data?.find((c) => c.id === a.accountId)?.avatarUrl,
+            checked: !excluded.includes(a.accountId),
+            toggle: () => toggle(a.accountId, excluded.includes(a.accountId)),
+          })),
+        ]}
+      />
     </View>
   );
   const tab = (label: string, selectedTab: boolean, onPress: () => void) => (

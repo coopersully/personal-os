@@ -1425,6 +1425,21 @@ describe("iCloud attachment retrieval", () => {
     ).rejects.toMatchObject({ category: "not_found" });
     expect(client.connect).not.toHaveBeenCalled();
   });
+  it("recovers the original HTML by mailbox identity and UID", async () => {
+    const client = imap();
+    client.fetch.mockImplementation(async function* () {
+      yield {
+        source: Buffer.from(
+          "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<table><tr><td>Original message</td></tr></table>",
+        ),
+      };
+    });
+    const provider = connector(davClient(), client).value;
+    await expect(provider.readMailHtml?.(credentials, "INBOX:10:7")).resolves.toContain("<table>");
+    await expect(provider.readMailHtml?.(credentials, "INBOX:11:7")).rejects.toMatchObject({
+      category: "not_found",
+    });
+  });
   it("retrieves the matching UID attachment and closes the socket", async () => {
     const client = imap();
     const result = await connector(davClient(), client).value.downloadMailAttachment?.(

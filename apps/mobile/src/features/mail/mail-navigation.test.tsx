@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { PropsWithChildren, ReactNode } from "react";
+import type { PropsWithChildren } from "react";
 import { useContext } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InboxControls } from "./inbox-controls";
@@ -32,39 +32,25 @@ vi.mock("../../components/glass-button", () => ({
     </button>
   ),
 }));
-vi.mock("@expo/ui/swift-ui/modifiers", () => ({
-  accessibilityLabel: vi.fn(),
-  menuActionDismissBehavior: vi.fn(),
-}));
-vi.mock("@expo/ui/swift-ui", () => ({
-  Host: ({ children }: PropsWithChildren) => children,
-  RNHostView: ({ children }: PropsWithChildren) => children,
-  Menu: ({ label, children }: PropsWithChildren<{ label: ReactNode }>) => (
+vi.mock("../settings/data", () => ({ useSettingsResource: () => ({ data: [] }) }));
+vi.mock("./filter-menu.ios", () => ({
+  MailFilterMenu: ({
+    title,
+    choices,
+  }: {
+    title: string;
+    choices: { id: string; name: string; checked: boolean; toggle(): void }[];
+  }) => (
     <>
-      {label}
-      {children}
+      <span>{title}</span>
+      {choices.map((c) => (
+        <label key={c.id}>
+          <input type="checkbox" checked={c.checked} onChange={c.toggle} />
+          {c.name}
+        </label>
+      ))}
     </>
   ),
-  Toggle: ({
-    label,
-    isOn,
-    onIsOnChange,
-    children,
-  }: {
-    label?: string;
-    children?: ReactNode;
-    isOn: boolean;
-    onIsOnChange: (v: boolean) => void;
-  }) => (
-    <label>
-      <input type="checkbox" checked={isOn} onChange={(e) => onIsOnChange(e.target.checked)} />
-      {children ?? label}
-    </label>
-  ),
-}));
-vi.mock("../settings/data", () => ({ useSettingsResource: () => ({ data: [] }) }));
-vi.mock("./account-menu-picture.ios", () => ({
-  AccountMenuLabel: ({ name }: { name: string }) => <span>{name}</span>,
 }));
 vi.mock("./data", () => ({
   useMail: () => ({ owner: "me" }),

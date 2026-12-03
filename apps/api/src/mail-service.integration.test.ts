@@ -47,6 +47,9 @@ describe.sequential("mail service", () => {
   let temporaryMigrationsFolder: string | null = null;
   let setupMigrationsFolder: string | null = null;
   const gateway = {
+    readOriginalBodies: vi.fn<NonNullable<ConnectedMailGateway["readOriginalBodies"]>>(
+      async () => new Map(),
+    ),
     downloadAttachment: vi.fn<NonNullable<ConnectedMailGateway["downloadAttachment"]>>(async () =>
       Buffer.from("test"),
     ),
@@ -541,6 +544,28 @@ describe.sequential("mail service", () => {
         threadId,
       }),
     ]);
+    await database.db
+      .update(mailMessages)
+      .set({ bodyHtml: null })
+      .where(eq(mailMessages.threadId, threadId));
+    gateway.readOriginalBodies.mockClear();
+    await service.listMessages(userId, threadId);
+    await expect(service.listMessages(crypto.randomUUID(), threadId, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(gateway.readOriginalBodies).not.toHaveBeenCalled();
+    gateway.readOriginalBodies.mockRejectedValueOnce(new Error("Provider is offline"));
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyText).toBe("Message body");
+    gateway.readOriginalBodies.mockResolvedValueOnce(
+      new Map([["message-1", "<table>original</table>"]]),
+    );
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyHtml).toBe(
+      "<table>original</table>",
+    );
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyHtml).toBe(
+      "<table>original</table>",
+    );
+    expect(gateway.readOriginalBodies).toHaveBeenCalledTimes(2);
     await expect(service.listMessages(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });

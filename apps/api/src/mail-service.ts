@@ -1990,6 +1990,8 @@ export function createMailService({
       const records = await db
         .select({
           ...getTableColumns(mailMessages),
+          accountId: mailThreads.accountId,
+          remoteThreadId: mailThreads.remoteThreadId,
           bodyHtml: rich ? mailMessages.bodyHtml : sql<null>`null`,
         })
         .from(mailMessages)
@@ -2009,6 +2011,27 @@ export function createMailService({
           .where(and(eq(mailThreads.id, threadId), eq(mailThreads.userId, userId)))
           .limit(1);
         if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
+      }
+      const first = records[0];
+      const missing = rich ? records.filter((m) => m.bodyHtml === null) : [];
+      if (first && missing.length && gateway.readOriginalBodies) {
+        // Older imports stored only the text alternative. A provider outage still permits reading it.
+        const bodies = await gateway
+          .readOriginalBodies(userId, first.accountId, first.remoteThreadId)
+          .catch(() => null);
+        if (bodies) {
+          await db.transaction(async (tx) => {
+            for (const message of missing) {
+              const original = bodies.get(message.remoteMessageId);
+              if (original === undefined) continue;
+              await tx
+                .update(mailMessages)
+                .set({ bodyHtml: original })
+                .where(and(eq(mailMessages.id, message.id), isNull(mailMessages.bodyHtml)));
+              message.bodyHtml = original;
+            }
+          });
+        }
       }
       return records.map((message) => ({
         attachments: message.attachments,

@@ -67,6 +67,9 @@ vi.mock("react-native", async () => {
     },
   };
 });
+vi.mock("../../components/glass-surface", () => ({
+  GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));

@@ -858,6 +858,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       return result.credentials;
     },
 
+    readMailThread: fetchMailThread,
     async getMailThreadState(credentials, remoteThreadId) {
       const result = await authenticatedRequest(
         credentials,
@@ -1197,8 +1198,15 @@ export function projectGmailAttachments(part: z.infer<typeof gmailPartSchema>) {
     if (calendarPart && ++calendarParts > MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE) {
       return [calendarAttachmentProjectionOverflow("part:projection-overflow")];
     }
-    if (current.part.filename.length > 0 || calendarPart) {
+    const contentId = current.part.headers
+      ?.find((h) => h.name.toLowerCase() === "content-id")
+      ?.value.trim()
+      .replace(/^<|>$/g, "");
+    const inlineImage =
+      contentId && contentId.length <= 1024 && current.part.mimeType.startsWith("image/");
+    if (current.part.filename.length > 0 || calendarPart || inlineImage) {
       attachments.push({
+        ...(inlineImage ? { contentId } : {}),
         contentType: current.part.mimeType || "application/octet-stream",
         filename: current.part.filename,
         id: current.part.body.attachmentId ?? `part:${providerPartId}`,

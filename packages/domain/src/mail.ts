@@ -148,6 +148,7 @@ export const mailThreadSummarySchema = mailThreadSchema.omit({
 export type MailThreadSummary = z.infer<typeof mailThreadSummarySchema>;
 
 export const mailAttachmentSchema = z.object({
+  contentId: z.string().max(1024).optional(),
   contentType: z.string(),
   filename: z.string(),
   id: z.string(),

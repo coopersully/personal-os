@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { PageRefreshControl } from "../../components/page-refresh";
 import { type RowAction, RowActionButton } from "../../components/row-action-button";
@@ -97,181 +98,215 @@ export function MailReader({
   const extra = (actions ?? []).filter((action) => !toolbar.includes(action));
   const content = (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-      {native ? (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            paddingHorizontal: spacing.md,
-            minHeight: 52,
-          }}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            onPress={close}
+      <View style={{ flex: 1 }}>
+        {native ? (
+          <View
+            pointerEvents="box-none"
             style={{
-              width: touchTarget,
-              height: touchTarget,
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: 4,
+              zIndex: 2,
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
+              paddingHorizontal: spacing.md,
+              minHeight: 52,
             }}
           >
-            <View style={{ transform: [{ rotate: "180deg" }] }}>
-              <Icon name="chevron" size={24} color={t.ink} />
-            </View>
-          </Pressable>
-          <View style={{ flex: 1 }} />
-          {toolbar.map((action) => (
-            <RowActionButton key={action.id} placement="header" action={action} />
-          ))}
-          {extra.length > 0 && (
-            <RowActions placement="header" label="Conversation actions" actions={extra} />
-          )}
-        </View>
-      ) : (
-        <SheetHeader
-          title="Conversation"
-          onClose={close}
-          trailing={
-            offered.length ? (
-              <RowActions
-                key={inline ? thread.id : actionsKey(offered)}
-                placement="header"
-                label="Conversation actions"
-                actions={offered}
-              />
-            ) : undefined
-          }
-        />
-      )}
-      <ScrollView
-        alwaysBounceVertical
-        refreshControl={
-          <PageRefreshControl
-            // The pull answers for both reads, so a failure of either is one toast.
-            onRefresh={() =>
-              Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())])
+            <GlassSurface isInteractive style={{ borderRadius: touchTarget / 2 }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                onPress={close}
+                style={{
+                  width: touchTarget,
+                  height: touchTarget,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <View style={{ transform: [{ rotate: "180deg" }] }}>
+                  <Icon name="chevron" size={24} color={t.ink} />
+                </View>
+              </Pressable>
+            </GlassSurface>
+            <View style={{ flex: 1 }} />
+            {(toolbar.length > 0 || extra.length > 0) && (
+              <GlassSurface style={{ flexDirection: "row", borderRadius: touchTarget / 2 }}>
+                {toolbar.map((action) => (
+                  <RowActionButton key={action.id} placement="header" action={action} />
+                ))}
+                {extra.length > 0 && (
+                  <RowActions placement="header" label="Conversation actions" actions={extra} />
+                )}
+              </GlassSurface>
+            )}
+          </View>
+        ) : (
+          <SheetHeader
+            title="Conversation"
+            onClose={close}
+            trailing={
+              offered.length ? (
+                <RowActions
+                  key={inline ? thread.id : actionsKey(offered)}
+                  placement="header"
+                  label="Conversation actions"
+                  actions={offered}
+                />
+              ) : undefined
             }
           />
-        }
-        contentContainerStyle={{ padding: spacing.page, gap: spacing.xl }}
-      >
-        <Text accessibilityRole="header" style={{ color: t.ink, fontWeight: "700", fontSize: 26 }}>
-          {decodeHTMLStrict(thread.subject) || "No subject"}
-        </Text>
-        <ThreadStewardship threadId={thread.id} />
-        {messages.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
-        {messages.isError && !messages.data && (
-          <View style={{ gap: spacing.sm }}>
-            <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
-              This conversation isn’t available
-            </Text>
-            <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
-              Message text is never stored on this iPhone, so reading it needs a connection.
-            </Text>
-            <SettingsAccentProvider workspace="mail">
-              {/* The row sizes the line to its label, so the label starts on the copy's edge. */}
-              <View style={{ flexDirection: "row" }}>
-                <Actions inset={false}>
-                  <Action
-                    label="Try again"
-                    onPress={() => void retryMailRead(() => messages.refetch())}
-                  />
-                </Actions>
-              </View>
-            </SettingsAccentProvider>
-          </View>
         )}
-        {messages.data?.length === 0 && (
-          <Text style={{ color: t.secondary, fontSize: 15 }}>
-            This conversation has no messages to show.
-          </Text>
-        )}
-        {messages.data?.map((message) => (
-          <View key={message.id} style={{ gap: spacing.md }}>
-            <View style={{ gap: spacing.xs }}>
-              <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
-                <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
-                  {senderName(message.from)}
-                </Text>
-                <Text style={{ color: t.secondary, fontSize: 13 }}>
-                  {new Date(message.receivedAt).toLocaleString(undefined, {
-                    month: "short",
-                    day: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                </Text>
-              </View>
-              {Boolean(message.from.name?.trim()) && (
-                <Text selectable style={{ color: t.secondary, fontSize: 14 }}>
-                  {message.from.address}
-                </Text>
-              )}
-              {message.to.length > 0 && (
-                <Text style={{ color: t.secondary, fontSize: 14 }}>To {people(message.to)}</Text>
-              )}
-              {message.cc.length > 0 && (
-                <Text style={{ color: t.secondary, fontSize: 14 }}>Cc {people(message.cc)}</Text>
-              )}
-            </View>
-            <MailMessageBody source={message.bodyText} html={message.bodyHtml} />
-            {message.attachments.map((file) => (
-              <View
-                key={file.id}
-                accessible
-                accessibilityLabel={`Attachment ${file.filename || "untitled"}`}
-                style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-              >
-                <Icon name="receipt" size={16} color={t.secondary} />
-                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 15, flex: 1 }}>
-                  {file.filename || "Untitled attachment"}
-                </Text>
-              </View>
-            ))}
-            <View style={{ height: 0.5, backgroundColor: t.line }} />
-          </View>
-        ))}
-      </ScrollView>
-      {native && replies.length > 0 && (
-        <View
-          style={{
-            flexDirection: "row",
-            gap: spacing.sm,
-            paddingHorizontal: spacing.page,
-            paddingVertical: spacing.sm,
-            borderTopWidth: 0.5,
-            borderTopColor: t.line,
+        <ScrollView
+          alwaysBounceVertical
+          refreshControl={
+            <PageRefreshControl
+              // The pull answers for both reads, so a failure of either is one toast.
+              onRefresh={() =>
+                Promise.all([confirmMailRead(messages.refetch()), confirmMailRead(found.reread())])
+              }
+            />
+          }
+          contentContainerStyle={{
+            padding: spacing.page,
+            gap: spacing.xl,
+            ...(native && { paddingTop: 68, paddingBottom: replies.length ? 84 : 24 }),
           }}
         >
-          {replies.map((action) => (
-            <Pressable
-              key={action.id}
-              accessibilityRole="button"
-              accessibilityLabel={action.label}
-              onPress={action.onPress}
-              style={({ pressed }) => ({
-                flex: 1,
-                minHeight: touchTarget,
-                borderRadius: touchTarget / 2,
-                borderColor: t.line,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: spacing.sm,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: pressed ? 0.65 : 1,
-              })}
-            >
-              <View style={{ transform: [{ scaleX: action.id === "forward" ? -1 : 1 }] }}>
-                <Icon name="reply" color={t.ink} size={17} />
+          <Text
+            accessibilityRole="header"
+            style={{ color: t.ink, fontWeight: "700", fontSize: 26 }}
+          >
+            {decodeHTMLStrict(thread.subject) || "No subject"}
+          </Text>
+          <ThreadStewardship threadId={thread.id} />
+          {messages.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
+          {messages.isError && !messages.data && (
+            <View style={{ gap: spacing.sm }}>
+              <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
+                This conversation isn’t available
+              </Text>
+              <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
+                Message text is never stored on this iPhone, so reading it needs a connection.
+              </Text>
+              <SettingsAccentProvider workspace="mail">
+                {/* The row sizes the line to its label, so the label starts on the copy's edge. */}
+                <View style={{ flexDirection: "row" }}>
+                  <Actions inset={false}>
+                    <Action
+                      label="Try again"
+                      onPress={() => void retryMailRead(() => messages.refetch())}
+                    />
+                  </Actions>
+                </View>
+              </SettingsAccentProvider>
+            </View>
+          )}
+          {messages.data?.length === 0 && (
+            <Text style={{ color: t.secondary, fontSize: 15 }}>
+              This conversation has no messages to show.
+            </Text>
+          )}
+          {messages.data?.map((message) => (
+            <View key={message.id} style={{ gap: spacing.md }}>
+              <View style={{ gap: spacing.xs }}>
+                <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+                  <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
+                    {senderName(message.from)}
+                  </Text>
+                  <Text style={{ color: t.secondary, fontSize: 13 }}>
+                    {new Date(message.receivedAt).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </Text>
+                </View>
+                {Boolean(message.from.name?.trim()) && (
+                  <Text selectable style={{ color: t.secondary, fontSize: 14 }}>
+                    {message.from.address}
+                  </Text>
+                )}
+                {message.to.length > 0 && (
+                  <Text style={{ color: t.secondary, fontSize: 14 }}>To {people(message.to)}</Text>
+                )}
+                {message.cc.length > 0 && (
+                  <Text style={{ color: t.secondary, fontSize: 14 }}>Cc {people(message.cc)}</Text>
+                )}
               </View>
-              <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>{action.label}</Text>
-            </Pressable>
+              <MailMessageBody
+                source={message.bodyText}
+                html={message.bodyHtml}
+                message={message}
+              />
+              {message.attachments.map((file) => (
+                <View
+                  key={file.id}
+                  accessible
+                  accessibilityLabel={`Attachment ${file.filename || "untitled"}`}
+                  style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
+                >
+                  <Icon name="receipt" size={16} color={t.secondary} />
+                  <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 15, flex: 1 }}>
+                    {file.filename || "Untitled attachment"}
+                  </Text>
+                </View>
+              ))}
+              <View style={{ height: 0.5, backgroundColor: t.line }} />
+            </View>
           ))}
-        </View>
-      )}
+        </ScrollView>
+        {native && replies.length > 0 && (
+          <View
+            pointerEvents="box-none"
+            style={{
+              position: "absolute",
+              bottom: 4,
+              left: 0,
+              right: 0,
+              flexDirection: "row",
+              gap: spacing.sm,
+              paddingHorizontal: spacing.page,
+              paddingVertical: spacing.sm,
+            }}
+          >
+            {replies.map((action) => (
+              <GlassSurface
+                key={action.id}
+                isInteractive
+                style={{ flex: 1, borderRadius: touchTarget / 2 }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={action.label}
+                  onPress={action.onPress}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    minHeight: touchTarget,
+                    borderRadius: touchTarget / 2,
+
+                    flexDirection: "row",
+                    gap: spacing.sm,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: pressed ? 0.65 : 1,
+                  })}
+                >
+                  <View style={{ transform: [{ scaleX: action.id === "forward" ? -1 : 1 }] }}>
+                    <Icon name="reply" color={t.ink} size={17} />
+                  </View>
+                  <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>
+                    {action.label}
+                  </Text>
+                </Pressable>
+              </GlassSurface>
+            ))}
+          </View>
+        )}
+      </View>
       {composing && <MailComposer start={composing} close={() => setComposing(null)} />}
       {sheet}
     </SafeAreaView>

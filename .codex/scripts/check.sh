@@ -57,8 +57,8 @@ for scripts in ship-it personal-os-deploy-status pr-shepherd resolve-pr-comments
 done
 
 grep -Eq '^## Work map$' .github/pull_request_template.md &&
-  grep -Eq '^- Project: \[Nohmi\]\(https://linear\.app/coopersully/project/nohmi-6799e74a853f\)' .github/pull_request_template.md &&
-  grep -Eq '^- Task: \[COO-000\]' .github/pull_request_template.md || {
+  grep -Eq '^- Project: \[Nohmi\]\(https://linear\.app/nohmi/project/nohmi-33f2fc085b2f\)' .github/pull_request_template.md &&
+  grep -Eq '^- Task: \[NOH-000\]' .github/pull_request_template.md || {
   echo "Pull request template is missing the required Work map fields" >&2
   exit 1
 }

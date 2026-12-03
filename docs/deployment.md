@@ -13,13 +13,12 @@ provider records decrypted successfully before application activation.
 
 The Mac target uses `nohmi.coopersully.me` (app), `nohmi-api.coopersully.me`
 (API), and `nohmi-mcp.coopersully.me` (MCP). These names use free Cloudflare
-Tunnel and Universal SSL. The retired AWS addresses remain in the frozen source configuration. Provider callbacks must be registered for the
-new addresses before cutover; the migration preserves provider secrets and data.
+Tunnel and Universal SSL. Provider callbacks use the production origins. The migration preserved provider secrets and data.
 The three new DNS records are published, with public HTTPS app, API readiness,
 MCP liveness and OAuth discovery verified. The local network initially cached
 negative DNS answers for the new API/MCP names; authenticated browser acceptance
 is not yet recorded. Existing Google authorization and iCloud transport failures
-were also present in the frozen AWS source, while Plaid synced from the Mac.
+predated the migration, while Plaid synced from the Mac.
 
 The Mac Mini is the sole production host. The previous cloud stack and its deployment
 workflows are retired. Keep frozen migration evidence private and preserve all subsequent Mac

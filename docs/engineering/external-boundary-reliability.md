@@ -172,7 +172,7 @@ and the API adds the optional `PLAID_IOS_REDIRECT_URI` to that token only. The s
 HTTPS URL without credentials, query or fragment; startup fails otherwise. Unset, or for any other
 caller, the request to Plaid is byte-for-byte what it was, so web is unaffected. The intended value
 is `https://<production web origin>/plaid/return`, the path COO-233 reserves. The Mac mini stack
-forwards the variable; the retained ECS task definition does not.
+forwards the variable.
 
 The setting is Declared only. Three things outside this boundary record must be true before it is
 set in production, or Plaid will reject the token or return to a page instead of the app: the same

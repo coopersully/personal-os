@@ -8,17 +8,12 @@ verified. The rehearsed skipped-task repair was applied before activation.
 Public app, API readiness, MCP liveness, OAuth discovery, and unauthenticated
 access rejection are verified over HTTPS. Authenticated browser acceptance is
 still pending; the local network initially cached negative API/MCP DNS responses.
-AWS retirement followed the verified VM/process recovery exercises. Former app
-compute/edge services and owner-approved account-wide services/storage were removed.
-RDS deletion and final network cleanup completed at 17:11:51 UTC: the source
-database, automated snapshots, RDS-managed secret, subnet group, four subnets and
-dedicated VPC are gone. Fresh scoped inventory found no pending retirement resources.
-Legacy deploy/health workflows remain disabled. Historical
-source exports, the final frozen dump and Terraform state are preserved privately.
+The Mac Mini is the sole production host. The previous deployment workflows were
+removed and the frozen migration evidence is preserved privately.
 See [continuous production](continuous.md) for CI-gated main updates, maintenance,
 installation and recovery.
-Follow the September 8 execution plan and September 9 scope update in `docs/superpowers/plans/`.
-Do not use the August unattended-controller plan as the initial release gate.
+The [attended cutover plan](../../docs/implementation/plans/2026-09-08-attended-mac-cutover.md) and
+[continuous deployment plan](../../docs/implementation/plans/2026-09-09-mac-continuous-production.md) record the original migration.
 
 ## What runs where
 
@@ -44,9 +39,7 @@ application. The approved public origins are `https://nohmi.coopersully.me`,
 `https://nohmi-api.coopersully.me`, and `https://nohmi-mcp.coopersully.me`.
 These single-level names fit the zone's free Universal SSL wildcard; no Advanced
 Certificate Manager subscription is needed. Verify actual TLS after provisioning
-the new proxied tunnel CNAMEs. The retired AWS DNS records were removed after
-cutover; live sender verification records remain. Do not claim old HTTPS URLs redirect to nohmi, because their multi-level names are
-not covered by the free Cloudflare certificate.
+the new proxied tunnel CNAMEs. Keep the live sender verification records in place.
 
 Prepare with the recorded Mac production configuration, including the canonical public
 origins, registered provider callbacks, and the verified sender. Preserve the encryption key.

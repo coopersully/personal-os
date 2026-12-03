@@ -34,7 +34,8 @@ enter the MCP process.
 
 `APP_BASE_URL` is required in deployed API and MCP containers. The MCP container uses it for
 server/tool icons, structured recovery links, its MCP App CSP, and protected-resource
-documentation. Compose and Terraform set the same first-party origin used by the web app.
+documentation. The Mac Mini production Compose config sets the same first-party origin
+used by the web app.
 
 ## Architecture and progressive disclosure
 
@@ -585,7 +586,7 @@ current local day with that day's selected-calendar events.
 | Delivery semantics | Mutations inherit API optimistic revisions, idempotency, reconciliation, partial-effect, and recoverable-trash behavior. Annotations are not replay authority. |
 | Degraded behavior | Authentication fails before protocol dispatch. API errors preserve code, safe details, request ID, status, and recovery metadata in the result envelope. |
 | Recovery and observation | `_nohmi.links`, API activity, feature recovery screens, and redacted request IDs lead the person or agent to the owning repair surface. |
-| Evidence | Catalog coverage and scoped-discovery tests, API route/service tests, type checks, builds, Compose/Terraform agreement, E2E, and a post-deploy authenticated read-only smoke. |
+| Evidence | Catalog coverage and scoped-discovery tests, API route/service tests, type checks, builds, production Compose configuration, E2E, and a post-deploy authenticated read-only smoke. |
 
 A green mock can still miss a production mismatch among the public MCP audience, internal API
 secret, deployed `APP_BASE_URL`, OAuth metadata, proxy Origin/Host policy, or the protocol client

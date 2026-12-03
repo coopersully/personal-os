@@ -34,13 +34,13 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
   and retry action from a versioned cache. Private API
   responses stay out of the service-worker cache. In an isolated browser profile, an upgrade between two Expo exports and rollback to the first preserved the signed-in session and a Mail draft edited on the second release, including after browser restart. On an isolated iPhone simulator, installing build 12 over build 11 and then reinstalling build 11 preserved the native sign-in. Both versions opened the same pending task after a second client edited it. The rehearsal used the current database schema and a build pointed at the isolated fixture API.
 - Production rollout, installed-client upgrades and complete legacy dependency retirement remain
-  tracked in the [workstation execution plan](../superpowers/plans/2026-11-25-expo-migration.md).
+  tracked in the [workstation execution plan](../implementation/plans/2026-11-25-expo-migration.md).
 
 
 ## 2026-11-18 — Agent-managed memory foundation (PR #419, not merged)
 
 - COO-166, COO-167 — Agents manage memory and the person is the override, per the
-  [November 15 design](../superpowers/specs/2026-11-15-persistent-memory-design.md). Agent saves
+  [November 15 design](../implementation/specs/2026-11-15-persistent-memory-design.md). Agent saves
   are active at once with 1-8 tags; inferences stay labeled `inferred`. Agents can revise,
   supersede, dispute, archive, unarchive, restrict, raise sensitivity and merge tags. An agent
   change to a memory the person holds becomes a linked proposal and a visible conflict.
@@ -645,7 +645,7 @@ Corrections to the iPhone work in the entry below, on the same branch.
   invalidation destroys the private checklist window. Deletion removes ritual data and tombstones
   cached replay bodies that could otherwise retain deleted answers.
 - Implementation and acceptance evidence are tracked in
-  [the ritual plan](../superpowers/plans/2026-09-29-morning-night-rituals.md) and
+  [the ritual plan](../implementation/plans/2026-09-29-morning-night-rituals.md) and
   [COO-62 — Deliver morning and night desktop rituals](https://linear.app/coopersully/issue/COO-62/deliver-morning-and-night-desktop-rituals).
   Source completion does not imply hosted rollout or replacement of the installed desktop app.
 - Retry records retain compact operation receipts rather than copied private response histories.
@@ -1283,7 +1283,7 @@ using validated GitHub release metadata. Release tooling creates separate signed
 Mac architecture artifacts and a stable updater feed only from final notarized
 bundles. The production API default and account identities remain unchanged.
 See [release operations](../releasing.md) and the
-[specification](../superpowers/specs/2026-09-30-desktop-updates-design.md).
+[specification](../implementation/specs/2026-09-30-desktop-updates-design.md).
 This source implementation is not evidence of a published installer: signing
 credentials and an installed old-to-new upgrade smoke remain required.
 

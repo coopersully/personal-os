@@ -41,8 +41,9 @@ backend.hcl
 *.tfvars.json
 crash.log
 
-# Generated Superpowers previews and task reports.
+# Local tool output. Shared plans and specs live in docs/implementation/.
 /.superpowers/
+/docs/superpowers/
 
 # Public document HTML is rendered from reviewed content during dev/build.
 apps/web/public/about/

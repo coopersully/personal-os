@@ -12,8 +12,7 @@ test requirements.
 ## Current production and capability recovery
 
 The current production runtime is the Mac mini / dedicated Colima stack documented in
-[`deploy/mac-mini/README.md`](../../deploy/mac-mini/README.md). AWS-specific controls below describe
-the retained ECS deployment, not evidence that its alarms observe today's production runtime.
+[`deploy/mac-mini/README.md`](../../deploy/mac-mini/README.md).
 The optional [Grafana Cloud package](../../deploy/observability/README.md) supplies container resource
 history, sanitized event logs and public probes once an operator creates a stack and activates it.
 

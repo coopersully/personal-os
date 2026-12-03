@@ -17,7 +17,7 @@ Implemented under `apps/desktop/macos` for macOS 14 or newer. The static Swift P
 
 ## Bridge integration
 
-The contract remains `docs/superpowers/plans/2026-09-08-macos-native-bridge.md`, with these coordinated additions:
+The contract remains `docs/implementation/plans/2026-09-08-macos-native-bridge.md`, with these coordinated additions:
 
 - `settings.widgetWorkspaces?: string[]` independently controls ambient widget storage; omission defaults to `tasks`, `reminders`, `calendar`. `petWorkspaces` only controls the pet menu.
 - `mail.userId` is required and must equal the current snapshot's logged-in `accountId`. `mail.accountId` is the selected connector/mail account ID. Both server and user identity are checked before arrival delivery.

@@ -88,7 +88,7 @@ test("configuration preserves provider values without interpolation or cross-ser
     EMAIL_FROM: "nohmi <no@example.com>",
     RESEND_API_KEY: "resend",
     OWNER_EMAILS: "owner@example.com",
-    DATABASE_URL: "postgres://old:old@rds/db",
+    DATABASE_URL: "postgres://old:old@retired-db/db",
     REGISTRATION_MODE: "invite",
     TEXTING_ENABLED: "true",
     TWILIO_AUTH_TOKEN: "preserve-me",
@@ -132,7 +132,11 @@ test("configuration preserves provider values without interpolation or cross-ser
   assert.ok(files.api.includes("TWILIO_AUTH_TOKEN=preserve-me\n"));
   assert.ok(!files.mcp.includes("TWILIO_AUTH_TOKEN"));
   assert.ok(!files.postgres.includes("APP_ENCRYPTION_KEY"));
-  assert.ok(!files.api.includes("@rds/"));
+  assert.ok(
+    files.api.includes(
+      `DATABASE_URL=postgres://personal_os:${"a".repeat(64)}@postgres:5432/personal_os\n`,
+    ),
+  );
   assert.throws(() =>
     environmentFiles({ ...source, RESEND_API_KEY: "bad\nINJECT=yes" }, "a".repeat(64)),
   );

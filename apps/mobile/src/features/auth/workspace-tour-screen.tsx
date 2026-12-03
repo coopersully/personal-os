@@ -1,5 +1,14 @@
-import { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Stack } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import orb from "../../../assets/welcome-orb.png";
 import { GlassButton } from "../../components/glass-button";
@@ -16,10 +25,22 @@ export function WorkspaceTourScreen({
   const t = useTheme(),
     insets = useSafeAreaInsets();
   const [page, setPage] = useState(0);
+  const announcedPage = useRef(page);
   const last = page === tourTitles.length - 1;
+  useEffect(() => {
+    if (announcedPage.current === page) return;
+    announcedPage.current = page;
+    AccessibilityInfo.announceForAccessibility(
+      `${tourTitles[page]}, example ${page + 1} of ${tourTitles.length}`,
+    );
+  }, [page]);
   return (
     <View style={{ flex: 1, backgroundColor: "#56baff", paddingTop: insets.top }}>
-      <View style={s.header}>
+      <Stack.Screen options={{ statusBarStyle: "dark" }} />
+      <View
+        testID="tour-header"
+        style={[s.header, { paddingLeft: 20 + insets.left, paddingRight: 20 + insets.right }]}
+      >
         <Image accessible={false} source={orb} style={s.orb} />
         {page > 0 && (
           <GlassButton
@@ -37,11 +58,29 @@ export function WorkspaceTourScreen({
         </View>
       </View>
       <View style={[s.panel, { backgroundColor: t.canvas }]}>
-        <ScrollView key={page} contentContainerStyle={{ padding: 20 }}>
+        <ScrollView
+          key={page}
+          testID="tour-content"
+          contentContainerStyle={{
+            paddingTop: 20,
+            paddingBottom: 20,
+            paddingLeft: 20 + insets.left,
+            paddingRight: 20 + insets.right,
+          }}
+        >
           <WorkspaceTour page={page} />
         </ScrollView>
         <View
-          style={[s.footer, { borderTopColor: t.line, paddingBottom: Math.max(insets.bottom, 14) }]}
+          testID="tour-footer"
+          style={[
+            s.footer,
+            {
+              borderTopColor: t.line,
+              paddingLeft: 20 + insets.left,
+              paddingRight: 20 + insets.right,
+              paddingBottom: Math.max(insets.bottom, 14),
+            },
+          ]}
         >
           <Pressable
             accessibilityRole="button"

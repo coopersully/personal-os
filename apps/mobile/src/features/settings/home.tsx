@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import type { Href } from "expo-router";
 import { router } from "expo-router";
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
@@ -16,11 +17,10 @@ import { SettingsSearch } from "./settings-search";
 export function SettingsHome() {
   const t = useTheme();
   const [query, setQuery] = useState("");
-  const showTour = "tour nohmi workspace onboarding".includes(query.trim().toLowerCase());
-  const destinations = searchSettings(
-    query,
-    Object.keys(settingsScreens) as SettingsDestinationId[],
-  );
+  const destinations = searchSettings(query, [
+    ...Object.keys(settingsScreens),
+    "tour",
+  ] as SettingsDestinationId[]);
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
@@ -53,7 +53,7 @@ export function SettingsHome() {
                         ? (destination.id as SettingsWorkspace)
                         : undefined
                     }
-                    onPress={() => router.push(settingsPath(destination.id))}
+                    onPress={() => router.push(settingsPath(destination.id) as Href)}
                   />
                 </View>
               ))}
@@ -61,18 +61,11 @@ export function SettingsHome() {
           </View>
         ) : null;
       })}
-      {showTour && (
-        <SettingsRow
-          label="Tour nohmi"
-          icon="info"
-          onPress={() => router.push("/settings/workspace-tour")}
-        />
-      )}
       <Text selectable style={{ color: t.secondary, textAlign: "center", fontSize: 13 }}>
         nohmi {Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Development"} · Build{" "}
         {Constants.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber ?? "Development"}
       </Text>
-      {destinations.length === 0 && !showTour && (
+      {destinations.length === 0 && (
         <Text style={{ color: t.secondary, textAlign: "center" }}>No settings found</Text>
       )}
     </ScrollView>

@@ -1,5 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
+import { actionToast } from "../../components/action-toast";
 import { SignIn } from "./sign-in";
 import { WorkspaceTourScreen } from "./workspace-tour-screen";
 
@@ -28,7 +29,11 @@ export default function SignInEntry() {
       onFinish={() => {
         setShow(false);
         // Access to sign-in does not depend on remembering the introduction.
-        void SecureStore.setItemAsync(seenKey, "seen").catch(() => {});
+        void SecureStore.setItemAsync(seenKey, "seen").catch(() =>
+          actionToast("Save tour").error(
+            "The introduction may appear again the next time you open nohmi.",
+          ),
+        );
       }}
     />
   );

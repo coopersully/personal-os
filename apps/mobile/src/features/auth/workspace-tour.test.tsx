@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -43,5 +46,21 @@ it("previews every workspace before bringing the same day together in Today", ()
     view.rerender(<WorkspaceTour page={page} />);
     expect(screen.getByRole("img", { name: description })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Replay example" })).toBeNull();
+  }
+});
+
+it("keeps the complete light and dark before/after capture matrix at the app viewport size", () => {
+  const scenes = ["chat", "tasks", "calendar", "mail", "finances", "today"];
+  for (const scene of scenes) {
+    for (const theme of ["light", "dark"]) {
+      for (const state of ["before", "after"]) {
+        const image = readFileSync(
+          resolve(process.cwd(), `apps/mobile/assets/tour/${scene}-${theme}-${state}.png`),
+        );
+        expect(image.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+        expect(image.readUInt32BE(16)).toBe(786);
+        expect(image.readUInt32BE(20)).toBe(1704);
+      }
+    }
   }
 });

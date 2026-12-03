@@ -140,7 +140,8 @@ return the draft.
 After GitHub returns the PR URL, invoke `linear-work-sync` in its post-PR phase:
 
 1. Add the exact PR URL to every direct issue using Linear's structured link or attachment field.
-2. Keep draft and open PR work `In Progress` while no compatible live review status exists.
+2. Keep draft PR work `In Progress`. Move review-ready work to the live started-category
+   `In Review` status when available, otherwise keep it `In Progress`.
 3. Add at most one concise issue comment when the PR opening or material refinement records scope,
    verification, progress, or a blocker not already represented by metadata.
 4. Append sanitized success, failure, and skip records to the Linear audit ledger.

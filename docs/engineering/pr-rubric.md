@@ -141,7 +141,9 @@ Nohmi Linear coverage.
 - Link the live Nohmi Project, milestone when present, and every direct issue in the PR body.
 - After the PR URL exists, add it through Linear's structured link or attachment field on every
   direct issue. A URL only in a comment or description is incomplete.
-- Keep draft and open PR work `In Progress` while the live workspace has no review-specific status.
+- Keep drafts `In Progress` and use the live `In Review` status for review-ready work when available.
+- For an open PR with a legacy Work map, verify each current issue by title, scope, and linked
+  evidence before updating the map and backlink. Keep the existing branch name.
 - Add at most one concise Linear comment for a material scope, progress, verification, or blocker
   event; metadata-only linking belongs in the audit ledger.
 - Re-read both systems before handoff and confirm project, milestone, task coverage, branch,

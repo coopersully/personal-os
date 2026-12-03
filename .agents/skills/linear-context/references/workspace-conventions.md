@@ -63,8 +63,8 @@ This repository is permanently mapped to the exact live Project named `Nohmi`.
   and current source-of-truth documentation. It describes how the PR advances each item.
 - After the PR URL exists, add it to every direct issue using Linear's structured link or attachment
   field. A URL mentioned only in a comment or description is not a complete backlink.
-- Keep open or draft PR work `In Progress` while the live workspace has no review-specific status.
-  Do not create a status to imitate another workspace.
+- Keep drafts `In Progress`. For review-ready work, use the live started-category `In Review`
+  status when available, otherwise keep it `In Progress`.
 - Add at most one concise comment per issue when the PR opening records a material scope,
   verification, progress, or blocker event. Metadata-only linking belongs only in the audit ledger.
 - Before handoff, re-read both systems and verify that project, milestone, task coverage, branch,

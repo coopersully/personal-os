@@ -29,7 +29,30 @@ final class NativeTests: XCTestCase {
       ["alert": 100.0])
     XCTAssertNil(defaults.object(forKey: "ilo.native.identityFingerprint"))
     XCTAssertNil(defaults.object(forKey: "ilo.native.serverFingerprint"))
-    XCTAssertNil(defaults.object(forKey: "ilo.notificationLedger.v1"))
+    XCTAssertEqual(
+      defaults.dictionary(forKey: "ilo.notificationLedger.v1") as? [String: Double],
+      ["alert": 100.0])
+  }
+  func testNotificationLedgerPreservesDismissalsAndLogoutAcrossRollback() throws {
+    let suite = "NotificationLedgerTests.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let previousKey = "ilo.notificationLedger.v1"
+    NativePreference.saveNotificationLedger(["dismissed": 100.0], in: defaults)
+    var rollbackLedger = try XCTUnwrap(defaults.dictionary(forKey: previousKey) as? [String: Double])
+    XCTAssertEqual(rollbackLedger, ["dismissed": 100.0])
+    rollbackLedger["deliveredWhileRolledBack"] = 200.0
+    defaults.set(rollbackLedger, forKey: previousKey)
+    NativePreference.migrate(in: defaults)
+    XCTAssertEqual(NativePreference.loadNotificationLedger(in: defaults), rollbackLedger)
+    XCTAssertEqual(
+      defaults.dictionary(forKey: NativePreference.notificationLedger.key) as? [String: Double],
+      rollbackLedger)
+
+    defaults.set([String: Double](), forKey: previousKey)
+    NativePreference.migrate(in: defaults)
+    XCTAssertTrue(NativePreference.loadNotificationLedger(in: defaults).isEmpty)
   }
   func snapshot() -> NativeSnapshot {
     NativeSnapshot(

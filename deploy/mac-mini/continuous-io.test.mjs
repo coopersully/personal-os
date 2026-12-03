@@ -169,27 +169,34 @@ function fakeRuntime(responses) {
   };
 }
 
-test("reclaim never removes in-use images, forces removal, or prunes volumes", async () => {
+test("reclaim safely removes unused release tags in both namespaces", async () => {
   const container = "f".repeat(64);
+  const previousNamespace = "ilo-local";
   const { calls, runtime } = fakeRuntime({
     "image ls": () =>
       [
-        `personal-os-local/api\t${sha("a")}\t${id("1")}`,
-        `personal-os-local/web\t${sha("c")}\t${id("3")}`,
+        `${previousNamespace}/api\t${sha("a")}\t${id("1")}`,
+        `${previousNamespace}/web\t${sha("c")}\t${id("3")}`,
         `personal-os-local/mcp\t${sha("d")}\t${id("4")}`,
+        `${previousNamespace}/mcp\t${sha("e")}\t${id("8")}`,
+        `${previousNamespace}/api\t${sha("f")}\t${id("9")}`,
+        `${previousNamespace}/other\t${sha("d")}\t${id("4")}`,
       ].join("\n"),
     "container ls": () => container,
     "container inspect": () => id("3"),
   });
   await controllerIO("/private/nohmi-source.git").reclaim(runtime, {
     revisions: [sha("a")],
-    images: [],
+    images: [id("9")],
   });
   const removed = calls.filter((c) => c.args[0] === "image" && c.args[1] === "rm");
   assert.deepEqual(
     removed.map((c) => c.args),
-    [["image", "rm", `personal-os-local/mcp:${sha("d")}`]],
+    [["image", "rm", `personal-os-local/mcp:${sha("d")}`, `${previousNamespace}/mcp:${sha("e")}`]],
   );
+  const imageListing = calls.find(({ args }) => args[0] === "image" && args[1] === "ls");
+  assert.ok(imageListing.args.includes("reference=personal-os-local/*"));
+  assert.ok(imageListing.args.includes(`reference=${previousNamespace}/*`));
   assert.ok(calls.some((c) => c.args.includes(container)));
   const prune = calls.at(-1).args;
   assert.deepEqual(prune, ["builder", "prune", "--force", "--keep-storage", "3GB"]);

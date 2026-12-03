@@ -73,7 +73,7 @@ entrypoints and do not widen either application's source root.
 `credentialKind` is `personal` or `oauth`; `connectAgent` returns the protocol `client` and its
 authenticated credential/connection identity. The API client's existing `fetch` option forwards
 requests to the real Hono app; authentication and routes use migrated PostgreSQL. Obtain scopes
-from `getIloContext()` before constructing MCP, never from its all-scopes default. In-memory MCP
+from `getPersonalOsContext()` before constructing MCP, never from its all-scopes default. In-memory MCP
 and in-process HTTP request dispatch do not claim network verification; Task 9 supplies that.
 
 Create isolated owners/data per mutation case, a controllable logical clock, and bounded durable-run

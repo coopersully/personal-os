@@ -28,7 +28,7 @@
 - Modify: `apps/mcp/src/server.test.ts`
 
 **Interfaces:**
-- Produces: `resolveAppBaseUrl(environment, options): string` and `createIloAppLinks(appBaseUrl, domain): PersonalOsAppLinks`.
+- Produces: `resolveAppBaseUrl(environment, options): string` and `createPersonalOsAppLinks(appBaseUrl, domain): PersonalOsAppLinks`.
 - Consumes: `PersonalOsToolDefinition["domain"]` for domain-specific approval destinations.
 
 - [ ] **Step 1: Write failing URL and mapping tests**
@@ -41,7 +41,7 @@ expect(() =>
 expect(
   resolveAppBaseUrl({ APP_BASE_URL: "https://app.example.com/" }, { production: true }),
 ).toBe("https://app.example.com");
-expect(createIloAppLinks("https://app.example.com", "finances")).toMatchObject({
+expect(createPersonalOsAppLinks("https://app.example.com", "finances")).toMatchObject({
   agentAccess: "https://app.example.com/settings?section=workspace-access",
   approvals: "https://app.example.com/finances/review",
   recovery: "https://app.example.com/settings?section=connections",
@@ -72,7 +72,7 @@ export function resolveAppBaseUrl(
   options: { production: boolean },
 ): string;
 
-export function createIloAppLinks(
+export function createPersonalOsAppLinks(
   appBaseUrl: string,
   domain: PersonalOsToolDefinition["domain"],
 ): PersonalOsAppLinks;
@@ -82,7 +82,7 @@ Normalize with `new URL`, reject credentials/query/hash and non-HTTP protocols, 
 
 - [ ] **Step 4: Replace metadata string concatenation**
 
-Call `createIloAppLinks(options.appBaseUrl, definition.domain)` inside `attachIloMetadata`. Update server expectations from `section=agents` to the canonical routes.
+Call `createPersonalOsAppLinks(options.appBaseUrl, definition.domain)` inside `attachPersonalOsMetadata`. Update server expectations from `section=agents` to the canonical routes.
 
 - [ ] **Step 5: Run MCP tests**
 
@@ -105,12 +105,12 @@ git commit -m "fix: centralize mcp application links"
 - Modify: `apps/mcp/src/http-contract.test.ts`
 
 **Interfaces:**
-- Consumes: `resolveAppBaseUrl(...)` and `createIloAppLinks(...)` from Task 1.
+- Consumes: `resolveAppBaseUrl(...)` and `createPersonalOsAppLinks(...)` from Task 1.
 - Produces: validated startup origin and canonical resource documentation.
 
 - [ ] **Step 1: Write failing entry-point contract tests**
 
-Read the entry-point source and assert both use `resolveAppBaseUrl`; assert HTTP resource documentation uses `createIloAppLinks(...).agentAccess` and no source contains `APP_BASE_URL ?? "http://localhost:8081"`.
+Read the entry-point source and assert both use `resolveAppBaseUrl`; assert HTTP resource documentation uses `createPersonalOsAppLinks(...).agentAccess` and no source contains `APP_BASE_URL ?? "http://localhost:8081"`.
 
 ```ts
 expect(httpSource).toContain("resolveAppBaseUrl(process.env");
@@ -132,7 +132,7 @@ Resolve once at startup:
 const appBaseUrl = resolveAppBaseUrl(process.env, {
   production: process.env.NODE_ENV === "production",
 });
-const appLinks = createIloAppLinks(appBaseUrl, "assistant");
+const appLinks = createPersonalOsAppLinks(appBaseUrl, "assistant");
 ```
 
 Use `appLinks.agentAccess` for OAuth `resource_documentation`. Pass `appBaseUrl` to the server and discovery surfaces. Non-production execution still requires an explicit value supplied by `.env` or the lifecycle scripts; tests exercise local HTTP explicitly.

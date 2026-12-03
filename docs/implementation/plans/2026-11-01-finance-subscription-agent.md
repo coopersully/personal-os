@@ -57,7 +57,7 @@ parallel knowledge store.
 ## Task P0: Adopt the approved documentation and lock bounded ownership
 
 **Files:** Adopt these four plan documents plus both approved-design/setup-draft
-documents into the same repository-relative docs/superpowers paths in the existing
+documents into the same repository-relative `docs/implementation` paths in the existing
 owner's authorized checkout. Preserve finance-request-checklist.txt in the parent.
 
 **Interfaces:** Consumes approved design; produces an owner/path/dependency matrix

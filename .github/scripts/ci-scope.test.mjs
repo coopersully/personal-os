@@ -400,7 +400,14 @@ function assertNodeFailureContract(workflow) {
   assert.match(tests, /^ {4}needs: changes$/m);
   assert.match(build, /^ {4}needs: changes$/m);
 
-  const buildSource = sourceSteps(build, ["install", "audit", "typecheck", "build"]);
+  const builtNaming = "node scripts/check-public-brand-contract.mjs --build-output";
+  const buildSource = sourceSteps(build, [
+    "install",
+    "audit",
+    "typecheck",
+    "build",
+    "built-naming",
+  ]);
   assert.deepEqual(
     buildSource.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
     [
@@ -408,6 +415,7 @@ function assertNodeFailureContract(workflow) {
       ["audit", "pnpm audit --prod", undefined],
       ["typecheck", "pnpm typecheck", "5"],
       ["build", "pnpm build", "10"],
+      ["built-naming", builtNaming, undefined],
     ],
   );
   assert.match(build, /^ {4}timeout-minutes: 20$/m);
@@ -454,7 +462,7 @@ function assertNodeFailureContract(workflow) {
   );
   assert.equal(
     packageJson.scripts["check:node"],
-    "pnpm typecheck && pnpm test:coverage && pnpm build",
+    `pnpm typecheck && pnpm test:coverage && pnpm build && ${builtNaming}`,
   );
   for (const { fields } of [...buildSource, ...testSource, ...source]) {
     // Omitted conditions retain GitHub's default success() blocking semantics.
@@ -535,6 +543,7 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
       (text) =>
         text.replace("run: pnpm test:coverage:merge", "run: pnpm test:coverage:merge || true"),
     ],
+    ["built naming bypass", (text) => text.replace("--build-output", "--build-output || true")],
     [
       "shard command",
       (text) =>

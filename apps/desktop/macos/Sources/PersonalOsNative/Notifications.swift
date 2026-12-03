@@ -293,9 +293,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     outbox = loaded
     return loaded
   }
-  private var ledger: [String: Double] =
-    UserDefaults.standard.dictionary(forKey: NativePreference.notificationLedger.key) as? [String: Double]
-    ?? [:]
+  private var ledger = NativePreference.loadNotificationLedger(in: .standard)
   var permission = "notDetermined"
   var permissionPending = false
   var alertAvailable = false
@@ -360,7 +358,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
           ($0.key, $0.value)
         })
     }
-    UserDefaults.standard.set(ledger, forKey: NativePreference.notificationLedger.key)
+    NativePreference.saveNotificationLedger(ledger, in: .standard)
   }
   func clear(preservingColdResponses: Bool = false, preservingTest: Bool = false) {
     revision += 1

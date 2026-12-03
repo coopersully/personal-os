@@ -10,18 +10,33 @@ enum NativePreference: String, CaseIterable {
   case notificationLedger = "notificationLedger.v1"
 
   var key: String { nativePrefix + rawValue }
+  private var previousKey: String { previousNativePrefix + rawValue }
+
+  // Retain one authoritative ledger while a previous desktop release can still
+  // write it or clear it on logout. An empty previous ledger is authoritative too.
+  static func loadNotificationLedger(in defaults: UserDefaults) -> [String: Double] {
+    let ledger = Self.notificationLedger
+    return (defaults.dictionary(forKey: ledger.previousKey) as? [String: Double])
+      ?? (defaults.dictionary(forKey: ledger.key) as? [String: Double]) ?? [:]
+  }
+
+  static func saveNotificationLedger(_ entries: [String: Double], in defaults: UserDefaults) {
+    let ledger = Self.notificationLedger
+    defaults.set(entries, forKey: ledger.previousKey)
+    defaults.set(entries, forKey: ledger.key)
+  }
 
   static func migrate(in defaults: UserDefaults) {
-    for preference in allCases {
-      let legacyKey = previousNativePrefix + preference.rawValue
+    saveNotificationLedger(loadNotificationLedger(in: defaults), in: defaults)
+    for preference in allCases where preference != .notificationLedger {
+      let legacyKey = preference.previousKey
       if let legacyValue = defaults.object(forKey: legacyKey) {
         if defaults.object(forKey: preference.key) == nil {
           defaults.set(legacyValue, forKey: preference.key)
         }
         defaults.removeObject(forKey: legacyKey)
       }
-      if preference != .notificationLedger,
-        let fingerprint = defaults.string(forKey: preference.key),
+      if let fingerprint = defaults.string(forKey: preference.key),
         fingerprint.hasPrefix(previousNativePrefix)
       {
         let digest = fingerprint.dropFirst(previousNativePrefix.count)

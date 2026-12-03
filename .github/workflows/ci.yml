@@ -184,6 +184,9 @@ jobs:
       - id: build
         run: pnpm build
         timeout-minutes: 10
+      - id: built-naming
+        name: Check built product naming
+        run: node scripts/check-public-brand-contract.mjs --build-output
 
   quality:
     name: Node quality

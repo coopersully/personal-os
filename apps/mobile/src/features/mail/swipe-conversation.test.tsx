@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import type {
   GestureResponderEvent,
   PanResponderCallbacks,
@@ -25,6 +25,9 @@ vi.mock("react-native", async () => {
     ...native,
     Animated: {
       Value: class {
+        interpolate() {
+          return 72;
+        }
         setValue() {}
         stopAnimation() {}
       },
@@ -34,7 +37,6 @@ vi.mock("react-native", async () => {
   };
 });
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
-vi.mock("../../theme", () => ({ useTheme: () => ({ surface: "white", ink: "black" }) }));
 afterEach(cleanup);
 it("commits horizontal swipes once on release and ignores short, vertical and unavailable actions", () => {
   const read = vi.fn(),
@@ -56,6 +58,10 @@ it("commits horizontal swipes once on release and ignores short, vertical and un
     act(() => h.callbacks.onPanResponderRelease?.(e, gesture(dx, dy)));
   expect(capture(5, 60)).toBe(false);
   expect(capture(90, 2)).toBe(true);
+  act(() => h.callbacks.onPanResponderMove?.(e, gesture(85, 1)));
+  expect(screen.getByText("Mark as read")).toBeTruthy();
+  act(() => h.callbacks.onPanResponderMove?.(e, gesture(-90, 1)));
+  expect(screen.getByText("Archive")).toBeTruthy();
   release(45, 0);
   expect(read).not.toHaveBeenCalled();
   release(90, 2);

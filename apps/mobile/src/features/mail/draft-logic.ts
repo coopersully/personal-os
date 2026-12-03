@@ -46,6 +46,12 @@ function entries(text: string) {
   return [...parts, part];
 }
 
+/** Preserve the entered recipients verbatim while completing the final address. */
+export function recipientCompletion(text: string) {
+  const last = entries(text).at(-1) ?? "";
+  return { prefix: text.slice(0, text.length - last.trimStart().length), term: last.trim() };
+}
+
 /** Addresses separated by commas, semicolons or lines, each optionally as `Name <address>`. */
 export function parseRecipients(text: string) {
   const recipients: MailRecipientInput[] = [];

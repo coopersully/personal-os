@@ -677,6 +677,20 @@ describe("Google Calendar connector", () => {
               mimeType: "multipart/alternative",
               parts: [
                 { body: "invalid" },
+                {
+                  body: { data: encoded("Attachment html") },
+                  headers: [{ name: "Content-Disposition", value: "attachment" }],
+                  mimeType: "text/html",
+                },
+                {
+                  body: {
+                    data: Buffer.from("<h1>Caf\xe9 \x93update\x94</h1>", "latin1").toString(
+                      "base64url",
+                    ),
+                  },
+                  headers: [{ name: "Content-Type", value: 'text/html; charset="iso-8859-1"' }],
+                  mimeType: "text/html",
+                },
                 { body: { data: encoded("Plain body") }, headers: [], mimeType: "text/plain" },
                 {
                   body: { attachmentId: "attachment-1", size: 42 },
@@ -727,7 +741,10 @@ describe("Google Calendar connector", () => {
             internalDate: "1783958520000",
             payload: {
               body: { data: encoded("Direct body") },
-              headers: [{ name: "From", value: "direct@example.com" }],
+              headers: [
+                { name: "From", value: "direct@example.com" },
+                { name: "Content-Type", value: "text/plain; charset=unknown-charset" },
+              ],
               mimeType: "text/plain",
             },
           },
@@ -811,6 +828,8 @@ describe("Google Calendar connector", () => {
     ]);
     expect(result.value.threads[0]?.messages?.[1]).toMatchObject({
       providerRevision: "history-2",
+      bodyText: "Plain body",
+      bodyHtml: "<h1>Café “update”</h1>",
     });
     expect(result.value.threads[0]?.messages?.[0]?.mailboxIds).toEqual([
       "INBOX",

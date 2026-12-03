@@ -71,3 +71,20 @@ it("keeps the web thread list on the full thread endpoint", async () => {
     "/v1/mail/thread-summaries",
   ]);
 });
+
+it("requests rich message detail only when the caller explicitly asks", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(
+      async () => new Response(JSON.stringify({ messages: [{ bodyText: "Legacy text" }] })),
+    );
+  const client = createApiClient({ baseUrl: "https://example.test", fetch });
+  await client.listMailMessages("thread/id");
+  await expect(client.listMailMessages("thread/id", "rich")).resolves.toEqual([
+    { bodyText: "Legacy text" },
+  ]);
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "https://example.test/v1/mail/threads/thread%2Fid/messages",
+    "https://example.test/v1/mail/threads/thread%2Fid/messages?format=rich",
+  ]);
+});

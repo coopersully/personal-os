@@ -1,11 +1,12 @@
 import type { MailThreadSummary } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
-import { PageRefreshControl } from "../../components/page-refresh";
+import { PageRefreshIndicator, usePageRefresh } from "../../components/page-refresh";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
@@ -34,6 +35,7 @@ import {
   withMailChanges,
 } from "./logic";
 import { MailReader } from "./reader";
+import { MailRefreshMark } from "./refresh-mark";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -47,8 +49,10 @@ export function MailThreadList({
   scope,
   onBack,
   browser,
+  localDrafts,
 }: {
   scope: MailScope;
+  localDrafts?: React.ReactNode;
   onBack?: () => void;
   browser?: {
     query: string;
@@ -64,7 +68,7 @@ export function MailThreadList({
   const inset = useWorkspaceHeaderInset();
   const { mailSearch = "" } = useLocalSearchParams<{ mailSearch?: string }>();
   const controls = useContext(InboxControls);
-  const inboxFilter = scope.kind === "inbox" ? controls?.accountIds : undefined;
+  const inboxFilter = !onBack ? controls?.accountIds : undefined;
   const emptyFilter = inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
@@ -79,7 +83,8 @@ export function MailThreadList({
   const reading = useRef(0);
   useMailRevalidation();
   const triage = useMailTriage();
-  const { timeZone } = useMail();
+  const { timeZone, owner } = useMail();
+  const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
   const [nativeWriting, setNativeWriting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -120,7 +125,7 @@ export function MailThreadList({
   const able = (action: Exclude<BulkAction, "snooze">) =>
     picked.filter((thread) => triage.allows(action, thread)).length;
   const actions = (thread: MailThreadSummary, onLeave?: () => void) =>
-    triage.actions(thread, { onLeave, snoozed, onSnooze: () => setSnoozing(thread) });
+    triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) });
   // An attention item can be about a conversation this list has not loaded; read that one.
   const openThread = (id: string) => {
     if (browser) return browser.open(id);
@@ -144,6 +149,21 @@ export function MailThreadList({
     />
   );
   const unconnected = scope.kind === "inbox" && accounts.data?.length === 0;
+  const refresh = usePageRefresh(undefined, () =>
+    Promise.all([
+      ...(!emptyFilter ? [confirmMailRead(threads.refetch())] : []),
+      confirmMailRead(accounts.refetch()),
+      ...(scope.kind === "drafts" && !emptyFilter
+        ? [
+            cache.refetchQueries(
+              { queryKey: ["mail", owner, "drafts"], exact: true, type: "active" },
+              { throwOnError: true },
+            ),
+          ]
+        : []),
+      ...(inbox ? [confirmMailRead(attention.refetch())] : []),
+    ]),
+  );
   const link = (label: string, onPress: () => void) => (
     <SettingsAccentProvider workspace="mail">
       <View style={{ alignItems: "center" }}>
@@ -162,25 +182,15 @@ export function MailThreadList({
         contentContainerStyle={{ paddingTop: inset + spacing.sm, paddingBottom: 100, flexGrow: 1 }}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <PageRefreshControl
-            offset={inset}
-            onRefresh={() =>
-              Promise.all([
-                ...(!emptyFilter ? [confirmMailRead(threads.refetch())] : []),
-                confirmMailRead(accounts.refetch()),
-                ...(inbox ? [confirmMailRead(attention.refetch())] : []),
-              ])
-            }
-          />
-        }
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={inset} />}
         ListHeaderComponent={
           <View style={{ paddingHorizontal: spacing.page, paddingBottom: spacing.sm }}>
+            {refresh.refreshing && <MailRefreshMark />}
             {onBack && (
               <BackLink label="Mailboxes" accessibilityLabel="Back to mailboxes" onPress={onBack} />
             )}
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              {scope.kind === "inbox" && controls ? (
+              {!onBack && controls ? (
                 controls.heading
               ) : (
                 <Text
@@ -209,6 +219,7 @@ export function MailThreadList({
                 )
               )}
             </View>
+            {localDrafts}
             {scope.kind === "mailbox" && (
               <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
                 {scope.account}
@@ -312,13 +323,19 @@ export function MailThreadList({
           );
         }}
         ItemSeparatorComponent={() => (
-          <View style={{ marginLeft: 28, height: 0.5, backgroundColor: t.line }} />
+          <View
+            style={{
+              marginLeft: spacing.md + 38 + spacing.md,
+              height: 0.5,
+              backgroundColor: t.line,
+            }}
+          />
         )}
         ListEmptyComponent={
           <View
             style={{ padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }}
           >
-            {emptyFilter ? (
+            {scope.kind === "drafts" && !emptyFilter && !threads.isError ? null : emptyFilter ? (
               <Text style={{ color: t.secondary }}>Select an inbox to see its conversations.</Text>
             ) : searching ? null : threads.isPending ? (
               <ActivityIndicator accessibilityLabel={`Loading ${title}`} />

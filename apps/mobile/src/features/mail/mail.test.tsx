@@ -15,6 +15,7 @@ import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { InboxControls } from "./inbox-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { MailReader } from "./reader";
+import { MailThreadList } from "./thread-list";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
 
 vi.mock("react", async () => {
@@ -226,6 +227,23 @@ it("lists the unified inbox from body-free summaries", async () => {
   expect(screen.queryByRole("button", { name: "Back to mailboxes" })).toBeNull();
 });
 
+it("uses the first letter or number of a sender label for its avatar", async () => {
+  h.summaries.mockResolvedValue([
+    summary("quoted", { from: { name: "'Élodie' via Project", address: "project@example.test" } }),
+    summary("number", { from: { name: "#24 Updates", address: "updates@example.test" } }),
+    summary("emoji", { from: { name: "🎉", address: "team@example.test" } }),
+  ]);
+  render(wrap(<InboxRoute />));
+  for (const [name, mark] of [
+    ["'Élodie' via Project", "É"],
+    ["#24 Updates", "2"],
+    ["🎉", "T"],
+  ] as const) {
+    const row = await screen.findByRole("button", { name: new RegExp(name) });
+    expect(within(row).getByText(mark)).toBeTruthy();
+  }
+});
+
 it("pages with the last row's cursor and shows each conversation once", async () => {
   const first = Array.from({ length: MAIL_PAGE_SIZE }, (_, index) =>
     summary(`thread-${index}`, {
@@ -379,7 +397,7 @@ it("opens a conversation, reads its messages on demand and discards them on clos
   expect(reader.getByRole("heading", { name: "Board packet" })).toBeTruthy();
   expect(reader.getByRole("progressbar")).toBeTruthy();
   expect(await reader.findByText("Please review before Thursday.")).toBeTruthy();
-  expect(h.messages).toHaveBeenCalledExactlyOnceWith("one");
+  expect(h.messages).toHaveBeenCalledExactlyOnceWith("one", "rich");
   expect(reader.getByText(/To me@example\.test/)).toBeTruthy();
   expect(reader.getByText(/Cc Sam/)).toBeTruthy();
   expect(reader.getByText("agenda.pdf")).toBeTruthy();
@@ -634,6 +652,46 @@ const noInlineResult = () =>
   expect(
     screen.queryByText(/Marked as|Marking as|archived|Archiving|Couldn’t|no longer available/),
   ).toBeNull();
+
+it("stars a conversation directly without opening it and restores a refused unstar", async () => {
+  h.summaries.mockResolvedValue([summary("one", { snippet: "You &amp; me" })]);
+  h.update.mockResolvedValueOnce(confirmedThread("one", { starred: true }));
+  render(wrap(<InboxRoute />));
+  expect(await screen.findByText("You & me")).toBeTruthy();
+  h.summaries.mockRejectedValue(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Star Board packet" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Conversation starred", expect.anything()),
+  );
+  expect(h.update).toHaveBeenCalledExactlyOnceWith("one", {
+    expectedUpdatedAt: "2026-11-09T12:00:00.000Z",
+    starred: true,
+  });
+  h.update.mockRejectedValueOnce(rejection(409));
+  fireEvent.click(screen.getByRole("button", { name: "Remove star from Board packet" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("button", { name: "Remove star from Board packet" })).toBeTruthy();
+  expect(h.messages).not.toHaveBeenCalled();
+});
+
+it("closes the reader and removes an unstarred conversation from the Starred list", async () => {
+  h.summaries.mockResolvedValueOnce([summary("one", { starred: true })]);
+  h.update.mockResolvedValueOnce(confirmedThread("one"));
+  render(wrap(<MailThreadList scope={{ kind: "starred" }} />));
+  fireEvent.click(await screen.findByRole("button", { name: /^Starred\. Maya Chen/ }));
+  await screen.findByText("Please review before Thursday.");
+  h.summaries.mockRejectedValue(new Error("offline"));
+  choose("Conversation actions", "Remove star");
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Star removed", expect.anything()),
+  );
+  expect(screen.queryByText("Please review before Thursday.")).toBeNull();
+  expect(screen.queryByText("Board packet")).toBeNull();
+  expect(h.update).toHaveBeenCalledWith("one", {
+    expectedUpdatedAt: "2026-11-09T12:00:00.000Z",
+    starred: false,
+  });
+});
 
 it("marks a conversation read from the list once the API confirms it", async () => {
   h.toast.loading.mockReturnValue("toast-1");
@@ -1925,4 +1983,89 @@ it("filters the iPhone inbox by checked account and keeps an empty selection emp
   expect(screen.getByText("Select an inbox to see its conversations.")).toBeTruthy();
   expect(screen.queryByText("Board packet · 2")).toBeNull();
   expect(h.summaries).toHaveBeenCalledTimes(2);
+});
+
+it("merges scheduled folders by received date without duplicating conversations", async () => {
+  h.summaries.mockImplementation(async ({ mailboxId }) =>
+    mailboxId === "scheduled-a"
+      ? [summary("older", { subject: "Later send A", receivedAt: "2026-11-08T12:00:00Z" })]
+      : [
+          summary("newer", { subject: "Later send B", receivedAt: "2026-11-10T12:00:00Z" }),
+          summary("older", { subject: "Later send A", receivedAt: "2026-11-08T12:00:00Z" }),
+        ],
+  );
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{
+          accountIds: undefined,
+          title: "All Inboxes",
+          heading: "Scheduled Across All Inboxes",
+          scope: { kind: "scheduled", mailboxIds: ["scheduled-a", "scheduled-b"] },
+        }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  await screen.findByText("Later send B");
+  expect(
+    screen
+      .getAllByRole("button", { name: /Maya Chen.*Later send/ })
+      .map((b) => b.getAttribute("aria-label")),
+  ).toEqual([expect.stringContaining("Later send B"), expect.stringContaining("Later send A")]);
+  expect(h.summaries).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  "spam",
+  "trash",
+  "archive",
+  "sent",
+  "drafts",
+] as const)("reads %s using the selected inboxes", async (kind) => {
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: ["work"], title: "Work", heading: "Work", scope: { kind } }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith({
+      mailboxRole: kind,
+      accountIds: ["work"],
+      limit: MAIL_PAGE_SIZE,
+    }),
+  );
+});
+
+it("exposes iPhone archive, reply, and forward controls directly in the rich message reader", async () => {
+  const { Platform } = await import("../../../test/native");
+  const previous = Platform.OS;
+  const archive = vi.fn();
+  Platform.OS = "ios";
+  try {
+    h.messages.mockResolvedValue([message("rich-message", { bodyHtml: "<h2>Your receipt</h2>" })]);
+    render(
+      wrap(
+        <MailReader
+          thread={summary("one")}
+          compose
+          close={vi.fn()}
+          actions={[{ id: "archive", label: "Archive", icon: "archive", onPress: archive }]}
+        />,
+      ),
+    );
+    const reader = within(screen.getByRole("dialog"));
+    expect(await reader.findByRole("heading", { name: "Your receipt" })).toBeVisible();
+    expect(await reader.findByRole("button", { name: "Reply" })).toBeVisible();
+    expect(reader.getByRole("button", { name: "Forward" })).toBeVisible();
+    fireEvent.click(reader.getByRole("button", { name: "Archive" }));
+    expect(archive).toHaveBeenCalledOnce();
+  } finally {
+    Platform.OS = previous;
+  }
 });

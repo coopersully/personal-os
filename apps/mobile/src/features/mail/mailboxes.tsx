@@ -40,10 +40,12 @@ import { MailThreadList } from "./thread-list";
  */
 export function MailboxesScreen({
   draftsOnly = false,
+  inlineDrafts = false,
   accountIds = [],
   search = "",
 }: {
   draftsOnly?: boolean;
+  inlineDrafts?: boolean;
   accountIds?: string[];
   search?: string;
 } = {}) {
@@ -72,7 +74,7 @@ export function MailboxesScreen({
   };
   // With no mailbox open, a search has no list of its own, so it runs across all inboxes.
   const shown = scope ?? (mailSearch.trim() ? inboxScope : null);
-  if (shown)
+  if (shown && !draftsOnly && !inlineDrafts)
     return <MailThreadList key={scopeTarget(shown)} scope={shown} onBack={() => show(null)} />;
   const accent = workspaceColor(t, "mail");
   const draftSection = (
@@ -126,6 +128,13 @@ export function MailboxesScreen({
   const composer = composing && (
     <MailComposer key={composing.draft?.id} start={composing} close={() => setComposing(null)} />
   );
+  if (inlineDrafts)
+    return (
+      <>
+        {draftSection}
+        {composer}
+      </>
+    );
   if (draftsOnly)
     return (
       <Screen chrome onRefresh={() => confirmMailRead(drafts.refetch())}>

@@ -1,7 +1,20 @@
 import { createContext, type ReactNode } from "react";
-
+import type { MailScope } from "./logic";
+export const conversationFolders = {
+  inbox: "All Conversations",
+  snoozed: "Snoozed",
+  starred: "Starred",
+  sent: "Sent",
+  scheduled: "Scheduled",
+  drafts: "Drafts",
+  spam: "Spam",
+  trash: "Trash",
+  archive: "Archive",
+} as const;
+export type ConversationFolder = keyof typeof conversationFolders;
 export const InboxControls = createContext<{
   accountIds: string[] | undefined;
   title: string;
   heading: ReactNode;
+  scope?: MailScope;
 } | null>(null);

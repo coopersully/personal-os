@@ -1302,6 +1302,7 @@ export const mailMessages = pgTable(
       .notNull()
       .references(() => mailThreads.id, { onDelete: "cascade" }),
     remoteMessageId: text("remote_message_id").notNull(),
+    bodyHtml: text("body_html"),
     bodyText: text("body_text").notNull(),
     from: jsonb("from_address").$type<MailAddress>().notNull(),
     to: jsonb("to_addresses").$type<MailAddress[]>().notNull().default([]),

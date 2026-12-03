@@ -11,6 +11,7 @@ import { PROVIDER_REQUEST_TIMEOUT_MS } from "./http.js";
 import {
   boundFlatMailAttachments,
   calendarAttachmentProjectionOverflow,
+  MAX_MAIL_HTML_BYTES,
   MAX_MAIL_MIME_PARTS_PER_MESSAGE,
   MAX_MAIL_SOURCE_BYTES,
   redactedProjectionOverflowPartId,
@@ -550,7 +551,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               const sourceOverflow =
                 (message.size ?? message.source.length) > MAX_MAIL_SOURCE_BYTES ||
                 message.source.length > MAX_MAIL_SOURCE_BYTES;
-              const parsed = sourceOverflow ? null : await simpleParser(message.source);
+              const parsed = sourceOverflow
+                ? null
+                : await simpleParser(message.source, { skipImageLinks: true });
               const bodyText = parsed?.text?.trim() ?? "";
               const overflowPartId = redactedProjectionOverflowPartId(
                 `${mailbox.path}:${mailboxRevision}:${String(message.uid)}`,
@@ -580,6 +583,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                             })),
                             overflowPartId,
                           ),
+                    ...(parsed?.html && Buffer.byteLength(parsed.html) <= MAX_MAIL_HTML_BYTES
+                      ? { bodyHtml: parsed.html }
+                      : {}),
                     bodyText,
                     cc: parsed ? parsedAddresses(parsed.cc) : imapAddresses(message.envelope?.cc),
                     from: parsed

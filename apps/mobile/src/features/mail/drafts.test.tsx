@@ -9,9 +9,12 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
+import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
+import { MailComposer } from "./composer";
+import { newStart } from "./draft-logic";
 import { forgetUnconfirmedSends, useDraftWrites } from "./drafts";
 
 vi.mock("react", async () => {
@@ -1475,4 +1478,54 @@ it("shows the sender of the saved draft on the review", async () => {
   await review();
   expect(screen.getByText("me@work.test")).toBeTruthy();
   expect(screen.queryByText("me@example.test")).toBeNull();
+});
+
+it("completes a known recipient in the iPhone composer and reviews the saved message before sending", async () => {
+  const platform = Platform.OS;
+  Platform.OS = "ios";
+  try {
+    const to = { name: "Maya Chen", address: "maya@example.test" };
+    h.create.mockResolvedValue(
+      draft({ to: [{ name: "Doe, Jane", address: "jane@example.test" }, to] }),
+    );
+    const cached = (accountId: string, name: string) => ({
+      ...thread,
+      accountId,
+      from: { name, address: `${name.toLowerCase()}@example.test` },
+    });
+    client.setQueryData(["mail", "owner", "summaries", "inbox"], {
+      pages: [[thread, cached("work", "MayaWork")]],
+      pageParams: [undefined],
+    });
+    client.setQueryData(["mail", "someone-else", "summaries", "inbox"], {
+      pages: [[cached("personal", "MayaOther")]],
+      pageParams: [undefined],
+    });
+    render(wrap(<MailComposer start={newStart("personal")} close={vi.fn()} />));
+    await screen.findByText("me@example.test");
+    expect(screen.getByPlaceholderText("Compose email")).toBe(field("Message"));
+    expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+    fireEvent.focus(field("To"));
+    type("To", '"Doe, Jane" <jane@example.test>; ma');
+    expect(screen.queryByRole("button", { name: /MayaWork|MayaOther/ })).toBeNull();
+    press("Maya Chen <maya@example.test>");
+    expect(field("To").value).toBe(
+      '"Doe, Jane" <jane@example.test>; Maya Chen <maya@example.test>, ',
+    );
+    expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+    press("Add Cc");
+    expect(field("Cc")).toBeTruthy();
+    type("Subject", "Thursday");
+    expect(screen.getByRole("button", { name: "Review and send" })).toBeEnabled();
+    press("Review and send");
+    await screen.findByRole("button", { name: "Send message" });
+    expect(h.create.mock.calls[0]?.[0].to).toEqual([
+      { name: "Doe, Jane", address: "jane@example.test" },
+      to,
+    ]);
+    expect(h.send).not.toHaveBeenCalled();
+    expect(screen.getByText("See you at ten.")).toBeTruthy();
+  } finally {
+    Platform.OS = platform;
+  }
 });

@@ -202,6 +202,10 @@ describe("Mail routes", () => {
 
     expect((await request(`/v1/mail/threads/${id}`)).status).toBe(200);
     expect((await request(`/v1/mail/threads/${id}/messages`)).status).toBe(200);
+    expect(mail.listMessages).toHaveBeenLastCalledWith(id, id, false);
+    const rich = await request(`/v1/mail/threads/${id}/messages?format=rich`);
+    expect(rich.headers.get("cache-control")).toBe("no-store");
+    expect(mail.listMessages).toHaveBeenLastCalledWith(id, id, true);
     expect(
       (
         await request("/v1/mail/rules", {

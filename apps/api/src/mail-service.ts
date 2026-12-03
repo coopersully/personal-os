@@ -46,7 +46,20 @@ import {
   matchesMailRule,
   resolveStoredMailRule,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import {
   type ConnectedMailGateway,
@@ -522,7 +535,7 @@ export function createMailService({
       )`);
     }
     if (query.mailboxRole) {
-      conditions.push(sql`exists (
+      const folderMatch = sql`exists (
           select 1 from ${mailboxes}
           inner join ${calendarAccounts}
             on ${calendarAccounts.id} = ${mailboxes.accountId}
@@ -532,7 +545,16 @@ export function createMailService({
             and ${mailboxes.role} = ${query.mailboxRole}
             and ${mailboxes.deletedAt} is null
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
-        )`);
+        )`;
+      // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
+      conditions.push(
+        query.mailboxRole === "archive"
+          ? sql`(
+        (${mailThreads.provider} = 'google' and not (${mailThreads.remoteMailboxIds} ?| array['INBOX','SPAM','TRASH','DRAFT','SENT','SCHEDULED']))
+        or (${mailThreads.provider} <> 'google' and ${folderMatch})
+      )`
+          : folderMatch,
+      );
     }
     return conditions;
   }
@@ -1964,9 +1986,12 @@ export function createMailService({
         size: bytes.length,
       };
     },
-    async listMessages(userId: string, threadId: string): Promise<MailMessage[]> {
+    async listMessages(userId: string, threadId: string, rich = false): Promise<MailMessage[]> {
       const records = await db
-        .select({ message: mailMessages })
+        .select({
+          ...getTableColumns(mailMessages),
+          bodyHtml: rich ? mailMessages.bodyHtml : sql<null>`null`,
+        })
         .from(mailMessages)
         .innerJoin(mailThreads, eq(mailMessages.threadId, mailThreads.id))
         .where(
@@ -1985,8 +2010,9 @@ export function createMailService({
           .limit(1);
         if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
       }
-      return records.map(({ message }) => ({
+      return records.map((message) => ({
         attachments: message.attachments,
+        ...(message.bodyHtml ? { bodyHtml: message.bodyHtml } : {}),
         bodyText: message.bodyText,
         cc: message.cc,
         from: message.from,

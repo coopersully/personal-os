@@ -506,6 +506,7 @@ describe.sequential("mail service", () => {
         { contentType: "text/plain", filename: "notes.txt", id: "attachment", size: 4 },
       ],
       bodyText: "Message body",
+      bodyHtml: "<p>Message <strong>body</strong></p>",
       cc: [],
       from: { address: "ada@example.com", name: "Ada" },
       messageId: "<message-1@example.com>",
@@ -530,8 +531,15 @@ describe.sequential("mail service", () => {
     await expect(service.getThread(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });
-    await expect(service.listMessages(userId, threadId)).resolves.toEqual([
-      expect.objectContaining({ bodyText: "Message body", threadId }),
+    const plain = await service.listMessages(userId, threadId);
+    expect(plain[0]?.bodyText).toBe("Message body");
+    expect(plain[0]).not.toHaveProperty("bodyHtml");
+    await expect(service.listMessages(userId, threadId, true)).resolves.toEqual([
+      expect.objectContaining({
+        bodyText: "Message body",
+        bodyHtml: "<p>Message <strong>body</strong></p>",
+        threadId,
+      }),
     ]);
     await expect(service.listMessages(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
@@ -913,6 +921,28 @@ describe.sequential("mail service", () => {
     await expect(service.listThreads(userId, { limit: 100, mailboxRole: "sent" })).resolves.toEqual(
       [expect.objectContaining({ id: secondThreadId })],
     );
+    await expect(
+      service.listThreads(userId, { limit: 100, mailboxRole: "archive" }),
+    ).resolves.toEqual([]);
+    const [original] = await database.db
+      .select({ labels: mailThreads.remoteMailboxIds })
+      .from(mailThreads)
+      .where(eq(mailThreads.id, threadId));
+    if (!original) throw new Error("Missing seeded conversation");
+    try {
+      await database.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds: ["Label_42"] })
+        .where(eq(mailThreads.id, threadId));
+      await expect(
+        service.listThreads(userId, { limit: 100, mailboxRole: "archive" }),
+      ).resolves.toEqual([expect.objectContaining({ id: threadId })]);
+    } finally {
+      await database.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds: original.labels })
+        .where(eq(mailThreads.id, threadId));
+    }
     await service.snoozeThread(userId, threadId, new Date("2026-07-18T12:00:00.000Z"));
     await expect(service.listThreads(userId, { limit: 100, snoozed: true })).resolves.toEqual([
       expect.objectContaining({ id: threadId, snoozedUntil: "2026-07-18T12:00:00.000Z" }),

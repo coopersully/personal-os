@@ -2280,6 +2280,7 @@ export function createConnectorService({
             .insert(mailMessages)
             .values({
               attachments: message.attachments,
+              bodyHtml: message.bodyHtml ?? null,
               bodyText: message.bodyText,
               cc: message.cc,
               from: message.from,
@@ -2296,6 +2297,7 @@ export function createConnectorService({
             .onConflictDoUpdate({
               set: {
                 attachments: message.attachments,
+                bodyHtml: message.bodyHtml ?? null,
                 bodyText: message.bodyText,
                 cc: message.cc,
                 from: message.from,

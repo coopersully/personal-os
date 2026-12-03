@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { decodeMailPreview, mailParagraphs } from "./message-content";
+
+describe("mail display content", () => {
+  it("reads Gmail preview entities without interpreting escaped markup as active content", () => {
+    expect(decodeMailPreview("You&#39;ve got&nbsp;a &ldquo;receipt&rdquo; &#x1f4e8;")).toBe(
+      "You've got a “receipt” 📨",
+    );
+    expect(decodeMailPreview("<b>Today</b> &amp; tomorrow")).toBe("Today & tomorrow");
+    expect(decodeMailPreview("&lt;b&gt;code&lt;/b&gt;")).toBe("<b>code</b>");
+    expect(mailParagraphs("Hello <alex@example.org>\n\n2 < 4")).toEqual([
+      { kind: "body", runs: [{ text: "Hello <alex@example.org>\n\n2 < 4" }] },
+    ]);
+  });
+
+  it("removes newsletter preheader padding, leaked CSS and hard wraps from legacy provider text", () => {
+    const filler = " ‌ ".repeat(32);
+    expect(decodeMailPreview(`Here are the details.${filler}Next item 👩‍💻`)).toBe(
+      "Here are the details. Next item 👩‍💻",
+    );
+    expect(decodeMailPreview("<p>می‌خواهم 👩‍💻</p>")).toBe("می‌خواهم 👩‍💻");
+    expect(
+      mailParagraphs(
+        `Here are the details. body, table, td { font-family: Arial,\nsans-serif !important; }${filler}\n\nSoFi\n\n--------------------\nBiweekly\nVOO recurring order coming up\n--------------------\n\nHi Cooper,`,
+      ),
+    ).toEqual([
+      { kind: "body", runs: [{ text: "Here are the details." }] },
+      { kind: "body", runs: [{ text: "SoFi" }] },
+      { kind: "heading", runs: [{ text: "Biweekly VOO recurring order coming up" }] },
+      { kind: "body", runs: [{ text: "Hi Cooper," }] },
+    ]);
+  });
+
+  it("retains CSS in technical mail, code samples, ordinary braces, and non-newsletter line breaks", () => {
+    const technical = "Here is the CSS:\nbody { color: red; }\nUse {name} here.";
+    expect(mailParagraphs(technical)[0]?.runs[0]?.text).toBe(technical);
+    const fenced = "--------------------\n```css\ntd { padding: 3px; }\n```\n--------------------";
+    expect(mailParagraphs(fenced)[0]?.runs[0]?.text).toBe(fenced);
+    expect(
+      decodeMailPreview(
+        "Your mail. td, th { padding: 3px; line-height: 20px }\n--------\nHi {friend}\n--------",
+      ),
+    ).toBe("Your mail. Hi {friend}");
+    expect(decodeMailPreview("--------\nbody { name: Cooper }\n--------")).toBe(
+      "body { name: Cooper }",
+    );
+  });
+
+  it("retains newsletter headings, emphasis, lists, line breaks, table values and explicit web links", () => {
+    const blocks = mailParagraphs(`<!doctype html><html><body>
+      <h2>Your order</h2><p>Thanks, <strong>Alex</strong>.<br><a href="https://example.org/order">View order</a></p>
+      <table><tr><td>Total</td><td>$22</td></tr></table><ol start="3"><li>Pack<li>Deliver</ol>
+      <blockquote>Yesterday’s note</blockquote><pre>  source\n  line</pre></body></html>`);
+    expect(blocks.map((p) => p.runs.map((r) => r.text).join(""))).toEqual([
+      "Your order",
+      "Thanks, Alex.\nView order",
+      "Total  $22",
+      "3. Pack",
+      "4. Deliver",
+      "Yesterday’s note",
+      "  source\n  line",
+    ]);
+    expect(blocks.map((b) => b.kind)).toEqual([
+      "heading",
+      "body",
+      "body",
+      "body",
+      "body",
+      "quote",
+      "pre",
+    ]);
+    expect(blocks[1]?.runs).toContainEqual(expect.objectContaining({ text: "Alex", bold: true }));
+    expect(blocks[1]?.runs).toContainEqual(
+      expect.objectContaining({ text: "View order", href: "https://example.org/order" }),
+    );
+  });
+
+  it("drops scripts, hidden previews and external resources, preserving visible link and image labels", () => {
+    const blocks = mailParagraphs(`<html><head><title>hidden title</title><style>css</style></head>
+      <script>code</script><div style="display:none"><p>preheader</p></div><p hidden>secret</p>
+      <iframe src="https://example.test/tracker">hidden frame</iframe><img src="https://example.test/pixel">
+      <p><img alt="Logo" src="cid:logo"> <a href="javascript:alert(1)">Tap</a> <a href="/relative">More</a></p></html>`);
+    expect(blocks.flatMap((p) => p.runs.map((r) => r.text))).toEqual(["Logo Tap More"]);
+    expect(blocks[0]?.runs.every((r) => !r.href)).toBe(true);
+    expect(mailParagraphs("<p>\n</p><img src='https://example.test/track'>")).toEqual([]);
+  });
+});

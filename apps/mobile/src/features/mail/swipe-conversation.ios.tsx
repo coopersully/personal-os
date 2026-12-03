@@ -2,17 +2,15 @@ import { useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { useStablePan } from "../../navigation/use-stable-pan";
-import { useTheme } from "../../theme";
 import type { SwipeConversationProps } from "./swipe-conversation";
 
 export function SwipeConversation({ actions, selecting, children }: SwipeConversationProps) {
-  const theme = useTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const [direction, setDirection] = useState(0);
   const actionFor = (dx: number) =>
     actions.find((a) => a.id === (dx > 0 ? "unread" : "archive") && !a.disabled);
   function reset() {
-    Animated.spring(offset, { toValue: 0, useNativeDriver: true, overshootClamping: true }).start(
+    Animated.spring(offset, { toValue: 0, useNativeDriver: false, overshootClamping: true }).start(
       ({ finished }) => {
         if (finished) setDirection(0);
       },
@@ -41,21 +39,34 @@ export function SwipeConversation({ actions, selecting, children }: SwipeConvers
   return (
     <View style={{ overflow: "hidden" }} {...pan.panHandlers}>
       {action && (
-        <View
+        <Animated.View
+          pointerEvents="none"
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={{
             position: "absolute",
-            inset: 0,
-            alignItems: direction > 0 ? "flex-start" : "flex-end",
+            top: 0,
+            bottom: 0,
+            ...(direction > 0 ? { left: 0 } : { right: 0 }),
+            width: offset.interpolate({
+              inputRange: [-120, 0, 120],
+              outputRange: direction > 0 ? [0, 0, 120] : [120, 0, 0],
+              extrapolate: "clamp",
+            }),
+            overflow: "hidden",
+            alignItems: "center",
             justifyContent: "center",
-            paddingHorizontal: 10,
-            backgroundColor: theme.surface,
+            backgroundColor: direction > 0 ? "#235ec5" : "#ba2944",
           }}
         >
-          <Icon name={action.icon} color={theme.ink} size={22} />
-          <Text style={{ color: theme.ink, fontSize: 12 }}>{action.label}</Text>
-        </View>
+          <Icon name={action.icon} color="#ffffff" size={22} />
+          <Text
+            numberOfLines={1}
+            style={{ color: "#ffffff", fontSize: 12, fontWeight: "600", textAlign: "center" }}
+          >
+            {action.label}
+          </Text>
+        </Animated.View>
       )}
       <Animated.View style={{ transform: [{ translateX: offset }] }}>{children}</Animated.View>
     </View>

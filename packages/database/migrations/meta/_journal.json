@@ -1163,6 +1163,13 @@
       "when": 1794585600018,
       "tag": "0158_managed_mail_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1794585600019,
+      "tag": "0159_mail_message_html",
+      "breakpoints": true
     }
   ]
 }

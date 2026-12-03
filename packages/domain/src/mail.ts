@@ -177,6 +177,7 @@ export function calendarAttachmentProjectionOverflow(providerPartId: string): Ma
 
 export const mailMessageSchema = z.object({
   attachments: z.array(mailAttachmentSchema),
+  bodyHtml: z.string().optional(),
   bodyText: z.string(),
   cc: z.array(mailAddressSchema),
   from: mailAddressSchema,

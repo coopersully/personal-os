@@ -2505,6 +2505,7 @@ describe.sequential("connector service", () => {
                   size: 64,
                 },
               ],
+              bodyHtml: "<p><b>Body</b></p>",
               bodyText: "Body",
               cc: [],
               from: { address: "sender@example.com", name: "Sender" },
@@ -2594,7 +2595,11 @@ describe.sequential("connector service", () => {
     await expect(database.db.select().from(mailMessages)).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ remoteMessageId: "removed-message" }),
-        expect.objectContaining({ remoteMessageId: "ruled-message" }),
+        expect.objectContaining({
+          remoteMessageId: "ruled-message",
+          bodyText: "Body",
+          bodyHtml: "<p><b>Body</b></p>",
+        }),
       ]),
     );
     await expect(database.db.select().from(mailCalendarCommitmentIntakes)).resolves.toEqual(

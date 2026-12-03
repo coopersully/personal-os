@@ -214,11 +214,16 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       );
     },
   );
-  app.get("/v1/mail/threads/:id/messages", async (context) =>
-    context.json({
-      messages: await mail.listMessages(context.get("principal").userId, context.req.param("id")),
-    }),
-  );
+  app.get("/v1/mail/threads/:id/messages", async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      messages: await mail.listMessages(
+        context.get("principal").userId,
+        context.req.param("id"),
+        context.req.query("format") === "rich",
+      ),
+    });
+  });
   app.get("/v1/mail/threads/:id", async (context) =>
     context.json({
       thread: await mail.getThread(context.get("principal").userId, context.req.param("id")),

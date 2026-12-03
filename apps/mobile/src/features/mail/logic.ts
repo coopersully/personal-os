@@ -28,7 +28,8 @@ export const MAIL_SELECTION_LIMIT = 100;
 export type MailScope =
   | { kind: "inbox" }
   | { kind: "snoozed" }
-  | { kind: "unread" | "starred" | "sent" }
+  | { kind: "unread" | "starred" | "sent" | "spam" | "trash" | "archive" | "drafts" }
+  | { kind: "scheduled"; mailboxIds: string[] }
   | { kind: "mailbox"; mailboxId: string; title: string; account: string };
 
 export const inboxScope: MailScope = { kind: "inbox" };
@@ -36,9 +37,18 @@ export const snoozedScope: MailScope = { kind: "snoozed" };
 
 export function scopeTitle(scope: MailScope) {
   if (scope.kind === "mailbox") return scope.title;
-  return { inbox: "Inbox", snoozed: "Snoozed", unread: "Unread", starred: "Starred", sent: "Sent" }[
-    scope.kind
-  ];
+  return {
+    inbox: "Inbox",
+    snoozed: "Snoozed",
+    unread: "Unread",
+    starred: "Starred",
+    sent: "Sent",
+    spam: "Spam",
+    trash: "Trash",
+    archive: "Archive",
+    drafts: "Drafts",
+    scheduled: "Scheduled",
+  }[scope.kind];
 }
 
 /** The name a scope's cached lists are kept under. */
@@ -104,6 +114,7 @@ export function sortMailboxes(mailboxes: Mailbox[]) {
  * only under Snoozed until it returns, and `null` ends its snooze.
  */
 export type MailChange = {
+  starred?: boolean;
   unread?: boolean;
   mailboxIds?: string[];
   snoozedUntil?: string | null;
@@ -163,6 +174,7 @@ export function withMailChanges(
     const change = changes.get(thread.id);
     if (!change) return [thread];
     const { snoozedUntil, ...fields } = change;
+    if (target === "starred" && fields.starred === false) return [];
     if (snoozedUntil !== undefined && !!snoozedUntil !== (target === "snoozed")) return [];
     if (fields.mailboxIds && leftMailTarget(target, thread.mailboxIds, fields.mailboxIds))
       return [];

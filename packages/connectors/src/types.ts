@@ -116,6 +116,7 @@ export type NormalizedRemoteMailThread = {
   mailboxIds: string[];
   messages?: Array<{
     attachments: MailAttachment[];
+    bodyHtml?: string;
     bodyText: string;
     cc: MailAddress[];
     from: MailAddress;

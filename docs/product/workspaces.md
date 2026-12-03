@@ -136,6 +136,9 @@ inbox while always preserving account identity, provider capabilities, and sourc
 
 ### Manage Mail
 
+On iPhone, the conversation view and account selection are independent. The Decisions tab brings
+review cards, saved lists, and agent conversations together.
+
 During setup the person chooses Quiet, Balanced (default), or Proactive and can tune three
 independent judgments: what deserves attention, when an alert should interrupt them, and when
 to suggest following up. They can change these settings, their inbox goal, and standing instructions

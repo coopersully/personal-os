@@ -552,6 +552,7 @@ describe("database schema contracts", () => {
       "0156_phone_free_conversations",
       "0157_managed_mail",
       "0158_managed_mail_notices",
+      "0159_mail_message_html",
     ]);
   });
 

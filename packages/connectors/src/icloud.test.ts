@@ -678,7 +678,7 @@ describe("iCloud connector", () => {
     });
   });
 
-  it("syncs IMAP mailboxes and recent plain-text messages", async () => {
+  it("syncs IMAP mailboxes and both recent MIME body alternatives", async () => {
     const release = vi.fn();
     const raw = Buffer.from(
       [
@@ -687,9 +687,17 @@ describe("iCloud connector", () => {
         "Subject: Hello from iCloud",
         "Date: Wed, 15 Jul 2026 09:00:00 -0400",
         "Message-ID: <message-1@example.com>",
+        'Content-Type: multipart/alternative; boundary="body"',
+        "",
+        "--body",
         "Content-Type: text/plain; charset=utf-8",
         "",
         "Hello Example User.\n\nThis is a test.",
+        "--body",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        "<h1>Hello Example User.</h1><p>This is a test.</p>",
+        "--body--",
       ].join("\r\n"),
     );
     let selectedPath = "INBOX";
@@ -779,6 +787,7 @@ describe("iCloud connector", () => {
     });
     expect(result.threads[0]?.messages?.[0]).toMatchObject({
       providerRevision: "777:2",
+      bodyHtml: "<h1>Hello Example User.</h1><p>This is a test.</p>",
       remoteMessageId: "INBOX:777:2",
     });
     expect(result.threads[1]).toMatchObject({

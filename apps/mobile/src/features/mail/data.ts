@@ -64,22 +64,34 @@ export function useMailThreads(
       target,
       query,
       ...(accountIds.length || !enabled ? [accountIds] : []),
+      ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
     ],
     meta,
     enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
-    queryFn: ({ pageParam }) =>
-      api.listMailThreadSummaries({
+    queryFn: async ({ pageParam }) => {
+      const pagination = { limit: MAIL_PAGE_SIZE, ...(query ? { query } : {}), ...pageParam };
+      if (scope.kind === "scheduled") {
+        const pages = await Promise.all(
+          scope.mailboxIds.map((mailboxId) =>
+            api.listMailThreadSummaries({ mailboxId, ...pagination }),
+          ),
+        );
+        // Each mailbox uses the same descending (time, id) cursor. Keep one combined page.
+        return [...new Map(pages.flat().map((row) => [row.id, row])).values()]
+          .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id))
+          .slice(0, MAIL_PAGE_SIZE);
+      }
+      return api.listMailThreadSummaries({
         ...(scope.kind === "mailbox"
           ? { mailboxId: scope.mailboxId }
-          : scope.kind === "inbox" || scope.kind === "sent"
+          : scope.kind !== "starred" && scope.kind !== "snoozed" && scope.kind !== "unread"
             ? { mailboxRole: scope.kind }
             : { [scope.kind]: true }),
         ...(accountIds.length && scope.kind !== "mailbox" ? { accountIds } : {}),
-        limit: MAIL_PAGE_SIZE,
-        ...(query ? { query } : {}),
-        ...pageParam,
-      }),
+        ...pagination,
+      });
+    },
     getNextPageParam: nextMailPage,
   });
   // Covers the typing pause and the server read, so a search never looks idle while in flight.
@@ -109,7 +121,7 @@ export function useMailMessages(threadId: string) {
     queryKey: ["mail", owner, "messages", threadId],
     meta,
     enabled: !!owner,
-    queryFn: () => api.listMailMessages(threadId),
+    queryFn: () => api.listMailMessages(threadId, "rich"),
     gcTime: 0,
     staleTime: 0,
   });

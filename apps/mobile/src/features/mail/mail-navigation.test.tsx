@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
+import { useContext } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { InboxControls } from "./inbox-controls";
 import { MailNavigation } from "./mail-navigation.ios";
 
 vi.mock("react", async () => {
@@ -11,7 +13,7 @@ vi.mock("react", async () => {
 vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 20 }) }));
 vi.mock("expo-router", () => ({
-  Stack: () => null,
+  Stack: () => useContext(InboxControls)?.heading,
   usePathname: () => "/mail",
   router: { navigate: vi.fn() },
 }));
@@ -47,23 +49,29 @@ vi.mock("@expo/ui/swift-ui", () => ({
     label,
     isOn,
     onIsOnChange,
+    children,
   }: {
-    label: string;
+    label?: string;
+    children?: ReactNode;
     isOn: boolean;
     onIsOnChange: (v: boolean) => void;
   }) => (
     <label>
       <input type="checkbox" checked={isOn} onChange={(e) => onIsOnChange(e.target.checked)} />
-      {label}
+      {children ?? label}
     </label>
   ),
+}));
+vi.mock("../settings/data", () => ({ useSettingsResource: () => ({ data: [] }) }));
+vi.mock("./account-menu-picture.ios", () => ({
+  AccountMenuLabel: ({ name }: { name: string }) => <span>{name}</span>,
 }));
 vi.mock("./data", () => ({
   useMail: () => ({ owner: "me" }),
   useMailAccounts: () => ({
     data: [
-      { accountId: "a", label: "Cooper", email: "personal@example.test" },
-      { accountId: "b", label: "Cooper", email: "work@example.test" },
+      { accountId: "a", label: "Cooper", mailboxes: [], email: "personal@example.test" },
+      { accountId: "b", label: "Cooper", mailboxes: [], email: "work@example.test" },
     ],
   }),
 }));
@@ -75,16 +83,21 @@ vi.mock("./composer", () => ({
 afterEach(cleanup);
 it("starts with every inbox checked, updates the dock title and composes from the selected account", () => {
   render(<MailNavigation />);
-  expect(screen.getByText(/All Inboxes/)).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "All Inboxes" })).toBeChecked();
   const personal = screen.getByRole("checkbox", {
     name: "personal@example.test",
   }) as HTMLInputElement;
   const work = screen.getByRole("checkbox", { name: "work@example.test" }) as HTMLInputElement;
   expect(personal.checked && work.checked).toBe(true);
   fireEvent.click(personal);
-  expect(screen.getByText(/work@example.test ⌄/)).toBeTruthy();
+  expect(screen.getAllByText("work@example.test")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
   expect(screen.getByText("Compose from b")).toBeTruthy();
   fireEvent.click(work);
-  expect(screen.getByText(/No Inboxes/)).toBeTruthy();
+  expect(screen.getByText("No Inboxes")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "All Inboxes" }));
+  expect(personal.checked && work.checked).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Scheduled" }));
+  expect(screen.getByRole("checkbox", { name: "Scheduled" })).toBeChecked();
+  expect(screen.getByRole("tab", { name: "Decisions" })).toBeTruthy();
 });

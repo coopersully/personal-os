@@ -1,15 +1,24 @@
 import type { MailAddress, MailThreadSummary } from "@personal-os/domain";
+import { decodeHTMLStrict } from "entities";
 import { type ReactNode, useState } from "react";
-import { ActivityIndicator, Modal, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { PageRefreshControl } from "../../components/page-refresh";
-import type { RowAction } from "../../components/row-action-button";
+import { type RowAction, RowActionButton } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
-import { spacing, useTheme } from "../../theme";
+import { spacing, touchTarget, useTheme } from "../../theme";
 import { MailComposer } from "./composer";
 import {
   confirmMailRead,
@@ -20,6 +29,7 @@ import {
 } from "./data";
 import { type ComposeStart, forwardStart, replyStart } from "./draft-logic";
 import { actionsKey, senderName } from "./logic";
+import { MailMessageBody } from "./message-body";
 import { ThreadStewardship } from "./stewardship";
 
 const people = (addresses: MailAddress[]) => addresses.map(senderName).join(", ");
@@ -79,22 +89,62 @@ export function MailReader({
       : []),
     ...(actions ?? []),
   ];
+  const native = Platform.OS === "ios";
+  const replies = offered.filter((action) => action.id === "reply" || action.id === "forward");
+  const toolbar = (actions ?? []).filter(
+    (action) => action.id === "archive" || action.id === "unread",
+  );
+  const extra = (actions ?? []).filter((action) => !toolbar.includes(action));
   const content = (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-      <SheetHeader
-        title="Conversation"
-        onClose={close}
-        trailing={
-          offered.length ? (
-            <RowActions
-              key={inline ? thread.id : actionsKey(offered)}
-              placement="header"
-              label="Conversation actions"
-              actions={offered}
-            />
-          ) : undefined
-        }
-      />
+      {native ? (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: spacing.md,
+            minHeight: 52,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            onPress={close}
+            style={{
+              width: touchTarget,
+              height: touchTarget,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <View style={{ transform: [{ rotate: "180deg" }] }}>
+              <Icon name="chevron" size={24} color={t.ink} />
+            </View>
+          </Pressable>
+          <View style={{ flex: 1 }} />
+          {toolbar.map((action) => (
+            <RowActionButton key={action.id} placement="header" action={action} />
+          ))}
+          {extra.length > 0 && (
+            <RowActions placement="header" label="Conversation actions" actions={extra} />
+          )}
+        </View>
+      ) : (
+        <SheetHeader
+          title="Conversation"
+          onClose={close}
+          trailing={
+            offered.length ? (
+              <RowActions
+                key={inline ? thread.id : actionsKey(offered)}
+                placement="header"
+                label="Conversation actions"
+                actions={offered}
+              />
+            ) : undefined
+          }
+        />
+      )}
       <ScrollView
         alwaysBounceVertical
         refreshControl={
@@ -108,7 +158,7 @@ export function MailReader({
         contentContainerStyle={{ padding: spacing.page, gap: spacing.xl }}
       >
         <Text accessibilityRole="header" style={{ color: t.ink, fontWeight: "700", fontSize: 26 }}>
-          {thread.subject || "No subject"}
+          {decodeHTMLStrict(thread.subject) || "No subject"}
         </Text>
         <ThreadStewardship threadId={thread.id} />
         {messages.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
@@ -140,26 +190,33 @@ export function MailReader({
         )}
         {messages.data?.map((message) => (
           <View key={message.id} style={{ gap: spacing.md }}>
-            <View style={{ gap: 4 }}>
-              <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
-                {senderName(message.from)}
-              </Text>
-              <Text style={{ color: t.secondary, fontSize: 13, lineHeight: 18 }}>
-                {message.from.address}
-                {message.to.length ? `\nTo ${people(message.to)}` : ""}
-                {message.cc.length ? `\nCc ${people(message.cc)}` : ""}
-                {"\n"}
-                {new Date(message.receivedAt).toLocaleString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </Text>
+            <View style={{ gap: spacing.xs }}>
+              <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+                <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
+                  {senderName(message.from)}
+                </Text>
+                <Text style={{ color: t.secondary, fontSize: 13 }}>
+                  {new Date(message.receivedAt).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </Text>
+              </View>
+              {Boolean(message.from.name?.trim()) && (
+                <Text selectable style={{ color: t.secondary, fontSize: 14 }}>
+                  {message.from.address}
+                </Text>
+              )}
+              {message.to.length > 0 && (
+                <Text style={{ color: t.secondary, fontSize: 14 }}>To {people(message.to)}</Text>
+              )}
+              {message.cc.length > 0 && (
+                <Text style={{ color: t.secondary, fontSize: 14 }}>Cc {people(message.cc)}</Text>
+              )}
             </View>
-            <Text selectable style={{ color: t.ink, fontSize: 17, lineHeight: 25 }}>
-              {message.bodyText || "This message has no text content."}
-            </Text>
+            <MailMessageBody source={message.bodyText} html={message.bodyHtml} />
             {message.attachments.map((file) => (
               <View
                 key={file.id}
@@ -177,6 +234,44 @@ export function MailReader({
           </View>
         ))}
       </ScrollView>
+      {native && replies.length > 0 && (
+        <View
+          style={{
+            flexDirection: "row",
+            gap: spacing.sm,
+            paddingHorizontal: spacing.page,
+            paddingVertical: spacing.sm,
+            borderTopWidth: 0.5,
+            borderTopColor: t.line,
+          }}
+        >
+          {replies.map((action) => (
+            <Pressable
+              key={action.id}
+              accessibilityRole="button"
+              accessibilityLabel={action.label}
+              onPress={action.onPress}
+              style={({ pressed }) => ({
+                flex: 1,
+                minHeight: touchTarget,
+                borderRadius: touchTarget / 2,
+                borderColor: t.line,
+                borderWidth: 1,
+                flexDirection: "row",
+                gap: spacing.sm,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <View style={{ transform: [{ scaleX: action.id === "forward" ? -1 : 1 }] }}>
+                <Icon name="reply" color={t.ink} size={17} />
+              </View>
+              <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {composing && <MailComposer start={composing} close={() => setComposing(null)} />}
       {sheet}
     </SafeAreaView>

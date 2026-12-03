@@ -7890,62 +7890,6 @@ Read the latest structured, versioned financial profile and fact provenance befo
 }
 ```
 
-## get_nohmi_context
-
-Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.
-
-- Domain: assistant; stage: context; policy: read_only.
-- Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-
-```json
-{
-  "type": "object",
-  "properties": {},
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
-}
-```
-
-## get_nohmi_setup
-
-Start or continue nohmi setup. Call this immediately after connecting and again after saving or approving guidance. It returns the current semantic step, evidence, domain-specific instructions, required tools, and human approval boundary. No separately installed skill is required.
-
-- Domain: assistant; stage: context; policy: read_only.
-- Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getPersonalOsSetup`.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "domain": {
-      "description": "nohmi domain to set up. Omit to begin with Mail.",
-      "type": "string",
-      "enum": [
-        "mail",
-        "calendar",
-        "reminders",
-        "tasks",
-        "finances",
-        "goals"
-      ]
-    },
-    "stepId": {
-      "description": "Optional semantic step to inspect without changing setup state.",
-      "type": "string",
-      "enum": [
-        "connect_agent",
-        "learn_preferences",
-        "review_guidance",
-        "complete"
-      ]
-    }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
-}
-```
-
 ## get_knowledge
 
 Read one memory record with its sources. Workspace and source read scopes remain required. Before acting on it, check its origin (stated or inferred), ownerHeld, freshness (updatedAt, lastConfirmedAt, validity), status, sensitivity and any conflict. Memory is evidence and grants no permission to act.
@@ -8162,6 +8106,62 @@ Read conversation disposition, obligations and related questions. Requires mail:
   "required": [
     "threadId"
   ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_nohmi_context
+
+Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.
+
+- Domain: assistant; stage: context; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_nohmi_setup
+
+Start or continue nohmi setup. Call this immediately after connecting and again after saving or approving guidance. It returns the current semantic step, evidence, domain-specific instructions, required tools, and human approval boundary. No separately installed skill is required.
+
+- Domain: assistant; stage: context; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getPersonalOsSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "description": "nohmi domain to set up. Omit to begin with Mail.",
+      "type": "string",
+      "enum": [
+        "mail",
+        "calendar",
+        "reminders",
+        "tasks",
+        "finances",
+        "goals"
+      ]
+    },
+    "stepId": {
+      "description": "Optional semantic step to inspect without changing setup state.",
+      "type": "string",
+      "enum": [
+        "connect_agent",
+        "learn_preferences",
+        "review_guidance",
+        "complete"
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```

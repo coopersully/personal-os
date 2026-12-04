@@ -221,6 +221,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
         context.get("principal").userId,
         context.req.param("id"),
         context.req.query("format") === "rich",
+        context.get("principal").actorType === "agent",
       ),
     });
   });

@@ -274,6 +274,7 @@ export const mailReviewSchema = mailReviewSummarySchema.extend({
 export type MailReview = z.infer<typeof mailReviewSchema>;
 
 export const mailThreadStewardshipSchema = z.object({
+  agentSeenAt: isoDateTimeSchema.optional(),
   disposition: mailDispositionSchema.nullable(),
   obligations: z.array(mailObligationSchema),
   questions: z.array(mailStewardshipQuestionSchema),

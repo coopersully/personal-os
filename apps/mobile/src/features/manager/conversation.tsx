@@ -1,5 +1,10 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { nextAgentCheckLabel, splitDecisionReply } from "@personal-os/domain/texting";
+import {
+  formatMailConversation,
+  nextAgentCheckLabel,
+  splitDecisionReply,
+  splitMailConversation,
+} from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect } from "expo-router";
@@ -34,6 +39,7 @@ import {
   type FinanceDecisionReply,
   FinanceDecisions,
 } from "../decisions/finance-decisions";
+import { offerLink } from "../links/pending";
 import {
   decisionPrefix,
   mailChatDraft,
@@ -221,7 +227,9 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
       toast.info("The decision changed. Unlink your draft or link it to the current decision.");
       return;
     }
-    const payload = decisionPrefix(draft.decision) + draft.text.trim();
+    const payload = draft.conversation
+      ? formatMailConversation(draft.conversation, draft.text)
+      : decisionPrefix(draft.decision) + draft.text.trim();
     if (payload.length > 1600) {
       toast.info("Shorten your reply or unlink the decision.");
       return;
@@ -232,7 +240,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     let posting = false;
     let toastId: ReturnType<typeof toast.loading> | undefined;
     try {
-      if (!message.applied) {
+      if (!message.applied && !draft.conversation) {
         const reply = draft.decision ? null : weeklyReply(message.text, draft.weekly, proposals);
         if (reply === "ambiguous" || reply === "stale") {
           toast.info(
@@ -284,6 +292,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
         ...(message.applied ? { recordOnly: true } : {}),
       });
       sent = true;
+      if (draft.conversation) void client.invalidateQueries({ queryKey: ["mail", owner] });
       follow.current = true;
       toast.success(
         message.applied && weeklyReply(message.text, draft.weekly, draft.weekly)
@@ -360,9 +369,12 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           const { body: rawBody, destination } = mine
             ? { body: message.text, destination: null }
             : managerWorkspaceLink(message.text);
-          const { reference, body } = mine
-            ? splitDecisionReply(rawBody)
-            : { reference: null, body: rawBody };
+          const attachment = mine ? splitMailConversation(rawBody) : null;
+          const { reference, body } = attachment?.tag
+            ? { reference: null, body: attachment.body }
+            : mine
+              ? splitDecisionReply(rawBody)
+              : { reference: null, body: rawBody };
           return (
             <View
               key={message.id}
@@ -400,7 +412,27 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                   backgroundColor: mine ? theme.ink : theme.ink + "0C",
                 }}
               >
-                <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
+                {attachment?.tag && (
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={`Open ${attachment.tag.subject}`}
+                    onPress={() =>
+                      attachment.tag && offerLink({ kind: "conversation", id: attachment.tag.id })
+                    }
+                    style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}
+                  >
+                    <Icon name="mail" size={16} color={theme.canvas} />
+                    <Text
+                      numberOfLines={2}
+                      style={{ color: theme.canvas, flexShrink: 1, fontWeight: "600" }}
+                    >
+                      {attachment.tag.subject}
+                    </Text>
+                  </Pressable>
+                )}
+                {!!body && (
+                  <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
+                )}
                 {destination && (
                   <Pressable
                     accessibilityRole="link"
@@ -506,7 +538,33 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           backgroundColor: linked ? theme.canvas : undefined,
         }}
       >
-        {ready && (decision || draft.decision) && (
+        {draft.conversation && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 12,
+              backgroundColor: theme.surface,
+              borderRadius: 14,
+            }}
+          >
+            <Icon name="mail" size={16} color={theme.secondary} />
+            <Text numberOfLines={1} style={{ flex: 1, color: theme.ink, fontWeight: "500" }}>
+              {draft.conversation.subject}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove attached conversation"
+              disabled={sending || !!draft.attempt}
+              onPress={() => buffer.attach(null)}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+            >
+              <Icon name="cancel" size={16} color={theme.secondary} />
+            </Pressable>
+          </View>
+        )}
+        {ready && !draft.conversation && (decision || draft.decision) && (
           <Pressable
             accessibilityRole="button"
             aria-expanded={linked}
@@ -540,7 +598,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </Pressable>
         )}
         {ready && (
-          <Collapsible expanded={linked || !decision}>
+          <Collapsible expanded={!draft.conversation && (linked || !decision)}>
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 1 }}
               keyboardShouldPersistTaps="handled"
@@ -575,14 +633,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Send message"
-            disabled={!ready || sending || !draft.text.trim()}
+            disabled={!ready || sending || (!draft.text.trim() && !draft.conversation)}
             onPress={() => void send()}
             style={{
               width: 44,
               height: 44,
               alignItems: "center",
               justifyContent: "center",
-              opacity: ready && !sending && draft.text.trim() ? 1 : 0.45,
+              opacity: ready && !sending && (draft.text.trim() || draft.conversation) ? 1 : 0.45,
             }}
           >
             <Icon name="send" color={theme.ink} size={26} filled />

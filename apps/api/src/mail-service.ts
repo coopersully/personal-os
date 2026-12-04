@@ -2011,7 +2011,12 @@ export function createMailService({
         size: bytes.length,
       };
     },
-    async listMessages(userId: string, threadId: string, rich = false): Promise<MailMessage[]> {
+    async listMessages(
+      userId: string,
+      threadId: string,
+      rich = false,
+      agentRead = false,
+    ): Promise<MailMessage[]> {
       const records = await db
         .select({
           ...getTableColumns(mailMessages),
@@ -2057,6 +2062,18 @@ export function createMailService({
             }
           });
         }
+      }
+      if (agentRead && first) {
+        await db
+          .update(mailThreads)
+          .set({ agentSeenAt: sql`now()` })
+          .where(
+            and(
+              eq(mailThreads.userId, userId),
+              eq(mailThreads.id, threadId),
+              isNull(mailThreads.deletedAt),
+            ),
+          );
       }
       return records.map((message) => ({
         attachments: message.attachments,

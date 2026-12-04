@@ -25,6 +25,7 @@ function senderColor(address: string, theme: ReturnType<typeof useTheme>) {
 
 export function ThreadRow({
   thread,
+  decision = false,
   wake,
   actions,
   selecting = false,
@@ -33,6 +34,7 @@ export function ThreadRow({
   onSelect,
 }: {
   thread: MailThreadSummary;
+  decision?: boolean;
   wake?: string;
   actions: readonly RowAction[];
   selecting?: boolean;
@@ -66,6 +68,8 @@ export function ThreadRow({
           accessibilityLabel={[
             thread.unread ? "Unread" : "",
             thread.starred ? "Starred" : "",
+            decision ? "Decision needed" : "",
+            thread.agentDiscussedAt ? "Shared in Agent Chat" : "",
             sender,
             subject,
             preview,
@@ -138,6 +142,8 @@ export function ThreadRow({
               >
                 {sender}
               </Text>
+              {decision && <Icon name="hand" size={15} color={accent} />}
+              {thread.agentDiscussedAt && <Icon name="comment" size={15} color={t.secondary} />}
               <Text
                 style={{
                   color: thread.unread ? t.ink : t.secondary,

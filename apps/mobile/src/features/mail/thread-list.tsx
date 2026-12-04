@@ -78,6 +78,9 @@ export function MailThreadList({
     enabled: !!owner && showLists,
     meta: { scopedReadFeedback: true },
   });
+  const decisionThreads = new Set(
+    managed.data?.decisions?.filter((d) => d.state === "open").map((d) => d.threadId),
+  );
   const lists =
     managed.data?.lists
       .filter(
@@ -370,6 +373,7 @@ export function MailThreadList({
             <SwipeConversation actions={rowActions} selecting={selecting}>
               <ThreadRow
                 thread={item}
+                decision={decisionThreads.has(item.id)}
                 wake={
                   snoozed && item.snoozedUntil
                     ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)

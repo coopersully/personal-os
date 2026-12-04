@@ -1,7 +1,9 @@
 import { idSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { AppError } from "../errors.js";
 import type { createLocalManagerDemo } from "../local-manager-demo.js";
+import { discussedThreadId } from "../mail-chat-context.js";
 import type { createTextingAgentService } from "../texting-agent-service.js";
 import type { createTextingService } from "../texting-service.js";
 import type { AppEnv } from "../types.js";
@@ -79,6 +81,12 @@ export function registerManagerConversationRoutes(
         workspace: z.literal("mail").optional(),
       }),
     );
+    if (
+      input.workspace === "mail" &&
+      discussedThreadId(input.text) &&
+      !principal.scopes.has("mail:read")
+    )
+      throw new AppError("forbidden", "Mail access is required to attach a conversation.");
     return c.json(
       local && (await local.available(principal.userId))
         ? await local.post(

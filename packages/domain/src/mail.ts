@@ -116,6 +116,7 @@ export const mailRecipientInputSchema = z.object({
 export type MailRecipientInput = z.infer<typeof mailRecipientInputSchema>;
 
 export const mailThreadSchema = z.object({
+  agentDiscussedAt: isoDateTimeSchema.optional(),
   accountId: idSchema,
   bodyText: z.string(),
   from: mailAddressSchema,

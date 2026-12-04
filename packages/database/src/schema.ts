@@ -1282,6 +1282,8 @@ export const mailThreads = pgTable(
     to: jsonb("to_addresses").$type<MailAddress[]>().notNull().default([]),
     remoteMailboxIds: jsonb("remote_mailbox_ids").$type<string[]>().notNull().default([]),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    agentSeenAt: timestamp("agent_seen_at", { withTimezone: true }),
+    agentDiscussedAt: timestamp("agent_discussed_at", { withTimezone: true }),
     messageCount: integer("message_count").notNull().default(1),
     unread: boolean("unread").notNull().default(false),
     starred: boolean("starred").notNull().default(false),

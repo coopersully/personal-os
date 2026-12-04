@@ -15,6 +15,7 @@ import { createManagedMailListSchema, upsertManagedMailDecisionSchema } from "@p
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import type { ConnectedMailGateway } from "./connector-service.js";
+import { recordMailDiscussion } from "./mail-chat-context.js";
 import { createMailService } from "./mail-service.js";
 import type { Principal } from "./types.js";
 
@@ -460,6 +461,35 @@ describe.sequential("managed Mail", () => {
     expect(await service.managed.getDecision(owner.userId, thread.id)).toBe(null);
     await expect(service.managed.link(owner, list.id, msg.id)).rejects.toMatchObject({
       code: "not_found",
+    });
+  });
+  it("records sharing and agent reads independently and only for the conversation owner", async () => {
+    const { thread } = await fixture();
+    const read = () =>
+      client.db.query.mailThreads.findFirst({ where: eq(mailThreads.id, thread.id) });
+    const share = (userId: string) =>
+      client.db.transaction((tx) =>
+        recordMailDiscussion(
+          tx,
+          userId,
+          `Mail conversation: Review this [mail-thread:${thread.id}]`,
+        ),
+      );
+    await service.listMessages(owner.userId, thread.id);
+    await expect(share(other.userId)).rejects.toMatchObject({ code: "not_found" });
+    await expect(read()).resolves.toMatchObject({ agentDiscussedAt: null, agentSeenAt: null });
+    await share(owner.userId);
+    await expect(service.getThread(owner.userId, thread.id)).resolves.toMatchObject({
+      agentDiscussedAt: expect.any(String),
+    });
+    await expect(service.listMessages(other.userId, thread.id, false, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect((await read())?.agentSeenAt).toBeNull();
+    await service.listMessages(owner.userId, thread.id, false, true);
+    await expect(read()).resolves.toMatchObject({
+      agentSeenAt: expect.any(Date),
+      updatedAt: thread.updatedAt,
     });
   });
 });

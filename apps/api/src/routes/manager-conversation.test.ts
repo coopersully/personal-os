@@ -25,6 +25,17 @@ it("opens only a ready owner transcript and never accepts an alternate owner or 
     agent: { status, postMessage },
   });
   const path = "/v1/manager/conversation";
+  const attached = await app.request(path + "/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: userId,
+      workspace: "mail",
+      text: `Mail conversation: Friday [mail-thread:${userId}]`,
+    }),
+  });
+  expect(attached.status).toBe(403);
+  expect(postMessage).not.toHaveBeenCalled();
   const locked = await app.request(path);
   expect(await locked.json()).toMatchObject({ ready: false, local: false, messages: [] });
   expect(locked.headers.get("Cache-Control")).toBe("no-store");

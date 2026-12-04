@@ -39,6 +39,7 @@ import {
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import { recordMailDiscussion } from "./mail-chat-context.js";
 import {
   lockTextingOwner,
   publicTextingRun,
@@ -151,6 +152,7 @@ export function createTextingAgentService(options: {
           throw new AppError("conflict", "This message identifier is already in use.");
         return { id: previous.id };
       }
+      if (input.workspace === "mail") await recordMailDiscussion(tx, principal.userId, input.text);
       await tx.insert(textMessages).values({
         id: input.id,
         userId: principal.userId,

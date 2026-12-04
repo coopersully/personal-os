@@ -1,5 +1,6 @@
 import type { MailAddress, MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
+import { router } from "expo-router";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -21,10 +22,12 @@ import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { mailChatDraft } from "../manager/conversation-draft";
 import { MailComposer } from "./composer";
 import {
   confirmMailRead,
   retryMailRead,
+  useMail,
   useMailAccounts,
   useMailMessages,
   useMailStewardship,
@@ -88,6 +91,7 @@ function ConversationReader({
   const accounts = useMailAccounts();
   // Shared with the findings section below; here only so a pull re-reads it with the messages.
   const found = useMailStewardship(thread.id);
+  const agentSeenAt = found.data?.agentSeenAt;
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
   // A failed/empty read leaves the flag alone. Marking unread manually in this sheet
@@ -119,6 +123,24 @@ function ConversationReader({
         },
       ]
     : [];
+  const { owner } = useMail();
+  const discuss: RowAction = {
+    id: "discuss",
+    label: "Discuss with agent",
+    icon: "comment",
+    onPress: () => {
+      if (
+        !mailChatDraft
+          .forOwner(owner)
+          .attach({ id: thread.id, subject: decodeHTMLStrict(thread.subject) || "No subject" })
+      ) {
+        toast.info("Finish sending your Mail chat message first.");
+        return;
+      }
+      close();
+      router.navigate("/mail/chat");
+    },
+  };
   const offered: readonly RowAction[] = [
     ...(compose && loaded?.length && own
       ? [
@@ -140,6 +162,7 @@ function ConversationReader({
           },
         ]
       : []),
+    discuss,
     ...groupAction,
     ...(actions ?? []),
   ];
@@ -148,7 +171,7 @@ function ConversationReader({
   const toolbar = (actions ?? []).filter(
     (action) => action.id === "archive" || action.id === "unread",
   );
-  const extra = (actions ?? []).filter((action) => !toolbar.includes(action));
+  const extra = [discuss, ...(actions ?? []).filter((action) => !toolbar.includes(action))];
   const content = (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
       <View style={{ flex: 1 }}>
@@ -232,12 +255,26 @@ function ConversationReader({
             ...(native && { paddingTop: 68, paddingBottom: replies.length ? 84 : 24 }),
           }}
         >
-          <Text
-            accessibilityRole="header"
-            style={{ color: t.ink, fontWeight: "700", fontSize: 26 }}
-          >
-            {decodeHTMLStrict(thread.subject) || "No subject"}
-          </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text
+              accessibilityRole="header"
+              style={{ flex: 1, color: t.ink, fontWeight: "700", fontSize: 26 }}
+            >
+              {decodeHTMLStrict(thread.subject) || "No subject"}
+            </Text>
+            {agentSeenAt && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Seen by agent"
+                onPress={() =>
+                  toast.info(`Seen by agent · ${new Date(agentSeenAt).toLocaleString()}`)
+                }
+                style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+              >
+                <Icon name="agent" size={17} color={t.secondary} />
+              </Pressable>
+            )}
+          </View>
           <ThreadStewardship threadId={thread.id} />
           {messages.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
           {messages.isError && !messages.data && (
@@ -384,12 +421,12 @@ function ConversationReader({
                     {action.label}
                   </Text>
                 </Pressable>
-                {action.id === "reply" && groupAction.length > 0 && (
+                {action.id === "reply" && (
                   <RowActions
                     placement="header"
                     chevron
-                    label="Choose reply recipients"
-                    actions={[action, ...groupAction]}
+                    label="Reply and conversation options"
+                    actions={[action, ...groupAction, discuss]}
                   />
                 )}
               </GlassSurface>

@@ -1170,6 +1170,13 @@
       "when": 1794585600019,
       "tag": "0159_mail_message_html",
       "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1794585600020,
+      "tag": "0160_mail_agent_context",
+      "breakpoints": true
     }
   ]
 }

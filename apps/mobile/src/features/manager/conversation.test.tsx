@@ -8,7 +8,7 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
 import { ManagerConversation } from "./conversation";
-import { resetManagerDraft } from "./conversation-draft";
+import { mailChatDraft, resetManagerDraft } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
 
 vi.mock("react", async () => {
@@ -527,5 +527,30 @@ it("opens the Mail transcript and sends with Mail context independently of Today
     expect(h.post).toHaveBeenCalledWith(
       expect.objectContaining({ workspace: "mail", text: "Which messages need my reply?" }),
     ),
+  );
+});
+
+it.each([
+  "",
+  "What should I do?",
+])("sends an attached conversation with optional note %s", async (note) => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  mailChatDraft.forOwner("owner").attach({ id, subject: "Friday board packet" });
+  mount(true, "mail");
+  await ready();
+  expect(screen.getByRole("button", { name: "Remove attached conversation" })).toBeEnabled();
+  type("temporary");
+  type(note);
+  submit();
+  await waitFor(() =>
+    expect(h.post).toHaveBeenCalledWith({
+      id: "request-id",
+      workspace: "mail",
+      text: `Mail conversation: Friday board packet [mail-thread:${id}]${note ? "\n\n" + note : ""}`,
+    }),
+  );
+  expect(h.run).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
   );
 });

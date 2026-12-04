@@ -151,7 +151,7 @@ selected during setup and individually switchable afterward. A list has a title,
 linked messages, read state, and last meaningful update. Custom lists expire after 30 days by
 default and may be kept permanently. Opening a list acknowledges its current contents; harmless
 maintenance retries do not make it unread. Expiration removes the grouping while retaining the
-underlying mail. Waiting for follow-up is a local tag. An enabled waiting list hides those threads
+underlying mail. On iPhone, a horizontally scrolling row beneath the inbox selector starts with All and includes each enabled, unexpired review list. Selecting a list filters conversations within the selected accounts and folder. Waiting for follow-up is a local tag. An enabled waiting list hides those threads
 from the normal nohmi inbox without archiving at the provider. A reply that requires a decision or
 an overdue follow-up brings the thread back. Receipts, deliveries, and promotions can be filed
 quietly; exceptional action or a consequential deadline can supersede the routine classification.
@@ -160,7 +160,7 @@ Each decision explains why it matters, links to the evidence, and can offer seve
 in the person's voice. The person can switch candidates, edit one, or write and send their own reply
 inside the card. Unknown details can be filled inline with text, date, or time fields or an original
 phrase. Sending requires a complete reviewed reply for current evidence and recipients. Chat can
-reference a specific decision and request another candidate. Snoozing defaults to tomorrow and
+reference a specific decision and request another candidate. On iPhone, Mail presents one decision at a time. Previous and next let the person browse without answering. The footer configures the proposed reply and the left-swipe action. Swiping right sends the displayed reply, and swiping left applies the selected deferral or disposition. Snoozing defaults to tomorrow, supports a chosen number of local calendar days, and
 preserves edits. A new consequence that cannot wait breaks that snooze. The secondary permanent
 dismissal applies to that decision. Repeated similar dismissals may prompt a suggested preference
 that only takes effect after acceptance.

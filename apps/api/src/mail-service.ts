@@ -531,7 +531,16 @@ export function createMailService({
         sql`${mailThreads.remoteMailboxIds} @> ${JSON.stringify([mailbox.remoteMailboxId])}::jsonb`,
       );
     }
-    if (query.mailboxRole === "inbox" && !query.query) {
+    if (query.listId) {
+      conditions.push(sql`exists (
+        select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
+        join mail_messages m on m.id=links.message_id
+        join calendar_accounts a on a.id=${mailThreads.accountId} and a.user_id=l.user_id and a.mail_enabled
+        where l.id=${query.listId} and l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
+          and (l.expires_at is null or l.expires_at > ${now()})
+      )`);
+    }
+    if (query.mailboxRole === "inbox" && !query.query && !query.listId) {
       conditions.push(sql`not exists (
         select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
         join mail_messages m on m.id=links.message_id

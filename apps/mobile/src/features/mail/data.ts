@@ -47,6 +47,7 @@ export function useMailThreads(
   search: string,
   accountIds: string[] = [],
   enabled = true,
+  listId?: string,
 ) {
   const { api, owner } = useMail();
   const typed = search.trim();
@@ -64,13 +65,19 @@ export function useMailThreads(
       target,
       query,
       ...(accountIds.length || !enabled ? [accountIds] : []),
+      ...(listId ? [{ listId }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
     ],
     meta,
     enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
     queryFn: async ({ pageParam }) => {
-      const pagination = { limit: MAIL_PAGE_SIZE, ...(query ? { query } : {}), ...pageParam };
+      const pagination = {
+        limit: MAIL_PAGE_SIZE,
+        ...(listId ? { listId } : {}),
+        ...(query ? { query } : {}),
+        ...pageParam,
+      };
       if (scope.kind === "scheduled") {
         const pages = await Promise.all(
           scope.mailboxIds.map((mailboxId) =>

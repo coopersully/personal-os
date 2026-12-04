@@ -6,12 +6,13 @@ import type {
 import { managedReplyText } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { PanResponder, Text, View } from "react-native";
+import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
-import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Field } from "../../components/forms/form-rows";
-import { useTheme } from "../../theme";
+import { Icon } from "../../components/icons";
+import { RowActions } from "../../components/row-actions";
+import { useTheme, workspaceColor } from "../../theme";
 import { useMail, useMailThreadRead } from "../mail/data";
 import { MailReader } from "../mail/reader";
 import { managerDraft } from "../manager/conversation-draft";
@@ -24,28 +25,76 @@ const ownReply = (): ManagedMailCandidate => ({
   label: "Write my own",
   segments: [{ kind: "freeform", value: "", label: "Your reply" }],
 });
+export type ReplyConfiguration = {
+  candidates: ManagedMailCandidate[];
+  selected: string;
+  editing: boolean;
+  dirty: boolean;
+  revision: number;
+  left: "tomorrow" | "custom" | "resolve" | "dismiss";
+  days: string;
+};
 export function MailReplyCard({
   decision,
-  moreActions,
+  configurations,
+  onPending,
   replyRef,
   refresh,
 }: {
   decision: ManagedMailDecision;
-  moreActions: React.ReactNode;
+  configurations: Map<string, ReplyConfiguration>;
+  onPending: (pending: boolean) => void;
   replyRef?: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
 }) {
   const { api, timeZone, owner } = useMail();
   const theme = useTheme();
-  const [candidates, setCandidates] = useState(decision.candidates);
-  const [selected, setSelected] = useState(decision.candidates[0]?.id ?? ownId);
-  const [editing, setEditing] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [revision, setRevision] = useState(decision.version);
+  const saved = configurations.get(decision.threadId);
+  const initial = saved?.dirty || saved?.revision === decision.version ? saved : undefined;
+  const [candidates, setCandidates] = useState(initial?.candidates ?? decision.candidates);
+  const [selected, setSelected] = useState(
+    initial?.selected ?? decision.candidates[0]?.id ?? ownId,
+  );
+  const [editing, setEditing] = useState(initial?.editing ?? false);
+  const [dirty, setDirty] = useState(initial?.dirty ?? false);
+  const [revision, setRevision] = useState(initial?.revision ?? decision.version);
   const [pending, setPending] = useState(false);
   const [thread, setThread] = useState<MailThreadSummary | null>(null);
   const readThread = useMailThreadRead();
   const busy = useRef(false);
+  const [left, setLeft] = useState<ReplyConfiguration["left"]>(initial?.left ?? "tomorrow");
+  const [days, setDays] = useState(initial?.days ?? "3");
+  const duration = left === "custom" ? Number(days) : 1;
+  const leftReady = left !== "custom" || (/^\d+$/.test(days) && duration >= 1 && duration <= 365);
+  const leftLabel = {
+    tomorrow: "Tomorrow",
+    custom: leftReady ? `In ${duration} ${duration === 1 ? "day" : "days"}` : "Snooze",
+    resolve: "Handled",
+    dismiss: "Dismiss",
+  }[left];
+  const cardWidth = useRef(360);
+  const drag = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    configurations.set(decision.threadId, {
+      candidates,
+      selected,
+      editing,
+      dirty,
+      revision,
+      left,
+      days,
+    });
+  }, [
+    configurations,
+    decision.threadId,
+    candidates,
+    selected,
+    editing,
+    dirty,
+    revision,
+    left,
+    days,
+  ]);
   const choices = candidates.some((c) => c.id === ownId) ? candidates : [...candidates, ownReply()];
   const active = choices.find((c) => c.id === selected) ?? choices[0] ?? ownReply();
   const body = managedReplyText(active);
@@ -83,6 +132,7 @@ export function MailReplyCard({
     if (busy.current || (action === "send" && !canSend)) return;
     busy.current = true;
     setPending(true);
+    onPending(true);
     const id = toast.loading(action === "send" ? "Sending reply…" : "Saving decision…");
     try {
       let version = revision;
@@ -106,13 +156,14 @@ export function MailReplyCard({
         await api.updateManagedMailDecision(decision.threadId, {
           expectedVersion: version,
           action,
+          ...(action === "snooze" && duration !== 1 ? { days: duration } : {}),
         });
       await refresh();
       toast.success(
         {
           save: "Draft saved",
           send: "Reply sent",
-          snooze: "Hidden until tomorrow",
+          snooze: duration === 1 ? "Hidden until tomorrow" : `Snoozed for ${duration} days`,
           dismiss: "Decision dismissed",
           resolve: "Marked as handled",
         }[action],
@@ -129,48 +180,69 @@ export function MailReplyCard({
     } finally {
       busy.current = false;
       setPending(false);
+      onPending(false);
+      drag.setValue(0);
     }
   }
+  const defer = () => {
+    if (leftReady) void act(left === "resolve" || left === "dismiss" ? left : "snooze");
+  };
+  const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
   const pan = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
-      !pending && Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      !pending && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+    onPanResponderMove: (_, g) => drag.setValue(g.dx),
+    onPanResponderTerminate: restore,
     onPanResponderRelease: (_, g) => {
-      if (g.dx < -72) void act("snooze");
-      if (g.dx > 72 && canSend) void act("send");
+      if (
+        Math.abs(g.dx) < 88 ||
+        Math.abs(g.dy) * 1.4 > Math.abs(g.dx) ||
+        (g.dx < 0 ? !leftReady : !canSend)
+      )
+        return restore();
+      Animated.timing(drag, {
+        toValue: Math.sign(g.dx) * (cardWidth.current + 24),
+        duration: 160,
+        useNativeDriver: false,
+      }).start();
+      if (g.dx < 0) defer();
+      else if (canSend) void act("send");
     },
   });
+  const accent = workspaceColor(theme, "mail");
   return (
-    <View
+    <Animated.View
       {...pan.panHandlers}
-      style={{ padding: 14, gap: 8, backgroundColor: theme.surface, borderRadius: 14 }}
+      onLayout={(e) => {
+        cardWidth.current = e.nativeEvent.layout.width;
+      }}
+      style={{
+        padding: 18,
+        gap: 12,
+        borderRadius: 18,
+        backgroundColor: theme.surface,
+        borderWidth: 1,
+        borderColor: theme.line,
+        transform: [
+          { translateX: drag },
+          {
+            rotate: drag.interpolate({
+              inputRange: [-180, 0, 180],
+              outputRange: ["-5deg", "0deg", "5deg"],
+              extrapolate: "clamp",
+            }),
+          },
+        ],
+      }}
     >
-      <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
-          <Text accessibilityRole="header" style={{ flex: 1, color: theme.ink, fontWeight: "600" }}>
-            {decision.title}
-          </Text>
-          {moreActions}
-        </View>
-        <Text style={{ color: theme.ink }}>{decision.summary}</Text>
-        <Text style={{ color: theme.secondary }}>{decision.evidence}</Text>
-        {!replyRef && (
-          <Action
-            label="Ask agent about this decision"
-            onPress={() => {
-              managerDraft.forOwner(owner).link({
-                key: `mail-decision:${decision.threadId}@${decision.version}`,
-                id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
-                label: decision.title,
-              });
-              router.push("/agent-chat");
-            }}
-          />
-        )}
-        <Action
-          label="Open source conversation"
-          onPress={() => void readThread(decision.threadId).then(setThread)}
-        />
-      </View>
+      <Text
+        accessibilityRole="header"
+        style={{ color: theme.ink, fontSize: 24, fontWeight: "700" }}
+      >
+        {decision.title}
+      </Text>
+      <Text style={{ color: theme.ink, fontSize: 16, lineHeight: 22 }}>{decision.summary}</Text>
+      <Text style={{ color: theme.secondary }}>{decision.evidence}</Text>
       {dirty && revision !== decision.version && (
         <View>
           <Text style={{ color: theme.secondary }}>
@@ -194,29 +266,29 @@ export function MailReplyCard({
           close={() => setThread(null)}
         />
       )}
-      <EnumChoice
-        label="Reply"
-        value={active.id}
-        options={choices.map((c) => ({ value: c.id, label: c.label }))}
-        onChange={(v) => {
-          setSelected(v);
-          setEditing(false);
+      <View
+        style={{
+          borderTopWidth: 1,
+          borderColor: theme.line,
+          paddingTop: 14,
+          gap: 8,
+          minHeight: 110,
         }}
-        disabled={pending}
-      />
-      {decision.recipients.length > 0 && (
-        <Text style={{ color: theme.secondary }}>To {decision.recipients.join(", ")}</Text>
-      )}
-      <Text style={{ color: theme.ink }}>
-        {managedReplyText({
-          ...active,
-          segments: active.segments.map((s) =>
-            s.value || s.kind === "text"
-              ? s
-              : { ...s, kind: "text", value: `[${s.label ?? s.kind}]` },
-          ),
-        })}
-      </Text>
+      >
+        {decision.recipients.length > 0 && (
+          <Text style={{ color: theme.secondary }}>To {decision.recipients.join(", ")}</Text>
+        )}
+        <Text style={{ color: theme.ink }}>
+          {managedReplyText({
+            ...active,
+            segments: active.segments.map((s) =>
+              s.value || s.kind === "text"
+                ? s
+                : { ...s, kind: "text", value: `[${s.label ?? s.kind}]` },
+            ),
+          })}
+        </Text>
+      </View>
       {active.segments.map((s, i) => {
         const label =
           s.label ||
@@ -260,33 +332,158 @@ export function MailReplyCard({
           />
         );
       })}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
-        <Action label="Tomorrow" disabled={pending} onPress={() => void act("snooze")} />
-        <CardActionsDropdown
-          label="More deferral options"
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          borderTopWidth: 1,
+          borderColor: theme.line,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <EnumChoice
+            label="Reply"
+            value={active.id}
+            options={choices.map((c) => ({ value: c.id, label: c.label }))}
+            onChange={(v) => {
+              setSelected(v);
+              setEditing(false);
+            }}
+            disabled={pending}
+          />
+        </View>
+        <RowActions
+          label="Reply options"
+          placement="header"
           actions={[
             {
-              id: "dismiss",
-              label: "Not important · Dismiss permanently",
-              icon: "chevron",
-              disabled: pending,
-              onPress: () => void act("dismiss"),
+              id: "source",
+              label: "Open source conversation",
+              icon: "mail",
+              onPress: () => void readThread(decision.threadId).then(setThread),
             },
+            ...(!replyRef
+              ? [
+                  {
+                    id: "ask",
+                    label: "Ask agent about this decision",
+                    icon: "comment" as const,
+                    onPress: () => {
+                      managerDraft.forOwner(owner).link({
+                        key: `mail-decision:${decision.threadId}@${decision.version}`,
+                        id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
+                        label: decision.title,
+                      });
+                      router.push("/agent-chat");
+                    },
+                  },
+                ]
+              : []),
             {
-              id: "resolve",
-              label: "Already handled",
-              icon: "chevron",
+              id: "edit",
+              label: "Edit reply",
+              icon: "edit",
               disabled: pending,
-              onPress: () => void act("resolve"),
+              onPress: () => setEditing(true),
             },
+            ...(dirty
+              ? [
+                  {
+                    id: "save",
+                    label: "Save draft",
+                    icon: "check" as const,
+                    disabled: pending,
+                    onPress: () => void act("save"),
+                  },
+                ]
+              : []),
           ]}
         />
-        {active.segments.some((s) => s.kind === "text") && !editing && (
-          <Action label="Edit" disabled={pending} onPress={() => setEditing(true)} />
-        )}
-        {dirty && <Action label="Save draft" disabled={pending} onPress={() => void act("save")} />}
-        <Action label="Send" disabled={pending || !canSend} onPress={() => void act("send")} />
       </View>
-    </View>
+      {left === "custom" && (
+        <Field
+          label="Days (1–365)"
+          keyboardType="number-pad"
+          value={days}
+          maxLength={3}
+          editable={!pending}
+          onChangeText={setDays}
+        />
+      )}
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <View
+          style={{
+            flex: 1,
+            flexDirection: "row",
+            backgroundColor: theme.canvas,
+            borderRadius: 12,
+            alignItems: "center",
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            disabled={pending || !leftReady}
+            onPress={defer}
+            style={{ flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center" }}
+          >
+            <Text style={{ color: theme.ink, fontWeight: "600" }}>{leftLabel}</Text>
+          </Pressable>
+          <RowActions
+            chevron
+            placement="header"
+            label="Configure left swipe"
+            actions={(
+              [
+                {
+                  id: "tomorrow",
+                  label: "Tomorrow",
+                  icon: "clock",
+                  onPress: () => setLeft("tomorrow"),
+                },
+                {
+                  id: "custom",
+                  label: "Snooze for a number of days",
+                  icon: "clock",
+                  onPress: () => setLeft("custom"),
+                },
+                {
+                  id: "resolve",
+                  label: "Already handled",
+                  icon: "check",
+                  onPress: () => setLeft("resolve"),
+                },
+                {
+                  id: "dismiss",
+                  label: "Dismiss permanently",
+                  icon: "trash",
+                  destructive: true,
+                  onPress: () => setLeft("dismiss"),
+                },
+              ] as const
+            ).map((a) => ({ ...a, disabled: pending }))}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Send"
+          disabled={pending || !canSend}
+          onPress={() => void act("send")}
+          style={{
+            flex: 1,
+            minHeight: 46,
+            borderRadius: 12,
+            backgroundColor: accent,
+            opacity: pending || !canSend ? 0.4 : 1,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+          }}
+        >
+          <Text style={{ color: theme.canvas, fontWeight: "700" }}>Send</Text>
+          <Icon name="chevron" size={15} color={theme.canvas} />
+        </Pressable>
+      </View>
+    </Animated.View>
   );
 }

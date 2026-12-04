@@ -1,8 +1,8 @@
 import type { MailThreadSummary } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
@@ -14,6 +14,7 @@ import { MailAttention } from "./attention";
 import { MailComposer } from "./composer";
 import {
   confirmMailRead,
+  managedMailKey,
   retryMailRead,
   useMail,
   useMailAccounts,
@@ -69,12 +70,29 @@ export function MailThreadList({
   const { mailSearch = "" } = useLocalSearchParams<{ mailSearch?: string }>();
   const controls = useContext(InboxControls);
   const inboxFilter = !onBack ? controls?.accountIds : undefined;
+  const { timeZone, owner, api } = useMail();
+  const showLists = !!controls && !onBack;
+  const managed = useQuery({
+    queryKey: managedMailKey(owner),
+    queryFn: () => api.getManagedMailState(),
+    enabled: !!owner && showLists,
+    meta: { scopedReadFeedback: true },
+  });
+  const lists =
+    managed.data?.lists
+      .filter(
+        (list) => list.enabled && (!list.expiresAt || Date.parse(list.expiresAt) > Date.now()),
+      )
+      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
+  const [chosenList, chooseList] = useState<string>();
+  const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
   const emptyFilter = inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
     browser?.query ?? mailSearch,
     browser?.accountIds ?? inboxFilter,
     !emptyFilter,
+    list?.id,
   );
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
@@ -83,7 +101,6 @@ export function MailThreadList({
   const reading = useRef(0);
   useMailRevalidation();
   const triage = useMailTriage();
-  const { timeZone, owner } = useMail();
   const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
   const [nativeWriting, setNativeWriting] = useState(false);
@@ -153,6 +170,7 @@ export function MailThreadList({
     Promise.all([
       ...(!emptyFilter ? [confirmMailRead(threads.refetch())] : []),
       confirmMailRead(accounts.refetch()),
+      ...(showLists ? [confirmMailRead(managed.refetch())] : []),
       ...(scope.kind === "drafts" && !emptyFilter
         ? [
             cache.refetchQueries(
@@ -219,7 +237,51 @@ export function MailThreadList({
                 )
               )}
             </View>
-            {localDrafts}
+            {showLists && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8, alignItems: "center", paddingVertical: 4 }}
+              >
+                {[{ id: "", title: "All" }, ...lists].map((option) => {
+                  const active = option.id === (list?.id ?? "");
+                  return (
+                    <Pressable
+                      key={option.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={option.title}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        chooseList(option.id);
+                        setSelected([]);
+                      }}
+                      style={{ minHeight: 44, justifyContent: "center" }}
+                    >
+                      <View
+                        style={{
+                          borderRadius: 18,
+                          backgroundColor: active ? t.ink : t.surface,
+                          paddingVertical: 7,
+                          paddingHorizontal: 14,
+                        }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 14,
+                            fontWeight: "600",
+                            color: active ? t.canvas : t.ink,
+                          }}
+                        >
+                          {option.title}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+            {!list && localDrafts}
             {scope.kind === "mailbox" && (
               <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
                 {scope.account}
@@ -299,7 +361,7 @@ export function MailThreadList({
               </SettingsAccentProvider>
             )}
             {/* The selection bar and search results own this space while they are showing. */}
-            {inbox && !selecting && !query && <MailAttention onOpen={openThread} />}
+            {inbox && !list && !selecting && !query && <MailAttention onOpen={openThread} />}
           </View>
         }
         renderItem={({ item }) => {
@@ -335,7 +397,10 @@ export function MailThreadList({
           <View
             style={{ padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }}
           >
-            {scope.kind === "drafts" && !emptyFilter && !threads.isError ? null : emptyFilter ? (
+            {scope.kind === "drafts" &&
+            !list &&
+            !emptyFilter &&
+            !threads.isError ? null : emptyFilter ? (
               <Text style={{ color: t.secondary }}>Select an inbox to see its conversations.</Text>
             ) : searching ? null : threads.isPending ? (
               <ActivityIndicator accessibilityLabel={`Loading ${title}`} />
@@ -353,24 +418,28 @@ export function MailThreadList({
                 <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
                   {query
                     ? "No matching messages"
-                    : unconnected
-                      ? "Your inbox starts here"
-                      : scope.kind === "inbox"
-                        ? "You’re all caught up"
-                        : snoozed
-                          ? "Nothing is snoozed"
-                          : `No messages in ${title}`}
+                    : list
+                      ? `No conversations in ${list.title}`
+                      : unconnected
+                        ? "Your inbox starts here"
+                        : scope.kind === "inbox"
+                          ? "You’re all caught up"
+                          : snoozed
+                            ? "Nothing is snoozed"
+                            : `No messages in ${title}`}
                 </Text>
                 <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
                   {query
                     ? "Try another search."
-                    : unconnected
-                      ? "Connect a mailbox in Settings to see your messages."
-                      : scope.kind === "inbox"
-                        ? "New messages will appear here."
-                        : snoozed
-                          ? "Conversations you snooze wait here until they return."
-                          : "Messages in this mailbox will appear here."}
+                    : list
+                      ? "Choose another list or inbox."
+                      : unconnected
+                        ? "Connect a mailbox in Settings to see your messages."
+                        : scope.kind === "inbox"
+                          ? "New messages will appear here."
+                          : snoozed
+                            ? "Conversations you snooze wait here until they return."
+                            : "Messages in this mailbox will appear here."}
                 </Text>
               </>
             )}

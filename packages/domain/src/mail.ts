@@ -227,6 +227,7 @@ export const mailCalendarCommitmentIntakeSchema = z
 export type MailCalendarCommitmentIntake = z.infer<typeof mailCalendarCommitmentIntakeSchema>;
 
 export const mailListQuerySchema = z.object({
+  listId: idSchema.optional(),
   accountIds: z
     .string()
     .transform((value) => value.split(",").filter(Boolean))

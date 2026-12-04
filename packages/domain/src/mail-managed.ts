@@ -123,7 +123,12 @@ export const updateManagedMailDecisionSchema = z.discriminatedUnion("action", [
     ),
   }),
   z.object({
-    action: z.enum(["dismiss", "snooze", "resolve"]),
+    action: z.literal("snooze"),
+    days: z.int().min(1).max(365).optional(),
+    expectedVersion: z.int().positive(),
+  }),
+  z.object({
+    action: z.enum(["dismiss", "resolve"]),
     expectedVersion: z.int().positive(),
   }),
 ]);

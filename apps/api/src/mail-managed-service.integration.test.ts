@@ -164,6 +164,17 @@ describe.sequential("managed Mail", () => {
     expect((await card())?.sourceThreadRevision).toBe(read.updatedAt);
     await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
   });
+  it("snoozes for local calendar days across the spring clock change", async () => {
+    const { thread, input } = await fixture();
+    const card = await service.managed.upsert(owner, thread.id, input);
+    const snoozed = await service.managed.change(owner.userId, thread.id, {
+      action: "snooze",
+      expectedVersion: card.version,
+      days: 3,
+    });
+    expect(snoozed.snoozedUntil).toBe("2026-03-10T04:00:00.000Z");
+    await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
+  });
   it("keeps active local list membership and expiry independent of the provider inbox", async () => {
     const { thread, msg, input } = await fixture();
     const { lists } = await service.managed.state(owner.userId);
@@ -182,10 +193,17 @@ describe.sequential("managed Mail", () => {
     expect(
       await service.listThreads(owner.userId, { mailboxRole: "inbox", query: "Review", limit: 10 }),
     ).toHaveLength(1);
+    const filter = { listId: waiting.id, mailboxRole: "inbox" as const, limit: 10 };
+    expect((await service.listThreads(owner.userId, filter)).map((t) => t.id)).toEqual([thread.id]);
+    expect(await service.listThreads(other.userId, filter)).toEqual([]);
+    expect(
+      await service.listThreads(owner.userId, { ...filter, accountIds: [randomUUID()] }),
+    ).toEqual([]);
     await expect(service.managed.link(other, waiting.id, msg.id)).rejects.toMatchObject({
       code: "not_found",
     });
     await service.managed.updateList(owner, waiting.id, { enabled: false });
+    expect(await service.listThreads(owner.userId, filter)).toEqual([]);
     expect((await service.navigationCounts(owner.userId)).all).toBe(1);
     const custom = await service.managed.createList(
       agent,

@@ -11,7 +11,7 @@ import { touchTarget, useTheme } from "../theme";
 import { icons, menuIcons } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
 /** One direct action; multiple actions use the system dropdown. */
-export function RowActions({ label, actions, placement }: RowActionsProps) {
+export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
   const t = useTheme();
   const ordered = [
     ...actions.filter((a) => !a.destructive),
@@ -51,7 +51,7 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
               }),
             ]}
           >
-            ⋮
+            {chevron ? "⌄" : "⋮"}
           </Text>
         }
       >

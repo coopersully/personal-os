@@ -26,7 +26,7 @@ import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
-import { MailReplyCard } from "./mail-reply-card";
+import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
 
 export {
@@ -81,7 +81,11 @@ export function FinanceDecisions(props: Props) {
   );
 }
 
-export function WorkspaceDecisions({
+export function WorkspaceDecisions(props: Props) {
+  const { owner } = useFinance();
+  return <DecisionQueue key={owner} {...props} />;
+}
+function DecisionQueue({
   replyRef,
   preferredMailThread,
   list = false,
@@ -141,6 +145,9 @@ export function WorkspaceDecisions({
     queryKey: ["decisions", owner, "deferred"],
     queryFn: () => api.listDecisionDeferrals(),
   });
+  const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
+  const [replyPending, setReplyPending] = useState(false);
+  const mailDeck = workspace === "mail" && !list;
   const [selected, setSelected] = useState("");
   useEffect(() => {
     if (preferredMailThread) setSelected(preferredMailThread);
@@ -257,6 +264,30 @@ export function WorkspaceDecisions({
       setDeferring(false);
     }
   }
+  function pageButton(direction: -1 | 1) {
+    const label = direction === 1 ? "Next decision" : "Previous decision";
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        disabled={!next || replyPending}
+        onPress={() => {
+          const target = rows[(index + direction + rows.length) % rows.length];
+          if (target) setSelected(target.id);
+        }}
+        style={{
+          width: 44,
+          height: 44,
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: next && !replyPending ? 1 : 0.35,
+          transform: [{ rotate: direction === 1 ? "0deg" : "180deg" }],
+        }}
+      >
+        <Icon name="chevron" size={16} color={t.secondary} />
+      </Pressable>
+    );
+  }
   return (
     <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>
       {show("calendar") && <ReadState query={calendar}>{null}</ReadState>}
@@ -271,27 +302,30 @@ export function WorkspaceDecisions({
       )}
       <View style={{ gap: 8 }}>
         {(!list && top ? [top] : rows).map((card) => (
-          <View key={"managed" in card ? "managed:" + card.id : refId(card)} style={{ gap: 4 }}>
+          <View key={"managed" in card ? `managed:${card.id}` : refId(card)} style={{ gap: 4 }}>
+            {mailDeck && next && (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  left: 10,
+                  right: 10,
+                  top: 10,
+                  bottom: -5,
+                  borderRadius: 18,
+                  backgroundColor: t.surface,
+                  borderColor: t.line,
+                  borderWidth: 1,
+                }}
+              />
+            )}
             {"managed" in card ? (
               <MailReplyCard
                 decision={card.managed}
                 refresh={refresh}
                 replyRef={replyRef}
-                moreActions={
-                  !list && next ? (
-                    <CardActionsDropdown
-                      label="More decision actions"
-                      actions={[
-                        {
-                          id: "next",
-                          label: `Next · ${index + 1} of ${rows.length}`,
-                          icon: "chevron",
-                          onPress: () => setSelected(next.id),
-                        },
-                      ]}
-                    />
-                  ) : null
-                }
+                configurations={drafts}
+                onPending={setReplyPending}
               />
             ) : (
               <DecisionCard
@@ -310,7 +344,7 @@ export function WorkspaceDecisions({
                         disabled: deferring,
                         onPress: () => void defer(card),
                       },
-                      ...(!list && next
+                      ...(!list && !mailDeck && next
                         ? [
                             {
                               id: "next",
@@ -327,6 +361,26 @@ export function WorkspaceDecisions({
             )}
           </View>
         ))}
+        {!list && top && (mailDeck || "managed" in top) && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 12,
+              marginTop: 4,
+            }}
+          >
+            {pageButton(-1)}
+            <Text
+              accessibilityLabel={`Decision ${index + 1} of ${rows.length}`}
+              style={{ color: t.secondary, fontVariant: ["tabular-nums"] }}
+            >
+              {index + 1} of {rows.length}
+            </Text>
+            {pageButton(1)}
+          </View>
+        )}
         {empty && !replyRef && (
           <Text style={{ color: t.secondary, padding: 8 }}>No decisions waiting.</Text>
         )}

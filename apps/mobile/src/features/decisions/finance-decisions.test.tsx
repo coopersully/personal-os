@@ -63,7 +63,8 @@ vi.mock("react-native", async () => {
         setValue() {}
       },
       timing: () => ({
-        start: (complete: (result: { finished: boolean }) => void) => complete({ finished: true }),
+        start: (complete?: (result: { finished: boolean }) => void) =>
+          complete?.({ finished: true }),
       }),
       spring: () => ({ start: h.spring }),
     },
@@ -408,7 +409,9 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
       },
     ],
   };
-  h.getManagedMailState.mockResolvedValue({ decisions: [decision] });
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [decision, { ...decision, threadId: "second", title: "Confirm pickup" }],
+  });
   h.updateManagedMailDecision.mockResolvedValue({ ...decision, version: 2 });
   h.sendManagedMailDecision.mockImplementation(async () => {
     h.getManagedMailState.mockResolvedValue({ decisions: [] });
@@ -418,7 +421,13 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
   await screen.findByText("Schedule the repair");
   expect(btn("Send")).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Friday morning." } });
-  fireEvent.click(btn("Send"));
+  fireEvent.click(btn("Next decision"));
+  expect(await screen.findByText("Confirm pickup")).toBeVisible();
+  expect(screen.queryByText("Schedule the repair")).toBeNull();
+  expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.click(btn("Previous decision"));
+  expect(screen.getByLabelText("Availability")).toHaveValue("Friday morning.");
+  fireEvent.click(btn("Swipe right"));
   await waitFor(() =>
     expect(h.sendManagedMailDecision).toHaveBeenCalledWith("thread", {
       candidateId: "time",

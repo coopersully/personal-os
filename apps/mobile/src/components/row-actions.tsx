@@ -3,7 +3,7 @@ import { Modal, Pressable, Text, View } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../theme";
 import { Icon } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
-export function RowActions({ label, actions, placement }: RowActionsProps) {
+export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
   if (!actions.length) return null;
@@ -23,7 +23,7 @@ export function RowActions({ label, actions, placement }: RowActionsProps) {
           justifyContent: placement === "header" ? "center" : "flex-start",
         }}
       >
-        <Text style={{ fontSize: 26, color: t.secondary }}>⋮</Text>
+        <Text style={{ fontSize: 26, color: t.secondary }}>{chevron ? "⌄" : "⋮"}</Text>
       </Pressable>
       <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable

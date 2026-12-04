@@ -909,7 +909,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
         if (input.action === "snooze") {
           const result = await tx
             .select({
-              until: sql<string>`((date_trunc('day', ${now().toISOString()}::timestamptz at time zone ${users.planningTimezone}) + interval '1 day') at time zone ${users.planningTimezone})`,
+              until: sql<string>`((date_trunc('day', ${now().toISOString()}::timestamptz at time zone ${users.planningTimezone}) + ${input.days ?? 1}::int * interval '1 day') at time zone ${users.planningTimezone})`,
             })
             .from(users)
             .where(eq(users.id, userId));

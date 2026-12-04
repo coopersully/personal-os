@@ -238,6 +238,7 @@ export function useMailTriage() {
       // so listed in neither, and a snooze put back into Snoozed. A search is left to that
       // read: it may not match.
       const back =
+        !query.queryKey.some((part) => part && typeof part === "object" && "listId" in part) &&
         !query.queryKey[4] &&
         (!Array.isArray(query.queryKey[5]) || query.queryKey[5].includes(after.accountId)) &&
         (action === "restore"

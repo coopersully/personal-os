@@ -25,7 +25,7 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function createTextingApiClient(request: Request, toQuery: (query: object) => string) {
   return {
-    getManagerConversation: (timeZone: string, before?: string) =>
+    getManagerConversation: (timeZone: string, before?: string, workspace?: "mail") =>
       request<{
         ready: boolean;
         local: boolean;
@@ -34,10 +34,18 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
         queued: number;
         messages: TextMessage[];
         before: string | null;
-      }>(`/v1/manager/conversation?${toQuery({ timeZone, ...(before ? { before } : {}) })}`, {
-        cache: "no-store",
-      }),
-    postManagerMessage: (input: { id: string; text: string; recordOnly?: boolean }) =>
+      }>(
+        `/v1/manager/conversation?${toQuery({ timeZone, ...(workspace ? { workspace } : {}), ...(before ? { before } : {}) })}`,
+        {
+          cache: "no-store",
+        },
+      ),
+    postManagerMessage: (input: {
+      id: string;
+      text: string;
+      recordOnly?: boolean;
+      workspace?: "mail";
+    }) =>
       request<{ id: string }>("/v1/manager/conversation/messages", {
         method: "POST",
         body: JSON.stringify(input),

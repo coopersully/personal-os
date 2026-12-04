@@ -121,7 +121,11 @@ it("pages only the local owner's visible transcript while counting durable host 
       body: JSON.stringify(body),
     });
   await post(path + "/messages", { id: userId, text: "Yes", recordOnly: true });
-  expect(local.post).toHaveBeenCalledWith(userId, userId, "Yes", true);
+  expect(local.post).toHaveBeenCalledWith(userId, userId, "Yes", true, undefined);
+  await post(path + "/messages", { id: userId, text: "Mail question", workspace: "mail" });
+  expect(local.post).toHaveBeenCalledWith(userId, userId, "Mail question", undefined, "mail");
+  await app.request(path + "?workspace=mail");
+  expect(conversation).toHaveBeenLastCalledWith(principal, "UTC", { limit: 60, workspace: "mail" });
   const host = "/v1/manager/local-host";
   expect(await (await post(host + "/claim", {})).json()).toEqual({ claim: null });
   const lease = "2026-11-22T12:00:00Z";

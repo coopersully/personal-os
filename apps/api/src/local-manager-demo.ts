@@ -97,7 +97,13 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
     )
       throw new AppError("forbidden", "Authorized local host required.");
   }
-  async function post(userId: string, id: string, text: string, recordOnly = false) {
+  async function post(
+    userId: string,
+    id: string,
+    text: string,
+    recordOnly = false,
+    workspace?: "mail",
+  ) {
     return db.transaction(async (tx) => {
       await checkFixture(tx, userId);
       const prior = await tx.query.textMessages.findFirst({
@@ -121,6 +127,7 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
         connectionId: fixtureConnection,
         userId,
         body: text,
+        workspaces: workspace ? [workspace] : [],
         direction: "inbound",
         senderKind: "human",
         status: "delivered",
@@ -139,6 +146,7 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
           occurredAtSource: "nohmi",
           replyKey,
           replyToMessageIds: [id],
+          workspaces: workspace ? [workspace] : [],
         });
       await tx
         .update(textingConnections)

@@ -54,7 +54,7 @@ vi.mock("../features/finances/conversation", () => ({
 afterEach(cleanup);
 it.each([
   [Calendar, "calendar list"],
-  [Mail, "mail list"],
+  [Mail, "mail stack"],
   [Tasks, "tasks list"],
   [Finance, "finance list"],
   [Reviews, "all stack"],

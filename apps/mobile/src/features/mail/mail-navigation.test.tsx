@@ -67,7 +67,7 @@ vi.mock("./composer", () => ({
   ),
 }));
 afterEach(cleanup);
-it("starts with every inbox checked, updates the dock title and composes from the selected account", () => {
+it("starts with every inbox checked, updates the dock title and composes from the selected account", async () => {
   render(<MailNavigation />);
   expect(screen.getByRole("checkbox", { name: "All Inboxes" })).toBeChecked();
   const personal = screen.getByRole("checkbox", {
@@ -86,4 +86,6 @@ it("starts with every inbox checked, updates the dock title and composes from th
   fireEvent.click(screen.getByRole("checkbox", { name: "Scheduled" }));
   expect(screen.getByRole("checkbox", { name: "Scheduled" })).toBeChecked();
   expect(screen.getByRole("tab", { name: "Decisions" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Agent Chat" }));
+  expect((await import("expo-router")).router.navigate).toHaveBeenCalledWith("/mail/chat");
 });

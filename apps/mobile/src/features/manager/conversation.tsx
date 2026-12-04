@@ -34,14 +34,26 @@ import {
   type FinanceDecisionReply,
   FinanceDecisions,
 } from "../decisions/finance-decisions";
-import { decisionPrefix, managerDraft, weeklyProposals, weeklyReply } from "./conversation-draft";
+import {
+  decisionPrefix,
+  mailChatDraft,
+  managerDraft,
+  weeklyProposals,
+  weeklyReply,
+} from "./conversation-draft";
 import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
 import { ManagerPaneVisibility } from "./pane-visibility";
 import { AgentWaitStatus } from "./wait-status";
 import { managerWorkspaceLink } from "./workspace-link";
 
-export function ManagerConversation({ embedded = false }: { embedded?: boolean } = {}) {
+export function ManagerConversation({
+  embedded = false,
+  workspace,
+}: {
+  embedded?: boolean;
+  workspace?: "mail";
+} = {}) {
   const setOpen = useContext(ManagerPaneVisibility)?.setOpen;
   useEffect(() => {
     if (embedded && setOpen) {
@@ -49,9 +61,13 @@ export function ManagerConversation({ embedded = false }: { embedded?: boolean }
       return () => setOpen(false);
     }
   }, [embedded, setOpen]);
-  return embedded ? <Conversation focused /> : <FocusedConversation />;
+  return embedded ? (
+    <Conversation focused workspace={workspace} />
+  ) : (
+    <FocusedConversation workspace={workspace} />
+  );
 }
-function FocusedConversation() {
+function FocusedConversation({ workspace }: { workspace: "mail" | undefined }) {
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -59,9 +75,9 @@ function FocusedConversation() {
       return () => setFocused(false);
     }, []),
   );
-  return <Conversation focused={focused} />;
+  return <Conversation focused={focused} workspace={workspace} />;
 }
-function Conversation({ focused }: { focused: boolean }) {
+function Conversation({ focused, workspace }: { focused: boolean; workspace: "mail" | undefined }) {
   const { session, state } = useAuth();
   const theme = useTheme();
   const owner = state.user?.id;
@@ -73,11 +89,11 @@ function Conversation({ focused }: { focused: boolean }) {
   }, []);
   const client = useQueryClient();
   const history = useInfiniteQuery({
-    queryKey: ["manager-conversation", owner, timeZone],
+    queryKey: ["manager-conversation", owner, timeZone, ...(workspace ? [workspace] : [])],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, queryKey, signal }) => {
       try {
-        return await session.api().getManagerConversation(timeZone, pageParam);
+        return await session.api().getManagerConversation(timeZone, pageParam, workspace);
       } catch (error) {
         if (
           !signal.aborted &&
@@ -139,7 +155,10 @@ function Conversation({ focused }: { focused: boolean }) {
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
   const follow = useRef(true);
   const currentDecision = useRef<FinanceDecisionReply>(null);
-  const buffer = useMemo(() => managerDraft.forOwner(owner), [owner]);
+  const buffer = useMemo(
+    () => (workspace ? mailChatDraft : managerDraft).forOwner(owner),
+    [owner, workspace],
+  );
   const draft = useSyncExternalStore(buffer.subscribe, buffer.read, buffer.read);
   const sending = buffer.busy();
   const ready = latest?.ready && !history.isError;
@@ -174,10 +193,14 @@ function Conversation({ focused }: { focused: boolean }) {
     window.addEventListener("nohmi:mail-decision-chat", consume);
     return () => window.removeEventListener("nohmi:mail-decision-chat", consume);
   }, [buffer, owner]);
+  useEffect(() => {
+    const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);
+    if (workspace && tag?.[1]) setTaggedThread(tag[1]);
+  }, [workspace, draft.decision?.key]);
   const linked =
     !!decision &&
     !draft.detached &&
-    (draft.decision ? draft.decision.key === decision.key : !draft.text.trim());
+    (draft.decision ? draft.decision.key === decision.key : !workspace && !draft.text.trim());
   function anchor() {
     const ref = currentDecision.current;
     return ref && decision
@@ -257,6 +280,7 @@ function Conversation({ focused }: { focused: boolean }) {
       await session.api().postManagerMessage({
         id: message.id,
         text: payload,
+        ...(workspace ? { workspace } : {}),
         ...(message.applied ? { recordOnly: true } : {}),
       });
       sent = true;
@@ -328,7 +352,7 @@ function Conversation({ focused }: { focused: boolean }) {
         {history.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
         {ready && !messages.length && (
           <Text style={{ color: theme.secondary, textAlign: "center" }}>
-            Say hello to your agent.
+            {workspace ? "Ask your agent about your mail." : "Say hello to your agent."}
           </Text>
         )}
         {messages.map((message) => {
@@ -398,7 +422,7 @@ function Conversation({ focused }: { focused: boolean }) {
             </View>
           );
         })}
-        {ready && (
+        {ready && !workspace && (
           <View
             style={{
               gap: 4,
@@ -520,6 +544,7 @@ function Conversation({ focused }: { focused: boolean }) {
               {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
             >
               <FinanceDecisions
+                workspace={workspace}
                 preferredMailThread={taggedThread}
                 replyRef={currentDecision}
                 onDecision={setDecision}

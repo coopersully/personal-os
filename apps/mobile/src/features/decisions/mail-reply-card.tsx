@@ -15,7 +15,7 @@ import { RowActions } from "../../components/row-actions";
 import { useTheme, workspaceColor } from "../../theme";
 import { useMail, useMailThreadRead } from "../mail/data";
 import { MailReader } from "../mail/reader";
-import { managerDraft } from "../manager/conversation-draft";
+import { mailChatDraft } from "../manager/conversation-draft";
 import type { FinanceDecisionReply } from "./finance-decisions";
 import { ReplyFieldPicker } from "./reply-field-picker";
 
@@ -314,12 +314,12 @@ export function MailReplyCard({
                       label: "Ask agent about this decision",
                       icon: "comment" as const,
                       onPress: () => {
-                        managerDraft.forOwner(owner).link({
+                        mailChatDraft.forOwner(owner).link({
                           key: `mail-decision:${decision.threadId}@${decision.version}`,
                           id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
                           label: decision.title,
                         });
-                        router.push("/agent-chat");
+                        router.push("/mail/chat");
                       },
                     },
                   ]

@@ -174,12 +174,12 @@ const input = () =>
   screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Reply to your agent" });
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-function mount(embedded = true) {
+function mount(embedded = true, workspace?: "mail") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const tree = (pane: boolean) => (
     <QueryClientProvider client={client}>
       <ManagerPaneVisibility.Provider value={{ open: pane, setOpen: h.pane }}>
-        <ManagerConversation embedded={pane} />
+        <ManagerConversation embedded={pane} {...(workspace ? { workspace } : {})} />
       </ManagerPaneVisibility.Provider>
     </QueryClientProvider>
   );
@@ -244,7 +244,7 @@ it("paginates older messages before newer ones, separates reply references and o
   const reference = screen.getByText("Move it?");
   expect(first.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(reference.parentElement?.contains(screen.getByText("yes"))).toBe(false);
-  expect(h.history).toHaveBeenCalledWith("America/New_York", "older");
+  expect(h.history).toHaveBeenCalledWith("America/New_York", "older", undefined);
   fireEvent.click(screen.getByRole("link", { name: "Open Tasks" }));
   expect(h.push).toHaveBeenCalledWith("/tasks");
 });
@@ -498,7 +498,7 @@ it("retries the failed history page without discarding the latest messages", asy
   expect(screen.getByText("Latest brief")).toBeTruthy();
   fireEvent.click(retry);
   await screen.findByText("Older brief");
-  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older");
+  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older", undefined);
 });
 
 it("hides the entire transcript if an older page discovers the account is disconnected", async () => {
@@ -514,4 +514,18 @@ it("hides the entire transcript if an older page discovers the account is discon
   await screen.findByText("Connect your agent");
   expect(screen.queryByText("Sensitive brief")).toBeNull();
   expect(input().disabled).toBe(true);
+});
+
+it("opens the Mail transcript and sends with Mail context independently of Today follow-ups", async () => {
+  mount(true, "mail");
+  await ready();
+  expect(h.history).toHaveBeenCalledWith("America/New_York", undefined, "mail");
+  expect(screen.queryByText("Sunday follow-ups")).toBeNull();
+  type("Which messages need my reply?");
+  submit();
+  await waitFor(() =>
+    expect(h.post).toHaveBeenCalledWith(
+      expect.objectContaining({ workspace: "mail", text: "Which messages need my reply?" }),
+    ),
+  );
 });

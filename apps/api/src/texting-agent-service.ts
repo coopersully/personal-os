@@ -124,7 +124,7 @@ export function createTextingAgentService(options: {
 
   async function postMessage(
     principal: Principal,
-    input: { id: string; text: string },
+    input: { id: string; text: string; workspace?: "mail" | undefined },
     recordOnly = false,
   ) {
     return db.transaction(async (tx) => {
@@ -158,6 +158,7 @@ export function createTextingAgentService(options: {
         direction: "inbound",
         senderKind: "human",
         body: input.text,
+        workspaces: input.workspace ? [input.workspace] : [],
         occurredAt: now(),
         occurredAtSource: "nohmi",
         status: "delivered",
@@ -435,6 +436,7 @@ export function createTextingAgentService(options: {
         .select({
           id: textMessages.id,
           text: textMessages.body,
+          workspaces: textMessages.workspaces,
           occurredAt: textMessages.occurredAt,
         })
         .from(textingAgentQueue)
@@ -578,8 +580,12 @@ export function createTextingAgentService(options: {
             ),
           );
         const usedWorkspaces = new Set(replies.flatMap((reply) => reply.workspaces));
-        const retainedWorkspaces = message.workspaces.filter((workspace) =>
-          usedWorkspaces.has(workspace),
+        const retainedWorkspaces = message.workspaces.filter(
+          (workspace) =>
+            usedWorkspaces.has(workspace) ||
+            (message.occurredAtSource === "nohmi" &&
+              !message.providerMessageSid &&
+              workspace === "mail"),
         );
         await tx
           .update(textMessages)
@@ -663,7 +669,6 @@ export function createTextingAgentService(options: {
     const input = textingAgentReplySchema.parse(raw);
     const replyKey = input.replyKey ?? "final";
     const final = input.final ?? true;
-    const workspaces = [...new Set(input.workspaces)].sort();
     const references = [...new Set(input.replyToMessageIds)].sort();
     if (references.length !== input.replyToMessageIds.length)
       throw new AppError("invalid_request", "Reply references must be distinct.");
@@ -671,6 +676,29 @@ export function createTextingAgentService(options: {
       tx: TextingAgentTransaction,
       run: Awaited<ReturnType<typeof authorizedRun>>,
     ) {
+      // An answer to an in-app Mail question belongs in the same workspace even if
+      // the host supplies only the reply reference.
+      const [mailSource] =
+        run.channel !== "app"
+          ? []
+          : await tx
+              .select({ id: textMessages.id })
+              .from(textMessages)
+              .where(
+                and(
+                  eq(textMessages.connectionId, run.connectionId),
+                  eq(textMessages.userId, principal.userId),
+                  inArray(textMessages.id, references),
+                  eq(textMessages.direction, "inbound"),
+                  eq(textMessages.occurredAtSource, "nohmi"),
+                  isNull(textMessages.providerMessageSid),
+                  sql`${textMessages.workspaces} @> '["mail"]'::jsonb`,
+                ),
+              )
+              .limit(1);
+      const workspaces = [
+        ...new Set([...input.workspaces, ...(mailSource ? ["mail" as const] : [])]),
+      ].sort();
       const [existing] = await tx
         .select()
         .from(textMessages)
@@ -687,7 +715,9 @@ export function createTextingAgentService(options: {
             (run.channel !== "sms" ||
               existing.body !== `${input.body}\nReply STOP to unsubscribe.`)) ||
           existing.replyFinal !== final ||
-          JSON.stringify(existing.workspaces) !== JSON.stringify(workspaces) ||
+          (JSON.stringify(existing.workspaces) !== JSON.stringify(workspaces) &&
+            JSON.stringify(existing.workspaces) !==
+              JSON.stringify([...new Set(input.workspaces)].sort())) ||
           JSON.stringify(existing.replyToMessageIds) !== JSON.stringify(references)
         )
           throw new AppError("conflict", "This reply key already has different content.");

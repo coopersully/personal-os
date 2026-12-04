@@ -130,4 +130,8 @@ export function createManagerDraft() {
   };
 }
 export const managerDraft = createManagerDraft();
-export const resetManagerDraft = managerDraft.clear;
+export const mailChatDraft = createManagerDraft();
+export const resetManagerDraft = () => {
+  managerDraft.clear();
+  mailChatDraft.clear();
+};

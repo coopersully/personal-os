@@ -34,7 +34,7 @@ function MailPages() {
   const theme = useTheme();
   const accent = workspaceColor(theme, "mail");
   const insets = useSafeAreaInsets();
-  const inInbox = usePathname() === "/mail";
+  const path = usePathname();
   const { data: accounts = [] } = useMailAccounts();
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
   const connectors = useSettingsResource("connectors", (api) => api.listConnectors(), true, true);
@@ -117,10 +117,10 @@ function MailPages() {
       accessibilityLabel={label}
       accessibilityState={{ selected: selectedTab }}
       onPress={onPress}
-      style={{ width: 88, height: 52, alignItems: "center", justifyContent: "center" }}
+      style={{ flex: 1, height: 52, alignItems: "center", justifyContent: "center" }}
     >
       <Icon
-        name={label === "Decisions" ? "views" : "inbox"}
+        name={label === "Decisions" ? "views" : label === "Agent Chat" ? "comment" : "inbox"}
         filled={selectedTab}
         size={22}
         color={selectedTab ? accent : theme.secondary}
@@ -155,11 +155,14 @@ function MailPages() {
             alignItems: "center",
           }}
         >
-          <GlassSurface style={{ borderRadius: 28, padding: 2, flexDirection: "row" }}>
-            {tab("Inbox", inInbox, () => router.navigate("/mail"))}
-            {tab("Decisions", !inInbox, () => router.navigate("/mail/review"))}
+          <GlassSurface
+            style={{ borderRadius: 28, padding: 2, flexDirection: "row", flex: 1, maxWidth: 268 }}
+          >
+            {tab("Inbox", path === "/mail", () => router.navigate("/mail"))}
+            {tab("Decisions", path === "/mail/review", () => router.navigate("/mail/review"))}
+            {tab("Agent Chat", path === "/mail/chat", () => router.navigate("/mail/chat"))}
           </GlassSurface>
-          <View pointerEvents="none" style={{ flex: 1 }} />
+          <View pointerEvents="none" style={{ flexGrow: 0, minWidth: 8, marginLeft: "auto" }} />
           <GlassButton
             icon="add"
             size="floating"

@@ -15,7 +15,7 @@ import type {
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, Text, View } from "react-native";
+import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
@@ -45,6 +45,7 @@ export type DecisionContext = { key: string; label: string; color: string; count
 type Props = {
   onEmptyChange?: (empty: boolean) => void;
   onDecision?: (value: DecisionContext | null) => void;
+  bounded?: boolean;
   joined?: boolean;
   replyRef?: Ref<FinanceDecisionReply>;
   list?: boolean;
@@ -88,6 +89,7 @@ export function WorkspaceDecisions(props: Props) {
 function DecisionQueue({
   replyRef,
   preferredMailThread,
+  bounded = false,
   list = false,
   workspace,
   onEmptyChange,
@@ -264,6 +266,7 @@ function DecisionQueue({
       setDeferring(false);
     }
   }
+  const CardArea = bounded ? ScrollView : View;
   function pageButton(direction: -1 | 1) {
     const label = direction === 1 ? "Next decision" : "Previous decision";
     return (
@@ -300,67 +303,79 @@ function DecisionQueue({
       {show("mail") && (
         <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
       )}
-      <View style={{ gap: 8 }}>
-        {(!list && top ? [top] : rows).map((card) => (
-          <View key={"managed" in card ? `managed:${card.id}` : refId(card)} style={{ gap: 4 }}>
-            {mailDeck && next && (
-              <View
-                pointerEvents="none"
-                style={{
-                  position: "absolute",
-                  left: 10,
-                  right: 10,
-                  top: 10,
-                  bottom: -5,
-                  borderRadius: 18,
-                  backgroundColor: t.surface,
-                  borderColor: t.line,
-                  borderWidth: 1,
-                }}
-              />
-            )}
-            {"managed" in card ? (
-              <MailReplyCard
-                decision={card.managed}
-                refresh={refresh}
-                replyRef={replyRef}
-                configurations={drafts}
-                onPending={setReplyPending}
-              />
-            ) : (
-              <DecisionCard
-                card={card}
-                joined={!!joined}
-                replyRef={replyRef}
-                refresh={refresh}
-                moreActions={
-                  <CardActionsDropdown
-                    label="More decision actions"
-                    actions={[
-                      {
-                        id: "tomorrow",
-                        label: "Remind me tomorrow",
-                        icon: "clock",
-                        disabled: deferring,
-                        onPress: () => void defer(card),
-                      },
-                      ...(!list && !mailDeck && next
-                        ? [
-                            {
-                              id: "next",
-                              label: `Next · ${index + 1} of ${rows.length}`,
-                              icon: "chevron" as const,
-                              onPress: () => setSelected(next.id),
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
-                }
-              />
-            )}
-          </View>
-        ))}
+      <View style={{ gap: 8, ...(bounded ? { flexShrink: 1, minHeight: 0 } : {}) }}>
+        <CardArea
+          key={bounded ? top?.id : "cards"}
+          style={bounded ? { flexGrow: 0, flexShrink: 1 } : undefined}
+          {...(bounded
+            ? {
+                bounces: false,
+                keyboardShouldPersistTaps: "handled" as const,
+                contentContainerStyle: { paddingBottom: 6 },
+              }
+            : {})}
+        >
+          {(!list && top ? [top] : rows).map((card) => (
+            <View key={"managed" in card ? `managed:${card.id}` : refId(card)} style={{ gap: 4 }}>
+              {mailDeck && next && (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    left: 10,
+                    right: 10,
+                    top: 10,
+                    bottom: -5,
+                    borderRadius: 18,
+                    backgroundColor: t.surface,
+                    borderColor: t.line,
+                    borderWidth: 1,
+                  }}
+                />
+              )}
+              {"managed" in card ? (
+                <MailReplyCard
+                  decision={card.managed}
+                  refresh={refresh}
+                  replyRef={replyRef}
+                  configurations={drafts}
+                  onPending={setReplyPending}
+                />
+              ) : (
+                <DecisionCard
+                  card={card}
+                  joined={!!joined}
+                  replyRef={replyRef}
+                  refresh={refresh}
+                  moreActions={
+                    <CardActionsDropdown
+                      label="More decision actions"
+                      actions={[
+                        {
+                          id: "tomorrow",
+                          label: "Remind me tomorrow",
+                          icon: "clock",
+                          disabled: deferring,
+                          onPress: () => void defer(card),
+                        },
+                        ...(!list && !mailDeck && next
+                          ? [
+                              {
+                                id: "next",
+                                label: `Next · ${index + 1} of ${rows.length}`,
+                                icon: "chevron" as const,
+                                onPress: () => setSelected(next.id),
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  }
+                />
+              )}
+            </View>
+          ))}
+        </CardArea>
         {!list && top && (mailDeck || "managed" in top) && (
           <View
             style={{

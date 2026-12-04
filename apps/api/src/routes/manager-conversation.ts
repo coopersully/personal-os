@@ -10,6 +10,7 @@ import { parseBody, requireFeatureAccess, requireHuman } from "./support.js";
 const conversationQuery = z
   .object({
     before: idSchema.optional(),
+    workspace: z.literal("mail").optional(),
     timeZone: z
       .string()
       .max(100)
@@ -48,6 +49,7 @@ export function registerManagerConversationRoutes(
     const page = ready
       ? await texting.conversation(principal, query.timeZone, {
           limit: 60,
+          ...(query.workspace ? { workspace: query.workspace } : {}),
           ...(beforeCursor ? { beforeCursor } : {}),
         })
       : null;
@@ -74,11 +76,18 @@ export function registerManagerConversationRoutes(
         id: idSchema,
         text: z.string().trim().min(1).max(1600),
         recordOnly: z.boolean().optional(),
+        workspace: z.literal("mail").optional(),
       }),
     );
     return c.json(
       local && (await local.available(principal.userId))
-        ? await local.post(principal.userId, input.id, input.text, input.recordOnly)
+        ? await local.post(
+            principal.userId,
+            input.id,
+            input.text,
+            input.recordOnly,
+            input.workspace,
+          )
         : await agent.postMessage(principal, input, input.recordOnly),
       201,
     );

@@ -41,6 +41,7 @@ import {
 } from "./draft-logic";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
+import { SenderAvatar } from "./sender-avatar";
 import { ThreadStewardship } from "./stewardship";
 import { useMailTriage } from "./triage";
 
@@ -320,7 +321,8 @@ function ConversationReader({
               }
             >
               <View style={{ gap: spacing.xs }}>
-                <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                  <SenderAvatar from={message.from} size={32} />
                   <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
                     {senderName(message.from)}
                   </Text>

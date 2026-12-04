@@ -271,7 +271,6 @@ export function MailThreadList({
           accessibilityElementsHidden={statusOpen}
           importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
           style={{
-            opacity: statusOpen ? 0 : 1,
             paddingTop: inset,
             paddingHorizontal: spacing.page,
           }}

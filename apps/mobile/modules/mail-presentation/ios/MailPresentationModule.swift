@@ -10,6 +10,7 @@ public final class MailPresentationModule: Module {
         view.load(document)
       }
     }
+    View(MailStatusBlurView.self) {}
   }
 }
 
@@ -57,5 +58,31 @@ final class MailDocumentView: ExpoView, WKNavigationDelegate {
     let localDocument = action.navigationType == .other && action.targetFrame?.isMainFrame == true
       && action.request.url?.absoluteString == "about:blank"
     decisionHandler(localDocument ? .allow : .cancel)
+  }
+}
+
+// A UIKit backdrop samples sibling views beneath the overlay, including the scrolling inbox.
+final class MailStatusBlurView: ExpoView {
+  private let backdrop = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+  private let feather = UIView()
+  private let gradient = CAGradientLayer()
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    isUserInteractionEnabled = false
+    gradient.colors = [1.0, 1.0, 0.84, 0.45, 0.12, 0.0].map {
+      UIColor.black.withAlphaComponent($0).cgColor
+    }
+    gradient.locations = [0, 0.64, 0.73, 0.83, 0.92, 1]
+    feather.layer.addSublayer(gradient)
+    addSubview(backdrop)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    backdrop.frame = bounds
+    feather.frame = backdrop.bounds
+    gradient.frame = feather.bounds
+    backdrop.mask = feather
   }
 }

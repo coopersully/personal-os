@@ -8,20 +8,7 @@ import { spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { actionsKey, messageTime, senderName } from "./logic";
 import { decodeMailPreview } from "./message-content";
 
-/** Keep each sender's color stable when other conversations enter or leave the list. */
-function senderColor(address: string, theme: ReturnType<typeof useTheme>) {
-  const colors = [
-    workspaceColor(theme, "mail"),
-    workspaceColor(theme, "tasks"),
-    theme.information,
-    theme.success,
-    theme.warning,
-  ];
-  let hash = 0;
-  for (const character of address.toLowerCase())
-    hash = (Math.imul(31, hash) + character.charCodeAt(0)) >>> 0;
-  return colors[hash % colors.length] as string;
-}
+import { SenderAvatar } from "./sender-avatar";
 
 export function ThreadRow({
   thread,
@@ -45,9 +32,6 @@ export function ThreadRow({
   const t = useTheme();
   const accent = workspaceColor(t, "mail");
   const sender = senderName(thread.from);
-  const avatarColor = senderColor(thread.from.address, t);
-  const initial = (sender.match(/[\p{L}\p{N}]/u) ??
-    thread.from.address.match(/[\p{L}\p{N}]/u))?.[0]?.toLocaleUpperCase();
   const subject = decodeHTMLStrict(thread.subject) || "No subject";
   const preview = decodeMailPreview(thread.snippet);
   const time = messageTime(thread.receivedAt);
@@ -94,7 +78,7 @@ export function ThreadRow({
               width: 38,
               height: 38,
               borderRadius: 19,
-              backgroundColor: selecting ? (marked ? accent : t.surface) : `${avatarColor}24`,
+              backgroundColor: selecting ? (marked ? accent : t.surface) : undefined,
               borderColor: t.secondary,
               borderWidth: selecting && !marked ? 1 : 0,
               alignItems: "center",
@@ -103,15 +87,8 @@ export function ThreadRow({
           >
             {selecting ? (
               marked && <Icon name="check" size={20} color={t.canvas} />
-            ) : initial ? (
-              <Text
-                numberOfLines={1}
-                style={{ color: avatarColor, fontWeight: "600", fontSize: 17 }}
-              >
-                {initial}
-              </Text>
             ) : (
-              <Icon name="mail" size={19} color={avatarColor} />
+              <SenderAvatar from={thread.from} />
             )}
             {!selecting && thread.unread && (
               <View

@@ -17,5 +17,6 @@ export const InboxControls = createContext<{
   title: string;
   heading: ReactNode;
   compose?: ReactNode;
+  photos?: ReadonlyMap<string, string>;
   scope?: MailScope;
 } | null>(null);

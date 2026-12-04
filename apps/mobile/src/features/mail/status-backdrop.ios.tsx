@@ -1,53 +1,22 @@
-import { Host, Mask, Rectangle } from "@expo/ui/swift-ui";
-import { foregroundStyle } from "@expo/ui/swift-ui/modifiers";
+import { requireNativeView } from "expo";
 import { useId } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { StyleSheet, View, type ViewProps } from "react-native";
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useTheme, workspaceColor } from "../../theme";
+
+const Blur = requireNativeView<ViewProps>("MailPresentation", "MailStatusBlurView");
 
 export function StatusBackdrop() {
   const t = useTheme();
   const tint = useId().replace(/:/g, "");
   const accent = workspaceColor(t, "mail");
-  const { width } = useWindowDimensions();
   return (
     <View
       pointerEvents="none"
       accessible={false}
-      style={[StyleSheet.absoluteFill, { top: 0, bottom: -32 }]}
+      style={[StyleSheet.absoluteFill, { top: 0, bottom: -46 }]}
     >
-      <Host colorScheme={t.dark ? "dark" : "light"} ignoreSafeArea="all" style={{ flex: 1 }}>
-        <Mask>
-          <Mask>
-            <Rectangle modifiers={[foregroundStyle({ type: "material", material: "thick" })]} />
-            <Mask.Content>
-              <Rectangle
-                modifiers={[
-                  foregroundStyle({
-                    type: "radialGradient",
-                    center: { x: 0.45, y: 0 },
-                    colors: ["#ffffffff", "#ffffffff", "#ffffff00"],
-                    startRadius: 0,
-                    endRadius: width * 0.67,
-                  }),
-                ]}
-              />
-            </Mask.Content>
-          </Mask>
-          <Mask.Content>
-            <Rectangle
-              modifiers={[
-                foregroundStyle({
-                  type: "linearGradient",
-                  colors: ["#ffffff", "#ffffff", "#ffffff", "#ffffff", "#ffffff00"],
-                  startPoint: { x: 0.5, y: 0 },
-                  endPoint: { x: 0.5, y: 1 },
-                }),
-              ]}
-            />
-          </Mask.Content>
-        </Mask>
-      </Host>
+      <Blur style={StyleSheet.absoluteFill} />
       <Svg
         width="100%"
         height="100%"
@@ -57,9 +26,9 @@ export function StatusBackdrop() {
       >
         <Defs>
           <LinearGradient id={tint} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={t.canvas} stopOpacity={0.97} />
-            <Stop offset="0.75" stopColor={t.canvas} stopOpacity={0.94} />
-            <Stop offset="0.91" stopColor={t.canvas} stopOpacity={0.53} />
+            <Stop offset="0" stopColor={t.canvas} stopOpacity={0.32} />
+            <Stop offset="0.75" stopColor={t.canvas} stopOpacity={0.29} />
+            <Stop offset="0.91" stopColor={t.canvas} stopOpacity={0.09} />
             <Stop offset="1" stopColor={t.canvas} stopOpacity={0} />
           </LinearGradient>
           <RadialGradient id={`${tint}-wash`} cx="32%" cy="36%" rx="75%" ry="64%">

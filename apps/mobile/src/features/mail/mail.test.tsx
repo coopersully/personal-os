@@ -2122,3 +2122,12 @@ it("exposes iPhone archive, reply, and forward controls directly in the rich mes
     Platform.OS = previous;
   }
 });
+
+it("looks up organization icons by public domain without sending a person's mailbox or subdomain", async () => {
+  const { senderIconUrl } = await import("./sender-avatar");
+  expect(senderIconUrl("billing@alerts.example.co.uk")).toBe(
+    "https://icons.duckduckgo.com/ip3/example.co.uk.ico",
+  );
+  expect(senderIconUrl("name@gmail.com")).toBeUndefined();
+  expect(senderIconUrl("person@localhost")).toBeUndefined();
+});

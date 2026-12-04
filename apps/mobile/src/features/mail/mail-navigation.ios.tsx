@@ -1,6 +1,6 @@
 import { router, usePathname } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { icons, selectedIcons } from "../../components/icons";
 import { workspacePages } from "../../navigation/workspace-pages";
@@ -41,6 +41,17 @@ function MailPages() {
   const accounts = accountQuery.data ?? [];
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
   const connectors = useSettingsResource("connectors", (api) => api.listConnectors(), true, true);
+  const photos = useMemo(
+    () =>
+      new Map(
+        (connectors.data ?? []).flatMap((c) =>
+          c.email && c.avatarUrl?.startsWith("https://")
+            ? [[c.email.trim().toLowerCase(), c.avatarUrl] as const]
+            : [],
+        ),
+      ),
+    [connectors.data],
+  );
   const [excluded, setExcluded] = useState<string[]>([]);
   const previous = useRef<"/mail" | "/mail/review" | "/mail/chat">("/mail");
   useEffect(() => {
@@ -130,6 +141,7 @@ function MailPages() {
       value={{
         accountIds: all ? undefined : selected.map((a) => a.accountId),
         title,
+        photos,
         heading,
         compose:
           path === "/mail/compose" && sender ? (

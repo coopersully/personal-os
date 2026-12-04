@@ -9,6 +9,7 @@ import {
   FinanceDecisions,
 } from "./finance-decisions";
 
+vi.mock("./inbox-review", () => ({ InboxReview: () => <div>Inbox review</div> }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -456,4 +457,25 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
     "thread",
     expect.objectContaining({ action: "edit", expectedVersion: 1 }),
   );
+});
+
+it("offers inbox review when the server has no managed endpoint and no pending rule", async () => {
+  const { ApiClientError } = await import("@personal-os/api-client");
+  h.getManagedMailState.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "not_found",
+      status: 404,
+      message: "The requested endpoint does not exist.",
+    }),
+  );
+  h.listMailRules.mockResolvedValue([]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-04", deferred: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <FinanceDecisions workspace="mail" bounded />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Inbox review")).toBeTruthy();
+  expect(h.error).not.toHaveBeenCalled();
 });

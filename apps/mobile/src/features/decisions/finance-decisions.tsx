@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   applyFinanceDecision,
   applyMailDecision,
@@ -26,6 +27,7 @@ import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
 import { MailLoading } from "../mail/loading";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
+import { InboxReview } from "./inbox-review";
 import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
@@ -115,13 +117,23 @@ function DecisionQueue({
     deferred,
     rows: mailRows,
   } = useMailQueue({ api, owner }, show("mail"));
+  const [legacyHost, setLegacyHost] = useState(false);
+  const missingRoute =
+    managed.error instanceof ApiClientError &&
+    managed.error.status === 404 &&
+    managed.error.code === "not_found" &&
+    managed.error.message === "The requested endpoint does not exist.";
   useEffect(() => {
-    if (managed.isError)
+    if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
+  }, [managed.isSuccess, managed.isError, missingRoute]);
+  const unavailable = missingRoute || (managed.isPending && legacyHost);
+  useEffect(() => {
+    if (managed.isError && !unavailable)
       toast.error("Couldn’t load Mail decisions.", {
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
-  }, [managed.isError, managed.refetch, owner]);
+  }, [managed.isError, managed.refetch, owner, unavailable]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -216,7 +228,7 @@ function DecisionQueue({
     (!show("finances") || finance.isSuccess) &&
     (!show("tasks") || tasks.isSuccess) &&
     (!show("calendar") || calendar.isSuccess) &&
-    (!show("mail") || (mail.isSuccess && managed.isSuccess));
+    (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
     onEmptyChange?.(empty);
   }, [onEmptyChange, empty]);
@@ -265,6 +277,7 @@ function DecisionQueue({
       </Pressable>
     );
   }
+  if (empty && bounded && mailDeck && unavailable) return <InboxReview />;
   if (
     bounded &&
     mailDeck &&

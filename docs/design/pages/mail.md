@@ -258,3 +258,13 @@ Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Sn
 On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
 
 The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and keeps explicit review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+
+iPhone conversation avatars use the connected account photo when the sender address matches.
+Organization senders can use a cached site icon. The lookup sends only the public registrable
+domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image falls back to
+the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
+blur with a feathered lower edge and a light Mail tint.
+
+When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
+available rules or stewardship questions and offers manual inbox review. Keeping a conversation
+advances locally. Archiving requires an explicit action on the conversation.

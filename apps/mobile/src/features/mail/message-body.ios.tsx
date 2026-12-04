@@ -15,7 +15,7 @@ const Document = requireNativeView<
     onHeight(event: NativeSyntheticEvent<{ height: number }>): void;
     onLink(event: NativeSyntheticEvent<{ url: string }>): void;
   }
->("MailPresentation");
+>("MailPresentation", "MailDocumentView");
 
 export function MailMessageBody({
   source,

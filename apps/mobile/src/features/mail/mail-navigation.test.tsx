@@ -10,28 +10,55 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("expo-router/native-tabs", () => ({
+  NativeTabs: Object.assign(
+    ({ children }: PropsWithChildren) => (
+      <>
+        <div role="tablist">{children}</div>
+        {useContext(InboxControls)?.heading}
+        {useContext(InboxControls)?.compose}
+      </>
+    ),
+    {
+      Trigger: Object.assign(
+        ({
+          name,
+          accessibilityLabel,
+          children,
+        }: {
+          name: string;
+          accessibilityLabel: string;
+          children: React.ReactNode;
+        }) => (
+          <button
+            type="button"
+            role="tab"
+            aria-label={accessibilityLabel}
+            onClick={() => (nav.path = "/mail/" + name)}
+          >
+            {children}
+          </button>
+        ),
+        {
+          Icon: () => null,
+          Label: ({ children }: PropsWithChildren) => children,
+          Badge: ({ children }: PropsWithChildren) => children,
+        },
+      ),
+    },
+  ),
+}));
+const nav = vi.hoisted(() => ({ path: "/mail" }));
 vi.mock("react-native", async () => import("../../../test/native"));
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 20 }) }));
 vi.mock("expo-router", () => ({
-  Stack: () => useContext(InboxControls)?.heading,
-  usePathname: () => "/mail",
+  usePathname: () => nav.path,
   router: { navigate: vi.fn() },
 }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({ ink: "black", secondary: "gray" }),
   workspaceColor: () => "pink",
 }));
-vi.mock("../../components/icons", () => ({ Icon: () => null }));
-vi.mock("../../components/glass-surface", () => ({
-  GlassSurface: ({ children }: PropsWithChildren) => children,
-}));
-vi.mock("../../components/glass-button", () => ({
-  GlassButton: ({ label, onPress }: { label: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
-      {label}
-    </button>
-  ),
-}));
+vi.mock("../../components/icons", () => ({ Icon: () => null, icons: {}, selectedIcons: {} }));
 vi.mock("../settings/data", () => ({ useSettingsResource: () => ({ data: [] }) }));
 vi.mock("./filter-menu.ios", () => ({
   MailFilterMenu: ({
@@ -68,10 +95,13 @@ vi.mock("./composer", () => ({
     <span>Compose from {start.form.accountId}</span>
   ),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  nav.path = "/mail";
+});
 it("starts with every inbox checked, updates the dock title and composes from the selected account", async () => {
-  render(<MailNavigation />);
-  expect(screen.getByRole("checkbox", { name: "All Inboxes" })).toBeChecked();
+  const view = render(<MailNavigation />);
+  expect(screen.getByRole("checkbox", { name: "All inboxes" })).toBeChecked();
   const personal = screen.getByRole("checkbox", {
     name: "personal@example.test",
   }) as HTMLInputElement;
@@ -79,17 +109,22 @@ it("starts with every inbox checked, updates the dock title and composes from th
   expect(personal.checked && work.checked).toBe(true);
   fireEvent.click(personal);
   expect(screen.getAllByText("work@example.test")).toHaveLength(2);
-  fireEvent.click(screen.getByRole("button", { name: "New message" }));
+  fireEvent.click(screen.getByRole("tab", { name: "New message" }));
+  view.rerender(<MailNavigation />);
   expect(screen.getByText("Compose from b")).toBeTruthy();
   fireEvent.click(work);
-  expect(screen.getByText("No Inboxes")).toBeTruthy();
-  fireEvent.click(screen.getByRole("checkbox", { name: "All Inboxes" }));
+  expect(screen.getByText("no inboxes")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
   expect(personal.checked && work.checked).toBe(true);
   fireEvent.click(screen.getByRole("checkbox", { name: "Scheduled" }));
   expect(screen.getByRole("checkbox", { name: "Scheduled" })).toBeChecked();
   expect(screen.getByRole("tab", { name: "Decisions" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Agent Chat" }));
-  expect((await import("expo-router")).router.navigate).toHaveBeenCalledWith("/mail/chat");
+  expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
+    "Decisions",
+    "Inbox",
+    "Chat",
+    "New message",
+  ]);
 });
 
 it("announces the pending count and removes the badge when the queue clears", () => {

@@ -36,6 +36,8 @@ const h = vi.hoisted(() => ({
   endReached: undefined as undefined | (() => void),
   foreground: undefined as undefined | ((status: string) => void),
   summaries: vi.fn(),
+  hosts: vi.fn(),
+  push: vi.fn(),
   accounts: vi.fn(),
   messages: vi.fn(),
   fullThreads: vi.fn(),
@@ -80,7 +82,7 @@ vi.mock("expo-secure-store", () => ({
   deleteItemAsync: async () => {},
 }));
 vi.mock("expo-router", () => ({
-  router: { setParams: h.setParams },
+  router: { setParams: h.setParams, push: h.push },
   useLocalSearchParams: () => h.params,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
     h.focus = effect;
@@ -100,6 +102,12 @@ vi.mock("../auth/context", () => ({
       epoch: () => h.epoch,
       api: () => ({
         listMailThreadSummaries: h.summaries,
+        getManagedMailHostSetup: h.hosts,
+        getManagedMailState: async () => ({
+          lists: [],
+          decisions: [],
+          latestStatus: { writtenAt: "2026-11-09T12:00:00Z", message: "Your review is ready." },
+        }),
         getMailSetupContext: h.accounts,
         listMailMessages: h.messages,
         listMailThreads: h.fullThreads,
@@ -178,6 +186,7 @@ const accounts = [
 let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  h.hosts.mockResolvedValue({ schedules: [] });
   h.owner = "owner";
   h.zone = "UTC";
   h.epoch = 0;
@@ -1970,6 +1979,37 @@ it("counts a conversation that already has a change in flight as not confirmed",
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Marked as read", { id: "single" }),
   );
+});
+
+it.each([
+  "revoked",
+  "active",
+])("routes the status control using the %s host state", async (state) => {
+  h.hosts.mockResolvedValue({ schedules: [{ state }] });
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{
+          accountIds: undefined,
+          title: "Inbox",
+          heading: "All conversations across all inboxes",
+        }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  if (state === "active") {
+    expect(await screen.findByText("Your review is ready.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss agent status" }));
+    expect(screen.queryByText("Your review is ready.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show agent status" }));
+    expect(await screen.findByText("Your review is ready.")).toBeTruthy();
+  } else {
+    fireEvent.click(await screen.findByRole("button", { name: "Set up Mail automation" }));
+    expect(h.push).toHaveBeenCalledWith("/mail/managed?view=automation");
+    expect(screen.queryByText("Your review is ready.")).toBeNull();
+  }
 });
 
 it("filters the iPhone inbox by checked account and keeps an empty selection empty", async () => {

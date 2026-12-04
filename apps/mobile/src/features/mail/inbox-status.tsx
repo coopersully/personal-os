@@ -19,35 +19,70 @@ function writtenTime(value: string) {
     minute: "2-digit",
   });
 }
-export function InboxStatus({ latest }: { latest: MailInboxStatus }) {
+export function InboxStatus({
+  latest,
+  inset,
+  dismiss,
+}: {
+  latest: MailInboxStatus | null;
+  inset: number;
+  dismiss: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const t = useTheme();
   return (
     <>
-      <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
+      <View
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          paddingTop: inset,
+          paddingHorizontal: spacing.page,
+          paddingBottom: spacing.sm,
+        }}
+      >
         <StatusBackdrop />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Icon name="agent" size={15} color={t.secondary} />
+          <Text style={{ flex: 1, color: t.secondary, fontWeight: "600", fontSize: 13 }}>
+            Agent status
+          </Text>
+          {latest && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View status history"
+              onPress={() => setOpen(true)}
+              style={{ minHeight: 44, flexDirection: "row", gap: 5, alignItems: "center" }}
+            >
+              <Text style={{ color: t.secondary, fontSize: 12 }}>
+                {writtenTime(latest.writtenAt)}
+              </Text>
+              <Icon name="history" size={14} color={t.secondary} />
+            </Pressable>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss agent status"
+            onPress={dismiss}
+            style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
+          >
+            <Icon name="cancel" size={19} color={t.secondary} />
+          </Pressable>
+        </View>
         <Pressable
-          accessibilityRole="button"
-          accessibilityHint="Opens inbox status history"
+          accessibilityRole={latest ? "button" : undefined}
+          disabled={!latest}
+          accessibilityHint={latest ? "Opens inbox status history" : undefined}
           onPress={() => setOpen(true)}
-          style={{ gap: 5, paddingHorizontal: spacing.page, paddingTop: 8, paddingBottom: 12 }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Icon name="agent" size={15} color={t.secondary} />
-            <Text style={{ fontSize: 13, fontWeight: "600", color: t.secondary }}>
-              Agent status
-            </Text>
-            <Text style={{ marginLeft: "auto", fontSize: 12, color: t.secondary }}>
-              {writtenTime(latest.writtenAt)}
-            </Text>
-            <Icon name="history" size={14} color={t.secondary} />
-          </View>
           <Text style={{ fontSize: 17, fontWeight: "500", lineHeight: 23, color: t.ink }}>
-            {latest.message}
+            {latest?.message ?? "Your agent will post an update after its first inbox review."}
           </Text>
         </Pressable>
       </View>
-      {open && <StatusHistory latest={latest} close={() => setOpen(false)} />}
+      {open && latest && <StatusHistory latest={latest} close={() => setOpen(false)} />}
     </>
   );
 }

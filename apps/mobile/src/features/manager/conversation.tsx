@@ -40,6 +40,7 @@ import {
   FinanceDecisions,
 } from "../decisions/finance-decisions";
 import { offerLink } from "../links/pending";
+import { MailLoading } from "../mail/loading";
 import {
   decisionPrefix,
   mailChatDraft,
@@ -317,7 +318,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
         flex: 1,
         minWidth: 0,
         backgroundColor: theme.canvas,
-        padding: 12,
+        padding: workspace === "mail" ? 0 : 12,
         ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
       }}
     >
@@ -358,7 +359,12 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             <Text style={{ color: theme.secondary }}>Earlier messages</Text>
           </Pressable>
         )}
-        {history.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
+        {history.isPending &&
+          (workspace === "mail" ? (
+            <MailLoading kind="chat" label="Loading conversation" />
+          ) : (
+            <ActivityIndicator accessibilityLabel="Loading conversation" />
+          ))}
         {ready && !messages.length && (
           <Text style={{ color: theme.secondary, textAlign: "center" }}>
             {workspace ? "Ask your agent about your mail." : "Say hello to your agent."}

@@ -57,9 +57,9 @@ export function StatusBackdrop() {
       >
         <Defs>
           <LinearGradient id={tint} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={t.canvas} stopOpacity={0.88} />
-            <Stop offset="0.58" stopColor={t.canvas} stopOpacity={0.84} />
-            <Stop offset="0.80" stopColor={t.canvas} stopOpacity={0.53} />
+            <Stop offset="0" stopColor={t.canvas} stopOpacity={0.97} />
+            <Stop offset="0.75" stopColor={t.canvas} stopOpacity={0.94} />
+            <Stop offset="0.91" stopColor={t.canvas} stopOpacity={0.53} />
             <Stop offset="1" stopColor={t.canvas} stopOpacity={0} />
           </LinearGradient>
           <RadialGradient id={`${tint}-wash`} cx="32%" cy="36%" rx="75%" ry="64%">

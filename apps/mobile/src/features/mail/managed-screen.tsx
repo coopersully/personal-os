@@ -1,6 +1,6 @@
 import type { MailThreadSummary, ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Share, Text, View } from "react-native";
 import { toast } from "sonner-native";
@@ -17,7 +17,14 @@ import {
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
-import { confirmMailRead, managedMailKey, retryMailRead, useMail, useMailThreadRead } from "./data";
+import {
+  confirmMailRead,
+  managedMailKey,
+  retryMailRead,
+  useMail,
+  useMailRevalidation,
+  useMailThreadRead,
+} from "./data";
 import { MailListEditor } from "./list-controls";
 import { MailReader } from "./reader";
 
@@ -28,6 +35,7 @@ export function ManagedMailScreen() {
 function ManagedWorkspace() {
   const { owner, api } = useMail();
   const client = useQueryClient();
+  useMailRevalidation();
   const params = useLocalSearchParams<{ view?: string; list?: string }>();
   const [settings, setSettings] = useState(params.view === "setup");
   const [selected, setSelected] = useState<string | undefined>(params.list);
@@ -74,10 +82,12 @@ function ManagedWorkspace() {
         .then(() => client.invalidateQueries({ queryKey: managedMailKey(owner) }))
         .catch(() => toast.error("Couldn’t mark this list as read."));
   }, [api, client, list, owner]);
+  const installing = params.view === "automation";
   const setup = settings || state.data?.profile.setupComplete === false;
   return (
     <SettingsAccentProvider workspace="mail">
-      <Screen tabBar onRefresh={() => confirmMailRead(state.refetch())}>
+      <Stack.Screen options={{ title: installing || setup ? "Setup" : list ? "List" : "Lists" }} />
+      <Screen onRefresh={() => confirmMailRead(state.refetch())}>
         <View style={{ gap: spacing.sm }}>
           {state.isPending ? (
             <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
@@ -88,6 +98,7 @@ function ManagedWorkspace() {
             />
           ) : setup ? (
             <ProfileEditor
+              installing={installing}
               initial={state.data}
               busy={busy}
               forget={(id) =>
@@ -104,6 +115,8 @@ function ManagedWorkspace() {
                 }, "Mail preferences saved")
               }
             />
+          ) : installing ? (
+            <HostSetup />
           ) : list ? (
             <>
               <Action label="All review lists" onPress={() => setSelected(undefined)} />
@@ -238,10 +251,12 @@ const choices = {
 } as const;
 function ProfileEditor({
   initial,
+  installing,
   busy,
   save,
   forget,
 }: {
+  installing: boolean;
   forget: (id: string) => void;
   initial: ManagedMailState;
   busy: boolean;
@@ -329,11 +344,17 @@ function ProfileEditor({
           ))}
         </Section>
       )}
-      <HostSetup />
+      {!installing && <HostSetup />}
       <SectionItem>
         <Action
           disabled={busy}
-          label={initial.profile.setupComplete ? "Save preferences" : "Finish setup"}
+          label={
+            installing
+              ? "Continue to automation"
+              : initial.profile.setupComplete
+                ? "Save preferences"
+                : "Finish setup"
+          }
           onPress={() => save(p, enabled)}
         />
       </SectionItem>
@@ -348,8 +369,10 @@ function HostSetup() {
     queryFn: () => api.getManagedMailHostSetup(),
     enabled: !!owner,
   });
+  const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
   return (
-    <Section title="Recurring Mail maintenance">
+    <Section title="Automation">
       {q.data ? (
         <>
           {q.data.schedules.map((s) => (
@@ -383,11 +406,10 @@ function HostSetup() {
             </View>
           ))}
           <SectionNote>
-            {q.data.schedules.length
+            {q.data.schedules.some((s) => s.state === "active")
               ? "Use your registered host to run maintenance."
-              : "Give these instructions to the agent that will run Manage Mail."}
+              : "Share these instructions with your agent to schedule inbox reviews. Its updates will appear in your inbox."}
           </SectionNote>
-          <Text selectable>{q.data.bootstrap}</Text>
           <Action
             label="Share installation instructions"
             onPress={() =>
@@ -396,6 +418,20 @@ function HostSetup() {
               )
             }
           />
+          <Action
+            label={expanded ? "Hide instructions" : "View instructions"}
+            onPress={() => setExpanded(!expanded)}
+          />
+          {expanded && (
+            <SectionItem>
+              <Text
+                selectable
+                style={{ color: theme.ink, fontSize: 15, lineHeight: 22, paddingVertical: spacing.md }}
+              >
+                {q.data.bootstrap}
+              </Text>
+            </SectionItem>
+          )}
         </>
       ) : q.isPending ? (
         <ActivityIndicator accessibilityLabel="Loading automation setup" />

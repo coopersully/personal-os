@@ -1,7 +1,7 @@
 import { createContext, type ReactNode } from "react";
 import type { MailScope } from "./logic";
 export const conversationFolders = {
-  inbox: "All Conversations",
+  inbox: "All conversations",
   snoozed: "Snoozed",
   starred: "Starred",
   sent: "Sent",
@@ -16,5 +16,6 @@ export const InboxControls = createContext<{
   accountIds: string[] | undefined;
   title: string;
   heading: ReactNode;
+  compose?: ReactNode;
   scope?: MailScope;
 } | null>(null);

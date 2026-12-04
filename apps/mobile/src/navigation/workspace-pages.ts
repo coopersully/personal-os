@@ -10,9 +10,9 @@ export const workspacePages = {
     { name: "views", label: "browse", icon: "grid" },
   ],
   mail: [
-    { name: "index", label: "inbox", icon: "inbox" },
-    { name: "review", label: "decisions", icon: "hand" },
-    { name: "chat", label: "Agent Chat", icon: "comment" },
+    { name: "review", label: "Decisions", icon: "hand" },
+    { name: "index", label: "Inbox", icon: "inbox" },
+    { name: "chat", label: "Chat", icon: "comment" },
   ],
   finances: [
     { name: "index", label: "overview", icon: "grid" },

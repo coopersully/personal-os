@@ -16,7 +16,11 @@ export const StyleSheet = {
 export const useColorScheme = () => "light";
 export const useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1, scale: 3 });
 export const Keyboard = { addListener: () => ({ remove: () => {} }) };
-export const View = ({ children, testID }: Props) => <div data-testid={testID}>{children}</div>;
+export const View = ({ children, testID, accessibilityRole, accessibilityLabel }: Props) => (
+  <div data-testid={testID} role={accessibilityRole} aria-label={accessibilityLabel}>
+    {children}
+  </div>
+);
 export const Text = ({ children, accessibilityRole }: Props) =>
   accessibilityRole === "header" ? <h2>{children}</h2> : <span>{children}</span>;
 export const ScrollView = View;

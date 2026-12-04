@@ -1,6 +1,6 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
@@ -24,6 +24,7 @@ import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
 import { InboxStatus } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
+import { MailLoading } from "./loading";
 import {
   conversations,
   MAIL_SELECTION_LIMIT,
@@ -123,11 +124,34 @@ export function MailThreadList({
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const selecting = picked.length > 0;
   const [dismissed, setDismissed] = useState<string>();
-  const latestStatus =
-    showLists && inbox && !list && !selecting && !query && !opened
-      ? managed.data?.latestStatus
-      : null;
-  const statusOpen = !!latestStatus && dismissed !== latestStatus.writtenAt;
+  const latestStatus = managed.data?.latestStatus;
+  const statusAvailable = showLists && inbox && !selecting && !query && !opened;
+  const hosts = useQuery({
+    queryKey: ["mail", owner, "managed-hosts"],
+    queryFn: () => api.getManagedMailHostSetup(),
+    enabled: !!owner && statusAvailable,
+    meta: { scopedReadFeedback: true },
+  });
+  const installed = hosts.data?.schedules.some((s) => s.state === "active");
+  const [waitingOpen, setWaitingOpen] = useState(false);
+  const statusOpen =
+    statusAvailable &&
+    installed === true &&
+    !list &&
+    (latestStatus ? dismissed !== latestStatus.writtenAt : waitingOpen);
+  const openStatus = () => {
+    if (!hosts.data) {
+      void retryMailRead(() => hosts.refetch());
+      return;
+    }
+    if (!installed) {
+      router.push("/mail/managed?view=automation");
+      return;
+    }
+    if (latestStatus) setDismissed(undefined);
+    else setWaitingOpen(true);
+    if (list) chooseList(undefined);
+  };
   const topInset = showLists ? 0 : inset;
   const selectable = rows.slice(0, MAIL_SELECTION_LIMIT).map((thread) => thread.id);
   // The selection holds still while its action runs: what that action could not confirm is
@@ -166,6 +190,7 @@ export function MailThreadList({
       ...(!emptyFilter ? [confirmMailRead(threads.refetch())] : []),
       confirmMailRead(accounts.refetch()),
       ...(showLists ? [confirmMailRead(managed.refetch())] : []),
+      ...(statusAvailable ? [confirmMailRead(hosts.refetch())] : []),
       ...(scope.kind === "drafts" && !emptyFilter
         ? [
             cache.refetchQueries(
@@ -195,14 +220,27 @@ export function MailThreadList({
           {title}
         </Text>
       )}
-      {latestStatus && (
+      {statusAvailable && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={statusOpen ? "Dismiss agent status" : "Show agent status"}
-          onPress={() => setDismissed(statusOpen ? latestStatus.writtenAt : undefined)}
+          disabled={hosts.isPending}
+          accessibilityLabel={
+            hosts.isPending
+              ? "Checking Mail automation"
+              : !hosts.data
+                ? "Retry Mail automation"
+                : installed
+                  ? "Show agent status"
+                  : "Set up Mail automation"
+          }
+          onPress={openStatus}
           style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
         >
-          <Icon name={statusOpen ? "cancel" : "agent"} color={t.secondary} size={19} />
+          {hosts.isPending ? (
+            <ActivityIndicator size="small" />
+          ) : (
+            <Icon name="agent" color={t.secondary} size={19} />
+          )}
         </Pressable>
       )}
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
@@ -228,7 +266,16 @@ export function MailThreadList({
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       {showLists && (
-        <View style={{ paddingTop: inset, paddingHorizontal: spacing.page }}>
+        <View
+          pointerEvents={statusOpen ? "none" : "auto"}
+          accessibilityElementsHidden={statusOpen}
+          importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
+          style={{
+            opacity: statusOpen ? 0 : 1,
+            paddingTop: inset,
+            paddingHorizontal: spacing.page,
+          }}
+        >
           {heading}
           <MailListFilters
             lists={lists}
@@ -379,7 +426,11 @@ export function MailThreadList({
           )}
           ListEmptyComponent={
             <View
-              style={{ padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }}
+              style={
+                threads.isPending && !emptyFilter
+                  ? { paddingHorizontal: spacing.page }
+                  : { padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }
+              }
             >
               {scope.kind === "drafts" &&
               !list &&
@@ -389,7 +440,7 @@ export function MailThreadList({
                   Select an inbox to see its conversations.
                 </Text>
               ) : searching ? null : threads.isPending ? (
-                <ActivityIndicator accessibilityLabel={`Loading ${title}`} />
+                <MailLoading kind="inbox" label={`Loading ${title}`} />
               ) : threads.isError ? (
                 <>
                   <Icon name="disconnected" size={36} color={t.secondary} />
@@ -445,8 +496,17 @@ export function MailThreadList({
             ) : undefined
           }
         />
-        {latestStatus && statusOpen && <InboxStatus latest={latestStatus} />}
       </View>
+      {statusOpen && (
+        <InboxStatus
+          latest={latestStatus ?? null}
+          inset={inset}
+          dismiss={() => {
+            if (latestStatus) setDismissed(latestStatus.writtenAt);
+            setWaitingOpen(false);
+          }}
+        />
+      )}
       {open && (
         <MailReader
           key={open.id}

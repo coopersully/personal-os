@@ -24,6 +24,7 @@ import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
+import { MailLoading } from "../mail/loading";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
 import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
@@ -263,6 +264,15 @@ function DecisionQueue({
         <Icon name="chevron" size={16} color={t.secondary} />
       </Pressable>
     );
+  }
+  if (
+    bounded &&
+    mailDeck &&
+    !rows.length &&
+    [mail, managed, deferrals].some((q) => q.isPending) &&
+    ![mail, managed, deferrals].some((q) => q.isError)
+  ) {
+    return <MailLoading kind="decision" label="Loading decisions" />;
   }
   return (
     <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>

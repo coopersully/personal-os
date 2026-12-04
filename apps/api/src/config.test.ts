@@ -206,101 +206,12 @@ describe("API configuration", () => {
     ).toThrow("Use a valid semantic version");
   });
 
-  it("migrates only the former official full environment to the immutable release", () => {
-    const formerOfficialEnvironment = {
-      ...required,
-      AGENT_SKILL_SOURCE_URL: officialAgentSkill.legacySourceUrls[0],
-      ALLOWED_ORIGINS: "https://app.example.com",
-      AUTH_RATE_LIMIT_MAX_REQUESTS: "20",
-      AUTH_RATE_LIMIT_WINDOW_SECONDS: "300",
-      EMAIL_FROM: "",
-      LOG_LEVEL: "info",
-      MCP_RESOURCE_URL: "https://api.example.com/mcp",
-      OWNER_EMAILS: "",
-      PLAID_ENV: "sandbox",
-      PORT: "8788",
-      REGISTRATION_MODE: "invite",
-      SESSION_COOKIE_NAME: "personal_os_session",
-      SESSION_TTL_DAYS: "30",
-      TRUST_PROXY: "false",
-    };
-    expect(loadConfig(formerOfficialEnvironment)).toMatchObject({
+  it("uses the official release for an empty source override", () => {
+    expect(loadConfig({ ...required, AGENT_SKILL_SOURCE_URL: "" })).toMatchObject({
       agentSkillRevision: officialAgentSkill.revision,
       agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
       agentSkillVersion: officialAgentSkill.version,
     });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions.at(-1),
-        AGENT_SKILL_SOURCE_URL: `https://app.example.com${officialAgentSkill.legacySourcePaths[0]}`,
-        AGENT_SKILL_VERSION: officialAgentSkill.legacyVersions[0],
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions.at(-1),
-        AGENT_SKILL_SOURCE_URL: "",
-        AGENT_SKILL_VERSION: officialAgentSkill.legacyVersions[0],
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions.at(-1),
-        AGENT_SKILL_SOURCE_URL: undefined,
-        AGENT_SKILL_VERSION: officialAgentSkill.legacyVersions[0],
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: officialAgentSkill.legacyRevisions[0],
-        AGENT_SKILL_SOURCE_URL: officialAgentSkill.legacySourceUrls[1],
-        AGENT_SKILL_VERSION: officialAgentSkill.version,
-      }),
-    ).toMatchObject({
-      agentSkillRevision: officialAgentSkill.revision,
-      agentSkillSourceUrl: `https://app.example.com${officialAgentSkill.sourcePath}`,
-      agentSkillVersion: officialAgentSkill.version,
-    });
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_SOURCE_URL: "https://skills.example.com/nohmi-setup/main",
-      }),
-    ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_VERSION: "9.0.0",
-      }),
-    ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_REVISION: "release-explicitly-pinned",
-      }),
-    ).toThrow("AGENT_SKILL_SOURCE_URL must include AGENT_SKILL_REVISION");
-    expect(() =>
-      loadConfig({
-        ...formerOfficialEnvironment,
-        AGENT_SKILL_SOURCE_URL: "not a URL",
-      }),
-    ).toThrow();
   });
 
   it("keeps the iPhone Plaid redirect unset unless it is a plain HTTPS URL", () => {

@@ -119,7 +119,8 @@ Run this before calling a design done. Any "no" is a reason to keep going.
 1. Does it keep everything the best apps in this category do well?
 2. Can the person say what it does in one short sentence?
 3. Did it remove something from the person's day, not only add something to the screen?
-4. Is every ask of the person a yes or no with the answer pre-filled?
+4. Is every ask of the person a yes or no with the answer pre-filled, or, where a multi-way
+   choice is unavoidable, two to four options with one recommended and the reason recorded?
 5. Can every agent action be seen, corrected and undone in place?
 6. Does every word, element and color earn its place?
 7. Would someone who saw it say "of course," rather than "interesting"?

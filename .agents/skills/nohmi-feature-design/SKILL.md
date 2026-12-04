@@ -31,7 +31,7 @@ If the answer is "a glance" or "one tap," the design must fit in that budget.
 ### 2. Benchmark the experts
 
 Look up the workspace in [benchmarks](references/benchmarks.md). For each of the listed apps
-(at least three), research current behavior with web search rather than memory, because these
+(at least three, or every listed app when the row has fewer), research current behavior with web search rather than memory, because these
 products change often. Record:
 
 | App | What it does best | The gesture or default that makes it fast | What it makes the person do that they shouldn't have to |
@@ -89,7 +89,8 @@ Deliver a short design brief, in this order:
 2. **Benchmark:** the table, with Keep / Improve / Drop per feature.
 3. **The design:** the quiet state, the main flow, and the concept it rests on. Describe it in
    concrete screens and gestures, not adjectives.
-4. **Decisions:** every person-facing decision as a yes/no with its default.
+4. **Decisions:** every person-facing decision as a yes/no with its default, or, when
+   unavoidable, two to four options with one recommended and why it can't be a yes/no.
 5. **Agents:** what agents can do, preview, undo, and what they learn.
 6. **Copy:** every visible string.
 7. **Test:** the seven inevitability answers.

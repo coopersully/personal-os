@@ -19,6 +19,10 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+const upkeep = vi.hoisted(() => ({ schedules: [{ state: "active" }] }));
+vi.mock("../features/mail/data", () => ({
+  useMailUpkeep: () => ({ data: upkeep, isPending: false }),
+}));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({}),
   Redirect: ({ href }: { href: string }) => <a href={href}>Continue</a>,
@@ -81,4 +85,14 @@ it.each([
 ] as const)("preserves the destination for legacy finance links", (Route, path) => {
   render(<Route />);
   expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", path);
+});
+
+it("returns an unconfigured Mail decision link to the inbox", () => {
+  upkeep.schedules = [];
+  try {
+    render(<Mail />);
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/mail");
+  } finally {
+    upkeep.schedules = [{ state: "active" }];
+  }
 });

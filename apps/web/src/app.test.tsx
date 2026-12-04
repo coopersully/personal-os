@@ -556,6 +556,9 @@ const mocks = vi.hoisted(() => ({
   getFinanceConfiguration: vi.fn(),
   getFinanceConversationReadiness: vi.fn(),
   getFinanceConversationUnread: vi.fn(),
+  getManagerConversation: vi.fn(),
+  getManagedMailState: vi.fn(),
+  getManagedMailHostSetup: vi.fn(),
   listFinanceRecurringOccurrences: vi.fn(),
   listFinanceRecurringItems: vi.fn(),
   listFinanceMerchants: vi.fn(),
@@ -781,6 +784,13 @@ function defaults() {
   });
   mocks.getFinanceConfiguration.mockRejectedValue(unavailableCapability);
   mocks.getFinanceConversationReadiness.mockRejectedValue(unavailableCapability);
+  mocks.getManagerConversation.mockResolvedValue({ messages: [], before: null });
+  mocks.getManagedMailState.mockResolvedValue({
+    profile: { setupComplete: false },
+    decisions: [],
+    lists: [],
+  });
+  mocks.getManagedMailHostSetup.mockResolvedValue({ schedules: [], bootstrap: "" });
   mocks.getFinanceConversationUnread.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringOccurrences.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringItems.mockRejectedValue(unavailableCapability);

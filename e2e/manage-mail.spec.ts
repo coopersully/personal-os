@@ -1,16 +1,43 @@
 import { createApiClient } from "@personal-os/api-client";
-import { expect, test } from "@playwright/test";
+import { test as base, expect } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { apiPort } from "./renderer.js";
 
+const test = base.extend<{
+  mail: { api: ReturnType<typeof createApiClient>; account: (typeof qaFixtureAccounts)[number] };
+}>({
+  mail: async ({ isMobile }, use) => {
+    const account = qaFixtureAccounts.find((a) => a.key === (isMobile ? "qa-loaded" : "demo-full"));
+    if (!account) throw new Error("Missing Mail fixture");
+    const baseUrl = `http://127.0.0.1:${apiPort}`;
+    const api = createApiClient({ baseUrl });
+    await api.login({ email: account.email, password: account.password });
+    const token = await api.createAccessToken({
+      name: "Browser Mail host",
+      scopes: ["mail:read", "mail:write"],
+    });
+    try {
+      const agent = createApiClient({ baseUrl, token: token.token });
+      const { schedule } = await agent.registerManagedMailHost({
+        hostSurface: "claude_code_routine",
+        hostAutomationId: crypto.randomUUID(),
+        trigger: { type: "scheduled", timeZone: "UTC", localTimes: ["12:00"] },
+      });
+      try {
+        await use({ api, account });
+      } finally {
+        await api.cancelManagedMailHost(schedule.id, schedule.version);
+      }
+    } finally {
+      await api.deleteAccessToken(token.id);
+    }
+  },
+});
+
 test("configure Manage Mail, fill a proposed reply, and keep it for tomorrow", async ({
   page,
-  isMobile,
+  mail: { api, account },
 }) => {
-  const account = qaFixtureAccounts.find((a) => a.key === (isMobile ? "qa-loaded" : "demo-full"));
-  if (!account) throw new Error("Missing Mail fixture");
-  const api = createApiClient({ baseUrl: `http://127.0.0.1:${apiPort}` });
-  await api.login({ email: account.email, password: account.password });
   await page.goto("/login");
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password", { exact: true }).fill(account.password);
@@ -29,7 +56,7 @@ test("configure Manage Mail, fill a proposed reply, and keep it for tomorrow", a
   const decision = await api.putManagedMailDecision(thread.id, {
     sourceMessageId: source.id,
     sourceThreadRevision: thread.updatedAt,
-    expectedVersion: 0,
+    expectedVersion: (await api.getManagedMailDecision(thread.id))?.version ?? 0,
     title: "Offer a time to meet",
     summary: "The sender is waiting for a reply.",
     evidence: "An availability request is pending.",
@@ -61,13 +88,9 @@ test("configure Manage Mail, fill a proposed reply, and keep it for tomorrow", a
 
 test("Expo Mail opens the managed list and reviews an exact candidate in Decisions", async ({
   page,
-  isMobile,
+  mail: { api, account },
 }) => {
   test.skip(process.env.PERSONAL_OS_E2E_RENDERER !== "expo", "Runs against Expo routes.");
-  const account = qaFixtureAccounts.find((a) => a.key === (isMobile ? "qa-loaded" : "demo-full"));
-  if (!account) throw new Error("Missing Mail fixture");
-  const api = createApiClient({ baseUrl: `http://127.0.0.1:${apiPort}` });
-  await api.login({ email: account.email, password: account.password });
   await api.updateManagedMailProfile({ setupComplete: true });
   const list = await api.createManagedMailList({
     title: "Review travel changes",
@@ -82,7 +105,7 @@ test("Expo Mail opens the managed list and reviews an exact candidate in Decisio
   if (!source) throw new Error("Missing latest source");
   await api.addManagedMailListMessage(list.id, source.id);
   await api.putManagedMailDecision(thread.id, {
-    expectedVersion: 0,
+    expectedVersion: (await api.getManagedMailDecision(thread.id))?.version ?? 0,
     sourceMessageId: source.id,
     sourceThreadRevision: thread.updatedAt,
     title: "Confirm travel change",

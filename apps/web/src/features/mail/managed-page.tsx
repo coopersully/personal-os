@@ -1,6 +1,6 @@
 import type { ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
@@ -15,7 +15,13 @@ import { ManagedMailDeck } from "./managed-deck";
 import { ManagedMailLists } from "./managed-lists";
 
 import { managedMailKey, managedMailViews } from "./managed-navigation";
-export function ManagedMailPage({ view }: { view: keyof typeof managedMailViews }) {
+export function ManagedMailPage({
+  view,
+  inactiveFallback = <Navigate replace to="/mail" />,
+}: {
+  view: keyof typeof managedMailViews;
+  inactiveFallback?: ReactNode;
+}) {
   const [params] = useSearchParams();
   const target = params.get("decision");
   const state = useQuery({
@@ -30,8 +36,7 @@ export function ManagedMailPage({ view }: { view: keyof typeof managedMailViews 
   });
   if (view === "decisions") {
     if (hosts.isPending) return <ContentSkeleton label="Checking Mail upkeep" />;
-    if (!hosts.data?.schedules.some((s) => s.state === "active"))
-      return <Navigate replace to="/mail" />;
+    if (!hosts.data?.schedules.some((s) => s.state === "active")) return inactiveFallback;
   }
   return (
     <section className="wide-page mx-auto grid w-full max-w-3xl content-start gap-5 pb-8">

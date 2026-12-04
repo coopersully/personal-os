@@ -1666,8 +1666,9 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>
           </main>
         </WorkspaceLayout>
-        {!isMessageView && (
+        {!isMessageView && shellPathname !== "/finances/chat" && (
           <AgentChatPane
+            workspace={sectionOwner}
             triggerTarget={chatTriggerTarget}
             content={
               sectionOwner === "mail" ? (
@@ -1681,7 +1682,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               )
             }
             demo={isLocalChatDemo(user.email)}
-            key={user.id}
+            key={`${user.id}:${sectionOwner === "finances" ? "finances" : "default"}`}
             userId={user.id}
             timeZone={user.planningTimezone}
           />
@@ -1777,7 +1778,12 @@ function WorkspaceRoutes({
           element={
             workspace === "mail" ? (
               <>
-                <ManagedMailPage view="decisions" />
+                <ManagedMailPage
+                  view="decisions"
+                  inactiveFallback={
+                    isLocalChatDemo(user.email) ? null : <Navigate replace to="/mail?review=open" />
+                  }
+                />
                 {isLocalChatDemo(user.email) ? (
                   <DemoDecisions
                     userId={user.id}

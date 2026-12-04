@@ -13053,6 +13053,68 @@ Prepare a read-only preview of moving one loaded Project to another List. The pr
 }
 ```
 
+## process_mail_chat
+
+Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `mailChatTurn`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "waitSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "reply": {
+      "type": "object",
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "messageId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "deliveryId",
+        "messageId",
+        "text"
+      ]
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## propose_finance_categorizations
 
 Prepare conservative category proposals for transactions needing review. This read-scoped preview does not change a transaction or create a merchant rule; meetsPolicyThreshold is eligibility, not automatic execution.
@@ -22857,6 +22919,35 @@ Patch only supplied mail preferences using the observed expectedRevision. Omitte
             "comfortable",
             "expanded"
           ]
+        },
+        "swipeLeft": {
+          "type": "string",
+          "enum": [
+            "archive",
+            "unread",
+            "snooze",
+            "star",
+            "none"
+          ]
+        },
+        "swipeRight": {
+          "type": "string",
+          "enum": [
+            "archive",
+            "unread",
+            "snooze",
+            "star",
+            "none"
+          ]
+        },
+        "notifyNewMail": {
+          "type": "boolean"
+        },
+        "notifyAgentReply": {
+          "type": "boolean"
+        },
+        "notifySummary": {
+          "type": "boolean"
         },
         "mailListWidth": {
           "type": "number",

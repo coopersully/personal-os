@@ -172,6 +172,49 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           }),
           { io: "input" },
         ),
+        MailChatPage: z.toJSONSchema(
+          z.object({
+            upkeepConnected: z.boolean(),
+            ready: z.literal(true),
+            local: z.literal(false),
+            thinking: z.literal(false),
+            queued: z.int(),
+            before: idSchema.nullable(),
+            messages: z.array(
+              z.object({
+                id: idSchema,
+                text: z.string(),
+                direction: z.enum(["outbound", "inbound"]),
+              }),
+            ),
+          }),
+        ),
+        MailChatInput: z.toJSONSchema(
+          z.object({ id: idSchema, text: z.string().min(1).max(1600) }),
+        ),
+        MailChatReceipt: z.toJSONSchema(z.object({ id: idSchema })),
+        MailChatTurn: z.toJSONSchema(
+          z.object({
+            scheduleId: idSchema,
+            expectedVersion: z.int().positive(),
+            waitSeconds: z.int().min(0).max(10).optional(),
+            reply: z
+              .object({
+                deliveryId: idSchema,
+                messageId: idSchema,
+                text: z.string().min(1).max(4000),
+              })
+              .optional(),
+          }),
+        ),
+        MailChatPending: z.toJSONSchema(
+          z.object({
+            recent: z
+              .array(z.object({ id: idSchema, text: z.string(), replyTo: idSchema.nullable() }))
+              .optional(),
+            pending: z.array(z.object({ id: idSchema, text: z.string(), deliveryId: idSchema })),
+          }),
+        ),
         ManagedMailLink: z.toJSONSchema(z.object({ messageId: idSchema })),
         ManagedMailRead: z.toJSONSchema(
           z.object({
@@ -1328,6 +1371,36 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "MailPublishedStatus",
           ["mail:read", "mail:write"],
           "PublishMailStatus",
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/chat": {
+        get: workspaceOperation(
+          "Read Mail chat",
+          "MailChatPage",
+          ["mail:read"],
+          undefined,
+          200,
+          true,
+        ),
+      },
+      "/v1/mail/chat/messages": {
+        post: workspaceOperation(
+          "Queue a message for the Mail agent",
+          "MailChatReceipt",
+          ["mail:read"],
+          "MailChatInput",
+          201,
+          true,
+        ),
+      },
+      "/v1/mail/chat/turn": {
+        post: workspaceOperation(
+          "Read or answer queued Mail chat",
+          "MailChatPending",
+          ["mail:read", "mail:write"],
+          "MailChatTurn",
           200,
           false,
         ),

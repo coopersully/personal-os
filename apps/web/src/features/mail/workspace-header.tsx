@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -63,6 +65,11 @@ export function MailAppBarControls({
 export function MailAppBarTitle() {
   const [params, setParams] = useSearchParams();
   const scope = mailListScopeFromSearch(params);
+  const hosts = useQuery({
+    queryKey: ["managed-mail-hosts"],
+    queryFn: api.getManagedMailHostSetup,
+  });
+  const active = hosts.data?.schedules.some((s) => s.state === "active");
   const views = {
     all: "Inbox",
     unread: "Unread",
@@ -113,11 +120,13 @@ export function MailAppBarTitle() {
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        {Object.entries(managedMailViews).map(([view, title]) => (
-          <DropdownMenuItem asChild key={view}>
-            <Link to={`/mail?managed=${view}`}>{title}</Link>
-          </DropdownMenuItem>
-        ))}
+        {Object.entries(managedMailViews)
+          .filter(([view]) => view !== "decisions" || active)
+          .map(([view, title]) => (
+            <DropdownMenuItem asChild key={view}>
+              <Link to={`/mail?managed=${view}`}>{title}</Link>
+            </DropdownMenuItem>
+          ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

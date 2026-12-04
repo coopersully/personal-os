@@ -31,6 +31,7 @@ import {
 import { toast } from "sonner-native";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
+import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
@@ -241,7 +242,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     let posting = false;
     let toastId: ReturnType<typeof toast.loading> | undefined;
     try {
-      if (!message.applied && !draft.conversation) {
+      if (!workspace && !message.applied && !draft.conversation) {
         const reply = draft.decision ? null : weeklyReply(message.text, draft.weekly, proposals);
         if (reply === "ambiguous" || reply === "stale") {
           toast.info(
@@ -526,7 +527,14 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             ))}
           </View>
         )}
-        {ready && (latest.thinking || !!latest.queued) && (
+        {ready && workspace && !!latest.queued && (
+          <WorkspaceChatQueue
+            workspace="Mail"
+            needsSetup={latest.upkeepConnected === false}
+            onSetup={() => router.push("/mail/managed?view=automation")}
+          />
+        )}
+        {ready && !workspace && (latest.thinking || !!latest.queued) && (
           <AgentWaitStatus
             thinking={latest.thinking}
             nextCheck={latest.thinking ? null : nextAgentCheckLabel(latest.nextCheckAt, timeZone)}

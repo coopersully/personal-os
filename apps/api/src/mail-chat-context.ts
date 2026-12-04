@@ -7,7 +7,10 @@ import { AppError } from "./errors.js";
 export function discussedThreadId(text: string) {
   const { tag } = splitMailConversation(text);
   if (tag) return tag.id;
-  const decision = /^Decision: [^\n]+ \[mail-decision:([0-9a-f-]{36})@\d+\]\n\n/i.exec(text);
+  const decision =
+    /^(?:Mail decision|Decision): [^\n]+ \[mail-decision:([0-9a-f-]{36})@\d+\](?:\n\n|$)/i.exec(
+      text,
+    );
   const id = idSchema.safeParse(decision?.[1]);
   return id.success ? id.data : null;
 }

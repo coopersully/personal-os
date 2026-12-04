@@ -41,6 +41,17 @@ export function useMail() {
   };
 }
 
+export function useMailUpkeep(poll = false) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "managed-hosts"],
+    queryFn: () => api.getManagedMailHostSetup(),
+    enabled: !!owner,
+    refetchInterval: poll ? 5000 : false,
+    meta: { scopedReadFeedback: true },
+  });
+}
+
 /**
  * Body-free thread summaries for one scope. Search runs on the server so it covers mail that has
  * not been paged in; typing is debounced and each search keeps its own pages.

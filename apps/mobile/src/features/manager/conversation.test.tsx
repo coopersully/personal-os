@@ -265,7 +265,7 @@ it("locks unconfigured conversations, disables sending on history errors and res
 it("shows the scheduled check while queued and thinking once the agent starts", async () => {
   h.history.mockResolvedValueOnce({ ...page, queued: true, nextCheckAt: "2099-05-15T17:00:00Z" });
   const { client } = mount();
-  await screen.findByText("Waiting for your agent…");
+  await screen.findByText("Queued for your agent");
   expect(screen.getByText(/Next check/)).toBeTruthy();
   h.history.mockResolvedValue({ ...page, thinking: true });
   await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));

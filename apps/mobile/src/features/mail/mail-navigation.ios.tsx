@@ -8,7 +8,7 @@ import { useTheme, workspaceColor } from "../../theme";
 import { useMailQueue } from "../decisions/mail-queue";
 import { useSettingsResource } from "../settings/data";
 import { MailComposer } from "./composer";
-import { useMail, useMailAccounts } from "./data";
+import { useMail, useMailAccounts, useMailUpkeep } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu.ios";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
@@ -34,7 +34,9 @@ function MailPages() {
   const theme = useTheme();
   const accent = workspaceColor(theme, "mail");
 
-  const queue = useMailQueue(useMail());
+  const hosts = useMailUpkeep();
+  const installed = hosts.data?.schedules.some((s) => s.state === "active") === true;
+  const queue = useMailQueue(useMail(), installed);
   const pending = queue.deferrals.data ? queue.rows.length : 0;
   const path = usePathname();
   const accountQuery = useMailAccounts();
@@ -170,6 +172,7 @@ function MailPages() {
           <NativeTabs.Trigger
             key={page.name}
             name={page.name}
+            hidden={page.name === "review" && !installed}
             disableAutomaticContentInsets
             accessibilityLabel={
               page.name === "review" && pending

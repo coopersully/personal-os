@@ -480,6 +480,7 @@ export const personalOsToolCatalog = {
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
+  process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
     policy: "approved_rule",

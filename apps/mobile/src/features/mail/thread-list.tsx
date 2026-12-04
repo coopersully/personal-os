@@ -23,6 +23,7 @@ import {
   useMailRevalidation,
   useMailThreadRead,
   useMailThreads,
+  useMailUpkeep,
 } from "./data";
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
@@ -157,12 +158,7 @@ export function MailThreadList({
   const [dismissed, setDismissed] = useState<string>();
   const latestStatus = managed.data?.latestStatus;
   const statusAvailable = showLists && !selecting && !opened;
-  const hosts = useQuery({
-    queryKey: ["mail", owner, "managed-hosts"],
-    queryFn: () => api.getManagedMailHostSetup(),
-    enabled: !!owner && statusAvailable,
-    meta: { scopedReadFeedback: true },
-  });
+  const hosts = useMailUpkeep();
   const installed = hosts.data?.schedules.some((s) => s.state === "active");
   const [waitingOpen, setWaitingOpen] = useState(false);
   const statusOpen =
@@ -171,10 +167,6 @@ export function MailThreadList({
     !list &&
     (waitingOpen || (inbox && !query && !!latestStatus && dismissed !== latestStatus.writtenAt));
   const openStatus = () => {
-    if (!hosts.data) {
-      void retryMailRead(() => hosts.refetch());
-      return;
-    }
     if (!installed) {
       router.push("/mail/managed?view=automation");
       return;
@@ -309,9 +301,9 @@ export function MailThreadList({
               ? [
                   {
                     id: "summary",
-                    label: "Show summary",
+                    label: installed ? "Show summary" : "Set up inbox upkeep",
                     icon: "history" as const,
-                    disabled: hosts.isPending,
+
                     onPress: openStatus,
                   },
                 ]
@@ -607,7 +599,7 @@ export function MailThreadList({
           }
         />
       </View>
-      {showLists && summary && latestStatus ? (
+      {showLists && installed && summary && latestStatus ? (
         <StatusHistory latest={latestStatus} close={() => router.setParams({ summary: "" })} />
       ) : null}
       {statusOpen && (

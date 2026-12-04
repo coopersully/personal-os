@@ -1,7 +1,7 @@
 import type { MailThreadSummary, ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Share, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -14,6 +14,7 @@ import {
   SectionNote,
   ToggleRow,
 } from "../../components/forms/form-rows";
+import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
@@ -24,10 +25,42 @@ import {
   useMail,
   useMailRevalidation,
   useMailThreadRead,
+  useMailUpkeep,
 } from "./data";
 import { MailListEditor } from "./list-controls";
 import { MailReader } from "./reader";
 
+function MailSetupPage({
+  title,
+  back,
+  next,
+  label,
+  disabled = false,
+  children,
+}: PropsWithChildren<{
+  title: string;
+  back?: (() => void) | undefined;
+  next: () => void;
+  label: string;
+  disabled?: boolean;
+}>) {
+  return (
+    <GuidedSetupPage
+      title={title}
+      back={back}
+      secondary={() => router.replace("/mail")}
+      secondaryLabel="Close"
+      next={next}
+      nextLabel={label}
+      disabled={disabled}
+      accent="#ffb4cf"
+      primaryColor="#a42354"
+      hideHeader
+    >
+      {children}
+    </GuidedSetupPage>
+  );
+}
 export function ManagedMailScreen() {
   const { owner } = useMail();
   return <ManagedWorkspace key={owner} />;
@@ -83,22 +116,62 @@ function ManagedWorkspace() {
         .catch(() => toast.error("Couldn’t mark this list as read."));
   }, [api, client, list, owner]);
   const installing = params.view === "automation";
+  const [started, setStarted] = useState(false);
+  const hosts = useMailUpkeep(installing && started);
+  const installed = hosts.data?.schedules.some((s) => s.state === "active");
+  async function checkHost() {
+    const id = toast.loading("Checking Mail connection…");
+    try {
+      const result = await hosts.refetch({ throwOnError: true });
+      if (result.data?.schedules.some((s) => s.state === "active"))
+        toast.success("Mail upkeep connected", { id });
+      else toast.info("Waiting for your Mail host to register", { id });
+    } catch {
+      toast.error("Couldn’t check the Mail connection.", {
+        id,
+        action: { label: "Retry", onClick: () => void checkHost() },
+      });
+    }
+  }
   const setup = settings || state.data?.profile.setupComplete === false;
+  const Container = installing ? Fragment : Screen;
   return (
     <SettingsAccentProvider workspace="mail">
       <Stack.Screen options={{ title: installing || setup ? "Setup" : list ? "List" : "Lists" }} />
-      <Screen onRefresh={() => confirmMailRead(state.refetch())}>
-        <View style={{ gap: spacing.sm }}>
-          {state.isPending ? (
+      <Container {...(installing ? {} : { onRefresh: () => confirmMailRead(state.refetch()) })}>
+        <View style={{ gap: spacing.sm, ...(installing ? { flex: 1 } : {}) }}>
+          {installing && !started ? (
+            <MailSetupPage title="Inbox upkeep" label="Continue" next={() => setStarted(true)}>
+              <Text style={{ fontSize: 20, lineHeight: 28, color: theme.ink }}>
+                Give Mail its own agent to organize your inbox and draft replies for your review.
+              </Text>
+              <Section title="What to expect">
+                <SectionNote>
+                  Choose what gets flagged and which lists to keep. Then connect a Mail automation
+                  on your existing subscription.
+                </SectionNote>
+                <SectionNote>
+                  Chat stays in Mail. Your agent can answer while it’s available or pick up your
+                  message at the next inbox review.
+                </SectionNote>
+              </Section>
+            </MailSetupPage>
+          ) : state.isPending ? (
             <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
           ) : !state.data ? (
-            <Action
-              label="Retry loading Manage Mail"
-              onPress={() => void retryMailRead(() => state.refetch())}
-            />
+            <Section title="Mail setup unavailable">
+              <SectionNote>
+                Your preferences could not be loaded. You can try again here.
+              </SectionNote>
+              <Action
+                label="Retry loading Mail preferences"
+                onPress={() => void retryMailRead(() => state.refetch())}
+              />
+            </Section>
           ) : setup ? (
             <ProfileEditor
               installing={installing}
+              back={() => setStarted(false)}
               initial={state.data}
               busy={busy}
               forget={(id) =>
@@ -116,7 +189,20 @@ function ManagedWorkspace() {
               }
             />
           ) : installing ? (
-            <HostSetup />
+            <MailSetupPage
+              title="Connect your Mail agent"
+              back={() => setSettings(true)}
+              label={installed ? "Open Mail chat" : "Check connection"}
+              next={() => {
+                if (installed) {
+                  router.replace("/mail/chat");
+                  return;
+                }
+                void checkHost();
+              }}
+            >
+              <HostSetup />
+            </MailSetupPage>
           ) : list ? (
             <>
               <Action label="All review lists" onPress={() => setSelected(undefined)} />
@@ -202,11 +288,13 @@ function ManagedWorkspace() {
                     />
                   ))}
               </Section>
-              <NavigationRow
-                label="Review decisions"
-                icon="mail"
-                onPress={() => router.push("/mail/decisions")}
-              />
+              {installed && (
+                <NavigationRow
+                  label="Review decisions"
+                  icon="mail"
+                  onPress={() => router.push("/mail/decisions")}
+                />
+              )}
               <NavigationRow
                 label="Manage Mail settings"
                 icon="settings"
@@ -235,7 +323,7 @@ function ManagedWorkspace() {
             />
           )}
         </View>
-      </Screen>
+      </Container>
     </SettingsAccentProvider>
   );
 }
@@ -252,85 +340,105 @@ const choices = {
 function ProfileEditor({
   initial,
   installing,
+  back,
   busy,
   save,
   forget,
 }: {
   installing: boolean;
+  back: () => void;
   forget: (id: string) => void;
   initial: ManagedMailState;
   busy: boolean;
   save: (profile: ManagedMailProfile, ids: string[]) => void;
 }) {
+  const [step, setStep] = useState<"profile" | "lists">("profile");
   const [p, setProfile] = useState(initial.profile);
   const [enabled, setEnabled] = useState(
     initial.lists.filter((l) => l.kind !== "custom" && l.enabled).map((l) => l.id),
   );
-  return (
+  const fields = (
     <>
-      <Section title="Triage">
-        <EnumChoice
-          label="Profile"
-          value={p.preset}
-          options={levelOptions}
-          onChange={(value) => {
-            const level = levels.find((l) => l === value);
-            if (level)
-              setProfile({ ...p, preset: level, flag: level, alerts: level, followUp: level });
-          }}
-        />
-        {(["flag", "alerts", "followUp"] as const).map((key) => (
-          <EnumChoice
-            key={key}
-            label={
-              {
-                flag: "What gets flagged",
-                alerts: "When to alert me",
-                followUp: "When to follow up",
-              }[key]
-            }
-            value={p[key]}
-            options={levels.map((value, i) => ({ value, label: choices[key][i] as string }))}
-            onChange={(value) => {
-              const level = levels.find((l) => l === value);
-              if (level) setProfile({ ...p, [key]: level });
-            }}
-          />
-        ))}
-      </Section>
-      <Section title="Instructions">
-        <Field
-          label="Inbox goal"
-          value={p.goal}
-          maxLength={2000}
-          onChangeText={(goal) => setProfile({ ...p, goal })}
-        />
-        <Field
-          label="What should the agent do?"
-          multiline
-          value={p.instructions}
-          maxLength={8000}
-          onChangeText={(instructions) => setProfile({ ...p, instructions })}
-        />
-      </Section>
-      <Section title="Starter lists">
-        {initial.lists
-          .filter((l) => l.kind !== "custom")
-          .map((l) => (
-            <ToggleRow
-              key={l.id}
-              label={l.title}
-              detail={l.description}
-              value={enabled.includes(l.id)}
-              onChange={(on) =>
-                setEnabled((current) =>
-                  on ? [...current, l.id] : current.filter((id) => id !== l.id),
-                )
-              }
+      {(!installing || step === "profile") && (
+        <>
+          <Section title={installing ? "How should Mail review your inbox?" : "Triage"}>
+            {installing && (
+              <SectionNote>
+                Balanced highlights likely obligations. Choose Quiet for explicit requests or
+                Proactive for earlier warnings.
+              </SectionNote>
+            )}
+            <EnumChoice
+              label="Profile"
+              value={p.preset}
+              options={levelOptions}
+              onChange={(value) => {
+                const level = levels.find((l) => l === value);
+                if (level)
+                  setProfile({ ...p, preset: level, flag: level, alerts: level, followUp: level });
+              }}
             />
-          ))}
-      </Section>
-      {!!initial.appliedPreferences?.length && (
+            {(["flag", "alerts", "followUp"] as const).map((key) => (
+              <EnumChoice
+                key={key}
+                label={
+                  {
+                    flag: "What gets flagged",
+                    alerts: "When to alert me",
+                    followUp: "When to follow up",
+                  }[key]
+                }
+                value={p[key]}
+                options={levels.map((value, i) => ({ value, label: choices[key][i] as string }))}
+                onChange={(value) => {
+                  const level = levels.find((l) => l === value);
+                  if (level) setProfile({ ...p, [key]: level });
+                }}
+              />
+            ))}
+          </Section>
+          <Section title="Instructions">
+            <Field
+              label="Inbox goal"
+              value={p.goal}
+              maxLength={2000}
+              onChangeText={(goal) => setProfile({ ...p, goal })}
+            />
+            <Field
+              label="What should the agent do?"
+              multiline
+              value={p.instructions}
+              maxLength={8000}
+              onChangeText={(instructions) => setProfile({ ...p, instructions })}
+            />
+          </Section>
+        </>
+      )}
+      {(!installing || step === "lists") && (
+        <Section title="Starter lists">
+          {installing && (
+            <SectionNote>
+              Choose the lists your agent keeps up to date. You can change these later.
+            </SectionNote>
+          )}
+          {initial.lists
+            .filter((l) => l.kind !== "custom")
+            .map((l) => (
+              <ToggleRow
+                key={l.id}
+                label={l.title}
+                detail={l.description}
+                value={enabled.includes(l.id)}
+                onChange={(on) =>
+                  setEnabled((current) =>
+                    on ? [...current, l.id] : current.filter((id) => id !== l.id),
+                  )
+                }
+              />
+            ))}
+        </Section>
+      )}
+      {!installing && !!initial.appliedPreferences?.length && (
         <Section title="Learned preferences">
           {initial.appliedPreferences.map((preference) => (
             <View key={preference.id}>
@@ -345,30 +453,34 @@ function ProfileEditor({
         </Section>
       )}
       {!installing && <HostSetup />}
-      <SectionItem>
-        <Action
-          disabled={busy}
-          label={
-            installing
-              ? "Continue to automation"
-              : initial.profile.setupComplete
-                ? "Save preferences"
-                : "Finish setup"
-          }
-          onPress={() => save(p, enabled)}
-        />
-      </SectionItem>
+      {!installing && (
+        <SectionItem>
+          <Action
+            disabled={busy}
+            label={initial.profile.setupComplete ? "Save preferences" : "Finish setup"}
+            onPress={() => save(p, enabled)}
+          />
+        </SectionItem>
+      )}
     </>
+  );
+  if (!installing) return fields;
+  return (
+    <MailSetupPage
+      title={step === "profile" ? "Your inbox preferences" : "Your starter lists"}
+      back={step === "lists" ? () => setStep("profile") : back}
+      label={step === "profile" ? "Choose lists" : "Connect Mail agent"}
+      disabled={busy}
+      next={() => (step === "profile" ? setStep("lists") : save(p, enabled))}
+    >
+      {fields}
+    </MailSetupPage>
   );
 }
 
 function HostSetup() {
-  const { api, owner } = useMail();
-  const q = useQuery({
-    queryKey: ["mail", owner, "managed-hosts"],
-    queryFn: () => api.getManagedMailHostSetup(),
-    enabled: !!owner,
-  });
+  const { api } = useMail();
+  const q = useMailUpkeep(true);
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   return (
@@ -407,11 +519,11 @@ function HostSetup() {
           ))}
           <SectionNote>
             {q.data.schedules.some((s) => s.state === "active")
-              ? "Use your registered host to run maintenance."
-              : "Share these instructions with your agent to schedule inbox reviews. Its updates will appear in your inbox."}
+              ? "Mail upkeep is connected. Your agent will review the inbox on its schedule."
+              : "Start a dedicated Mail chat in your subscription host and give it these instructions. Once it registers the schedule, Decisions and Inbox summary appear here."}
           </SectionNote>
           <Action
-            label="Share installation instructions"
+            label="Share Mail setup instructions"
             onPress={() =>
               void Share.share({ message: q.data.bootstrap }).catch(() =>
                 toast.error("Couldn’t share instructions."),
@@ -426,7 +538,12 @@ function HostSetup() {
             <SectionItem>
               <Text
                 selectable
-                style={{ color: theme.ink, fontSize: 15, lineHeight: 22, paddingVertical: spacing.md }}
+                style={{
+                  color: theme.ink,
+                  fontSize: 15,
+                  lineHeight: 22,
+                  paddingVertical: spacing.md,
+                }}
               >
                 {q.data.bootstrap}
               </Text>

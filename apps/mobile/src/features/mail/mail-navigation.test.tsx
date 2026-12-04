@@ -23,14 +23,17 @@ vi.mock("expo-router/native-tabs", () => ({
       Trigger: Object.assign(
         ({
           name,
+          hidden,
           accessibilityLabel,
           children,
         }: {
           name: string;
+          hidden?: boolean;
           accessibilityLabel: string;
           children: React.ReactNode;
         }) => (
           <button
+            hidden={hidden}
             type="button"
             role="tab"
             aria-label={accessibilityLabel}
@@ -82,7 +85,9 @@ vi.mock("./filter-menu.ios", () => ({
 const unread = vi.hoisted(() => ({ count: 0 }));
 const queue = vi.hoisted(() => ({ rows: [] as unknown[], deferrals: { data: {} } }));
 vi.mock("../decisions/mail-queue", () => ({ useMailQueue: () => queue }));
+const host = vi.hoisted(() => ({ active: true }));
 vi.mock("./data", () => ({
+  useMailUpkeep: () => ({ data: { schedules: host.active ? [{ state: "active" }] : [] } }),
   useMail: () => ({ owner: "me" }),
   useMailAccounts: () => ({
     data: [
@@ -154,5 +159,16 @@ it("counts only unread mail in selected inboxes", () => {
     expect(screen.getByRole("tab", { name: "Inbox" })).not.toHaveTextContent("12");
   } finally {
     unread.count = 0;
+  }
+});
+
+it("shows Inbox and Chat without a Mail automation", () => {
+  host.active = false;
+  try {
+    render(<MailNavigation />);
+    expect(screen.queryByRole("tab", { name: "Decisions" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Chat" })).toBeTruthy();
+  } finally {
+    host.active = true;
   }
 });

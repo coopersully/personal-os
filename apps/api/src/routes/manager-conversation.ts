@@ -3,7 +3,6 @@ import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { createLocalManagerDemo } from "../local-manager-demo.js";
-import { discussedThreadId } from "../mail-chat-context.js";
 import type { createTextingAgentService } from "../texting-agent-service.js";
 import type { createTextingService } from "../texting-service.js";
 import type { AppEnv } from "../types.js";
@@ -33,6 +32,10 @@ export function registerManagerConversationRoutes(
   services: {
     texting: Pick<ReturnType<typeof createTextingService>, "conversation">;
     agent: Pick<ReturnType<typeof createTextingAgentService>, "status" | "postMessage">;
+    mail: Pick<
+      ReturnType<typeof import("../mail-host-service.js").createManagedMailHostService>,
+      "chatHistory" | "sendChat"
+    >;
     local?: ReturnType<typeof createLocalManagerDemo>;
   },
 ) {
@@ -44,6 +47,11 @@ export function registerManagerConversationRoutes(
   app.get("/v1/manager/conversation", async (c) => {
     const principal = c.get("principal");
     const query = conversationQuery.parse(c.req.query());
+    if (query.workspace) {
+      if (!principal.scopes.has("mail:read"))
+        throw new AppError("forbidden", "Mail access is required.");
+      return c.json(await services.mail.chatHistory(principal.userId, query.before));
+    }
     const demo = local ? await local.available(principal.userId) : false;
     const status = demo ? null : await agent.status(principal);
     const ready = demo || status?.chatReady === true;
@@ -51,7 +59,6 @@ export function registerManagerConversationRoutes(
     const page = ready
       ? await texting.conversation(principal, query.timeZone, {
           limit: 60,
-          ...(query.workspace ? { workspace: query.workspace } : {}),
           ...(beforeCursor ? { beforeCursor } : {}),
         })
       : null;
@@ -81,12 +88,11 @@ export function registerManagerConversationRoutes(
         workspace: z.literal("mail").optional(),
       }),
     );
-    if (
-      input.workspace === "mail" &&
-      discussedThreadId(input.text) &&
-      !principal.scopes.has("mail:read")
-    )
-      throw new AppError("forbidden", "Mail access is required to attach a conversation.");
+    if (input.workspace) {
+      if (!principal.scopes.has("mail:read"))
+        throw new AppError("forbidden", "Mail access is required.");
+      return c.json(await services.mail.sendChat(principal.userId, input.id, input.text), 201);
+    }
     return c.json(
       local && (await local.available(principal.userId))
         ? await local.post(

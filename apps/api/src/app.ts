@@ -1796,6 +1796,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerTextingRecoveryRoutes({ app, recovery: textingRecovery });
   registerTextingAgentRoutes(app, textingAgent);
   registerManagerConversationRoutes(app, {
+    mail: managedMailHosts,
     texting,
     agent: textingAgent,
     ...(localManagerDemo ? { local: localManagerDemo } : {}),

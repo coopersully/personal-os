@@ -1198,6 +1198,13 @@
       "when": 1794585600023,
       "tag": "0163_mail_preferences_and_push",
       "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1794585600024,
+      "tag": "0164_workspace_chat",
+      "breakpoints": true
     }
   ]
 }

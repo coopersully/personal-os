@@ -157,7 +157,7 @@ describe("Manage Mail host binding", () => {
     await expect(api.deleteManagedMailList(listId)).rejects.toMatchObject({ status: 403 });
   });
   it("binds Mail turns and recovers them only through the originating host, isolated from Finance", async () => {
-    const { api } = await f.connectAgent([
+    const { api, client } = await f.connectAgent([
       "mail:read",
       "mail:write",
       "finances:read",
@@ -174,6 +174,45 @@ describe("Manage Mail host binding", () => {
       nextExpectedAt: "2026-10-11T16:00:00Z",
     } as const;
     const { schedule } = await api.registerManagedMailHost(hostInput);
+    const human = await connectHumanFinanceClient(f);
+    const input = {
+      id: crypto.randomUUID(),
+      text: "Which messages need attention?",
+      workspace: "mail" as const,
+    };
+    const binding = { scheduleId: schedule.id, expectedVersion: schedule.version };
+    const waiting = api.mailChatTurn({ ...binding, waitSeconds: 5 });
+    await human.postManagerMessage(input);
+    await human.postManagerMessage(input);
+    expect(await human.getManagerConversation("UTC", undefined, "mail")).toMatchObject({
+      queued: 1,
+      messages: expect.arrayContaining([{ id: input.id, text: input.text, direction: "inbound" }]),
+    });
+    const outsider = await f.connectAgent(["mail:read", "mail:write"]);
+    await expect(outsider.api.mailChatTurn(binding)).rejects.toMatchObject({ status: 404 });
+    const [claimed] = (await waiting).pending;
+    expect(claimed).toMatchObject({ id: input.id, text: input.text });
+    if (!claimed) throw new Error("Missing subscription host delivery");
+    expect((await api.mailChatTurn(binding)).pending).toEqual([]);
+    const answer = {
+      ...binding,
+      reply: {
+        deliveryId: claimed.deliveryId,
+        messageId: input.id,
+        text: "I will check the attached conversation.",
+      },
+    };
+    const [published] = await Promise.all([
+      client.callTool({ name: "process_mail_chat", arguments: answer }),
+      api.mailChatTurn(answer),
+    ]);
+    expect(published.isError).not.toBe(true);
+    const history = await human.getManagerConversation("UTC", undefined, "mail");
+    expect(history.queued).toBe(0);
+    expect(history.messages.filter((m) => m.text === answer.reply.text)).toHaveLength(1);
+    await expect(
+      api.mailChatTurn({ ...binding, reply: { ...answer.reply, text: "Different reply" } }),
+    ).rejects.toMatchObject({ status: 409 });
     expect(await api.listAutomationHostSchedules()).toEqual([]);
     await expect(
       api.loadFinanceHostInstructions(schedule.id, { operationId: crypto.randomUUID() }),
@@ -378,7 +417,7 @@ describe("Manage Mail host binding", () => {
     });
     expect(loaded.structuredContent).toMatchObject({
       result: {
-        version: 3,
+        version: 4,
         instructions: expect.stringContaining("get_managed_mail_state"),
         schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
       },

@@ -2230,6 +2230,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  process_mail_chat: {
+    readOnly: false,
+    legacyScopes: ["mail:read", "mail:write"],
+    scopeMatch: "all",
+    capabilities: ["routines"],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   load_mail_host_instructions: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],

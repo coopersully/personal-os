@@ -25,6 +25,17 @@ const body = (method: string, value: unknown): RequestInit => ({
 
 export function createManagedMailApiClient(request: Request) {
   return {
+    mailChatTurn(input: {
+      scheduleId: string;
+      waitSeconds?: number | undefined;
+      expectedVersion: number;
+      reply?: { deliveryId: string; messageId: string; text: string } | undefined;
+    }) {
+      return request<{
+        recent?: { id: string; text: string; replyTo: string | null }[];
+        pending: { deliveryId: string; id: string; text: string }[];
+      }>("/v1/mail/chat/turn", body("POST", input));
+    },
     listMailInboxStatuses(before?: string) {
       return request<{ statuses: MailInboxStatus[]; nextBefore: string | null }>(
         `${base}/statuses${before ? "?before=" + encodeURIComponent(before) : ""}`,

@@ -7714,3 +7714,30 @@ export const managedMailDismissals = pgTable(
     index("managed_mail_dismissals_owner_idx").on(t.userId),
   ],
 );
+
+// One owner-scoped inbox for each workspace agent. Replies reference exactly one queued message.
+export const workspaceChatMessages = pgTable(
+  "workspace_chat_messages",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").notNull(),
+    id: uuid("id").notNull().defaultRandom(),
+    body: text("body").notNull(),
+    deliveryId: uuid("delivery_id"),
+    deliveryHostId: uuid("delivery_host_id"),
+    deliveryUntil: timestamp("delivery_until", { withTimezone: true }),
+    replyTo: uuid("reply_to"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workspace, t.id] }),
+    unique().on(t.userId, t.workspace, t.replyTo),
+    foreignKey({
+      columns: [t.userId, t.workspace, t.replyTo],
+      foreignColumns: [t.userId, t.workspace, t.id],
+    }),
+    index("workspace_chat_history_idx").on(t.userId, t.workspace, t.createdAt, t.id),
+  ],
+);

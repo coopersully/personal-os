@@ -9,9 +9,31 @@ import {
   updateManagedMailListSchema,
   upsertManagedMailDecisionSchema,
 } from "@personal-os/domain";
+import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
 export function registerManagedMailTools(server: McpServer, api: PersonalOsApiClient) {
+  server.registerTool(
+    "process_mail_chat",
+    {
+      title: "Read or answer Mail chat",
+      description:
+        "Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.",
+      inputSchema: {
+        scheduleId: idSchema,
+        expectedVersion: z.int().positive(),
+        waitSeconds: z.int().min(0).max(10).optional(),
+        reply: z
+          .object({
+            deliveryId: idSchema,
+            messageId: idSchema,
+            text: z.string().trim().min(1).max(4000),
+          })
+          .optional(),
+      },
+    },
+    async (input) => apiResult(() => api.mailChatTurn(input)),
+  );
   server.registerTool(
     "publish_mail_inbox_status",
     {

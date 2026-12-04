@@ -25,17 +25,26 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export function createTextingApiClient(request: Request, toQuery: (query: object) => string) {
   return {
-    getManagerConversation: (timeZone: string, before?: string, workspace?: "mail") =>
+    getManagerConversation: <W extends "mail" | undefined = undefined>(
+      timeZone: string,
+      before?: string,
+      workspace?: W,
+    ) =>
       request<{
         ready: boolean;
         local: boolean;
+        upkeepConnected?: boolean;
         thinking: boolean;
         nextCheckAt?: string;
         queued: number;
-        messages: TextMessage[];
+        messages: (W extends "mail"
+          ? Pick<TextMessage, "id" | "text" | "direction">
+          : TextMessage)[];
         before: string | null;
       }>(
-        `/v1/manager/conversation?${toQuery({ timeZone, ...(workspace ? { workspace } : {}), ...(before ? { before } : {}) })}`,
+        workspace
+          ? `/v1/mail/chat${before ? "?before=" + encodeURIComponent(before) : ""}`
+          : `/v1/manager/conversation?${toQuery({ timeZone, ...(before ? { before } : {}) })}`,
         {
           cache: "no-store",
         },
@@ -46,10 +55,13 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
       recordOnly?: boolean;
       workspace?: "mail";
     }) =>
-      request<{ id: string }>("/v1/manager/conversation/messages", {
-        method: "POST",
-        body: JSON.stringify(input),
-      }),
+      request<{ id: string }>(
+        input.workspace ? "/v1/mail/chat/messages" : "/v1/manager/conversation/messages",
+        {
+          method: "POST",
+          body: JSON.stringify(input.workspace ? { id: input.id, text: input.text } : input),
+        },
+      ),
     recoverTextingAgentRun: (runId: string, input: TextingAgentRecovery) =>
       request<TextingAgentStatus>(`/v1/texting/agent/runs/${encodeURIComponent(runId)}/recover`, {
         method: "POST",

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import {
   accessTokens,
   auditEvents,
@@ -19,6 +20,7 @@ import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { AppError } from "./errors.js";
+import { recordMailDiscussion } from "./mail-chat-context.js";
 import {
   MAIL_HOST_INSTRUCTION_VERSION,
   managedMailBootstrap,
@@ -26,6 +28,7 @@ import {
   managedMailWorkflow,
 } from "./mail-host-instructions.js";
 import type { Principal } from "./types.js";
+import { workspaceChat } from "./workspace-chat.js";
 import {
   createWorkspaceMaintenanceService,
   openMaintenanceStatuses,
@@ -35,6 +38,8 @@ type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 const mailSchedules = sql`${automationHostSchedules.schedule}->'effectiveScopes' = ${JSON.stringify(managedMailHostScopes)}::jsonb`;
 
 export function createManagedMailHostService(db: Database, now: () => Date) {
+  // This signal only shortens an existing host wait. PostgreSQL remains authoritative.
+  const chatArrivals = new EventEmitter();
   async function connection(tx: Tx, principal: Principal, at: Date) {
     const id = principal.authorizationConnectionId;
     if (
@@ -188,6 +193,78 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
     return next;
   }
   return {
+    chatHistory(userId: string, before?: string) {
+      return db.transaction(async (tx) => {
+        const history = await workspaceChat(tx, userId, "mail").history(before);
+        const [active] = await tx
+          .select({ id: automationHostSchedules.id })
+          .from(automationHostSchedules)
+          .where(
+            and(
+              mailSchedules,
+              eq(automationHostSchedules.userId, userId),
+              sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
+            ),
+          )
+          .limit(1);
+        return { ...history, upkeepConnected: !!active };
+      });
+    },
+    async sendChat(userId: string, id: string, text: string) {
+      const receipt = await db.transaction(async (tx) => {
+        const result = await workspaceChat(tx, userId, "mail").send(id, text);
+        if (result.created) await recordMailDiscussion(tx, userId, text);
+        return result;
+      });
+      if (receipt.created) chatArrivals.emit(userId);
+      return { id: receipt.id };
+    },
+    async hostChat(
+      principal: Principal,
+      host: Pick<LoadManagedMailHostInput, "scheduleId" | "expectedVersion">,
+      reply?: { deliveryId: string; messageId: string; text: string },
+      waitSeconds = 0,
+      signal?: AbortSignal,
+    ) {
+      const read = (answer?: { deliveryId: string; messageId: string; text: string }) =>
+        db.transaction(async (tx) => {
+          await boundHost(tx, principal, host, now());
+          const chat = workspaceChat(tx, principal.userId, "mail");
+          if (answer) {
+            await chat.reply(
+              host.scheduleId,
+              answer.deliveryId,
+              answer.messageId,
+              answer.text,
+              now(),
+            );
+            return { pending: [] };
+          }
+          const pending = await chat.claim(host.scheduleId, now());
+          return pending.length ? { pending, recent: await chat.recent() } : { pending };
+        });
+      if (reply || !waitSeconds) return read(reply);
+      let wake!: () => void;
+      const arrival = new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+      // Subscribe before the first read so a commit between checking and waiting is visible.
+      chatArrivals.once(principal.userId, wake);
+      const timeout = setTimeout(wake, waitSeconds * 1000);
+      signal?.addEventListener("abort", wake, { once: true });
+      try {
+        signal?.throwIfAborted();
+        const result = await read();
+        if (result.pending.length) return result;
+        await arrival;
+        signal?.throwIfAborted();
+        return await read();
+      } finally {
+        clearTimeout(timeout);
+        chatArrivals.off(principal.userId, wake);
+        signal?.removeEventListener("abort", wake);
+      }
+    },
     async setup(principal: Principal) {
       const connectionId = principal.authorizationConnectionId;
       if (principal.actorType === "agent" && !connectionId)

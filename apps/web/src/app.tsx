@@ -314,6 +314,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
+import { FinanceConversationPage } from "@/features/finances/conversation-page";
+import { MailChatPane } from "@/features/mail/chat-pane";
 import { ManagedMailPage } from "@/features/mail/managed-page";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
@@ -1667,7 +1669,17 @@ function AuthenticatedApp({ user }: { user: User }) {
         {!isMessageView && (
           <AgentChatPane
             triggerTarget={chatTriggerTarget}
-            content={expoWorkspace?.manager()}
+            content={
+              sectionOwner === "mail" ? (
+                <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+              ) : sectionOwner === "finances" ? (
+                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                  <FinanceConversationPage key={user.id} ownerId={user.id} />
+                </div>
+              ) : (
+                expoWorkspace?.manager()
+              )
+            }
             demo={isLocalChatDemo(user.email)}
             key={user.id}
             userId={user.id}

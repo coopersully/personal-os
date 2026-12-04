@@ -58,6 +58,15 @@ const state: ManagedMailState = {
 };
 function mount(view: "setup" | "decisions" | "lists", data = state, path = "/mail") {
   vi.spyOn(api, "getManagedMailState").mockResolvedValue(data);
+  if (view === "decisions")
+    vi.spyOn(api, "getManagedMailHostSetup").mockResolvedValue({
+      bootstrap: "",
+      schedules: [
+        { state: "active" } as Awaited<
+          ReturnType<typeof api.getManagedMailHostSetup>
+        >["schedules"][number],
+      ],
+    });
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });

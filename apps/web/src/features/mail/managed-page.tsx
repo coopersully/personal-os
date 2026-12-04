@@ -1,7 +1,7 @@
 import type { ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { ContentSkeleton } from "@/components/content-skeleton";
@@ -23,6 +23,16 @@ export function ManagedMailPage({ view }: { view: keyof typeof managedMailViews 
     queryFn: api.getManagedMailState,
     refetchInterval: 30_000,
   });
+  const hosts = useQuery({
+    queryKey: ["managed-mail-hosts"],
+    queryFn: api.getManagedMailHostSetup,
+    enabled: view === "decisions",
+  });
+  if (view === "decisions") {
+    if (hosts.isPending) return <ContentSkeleton label="Checking Mail upkeep" />;
+    if (!hosts.data?.schedules.some((s) => s.state === "active"))
+      return <Navigate replace to="/mail" />;
+  }
   return (
     <section className="wide-page mx-auto grid w-full max-w-3xl content-start gap-5 pb-8">
       <h1 className="text-xl font-semibold">{managedMailViews[view]}</h1>

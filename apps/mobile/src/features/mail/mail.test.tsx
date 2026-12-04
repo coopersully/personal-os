@@ -14,6 +14,7 @@ import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { InboxControls } from "./inbox-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
+import { ManagedMailScreen } from "./managed-screen";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
@@ -30,13 +31,14 @@ const h = vi.hoisted(() => ({
   owner: "owner" as string | undefined,
   zone: "UTC",
   epoch: 0,
-  params: {} as { mailSearch?: string },
+  params: {} as { mailSearch?: string; view?: string },
   setParams: vi.fn(),
   focus: undefined as undefined | (() => (() => void) | undefined),
   endReached: undefined as undefined | (() => void),
   foreground: undefined as undefined | ((status: string) => void),
   summaries: vi.fn(),
   hosts: vi.fn(),
+  saveProfile: vi.fn(),
   push: vi.fn(),
   accounts: vi.fn(),
   messages: vi.fn(),
@@ -83,6 +85,7 @@ vi.mock("expo-secure-store", () => ({
   deleteItemAsync: async () => {},
 }));
 vi.mock("expo-router", () => ({
+  Stack: { Screen: () => null },
   router: { setParams: h.setParams, push: h.push },
   useLocalSearchParams: () => h.params,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
@@ -104,7 +107,17 @@ vi.mock("../auth/context", () => ({
       api: () => ({
         listMailThreadSummaries: h.summaries,
         getManagedMailHostSetup: h.hosts,
+        updateManagedMailProfile: h.saveProfile,
         getManagedMailState: async () => ({
+          profile: {
+            setupComplete: !!h.saveProfile.mock.calls.length,
+            preset: "balanced",
+            flag: "balanced",
+            alerts: "balanced",
+            followUp: "balanced",
+            goal: "",
+            instructions: "",
+          },
           lists: [],
           decisions: [],
           latestStatus: { writtenAt: "2026-11-09T12:00:00Z", message: "Your review is ready." },
@@ -2008,7 +2021,7 @@ it.each([
     expect(await screen.findByText("Your review is ready.")).toBeTruthy();
   } else {
     fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
-    const show = screen.getByRole("button", { name: "Show summary" });
+    const show = screen.getByRole("button", { name: "Set up inbox upkeep" });
     await waitFor(() => expect(show).not.toBeDisabled());
     fireEvent.click(show);
     expect(h.push).toHaveBeenCalledWith("/mail/managed?view=automation");
@@ -2134,4 +2147,18 @@ it("looks up organization icons by public domain without sending a person's mail
   );
   expect(senderIconUrl("name@gmail.com")).toBeUndefined();
   expect(senderIconUrl("person@localhost")).toBeUndefined();
+});
+
+it("walks from preferences through list selection to connecting a separate Mail agent", async () => {
+  h.params = { view: "automation" };
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByText("Continue"));
+  fireEvent.click(await screen.findByText("Choose lists"));
+  expect(screen.getByText("Your starter lists")).toBeTruthy();
+  fireEvent.click(screen.getByText("Connect Mail agent"));
+  await screen.findByText("Connect your Mail agent");
+  expect(h.saveProfile).toHaveBeenCalledWith(
+    expect.objectContaining({ setupComplete: true, preset: "balanced" }),
+  );
+  expect(screen.getByText("Share Mail setup instructions")).toBeTruthy();
 });

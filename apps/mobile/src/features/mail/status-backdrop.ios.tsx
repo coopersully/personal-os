@@ -2,12 +2,13 @@ import { Host, Mask, Rectangle } from "@expo/ui/swift-ui";
 import { foregroundStyle } from "@expo/ui/swift-ui/modifiers";
 import { useId } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { useTheme } from "../../theme";
+import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
+import { useTheme, workspaceColor } from "../../theme";
 
 export function StatusBackdrop() {
   const t = useTheme();
   const tint = useId().replace(/:/g, "");
+  const accent = workspaceColor(t, "mail");
   const { width } = useWindowDimensions();
   return (
     <View
@@ -61,8 +62,14 @@ export function StatusBackdrop() {
             <Stop offset="0.80" stopColor={t.canvas} stopOpacity={0.53} />
             <Stop offset="1" stopColor={t.canvas} stopOpacity={0} />
           </LinearGradient>
+          <RadialGradient id={`${tint}-wash`} cx="32%" cy="36%" rx="75%" ry="64%">
+            <Stop offset="0" stopColor={accent} stopOpacity={t.dark ? 0.17 : 0.12} />
+            <Stop offset="0.55" stopColor={accent} stopOpacity={0.06} />
+            <Stop offset="1" stopColor={accent} stopOpacity={0} />
+          </RadialGradient>
         </Defs>
         <Rect width="1" height="1" fill={`url(#${tint})`} />
+        <Rect width="1" height="1" fill={`url(#${tint}-wash)`} />
       </Svg>
     </View>
   );

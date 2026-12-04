@@ -52,9 +52,9 @@ export function GuidedSetupPage({
             onPress={back}
           />
         )}
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.brand}>nohmi</Text>
-          <Text accessibilityRole="header" style={s.title}>
+          <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={s.title}>
             {title}
           </Text>
         </View>

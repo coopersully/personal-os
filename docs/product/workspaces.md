@@ -143,6 +143,8 @@ Decisions live in their own tab. Users can create a list from the filter row or 
 On iPhone, the conversation view and account selection are independent and together read as a sentence, such as “All conversations across all inboxes.” The native tab bar orders Decisions, Inbox and Chat first, with Compose as a separate action. The Decisions tab brings
 review cards, saved lists, and agent conversations together.
 
+The iPhone setup uses the signup tour’s avatar, aura, and glass Back control on every step. Each title fits on one line. Each profile describes its review behavior beside the choice. The inbox goal can be left empty, chosen from Inbox zero, Prioritize replies, or Stay on top of follow-ups, or written in the person’s own words.
+
 During setup the person chooses Quiet, Balanced (default), or Proactive and can tune three
 independent judgments: what deserves attention, when an alert should interrupt them, and when
 to suggest following up. They can change these settings, their inbox goal, and standing instructions

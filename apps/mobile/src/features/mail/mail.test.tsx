@@ -115,7 +115,7 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
-  router: { setParams: h.setParams, push: h.push, replace: h.replace },
+  router: { canGoBack: () => false, setParams: h.setParams, push: h.push, replace: h.replace },
   useLocalSearchParams: () => h.params,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
     h.focus = effect;
@@ -2202,20 +2202,46 @@ it("walks from preferences through list selection to connecting a separate Mail 
   expect(await screen.findByText("What to expect")).toBeVisible();
   expect(screen.getByTestId("avatar-step")).toHaveTextContent("0");
   fireEvent.click(await screen.findByText("Continue"));
-  expect(await screen.findByText("Your inbox preferences")).toBeVisible();
+  expect(await screen.findByText("Preferences")).toBeVisible();
   expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
   fireEvent.click(await screen.findByText("Choose lists"));
   expect(screen.getByTestId("avatar-step")).toHaveTextContent("2");
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
   fireEvent.click(screen.getByText("Choose lists"));
-  expect(screen.getByText("Your starter lists")).toBeTruthy();
+  expect(screen.getByText("Starter lists")).toBeTruthy();
   fireEvent.click(screen.getByText("Connect Mail agent"));
-  await screen.findByText("Connect your Mail agent");
+  await screen.findByText("Connect agent");
   expect(h.saveProfile).toHaveBeenCalledWith(
     expect.objectContaining({ setupComplete: true, preset: "balanced" }),
   );
   expect(screen.getByText("Share Mail setup instructions")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText("Starter lists")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText("Preferences")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText("What to expect")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(h.replace).toHaveBeenCalledWith("/mail");
+});
+
+it("keeps the onboarding header available when preferences fail and restores a saved custom goal", async () => {
+  const baseline = await h.managed();
+  const profile = { ...baseline.profile, goal: "Triage after lunch", setupComplete: false };
+  h.params = { view: "automation" };
+  h.managed.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ...baseline, profile });
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Your preferences couldn’t be loaded.")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Back" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByLabelText("Custom goal")).toHaveValue("Triage after lunch");
+  fireEvent.click(screen.getByRole("button", { name: "Inbox goal, Write my own" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Prioritize replies" }));
+  fireEvent.click(screen.getByRole("button", { name: "Inbox goal, Prioritize replies" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Write my own" }));
+  expect(screen.getByLabelText("Custom goal")).toHaveValue("Triage after lunch");
 });
 
 const travelList: ManagedMailList = {
@@ -2459,11 +2485,17 @@ it("adopts and removes a learned preference and saves independent triage overrid
   fireEvent.click(screen.getByText("Manage Mail settings"));
   fireEvent.click(await screen.findByRole("button", { name: "Remove preference" }));
   await waitFor(() => expect(h.forgetPreference).toHaveBeenCalledWith("mute"));
-  fireEvent.click(screen.getByRole("button", { name: "Profile, Balanced" }));
+  expect(screen.getByText("Flag likely obligations and stalled replies.")).toBeVisible();
   fireEvent.click(screen.getByRole("radio", { name: "Proactive" }));
   fireEvent.click(screen.getByRole("button", { name: /When to alert me,/ }));
   fireEvent.click(screen.getByRole("radio", { name: "Immediate deadlines" }));
-  fireEvent.change(screen.getByLabelText("Inbox goal"), { target: { value: "Inbox zero" } });
+  fireEvent.click(screen.getByRole("button", { name: "Inbox goal, No goal" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Write my own" }));
+  fireEvent.change(screen.getByLabelText("Custom goal"), {
+    target: { value: "Protect focus time" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Inbox goal, Write my own" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Inbox zero" }));
   fireEvent.click(screen.getByRole("button", { name: "What should the agent do?, Not set" }));
   fireEvent.change(screen.getByLabelText("What should the agent do?"), {
     target: { value: "Group receipts" },

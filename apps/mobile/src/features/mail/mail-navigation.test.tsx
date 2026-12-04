@@ -60,6 +60,7 @@ vi.mock("expo-router/native-tabs", () => ({
 const nav = vi.hoisted(() => ({
   path: "/mail",
   empty: false,
+  thirdAccount: false,
   navigate: vi.fn(),
   replace: vi.fn(),
 }));
@@ -123,6 +124,7 @@ vi.mock("./data", () => ({
             email: "personal@example.test",
           },
           { accountId: "b", label: "Cooper", mailboxes: [], email: "work@example.test" },
+          ...(nav.thirdAccount ? [{ accountId: "c", label: "School", mailboxes: [] }] : []),
         ],
   }),
 }));
@@ -143,6 +145,7 @@ afterEach(() => {
   cleanup();
   nav.path = "/mail";
   nav.empty = false;
+  nav.thirdAccount = false;
   resources.connectors = [];
   resources.workspace = undefined;
   nav.navigate.mockClear();
@@ -256,4 +259,19 @@ it("binds swipe preferences and usable account photos to the inbox", () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "work@example.test" }));
   expect(screen.getByText("in")).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "work@example.test" })).toBeChecked();
+});
+
+it("names a single inbox and counts a partial selection across three accounts", () => {
+  nav.thirdAccount = true;
+  render(<MailNavigation />);
+  const school = screen.getByRole("checkbox", { name: "School" });
+  fireEvent.click(school);
+  expect(screen.getByText("2 inboxes")).toBeVisible();
+  expect(screen.getByText("across")).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "work@example.test" }));
+  expect(screen.getByText("in")).toBeVisible();
+  expect(screen.getAllByText("School")).toHaveLength(2);
+  expect(school).toBeChecked();
 });

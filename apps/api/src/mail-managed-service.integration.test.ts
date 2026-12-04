@@ -345,6 +345,10 @@ describe.sequential("managed Mail", () => {
     const state = await service.managed.state(owner.userId);
     const suggestion = required(state.suggestions[0]);
     expect(suggestion.summary).toContain("a@example.com");
+    await expect(service.managed.adopt(other.userId, suggestion.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await service.managed.adopt(owner.userId, suggestion.id);
     await service.managed.adopt(owner.userId, suggestion.id);
     for (const [sender, urgent, visible] of [
       ["a@example.com", false, false],
@@ -362,7 +366,7 @@ describe.sequential("managed Mail", () => {
       ).toBe(visible);
     }
     const after = await service.managed.state(owner.userId);
-    expect(after.appliedPreferences).toContainEqual(suggestion);
+    expect(after.appliedPreferences).toEqual([suggestion]);
     expect(after.decisions[0]?.urgency).toBe("urgent");
     await service.managed.removePreference(owner.userId, suggestion.id);
     const removed = await service.managed.state(owner.userId);
@@ -561,6 +565,8 @@ describe.sequential("managed Mail", () => {
     const agent = { ...owner, actorType: "agent" as const };
     const write = (message: string, previousWrittenAt: string | null) =>
       service.managed.publishStatus(agent, { message, previousWrittenAt });
+    await service.managed.updateProfile(owner.userId, { setupComplete: false });
+    await expect(write("No replies due.", null)).rejects.toMatchObject({ code: "conflict" });
     await service.managed.updateProfile(owner.userId, { setupComplete: true });
     const attempts = await Promise.allSettled([
       write("One reply is due.", null),

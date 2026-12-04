@@ -2388,6 +2388,51 @@ it("opens a saved list, changes retention and read state, and returns to all lis
   fireEvent.click(screen.getByRole("button", { name: "All review lists" }));
   expect(await screen.findByText(/Travel · 0 · Unread/)).toBeVisible();
 });
+it("recovers list preferences and opens the source of a linked message", async () => {
+  const baseline = await h.managed();
+  const id = "10000000-0000-4000-8000-000000000001";
+  const list = {
+    ...travelList,
+    expiresAt: "2026-12-31T00:00:00Z",
+    messages: [
+      {
+        messageId: "10000000-0000-4000-8000-000000000003",
+        threadId: id,
+        subject: "",
+        sender: "Airline",
+        receivedAt: travelList.updatedAt,
+      },
+    ],
+  };
+  h.managed.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
+    ...baseline,
+    profile: { ...baseline.profile, setupComplete: true },
+    lists: [list],
+    suggestions: [],
+  });
+  h.getThread.mockResolvedValueOnce(
+    summary(id, {
+      accountId: "10000000-0000-4000-8000-000000000002",
+      mailboxIds: [],
+      subject: "Flight details",
+    }),
+  );
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading Mail preferences" }));
+  fireEvent.click(await screen.findByText("Travel · 1"));
+  expect(screen.getByText(/^Expires /)).toBeVisible();
+  h.markListRead.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Mark unread" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t confirm the Mail change. Refresh and try again.",
+      expect.anything(),
+    ),
+  );
+  fireEvent.click(screen.getByText("No subject"));
+  expect(await screen.findByRole("heading", { name: "Flight details" })).toBeVisible();
+  expect(h.getThread).toHaveBeenCalledWith(id);
+});
 it("adopts and removes a learned preference and saves independent triage overrides", async () => {
   const profile = {
     preset: "balanced",
@@ -2623,4 +2668,15 @@ it("shows the agent's read receipt only inside the conversation and supplies an 
   fireEvent.click(await screen.findByRole("button", { name: "Seen by agent" }));
   expect(h.toast.info).toHaveBeenCalledWith(expect.stringContaining("Seen by agent ·"));
   expect(await screen.findByText("Untitled attachment")).toBeVisible();
+});
+
+it("explains when the first inbox summary will appear and allows dismissing it", () => {
+  const dismiss = vi.fn();
+  render(wrap(<InboxStatus latest={null} inset={0} dismiss={dismiss} />));
+  expect(
+    screen.getByText("Your agent will post an update after its first inbox review."),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "View summary history" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
+  expect(dismiss).toHaveBeenCalledOnce();
 });

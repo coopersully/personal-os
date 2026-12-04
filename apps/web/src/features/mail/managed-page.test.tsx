@@ -483,3 +483,66 @@ it("returns from an expired decision link to a due review without offering a sen
     expect(update).toHaveBeenCalledWith("due", { action: "resolve", expectedVersion: 3 }),
   );
 });
+
+it("keeps a paused custom list accessible and hides a disabled starter list", async () => {
+  const user = userEvent.setup();
+  const paused = {
+    ...workshop,
+    enabled: false,
+    read: true,
+    retention: "permanent" as const,
+    expiresAt: null,
+    messages: [],
+  };
+  mount("lists", {
+    ...state,
+    lists: [paused, { ...paused, id: "starter", title: "Needs action", kind: "needs_action" }],
+  });
+  const choice = await screen.findByRole("link", { name: /Workshop/ });
+  expect(choice).toHaveTextContent("0 messages · Permanent");
+  expect(choice).toHaveTextContent("Paused");
+  expect(screen.queryByRole("link", { name: /Needs action/ })).toBeNull();
+  await user.click(choice);
+  expect(await screen.findByText(/Permanent · Updated/)).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Reserve the room/ })).toBeNull();
+});
+it("returns to the list index after opening a removed list", async () => {
+  const user = userEvent.setup();
+  mount("lists", { ...state, lists: [workshop] }, "/mail?managed=lists&list=removed");
+  expect(await screen.findByText("This list is no longer available.")).toBeVisible();
+  await user.click(screen.getByRole("link", { name: "All managed lists" }));
+  expect(await screen.findByRole("link", { name: /Workshop/ })).toBeVisible();
+});
+
+it("restores a disabled starter list and lets the owner forget a learned preference", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(api, "getManagedMailHostSetup").mockResolvedValue({ bootstrap: "", schedules: [] });
+  const forget = vi.spyOn(api, "removeManagedMailPreference").mockResolvedValue(state.profile);
+  const save = vi.spyOn(api, "updateManagedMailProfile").mockResolvedValue(state.profile);
+  const preference = {
+    id: "promotions",
+    category: "promotion" as const,
+    summary: "Mute weekly offers",
+  };
+  mount("setup", {
+    ...state,
+    lists: [
+      {
+        ...workshop,
+        id: "waiting",
+        kind: "waiting",
+        title: "Waiting for follow-up",
+        enabled: false,
+      },
+    ],
+    appliedPreferences: [preference],
+  });
+  expect(await screen.findByText(preference.summary)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(forget).toHaveBeenCalledWith(preference.id, expect.anything()));
+  await user.click(screen.getByRole("checkbox", { name: "Waiting for follow-up" }));
+  await user.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ enabledListIds: ["waiting"] })),
+  );
+});

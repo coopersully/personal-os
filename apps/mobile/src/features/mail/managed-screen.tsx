@@ -30,9 +30,12 @@ function ManagedWorkspace() {
   const params = useLocalSearchParams<{ view?: string; list?: string }>();
   const [settings, setSettings] = useState(params.view === "setup");
   const [selected, setSelected] = useState<string | undefined>(params.list);
-  const [thread, setThread] = useState<MailThreadSummary | null>(null);
+  const [thread, setThread] = useState<{ summary: MailThreadSummary; messageId: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const lastOpen = useRef(0);
   const readThread = useMailThreadRead();
   const theme = useTheme();
   const state = useQuery({
@@ -72,8 +75,8 @@ function ManagedWorkspace() {
   const setup = settings || state.data?.profile.setupComplete === false;
   return (
     <SettingsAccentProvider workspace="mail">
-      <Screen onRefresh={() => confirmMailRead(state.refetch())}>
-        <View style={{ padding: spacing.page, gap: spacing.sm }}>
+      <Screen tabBar onRefresh={() => confirmMailRead(state.refetch())}>
+        <View style={{ gap: spacing.sm }}>
           {state.isPending ? (
             <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
           ) : !state.data ? (
@@ -131,7 +134,12 @@ function ManagedWorkspace() {
                       key={m.messageId}
                       icon="mail"
                       label={m.subject || "No subject"}
-                      onPress={() => void readThread(m.threadId).then(setThread)}
+                      onPress={async () => {
+                        const request = ++lastOpen.current;
+                        const summary = await readThread(m.threadId);
+                        if (summary && request === lastOpen.current)
+                          setThread({ summary, messageId: m.messageId });
+                      }}
                     />
                   ))
                 ) : (
@@ -195,7 +203,14 @@ function ManagedWorkspace() {
               ))}
             </>
           )}
-          {thread && <MailReader thread={thread} compose close={() => setThread(null)} />}
+          {thread && (
+            <MailReader
+              thread={thread.summary}
+              sourceMessageId={thread.messageId}
+              compose
+              close={() => setThread(null)}
+            />
+          )}
         </View>
       </Screen>
     </SettingsAccentProvider>

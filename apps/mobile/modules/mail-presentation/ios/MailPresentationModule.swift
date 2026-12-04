@@ -51,7 +51,7 @@ final class MailDocumentView: ExpoView, WKNavigationDelegate {
   func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
     if action.navigationType == .linkActivated,
-       let url = action.request.url, ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+       let url = action.request.url, ["https", "http", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
       onLink(["url": url.absoluteString])
     }
     let localDocument = action.navigationType == .other && action.targetFrame?.isMainFrame == true

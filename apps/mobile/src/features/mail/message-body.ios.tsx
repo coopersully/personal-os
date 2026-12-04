@@ -2,9 +2,9 @@ import type { MailMessage } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { requireNativeView } from "expo";
 import { useMemo, useState } from "react";
-import { Linking, type NativeSyntheticEvent, type ViewProps } from "react-native";
+import { Linking, type NativeSyntheticEvent, View, type ViewProps } from "react-native";
 import { toast } from "sonner-native";
-import { useTheme } from "../../theme";
+import { radius, useTheme } from "../../theme";
 import { useMail } from "./data";
 import { mailDocument } from "./mail-document";
 import { MailMessageText } from "./message-text";
@@ -21,10 +21,12 @@ export function MailMessageBody({
   source,
   html,
   message,
+  onComposeEmail,
 }: {
   source: string;
   html?: string | undefined;
   message?: MailMessage;
+  onComposeEmail?: ((url: string) => void) | undefined;
 }) {
   const theme = useTheme();
   const [height, setHeight] = useState(1);
@@ -65,15 +67,23 @@ export function MailMessageBody({
   );
   if (!document) return <MailMessageText source={source} />;
   return (
-    <Document
-      document={document}
-      style={{ height }}
-      onHeight={({ nativeEvent }) => {
-        if (nativeEvent.height > 0) setHeight(nativeEvent.height);
-      }}
-      onLink={({ nativeEvent }) => {
-        void Linking.openURL(nativeEvent.url).catch(() => toast.error("Couldn’t open this link."));
-      }}
-    />
+    <View style={{ borderRadius: radius.menu, borderCurve: "continuous", overflow: "hidden" }}>
+      <Document
+        document={document}
+        style={{ height }}
+        onHeight={({ nativeEvent }) => {
+          if (nativeEvent.height > 0) setHeight(nativeEvent.height);
+        }}
+        onLink={({ nativeEvent }) => {
+          if (onComposeEmail && /^mailto:/i.test(nativeEvent.url)) {
+            onComposeEmail(nativeEvent.url);
+            return;
+          }
+          void Linking.openURL(nativeEvent.url).catch(() =>
+            toast.error("Couldn’t open this link."),
+          );
+        }}
+      />
+    </View>
   );
 }

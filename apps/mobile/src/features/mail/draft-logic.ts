@@ -238,6 +238,17 @@ export function newStart(accountId: string): ComposeStart {
   };
 }
 
+export function mailtoStart(accountId: string, url: string): ComposeStart {
+  const result = newStart(accountId);
+  const link = new URL(url);
+  const to = decodeURIComponent(link.pathname);
+  result.form.to = [to, ...link.searchParams.getAll("to")].filter(Boolean).join(", ");
+  result.form.cc = link.searchParams.getAll("cc").join(", ");
+  result.form.subject = link.searchParams.get("subject") ?? "";
+  result.form.body = link.searchParams.get("body") ?? "";
+  return result;
+}
+
 export function draftStart(draft: MailDraft): ComposeStart {
   return { title: "Draft", form: formFromDraft(draft), draft };
 }

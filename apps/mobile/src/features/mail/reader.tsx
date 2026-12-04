@@ -1,6 +1,6 @@
 import type { MailAddress, MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
-import { type ReactNode, useState } from "react";
+import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
@@ -28,7 +29,7 @@ import {
   useMailMessages,
   useMailStewardship,
 } from "./data";
-import { type ComposeStart, forwardStart, replyStart } from "./draft-logic";
+import { type ComposeStart, forwardStart, mailtoStart, replyStart } from "./draft-logic";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { ThreadStewardship } from "./stewardship";
@@ -44,6 +45,7 @@ const people = (addresses: MailAddress[]) => addresses.map(senderName).join(", "
  */
 export function MailReader({
   thread,
+  sourceMessageId,
   actions,
   compose = false,
   inline = false,
@@ -51,6 +53,7 @@ export function MailReader({
   close,
 }: {
   thread: MailThreadSummary;
+  sourceMessageId?: string;
   actions?: readonly RowAction[];
   compose?: boolean;
   inline?: boolean;
@@ -58,6 +61,8 @@ export function MailReader({
   close: () => void;
 }) {
   const t = useTheme();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const userScrolled = useRef(false);
   const messages = useMailMessages(thread.id);
   const accounts = useMailAccounts();
   // Shared with the findings section below; here only so a pull re-reads it with the messages.
@@ -160,6 +165,10 @@ export function MailReader({
           />
         )}
         <ScrollView
+          ref={scroll}
+          onScrollBeginDrag={() => {
+            userScrolled.current = true;
+          }}
           alwaysBounceVertical
           refreshControl={
             <PageRefreshControl
@@ -210,7 +219,21 @@ export function MailReader({
             </Text>
           )}
           {messages.data?.map((message) => (
-            <View key={message.id} style={{ gap: spacing.md }}>
+            <View
+              key={message.id}
+              style={{ gap: spacing.md }}
+              onLayout={
+                sourceMessageId === message.id
+                  ? ({ nativeEvent }) => {
+                      if (!userScrolled.current)
+                        scroll.current?.scrollTo({
+                          y: Math.max(0, nativeEvent.layout.y - (native ? 68 : spacing.md)),
+                          animated: false,
+                        });
+                    }
+                  : undefined
+              }
+            >
               <View style={{ gap: spacing.xs }}>
                 <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
                   <Text style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600" }}>
@@ -241,6 +264,17 @@ export function MailReader({
                 source={message.bodyText}
                 html={message.bodyHtml}
                 message={message}
+                onComposeEmail={
+                  compose
+                    ? (url) => {
+                        try {
+                          setComposing(mailtoStart(thread.accountId, url));
+                        } catch {
+                          toast.error("Couldn’t open this email address.");
+                        }
+                      }
+                    : undefined
+                }
               />
               {message.attachments.map((file) => (
                 <View

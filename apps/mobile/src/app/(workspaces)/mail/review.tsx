@@ -13,9 +13,7 @@ export default function MailReview() {
       <Screen chrome tabBar>
         <View
           style={{
-            paddingHorizontal: spacing.page,
             paddingTop: spacing.sm,
-            paddingBottom: 100,
             gap: spacing.md,
           }}
         >

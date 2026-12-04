@@ -150,15 +150,17 @@ export function ThreadRow({
             </View>
             <View style={{ paddingRight: !selecting && star ? touchTarget : 0 }}>
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 style={{ color: t.ink, fontSize: 15, fontWeight: thread.unread ? "700" : "400" }}
               >
                 {subject}
                 {thread.messageCount > 1 ? ` · ${thread.messageCount}` : ""}
               </Text>
-              <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
-                {preview || "No preview available"}
-              </Text>
+              {preview ? (
+                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+                  {preview}
+                </Text>
+              ) : null}
             </View>
             {wake && <Text style={{ color: accent, fontSize: 13 }}>Returns {wake}</Text>}
           </View>

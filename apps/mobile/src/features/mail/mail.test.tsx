@@ -219,7 +219,7 @@ it("lists the unified inbox from body-free summaries", async () => {
   });
   expect(within(unread).getByText("Board packet · 2")).toBeTruthy();
   const plain = screen.getByRole("button", { name: "billing@example.test. No subject. Nov 9" });
-  expect(within(plain).getByText("No preview available")).toBeTruthy();
+  expect(within(plain).queryByText("No preview available")).toBeNull();
   expect(h.summaries).toHaveBeenCalledExactlyOnceWith({
     mailboxRole: "inbox",
     limit: MAIL_PAGE_SIZE,

@@ -37,7 +37,10 @@ export function mailDocument(source: string, dark: boolean, images?: Map<string,
       let properties = "";
       for (const [key, value] of Object.entries(attributes)) {
         if (!attrs.has(key)) continue;
-        if ((key === "href" || key === "background") && !/^https?:\/\//i.test(value)) continue;
+        if (key === "href" || key === "background") {
+          const link = key === "href" && name === "a";
+          if (!(link ? /^(?:https?:\/\/|mailto:|tel:)/i : /^https?:\/\//i).test(value)) continue;
+        }
         const resolved =
           key === "src" && value.toLowerCase().startsWith("cid:")
             ? images?.get(value.slice(4))

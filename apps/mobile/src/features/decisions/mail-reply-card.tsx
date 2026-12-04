@@ -187,7 +187,13 @@ export function MailReplyCard({
           />
         </View>
       )}
-      {thread && <MailReader thread={thread} close={() => setThread(null)} />}
+      {thread && (
+        <MailReader
+          thread={thread}
+          sourceMessageId={decision.sourceMessageId}
+          close={() => setThread(null)}
+        />
+      )}
       <EnumChoice
         label="Reply"
         value={active.id}

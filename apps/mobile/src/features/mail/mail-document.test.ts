@@ -12,6 +12,15 @@ describe("the iPhone email document", () => {
     expect(html).toContain('bgcolor="#fff"');
     expect(html).toContain("filter:invert");
   });
+  it("preserves email and phone destinations only on links", () => {
+    const doc = mailDocument(
+      '<a href="mailto:help@example.test">Email</a><a href="tel:123">Call</a><link rel="stylesheet" href="tel:123">',
+      false,
+    );
+    expect(doc).toContain(
+      '<a href="mailto:help@example.test">Email</a><a href="tel:123">Call</a><link rel="stylesheet">',
+    );
+  });
   it("resolves an inline image from this message's attachments", () => {
     const images = new Map([["logo", "data:image/png;base64,AAAA"]]);
     expect(mailDocument('<img src="cid:logo"><img src="cid:missing">', false, images)).toContain(

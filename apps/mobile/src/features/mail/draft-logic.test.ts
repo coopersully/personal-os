@@ -9,6 +9,7 @@ import {
   formFromDraft,
   forwardStart,
   MAIL_BODY_LIMIT,
+  mailtoStart,
   newStart,
   parseRecipients,
   recipientText,
@@ -232,5 +233,21 @@ it("starts a new message empty and a draft from its record", () => {
     title: "Draft",
     form: formFromDraft(stored),
     draft: stored,
+  });
+});
+
+it("opens an email link as an editable draft on the conversation’s account", () => {
+  expect(
+    mailtoStart(
+      "work",
+      "mailto:support%40example.test?cc=b%40example.test&subject=My%20order&body=Hello",
+    ).form,
+  ).toEqual({
+    accountId: "work",
+    to: "support@example.test",
+    cc: "b@example.test",
+    subject: "My order",
+    body: "Hello",
+    threadId: null,
   });
 });

@@ -40,6 +40,7 @@ import {
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
 import { recordMailDiscussion } from "./mail-chat-context.js";
+import { enqueueNativePushEvent } from "./native-push-service.js";
 import {
   lockTextingOwner,
   publicTextingRun,
@@ -780,6 +781,15 @@ export function createTextingAgentService(options: {
               replyFinal: final,
             })
             .where(and(eq(textMessages.userId, principal.userId), eq(textMessages.id, messageId)));
+          if (run.channel === "app" && workspaces.includes("mail"))
+            await enqueueNativePushEvent(tx, {
+              userId: principal.userId,
+              sourceId: messageId,
+              sourceType: "mail_chat",
+              kind: "reply",
+              sourceRevision: messageId,
+              createdAt: now(),
+            });
           await tx.insert(auditEvents).values(
             auditValues({
               action: "texting.agent.reply",

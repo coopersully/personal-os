@@ -61,10 +61,12 @@ export function InboxReview() {
     return (
       <View style={card}>
         <Text style={{ fontSize: 19, fontWeight: "600", color: t.ink }}>
-          {question?.reason ?? "No open Mail questions"}
+          {question?.reason ?? "No action required"}
         </Text>
         <Text style={{ color: t.secondary }}>
-          Automated reply cards are unavailable on this server.
+          {status.data?.details.latestReview
+            ? `Last checked ${new Date(status.data.details.latestReview.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+            : "No check-in yet"}
         </Text>
         {question && (
           <Action

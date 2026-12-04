@@ -277,7 +277,20 @@ function DecisionQueue({
       </Pressable>
     );
   }
-  if (empty && bounded && mailDeck && unavailable) return <InboxReview />;
+  if (empty && bounded && mailDeck) {
+    if (unavailable) return <InboxReview />;
+    const checked = managed.data?.lastCheckInAt ?? managed.data?.latestStatus?.writtenAt;
+    return (
+      <View style={{ gap: 4, paddingVertical: 12 }}>
+        <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>No action required</Text>
+        <Text style={{ color: t.secondary }}>
+          {checked
+            ? `Last check-in ${new Date(checked).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+            : "No check-in yet"}
+        </Text>
+      </View>
+    );
+  }
   if (
     bounded &&
     mailDeck &&

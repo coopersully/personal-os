@@ -10,6 +10,8 @@ import {
   financeMaintenanceCandidates,
   financeReviewCases,
   financeTransactions,
+  mailWorkspaceSettings,
+  managedMailStatuses,
   migrateDatabase,
   nativePushDeliveries,
   nativePushDevices,
@@ -126,6 +128,48 @@ describe.sequential("private native Finance delivery", () => {
     if (!row) throw new Error("missing event");
     return row;
   }
+  it("sends Mail summaries with Finance off and checks Mail opt-out again at tap time", async () => {
+    const principal = await owner();
+    const input = { ...deviceInput(), financeEnabled: false, mailEnabled: true };
+    const registered = await service().register(principal, input);
+    await database.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: principal.userId, notifySummary: true });
+    await database.db
+      .insert(managedMailStatuses)
+      .values({ userId: principal.userId, writtenAt: clock, message: "private summary" });
+    const source = {
+      sourceId: principal.userId,
+      userId: principal.userId,
+      sourceType: "mail_summary" as const,
+      kind: "activity" as const,
+      sourceRevision: clock.toISOString(),
+      createdAt: clock,
+    };
+    await database.db.transaction((tx) => enqueueNativePushEvent(tx, source));
+    await database.db.transaction((tx) => enqueueNativePushEvent(tx, source));
+    await service().dispatch();
+    expect(transport).toHaveBeenCalledTimes(1);
+    const payload = transport.mock.calls[0]?.[0].payload;
+    expect(payload).toMatchObject({
+      kind: "mail",
+      audience: registered.audience,
+      aps: { alert: { body: "Your inbox summary is ready." } },
+    });
+    expect(JSON.stringify(payload)).not.toContain("private summary");
+    if (!payload) throw new Error("Expected a Mail notification");
+    const eventId = payload.eventId;
+    expect(await service().resolve(principal, eventId, input.installationId)).toMatchObject({
+      destination: "mail_summary",
+    });
+    await database.db
+      .update(mailWorkspaceSettings)
+      .set({ notifySummary: false })
+      .where(eq(mailWorkspaceSettings.userId, principal.userId));
+    await expect(service().resolve(principal, eventId, input.installationId)).rejects.toMatchObject(
+      { code: "not_found" },
+    );
+  });
   it("encrypts tokens, preserves enrollment identity on replay, dedupes and sends only private IDs", async () => {
     const principal = await owner(),
       input = deviceInput();

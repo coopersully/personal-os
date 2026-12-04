@@ -73,7 +73,7 @@ final class MailStatusBlurView: ExpoView {
     gradient.colors = [1.0, 1.0, 0.84, 0.45, 0.12, 0.0].map {
       UIColor.black.withAlphaComponent($0).cgColor
     }
-    gradient.locations = [0, 0.64, 0.73, 0.83, 0.92, 1]
+    // Keep the entire measured summary opaque to the blur, then feather its 72-point tail.
     feather.layer.addSublayer(gradient)
     addSubview(backdrop)
   }
@@ -83,6 +83,10 @@ final class MailStatusBlurView: ExpoView {
     backdrop.frame = bounds
     feather.frame = backdrop.bounds
     gradient.frame = feather.bounds
+    let height = max(bounds.height, 1)
+    gradient.locations = [0, 72, 57, 38, 18, 0].enumerated().map { index, remaining in
+      NSNumber(value: index == 0 ? 0 : Double(max(0, 1 - CGFloat(remaining) / height)))
+    }
     backdrop.mask = feather
   }
 }

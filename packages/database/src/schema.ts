@@ -5878,12 +5878,25 @@ export const mailWorkspaceSettings = pgTable(
     ...workspacePreferenceColumns(),
     mailConversationLayout: text("mail_conversation_layout").notNull().default("split"),
     mailListDensity: text("mail_list_density").notNull().default("comfortable"),
+    swipeLeft: text("swipe_left").notNull().default("archive"),
+    swipeRight: text("swipe_right").notNull().default("unread"),
+    notifyNewMail: boolean("notify_new_mail").notNull().default(false),
+    notifyAgentReply: boolean("notify_agent_reply").notNull().default(false),
+    notifySummary: boolean("notify_summary").notNull().default(false),
     mailListWidth: doublePrecision("mail_list_width").notNull().default(34),
   },
   (table) => [
     check(
       "mail_workspace_settings_layout_check",
       sql`${table.mailConversationLayout} IN ('split', 'single')`,
+    ),
+    check(
+      "mail_workspace_settings_left_swipe_check",
+      sql`${table.swipeLeft} IN ('archive','unread','snooze','star','none')`,
+    ),
+    check(
+      "mail_workspace_settings_right_swipe_check",
+      sql`${table.swipeRight} IN ('archive','unread','snooze','star','none')`,
     ),
     check("mail_workspace_settings_revision_check", sql`${table.revision} > 0`),
     check(
@@ -6868,6 +6881,7 @@ export const nativePushDevices = pgTable(
     encryptedToken: jsonb("encrypted_token").$type<EncryptedCredentials>().notNull(),
     tokenFingerprint: text("token_fingerprint").notNull().unique(),
     environment: text("environment").$type<"sandbox" | "production">().notNull(),
+    mailEnabled: boolean("mail_enabled").notNull().default(false),
     financeEnabled: boolean("finance_enabled").notNull(),
     revision: integer("revision").notNull().default(1),
     audience: uuid("audience").notNull().defaultRandom(),
@@ -6894,6 +6908,10 @@ export const nativePushEvents = pgTable(
     sourceId: uuid("source_id").notNull(),
     sourceType: text("source_type")
       .$type<
+        | "mail_chat"
+        | "mail_message"
+        | "mail_reply"
+        | "mail_summary"
         | "conversation_message"
         | "maintenance_run"
         | "contextual_question"

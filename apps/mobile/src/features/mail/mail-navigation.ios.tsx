@@ -41,6 +41,13 @@ function MailPages() {
   const accounts = accountQuery.data ?? [];
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
   const connectors = useSettingsResource("connectors", (api) => api.listConnectors(), true, true);
+  const workspace = useSettingsResource(
+    "workspace-mail",
+    (api) => api.getWorkspaceSettings("mail"),
+    true,
+    true,
+  );
+  const prefs = workspace.data?.workspace === "mail" ? workspace.data.preferences : undefined;
   const photos = useMemo(
     () =>
       new Map(
@@ -63,6 +70,10 @@ function MailPages() {
       ? (account.email ?? account.label)
       : account.label;
   const selected = accounts.filter((a) => !excluded.includes(a.accountId));
+  const unread = selected.reduce(
+    (sum, a) => sum + a.mailboxes.reduce((n, m) => n + (m.role === "inbox" ? m.unreadCount : 0), 0),
+    0,
+  );
   const all = selected.length === accounts.length;
   const title = all
     ? "all inboxes"
@@ -142,6 +153,7 @@ function MailPages() {
         accountIds: all ? undefined : selected.map((a) => a.accountId),
         title,
         photos,
+        swipe: { left: prefs?.swipeLeft ?? "archive", right: prefs?.swipeRight ?? "unread" },
         heading,
         compose:
           path === "/mail/compose" && sender ? (
@@ -160,7 +172,11 @@ function MailPages() {
             name={page.name}
             disableAutomaticContentInsets
             accessibilityLabel={
-              page.name === "review" && pending ? `Decisions, ${pending} pending` : page.label
+              page.name === "review" && pending
+                ? `Decisions, ${pending} pending`
+                : page.name === "index" && unread
+                  ? `Inbox, ${unread} unread`
+                  : page.label
             }
           >
             <NativeTabs.Trigger.Icon
@@ -168,6 +184,11 @@ function MailPages() {
               src={{ default: icons[page.icon], selected: selectedIcons[page.icon] }}
             />
             <NativeTabs.Trigger.Label>{page.label}</NativeTabs.Trigger.Label>
+            {page.name === "index" && unread > 0 && (
+              <NativeTabs.Trigger.Badge>
+                {unread > 99 ? "99+" : String(unread)}
+              </NativeTabs.Trigger.Badge>
+            )}
             {page.name === "review" && pending > 0 && (
               <NativeTabs.Trigger.Badge>
                 {pending > 99 ? "99+" : String(pending)}

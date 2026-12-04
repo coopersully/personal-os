@@ -38,7 +38,7 @@ export default function MailReview() {
                   id: "settings",
                   label: "Mail settings",
                   icon: "settings",
-                  onPress: () => router.push("/mail/managed?view=setup"),
+                  onPress: () => router.push("/settings/mail"),
                 },
               ]}
             />

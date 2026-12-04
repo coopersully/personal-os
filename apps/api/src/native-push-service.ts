@@ -5,6 +5,7 @@ import {
   financeContextualQuestions,
   financeConversationMessages,
   financeReviewCases,
+  mailWorkspaceSettings,
   nativePushDeliveries,
   nativePushDevices,
   nativePushEvents,
@@ -30,6 +31,31 @@ import type { Principal } from "./types.js";
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Store = Pick<Database, "insert" | "select" | "execute">;
 
+const mailAlerts = {
+  mail_chat: { column: mailWorkspaceSettings.notifyAgentReply, body: "Your Mail agent replied." },
+  mail_message: { column: mailWorkspaceSettings.notifyNewMail, body: "You have new mail." },
+  mail_reply: { column: mailWorkspaceSettings.notifyAgentReply, body: "Your Mail reply was sent." },
+  mail_summary: {
+    column: mailWorkspaceSettings.notifySummary,
+    body: "Your inbox summary is ready.",
+  },
+} as const;
+function mailAlert(source?: string) {
+  return source && Object.hasOwn(mailAlerts, source)
+    ? mailAlerts[source as keyof typeof mailAlerts]
+    : undefined;
+}
+async function optedIn(
+  tx: Store,
+  userId: string,
+  alert: (typeof mailAlerts)[keyof typeof mailAlerts],
+) {
+  const [prefs] = await tx
+    .select({ enabled: alert.column })
+    .from(mailWorkspaceSettings)
+    .where(eq(mailWorkspaceSettings.userId, userId));
+  return prefs?.enabled === true;
+}
 /** Caller supplies its transaction: a rolled-back reply cannot leave an orphan notification. */
 export async function enqueueNativePushEvent(
   tx: Store,
@@ -38,6 +64,7 @@ export async function enqueueNativePushEvent(
     sourceId: string;
     kind: "reply" | "attention" | "activity";
     sourceType?:
+      | keyof typeof mailAlerts
       | "conversation_message"
       | "maintenance_run"
       | "contextual_question"
@@ -47,6 +74,8 @@ export async function enqueueNativePushEvent(
     createdAt: Date;
   },
 ) {
+  const alert = mailAlert(input.sourceType);
+  if (alert && !(await optedIn(tx, input.userId, alert))) return;
   const [inserted] = await tx
     .insert(nativePushEvents)
     .values({ ...input, sourceType: input.sourceType ?? "conversation_message" })
@@ -61,7 +90,7 @@ export async function enqueueNativePushEvent(
       and(
         eq(nativePushDevices.userId, input.userId),
         eq(sessions.userId, input.userId),
-        eq(nativePushDevices.financeEnabled, true),
+        eq(alert ? nativePushDevices.mailEnabled : nativePushDevices.financeEnabled, true),
         gt(sessions.expiresAt, input.createdAt),
         lte(nativePushDevices.enrolledAt, input.createdAt),
       ),
@@ -113,6 +142,24 @@ export function createNativePushService(options: {
     return session;
   }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
+    const alert = mailAlert(event.sourceType);
+    if (alert) {
+      if (!(await optedIn(tx, event.userId, alert))) return false;
+      const source =
+        event.sourceType === "mail_chat"
+          ? sql`SELECT 1 FROM text_messages WHERE user_id=${event.userId}::uuid AND id=${event.sourceId}::uuid AND sender_kind='agent' AND direction='outbound' AND workspaces @> '["mail"]'::jsonb`
+          : event.sourceType === "mail_summary"
+            ? sql`SELECT 1 FROM managed_mail_statuses WHERE user_id=${event.userId}::uuid AND written_at=${event.sourceRevision}::timestamptz`
+            : event.sourceType === "mail_message"
+              ? sql`SELECT 1 FROM desktop_mail_activity a JOIN mail_threads t ON t.id=a.thread_id JOIN calendar_accounts c ON c.id=t.account_id
+            WHERE a.user_id=${event.userId}::uuid AND t.user_id=a.user_id AND c.user_id=a.user_id AND a.thread_id=${event.sourceId}::uuid AND a.sequence=${event.sourceRevision}::bigint AND a.eligible AND t.deleted_at IS NULL AND c.mail_enabled`
+              : sql`SELECT 1 FROM mail_drafts d JOIN mail_threads t ON t.id=d.thread_id JOIN calendar_accounts c ON c.id=t.account_id
+            WHERE d.user_id=${event.userId}::uuid AND t.user_id=d.user_id AND c.user_id=d.user_id AND d.id=${event.sourceRevision}::uuid AND t.id=${event.sourceId}::uuid AND d.send_status='sent' AND t.deleted_at IS NULL AND c.mail_enabled`;
+      const current = await tx.execute<{ current: boolean }>(
+        sql`SELECT EXISTS(${source}) AS current`,
+      );
+      return current.rows[0]?.current === true;
+    }
     if (event.kind === "reply" && event.sourceType === "conversation_message") {
       const [message] = await tx
         .select({ id: financeConversationMessages.id })
@@ -263,6 +310,7 @@ export function createNativePushService(options: {
           old.sessionId === principal.sessionId &&
           old.tokenFingerprint === fingerprint &&
           old.financeEnabled === input.financeEnabled &&
+          old.mailEnabled === (input.mailEnabled ?? false) &&
           old.environment === input.environment;
         const values = {
           userId: principal.userId,
@@ -271,6 +319,7 @@ export function createNativePushService(options: {
           tokenFingerprint: fingerprint,
           environment: input.environment,
           financeEnabled: input.financeEnabled,
+          mailEnabled: input.mailEnabled ?? false,
           revision: same ? old.revision : (old?.revision ?? 0) + 1,
           audience: same ? old.audience : randomUUID(),
           enrolledAt: same ? old.enrolledAt : now(),
@@ -287,7 +336,7 @@ export function createNativePushService(options: {
           financeEnabled: device.financeEnabled,
           revision: device.revision,
           audience: device.audience,
-          status: device.financeEnabled ? "registered" : "disabled",
+          status: device.financeEnabled || device.mailEnabled ? "registered" : "disabled",
         };
       });
     },
@@ -298,6 +347,7 @@ export function createNativePushService(options: {
           .update(nativePushDevices)
           .set({
             financeEnabled: false,
+            mailEnabled: false,
             audience: randomUUID(),
             revision: sql`${nativePushDevices.revision}+1`,
             updatedAt: now(),
@@ -335,7 +385,6 @@ export function createNativePushService(options: {
               eq(nativePushDevices.userId, principal.userId),
               eq(nativePushDevices.sessionId, humanSession(principal)),
               eq(nativePushDevices.installationId, installationId),
-              eq(nativePushDevices.financeEnabled, true),
               eq(nativePushDevices.audience, nativePushDeliveries.audience),
               eq(nativePushDevices.revision, nativePushDeliveries.deviceRevision),
               inArray(nativePushDeliveries.state, ["accepted", "uncertain", "submitting"]),
@@ -343,10 +392,24 @@ export function createNativePushService(options: {
           );
         if (
           !row ||
+          !(mailAlert(row.event.sourceType) ? row.device.mailEnabled : row.device.financeEnabled) ||
           row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
           !(await sourceCurrent(tx, row.event))
         )
           throw new AppError("not_found", "This notification is no longer available.");
+        if (mailAlert(row.event.sourceType))
+          return {
+            audience: row.device.audience,
+            destination:
+              row.event.sourceType === "mail_chat"
+                ? "mail_chat"
+                : row.event.sourceType === "mail_summary"
+                  ? "mail_summary"
+                  : "mail_inbox",
+            ...(["mail_reply", "mail_message"].includes(row.event.sourceType)
+              ? { threadId: row.event.sourceId }
+              : {}),
+          };
         return {
           audience: row.device.audience,
           ...(row.event.kind === "attention"
@@ -454,7 +517,9 @@ export function createNativePushService(options: {
             !row ||
             row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
             !shouldContinue() ||
-            !row.device.financeEnabled ||
+            !(mailAlert(row.event.sourceType)
+              ? row.device.mailEnabled
+              : row.device.financeEnabled) ||
             row.device.userId !== row.event.userId ||
             row.session.userId !== row.event.userId ||
             row.session.expiresAt <= now() ||
@@ -472,7 +537,10 @@ export function createNativePushService(options: {
             .where(
               and(
                 eq(notificationPreferences.userId, row.event.userId),
-                inArray(notificationPreferences.scope, ["global", "finances"]),
+                inArray(
+                  notificationPreferences.scope,
+                  mailAlert(row.event.sourceType) ? ["global"] : ["global", "finances"],
+                ),
               ),
             );
           const preferences =
@@ -526,11 +594,14 @@ export function createNativePushService(options: {
               id: claimed.id,
               payload: {
                 aps: {
-                  alert: { title: "nohmi", body: "You have a Finance update." },
+                  alert: {
+                    title: "nohmi",
+                    body: mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.",
+                  },
                   sound: "default",
                 },
                 version: 1,
-                kind: "finance",
+                kind: mailAlert(row.event.sourceType) ? "mail" : "finance",
                 eventId: row.event.id,
                 audience: row.device.audience,
               },
@@ -543,6 +614,7 @@ export function createNativePushService(options: {
               .update(nativePushDevices)
               .set({
                 financeEnabled: false,
+                mailEnabled: false,
                 revision: sql`${nativePushDevices.revision}+1`,
                 audience: randomUUID(),
                 updatedAt: now(),

@@ -46,6 +46,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
@@ -1213,10 +1214,10 @@ it("keeps drafts closed after a restart until the stored marks can be read", asy
   expect(screen.queryByRole("button", { name: /Thursday/ })).toBeNull();
   fireEvent.click(load);
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenLastCalledWith(
-      "Couldn’t load mail. Check your connection and try again.",
-      { id: "mail-read-retry" },
-    ),
+    expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t load mail.", {
+      id: "mail-read-retry",
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
   );
   expect(screen.queryByRole("button", { name: /Thursday/ })).toBeNull();
 

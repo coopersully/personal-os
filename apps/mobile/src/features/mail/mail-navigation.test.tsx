@@ -79,13 +79,22 @@ vi.mock("./filter-menu.ios", () => ({
     </>
   ),
 }));
+const unread = vi.hoisted(() => ({ count: 0 }));
 const queue = vi.hoisted(() => ({ rows: [] as unknown[], deferrals: { data: {} } }));
 vi.mock("../decisions/mail-queue", () => ({ useMailQueue: () => queue }));
 vi.mock("./data", () => ({
   useMail: () => ({ owner: "me" }),
   useMailAccounts: () => ({
     data: [
-      { accountId: "a", label: "Cooper", mailboxes: [], email: "personal@example.test" },
+      {
+        accountId: "a",
+        label: "Cooper",
+        mailboxes: [
+          { role: "inbox", unreadCount: unread.count },
+          { role: "archive", unreadCount: 80 },
+        ],
+        email: "personal@example.test",
+      },
       { accountId: "b", label: "Cooper", mailboxes: [], email: "work@example.test" },
     ],
   }),
@@ -134,4 +143,16 @@ it("announces the pending count and removes the badge when the queue clears", ()
   queue.rows = [];
   view.rerender(<MailNavigation />);
   expect(screen.getByRole("tab", { name: "Decisions" })).not.toHaveTextContent("2");
+});
+
+it("counts only unread mail in selected inboxes", () => {
+  unread.count = 12;
+  try {
+    render(<MailNavigation />);
+    expect(screen.getByRole("tab", { name: "Inbox, 12 unread" })).toHaveTextContent("12");
+    fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test" }));
+    expect(screen.getByRole("tab", { name: "Inbox" })).not.toHaveTextContent("12");
+  } finally {
+    unread.count = 0;
+  }
 });

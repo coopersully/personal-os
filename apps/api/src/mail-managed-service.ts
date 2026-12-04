@@ -5,6 +5,7 @@ import {
   type Database,
   mailDrafts,
   mailMessages,
+  mailReviews,
   mailThreads,
   managedMailDecisions,
   managedMailDismissals,
@@ -37,6 +38,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { AppError } from "./errors.js";
 import { syncManagedMailNotice } from "./mail-managed-notices.js";
+import { enqueueNativePushEvent } from "./native-push-service.js";
 import type { Principal } from "./types.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -373,6 +375,27 @@ export function createManagedMailService(db: Database, now: () => Date) {
         ? { expectedReplyAt: null }
         : {}),
     });
+    if (row.draftId) {
+      const [sent] = await tx
+        .select({ at: mailDrafts.sentAt })
+        .from(mailDrafts)
+        .where(
+          and(
+            eq(mailDrafts.id, row.draftId),
+            eq(mailDrafts.userId, row.userId),
+            eq(mailDrafts.sendStatus, "sent"),
+          ),
+        );
+      if (sent?.at)
+        await enqueueNativePushEvent(tx, {
+          userId: row.userId,
+          sourceId: row.threadId,
+          sourceType: "mail_reply",
+          kind: "activity",
+          sourceRevision: row.draftId,
+          createdAt: sent.at,
+        });
+    }
     if (card.expectedReplyAt) {
       const [waiting] = await tx
         .select()
@@ -574,8 +597,21 @@ export function createManagedMailService(db: Database, now: () => Date) {
         (a.deadlineAt ? Date.parse(a.deadlineAt) : Number.MAX_SAFE_INTEGER) -
           (b.deadlineAt ? Date.parse(b.deadlineAt) : Number.MAX_SAFE_INTEGER),
     );
+    const latestStatus = (await statusPage(tx, userId, 1))[0] ?? null;
+    const [review] = await tx
+      .select({ at: mailReviews.createdAt })
+      .from(mailReviews)
+      .where(eq(mailReviews.userId, userId))
+      .orderBy(desc(mailReviews.createdAt))
+      .limit(1);
+    const lastCheckInAt =
+      [latestStatus?.writtenAt, review?.at.toISOString()]
+        .flatMap((value) => (value ? [value] : []))
+        .sort()
+        .at(-1) ?? null;
     return {
-      latestStatus: (await statusPage(tx, userId, 1))[0] ?? null,
+      latestStatus,
+      lastCheckInAt,
       profile: profile.profile,
       lists,
       decisions,
@@ -618,6 +654,14 @@ export function createManagedMailService(db: Database, now: () => Date) {
           await tx
             .insert(managedMailStatuses)
             .values({ userId: principal.userId, writtenAt: at, message: input.message });
+          await enqueueNativePushEvent(tx, {
+            userId: principal.userId,
+            sourceId: principal.userId,
+            sourceType: "mail_summary",
+            kind: "activity",
+            sourceRevision: at.toISOString(),
+            createdAt: at,
+          });
           return { writtenAt: at.toISOString(), message: input.message };
         },
         principal,

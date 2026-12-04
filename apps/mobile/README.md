@@ -301,3 +301,10 @@ notification injection establishes routing only. A signed production build on a 
 is required to establish the actual production APNs registration/delivery path. Native permission
 requests can await human action; device token acquisition has a 15-second deadline; network and native token failures keep opt-in unsuccessful and
 are retried by explicit action or subsequent foreground synchronization for saved consent.
+
+Mail uses the same APNs installation and session lifecycle as Finance, with independent device
+consent. In Mail settings, enable **Allow Mail notifications** on the iPhone and choose the events
+to receive. The API publishes events transactionally when a new inbox message is synced, a managed
+reply is confirmed, the agent replies in Mail chat, or an inbox summary is published. APNs receives
+generic notification text and opaque identifiers. Opening an alert rechecks account access and
+source availability before navigating to Mail. Apply migration 0163 before deploying these paths.

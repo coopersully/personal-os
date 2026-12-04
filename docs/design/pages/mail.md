@@ -268,3 +268,21 @@ blur with a feathered lower edge and a light Mail tint.
 When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
 available rules or stewardship questions and offers manual inbox review. Keeping a conversation
 advances locally. Archiving requires an explicit action on the conversation.
+
+On iPhone, the Inbox badge counts unread mail in the selected inboxes. Each conversation with an
+open decision has a white hand on a Mail-colored badge beside its timestamp. The Inbox summary
+floats under search. Its backdrop blurs the entire paragraph and feathers below the text. Closing
+it restores the Inbox options menu in the same position. The menu opens the summary, starts
+selection, or opens Mail settings. Holding a row also selects it. The selection bar provides
+select all, read, unread, archive, snooze, and cancel.
+
+Mail settings store left and right swipe actions independently. A new account starts with archive
+on the left and read or unread on the right. Either gesture can also star, snooze, or do nothing.
+The Decisions empty state shows the latest recorded review or summary publication as the agent’s
+check-in. Opening or refreshing Mail never advances that timestamp.
+
+Mail push is opt-in on each iPhone. New inbox messages, agent replies (Mail chat or a confirmed
+decision reply), and published summaries each have their own account preference, initially off.
+Mail uses the native APNs delivery queue and global notification quiet hours. Lock-screen copy
+omits senders, subjects, bodies, and summary text. A tap resolves the event against the signed-in
+session and opens the conversation, chat, or summary history.

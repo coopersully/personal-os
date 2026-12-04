@@ -73,6 +73,7 @@ vi.mock("../../components/glass-surface", () => ({
   GlassSurface: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
@@ -463,10 +464,10 @@ it("explains that message text needs a connection when a conversation cannot be 
   h.messages.mockRejectedValueOnce(new Error("still offline"));
   fireEvent.click(reader.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t load mail. Check your connection and try again.",
-      { id: "mail-read-retry" },
-    ),
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Couldn’t load mail.", {
+      id: "mail-read-retry",
+      action: { label: "Retry", onClick: expect.any(Function) },
+    }),
   );
   expect(h.toast.success).not.toHaveBeenCalled();
 
@@ -2001,12 +2002,15 @@ it.each([
   );
   if (state === "active") {
     expect(await screen.findByText("Your review is ready.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss agent status" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
     expect(screen.queryByText("Your review is ready.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show agent status" }));
+    choose("Inbox options", "Show summary");
     expect(await screen.findByText("Your review is ready.")).toBeTruthy();
   } else {
-    fireEvent.click(await screen.findByRole("button", { name: "Set up Mail automation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
+    const show = screen.getByRole("button", { name: "Show summary" });
+    await waitFor(() => expect(show).not.toBeDisabled());
+    fireEvent.click(show);
     expect(h.push).toHaveBeenCalledWith("/mail/managed?view=automation");
     expect(screen.queryByText("Your review is ready.")).toBeNull();
   }

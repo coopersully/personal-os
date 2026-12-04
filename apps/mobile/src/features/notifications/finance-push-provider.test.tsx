@@ -48,7 +48,11 @@ vi.mock("expo-constants", () => ({
 vi.mock("expo-crypto", () => ({ randomUUID: () => "installation" }));
 vi.mock("expo-secure-store", () => ({
   getItemAsync: async (key: string) =>
-    key.includes("installation") ? "installation" : h.enabled ? "enabled" : "disabled",
+    key.includes("installation")
+      ? "installation"
+      : key.includes("finance-push") && h.enabled
+        ? "enabled"
+        : "disabled",
   setItemAsync: vi.fn(async () => {}),
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
@@ -169,14 +173,11 @@ it("reports permission denial through Sonner without inline action-result copy",
   await waitFor(() => expect(toggle).not.toBeDisabled());
   fireEvent.click(toggle);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Allow notifications in iOS Settings to enable Finance notifications.",
-      { id: "finance-toast" },
-    ),
+    expect(h.error).toHaveBeenCalledWith("Allow notifications in iOS Settings to receive alerts.", {
+      id: "finance-toast",
+    }),
   );
-  expect(
-    screen.queryByText("Allow notifications in iOS Settings to enable Finance notifications."),
-  ).toBeNull();
+  expect(screen.queryByText("Allow notifications in iOS Settings to receive alerts.")).toBeNull();
   expect(h.register).not.toHaveBeenCalled();
 });
 it("routes cold notification responses only after authenticated lookup", async () => {
@@ -327,9 +328,7 @@ it("ignores unrelated taps, retains a failed lookup and opens Activity on retry"
   await act(async () => h.response?.(response({ owner: "owner" })));
   expect(h.target).not.toHaveBeenCalled();
   await act(async () => h.response?.(event));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t open Finance. Open nohmi to review it."),
-  );
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open this notification."));
   expect(h.clearLast).not.toHaveBeenCalled();
   await act(async () => h.response?.(event));
   await waitFor(() =>

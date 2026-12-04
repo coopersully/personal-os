@@ -160,6 +160,7 @@ export const mailInboxStatusSchema = z.object({
 export type MailInboxStatus = z.infer<typeof mailInboxStatusSchema>;
 export type PublishMailStatus = z.infer<typeof publishMailStatusSchema>;
 export const managedMailStateSchema = z.object({
+  lastCheckInAt: isoDateTimeSchema.nullable().optional(),
   latestStatus: mailInboxStatusSchema.nullable().optional(),
   profile: managedMailProfileSchema,
   lists: z.array(managedMailListSchema),

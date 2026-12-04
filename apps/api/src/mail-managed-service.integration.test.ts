@@ -8,7 +8,9 @@ import {
   mailDrafts,
   mailMessages,
   mailThreads,
+  mailWorkspaceSettings,
   migrateDatabase,
+  nativePushEvents,
   users,
 } from "@personal-os/database";
 import { createManagedMailListSchema, upsertManagedMailDecisionSchema } from "@personal-os/domain";
@@ -305,11 +307,21 @@ describe.sequential("managed Mail", () => {
     });
     expect(decision).toMatchObject({ state: "open", candidates: edits });
     const body = { expectedVersion: decision.version, candidateId: "yes", body: "Yes, Friday." };
+    await client.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: owner.userId, notifyAgentReply: true })
+      .onConflictDoNothing();
     const submit = (input: { draftId: string; confirmedUpdatedAt: string }) =>
       service.sendDraft(owner.userId, input, { principal: owner, requestId: "managed-send" });
     expect((await managed.send(owner.userId, thread.id, body, submit)).state).toBe("resolved");
     expect((await managed.send(owner.userId, thread.id, body, submit)).state).toBe("resolved");
     expect(send).toHaveBeenCalledTimes(1);
+    expect(
+      await client.db
+        .select()
+        .from(nativePushEvents)
+        .where(eq(nativePushEvents.sourceId, thread.id)),
+    ).toHaveLength(1);
     current = new Date(current.getTime() + 86400001);
     expect(
       (await managed.state(owner.userId)).decisions.find((c) => c.threadId === thread.id)?.category,

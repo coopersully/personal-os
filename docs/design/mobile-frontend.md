@@ -33,7 +33,7 @@ trigger icon; selection accessories sit at the trailing end. Use the same glyph'
 solid states with workspace color for highlighted/selected identities. Unselected glyphs stay
 neutral. Prefer system interaction behavior wherever available.
 
-Workspace changes communicate a vertical relationship; pages within a workspace communicate a
+Switching workspaces replaces the workspace root. A horizontal back swipe never moves from one workspace to another. Workspace changes communicate a vertical relationship; pages within a workspace communicate a
 horizontal relationship. Animate contents inside stable search/body/tab-bar bounds, not the
 entire shell flying away. Keep transitions brief and responsive to rapid selection; interrupt
 rather than queue them. Respect Reduce Motion, avoid loading flashes and keep existing content

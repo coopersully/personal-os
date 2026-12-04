@@ -1,12 +1,15 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
+import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { PageRefreshIndicator, usePageRefresh } from "../../components/page-refresh";
+import { type RowAction, RowActionButton } from "../../components/row-action-button";
+import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
@@ -18,11 +21,12 @@ import {
   useMail,
   useMailAccounts,
   useMailRevalidation,
+  useMailThreadRead,
   useMailThreads,
 } from "./data";
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
-import { InboxStatus } from "./inbox-status";
+import { InboxStatus, StatusHistory } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
 import { MailLoading } from "./loading";
 import {
@@ -67,7 +71,17 @@ export function MailThreadList({
 }) {
   const t = useTheme();
   const inset = useWorkspaceHeaderInset();
-  const { mailSearch = "" } = useLocalSearchParams<{ mailSearch?: string }>();
+  const {
+    mailSearch = "",
+    mailThread,
+    notification,
+    summary,
+  } = useLocalSearchParams<{
+    mailSearch?: string;
+    mailThread?: string;
+    notification?: string;
+    summary?: string;
+  }>();
   const controls = useContext(InboxControls);
   const inboxFilter = !onBack ? controls?.accountIds : undefined;
   const { timeZone, owner, api } = useMail();
@@ -103,6 +117,22 @@ export function MailThreadList({
   const triage = useMailTriage();
   const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  const readThread = useMailThreadRead();
+  const reader = useRef(readThread);
+  reader.current = readThread;
+  useEffect(() => {
+    if (!showLists || !notification || !mailThread) return;
+    let active = true;
+    void reader.current(mailThread).then((thread) => {
+      if (active) {
+        setNativeOpen(thread);
+        router.setParams({ notification: "", mailThread: "" });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [mailThread, notification, showLists]);
   const [nativeWriting, setNativeWriting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
@@ -122,10 +152,11 @@ export function MailThreadList({
   const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
-  const selecting = picked.length > 0;
+  const [selectMode, setSelectMode] = useState(false);
+  const selecting = selectMode || picked.length > 0;
   const [dismissed, setDismissed] = useState<string>();
   const latestStatus = managed.data?.latestStatus;
-  const statusAvailable = showLists && inbox && !selecting && !query && !opened;
+  const statusAvailable = showLists && !selecting && !opened;
   const hosts = useQuery({
     queryKey: ["mail", owner, "managed-hosts"],
     queryFn: () => api.getManagedMailHostSetup(),
@@ -138,7 +169,7 @@ export function MailThreadList({
     statusAvailable &&
     installed === true &&
     !list &&
-    (latestStatus ? dismissed !== latestStatus.writtenAt : waitingOpen);
+    (waitingOpen || (inbox && !query && !!latestStatus && dismissed !== latestStatus.writtenAt));
   const openStatus = () => {
     if (!hosts.data) {
       void retryMailRead(() => hosts.refetch());
@@ -149,7 +180,7 @@ export function MailThreadList({
       return;
     }
     if (latestStatus) setDismissed(undefined);
-    else setWaitingOpen(true);
+    setWaitingOpen(true);
     if (list) chooseList(undefined);
   };
   const topInset = showLists ? 0 : inset;
@@ -165,7 +196,10 @@ export function MailThreadList({
     });
   // A search shows a different list, so a selection never carries over to it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the search changes.
-  useEffect(() => setSelected([]), [query]);
+  useEffect(() => {
+    setSelected([]);
+    setSelectMode(false);
+  }, [query, title, scope.kind, list?.id]);
   const perform = (action: BulkAction, until?: Date) =>
     triage.bulk(action, picked, setSelected, until);
   // How many selected conversations an action would change; its control names that number.
@@ -208,6 +242,52 @@ export function MailThreadList({
       </View>
     </SettingsAccentProvider>
   );
+  const tools: RowAction[] = [
+    {
+      id: "all",
+      label: "Select all",
+      icon: "tasks",
+      disabled: !selectable.some((id) => !selected.includes(id)),
+      onPress: () => setSelected(selectable),
+    },
+    {
+      id: "read",
+      label: `Mark ${conversations(able("read"))} as read`,
+      icon: "mail",
+      disabled: !able("read"),
+      onPress: () => perform("read"),
+    },
+    {
+      id: "unread",
+      label: `Mark ${conversations(able("unread"))} as unread`,
+      icon: "inbox",
+      disabled: !able("unread"),
+      onPress: () => perform("unread"),
+    },
+    {
+      id: "archive",
+      label: `Archive ${conversations(picked.length)}`,
+      icon: "archive",
+      disabled: !picked.length || able("archive") !== picked.length,
+      onPress: () => perform("archive"),
+    },
+    {
+      id: "snooze",
+      label: snoozed ? "End snooze" : "Snooze selection",
+      icon: "clock",
+      disabled: !picked.length,
+      onPress: () => (snoozed ? perform("unsnooze") : setSnoozing("selection")),
+    },
+    {
+      id: "cancel",
+      label: "Cancel selection",
+      icon: "cancel",
+      onPress: () => {
+        setSelected([]);
+        setSelectMode(false);
+      },
+    },
+  ];
   const heading = (
     <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.md }}>
       {!onBack && controls ? (
@@ -220,28 +300,36 @@ export function MailThreadList({
           {title}
         </Text>
       )}
-      {statusAvailable && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={hosts.isPending}
-          accessibilityLabel={
-            hosts.isPending
-              ? "Checking Mail automation"
-              : !hosts.data
-                ? "Retry Mail automation"
-                : installed
-                  ? "Show agent status"
-                  : "Set up Mail automation"
-          }
-          onPress={openStatus}
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-        >
-          {hosts.isPending ? (
-            <ActivityIndicator size="small" />
-          ) : (
-            <Icon name="agent" color={t.secondary} size={19} />
-          )}
-        </Pressable>
+      {showLists && !selecting && !statusOpen && (
+        <RowActions
+          label="Inbox options"
+          placement="header"
+          actions={[
+            ...(statusAvailable
+              ? [
+                  {
+                    id: "summary",
+                    label: "Show summary",
+                    icon: "history" as const,
+                    disabled: hosts.isPending,
+                    onPress: openStatus,
+                  },
+                ]
+              : []),
+            {
+              id: "select",
+              label: "Select messages",
+              icon: "check",
+              onPress: () => setSelectMode(true),
+            },
+            {
+              id: "settings",
+              label: "Mail settings",
+              icon: "settings",
+              onPress: () => router.push("/settings/mail"),
+            },
+          ]}
+        />
       )}
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
       {sender && browser ? (
@@ -275,15 +363,38 @@ export function MailThreadList({
             paddingHorizontal: spacing.page,
           }}
         >
-          {heading}
-          <MailListFilters
-            lists={lists}
-            selected={list?.id}
-            choose={(id) => {
-              chooseList(id);
-              setSelected([]);
-            }}
-          />
+          {selecting ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
+              <GlassSurface style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}>
+                {tools.map((action) => (
+                  <RowActionButton
+                    key={action.id}
+                    placement="header"
+                    action={{ ...action, disabled: triage.pending || !!action.disabled }}
+                  />
+                ))}
+              </GlassSurface>
+            </View>
+          ) : (
+            heading
+          )}
+          {!selecting && (
+            <MailListFilters
+              lists={lists}
+              selected={list?.id}
+              choose={(id) => {
+                chooseList(id);
+                setSelected([]);
+              }}
+            />
+          )}
         </View>
       )}
       <View style={{ flex: 1 }}>
@@ -323,7 +434,7 @@ export function MailThreadList({
                   Results for “{query}”
                 </Text>
               )}
-              {selecting && (
+              {selecting && !showLists && (
                 <SettingsAccentProvider workspace="mail">
                   <View
                     style={{
@@ -396,7 +507,7 @@ export function MailThreadList({
           renderItem={({ item }) => {
             const rowActions = actions(item);
             return (
-              <SwipeConversation actions={rowActions} selecting={selecting}>
+              <SwipeConversation swipe={controls?.swipe} actions={rowActions} selecting={selecting}>
                 <ThreadRow
                   thread={item}
                   decision={decisionThreads.has(item.id)}
@@ -496,6 +607,9 @@ export function MailThreadList({
           }
         />
       </View>
+      {showLists && summary && latestStatus ? (
+        <StatusHistory latest={latestStatus} close={() => router.setParams({ summary: "" })} />
+      ) : null}
       {statusOpen && (
         <InboxStatus
           latest={latestStatus ?? null}

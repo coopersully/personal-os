@@ -268,7 +268,7 @@ function ProfileEditor({
   );
   return (
     <>
-      <Section title="Manage Mail profile">
+      <Section title="Triage">
         <EnumChoice
           label="Profile"
           value={p.preset}
@@ -298,7 +298,7 @@ function ProfileEditor({
           />
         ))}
       </Section>
-      <Section title="Inbox goals">
+      <Section title="Instructions">
         <Field
           label="Inbox goal"
           value={p.goal}
@@ -306,7 +306,7 @@ function ProfileEditor({
           onChangeText={(goal) => setProfile({ ...p, goal })}
         />
         <Field
-          label="Standing instructions"
+          label="What should the agent do?"
           multiline
           value={p.instructions}
           maxLength={8000}

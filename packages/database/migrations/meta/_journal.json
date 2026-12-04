@@ -1191,6 +1191,13 @@
       "when": 1794585600022,
       "tag": "0162_mail_list_agent_management",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1794585600023,
+      "tag": "0163_mail_preferences_and_push",
+      "breakpoints": true
     }
   ]
 }

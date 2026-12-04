@@ -14,7 +14,7 @@ export function StatusBackdrop() {
     <View
       pointerEvents="none"
       accessible={false}
-      style={[StyleSheet.absoluteFill, { top: 0, bottom: -46 }]}
+      style={[StyleSheet.absoluteFill, { top: 0, bottom: -72 }]}
     >
       <Blur style={StyleSheet.absoluteFill} />
       <Svg

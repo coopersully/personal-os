@@ -4,11 +4,14 @@ import { Icon } from "../../components/icons";
 import { useStablePan } from "../../navigation/use-stable-pan";
 import type { SwipeConversationProps } from "./swipe-conversation";
 
-export function SwipeConversation({ actions, selecting, children }: SwipeConversationProps) {
+export function SwipeConversation({ actions, selecting, children, swipe }: SwipeConversationProps) {
   const offset = useRef(new Animated.Value(0)).current;
   const [direction, setDirection] = useState(0);
   const actionFor = (dx: number) =>
-    actions.find((a) => a.id === (dx > 0 ? "unread" : "archive") && !a.disabled);
+    actions.find(
+      (a) =>
+        a.id === (dx > 0 ? (swipe?.right ?? "unread") : (swipe?.left ?? "archive")) && !a.disabled,
+    );
   function reset() {
     Animated.spring(offset, { toValue: 0, useNativeDriver: false, overshootClamping: true }).start(
       ({ finished }) => {
@@ -56,7 +59,7 @@ export function SwipeConversation({ actions, selecting, children }: SwipeConvers
             overflow: "hidden",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: direction > 0 ? "#235ec5" : "#ba2944",
+            backgroundColor: action.id === "archive" ? "#ba2944" : "#235ec5",
           }}
         >
           <Icon name={action.icon} color="#ffffff" size={22} />

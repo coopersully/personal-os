@@ -69,6 +69,19 @@ it("commits horizontal swipes once on release and ignores short, vertical and un
   expect(read).toHaveBeenCalledTimes(1);
   expect(archive).toHaveBeenCalledTimes(1);
   view.rerender(
+    <SwipeConversation
+      actions={actions}
+      selecting={false}
+      swipe={{ left: "none", right: "archive" }}
+    >
+      Message
+    </SwipeConversation>,
+  );
+  expect(capture(-90, 0)).toBe(false);
+  release(90, 0);
+  expect(archive).toHaveBeenCalledTimes(2);
+
+  view.rerender(
     <SwipeConversation actions={actions.slice(0, 1)} selecting={false}>
       Message
     </SwipeConversation>,

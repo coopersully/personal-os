@@ -7,18 +7,12 @@ import type {
 } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  ActionSheetIOS,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { EnumChoice } from "../../components/forms/enum-choice";
 import { GlassButton } from "../../components/glass-button";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
+import { RowActions } from "../../components/row-actions";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import {
   type DraftForm,
@@ -61,20 +55,6 @@ export function CompactComposer({
   const [ccOpen, setCcOpen] = useState(Boolean(form.cc));
   const [focused, setFocused] = useState<"to" | "cc" | null>(null);
   const reviewDisabled = pending || sendProblem(form) !== null;
-  const options = discard ? ["Save draft", "Discard draft", "Cancel"] : ["Save draft", "Cancel"];
-  const more = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        options,
-        cancelButtonIndex: options.length - 1,
-        destructiveButtonIndex: discard ? 1 : undefined,
-      },
-      (index) => {
-        if (index === 0) save();
-        else if (index === 1) discard?.();
-      },
-    );
-
   const completion = recipientCompletion(focused ? form[focused] : "");
   const term = completion.term.toLowerCase();
   const matches = new Map<string, MailAddress>();
@@ -217,25 +197,25 @@ export function CompactComposer({
             alignItems: "center",
           }}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="More"
-            disabled={pending}
-            onPress={more}
-            style={({ pressed }) => ({
-              minHeight: 44,
-              justifyContent: "center",
-              paddingHorizontal: spacing.lg,
-              opacity: pending ? 0.5 : pressed ? 0.6 : 1,
-            })}
-          >
-            <Text
-              maxFontSizeMultiplier={1.3}
-              style={{ fontSize: 17, fontWeight: "500", color: t.ink }}
-            >
-              More
-            </Text>
-          </Pressable>
+          <RowActions
+            placement="header"
+            label="Draft options"
+            actions={[
+              { id: "save", label: "Save draft", icon: "save", disabled: pending, onPress: save },
+              ...(discard
+                ? [
+                    {
+                      id: "discard",
+                      label: "Discard draft",
+                      icon: "trash" as const,
+                      destructive: true,
+                      disabled: pending,
+                      onPress: discard,
+                    },
+                  ]
+                : []),
+            ]}
+          />
           <View
             style={{
               height: 20,
@@ -274,26 +254,19 @@ export function CompactComposer({
         {recipient("to", "To")}
         {ccOpen && recipient("cc", "Cc")}
         {accounts.length > 1 && !form.threadId ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`From, ${from}`}
+          <EnumChoice
+            label="From"
+            icon="profile"
             disabled={pending}
-            style={row}
-            onPress={() =>
-              ActionSheetIOS.showActionSheetWithOptions(
-                {
-                  options: [...accounts.map((a) => a.email ?? a.label), "Cancel"],
-                  cancelButtonIndex: accounts.length,
-                },
-                (i) => {
-                  if (accounts[i]) edit({ accountId: accounts[i].accountId });
-                },
-              )
-            }
-          >
-            {fromRow}
-            <Icon name="chevron" color={t.secondary} size={16} />
-          </Pressable>
+            value={form.accountId}
+            valueLabel={from}
+            options={accounts.map((a) => ({
+              value: a.accountId,
+              label: a.email ?? a.label,
+              icon: "profile",
+            }))}
+            onChange={(accountId) => edit({ accountId })}
+          />
         ) : (
           <View style={row}>{fromRow}</View>
         )}

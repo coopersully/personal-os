@@ -14,6 +14,11 @@ describe("workspace settings contracts", () => {
       mailConversationLayout: "split",
       mailListDensity: "comfortable",
       mailListWidth: 34,
+      swipeLeft: "archive",
+      swipeRight: "unread",
+      notifyNewMail: false,
+      notifyAgentReply: false,
+      notifySummary: false,
     });
     expect(getDefaultWorkspacePreferences("finances")).toEqual({
       includeArchivedInSearch: true,

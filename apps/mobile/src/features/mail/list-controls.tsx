@@ -2,7 +2,7 @@ import type { ManagedMailList } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
@@ -147,6 +147,7 @@ export function MailListFilters({
 }) {
   const t = useTheme();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { api, save, busy } = useSaveList();
@@ -275,8 +276,8 @@ export function MailListFilters({
             <GlassSurface
               style={{
                 position: "absolute",
-                top: Math.min(height - 184, menu.y + 18),
-                left: Math.max(12, Math.min(menu.x - 70, width - 218)),
+                top: Math.max(insets.top + 8, Math.min(height - insets.bottom - 184, menu.y + 12)),
+                left: Math.max(insets.left + 12, Math.min(menu.x - 70, width - insets.right - 218)),
                 width: 206,
                 borderRadius: 20,
                 paddingVertical: 6,

@@ -107,7 +107,7 @@ export function ThreadRow({
             )}
           </View>
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
               <Text
                 numberOfLines={1}
                 style={{
@@ -119,7 +119,20 @@ export function ThreadRow({
               >
                 {sender}
               </Text>
-              {decision && <Icon name="hand" size={15} color={accent} />}
+              {decision && (
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 10,
+                    backgroundColor: accent,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Icon name="hand" size={13} color="#fff" />
+                </View>
+              )}
               {thread.agentDiscussedAt && <Icon name="comment" size={15} color={t.secondary} />}
               <Text
                 style={{

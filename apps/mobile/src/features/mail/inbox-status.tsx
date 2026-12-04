@@ -45,14 +45,13 @@ export function InboxStatus({
       >
         <StatusBackdrop />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Icon name="agent" size={15} color={t.secondary} />
           <Text style={{ flex: 1, color: t.secondary, fontWeight: "600", fontSize: 13 }}>
-            Agent status
+            Inbox summary
           </Text>
           {latest && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="View status history"
+              accessibilityLabel="View summary history"
               onPress={() => setOpen(true)}
               style={{ minHeight: 44, flexDirection: "row", gap: 5, alignItems: "center" }}
             >
@@ -64,7 +63,7 @@ export function InboxStatus({
           )}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Dismiss agent status"
+            accessibilityLabel="Dismiss inbox summary"
             onPress={dismiss}
             style={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
           >
@@ -74,7 +73,7 @@ export function InboxStatus({
         <Pressable
           accessibilityRole={latest ? "button" : undefined}
           disabled={!latest}
-          accessibilityHint={latest ? "Opens inbox status history" : undefined}
+          accessibilityHint={latest ? "Opens summary history" : undefined}
           onPress={() => setOpen(true)}
         >
           <Text style={{ fontSize: 17, fontWeight: "500", lineHeight: 23, color: t.ink }}>
@@ -86,7 +85,7 @@ export function InboxStatus({
     </>
   );
 }
-function StatusHistory({ latest, close }: { latest: MailInboxStatus; close: () => void }) {
+export function StatusHistory({ latest, close }: { latest: MailInboxStatus; close: () => void }) {
   const t = useTheme();
   const { api, owner } = useMail();
   const history = useInfiniteQuery({
@@ -98,7 +97,7 @@ function StatusHistory({ latest, close }: { latest: MailInboxStatus; close: () =
   });
   useEffect(() => {
     if (history.isError)
-      toast.error("Couldn’t load inbox status history.", {
+      toast.error("Couldn’t load summary history.", {
         id: "mail-status-history",
         action: {
           label: "Retry",
@@ -111,7 +110,7 @@ function StatusHistory({ latest, close }: { latest: MailInboxStatus; close: () =
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title="Agent status history" onClose={close} />
+        <SheetHeader title="Summary history" onClose={close} />
         <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 32 }}>
           {statuses.map((s) => (
             <View

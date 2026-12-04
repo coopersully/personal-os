@@ -23,6 +23,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
+import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsListPublisher, useSettingsResource } from "./data";
@@ -60,6 +61,11 @@ export function guidanceInput(
 }
 const labels: Record<string, string> = {
   includeArchivedInSearch: "Include archived in search",
+  swipeLeft: "Swipe left",
+  swipeRight: "Swipe right",
+  notifyNewMail: "New messages",
+  notifyAgentReply: "Agent replies",
+  notifySummary: "Summary ready",
   mailConversationLayout: "Conversation layout",
   mailListDensity: "List density",
   mailListWidth: "List width (%)",
@@ -105,6 +111,8 @@ const preferenceIcons: Record<string, IconName> = {
   financeTransactionGroup: "categoryLayers",
 };
 const choices: Record<string, readonly string[]> = {
+  swipeLeft: ["archive", "unread", "snooze", "star", "none"],
+  swipeRight: ["archive", "unread", "snooze", "star", "none"],
   mailConversationLayout: ["split", "single"],
   mailListDensity: ["compact", "comfortable", "expanded"],
   calendarView: ["auto", "day", "week", "month"],
@@ -119,6 +127,12 @@ const choices: Record<string, readonly string[]> = {
   financeTransactionGroup: ["none", "date", "category", "merchant", "direction", "posting"],
 };
 const preferenceGroups = [
+  { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
+  {
+    title: "Mail notifications",
+    keys: ["notifyNewMail", "notifyAgentReply", "notifySummary"],
+    help: "Choose which updates can notify your iPhone.",
+  },
   { title: "Search", keys: ["includeArchivedInSearch"] },
   {
     title: "Mail layout on other devices",
@@ -263,11 +277,13 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
           options={choices[key].map((value) => ({
             value,
             label:
-              key === "mailConversationLayout"
-                ? value === "split"
-                  ? "Split view"
-                  : "Single column"
-                : human(value),
+              key.startsWith("swipe") && value === "unread"
+                ? "Read / unread"
+                : key === "mailConversationLayout"
+                  ? value === "split"
+                    ? "Split view"
+                    : "Single column"
+                  : human(value),
           }))}
           onChange={(next) => save(key, next)}
         />
@@ -634,6 +650,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
   return (
     <View style={{ flex: 1 }}>
       <FormBody>
+        {workspace === "mail" && <MailPushSettings />}
         {settings.data ? (
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
@@ -645,10 +662,15 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         {workspace === "finances" && <FinanceConfigurationSettings />}
         {workspace === "mail" && (
           <>
-            <Action
-              label="Manage Mail settings"
-              onPress={() => router.push({ pathname: "/mail/managed", params: { view: "setup" } })}
-            />
+            <Section title="Mail agent">
+              <SettingsRow
+                icon="agent"
+                label="Triage preferences"
+                onPress={() =>
+                  router.push({ pathname: "/mail/managed", params: { view: "setup" } })
+                }
+              />
+            </Section>
             <MailRules />
           </>
         )}

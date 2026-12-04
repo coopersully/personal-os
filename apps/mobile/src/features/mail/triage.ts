@@ -278,7 +278,21 @@ export function useMailTriage() {
     const result = await write(action, step, current);
     if (result.state === "skipped" || !current()) return void toast.dismiss(id);
     if (result.state === "failed") {
-      toast.error(failure(action, result.error), { id });
+      const limited =
+        mailWriteRejected(result.error) && (result.error as ApiClientError).status === 429;
+      toast.error(failure(action, result.error), {
+        id,
+        ...(limited
+          ? {
+              action: {
+                label: "Retry",
+                onClick: () => {
+                  if (current()) void send(action, step, undoable);
+                },
+              },
+            }
+          : {}),
+      });
       refresh();
       if (!mailWriteRejected(result.error)) recheck(current);
       return;

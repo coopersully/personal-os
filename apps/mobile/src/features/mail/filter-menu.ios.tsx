@@ -36,6 +36,7 @@ export function MailFilterMenu({
       <Pressable
         ref={trigger}
         accessibilityRole="button"
+        accessibilityState={{ expanded: anchor !== null }}
         accessibilityLabel={`${title}, choose ${accounts ? "inboxes" : "conversation view"}`}
         onPress={() =>
           trigger.current?.measureInWindow((x, y, _w, h) => setAnchor({ x, bottom: y + h }))
@@ -79,7 +80,7 @@ export function MailFilterMenu({
                 {choices.map((choice) => (
                   <Pressable
                     key={choice.id}
-                    accessibilityRole="checkbox"
+                    accessibilityRole={accounts ? "checkbox" : "radio"}
                     accessibilityLabel={choice.name}
                     accessibilityState={{ checked: choice.checked }}
                     onPress={() => {

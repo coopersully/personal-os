@@ -7579,6 +7579,18 @@ export const knowledgeDerivations = pgTable(
   ],
 );
 
+export const managedMailStatuses = pgTable(
+  "managed_mail_statuses",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    writtenAt: timestamp("written_at", { withTimezone: true }).notNull(),
+    message: text("message").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.writtenAt] })],
+);
+
 export const managedMailProfiles = pgTable("managed_mail_profiles", {
   userId: uuid("user_id")
     .primaryKey()

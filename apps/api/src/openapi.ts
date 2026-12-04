@@ -29,6 +29,7 @@ import {
   financeToolResultSchema,
   idSchema,
   loadManagedMailHostSchema,
+  mailInboxStatusSchema,
   mailMaintenanceRequestSchema,
   maintenanceRunStatusSchema,
   managedMailDecisionSchema,
@@ -40,6 +41,7 @@ import {
   previewFinanceBudgetStartInputSchema,
   previewFinanceReviewBatchInputSchema,
   previewFinanceReviewBatchUndoInputSchema,
+  publishMailStatusSchema,
   registerManagedMailHostSchema,
   resetFinanceNotificationPreferencesSchema,
   ritualActionInputSchema,
@@ -132,6 +134,11 @@ export function createOpenApiDocument(apiBaseUrl: string) {
     components: {
       schemas: {
         MailMaintenanceRequest: z.toJSONSchema(mailMaintenanceRequestSchema, { io: "input" }),
+        MailStatusHistory: z.toJSONSchema(
+          z.object({ statuses: z.array(mailInboxStatusSchema), nextBefore: z.string().nullable() }),
+        ),
+        MailPublishedStatus: z.toJSONSchema(z.object({ status: mailInboxStatusSchema })),
+        PublishMailStatus: z.toJSONSchema(publishMailStatusSchema),
         ManagedMailState: z.toJSONSchema(managedMailStateSchema, { io: "input" }),
         ManagedMailProfile: z.toJSONSchema(z.object({ profile: managedMailProfileSchema }), {
           io: "input",
@@ -1301,6 +1308,29 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
           security,
         },
+      },
+      "/v1/mail/managed/statuses": {
+        get: {
+          ...workspaceOperation(
+            "Read inbox status history",
+            "MailStatusHistory",
+            ["mail:read"],
+            undefined,
+            200,
+            false,
+          ),
+          parameters: [
+            { name: "before", in: "query", schema: { type: "string", format: "date-time" } },
+          ],
+        },
+        post: workspaceOperation(
+          "Publish the hourly inbox status",
+          "MailPublishedStatus",
+          ["mail:read", "mail:write"],
+          "PublishMailStatus",
+          200,
+          false,
+        ),
       },
       "/v1/mail/managed/state": {
         get: workspaceOperation(

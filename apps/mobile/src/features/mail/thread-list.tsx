@@ -25,6 +25,7 @@ import {
 } from "./data";
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
+import { InboxStatus } from "./inbox-status";
 import {
   conversations,
   MAIL_SELECTION_LIMIT,
@@ -126,6 +127,12 @@ export function MailThreadList({
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const selecting = picked.length > 0;
+  const [statusHeight, setStatusHeight] = useState(88);
+  const latestStatus =
+    showLists && inbox && !list && !selecting && !query && !opened
+      ? managed.data?.latestStatus
+      : null;
+  const topInset = inset + (latestStatus ? statusHeight : 0);
   const selectable = rows.slice(0, MAIL_SELECTION_LIMIT).map((thread) => thread.id);
   // The selection holds still while its action runs: what that action could not confirm is
   // handed back as the selection, and a change made meanwhile would be lost under it.
@@ -199,11 +206,15 @@ export function MailThreadList({
         data={rows}
         keyExtractor={(thread) => thread.id}
         contentInsetAdjustmentBehavior="never"
-        scrollIndicatorInsets={{ top: inset }}
-        contentContainerStyle={{ paddingTop: inset + spacing.sm, paddingBottom: 100, flexGrow: 1 }}
+        scrollIndicatorInsets={{ top: topInset }}
+        contentContainerStyle={{
+          paddingTop: topInset + spacing.sm,
+          paddingBottom: 100,
+          flexGrow: 1,
+        }}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        refreshControl={<PageRefreshIndicator refresh={refresh} offset={inset} />}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
         ListHeaderComponent={
           <View style={{ paddingHorizontal: spacing.page, paddingBottom: spacing.sm }}>
             {refresh.refreshing && <MailRefreshMark />}
@@ -463,6 +474,7 @@ export function MailThreadList({
           ) : undefined
         }
       />
+      {latestStatus && <InboxStatus latest={latestStatus} top={inset} onHeight={setStatusHeight} />}
       {open && (
         <MailReader
           key={open.id}

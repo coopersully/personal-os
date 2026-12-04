@@ -142,7 +142,23 @@ export const managedMailSuggestionSchema = z.object({
   category: upsertManagedMailDecisionSchema.shape.category,
   summary: text,
 });
+export const publishMailStatusSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .min(1)
+    .max(240)
+    .regex(/^[^\r\n]+$/, "Write a single paragraph."),
+  previousWrittenAt: isoDateTimeSchema.nullable(),
+});
+export const mailInboxStatusSchema = z.object({
+  message: z.string(),
+  writtenAt: isoDateTimeSchema,
+});
+export type MailInboxStatus = z.infer<typeof mailInboxStatusSchema>;
+export type PublishMailStatus = z.infer<typeof publishMailStatusSchema>;
 export const managedMailStateSchema = z.object({
+  latestStatus: mailInboxStatusSchema.nullable().optional(),
   profile: managedMailProfileSchema,
   lists: z.array(managedMailListSchema),
   decisions: z.array(managedMailDecisionSchema),

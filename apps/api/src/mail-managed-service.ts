@@ -12,6 +12,7 @@ import {
   managedMailLists,
   managedMailProfiles,
   managedMailSendReceipts,
+  managedMailStatuses,
   users,
 } from "@personal-os/database";
 import type {
@@ -20,6 +21,7 @@ import type {
   ManagedMailList,
   ManagedMailProfile,
   ManagedMailState,
+  PublishMailStatus,
   sendManagedMailDecisionSchema,
   updateManagedMailDecisionSchema,
   updateManagedMailListSchema,
@@ -31,7 +33,7 @@ import {
   managedMailProfileSchema,
   managedReplyText,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { AppError } from "./errors.js";
 import { syncManagedMailNotice } from "./mail-managed-notices.js";
@@ -422,6 +424,20 @@ export function createManagedMailService(db: Database, now: () => Date) {
       return { key, ...preference(key) };
     });
   }
+  async function statusPage(tx: Database | Tx, userId: string, limit: number, before?: string) {
+    const rows = await tx
+      .select({ message: managedMailStatuses.message, writtenAt: managedMailStatuses.writtenAt })
+      .from(managedMailStatuses)
+      .where(
+        and(
+          eq(managedMailStatuses.userId, userId),
+          before ? lt(managedMailStatuses.writtenAt, new Date(before)) : undefined,
+        ),
+      )
+      .orderBy(desc(managedMailStatuses.writtenAt))
+      .limit(limit);
+    return rows.map((row) => ({ ...row, writtenAt: row.writtenAt.toISOString() }));
+  }
   async function snapshot(
     tx: Tx,
     profile: typeof managedMailProfiles.$inferSelect,
@@ -557,6 +573,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
           (b.deadlineAt ? Date.parse(b.deadlineAt) : Number.MAX_SAFE_INTEGER),
     );
     return {
+      latestStatus: (await statusPage(tx, userId, 1))[0] ?? null,
       profile: profile.profile,
       lists,
       decisions,
@@ -568,6 +585,42 @@ export function createManagedMailService(db: Database, now: () => Date) {
     return (await materialize(tx, userId, [await getList(tx, userId, id)]))[0] ?? missing();
   }
   return {
+    async statusHistory(userId: string, before?: string) {
+      const rows = await statusPage(db, userId, 21, before);
+      const statuses = rows.slice(0, 20);
+      return {
+        statuses,
+        nextBefore: rows.length > 20 ? (statuses.at(-1)?.writtenAt ?? null) : null,
+      };
+    },
+    publishStatus(principal: Principal, input: PublishMailStatus) {
+      return owned(
+        principal.userId,
+        async (tx, profile) => {
+          if (principal.actorType !== "agent")
+            throw new AppError("forbidden", "Only an agent can publish an inbox status.");
+          if (!profile.profile.setupComplete)
+            throw new AppError("conflict", "Finish Manage Mail setup first.");
+          const latest = (await statusPage(tx, principal.userId, 1))[0];
+          const at = now();
+          if (
+            (latest?.writtenAt ?? null) !== input.previousWrittenAt ||
+            (latest && at.getTime() - Date.parse(latest.writtenAt) < 3600000)
+          ) {
+            if (latest?.message === input.message) return latest;
+            throw new AppError(
+              "conflict",
+              "Read the latest status and publish after its one-hour interval.",
+            );
+          }
+          await tx
+            .insert(managedMailStatuses)
+            .values({ userId: principal.userId, writtenAt: at, message: input.message });
+          return { writtenAt: at.toISOString(), message: input.message };
+        },
+        principal,
+      );
+    },
     state(userId: string) {
       return owned(userId, snapshot);
     },

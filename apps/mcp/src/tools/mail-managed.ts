@@ -4,6 +4,7 @@ import {
   createManagedMailListSchema,
   idSchema,
   loadManagedMailHostSchema,
+  publishMailStatusSchema,
   registerManagedMailHostSchema,
   updateManagedMailListSchema,
   upsertManagedMailDecisionSchema,
@@ -11,6 +12,16 @@ import {
 import { apiResult } from "../tool-result.js";
 
 export function registerManagedMailTools(server: McpServer, api: PersonalOsApiClient) {
+  server.registerTool(
+    "publish_mail_inbox_status",
+    {
+      title: "Publish inbox status",
+      description:
+        "Write the owner a short inbox-wide update from the current review. At most once per hour. Pass latestStatus.writtenAt from get_managed_mail_state, or null for the first update.",
+      inputSchema: publishMailStatusSchema,
+    },
+    async (input) => apiResult(() => api.publishMailInboxStatus(input)),
+  );
   server.registerTool(
     "get_managed_mail_state",
     {

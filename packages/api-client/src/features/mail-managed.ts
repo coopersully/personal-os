@@ -2,10 +2,12 @@ import type {
   AutomationHostSchedule,
   CreateManagedMailListInput,
   LoadManagedMailHostInput,
+  MailInboxStatus,
   ManagedMailDecision,
   ManagedMailList,
   ManagedMailProfile,
   ManagedMailState,
+  PublishMailStatus,
   RegisterManagedMailHostInput,
   SendManagedMailDecisionInput,
   UpdateManagedMailDecisionInput,
@@ -23,6 +25,14 @@ const body = (method: string, value: unknown): RequestInit => ({
 
 export function createManagedMailApiClient(request: Request) {
   return {
+    listMailInboxStatuses(before?: string) {
+      return request<{ statuses: MailInboxStatus[]; nextBefore: string | null }>(
+        `${base}/statuses${before ? "?before=" + encodeURIComponent(before) : ""}`,
+      );
+    },
+    publishMailInboxStatus(input: PublishMailStatus) {
+      return request<{ status: MailInboxStatus }>(`${base}/statuses`, body("POST", input));
+    },
     getManagedMailState() {
       return request<ManagedMailState>(`${base}/state`);
     },

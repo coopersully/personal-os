@@ -554,6 +554,7 @@ describe("database schema contracts", () => {
       "0158_managed_mail_notices",
       "0159_mail_message_html",
       "0160_mail_agent_context",
+      "0161_managed_mail_status",
     ]);
   });
 

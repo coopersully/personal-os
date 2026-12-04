@@ -481,6 +481,11 @@ export const personalOsToolCatalog = {
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
+  publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+
   create_managed_mail_list: write("mail", ["mail:read", "mail:write"]),
   update_managed_mail_list: write("mail", ["mail:read", "mail:write"]),
   add_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),

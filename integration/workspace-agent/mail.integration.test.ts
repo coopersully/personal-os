@@ -101,6 +101,14 @@ describe("Manage Mail host binding", () => {
     if (!message) throw Error("Missing message fixture");
     const state = await call<{ lists: unknown[] }>("get_managed_mail_state");
     expect(state.lists).toHaveLength(3);
+    const human = await connectHumanFinanceClient(f);
+    await human.updateManagedMailProfile({ setupComplete: true });
+    const { status } = await call<{ status: { writtenAt: string; message: string } }>(
+      "publish_mail_inbox_status",
+      { previousWrittenAt: null, message: "One meeting needs a reply." },
+    );
+    expect((await human.listMailInboxStatuses()).statuses).toEqual([status]);
+    expect((await api.getManagedMailState()).latestStatus).toEqual(status);
     const { id: listId } = await call<{ id: string }>("create_managed_mail_list", {
       title: "Meetings",
       description: "Scheduling requests",
@@ -370,7 +378,7 @@ describe("Manage Mail host binding", () => {
     });
     expect(loaded.structuredContent).toMatchObject({
       result: {
-        version: 1,
+        version: 2,
         instructions: expect.stringContaining("get_managed_mail_state"),
         schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
       },

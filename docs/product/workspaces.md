@@ -136,6 +136,8 @@ inbox while always preserving account identity, provider capabilities, and sourc
 
 ### Manage Mail
 
+After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the latest message and its writing time sit above All Conversations across All Inboxes. Tapping the message opens earlier updates. The external host owns the actual review cadence.
+
 On iPhone, the conversation view and account selection are independent. The Decisions tab brings
 review cards, saved lists, and agent conversations together.
 

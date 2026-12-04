@@ -2239,6 +2239,16 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  publish_mail_inbox_status: {
+    readOnly: false,
+    legacyScopes: ["mail:read", "mail:write"],
+    scopeMatch: "all",
+    capabilities: ["records"],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
+
   create_managed_mail_list: {
     readOnly: false,
     legacyScopes: ["mail:read", "mail:write"],

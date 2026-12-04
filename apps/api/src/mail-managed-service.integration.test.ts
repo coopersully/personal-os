@@ -492,4 +492,40 @@ describe.sequential("managed Mail", () => {
       updatedAt: thread.updatedAt,
     });
   });
+  it("serializes hourly publication, rejects stale writes and pages private history", async () => {
+    const agent = { ...owner, actorType: "agent" as const };
+    const write = (message: string, previousWrittenAt: string | null) =>
+      service.managed.publishStatus(agent, { message, previousWrittenAt });
+    await service.managed.updateProfile(owner.userId, { setupComplete: true });
+    const attempts = await Promise.allSettled([
+      write("One reply is due.", null),
+      write("Two replies are due.", null),
+    ]);
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    const initial = (await service.managed.statusHistory(owner.userId)).statuses[0]!;
+    await expect(write(initial.message, null)).resolves.toEqual(initial);
+    await expect(write("Updated", initial.writtenAt)).rejects.toMatchObject({ code: "conflict" });
+    let previous = initial;
+    for (let i = 1; i <= 20; i++) {
+      current = new Date(current.getTime() + 3600000);
+      previous = await write("Update " + i, previous.writtenAt);
+    }
+    await expect(write("Late retry", initial.writtenAt)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const newest = await service.managed.statusHistory(owner.userId);
+    expect(newest.statuses).toHaveLength(20);
+    expect(newest.statuses[0]).toEqual(previous);
+    expect(await service.managed.statusHistory(owner.userId, newest.nextBefore!)).toEqual({
+      statuses: [initial],
+      nextBefore: null,
+    });
+    expect(await service.managed.statusHistory(other.userId)).toEqual({
+      statuses: [],
+      nextBefore: null,
+    });
+    await expect(
+      service.managed.publishStatus(owner, { message: "Hello", previousWrittenAt: null }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
 });

@@ -1,6 +1,8 @@
 import {
   createManagedMailListSchema,
   idSchema,
+  isoDateTimeSchema,
+  publishMailStatusSchema,
   readManagedMailListSchema,
   sendManagedMailDecisionSchema,
   updateManagedMailDecisionSchema,
@@ -25,6 +27,22 @@ export function registerManagedMailRoutes(
   const principal = (c: Context<AppEnv>) => c.get("principal");
   const id = (c: Context<AppEnv>) => idSchema.parse(c.req.param("id"));
   app.get(`${path}/state`, async (c) => c.json(await service.state(principal(c).userId)));
+  app.get(`${path}/statuses`, async (c) =>
+    c.json(
+      await service.statusHistory(
+        principal(c).userId,
+        isoDateTimeSchema.optional().parse(c.req.query("before")),
+      ),
+    ),
+  );
+  app.post(`${path}/statuses`, async (c) =>
+    c.json({
+      status: await service.publishStatus(
+        principal(c),
+        await parseBody(c, publishMailStatusSchema),
+      ),
+    }),
+  );
   app.patch(`${path}/profile`, requireHuman, async (c) =>
     c.json({
       profile: await service.updateProfile(

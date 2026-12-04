@@ -67,6 +67,9 @@ hour). Design for that honestly:
 - Lead with the result or one concrete question. At most three numbered questions or reviews in one
   message; each reply names the numbers it answers.
 - Every ask is a yes or no with the recommended answer first, or a swipe-card stack in the app.
+  A rare unavoidable multi-way choice follows the
+  [principles](../../../docs/design/principles.md#3-make-every-decision-a-boolean): two to four
+  numbered options, one recommended.
 - Say what was inspected, proposed, changed, could not change, and why. "Done" only for a confirmed
   result. No "the AI decided."
 - Use the person's time zone and "today", "tomorrow", "yesterday" for nearby dates.

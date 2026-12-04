@@ -32,6 +32,7 @@ select the next required step without replaying completed work. Use this map for
 | Packages, domain seams, and shared integration work | [System shape](../architecture/0001-system-shape.md), [feature ownership](feature-ownership.md) |
 | Public product/legal pages and SMS submission evidence | [Public documentation](public-documentation.md) |
 | UI and interaction decisions | [Design foundations](../design/foundations.md), [system](../design/system.md), [governance](../design/governance.md) |
+| Designing or brainstorming a workspace or feature | [Design principles](../design/principles.md), [feature design skill](../../.agents/skills/nohmi-feature-design/SKILL.md), [brainstorm skill](../../.agents/skills/nohmi-brainstorm/SKILL.md) |
 | External systems and recovery | [External boundary reliability](external-boundary-reliability.md), [connector reliability](connector-reliability.md) |
 | Delivery identity and verification | [Work context](work-context.md), [PR rubric](pr-rubric.md) |
 | Engineering acceptance and adoption | [Acceptance contract](acceptance-contract.md), [code standards](code-standards.md), [code placement](code-placement.md) |

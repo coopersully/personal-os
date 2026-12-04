@@ -32,7 +32,7 @@ public func personalOsNativeDispatch(_ request: UnsafePointer<CChar>) -> UnsafeM
 }
 final class NativeCompanion {
   static let shared = NativeCompanion()
-  private let notifications = NotificationController()
+  private let notifications: NotificationController
   private let pet = PetController()
   private var settings: NativeSettings?
   private var snapshot: NativeSnapshot?
@@ -44,6 +44,8 @@ final class NativeCompanion {
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
   init() {
+    NativePreference.migrate(in: .standard)
+    notifications = NotificationController()
     notifications.onAction = Self.emit
     pet.action = Self.emit
     for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
@@ -100,7 +102,7 @@ final class NativeCompanion {
     Self.emit(["action": "pet_clear"])
     notifications.clear(preservingColdResponses: preservingColdResponses)
     SharedSnapshotStore.clear()
-    UserDefaults.standard.removeObject(forKey: "ilo.native.identityFingerprint")
+    UserDefaults.standard.removeObject(forKey: NativePreference.identityFingerprint.key)
     if let settings { pet.configure(settings) }
   }
   func dispatch(_ object: [String: Any]) throws -> [String: Any] {
@@ -171,11 +173,11 @@ final class NativeCompanion {
       var s = try JSONDecoder().decode(
         NativeSettings.self, from: JSONSerialization.data(withJSONObject: raw))
       s.serverUrl = try canonicalOrigin(s.serverUrl)
-      let serverFingerprint = stableID(s.serverUrl)
-      if UserDefaults.standard.string(forKey: "ilo.native.serverFingerprint") != serverFingerprint {
+      let serverFingerprint = nativeFingerprint(s.serverUrl)
+      if UserDefaults.standard.string(forKey: NativePreference.serverFingerprint.key) != serverFingerprint {
         clear(preservingColdResponses: settings == nil && snapshot == nil)
       }
-      UserDefaults.standard.set(serverFingerprint, forKey: "ilo.native.serverFingerprint")
+      UserDefaults.standard.set(serverFingerprint, forKey: NativePreference.serverFingerprint.key)
       let enablingNotifications = s.notifications.enabled && settings?.notifications.enabled == false
       settings = s
       if enablingNotifications { notifications.requestPermission() }
@@ -208,13 +210,13 @@ final class NativeCompanion {
       guard s.schemaVersion == 1, s.serverUrl == settings.serverUrl, !s.accountId.isEmpty,
         TimeZone(identifier: s.timeZone) != nil
       else { throw NativeError.message("Invalid snapshot identity, version or timezone") }
-      let identityFingerprint = stableID(s.identity)
-      if UserDefaults.standard.string(forKey: "ilo.native.identityFingerprint")
+      let identityFingerprint = nativeFingerprint(s.identity)
+      if UserDefaults.standard.string(forKey: NativePreference.identityFingerprint.key)
         != identityFingerprint
       {
         clear(preservingColdResponses: snapshot == nil)
       }
-      UserDefaults.standard.set(identityFingerprint, forKey: "ilo.native.identityFingerprint")
+      UserDefaults.standard.set(identityFingerprint, forKey: NativePreference.identityFingerprint.key)
       snapshot = s
       pet.configure(settings, preserveAppearance: appearance.active)
       publish(s)

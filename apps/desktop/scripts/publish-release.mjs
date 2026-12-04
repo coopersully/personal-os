@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { compareVersions, stableTag } from "./automatic-release.mjs";
+import { compareVersions, listReleaseEntries, stableTag } from "./automatic-release.mjs";
 
 const run = (command, args) =>
   execFileSync(command, args, { encoding: "utf8", timeout: 60_000 }).trim();
@@ -76,9 +76,7 @@ export async function publishRelease({
     "release-assets",
     "release-notes.md",
   ]);
-  const releases = JSON.parse(
-    github("api", "--paginate", "--slurp", `repos/${repo}/releases?per_page=100`),
-  ).flat();
+  const releases = listReleaseEntries(github);
   if (
     releases.some(
       (release) =>

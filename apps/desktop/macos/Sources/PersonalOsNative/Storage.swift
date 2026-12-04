@@ -117,8 +117,11 @@ enum SharedSnapshotStore {
 /// The same file-locking implementation is used by the app, extension and filesystem regression tests.
 struct WidgetSnapshotFileStore {
   let container: URL
-  var url: URL { container.appendingPathComponent("ilo-widget-v1.json") }
+  var url: URL { container.appendingPathComponent("personal-os-widget-v1.json") }
+  private var previousURL: URL { container.appendingPathComponent("ilo-widget-v1.json") }
+
   func locked<T>(_ operation: () throws -> T) throws -> T {
+    // The previous widget may still be running while the host bundle updates.
     let descriptor = Darwin.open(
       container.appendingPathComponent("ilo-widget.lock").path, O_CREAT | O_RDWR, 0o600)
     guard descriptor >= 0 else { throw NativeError.message("Could not lock widget storage") }
@@ -137,8 +140,14 @@ struct WidgetSnapshotFileStore {
     }
     try data.write(to: url, options: .atomic)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    try removeIfPresent(previousURL)
   }
-  func read() -> NativeSnapshot? {
+  func read() -> NativeSnapshot? { try? locked { try readUnlocked() } }
+  private func readUnlocked() throws -> NativeSnapshot? {
+    let files = FileManager.default
+    if !files.fileExists(atPath: url.path), files.fileExists(atPath: previousURL.path) {
+      try files.moveItem(at: previousURL, to: url)
+    }
     guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
       size <= 256 * 1024, let data = try? Data(contentsOf: url),
       let s = try? JSONDecoder().decode(NativeSnapshot.self, from: data), s.schemaVersion == 1
@@ -147,7 +156,7 @@ struct WidgetSnapshotFileStore {
   }
   func removeCompleted(id: String, kind: String, identity: String) throws {
     try locked {
-      guard var latest = read(), latest.identity == identity else { return }
+      guard var latest = try readUnlocked(), latest.identity == identity else { return }
       if kind == "task" {
         latest.tasks.removeAll { $0.id == id }
       } else if kind == "reminder" {
@@ -164,23 +173,28 @@ struct WidgetSnapshotFileStore {
     readCredential: () throws -> String?, deleteCredential: () throws -> Void
   ) throws -> Bool {
     try locked {
-      guard read()?.identity == identity, try readCredential() == rejectedToken else {
+      guard try readUnlocked()?.identity == identity, try readCredential() == rejectedToken else {
         return false
       }
       // Both checks and deletion occur under the same lock as host login writes.
       // Even a replacement login for the same account keeps its new credential and snapshot.
       try deleteCredential()
-      if FileManager.default.fileExists(atPath: url.path) {
-        try FileManager.default.removeItem(at: url)
-      }
+      try clearUnlocked()
       return true
     }
   }
-  func clear() throws {
-    try locked {
-      if FileManager.default.fileExists(atPath: url.path) {
-        try FileManager.default.removeItem(at: url)
-      }
+  func clear() throws { try locked { try clearUnlocked() } }
+  private func clearUnlocked() throws {
+    try removeIfPresent(previousURL)
+    try removeIfPresent(url)
+  }
+  private func removeIfPresent(_ file: URL) throws {
+    do {
+      try FileManager.default.removeItem(at: file)
+    } catch let error as NSError
+      where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError
+    {
+      return
     }
   }
 }

@@ -18,7 +18,7 @@ export async function rehearse(dump, destination, image, revision, sourcePath, b
     throw new Error("This command accepts rehearsal or recovery backups only.");
   const root = resolve(destination);
   mkdirSync(root, { mode: 0o700 }); // Never reuse a previous rehearsal directory.
-  const name = `ilo-restore-rehearsal-${randomUUID()}`;
+  const name = `personal-os-restore-rehearsal-${randomUUID()}`;
   const volume = `${name}-data`;
   const docker = (args, options) => run("docker", args, options);
   const postgres = (args, options) => docker(["exec", "-i", name, ...args], options);

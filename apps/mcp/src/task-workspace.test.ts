@@ -50,7 +50,7 @@ describe("read-only task workspace MCP adapter", () => {
       });
       expect(result.structuredContent).toMatchObject({
         result: { items: [], nextCursor: null, total: 42 },
-        _ilo: { domain: "tasks", policy: "read_only", readOnly: true },
+        _nohmi: { domain: "tasks", policy: "read_only", readOnly: true },
       });
       expect(listTaskWorkspace).toHaveBeenCalledWith(
         expect.objectContaining({ view: "upcoming", sort: "priority", limit: 10 }),

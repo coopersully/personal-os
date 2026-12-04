@@ -10,7 +10,7 @@ state/
 private/
 *.dump
 *.sql.gz
-.codex/run/
+/.codex/run/
 coverage/
 dist/
 node_modules/
@@ -19,15 +19,16 @@ test-results/
 __pycache__/
 *.pyc
 *.log
-apps/desktop/src-tauri/target/
-apps/desktop/src-tauri/gen/
-apps/web/dev-dist/
-apps/web/public/sw.js
-apps/web/public/workbox-*.js
-.worktrees/
+*.tsbuildinfo
+/apps/desktop/src-tauri/target/
+/apps/desktop/src-tauri/gen/
+/apps/web/dev-dist/
+/apps/web/public/sw.js
+/apps/web/public/workbox-*.js
+/.worktrees/
 
 # Third-party agent skills without redistribution terms stay local-only.
-.agents/skills/hono/
+/.agents/skills/hono/
 
 # Terraform state, provider plugins, and local variable files can contain
 # account metadata or secret configuration and must remain local.
@@ -37,9 +38,12 @@ backend.hcl
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+*.tfvars.json
 crash.log
-# Local design previews and implementation ledgers
-.superpowers/
+
+# Local tool output. Shared plans and specs live in docs/implementation/.
+/.superpowers/
+/docs/superpowers/
 
 # Public document HTML is rendered from reviewed content during dev/build.
 apps/web/public/about/

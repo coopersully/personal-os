@@ -165,7 +165,7 @@ export const MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE = 16;
 
 export function calendarAttachmentProjectionOverflow(providerPartId: string): MailAttachment {
   return {
-    contentType: "application/x-ilo-calendar-projection-overflow",
+    contentType: "application/x-personal-os-calendar-projection-overflow",
     filename: "",
     id: providerPartId,
     projectionIssue: MAIL_CALENDAR_PROJECTION_OVERFLOW,

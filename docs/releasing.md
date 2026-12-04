@@ -127,9 +127,9 @@ releases. That workflow supplies a CI artifact, not an automatic Windows update.
 
 In addition to the Apple secrets above, configure:
 
-- `ILO_HOST_PROFILE_BASE64` and `ILO_WIDGET_PROFILE_BASE64` secrets for the
+- `PERSONAL_OS_HOST_PROFILE_BASE64` and `PERSONAL_OS_WIDGET_PROFILE_BASE64` secrets for the
   provisioned host and widget extension.
-- `ILO_KEYCHAIN_ACCESS_GROUP` Actions variable matching both profiles.
+- `PERSONAL_OS_KEYCHAIN_ACCESS_GROUP` Actions variable matching both profiles.
 - `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets.
 - `NOHMI_UPDATER_PUBLIC_KEY` Actions variable containing the public key generated
   by the Tauri signer. Keep a securely backed-up private key: changing the trusted

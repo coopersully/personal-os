@@ -18,7 +18,6 @@ const scopeKeys = [
   "prose_only",
   "full",
   "repo",
-  "terraform",
   "node",
   "database",
   "browser",
@@ -245,11 +244,6 @@ export function classifyChanges(paths, options = {}) {
       continue;
     }
 
-    if (path.startsWith("infra/")) {
-      result.terraform = true;
-      continue;
-    }
-
     if (path === "Dockerfile" || path === "compose.yaml" || path === "compose.yml") {
       result.node = true;
       result.containers = true;
@@ -310,15 +304,7 @@ export function classifyChanges(paths, options = {}) {
   return result;
 }
 
-export const jobIds = [
-  "changes",
-  "infrastructure",
-  "repository",
-  "lint-and-format",
-  "quality",
-  "browser",
-  "desktop",
-];
+export const jobIds = ["changes", "repository", "lint-and-format", "quality", "browser", "desktop"];
 
 export function expectedJobs(scope) {
   if (

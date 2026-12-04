@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
-// reicon-react is the only icon pack ilo may use, and every glyph is reached through the registry
+// reicon-react is the only icon pack nohmi may use, and every glyph is reached through the registry
 // in apps/web/src/components/icons.ts. See docs/design/system.md for the contract this enforces.
 const repositoryRoot = resolve(import.meta.dirname, "..");
 const scannedRoots = ["apps", "packages", "e2e"];

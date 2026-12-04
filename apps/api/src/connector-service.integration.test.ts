@@ -4845,7 +4845,7 @@ describe.sequential("connector service", () => {
     expect(google.exchangeCode).toHaveBeenCalledWith(
       "code-1",
       expect.stringMatching(/^pkce_/),
-      "https://api.ilo.invalid/v1/connectors/google/callback",
+      "https://api.nohmi.invalid/v1/connectors/google/callback",
     );
     await expect(service.completeGoogleAuthorization(String(state), "code-again")).resolves.toEqual(
       connected,

@@ -32,7 +32,6 @@ const emptyScope = {
   prose_only: false,
   full: false,
   repo: false,
-  terraform: false,
   node: false,
   database: false,
   browser: false,
@@ -48,8 +47,6 @@ function scope(overrides = {}) {
 
 const cases = [
   ["docs only", ["docs/engineering/ci.md", "README.md"], scope({ repo: true })],
-  ["Terraform root", ["infra/main.tf"], scope({ terraform: true })],
-  ["bootstrap Terraform", ["infra/bootstrap/state.tf"], scope({ terraform: true })],
   [
     "domain and all transitive dependents",
     ["packages/domain/src/calendar.ts"],
@@ -157,7 +154,7 @@ const cases = [
   ["container definition", ["Dockerfile"], scope({ node: true, containers: true })],
   [
     "repository contract script",
-    ["scripts/check-deployment-drain-contract.mjs"],
+    ["scripts/check-provider-network-contract.mjs"],
     scope({ repo: true, node: true }),
   ],
   ["lockfile", ["pnpm-lock.yaml"], scope({ full: true, dependencies: true })],
@@ -216,8 +213,7 @@ test("required gate rejects absent, skipped and failed selected jobs", () => {
 });
 
 const fixtureCases = [
-  ["docs", { full: false, node: false, terraform: false }],
-  ["terraform", { full: false, node: false, terraform: true }],
+  ["docs", { full: false, node: false }],
   ["mcp", { full: false, node: true, containers: true }],
   ["web", { full: false, node: true, browser: true, desktop: true }],
   ["database", { full: false, node: true, database: true }],
@@ -265,14 +261,7 @@ test("CLI honors only the exact full-verification flag", () => {
   }
 });
 
-const fullScopeJobs = [
-  "infrastructure",
-  "repository",
-  "lint-and-format",
-  "quality",
-  "browser",
-  "desktop",
-];
+const fullScopeJobs = ["repository", "lint-and-format", "quality", "browser", "desktop"];
 
 function workflowJobBlocks(workflow) {
   return workflow.split(/(?=^ {2}[a-z][a-z0-9-]*:\r?$)/m);
@@ -411,7 +400,14 @@ function assertNodeFailureContract(workflow) {
   assert.match(tests, /^ {4}needs: changes$/m);
   assert.match(build, /^ {4}needs: changes$/m);
 
-  const buildSource = sourceSteps(build, ["install", "audit", "typecheck", "build"]);
+  const builtNaming = "node scripts/check-public-brand-contract.mjs --build-output";
+  const buildSource = sourceSteps(build, [
+    "install",
+    "audit",
+    "typecheck",
+    "build",
+    "built-naming",
+  ]);
   assert.deepEqual(
     buildSource.map(({ fields }) => [fields.id, fields.run, fields["timeout-minutes"]]),
     [
@@ -419,6 +415,7 @@ function assertNodeFailureContract(workflow) {
       ["audit", "pnpm audit --prod", undefined],
       ["typecheck", "pnpm typecheck", "5"],
       ["build", "pnpm build", "10"],
+      ["built-naming", builtNaming, undefined],
     ],
   );
   assert.match(build, /^ {4}timeout-minutes: 20$/m);
@@ -465,7 +462,7 @@ function assertNodeFailureContract(workflow) {
   );
   assert.equal(
     packageJson.scripts["check:node"],
-    "pnpm typecheck && pnpm test:coverage && pnpm build",
+    `pnpm typecheck && pnpm test:coverage && pnpm build && ${builtNaming}`,
   );
   for (const { fields } of [...buildSource, ...testSource, ...source]) {
     // Omitted conditions retain GitHub's default success() blocking semantics.
@@ -546,6 +543,7 @@ test("Node failure contract rejects source bypasses and diagnostic masking", () 
       (text) =>
         text.replace("run: pnpm test:coverage:merge", "run: pnpm test:coverage:merge || true"),
     ],
+    ["built naming bypass", (text) => text.replace("--build-output", "--build-output || true")],
     [
       "shard command",
       (text) =>

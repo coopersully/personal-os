@@ -1,6 +1,51 @@
 import CryptoKit
 import Foundation
 
+private let previousNativePrefix = "ilo."
+private let nativePrefix = "personal-os."
+
+enum NativePreference: String, CaseIterable {
+  case serverFingerprint = "native.serverFingerprint"
+  case identityFingerprint = "native.identityFingerprint"
+  case notificationLedger = "notificationLedger.v1"
+
+  var key: String { nativePrefix + rawValue }
+  private var previousKey: String { previousNativePrefix + rawValue }
+
+  // Retain one authoritative ledger while a previous desktop release can still
+  // write it or clear it on logout. An empty previous ledger is authoritative too.
+  static func loadNotificationLedger(in defaults: UserDefaults) -> [String: Double] {
+    let ledger = Self.notificationLedger
+    return (defaults.dictionary(forKey: ledger.previousKey) as? [String: Double])
+      ?? (defaults.dictionary(forKey: ledger.key) as? [String: Double]) ?? [:]
+  }
+
+  static func saveNotificationLedger(_ entries: [String: Double], in defaults: UserDefaults) {
+    let ledger = Self.notificationLedger
+    defaults.set(entries, forKey: ledger.previousKey)
+    defaults.set(entries, forKey: ledger.key)
+  }
+
+  static func migrate(in defaults: UserDefaults) {
+    saveNotificationLedger(loadNotificationLedger(in: defaults), in: defaults)
+    for preference in allCases where preference != .notificationLedger {
+      let legacyKey = preference.previousKey
+      if let legacyValue = defaults.object(forKey: legacyKey) {
+        if defaults.object(forKey: preference.key) == nil {
+          defaults.set(legacyValue, forKey: preference.key)
+        }
+        defaults.removeObject(forKey: legacyKey)
+      }
+      if let fingerprint = defaults.string(forKey: preference.key),
+        fingerprint.hasPrefix(previousNativePrefix)
+      {
+        let digest = fingerprint.dropFirst(previousNativePrefix.count)
+        defaults.set(nativePrefix + digest, forKey: preference.key)
+      }
+    }
+  }
+}
+
 struct NotificationPreferences: Codable {
   var enabled = false
   var tasks = true
@@ -161,12 +206,17 @@ func canonicalOrigin(_ raw: String) throws -> String {
   }
   return "\(scheme)://\(normalizedHost)\(port.map { ":\($0)" } ?? "")"
 }
-func stableID(_ parts: String...) -> String {
-  "ilo."
-    + SHA256.hash(data: Data(parts.joined(separator: "\u{0}").utf8)).map {
-      String(format: "%02x", $0)
-    }.joined()
+private func nativeDigest(_ parts: [String]) -> String {
+  SHA256.hash(data: Data(parts.joined(separator: "\u{0}").utf8)).map {
+    String(format: "%02x", $0)
+  }.joined()
 }
+
+func nativeFingerprint(_ value: String) -> String { nativePrefix + nativeDigest([value]) }
+
+// Durable request IDs and sealed ritual entries keep their existing storage address.
+func stableID(_ parts: String...) -> String { previousNativePrefix + nativeDigest(parts) }
+
 func validMeetingURL(_ raw: String?) -> URL? {
   guard let raw, let u = URL(string: raw),
     ["https", "http"].contains(u.scheme?.lowercased() ?? ""), u.host != nil, u.user == nil,

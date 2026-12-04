@@ -977,7 +977,7 @@ describe("Google Calendar connector", () => {
     }
 
     await expect(
-      google.watchGmail(fresh, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(fresh, "projects/personal-os/topics/gmail-notifications"),
     ).resolves.toMatchObject({
       credentials: fresh,
       value: { expiresAt: "2026-07-13T20:00:00.000Z", historyId: "gmail-history" },
@@ -1003,7 +1003,7 @@ describe("Google Calendar connector", () => {
     ).resolves.toEqual(fresh);
 
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
-      topicName: "projects/ilo/topics/gmail-notifications",
+      topicName: "projects/personal-os/topics/gmail-notifications",
     });
     expect(String(fetch.mock.calls[1]?.[0]).endsWith("/users/me/calendarList/watch")).toBe(true);
     expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({
@@ -1036,12 +1036,12 @@ describe("Google Calendar connector", () => {
     );
     if (!google.watchGmail) throw new Error("Gmail watch capability is missing.");
     await expect(
-      google.watchGmail(expired, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(expired, "projects/personal-os/topics/gmail-notifications"),
     ).resolves.toMatchObject({
       credentials: { accessToken: "watch-access", refreshToken: fresh.refreshToken },
     });
     await expect(
-      google.watchGmail(fresh, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(fresh, "projects/personal-os/topics/gmail-notifications"),
     ).rejects.toBeDefined();
   });
 

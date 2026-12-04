@@ -27,6 +27,16 @@ import type { RequestLog } from "./types.js";
 
 const TRIGGER_CLAIM_LEASE_MS = 5 * 60_000;
 
+function deriveIdentityKey(encryptionKey: string, namespace: string): Buffer {
+  return Buffer.from(
+    hkdfSync("sha256", Buffer.from(encryptionKey, "base64"), Buffer.alloc(0), namespace, 32),
+  );
+}
+
+function hashMailboxIdentity(key: Buffer, email: string): string {
+  return createHmac("sha256", key).update(email.trim().toLowerCase()).digest("hex");
+}
+
 export type ClaimedConnectorTrigger = {
   accountId: string;
   claimId: string;
@@ -82,17 +92,16 @@ export function createConnectorNotificationService({
   log,
   now,
 }: Options) {
-  const remoteIdentityKey = encryptionKey
-    ? Buffer.from(
-        hkdfSync(
-          "sha256",
-          Buffer.from(encryptionKey, "base64"),
-          Buffer.alloc(0),
-          "ilo/connector-notification/remote-identity/v1",
-          32,
+  const remoteIdentityKeys = encryptionKey
+    ? {
+        previous: deriveIdentityKey(encryptionKey, "ilo/connector-notification/remote-identity/v1"),
+        current: deriveIdentityKey(
+          encryptionKey,
+          "personal-os/connector-notification/remote-identity/v2",
         ),
-      )
+      }
     : null;
+
   function observe(input: {
     ageMs?: number;
     code?: string;
@@ -425,7 +434,9 @@ export function createConnectorNotificationService({
     async renewDueSubscriptions(
       options: { concurrency?: number; limit?: number } = {},
     ): Promise<{ attempted: number; failed: number; skipped: number; succeeded: number }> {
-      if (!google || !encryptionKey) return { attempted: 0, failed: 0, skipped: 0, succeeded: 0 };
+      const identityKeys = remoteIdentityKeys;
+      if (!google || !encryptionKey || !identityKeys)
+        return { attempted: 0, failed: 0, skipped: 0, succeeded: 0 };
       const configuredAccounts = await db
         .select({ id: calendarAccounts.id })
         .from(calendarAccounts)
@@ -605,10 +616,12 @@ export function createConnectorNotificationService({
                 nextAttemptAt: null,
                 providerCursor,
                 remoteIdentityHash: account.email
-                  ? createHmac("sha256", remoteIdentityKey as Buffer)
-                      .update(account.email.trim().toLowerCase())
-                      .digest("hex")
+                  ? hashMailboxIdentity(identityKeys.previous, account.email)
                   : null,
+                remoteIdentityHashV2:
+                  subscription.kind === "gmail_mailbox" && account.email
+                    ? hashMailboxIdentity(identityKeys.current, account.email)
+                    : null,
                 remoteResourceId,
                 renewAfter,
                 safeFailureCode: null,
@@ -710,7 +723,7 @@ export function createConnectorNotificationService({
       mailboxIdentity: string,
       historyId: string,
     ): Promise<"accepted" | "duplicate" | "unknown"> {
-      if (!encryptionKey) {
+      if (!remoteIdentityKeys) {
         observe({
           event: "connector_notification_received",
           notificationDisposition: "rejected",
@@ -720,9 +733,8 @@ export function createConnectorNotificationService({
         });
         return "unknown";
       }
-      const remoteIdentityHash = createHmac("sha256", remoteIdentityKey as Buffer)
-        .update(mailboxIdentity.trim().toLowerCase())
-        .digest("hex");
+      const previousHash = hashMailboxIdentity(remoteIdentityKeys.previous, mailboxIdentity);
+      const currentHash = hashMailboxIdentity(remoteIdentityKeys.current, mailboxIdentity);
       const outcome = await db.transaction(async (transaction) => {
         const subscriptions = await transaction
           .select()
@@ -730,7 +742,15 @@ export function createConnectorNotificationService({
           .where(
             and(
               eq(connectorSubscriptions.kind, "gmail_mailbox"),
-              eq(connectorSubscriptions.remoteIdentityHash, remoteIdentityHash),
+              or(
+                eq(connectorSubscriptions.remoteIdentityHash, previousHash),
+                // An older binary can update only the previous digest during rollback.
+                // Its digest stays authoritative while present.
+                and(
+                  isNull(connectorSubscriptions.remoteIdentityHash),
+                  eq(connectorSubscriptions.remoteIdentityHashV2, currentHash),
+                ),
+              ),
               inArray(connectorSubscriptions.status, ["active", "renewing"]),
             ),
           )
@@ -746,6 +766,7 @@ export function createConnectorNotificationService({
             .update(connectorSubscriptions)
             .set({
               ...(isNewer ? { providerCursor: historyId } : {}),
+              remoteIdentityHashV2: currentHash,
               lastNotificationAt: now(),
               updatedAt: now(),
             })

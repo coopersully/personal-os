@@ -74,7 +74,7 @@ describe.sequential("mail service", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
-    temporaryMigrationsFolder = await migrationsWithout(migrationsFolder, "ilo-mail-migrations-", [
+    temporaryMigrationsFolder = await migrationsWithout(migrationsFolder, "personal-os-mail-", [
       "0038_agent_setup_foundation",
       "0039_mail_exact_match_policy_normalization",
       "0040_mail_draft_send_claim",
@@ -156,7 +156,7 @@ describe.sequential("mail service", () => {
     const migratedRuleId = legacyRule.rows[0]?.id;
     if (!migratedRuleId) throw new Error("Legacy rule fixture was not created.");
     legacyRuleId = migratedRuleId;
-    setupMigrationsFolder = await migrationsWithout(migrationsFolder, "ilo-mail-setup-migration-", [
+    setupMigrationsFolder = await migrationsWithout(migrationsFolder, "personal-os-mail-setup-", [
       "0039_mail_exact_match_policy_normalization",
       "0040_mail_draft_send_claim",
       "0041_domain_profile_approvals",

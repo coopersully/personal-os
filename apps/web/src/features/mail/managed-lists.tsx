@@ -186,6 +186,7 @@ function ListDetail({ list }: { list: ManagedMailList }) {
 function CustomListForm({ list, onClose }: { list?: ManagedMailList; onClose: () => void }) {
   const [title, setTitle] = useState(list?.title ?? "");
   const [description, setDescription] = useState(list?.description ?? "");
+  const [agentManaged, setAgentManaged] = useState(list?.agentManaged ?? true);
   const [enabled, setEnabled] = useState(list?.enabled ?? true);
   const [retention, setRetention] = useState<ManagedMailList["retention"]>(
     list?.retention ?? "30_days",
@@ -194,7 +195,13 @@ function CustomListForm({ list, onClose }: { list?: ManagedMailList; onClose: ()
   const save = useFeedbackMutation({
     feedback: { action: "save the managed list", pending: "Saving list…", success: "List saved." },
     mutationFn: () => {
-      const input = { title: title.trim(), description: description.trim(), enabled, retention };
+      const input = {
+        title: title.trim(),
+        description: description.trim(),
+        agentManaged,
+        enabled,
+        retention,
+      };
       return list ? api.updateManagedMailList(list.id, input) : api.createManagedMailList(input);
     },
     onSuccess: async () => {
@@ -228,6 +235,14 @@ function CustomListForm({ list, onClose }: { list?: ManagedMailList; onClose: ()
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={agentManaged}
+          onChange={(e) => setAgentManaged(e.target.checked)}
+        />{" "}
+        Allow agent management
       </label>
       <label htmlFor="managed-list-retention">
         Retention

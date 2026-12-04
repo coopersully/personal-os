@@ -378,7 +378,7 @@ describe("Manage Mail host binding", () => {
     });
     expect(loaded.structuredContent).toMatchObject({
       result: {
-        version: 2,
+        version: 3,
         instructions: expect.stringContaining("get_managed_mail_state"),
         schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
       },

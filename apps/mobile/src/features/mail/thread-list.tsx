@@ -1,8 +1,8 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useContext, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { useContext, useEffect, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
@@ -10,7 +10,6 @@ import { PageRefreshIndicator, usePageRefresh } from "../../components/page-refr
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
-import { MailAttention } from "./attention";
 import { MailComposer } from "./composer";
 import {
   confirmMailRead,
@@ -18,14 +17,13 @@ import {
   retryMailRead,
   useMail,
   useMailAccounts,
-  useMailAttention,
   useMailRevalidation,
-  useMailThreadRead,
   useMailThreads,
 } from "./data";
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
 import { InboxStatus } from "./inbox-status";
+import { MailListFilters } from "./list-controls";
 import {
   conversations,
   MAIL_SELECTION_LIMIT,
@@ -100,9 +98,6 @@ export function MailThreadList({
   );
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
-  const attention = useMailAttention(inbox);
-  const readThread = useMailThreadRead();
-  const reading = useRef(0);
   useMailRevalidation();
   const triage = useMailTriage();
   const cache = useQueryClient();
@@ -127,12 +122,13 @@ export function MailThreadList({
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const selecting = picked.length > 0;
-  const [statusHeight, setStatusHeight] = useState(88);
+  const [dismissed, setDismissed] = useState<string>();
   const latestStatus =
     showLists && inbox && !list && !selecting && !query && !opened
       ? managed.data?.latestStatus
       : null;
-  const topInset = inset + (latestStatus ? statusHeight : 0);
+  const statusOpen = !!latestStatus && dismissed !== latestStatus.writtenAt;
+  const topInset = showLists ? 0 : inset;
   const selectable = rows.slice(0, MAIL_SELECTION_LIMIT).map((thread) => thread.id);
   // The selection holds still while its action runs: what that action could not confirm is
   // handed back as the selection, and a change made meanwhile would be lost under it.
@@ -153,17 +149,6 @@ export function MailThreadList({
     picked.filter((thread) => triage.allows(action, thread)).length;
   const actions = (thread: MailThreadSummary, onLeave?: () => void) =>
     triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) });
-  // An attention item can be about a conversation this list has not loaded; read that one.
-  const openThread = (id: string) => {
-    if (browser) return browser.open(id);
-    reading.current += 1;
-    const request = reading.current;
-    const listed = rows.find((thread) => thread.id === id);
-    if (listed) return setOpen(listed);
-    void readThread(id).then((thread) => {
-      if (thread && request === reading.current) setOpen(thread);
-    });
-  };
   const sheet = snoozing && (
     <SnoozeSheet
       count={snoozing === "selection" ? picked.length : 1}
@@ -189,7 +174,6 @@ export function MailThreadList({
             ),
           ]
         : []),
-      ...(inbox ? [confirmMailRead(attention.refetch())] : []),
     ]),
   );
   const link = (label: string, onPress: () => void) => (
@@ -199,282 +183,270 @@ export function MailThreadList({
       </View>
     </SettingsAccentProvider>
   );
+  const heading = (
+    <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+      {!onBack && controls ? (
+        <View style={{ flex: 1, minWidth: 0, minHeight: 44 }}>{controls.heading}</View>
+      ) : (
+        <Text
+          accessibilityRole="header"
+          style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
+        >
+          {title}
+        </Text>
+      )}
+      {latestStatus && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={statusOpen ? "Dismiss agent status" : "Show agent status"}
+          onPress={() => setDismissed(statusOpen ? latestStatus.writtenAt : undefined)}
+          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+        >
+          <Icon name={statusOpen ? "cancel" : "agent"} color={t.secondary} size={19} />
+        </Pressable>
+      )}
+      {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
+      {sender && browser ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Compose a message"
+          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+          onPress={() => setWriting(true)}
+        >
+          <Icon name="edit" size={22} color={t.ink} />
+        </Pressable>
+      ) : (
+        !controls &&
+        sender && (
+          <SettingsAccentProvider workspace="mail">
+            <Action label="New message" onPress={() => setWriting(true)} />
+          </SettingsAccentProvider>
+        )
+      )}
+    </View>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
-      <FlatList
-        style={browser && open ? { display: "none" } : undefined}
-        data={rows}
-        keyExtractor={(thread) => thread.id}
-        contentInsetAdjustmentBehavior="never"
-        scrollIndicatorInsets={{ top: topInset }}
-        contentContainerStyle={{
-          paddingTop: topInset + spacing.sm,
-          paddingBottom: 100,
-          flexGrow: 1,
-        }}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-        refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
-        ListHeaderComponent={
-          <View style={{ paddingHorizontal: spacing.page, paddingBottom: spacing.sm }}>
-            {refresh.refreshing && <MailRefreshMark />}
-            {onBack && (
-              <BackLink label="Mailboxes" accessibilityLabel="Back to mailboxes" onPress={onBack} />
-            )}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-              {!onBack && controls ? (
-                controls.heading
-              ) : (
-                <Text
-                  accessibilityRole="header"
-                  style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
-                >
-                  {title}
-                </Text>
-              )}
-              {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
-              {sender && browser ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Compose a message"
-                  style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-                  onPress={() => setWriting(true)}
-                >
-                  <Icon name="edit" size={22} color={t.ink} />
-                </Pressable>
-              ) : (
-                !controls &&
-                sender && (
-                  <SettingsAccentProvider workspace="mail">
-                    <Action label="New message" onPress={() => setWriting(true)} />
-                  </SettingsAccentProvider>
-                )
-              )}
-            </View>
-            {showLists && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8, alignItems: "center", paddingVertical: 4 }}
-              >
-                {[{ id: "", title: "All" }, ...lists].map((option) => {
-                  const active = option.id === (list?.id ?? "");
-                  return (
-                    <Pressable
-                      key={option.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={option.title}
-                      accessibilityState={{ selected: active }}
-                      onPress={() => {
-                        chooseList(option.id);
-                        setSelected([]);
-                      }}
-                      style={{ minHeight: 44, justifyContent: "center" }}
-                    >
-                      <View
-                        style={{
-                          borderRadius: 18,
-                          backgroundColor: active ? t.ink : t.surface,
-                          paddingVertical: 7,
-                          paddingHorizontal: 14,
-                        }}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={{
-                            fontSize: 14,
-                            fontWeight: "600",
-                            color: active ? t.canvas : t.ink,
-                          }}
-                        >
-                          {option.title}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            )}
-            {!list && localDrafts}
-            {scope.kind === "mailbox" && (
-              <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
-                {scope.account}
-              </Text>
-            )}
-            {!!query && (
-              <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
-                Results for “{query}”
-              </Text>
-            )}
-            {selecting && (
-              <SettingsAccentProvider workspace="mail">
-                <View
-                  style={{
-                    flexDirection: "row",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    marginTop: spacing.sm,
-                    marginLeft: -spacing.md,
-                  }}
-                >
-                  <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
-                    {picked.length} selected
-                  </Text>
-                  <Action
-                    label="Cancel"
-                    disabled={triage.pending}
-                    onPress={() => setSelected([])}
-                  />
-                  {selectable.some((id) => !selected.includes(id)) && (
-                    <Action
-                      label="Select all"
-                      disabled={triage.pending}
-                      onPress={() => setSelected(selectable)}
-                    />
-                  )}
-                  {able("read") > 0 && (
-                    <Action
-                      label="Mark as read"
-                      accessibilityLabel={`Mark ${conversations(able("read"))} as read`}
-                      disabled={triage.pending}
-                      onPress={() => perform("read")}
-                    />
-                  )}
-                  {able("unread") > 0 && (
-                    <Action
-                      label="Mark as unread"
-                      accessibilityLabel={`Mark ${conversations(able("unread"))} as unread`}
-                      disabled={triage.pending}
-                      onPress={() => perform("unread")}
-                    />
-                  )}
-                  {able("archive") === picked.length && (
-                    <Action
-                      label="Archive"
-                      accessibilityLabel={`Archive ${conversations(picked.length)}`}
-                      disabled={triage.pending}
-                      onPress={() => perform("archive")}
-                    />
-                  )}
-                  {snoozed ? (
-                    <Action
-                      label="End snooze"
-                      accessibilityLabel={`End the snooze on ${conversations(picked.length)}`}
-                      disabled={triage.pending}
-                      onPress={() => perform("unsnooze")}
-                    />
-                  ) : (
-                    <Action
-                      label="Snooze"
-                      accessibilityLabel={`Snooze ${conversations(picked.length)}`}
-                      disabled={triage.pending}
-                      onPress={() => setSnoozing("selection")}
-                    />
-                  )}
-                </View>
-              </SettingsAccentProvider>
-            )}
-            {/* The selection bar and search results own this space while they are showing. */}
-            {inbox && !list && !selecting && !query && <MailAttention onOpen={openThread} />}
-          </View>
-        }
-        renderItem={({ item }) => {
-          const rowActions = actions(item);
-          return (
-            <SwipeConversation actions={rowActions} selecting={selecting}>
-              <ThreadRow
-                thread={item}
-                decision={decisionThreads.has(item.id)}
-                wake={
-                  snoozed && item.snoozedUntil
-                    ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
-                    : undefined
-                }
-                actions={rowActions}
-                selecting={selecting}
-                marked={selected.includes(item.id)}
-                onSelect={() => toggle(item.id)}
-                onOpen={() => setOpen(item)}
-              />
-            </SwipeConversation>
-          );
-        }}
-        ItemSeparatorComponent={() => (
-          <View
-            style={{
-              marginLeft: spacing.md + 38 + spacing.md,
-              height: 0.5,
-              backgroundColor: t.line,
+      {showLists && (
+        <View style={{ paddingTop: inset, paddingHorizontal: spacing.page }}>
+          {heading}
+          <MailListFilters
+            lists={lists}
+            selected={list?.id}
+            choose={(id) => {
+              chooseList(id);
+              setSelected([]);
             }}
           />
-        )}
-        ListEmptyComponent={
-          <View
-            style={{ padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }}
-          >
-            {scope.kind === "drafts" &&
-            !list &&
-            !emptyFilter &&
-            !threads.isError ? null : emptyFilter ? (
-              <Text style={{ color: t.secondary }}>Select an inbox to see its conversations.</Text>
-            ) : searching ? null : threads.isPending ? (
-              <ActivityIndicator accessibilityLabel={`Loading ${title}`} />
-            ) : threads.isError ? (
-              <>
-                <Icon name="disconnected" size={36} color={t.secondary} />
-                <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
-                  Mail isn’t available
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <FlatList
+          style={browser && open ? { display: "none" } : undefined}
+          data={rows}
+          keyExtractor={(thread) => thread.id}
+          contentInsetAdjustmentBehavior="never"
+          scrollIndicatorInsets={{ top: topInset }}
+          contentContainerStyle={{
+            paddingTop: topInset + spacing.sm,
+            paddingBottom: 100,
+            flexGrow: 1,
+          }}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
+          ListHeaderComponent={
+            <View style={{ paddingHorizontal: spacing.page, paddingBottom: spacing.sm }}>
+              {refresh.refreshing && <MailRefreshMark />}
+              {onBack && (
+                <BackLink
+                  label="Mailboxes"
+                  accessibilityLabel="Back to mailboxes"
+                  onPress={onBack}
+                />
+              )}
+              {!showLists && heading}
+              {!list && localDrafts}
+              {scope.kind === "mailbox" && (
+                <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
+                  {scope.account}
                 </Text>
-                {link("Try again", () => void retryMailRead(() => threads.refetch()))}
-              </>
-            ) : (
-              <>
-                <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
-                <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
-                  {query
-                    ? "No matching messages"
-                    : list
-                      ? `No conversations in ${list.title}`
-                      : unconnected
-                        ? "Your inbox starts here"
-                        : scope.kind === "inbox"
-                          ? "You’re all caught up"
-                          : snoozed
-                            ? "Nothing is snoozed"
-                            : `No messages in ${title}`}
+              )}
+              {!!query && (
+                <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
+                  Results for “{query}”
                 </Text>
-                <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
-                  {query
-                    ? "Try another search."
-                    : list
-                      ? "Choose another list or inbox."
-                      : unconnected
-                        ? "Connect a mailbox in Settings to see your messages."
-                        : scope.kind === "inbox"
-                          ? "New messages will appear here."
-                          : snoozed
-                            ? "Conversations you snooze wait here until they return."
-                            : "Messages in this mailbox will appear here."}
+              )}
+              {selecting && (
+                <SettingsAccentProvider workspace="mail">
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      marginTop: spacing.sm,
+                      marginLeft: -spacing.md,
+                    }}
+                  >
+                    <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
+                      {picked.length} selected
+                    </Text>
+                    <Action
+                      label="Cancel"
+                      disabled={triage.pending}
+                      onPress={() => setSelected([])}
+                    />
+                    {selectable.some((id) => !selected.includes(id)) && (
+                      <Action
+                        label="Select all"
+                        disabled={triage.pending}
+                        onPress={() => setSelected(selectable)}
+                      />
+                    )}
+                    {able("read") > 0 && (
+                      <Action
+                        label="Mark as read"
+                        accessibilityLabel={`Mark ${conversations(able("read"))} as read`}
+                        disabled={triage.pending}
+                        onPress={() => perform("read")}
+                      />
+                    )}
+                    {able("unread") > 0 && (
+                      <Action
+                        label="Mark as unread"
+                        accessibilityLabel={`Mark ${conversations(able("unread"))} as unread`}
+                        disabled={triage.pending}
+                        onPress={() => perform("unread")}
+                      />
+                    )}
+                    {able("archive") === picked.length && (
+                      <Action
+                        label="Archive"
+                        accessibilityLabel={`Archive ${conversations(picked.length)}`}
+                        disabled={triage.pending}
+                        onPress={() => perform("archive")}
+                      />
+                    )}
+                    {snoozed ? (
+                      <Action
+                        label="End snooze"
+                        accessibilityLabel={`End the snooze on ${conversations(picked.length)}`}
+                        disabled={triage.pending}
+                        onPress={() => perform("unsnooze")}
+                      />
+                    ) : (
+                      <Action
+                        label="Snooze"
+                        accessibilityLabel={`Snooze ${conversations(picked.length)}`}
+                        disabled={triage.pending}
+                        onPress={() => setSnoozing("selection")}
+                      />
+                    )}
+                  </View>
+                </SettingsAccentProvider>
+              )}
+            </View>
+          }
+          renderItem={({ item }) => {
+            const rowActions = actions(item);
+            return (
+              <SwipeConversation actions={rowActions} selecting={selecting}>
+                <ThreadRow
+                  thread={item}
+                  decision={decisionThreads.has(item.id)}
+                  wake={
+                    snoozed && item.snoozedUntil
+                      ? snoozeTime(new Date(item.snoozedUntil), new Date(), timeZone)
+                      : undefined
+                  }
+                  actions={rowActions}
+                  selecting={selecting}
+                  marked={selected.includes(item.id)}
+                  onSelect={() => toggle(item.id)}
+                  onOpen={() => setOpen(item)}
+                />
+              </SwipeConversation>
+            );
+          }}
+          ItemSeparatorComponent={() => (
+            <View
+              style={{
+                marginLeft: spacing.md + 38 + spacing.md,
+                height: 0.5,
+                backgroundColor: t.line,
+              }}
+            />
+          )}
+          ListEmptyComponent={
+            <View
+              style={{ padding: spacing.xl, gap: spacing.md, alignItems: "center", marginTop: 60 }}
+            >
+              {scope.kind === "drafts" &&
+              !list &&
+              !emptyFilter &&
+              !threads.isError ? null : emptyFilter ? (
+                <Text style={{ color: t.secondary }}>
+                  Select an inbox to see its conversations.
                 </Text>
-              </>
-            )}
-          </View>
-        }
-        onEndReached={() => {
-          if (threads.hasNextPage && !threads.isFetching && !threads.isFetchNextPageError)
-            void threads.fetchNextPage();
-        }}
-        onEndReachedThreshold={0.5}
-        ListFooterComponent={
-          threads.isFetchingNextPage ? (
-            <ActivityIndicator accessibilityLabel="Loading more messages" />
-          ) : threads.isFetchNextPageError ? (
-            // Paging is automatic; the command appears only to retry a page that failed.
-            link("Load more messages", () => void retryMailRead(() => threads.fetchNextPage()))
-          ) : undefined
-        }
-      />
-      {latestStatus && <InboxStatus latest={latestStatus} top={inset} onHeight={setStatusHeight} />}
+              ) : searching ? null : threads.isPending ? (
+                <ActivityIndicator accessibilityLabel={`Loading ${title}`} />
+              ) : threads.isError ? (
+                <>
+                  <Icon name="disconnected" size={36} color={t.secondary} />
+                  <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                    Mail isn’t available
+                  </Text>
+                  {link("Try again", () => void retryMailRead(() => threads.refetch()))}
+                </>
+              ) : (
+                <>
+                  <Icon name={query ? "search" : "inbox"} size={36} color={t.secondary} />
+                  <Text style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+                    {query
+                      ? "No matching messages"
+                      : list
+                        ? `No conversations in ${list.title}`
+                        : unconnected
+                          ? "Your inbox starts here"
+                          : scope.kind === "inbox"
+                            ? "You’re all caught up"
+                            : snoozed
+                              ? "Nothing is snoozed"
+                              : `No messages in ${title}`}
+                  </Text>
+                  <Text style={{ color: t.secondary, fontSize: 15, textAlign: "center" }}>
+                    {query
+                      ? "Try another search."
+                      : list
+                        ? "Choose another list or inbox."
+                        : unconnected
+                          ? "Connect a mailbox in Settings to see your messages."
+                          : scope.kind === "inbox"
+                            ? "New messages will appear here."
+                            : snoozed
+                              ? "Conversations you snooze wait here until they return."
+                              : "Messages in this mailbox will appear here."}
+                  </Text>
+                </>
+              )}
+            </View>
+          }
+          onEndReached={() => {
+            if (threads.hasNextPage && !threads.isFetching && !threads.isFetchNextPageError)
+              void threads.fetchNextPage();
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={
+            threads.isFetchingNextPage ? (
+              <ActivityIndicator accessibilityLabel="Loading more messages" />
+            ) : threads.isFetchNextPageError ? (
+              // Paging is automatic; the command appears only to retry a page that failed.
+              link("Load more messages", () => void retryMailRead(() => threads.fetchNextPage()))
+            ) : undefined
+          }
+        />
+        {latestStatus && statusOpen && <InboxStatus latest={latestStatus} />}
+      </View>
       {open && (
         <MailReader
           key={open.id}

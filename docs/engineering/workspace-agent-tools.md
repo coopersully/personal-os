@@ -261,7 +261,7 @@ Add a manual ledger transaction. Leave category null only when genuinely uncerta
 
 ## add_managed_mail_list_message
 
-Add one exact source message to a managed list. Matching membership is safe to retry.
+Add one exact source message to a list that allows agent management. Matching membership is safe to retry.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -15122,7 +15122,7 @@ Remove an erroneous manual ledger transaction with an audit record. Provider evi
 
 ## remove_managed_mail_list_message
 
-Remove one exact message from its local list after its classification changes. Provider mail is unaffected.
+Remove one exact message from an agent-managed list after its classification changes. Provider mail is unaffected.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -22878,7 +22878,7 @@ Patch only supplied mail preferences using the observed expectedRevision. Omitte
 
 ## update_managed_mail_list
 
-Update a custom list's title and filing instructions. Retention and enablement belong to the owner.
+Update the title and filing instructions of an agent-managed custom list. Only its owner can change management, retention or enablement.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.

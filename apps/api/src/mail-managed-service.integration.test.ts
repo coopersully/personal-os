@@ -227,6 +227,29 @@ describe.sequential("managed Mail", () => {
     });
     expect((await service.navigationCounts(owner.userId)).all).toBe(1);
   });
+  it("reserves manual list membership and management settings for the owner", async () => {
+    const { msg } = await fixture();
+    const agent = { ...owner, actorType: "agent" as const };
+    const list = await service.managed.createList(
+      owner,
+      createManagedMailListSchema.parse({ title: "Manual", agentManaged: false }),
+    );
+    await expect(service.managed.link(agent, list.id, msg.id)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await service.managed.link(owner, list.id, msg.id);
+    await expect(service.managed.link(agent, list.id, msg.id, true)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await expect(
+      service.managed.updateList(agent, list.id, { agentManaged: true }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service.managed.updateList(agent, list.id, { title: "Replacement" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await service.managed.updateList(owner, list.id, { agentManaged: true });
+    expect((await service.managed.link(agent, list.id, msg.id, true)).messages).toHaveLength(0);
+  });
   it("preserves owner edits, wakes for consequential evidence and sends a reviewed revision once", async () => {
     const { thread, input } = await fixture();
     const managed = service.managed;

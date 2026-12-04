@@ -257,6 +257,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
       .from(mailMessages)
       .where(eq(mailMessages.threadId, card.threadId));
     for (const list of lists) {
+      if (!list.agentManaged) continue;
       if (list.kind !== "needs_action" && list.kind !== "waiting" && !list.quietCategory) continue;
       const keep =
         list.enabled &&
@@ -381,6 +382,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
             eq(managedMailLists.userId, row.userId),
             eq(managedMailLists.kind, "waiting"),
             eq(managedMailLists.enabled, true),
+            eq(managedMailLists.agentManaged, true),
           ),
         );
       if (waiting) {
@@ -447,7 +449,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
     const cleared = await tx.execute<{
       list_id: string;
     }>(sql`delete from managed_mail_links link using managed_mail_lists list, mail_messages source, mail_threads thread, calendar_accounts account
-      where link.list_id=list.id and list.user_id=${userId} and list.kind='waiting'
+      where link.list_id=list.id and list.user_id=${userId} and list.kind='waiting' and list.agent_managed
       and source.id=link.message_id and thread.id=source.thread_id and thread.user_id=list.user_id and account.id=thread.account_id and account.user_id=list.user_id and account.mail_enabled
       and exists(select 1 from mail_messages newer where newer.thread_id=thread.id and (newer.received_at,newer.id)>(source.received_at,source.id)
       and lower(newer.from_address->>'address') is distinct from lower(account.email))
@@ -659,6 +661,8 @@ export function createManagedMailService(db: Database, now: () => Date) {
       });
     },
     createList(principal: Principal, input: z.infer<typeof createManagedMailListSchema>) {
+      if (principal.actorType === "agent" && input.agentManaged !== undefined)
+        throw new AppError("forbidden", "Only the owner can set agent management.");
       const userId = principal.userId;
       return owned(
         userId,
@@ -696,7 +700,11 @@ export function createManagedMailService(db: Database, now: () => Date) {
 
           if (
             principal.actorType === "agent" &&
-            (input.enabled !== undefined || input.retention !== undefined || list.kind !== "custom")
+            (!list.agentManaged ||
+              input.agentManaged !== undefined ||
+              input.enabled !== undefined ||
+              input.retention !== undefined ||
+              list.kind !== "custom")
           )
             throw new AppError("forbidden", "Only the owner can change these list settings.");
           if (Object.entries(input).some(([key, value]) => list[key as keyof List] !== value))
@@ -749,6 +757,8 @@ export function createManagedMailService(db: Database, now: () => Date) {
         userId,
         async (tx) => {
           const list = await getList(tx, userId, id);
+          if (principal.actorType === "agent" && !list.agentManaged)
+            throw new AppError("forbidden", "The owner manages this list manually.");
           if (!list.enabled && !remove)
             throw new AppError("conflict", "This managed list is turned off.");
           const [item] = await tx

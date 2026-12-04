@@ -19,26 +19,17 @@ function writtenTime(value: string) {
     minute: "2-digit",
   });
 }
-export function InboxStatus({
-  latest,
-  top,
-  onHeight,
-}: {
-  latest: MailInboxStatus;
-  top: number;
-  onHeight: (height: number) => void;
-}) {
+export function InboxStatus({ latest }: { latest: MailInboxStatus }) {
   const [open, setOpen] = useState(false);
   const t = useTheme();
   return (
     <>
-      <View pointerEvents="box-none" style={{ position: "absolute", top, left: 0, right: 0 }}>
+      <View pointerEvents="box-none" style={{ position: "absolute", top: 0, left: 0, right: 0 }}>
         <StatusBackdrop />
         <Pressable
           accessibilityRole="button"
           accessibilityHint="Opens inbox status history"
           onPress={() => setOpen(true)}
-          onLayout={(e) => onHeight(Math.ceil(e.nativeEvent.layout.height))}
           style={{ gap: 5, paddingHorizontal: spacing.page, paddingTop: 8, paddingBottom: 12 }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

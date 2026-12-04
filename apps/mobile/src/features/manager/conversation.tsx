@@ -31,7 +31,7 @@ import {
 import { toast } from "sonner-native";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
-import { useTheme } from "../../theme";
+import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
   answerFinanceDecisionReply,
@@ -538,32 +538,6 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           backgroundColor: linked ? theme.canvas : undefined,
         }}
       >
-        {draft.conversation && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingLeft: 12,
-              backgroundColor: theme.surface,
-              borderRadius: 14,
-            }}
-          >
-            <Icon name="mail" size={16} color={theme.secondary} />
-            <Text numberOfLines={1} style={{ flex: 1, color: theme.ink, fontWeight: "500" }}>
-              {draft.conversation.subject}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove attached conversation"
-              disabled={sending || !!draft.attempt}
-              onPress={() => buffer.attach(null)}
-              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-            >
-              <Icon name="cancel" size={16} color={theme.secondary} />
-            </Pressable>
-          </View>
-        )}
         {ready && !draft.conversation && (decision || draft.decision) && (
           <Pressable
             accessibilityRole="button"
@@ -614,37 +588,86 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
             </ScrollView>
           </Collapsible>
         )}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-end",
-            gap: 8,
-            borderRadius: 14,
-            backgroundColor: theme.surface,
-            padding: 6,
-          }}
-        >
-          <DraftInput
-            value={draft.text}
-            enabled={!!ready && !sending}
-            submit={() => void send()}
-            change={change}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            disabled={!ready || sending || (!draft.text.trim() && !draft.conversation)}
-            onPress={() => void send()}
+        <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
+          {(draft.conversation || (linked && draft.decision)) && (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, gap: 6 }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  draft.conversation ? "Remove attached conversation" : "Remove attached decision"
+                }
+                disabled={sending || !!draft.attempt}
+                onPress={() => (draft.conversation ? buffer.attach(null) : buffer.link(null))}
+                style={{
+                  maxWidth: 260,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  borderRadius: 14,
+                  paddingHorizontal: 10,
+                  minHeight: 30,
+                  backgroundColor:
+                    (draft.conversation
+                      ? workspaceColor(theme, "mail")
+                      : (decision?.color ?? theme.information)) + "20",
+                }}
+              >
+                <Icon
+                  name={draft.conversation ? "mail" : "hand"}
+                  size={14}
+                  color={
+                    draft.conversation
+                      ? workspaceColor(theme, "mail")
+                      : (decision?.color ?? theme.information)
+                  }
+                />
+                <Text
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, fontSize: 13, fontWeight: "600", color: theme.ink }}
+                >
+                  {draft.conversation?.subject ?? draft.decision?.label}
+                </Text>
+                <Icon name="cancel" size={12} color={theme.secondary} />
+              </Pressable>
+            </ScrollView>
+          )}
+          <View
             style={{
-              width: 44,
-              height: 44,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: ready && !sending && (draft.text.trim() || draft.conversation) ? 1 : 0.45,
+              flexDirection: "row",
+              alignItems: "flex-end",
+              gap: 8,
+              borderRadius: 14,
+              backgroundColor: theme.surface,
+              minHeight: 44,
             }}
           >
-            <Icon name="send" color={theme.ink} size={26} filled />
-          </Pressable>
+            <DraftInput
+              value={draft.text}
+              enabled={!!ready && !sending}
+              submit={() => void send()}
+              change={change}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              disabled={!ready || sending || (!draft.text.trim() && !draft.conversation)}
+              onPress={() => void send()}
+              style={{
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: ready && !sending && (draft.text.trim() || draft.conversation) ? 1 : 0.45,
+              }}
+            >
+              <Icon name="send" color={theme.ink} size={26} filled />
+            </Pressable>
+          </View>
         </View>
       </View>
       {latest && !latest.ready && !history.isError && (

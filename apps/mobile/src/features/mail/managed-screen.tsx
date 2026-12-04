@@ -18,6 +18,7 @@ import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
 import { confirmMailRead, managedMailKey, retryMailRead, useMail, useMailThreadRead } from "./data";
+import { MailListEditor } from "./list-controls";
 import { MailReader } from "./reader";
 
 export function ManagedMailScreen() {
@@ -33,6 +34,7 @@ function ManagedWorkspace() {
   const [thread, setThread] = useState<{ summary: MailThreadSummary; messageId: string } | null>(
     null,
   );
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const lastOpen = useRef(0);
@@ -112,6 +114,14 @@ function ManagedWorkspace() {
                 {list.title}
               </Text>
               <Text style={{ color: theme.secondary }}>{list.description}</Text>
+              <Action label="Edit details" onPress={() => setEditing(true)} />
+              {editing && (
+                <MailListEditor
+                  editor={{ mode: "edit", list }}
+                  close={() => setEditing(false)}
+                  saved={() => setEditing(false)}
+                />
+              )}
               {list.expiresAt && (
                 <Text style={{ color: theme.secondary }}>
                   Expires {new Date(list.expiresAt).toLocaleDateString()}

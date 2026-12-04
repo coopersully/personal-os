@@ -126,7 +126,7 @@ function ConversationReader({
   const { owner } = useMail();
   const discuss: RowAction = {
     id: "discuss",
-    label: "Discuss with agent",
+    label: "Ask agent",
     icon: "comment",
     onPress: () => {
       if (

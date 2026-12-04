@@ -5,6 +5,7 @@ import {
   font,
   foregroundStyle,
   frame,
+  lineLimit,
 } from "@expo/ui/swift-ui/modifiers";
 import { useAssets } from "expo-asset";
 import { touchTarget, useTheme } from "../theme";
@@ -66,7 +67,12 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
                   modifiers={[disabled(!!action.disabled)]}
                 >
                   <HStack>
-                    <Text modifiers={[foregroundStyle(action.destructive ? t.destructive : t.ink)]}>
+                    <Text
+                      modifiers={[
+                        lineLimit(1),
+                        foregroundStyle(action.destructive ? t.destructive : t.ink),
+                      ]}
+                    >
                       {action.label}
                     </Text>
                     {assets?.[index]?.localUri && (

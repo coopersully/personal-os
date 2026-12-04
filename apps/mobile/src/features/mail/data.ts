@@ -134,17 +134,6 @@ export function useMailMessages(threadId: string) {
   });
 }
 
-/** Open Mail attention items, as Today reads them. `enabled` keeps other mailboxes from asking. */
-export function useMailAttention(enabled = true) {
-  const { api, owner } = useMail();
-  return useQuery({
-    queryKey: ["mail", owner, "attention"],
-    meta,
-    enabled: enabled && !!owner,
-    queryFn: () => api.listAttentionItems({ domain: "mail", status: "open", limit: 100 }),
-  });
-}
-
 /**
  * The findings reads made for an action that reports its own outcome, by cached query. Each is
  * known by the query's failure count: `after` is the count when the read began, and `failure`

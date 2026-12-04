@@ -13,7 +13,7 @@ export function StatusBackdrop() {
     <View
       pointerEvents="none"
       accessible={false}
-      style={[StyleSheet.absoluteFill, { top: -12, bottom: -18 }]}
+      style={[StyleSheet.absoluteFill, { top: 0, bottom: -32 }]}
     >
       <Host colorScheme={t.dark ? "dark" : "light"} ignoreSafeArea="all" style={{ flex: 1 }}>
         <Mask>
@@ -56,9 +56,9 @@ export function StatusBackdrop() {
       >
         <Defs>
           <LinearGradient id={tint} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={t.canvas} stopOpacity={0.97} />
-            <Stop offset="0.74" stopColor={t.canvas} stopOpacity={0.95} />
-            <Stop offset="0.87" stopColor={t.canvas} stopOpacity={0.86} />
+            <Stop offset="0" stopColor={t.canvas} stopOpacity={0.88} />
+            <Stop offset="0.58" stopColor={t.canvas} stopOpacity={0.84} />
+            <Stop offset="0.80" stopColor={t.canvas} stopOpacity={0.53} />
             <Stop offset="1" stopColor={t.canvas} stopOpacity={0} />
           </LinearGradient>
         </Defs>

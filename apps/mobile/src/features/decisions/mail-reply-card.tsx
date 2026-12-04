@@ -303,7 +303,7 @@ export function MailReplyCard({
             actions={[
               {
                 id: "source",
-                label: "Open source conversation",
+                label: "View conversation",
                 icon: "mail",
                 onPress: () => void readThread(decision.threadId).then(setThread),
               },
@@ -311,7 +311,7 @@ export function MailReplyCard({
                 ? [
                     {
                       id: "ask",
-                      label: "Ask agent about this decision",
+                      label: "Ask agent",
                       icon: "comment" as const,
                       onPress: () => {
                         mailChatDraft.forOwner(owner).link({

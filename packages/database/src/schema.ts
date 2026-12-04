@@ -7610,6 +7610,7 @@ export const managedMailLists = pgTable(
     title: text("title").notNull(),
     description: text("description").notNull(),
     enabled: boolean("enabled").notNull(),
+    agentManaged: boolean("agent_managed").notNull().default(true),
     quietCategory: text("quiet_category"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     retention: text("retention").$type<"30_days" | "permanent">().notNull(),

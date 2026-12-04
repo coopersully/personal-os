@@ -67,7 +67,14 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
                 }}
               >
                 <Icon name={action.icon} color={action.destructive ? t.destructive : t.ink} />
-                <Text style={{ color: action.destructive ? t.destructive : t.ink, fontSize: 17 }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 1,
+                    color: action.destructive ? t.destructive : t.ink,
+                    fontSize: 17,
+                  }}
+                >
                   {action.label}
                 </Text>
               </Pressable>

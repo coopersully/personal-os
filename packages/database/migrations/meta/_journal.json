@@ -1184,6 +1184,13 @@
       "when": 1794585600021,
       "tag": "0161_managed_mail_status",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1794585600022,
+      "tag": "0162_mail_list_agent_management",
+      "breakpoints": true
     }
   ]
 }

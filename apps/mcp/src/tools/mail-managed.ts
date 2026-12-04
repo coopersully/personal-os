@@ -68,7 +68,7 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
       title: "Create a managed Mail list",
       description:
         "Create an owner-scoped list with a purpose, retention and enabled state. List membership is independent of provider mailboxes.",
-      inputSchema: createManagedMailListSchema,
+      inputSchema: createManagedMailListSchema.omit({ agentManaged: true }),
     },
     async (input) => apiResult(() => api.createManagedMailList(input)),
   );
@@ -77,7 +77,7 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Update a managed Mail list",
       description:
-        "Update a custom list's title and filing instructions. Retention and enablement belong to the owner.",
+        "Update the title and filing instructions of an agent-managed custom list. Only its owner can change management, retention or enablement.",
       inputSchema: updateManagedMailListSchema
         .pick({ title: true, description: true })
         .extend({ listId: idSchema }),
@@ -89,7 +89,7 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "File a message in a managed Mail list",
       description:
-        "Add one exact source message to a managed list. Matching membership is safe to retry.",
+        "Add one exact source message to a list that allows agent management. Matching membership is safe to retry.",
       inputSchema: { listId: idSchema, messageId: idSchema },
     },
     async ({ listId, messageId }) =>
@@ -110,7 +110,7 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Remove managed Mail list membership",
       description:
-        "Remove one exact message from its local list after its classification changes. Provider mail is unaffected.",
+        "Remove one exact message from an agent-managed list after its classification changes. Provider mail is unaffected.",
       inputSchema: { listId: idSchema, messageId: idSchema },
     },
     async ({ listId, messageId }) =>

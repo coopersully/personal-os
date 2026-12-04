@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type {
-  AttentionItem,
   MailAddress,
   Mailbox,
   MailboxRole,
@@ -282,31 +281,6 @@ export function actionsKey(actions: readonly { id: string; icon: string }[]) {
 
 export function conversations(count: number) {
   return count === 1 ? "1 conversation" : `${count} conversations`;
-}
-
-const importanceRank = { critical: 0, high: 1, normal: 2, low: 3 } as const;
-
-/** Open Mail attention that is still current, most important first, newest first within a level. */
-export function mailAttention(items: AttentionItem[], now: Date) {
-  return items
-    .filter(
-      (item) =>
-        item.status === "open" &&
-        item.kind !== "run_summary" &&
-        (!item.expiresAt || Date.parse(item.expiresAt) > now.getTime()),
-    )
-    .sort(
-      (a, b) =>
-        importanceRank[a.importance] - importanceRank[b.importance] ||
-        b.updatedAt.localeCompare(a.updatedAt),
-    );
-}
-
-/** The conversation an attention item is about, when it is about one. */
-export function attentionThreadId(
-  item: Pick<AttentionItem, "relatedEntityId" | "relatedEntityType">,
-) {
-  return item.relatedEntityType === "mail_thread" ? item.relatedEntityId : null;
 }
 
 /** What a question rests on, named once each: "this conversation and a calendar event". */

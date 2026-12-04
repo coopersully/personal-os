@@ -23,6 +23,7 @@ export const createManagedMailListSchema = z.object({
   description: z.string().max(2000).default(""),
   retention: managedMailRetentionSchema.default("30_days"),
   enabled: z.boolean().default(true),
+  agentManaged: z.boolean().optional(),
 });
 export const updateManagedMailListSchema = z
   .object({
@@ -30,6 +31,7 @@ export const updateManagedMailListSchema = z
     description: z.string().max(2000).optional(),
     retention: managedMailRetentionSchema.optional(),
     enabled: z.boolean().optional(),
+    agentManaged: z.boolean().optional(),
   })
   .strict();
 export const readManagedMailListSchema = z

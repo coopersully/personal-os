@@ -2194,6 +2194,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  list_mail_inbox_statuses: {
+    readOnly: true,
+    legacyScopes: ["mail:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   get_managed_mail_state: {
     readOnly: true,
     legacyScopes: ["mail:read"],

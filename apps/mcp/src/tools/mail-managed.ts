@@ -14,6 +14,16 @@ import { apiResult } from "../tool-result.js";
 
 export function registerManagedMailTools(server: McpServer, api: PersonalOsApiClient) {
   server.registerTool(
+    "list_mail_inbox_statuses",
+    {
+      title: "List inbox summaries",
+      description:
+        "Read the owner's previous inbox summaries. Pass nextBefore to read earlier summaries.",
+      inputSchema: { before: z.iso.datetime().optional() },
+    },
+    async ({ before }) => apiResult(() => api.listMailInboxStatuses(before)),
+  );
+  server.registerTool(
     "process_mail_chat",
     {
       title: "Read or answer Mail chat",

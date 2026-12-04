@@ -556,6 +556,8 @@ describe("database schema contracts", () => {
       "0160_mail_agent_context",
       "0161_managed_mail_status",
       "0162_mail_list_agent_management",
+      "0163_mail_preferences_and_push",
+      "0164_workspace_chat",
     ]);
   });
 

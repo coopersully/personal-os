@@ -477,6 +477,7 @@ export const personalOsToolCatalog = {
   update_mail_rule: write("mail", ["mail:write"]),
   get_managed_mail_decision: read("mail", ["mail:read"]),
   remove_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),
+  list_mail_inbox_statuses: read("mail", ["mail:read"]),
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),

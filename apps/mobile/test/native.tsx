@@ -17,7 +17,11 @@ export const useColorScheme = () => "light";
 export const useWindowDimensions = () => ({ width: 390, height: 844, fontScale: 1, scale: 3 });
 export const Keyboard = { addListener: () => ({ remove: () => {} }) };
 export const View = ({ children, testID, accessibilityRole, accessibilityLabel }: Props) => (
-  <div data-testid={testID} role={accessibilityRole} aria-label={accessibilityLabel}>
+  <div
+    data-testid={testID}
+    role={accessibilityRole ?? (accessibilityLabel ? "group" : undefined)}
+    {...(accessibilityLabel ? { "aria-label": accessibilityLabel } : {})}
+  >
     {children}
   </div>
 );

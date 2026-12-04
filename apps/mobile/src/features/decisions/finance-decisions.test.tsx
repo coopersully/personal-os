@@ -421,6 +421,23 @@ it("prepares a complete reply in the card and sends the exact saved revision", a
   await screen.findByText("Schedule the repair");
   expect(btn("Send")).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Friday morning." } });
+  const offered = screen.getByRole("radio", { name: "Offer a time" });
+  const custom = screen.getByRole("radio", { name: "Write my own" });
+  expect(offered).toBeChecked();
+  fireEvent.click(custom);
+  expect(custom).toBeChecked();
+  expect(offered).not.toBeChecked();
+  expect(btn("Send")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Your reply"), {
+    target: { value: "Can we do Saturday instead?" },
+  });
+  expect(btn("Send")).toBeEnabled();
+  fireEvent.click(offered);
+  expect(screen.getByLabelText("Availability")).toHaveValue("Friday morning.");
+  fireEvent.click(custom);
+  expect(screen.getByLabelText("Your reply")).toHaveValue("Can we do Saturday instead?");
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.click(offered);
   fireEvent.click(btn("Next decision"));
   expect(await screen.findByText("Confirm pickup")).toBeVisible();
   expect(screen.queryByText("Schedule the repair")).toBeNull();

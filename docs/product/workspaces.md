@@ -160,7 +160,7 @@ Each decision explains why it matters, links to the evidence, and can offer seve
 in the person's voice. The person can switch candidates, edit one, or write and send their own reply
 inside the card. Unknown details can be filled inline with text, date, or time fields or an original
 phrase. Sending requires a complete reviewed reply for current evidence and recipients. Chat can
-reference a specific decision and request another candidate. On iPhone, Mail presents one decision at a time. Previous and next let the person browse without answering. The footer configures the proposed reply and the left-swipe action. Swiping right sends the displayed reply, and swiping left applies the selected deferral or disposition. Snoozing defaults to tomorrow, supports a chosen number of local calendar days, and
+reference a specific decision and request another candidate. On iPhone, Mail presents one decision at a time. Previous and next let the person browse without answering. Radio tabs show the reply choices above the draft, including Write my own. Switching choices preserves edits. The footer holds Send and the configurable left-swipe action. Swiping right sends the displayed reply, and swiping left applies the selected deferral or disposition. Snoozing defaults to tomorrow, supports a chosen number of local calendar days, and
 preserves edits. A new consequence that cannot wait breaks that snooze. The secondary permanent
 dismissal applies to that decision. Repeated similar dismissals may prompt a suggested preference
 that only takes effect after acceptance.

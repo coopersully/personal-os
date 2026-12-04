@@ -8,8 +8,8 @@ import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
-import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Field } from "../../components/forms/form-rows";
+import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon } from "../../components/icons";
 import { RowActions } from "../../components/row-actions";
 import { useTheme, workspaceColor } from "../../theme";
@@ -188,9 +188,13 @@ export function MailReplyCard({
     if (leftReady) void act(left === "resolve" || left === "dismiss" ? left : "snooze");
   };
   const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+  const choosingReply = useRef(false);
   const pan = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
-      !pending && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      !choosingReply.current &&
+      !pending &&
+      Math.abs(g.dx) > 14 &&
+      Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
     onPanResponderMove: (_, g) => drag.setValue(g.dx),
     onPanResponderTerminate: restore,
     onPanResponderRelease: (_, g) => {
@@ -266,139 +270,138 @@ export function MailReplyCard({
           close={() => setThread(null)}
         />
       )}
-      <View
-        style={{
-          borderTopWidth: 1,
-          borderColor: theme.line,
-          paddingTop: 14,
-          gap: 8,
-          minHeight: 110,
-        }}
-      >
-        {decision.recipients.length > 0 && (
-          <Text style={{ color: theme.secondary }}>To {decision.recipients.join(", ")}</Text>
-        )}
-        <Text style={{ color: theme.ink }}>
-          {managedReplyText({
-            ...active,
-            segments: active.segments.map((s) =>
-              s.value || s.kind === "text"
-                ? s
-                : { ...s, kind: "text", value: `[${s.label ?? s.kind}]` },
-            ),
-          })}
-        </Text>
-      </View>
-      {active.segments.map((s, i) => {
-        const label =
-          s.label ||
-          (s.kind === "text"
-            ? "Reply text"
-            : s.kind === "freeform"
-              ? "Your reply"
-              : s.kind === "date"
-                ? "Date"
-                : "Time");
-        // Each field has a fixed position within this version of the candidate.
-        const fieldKey = `${active.id}-field-${i}`;
-        if (s.kind === "text" && !editing) return null;
-        if (s.kind === "date" || s.kind === "time")
-          return (
-            <View key={fieldKey}>
-              <ReplyFieldPicker
-                label={label}
-                mode={s.kind}
-                timeZone={timeZone}
-                value={s.value}
-                onChange={(v) => change(i, v)}
-                disabled={pending}
-              />
-              <Action
-                label="Write instead"
-                disabled={pending}
-                onPress={() => change(i, "", true)}
-              />
-            </View>
-          );
-        return (
-          <Field
-            compact={false}
-            label={label}
-            key={fieldKey}
-            multiline
-            editable={!pending}
-            value={s.value}
-            onChangeText={(v) => change(i, v)}
-          />
-        );
-      })}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          borderTopWidth: 1,
-          borderColor: theme.line,
-        }}
-      >
-        <View style={{ flex: 1 }}>
-          <EnumChoice
-            label="Reply"
+      <View style={{ borderTopWidth: 1, borderColor: theme.line, paddingTop: 12, gap: 8 }}>
+        <View
+          onTouchStart={() => {
+            choosingReply.current = true;
+          }}
+          onTouchEnd={() => {
+            choosingReply.current = false;
+          }}
+          onTouchCancel={() => {
+            choosingReply.current = false;
+          }}
+        >
+          <SegmentedControl
+            label="Reply choices"
             value={active.id}
-            options={choices.map((c) => ({ value: c.id, label: c.label }))}
-            onChange={(v) => {
-              setSelected(v);
+            options={choices}
+            disabled={pending}
+            onChange={(id) => {
+              setSelected(id);
               setEditing(false);
             }}
-            disabled={pending}
           />
         </View>
-        <RowActions
-          label="Reply options"
-          placement="header"
-          actions={[
-            {
-              id: "source",
-              label: "Open source conversation",
-              icon: "mail",
-              onPress: () => void readThread(decision.threadId).then(setThread),
-            },
-            ...(!replyRef
-              ? [
-                  {
-                    id: "ask",
-                    label: "Ask agent about this decision",
-                    icon: "comment" as const,
-                    onPress: () => {
-                      managerDraft.forOwner(owner).link({
-                        key: `mail-decision:${decision.threadId}@${decision.version}`,
-                        id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
-                        label: decision.title,
-                      });
-                      router.push("/agent-chat");
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ flex: 1, color: theme.secondary, fontSize: 14 }}>
+            {decision.recipients.length ? `To ${decision.recipients.join(", ")}` : "No recipient"}
+          </Text>
+          <RowActions
+            label="Reply options"
+            placement="header"
+            actions={[
+              {
+                id: "source",
+                label: "Open source conversation",
+                icon: "mail",
+                onPress: () => void readThread(decision.threadId).then(setThread),
+              },
+              ...(!replyRef
+                ? [
+                    {
+                      id: "ask",
+                      label: "Ask agent about this decision",
+                      icon: "comment" as const,
+                      onPress: () => {
+                        managerDraft.forOwner(owner).link({
+                          key: `mail-decision:${decision.threadId}@${decision.version}`,
+                          id: `managed-mail:${owner}:${decision.threadId}:${decision.version}`,
+                          label: decision.title,
+                        });
+                        router.push("/agent-chat");
+                      },
                     },
-                  },
-                ]
-              : []),
-            {
-              id: "edit",
-              label: "Edit reply",
-              icon: "edit",
-              disabled: pending,
-              onPress: () => setEditing(true),
-            },
-            ...(dirty
-              ? [
-                  {
-                    id: "save",
-                    label: "Save draft",
-                    icon: "check" as const,
-                    disabled: pending,
-                    onPress: () => void act("save"),
-                  },
-                ]
-              : []),
-          ]}
-        />
+                  ]
+                : []),
+              {
+                id: "edit",
+                label: "Edit reply",
+                icon: "edit",
+                disabled: pending,
+                onPress: () => setEditing(true),
+              },
+              ...(dirty
+                ? [
+                    {
+                      id: "save",
+                      label: "Save draft",
+                      icon: "check" as const,
+                      disabled: pending,
+                      onPress: () => void act("save"),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        </View>
+        {!editing && (active.segments.length > 1 || active.segments[0]?.kind === "text") && (
+          <Text style={{ color: theme.ink, fontSize: 16, lineHeight: 22 }}>
+            {managedReplyText({
+              ...active,
+              segments: active.segments.map((s) =>
+                s.value || s.kind === "text"
+                  ? s
+                  : { ...s, kind: "text", value: `[${s.label ?? s.kind}]` },
+              ),
+            })}
+          </Text>
+        )}
+        {active.segments.map((s, i) => {
+          const label =
+            s.label ||
+            (s.kind === "text"
+              ? "Reply text"
+              : s.kind === "freeform"
+                ? "Your reply"
+                : s.kind === "date"
+                  ? "Date"
+                  : "Time");
+          // Each field has a fixed position within this version of the candidate.
+          const fieldKey = `${active.id}-field-${i}`;
+          if (s.kind === "text" && !editing) return null;
+          if (s.kind === "date" || s.kind === "time")
+            return (
+              <View key={fieldKey}>
+                <ReplyFieldPicker
+                  label={label}
+                  mode={s.kind}
+                  timeZone={timeZone}
+                  value={s.value}
+                  onChange={(v) => change(i, v)}
+                  disabled={pending}
+                />
+                <Action
+                  label="Write instead"
+                  disabled={pending}
+                  onPress={() => change(i, "", true)}
+                />
+              </View>
+            );
+          return (
+            <Field
+              compact={false}
+              label={label}
+              key={fieldKey}
+              multiline
+              placeholder={active.id === ownId ? "Type your reply…" : undefined}
+              editable={!pending}
+              style={{ backgroundColor: theme.canvas, borderRadius: 8, padding: 10, minHeight: 60 }}
+              value={s.value}
+              onChangeText={(v) => change(i, v)}
+            />
+          );
+        })}
       </View>
       {left === "custom" && (
         <Field
@@ -442,7 +445,7 @@ export function MailReplyCard({
                 },
                 {
                   id: "custom",
-                  label: "Snooze for a number of days",
+                  label: "Choose days…",
                   icon: "clock",
                   onPress: () => setLeft("custom"),
                 },

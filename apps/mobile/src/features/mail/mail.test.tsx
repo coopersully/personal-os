@@ -381,6 +381,10 @@ it("searches on the server after a pause and keeps results apart from the inbox"
 });
 
 it("opens a conversation, reads its messages on demand and discards them on close", async () => {
+  h.update.mockImplementationOnce(async () => {
+    h.summaries.mockResolvedValue([summary("one")]);
+    return confirmedThread("one");
+  });
   h.messages.mockResolvedValue([
     message("m1", {
       cc: [{ name: "Sam", address: "sam@example.test" }],
@@ -422,9 +426,13 @@ it("opens a conversation, reads its messages on demand and discards them on clos
     ),
   ).not.toMatch(/Please review|bodyText|sam@example/);
 
-  fireEvent.click(screen.getByRole("button", { name: /Unread. Maya Chen/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen/ }));
   await within(screen.getByRole("dialog")).findByText("Please review before Thursday.");
   expect(h.messages).toHaveBeenCalledTimes(2);
+  expect(h.update).toHaveBeenCalledExactlyOnceWith("one", {
+    expectedUpdatedAt: "2026-11-09T12:00:00.000Z",
+    unread: false,
+  });
 });
 
 it("explains that message text needs a connection when a conversation cannot be read", async () => {
@@ -439,6 +447,7 @@ it("explains that message text needs a connection when a conversation cannot be 
       "Message text is never stored on this iPhone, so reading it needs a connection.",
     ),
   ).toBeTruthy();
+  expect(h.update).not.toHaveBeenCalled();
   // The summary stays readable while the body is unavailable.
   expect(reader.getByRole("heading", { name: "Board packet" })).toBeTruthy();
 
@@ -1057,9 +1066,10 @@ it.each([
 
 it("archives from the open conversation and closes it once confirmed", async () => {
   h.toast.loading.mockReturnValue("toast-1");
-  h.update.mockResolvedValueOnce(confirmedThread("one", { mailboxIds: [], unread: true }));
+  h.summaries.mockResolvedValue([summary("one")]);
+  h.update.mockResolvedValueOnce(confirmedThread("one", { mailboxIds: [] }));
   render(wrap(<InboxRoute />));
-  fireEvent.click(await screen.findByRole("button", unreadRow));
+  fireEvent.click(await screen.findByRole("button", readRow));
   const reader = await screen.findByRole("dialog");
   await within(reader).findByText("Please review before Thursday.");
   h.summaries.mockResolvedValue([summary("two")]);

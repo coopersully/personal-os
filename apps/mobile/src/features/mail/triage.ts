@@ -393,6 +393,18 @@ export function useMailTriage() {
 
   return {
     changes,
+    async markViewed(thread: MailThreadSummary) {
+      if (!thread.unread || !owner) return;
+      const current = asked();
+      const result = await write("read", { thread, change: { unread: false } }, current);
+      if (!current() || result.state === "skipped") return;
+      if (result.state === "failed") {
+        toast.error(failure("read", result.error));
+        if (!mailWriteRejected(result.error)) recheck(current);
+      }
+      refresh();
+      return result.state === "done" ? result.after : undefined;
+    },
     /** A selection's action is in flight; the selection takes no second one until it reports. */
     pending,
     /** Whether an action would change this conversation. */

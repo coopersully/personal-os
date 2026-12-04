@@ -1,6 +1,6 @@
 import type { MailAddress, MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
-import { type ComponentRef, type ReactNode, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -33,6 +33,7 @@ import { type ComposeStart, forwardStart, mailtoStart, replyStart } from "./draf
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { ThreadStewardship } from "./stewardship";
+import { useMailTriage } from "./triage";
 
 const people = (addresses: MailAddress[]) => addresses.map(senderName).join(", ");
 
@@ -43,15 +44,7 @@ const people = (addresses: MailAddress[]) => addresses.map(senderName).join(", "
  * inside this sheet, so closing it returns to the conversation. `sheet` is a further sheet the
  * opener wants over the conversation, such as the time to snooze it until.
  */
-export function MailReader({
-  thread,
-  sourceMessageId,
-  actions,
-  compose = false,
-  inline = false,
-  sheet,
-  close,
-}: {
+type ReaderProps = {
   thread: MailThreadSummary;
   sourceMessageId?: string;
   actions?: readonly RowAction[];
@@ -59,7 +52,29 @@ export function MailReader({
   inline?: boolean;
   sheet?: ReactNode;
   close: () => void;
-}) {
+};
+type Viewed = (thread: MailThreadSummary) => void;
+export function MailReader(props: ReaderProps & { onViewed?: Viewed }) {
+  return props.onViewed ? (
+    <ConversationReader {...props} onViewed={props.onViewed} />
+  ) : (
+    <StandaloneReader {...props} />
+  );
+}
+function StandaloneReader(props: ReaderProps) {
+  const triage = useMailTriage();
+  return <ConversationReader {...props} onViewed={triage.markViewed} />;
+}
+function ConversationReader({
+  thread,
+  sourceMessageId,
+  actions,
+  compose = false,
+  inline = false,
+  sheet,
+  close,
+  onViewed,
+}: ReaderProps & { onViewed: Viewed }) {
   const t = useTheme();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const userScrolled = useRef(false);
@@ -69,6 +84,14 @@ export function MailReader({
   const found = useMailStewardship(thread.id);
   const [composing, setComposing] = useState<ComposeStart | null>(null);
   const loaded = messages.data;
+  // A failed/empty read leaves the flag alone. Marking unread manually in this sheet
+  // remains effective until the person opens the conversation again.
+  const viewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loaded?.length || viewed.current === thread.id) return;
+    viewed.current = thread.id;
+    if (thread.unread) onViewed(thread);
+  }, [loaded, thread, onViewed]);
   const own = accounts.data?.find((account) => account.accountId === thread.accountId)?.email;
   // A reply needs the person's own address to tell their messages from the other party's, so
   // it waits for that; a forward needs only the loaded conversation.

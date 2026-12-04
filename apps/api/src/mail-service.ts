@@ -426,6 +426,22 @@ export function createMailService({
             "The mail conversation changed while the provider update was in progress.",
           );
         }
+        // A read receipt advances the thread revision without changing the evidence.
+        // Carry only cards still bound to the exact revision that this write replaced.
+        if (input.unread !== undefined && input.starred === undefined && !input.mailboxIds) {
+          await transaction
+            .update(managedMailDecisions)
+            .set({
+              card: sql`jsonb_set(${managedMailDecisions.card}, '{sourceThreadRevision}', to_jsonb(${updatedAt.toISOString()}::text))`,
+            })
+            .where(
+              and(
+                eq(managedMailDecisions.threadId, id),
+                eq(managedMailDecisions.userId, userId),
+                sql`${managedMailDecisions.card}->>'sourceThreadRevision' = ${before.updatedAt.toISOString()}`,
+              ),
+            );
+        }
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "mail.thread.updated",

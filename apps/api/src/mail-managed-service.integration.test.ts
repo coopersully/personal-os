@@ -141,6 +141,29 @@ describe.sequential("managed Mail", () => {
     });
     return { thread: required(thread), msg: required(msg), input };
   }
+  it("keeps a current decision actionable after reading its source without reviving a stale decision", async () => {
+    const { thread, input } = await fixture();
+    const original = await service.managed.upsert(owner, thread.id, input);
+    const change = (patch: { unread: boolean } | { starred: boolean }, expectedUpdatedAt: string) =>
+      service.updateThread(
+        owner.userId,
+        thread.id,
+        { ...patch, expectedUpdatedAt },
+        owner,
+        randomUUID(),
+      );
+    const card = async () =>
+      (await service.managed.state(owner.userId)).decisions.find(
+        (decision) => decision.threadId === thread.id,
+      );
+
+    const read = await change({ unread: false }, thread.updatedAt.toISOString());
+    expect(await card()).toEqual({ ...original, sourceThreadRevision: read.updatedAt });
+    const starred = await change({ starred: true }, read.updatedAt);
+    await change({ unread: true }, starred.updatedAt);
+    expect((await card())?.sourceThreadRevision).toBe(read.updatedAt);
+    await client.db.delete(mailThreads).where(eq(mailThreads.id, thread.id));
+  });
   it("keeps active local list membership and expiry independent of the provider inbox", async () => {
     const { thread, msg, input } = await fixture();
     const { lists } = await service.managed.state(owner.userId);

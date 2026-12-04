@@ -394,6 +394,12 @@ export function MailThreadList({
         <MailReader
           key={open.id}
           thread={open}
+          onViewed={async (thread) => {
+            const read = await triage.markViewed(thread);
+            if (read && !browser) {
+              setNativeOpen((current) => (current?.id === read.id ? read : current));
+            }
+          }}
           actions={actions(open, () => setOpen(null))}
           compose
           inline={!!browser}

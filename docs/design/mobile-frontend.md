@@ -1239,3 +1239,15 @@ stay neutral and workspace subtrees retain their own accent. Routine pull refres
 spinner, silent success and one Sonner error, following Cooper's explicit preference. Native-stack
 controllers own status-bar contrast, including Today sky overrides; generated iOS configuration
 must enable controller-based status-bar appearance rather than suppress framework warnings.
+
+### First-launch workspace tour
+
+On native mobile, the first signed-out launch introduces Agent Chat, Tasks, Calendar, Mail,
+Finances and Today. Skip or finish to sign in. Settings → Tour nohmi replays the same examples.
+The phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source
+revision, screen surfaces, sample actions, viewport and matrix validation are recorded in
+[`apps/mobile/assets/tour/README.md`](../../apps/mobile/assets/tour/README.md). Crop the surrounding
+viewport to focus on the action. Keep Today’s sky behind the entire top safe area and use dark system
+status-bar content over the bright sky. Apply every safe-area inset, including left and right in
+landscape. Announce the new example title and position when a person moves between scenes. Reduced
+Motion shows each final state immediately.

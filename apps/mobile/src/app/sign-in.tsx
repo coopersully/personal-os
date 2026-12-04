@@ -1,1 +1,1 @@
-export { SignIn as default } from "../features/auth/sign-in";
+export { default } from "../features/auth/sign-in-entry";

@@ -60,7 +60,7 @@ Every repository PR body contains:
 ## Work map
 - Project: [Nohmi](<live-project-url>) — <how this PR advances it>
 - Milestone: [<milestone>](<live-milestone-url>) — <contribution> <!-- omit when absent -->
-- Task: [COO-123](<live-issue-url>) — <how this PR advances the issue>
+- Task: [NOH-123](<live-issue-url>) — <how this PR advances the issue>
 - Reference: [<current source of truth>](<repository URL or path>)
 ```
 
@@ -83,7 +83,6 @@ Every repository PR body contains:
 3. Re-read the PR and direct issues. The Work map, structured backlinks, status, milestone, and
    branch identity must agree. Append the sanitized Linear audit record before handoff.
 
-The current workspace has no review-specific status. An open or draft PR therefore leaves direct
-issues `In Progress`. PR-backed work moves to `Done` only after required PRs merge and the full
+Keep drafts `In Progress`. When ready for review, use the live `In Review` status if available. PR-backed work moves to `Done` only after required PRs merge and the full
 issue acceptance is evidenced, including required release/adoption criteria. Work with no required
 PR may complete on its full issue-specific acceptance evidence; no artificial merge is required.

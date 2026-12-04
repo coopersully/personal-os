@@ -42,7 +42,15 @@ async function scenario({
         if (args.includes("api")) {
           const path = args.find((arg) => arg.startsWith("repos/"));
           if (path.endsWith("generate-notes")) return JSON.stringify({ body: "Release notes" });
-          if (path.includes("releases?")) return JSON.stringify([existing ? [existing] : []]);
+          if (path.includes("releases?")) {
+            assert.deepEqual(args.slice(1), [
+              "--paginate",
+              path,
+              "--jq",
+              ".[] | {tag_name,draft,prerelease}",
+            ]);
+            return existing ? JSON.stringify(existing) : "";
+          }
           if (path.includes("releases/tags/"))
             return JSON.stringify({
               tag_name: "v0.1.1",

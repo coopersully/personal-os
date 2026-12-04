@@ -344,12 +344,24 @@ describe("Manage Mail host binding", () => {
   });
   it("projects a scheduled Claude routine in its owner timezone and rejects an invented observation", async () => {
     const agent = await f.connectAgent(["mail:read", "mail:write"]);
-    const registered = await agent.api.registerManagedMailHost({
-      hostSurface: "claude_code_routine",
+    const registration = {
+      hostSurface: "claude_code_routine" as const,
       hostAutomationId: "scheduled-mail",
-      trigger: { type: "scheduled", timeZone: "America/New_York", localTimes: ["12:30"] },
-    });
+      trigger: { type: "scheduled" as const, timeZone: "America/New_York", localTimes: ["12:30"] },
+    };
+    const registered = await agent.api.registerManagedMailHost(registration);
     expect(registered.schedule.nextExpectedAt).toBe("2026-10-11T16:30:00.000Z");
+    expect((await agent.api.registerManagedMailHost(registration)).schedule.id).toBe(
+      registered.schedule.id,
+    );
+    for (const change of [{ timeZone: "America/Chicago" }, { localTimes: ["17:30"] }]) {
+      await expect(
+        agent.api.registerManagedMailHost({
+          ...registration,
+          trigger: { ...registration.trigger, ...change },
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+    }
     const load = {
       scheduleId: registered.schedule.id,
       expectedVersion: registered.schedule.version,
@@ -375,6 +387,9 @@ describe("Manage Mail host binding", () => {
       },
       nextExpectedAt: "2026-10-11T16:00:00Z",
     } as const;
+    await expect(
+      agent.api.registerManagedMailHost({ ...input, nextExpectedAt: "2026-10-11T14:59:00Z" }),
+    ).rejects.toMatchObject({ status: 400 });
     const setup = await agent.client.callTool({
       name: "get_managed_mail_host_setup",
       arguments: {},

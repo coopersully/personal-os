@@ -566,3 +566,22 @@ it("saves edited reply text without sending and reports unconfirmed delivery sep
     body: "I am free Wednesday.",
   });
 });
+
+it("keeps an edited reply for explicit review when the agent publishes a newer decision", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  const { client } = mountWorkspace("mail");
+  fireEvent.change(await screen.findByLabelText("Availability"), { target: { value: "Friday" } });
+  const changed = { ...repairDecision, version: 2, recipients: [], candidates: [] };
+  h.getManagedMailState.mockResolvedValue({ decisions: [changed] });
+  await act(() => client.invalidateQueries({ queryKey: ["mail", "demo", "managed"] }));
+  const recover = await screen.findByRole("button", {
+    name: "Use my reply with updated conversation",
+  });
+  expect(btn("Send")).toBeDisabled();
+  fireEvent.click(recover);
+  expect(screen.getByRole("radio", { name: "Write my own" })).toBeChecked();
+  expect(screen.getByText("No recipient")).toBeVisible();
+  fireEvent.click(btn("Swipe right"));
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});

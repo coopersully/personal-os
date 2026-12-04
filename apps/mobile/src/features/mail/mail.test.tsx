@@ -35,7 +35,13 @@ const h = vi.hoisted(() => ({
   owner: "owner" as string | undefined,
   zone: "UTC",
   epoch: 0,
-  params: {} as { mailSearch?: string; view?: string },
+  params: {} as {
+    mailSearch?: string;
+    view?: string;
+    mailThread?: string;
+    notification?: string;
+    summary?: string;
+  },
   setParams: vi.fn(),
   focus: undefined as undefined | (() => (() => void) | undefined),
   endReached: undefined as undefined | (() => void),
@@ -57,6 +63,8 @@ const h = vi.hoisted(() => ({
   accounts: vi.fn(),
   messages: vi.fn(),
   fullThreads: vi.fn(),
+  getThread: vi.fn(),
+  agentSeenAt: null as string | null,
   update: vi.fn(),
   snooze: vi.fn(),
   unsnooze: vi.fn(),
@@ -72,6 +80,9 @@ vi.mock("react-native", async () => {
   type ListProps = Parameters<typeof native.FlatList>[0] & { onEndReached?: () => void };
   return {
     ...native,
+    Image: ({ source, onError }: { source?: { uri?: string }; onError?: () => void }) => (
+      <img alt="" src={source?.uri} onError={onError} />
+    ),
     // The shared indicator double drops its label; keep it so tests can tell indicators apart.
     ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
       <span role="progressbar" aria-label={accessibilityLabel} />
@@ -138,12 +149,14 @@ vi.mock("../auth/context", () => ({
         getMailSetupContext: h.accounts,
         listMailMessages: h.messages,
         listMailThreads: h.fullThreads,
+        getMailThread: h.getThread,
         updateMailThread: h.update,
         snoozeMailThread: h.snooze,
         unsnoozeMailThread: h.unsnooze,
         listMailDrafts: h.drafts,
         listAttentionItems: async () => [],
         getMailThreadStewardship: async () => ({
+          agentSeenAt: h.agentSeenAt,
           disposition: null,
           obligations: [],
           questions: [],
@@ -213,6 +226,10 @@ const accounts = [
 let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  h.update.mockReset();
+  h.snooze.mockReset();
+  h.unsnooze.mockReset();
+  h.toast.loading.mockReset().mockReturnValue("toast-1");
   h.managed.mockImplementation(async () => ({
     profile: {
       setupComplete: !!h.saveProfile.mock.calls.length,
@@ -230,6 +247,7 @@ beforeEach(() => {
 
   h.hosts.mockResolvedValue({ schedules: [] });
   h.owner = "owner";
+  h.agentSeenAt = null;
   h.zone = "UTC";
   h.epoch = 0;
   h.params = {};
@@ -1511,9 +1529,10 @@ it("keeps an archived snoozed conversation out of the inbox when the archive is 
 });
 
 it("snoozes from the open conversation and closes it", async () => {
+  h.summaries.mockResolvedValue([summary("one", { unread: false })]);
   h.snooze.mockResolvedValueOnce(undefined);
   render(wrap(<InboxRoute />));
-  fireEvent.click(await screen.findByRole("button", unreadRow));
+  fireEvent.click(await screen.findByRole("button", { name: maya }));
   const reader = await screen.findByRole("dialog");
   fireEvent.click(within(reader).getByRole("button", { name: "Conversation actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Snooze" }));
@@ -1657,7 +1676,7 @@ it("marks the selection read, keeps a failed conversation selected and offers no
   expect(h.toast.success).not.toHaveBeenCalled();
   // The conversation that was not confirmed stays selected, and only it.
   expect(await screen.findByText("1 selected")).toBeTruthy();
-  expect(row(/Sam/, true)).toBeTruthy();
+  await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   expect(row(maya, false)).toBeTruthy();
   noSnoozeResult();
   expect(h.update).toHaveBeenCalledTimes(3);
@@ -1679,7 +1698,7 @@ it("holds the selection still while its action runs and keeps what was not confi
   fireEvent.click(row(/Lee/) as HTMLElement);
   hold(maya);
   expect(screen.getByText("3 selected")).toBeTruthy();
-  expect(row(/Sam/, true)).toBeTruthy();
+  await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   expect(row(/Lee/, true)).toBeTruthy();
   for (const name of ["Cancel", "Archive 3 conversations", "Snooze 3 conversations"])
     expect(screen.getByRole("button", { name })).toHaveProperty("disabled", true);
@@ -1695,7 +1714,7 @@ it("holds the selection still while its action runs and keeps what was not confi
   );
   // Exactly the unconfirmed conversation is left selected, and the selection is free again.
   expect(await screen.findByText("1 selected")).toBeTruthy();
-  expect(row(/Sam/, true)).toBeTruthy();
+  await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   fireEvent.click(row(/Lee/) as HTMLElement);
   expect(screen.getByText("2 selected")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", false);
@@ -1812,7 +1831,7 @@ it("snoozes the selection until one chosen time and ends those snoozes on Undo",
   );
   // A definite refusal is not looked at again; the refused conversation stays selected.
   expect(await screen.findByText("1 selected")).toBeTruthy();
-  expect(row(/Sam/, true)).toBeTruthy();
+  await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   noSnoozeResult();
 
   await act(async () => options.action.onClick());
@@ -1858,7 +1877,7 @@ it("ends the snooze on a selection and puts back only the confirmed ones on Undo
   expect(h.snooze).not.toHaveBeenCalled();
   // The timed-out conversation stays selected and is never asked a second time.
   expect(await screen.findByText("1 selected")).toBeTruthy();
-  expect(row(/Sam/, true)).toBeTruthy();
+  await waitFor(() => expect(row(/Sam/, true)).toBeTruthy());
   noSnoozeResult();
 
   // Undo snoozes each confirmed conversation until its own earlier time.
@@ -2463,4 +2482,145 @@ it("reviews the available inbox when no managed decision exists and keeps or arc
   expect(await screen.findByText("No action required")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Review inbox" }));
   expect(await screen.findByRole("button", { name: "Keep" })).toBeEnabled();
+});
+
+it("keeps browser selection and compose in the route and displays the selected conversation inline", async () => {
+  const browser = {
+    accountIds: ["personal"],
+    query: "",
+    thread: null,
+    open: vi.fn(),
+    writing: false,
+    compose: vi.fn(),
+    sender: "personal",
+  };
+  const scoped = (thread: MailThreadSummary | null) =>
+    wrap(<MailThreadList scope={{ kind: "inbox" }} browser={{ ...browser, thread }} />);
+  const view = render(scoped(null));
+  fireEvent.click(await screen.findByRole("button", { name: "Compose a message" }));
+  expect(browser.compose).toHaveBeenCalledWith(true);
+  fireEvent.click(await screen.findByRole("button", unreadRow));
+  expect(browser.open).toHaveBeenCalledWith("one");
+  h.update.mockResolvedValueOnce(confirmedThread("one", { unread: false }));
+  view.rerender(scoped(summary("one", { unread: true })));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenCalledWith("one", expect.objectContaining({ unread: false })),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(browser.open).toHaveBeenLastCalledWith(null);
+});
+
+it.each([
+  "available",
+  "gone",
+  "changed session",
+])("handles a conversation notification when the source is %s", async (outcome) => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  const target = summary(id, {
+    accountId: "10000000-0000-4000-8000-000000000002",
+    mailboxIds: [],
+    subject: "From push",
+  });
+  h.params = { notification: "new-mail", mailThread: id };
+  h.getThread.mockImplementationOnce(async () => {
+    if (outcome === "changed session") h.epoch++;
+    if (outcome !== "available") throw rejection(404);
+    return target;
+  });
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  await waitFor(() =>
+    expect(h.setParams).toHaveBeenCalledWith({ notification: "", mailThread: "" }),
+  );
+  expect(h.getThread).toHaveBeenCalledExactlyOnceWith(id);
+  if (outcome === "available") {
+    expect(await screen.findByRole("heading", { name: "From push" })).toBeVisible();
+  } else {
+    expect(screen.queryByRole("dialog")).toBeNull();
+    if (outcome === "gone")
+      expect(h.toast.error).toHaveBeenCalledWith("This conversation is no longer available.", {
+        id: "mail-open-owner",
+      });
+    else expect(h.toast.error).not.toHaveBeenCalled();
+  }
+});
+
+it.each([
+  { label: "Mark 1 conversation as read", unread: true, change: { unread: false } },
+  { label: "Mark 1 conversation as unread", unread: false, change: { unread: true } },
+  { label: "Archive 1 conversation", unread: false, change: { mailboxIds: [] } },
+])("applies $label from the native Inbox selection toolbar", async ({ label, unread, change }) => {
+  h.summaries.mockResolvedValue([summary("one", { unread })]);
+  h.update.mockResolvedValueOnce(confirmedThread("one", change));
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  await screen.findByRole("button", { name: maya });
+  hold(maya);
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenCalledExactlyOnceWith("one", {
+      expectedUpdatedAt: "2026-11-09T12:00:00.000Z",
+      ...change,
+    }),
+  );
+  expect(await screen.findByRole("button", { name: "Inbox options" })).toBeVisible();
+});
+
+it("falls back from the account photo to its organization icon and then to the sender initial", async () => {
+  const from = { name: "Maya Chen", address: "maya@example.org" };
+  h.summaries.mockResolvedValue([summary("one", { from })]);
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{
+          accountIds: undefined,
+          title: "Inbox",
+          heading: "All conversations",
+          photos: new Map([[from.address, "https://photos.example.org/maya"]]),
+        }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  const row = await screen.findByRole("button", { name: maya });
+  const image = () => within(row).getByRole("presentation");
+  expect(image()).toHaveAttribute("src", "https://photos.example.org/maya");
+  fireEvent.error(image());
+  expect(image()).toHaveAttribute("src", "https://icons.duckduckgo.com/ip3/example.org.ico");
+  fireEvent.error(image());
+  expect(within(row).queryByRole("presentation")).toBeNull();
+  expect(within(row).getByText("M")).toBeVisible();
+});
+
+it("shows the agent's read receipt only inside the conversation and supplies an unnamed attachment label", async () => {
+  h.agentSeenAt = "2026-11-09T12:00:00Z";
+  h.messages.mockResolvedValue([
+    message("m1", {
+      attachments: [{ id: "file", size: 20, filename: "", contentType: "text/plain" }],
+    }),
+  ]);
+  h.summaries.mockResolvedValue([summary("one")]);
+  render(wrap(<InboxRoute />));
+  const source = await screen.findByRole("button", { name: maya });
+  expect(screen.queryByRole("button", { name: "Seen by agent" })).toBeNull();
+  fireEvent.click(source);
+  fireEvent.click(await screen.findByRole("button", { name: "Seen by agent" }));
+  expect(h.toast.info).toHaveBeenCalledWith(expect.stringContaining("Seen by agent ·"));
+  expect(await screen.findByText("Untitled attachment")).toBeVisible();
 });

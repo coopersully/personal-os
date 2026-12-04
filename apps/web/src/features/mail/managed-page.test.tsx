@@ -446,3 +446,40 @@ it("offers eligible lists for a message and prevents adding an existing link twi
     ),
   );
 });
+
+it("returns from an expired decision link to a due review without offering a send to an empty recipient", async () => {
+  const user = userEvent.setup();
+  const update = vi.spyOn(api, "updateManagedMailDecision").mockResolvedValue(decision);
+  mount(
+    "decisions",
+    {
+      ...state,
+      decisions: [
+        { ...decision, state: "resolved" },
+        { ...decision, threadId: "later", state: "snoozed", snoozedUntil: "2099-01-01T00:00:00Z" },
+        {
+          ...decision,
+          title: "Review statement",
+          threadId: "due",
+          state: "snoozed",
+          snoozedUntil: "2020-01-01T00:00:00Z",
+          recipients: [],
+          candidates: [],
+          deadlineAt: when,
+          expectedReplyAt: when,
+        },
+      ],
+    },
+    "/mail?managed=decisions&decision=gone",
+  );
+  await user.click(await screen.findByRole("button", { name: "View Mail decisions" }));
+  expect(screen.getByText("Review statement")).toBeVisible();
+  expect(screen.getByText(/No recipient available/)).toBeVisible();
+  expect(screen.getByText(/^Due /)).toBeVisible();
+  expect(screen.getByText(/^Reply expected /)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Next decision" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Mark reviewed" }));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith("due", { action: "resolve", expectedVersion: 3 }),
+  );
+});

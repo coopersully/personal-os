@@ -1530,3 +1530,42 @@ it("completes a known recipient in the iPhone composer and reviews the saved mes
     Platform.OS = platform;
   }
 });
+
+it("suggests distinct recipients from the current account's cached conversations and drafts", async () => {
+  const platform = Platform.OS;
+  Platform.OS = "ios";
+  const address = (local: string) => ({ name: null, address: local + "@contacts.example" });
+  try {
+    const start = newStart("personal");
+    start.form.threadId = thread.id;
+    client.setQueryData(
+      ["mail", "owner", "messages", thread.id],
+      [{ from: address("one"), replyTo: [address("one")], to: [address("two")], cc: [] }],
+    );
+    client.setQueryData(
+      ["mail", "owner", "messages", "unrelated"],
+      [{ from: address("hidden"), replyTo: [], to: [], cc: [] }],
+    );
+    client.setQueryData(
+      ["mail", "owner", "drafts"],
+      [
+        draft({ to: [address("three")], cc: [address("four"), address("five"), address("six")] }),
+        draft({ accountId: "work", to: [address("work")] }),
+      ],
+    );
+    render(wrap(<MailComposer start={start} close={vi.fn()} />));
+    await screen.findByText("me@example.test");
+    press("Add Cc");
+    fireEvent.focus(field("Cc"));
+    type("Cc", "contacts");
+    expect(
+      screen
+        .getAllByRole("button", { name: /@contacts\.example$/ })
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["one", "two", "three", "four", "five"].map((n) => address(n).address));
+    press(address("two").address);
+    expect(field("Cc").value).toBe("two@contacts.example, ");
+  } finally {
+    Platform.OS = platform;
+  }
+});

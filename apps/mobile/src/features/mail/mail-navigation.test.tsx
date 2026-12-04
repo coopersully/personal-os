@@ -17,6 +17,12 @@ vi.mock("expo-router/native-tabs", () => ({
         <div role="tablist">{children}</div>
         {useContext(InboxControls)?.heading}
         {useContext(InboxControls)?.compose}
+        <output aria-label="Sender photos">
+          {JSON.stringify(Array.from(useContext(InboxControls)?.photos ?? []))}
+        </output>
+        <output aria-label="Swipe actions">
+          {JSON.stringify(useContext(InboxControls)?.swipe)}
+        </output>
       </>
     ),
     {
@@ -51,18 +57,31 @@ vi.mock("expo-router/native-tabs", () => ({
     },
   ),
 }));
-const nav = vi.hoisted(() => ({ path: "/mail" }));
+const nav = vi.hoisted(() => ({
+  path: "/mail",
+  empty: false,
+  navigate: vi.fn(),
+  replace: vi.fn(),
+}));
 vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("expo-router", () => ({
   usePathname: () => nav.path,
-  router: { navigate: vi.fn() },
+  router: nav,
 }));
 vi.mock("../../theme", () => ({
   useTheme: () => ({ ink: "black", secondary: "gray" }),
   workspaceColor: () => "pink",
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null, icons: {}, selectedIcons: {} }));
-vi.mock("../settings/data", () => ({ useSettingsResource: () => ({ data: [] }) }));
+const resources = vi.hoisted(() => ({
+  connectors: [] as { id: string; email: string | null; avatarUrl: string | null }[],
+  workspace: undefined as unknown,
+}));
+vi.mock("../settings/data", () => ({
+  useSettingsResource: (key: string) => ({
+    data: key === "connectors" ? resources.connectors : resources.workspace,
+  }),
+}));
 vi.mock("./filter-menu.ios", () => ({
   MailFilterMenu: ({
     title,
@@ -90,28 +109,44 @@ vi.mock("./data", () => ({
   useMailUpkeep: () => ({ data: { schedules: host.active ? [{ state: "active" }] : [] } }),
   useMail: () => ({ owner: "me" }),
   useMailAccounts: () => ({
-    data: [
-      {
-        accountId: "a",
-        label: "Cooper",
-        mailboxes: [
-          { role: "inbox", unreadCount: unread.count },
-          { role: "archive", unreadCount: 80 },
+    isSuccess: true,
+    data: nav.empty
+      ? []
+      : [
+          {
+            accountId: "a",
+            label: "Cooper",
+            mailboxes: [
+              { role: "inbox", unreadCount: unread.count },
+              { role: "archive", unreadCount: 80 },
+            ],
+            email: "personal@example.test",
+          },
+          { accountId: "b", label: "Cooper", mailboxes: [], email: "work@example.test" },
         ],
-        email: "personal@example.test",
-      },
-      { accountId: "b", label: "Cooper", mailboxes: [], email: "work@example.test" },
-    ],
   }),
 }));
 vi.mock("./composer", () => ({
-  MailComposer: ({ start }: { start: { form: { accountId: string } } }) => (
-    <span>Compose from {start.form.accountId}</span>
+  MailComposer: ({
+    start,
+    close,
+  }: {
+    start: { form: { accountId: string } };
+    close: () => void;
+  }) => (
+    <button type="button" onClick={close}>
+      Compose from {start.form.accountId}
+    </button>
   ),
 }));
 afterEach(() => {
   cleanup();
   nav.path = "/mail";
+  nav.empty = false;
+  resources.connectors = [];
+  resources.workspace = undefined;
+  nav.navigate.mockClear();
+  nav.replace.mockClear();
 });
 it("starts with every inbox checked, updates the dock title and composes from the selected account", async () => {
   const view = render(<MailNavigation />);
@@ -171,4 +206,54 @@ it("shows Inbox and Chat without a Mail automation", () => {
   } finally {
     host.active = true;
   }
+});
+
+it("returns to the originating conversation tab when compose closes or loses its sending account", () => {
+  nav.path = "/mail/chat";
+  const view = render(<MailNavigation />);
+  fireEvent.click(screen.getByRole("tab", { name: "New message" }));
+  view.rerender(<MailNavigation />);
+  fireEvent.click(screen.getByRole("button", { name: "Compose from a" }));
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/chat");
+  nav.empty = true;
+  view.rerender(<MailNavigation />);
+  expect(nav.replace).toHaveBeenCalledWith("/mail/chat");
+  expect(screen.queryByText("Compose from a")).toBeNull();
+});
+it("caps the visible badges at 99+ while announcing exact counts", () => {
+  unread.count = 123;
+  queue.rows = Array.from({ length: 101 }, () => ({}));
+  try {
+    render(<MailNavigation />);
+    expect(screen.getByRole("tab", { name: "Inbox, 123 unread" })).toHaveTextContent("99+");
+    expect(screen.getByRole("tab", { name: "Decisions, 101 pending" })).toHaveTextContent("99+");
+  } finally {
+    unread.count = 0;
+    queue.rows = [];
+  }
+});
+
+it("binds swipe preferences and usable account photos to the inbox", () => {
+  resources.workspace = {
+    workspace: "mail",
+    preferences: { swipeLeft: "star", swipeRight: "archive" },
+  };
+  resources.connectors = [
+    { id: "a", email: " Personal@Example.Test ", avatarUrl: "https://account.example.org/maya" },
+    { id: "b", email: "work@example.test", avatarUrl: "http://account.example.org/work" },
+    { id: "unknown", email: null, avatarUrl: null },
+  ];
+  render(<MailNavigation />);
+  expect(JSON.parse(screen.getByLabelText("Sender photos").textContent!)).toEqual([
+    ["personal@example.test", "https://account.example.org/maya"],
+  ]);
+  expect(JSON.parse(screen.getByLabelText("Swipe actions").textContent!)).toEqual({
+    left: "star",
+    right: "archive",
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
+  expect(screen.getByText("no inboxes")).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: "work@example.test" }));
+  expect(screen.getByText("in")).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "work@example.test" })).toBeChecked();
 });

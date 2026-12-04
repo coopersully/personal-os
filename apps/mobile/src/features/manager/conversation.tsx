@@ -182,7 +182,8 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     () => buffer.read().decision?.key.match(/^mail-decision:([^@]+)@/)?.[1] ?? "",
   );
   useEffect(() => {
-    if (!owner || Platform.OS !== "web" || typeof window === "undefined") return;
+    if (workspace !== "mail" || !owner || Platform.OS !== "web" || typeof window === "undefined")
+      return;
     const host = window as Window & {
       nohmiMailDecisionChat?: { threadId: string; version: number; title: string };
     };
@@ -200,7 +201,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     consume();
     window.addEventListener("nohmi:mail-decision-chat", consume);
     return () => window.removeEventListener("nohmi:mail-decision-chat", consume);
-  }, [buffer, owner]);
+  }, [buffer, owner, workspace]);
   useEffect(() => {
     const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);
     if (workspace && tag?.[1]) setTaggedThread(tag[1]);

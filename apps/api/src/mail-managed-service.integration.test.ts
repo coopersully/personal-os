@@ -388,6 +388,29 @@ describe.sequential("managed Mail", () => {
       .select()
       .from(mailDrafts)
       .where(eq(mailDrafts.threadId, thread.id));
+    const bound = required(draft);
+    const edit = {
+      accountId,
+      threadId: thread.id,
+      subject: "Different",
+      body: "Changed",
+      to: bound.to,
+      cc: [],
+      expectedUpdatedAt: bound.updatedAt.toISOString(),
+    };
+    await expect(service.updateDraft(owner.userId, bound.id, edit)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(service.deleteDraft(owner.userId, bound.id)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(sendReply("Different reply")).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      service.managed.change(owner.userId, thread.id, {
+        action: "dismiss",
+        expectedVersion: card.version,
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
     await service.reconcileDraft(owner.userId, required(draft).id, "not_sent", {
       principal: owner,
       requestId: "review",
@@ -644,5 +667,150 @@ describe.sequential("managed Mail", () => {
         }),
       ).rejects.toMatchObject({ code: "conflict" });
     }
+  });
+  it("reopens a snoozed decision at its deadline and withholds an early follow-up", async () => {
+    const savedNow = current;
+    const first = await fixture();
+    const next = await fixture();
+    try {
+      const card = await service.managed.upsert(owner, first.thread.id, first.input);
+      const snoozed = await service.managed.change(owner.userId, first.thread.id, {
+        action: "snooze",
+        days: 1,
+        expectedVersion: card.version,
+      });
+      const until = Date.parse(required(snoozed.snoozedUntil ?? undefined));
+      await service.managed.upsert(owner, next.thread.id, {
+        ...next.input,
+        category: "follow_up",
+        expectedReplyAt: new Date(until + 60000).toISOString(),
+      });
+      const visible = async () =>
+        (await service.managed.state(owner.userId)).decisions.filter(
+          (d) => d.threadId === first.thread.id || d.threadId === next.thread.id,
+        );
+      current = new Date(until - 1);
+      expect(await visible()).toEqual([]);
+      current = new Date(until);
+      expect(await visible()).toEqual([
+        expect.objectContaining({ threadId: first.thread.id, state: "open", snoozedUntil: null }),
+      ]);
+      current = new Date(until + 60000);
+      expect((await visible()).map((d) => d.threadId).sort()).toEqual(
+        [first.thread.id, next.thread.id].sort(),
+      );
+    } finally {
+      current = savedNow;
+      for (const id of [first.thread.id, next.thread.id])
+        await client.db.delete(mailThreads).where(eq(mailThreads.id, id));
+    }
+  });
+  it("requires both Mail grants and current source evidence before a decision can be acted on", async () => {
+    const { thread, input } = await fixture();
+    const { managed } = service;
+    for (const scopes of [new Set(["mail:read"] as const), new Set(["mail:write"] as const)]) {
+      await expect(
+        managed.upsert({ ...owner, actorType: "agent", scopes }, thread.id, input),
+      ).rejects.toMatchObject({ code: "forbidden" });
+    }
+    await expect(
+      managed.upsert(owner, thread.id, { ...input, sourceMessageId: randomUUID() }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      managed.change(other.userId, thread.id, { action: "resolve", expectedVersion: 1 }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    const card = await managed.upsert(owner, thread.id, input);
+    await expect(managed.upsert(owner, thread.id, input)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await client.db
+      .update(mailMessages)
+      .set({ replyTo: [{ name: null, address: "new@example.com" }] })
+      .where(eq(mailMessages.id, input.sourceMessageId));
+    const submit = vi.fn();
+    const reply = { expectedVersion: card.version, body: "Thanks" };
+    await expect(managed.send(owner.userId, thread.id, reply, submit)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(managed.send(other.userId, thread.id, reply, submit)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it("resets the expiry only when the owner changes retention and prevents adding to a paused list", async () => {
+    const { msg } = await fixture();
+    const agent = { ...owner, actorType: "agent" as const };
+    const managed = service.managed;
+    const creation = createManagedMailListSchema.parse({ title: "Orders" });
+    await expect(async () =>
+      managed.createList(agent, { ...creation, agentManaged: true }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const list = await managed.createList(owner, creation);
+    expect(
+      (await managed.updateList(owner, list.id, { retention: "permanent" })).expiresAt,
+    ).toBeNull();
+    const temporary = await managed.updateList(owner, list.id, { retention: "30_days" });
+    expect(temporary.expiresAt).toBe(new Date(current.getTime() + 30 * 86400000).toISOString());
+    await managed.link(owner, list.id, msg.id);
+    await managed.updateList(owner, list.id, { enabled: false });
+    await expect(managed.link(owner, list.id, msg.id)).rejects.toMatchObject({ code: "conflict" });
+    expect((await managed.link(owner, list.id, msg.id, true)).messages).toEqual([]);
+  });
+  it("preserves a personal draft when an agent revises its suggested replies", async () => {
+    const { thread, input } = await fixture();
+    const managed = service.managed;
+    const card = await managed.upsert(owner, thread.id, input);
+    const own = {
+      id: "write_my_own",
+      label: "My reply",
+      segments: [{ kind: "freeform" as const, value: "I can call." }],
+    };
+    const edited = await managed.change(owner.userId, thread.id, {
+      action: "edit",
+      expectedVersion: card.version,
+      candidates: [own, ...card.candidates],
+    });
+    const revision = {
+      ...input,
+      expectedVersion: edited.version,
+      reviseCandidates: true,
+      candidates: [
+        {
+          id: "call",
+          label: "Call tomorrow",
+          segments: [{ kind: "text" as const, value: "Tomorrow works." }],
+        },
+      ],
+    };
+    const saved = await managed.upsert(owner, thread.id, revision);
+    expect(saved.candidates).toEqual([own, ...revision.candidates]);
+    expect(
+      await managed.upsert(owner, thread.id, { ...revision, expectedVersion: saved.version }),
+    ).toEqual(saved);
+  });
+  it("recovers a confirmed draft after the caller loses the response without sending a second follow-up", async () => {
+    const { thread, input } = await fixture();
+    const managed = service.managed;
+    const card = await managed.upsert(owner, thread.id, {
+      ...input,
+      category: "follow_up",
+      expectedReplyAt: current.toISOString(),
+    });
+    const body = { expectedVersion: card.version, body: "Following up." };
+    const submit = vi.fn(async (receipt: { draftId: string; confirmedUpdatedAt: string }) => {
+      await service.sendDraft(owner.userId, receipt, { principal: owner, requestId: randomUUID() });
+      throw new Error("Client disconnected after delivery");
+    });
+    await expect(managed.send(owner.userId, thread.id, body, submit)).rejects.toThrow(
+      "Client disconnected",
+    );
+    expect(
+      (await managed.state(owner.userId)).decisions.some((d) => d.threadId === thread.id),
+    ).toBe(false);
+    expect(await managed.send(owner.userId, thread.id, body, submit)).toMatchObject({
+      state: "resolved",
+      expectedReplyAt: null,
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 });

@@ -114,3 +114,30 @@ it("uses action and Markdown labels in plain mail and keeps receipt fields disti
     ).map((p) => p.runs[0]?.text),
   ).toEqual(["Order", "Amount: $5", "Frequency: Every two weeks starting today"]);
 });
+
+it("retains list numbering, emphasis and readable text for malformed newsletter links", () => {
+  const blocks = mailParagraphs(
+    '<ol start="bad"><li><em>First</em></li></ol><ul><li>Next</li></ul><p><a href="https://[">Broken link</a></p>',
+    true,
+  );
+  expect(blocks.map((p) => p.runs.map((r) => r.text).join(""))).toEqual([
+    "1. First",
+    "• Next",
+    "Broken link",
+  ]);
+  expect(blocks[0]?.runs).toContainEqual(expect.objectContaining({ italic: true, text: "First" }));
+  expect(blocks.at(-1)?.runs[0]?.href).toBeUndefined();
+  expect(
+    mailParagraphs(
+      "--------\nReceipt\n--------\n- Paid\n1. Download\nhttps://example.org/invoice",
+    ).map((p) => p.runs[0]?.text),
+  ).toEqual(["Receipt", "- Paid", "1. Download", "https://example.org/invoice"]);
+});
+
+it("leaves malformed and credential-bearing addresses as text while preserving the next valid link", () => {
+  const text =
+    "Ignore https://name:password@example.org/ and https://bad:invalid. Open https://example.org/";
+  const runs = mailParagraphs(text)[0]?.runs;
+  expect(runs?.map((r) => r.text).join("")).toBe(text);
+  expect(runs?.filter((r) => r.href).map((r) => r.href)).toEqual(["https://example.org/"]);
+});

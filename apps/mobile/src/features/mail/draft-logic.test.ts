@@ -283,3 +283,29 @@ it("quotes visible text when forwarding an HTML-only message", () => {
   expect(start.form.body).toContain("Board & budget packet (https://example.test/packet)");
   expect(start.form.body).not.toContain("<style>");
 });
+
+it("replies to external Cc recipients of an outgoing thread even when To only contains the owner", () => {
+  const me = { name: null, address: "me@example.test" };
+  const cc = [
+    { name: null, address: "alex@example.test" },
+    { name: null, address: "lee@example.test" },
+  ];
+  expect(replyAllStart(thread, [], [me.address])).toBeNull();
+  expect(
+    replyAllStart(thread, [message({ from: me, to: [me], cc })], [me.address])?.form,
+  ).toMatchObject({ to: cc[0]?.address, cc: cc[1]?.address });
+});
+it("opens a bare email link and forwards a formatted link without duplicating its destination", () => {
+  expect(mailtoStart("personal", "mailto:alex@example.test").form).toMatchObject({
+    to: "alex@example.test",
+    subject: "",
+    body: "",
+  });
+  const email = message({
+    bodyText: "",
+    bodyHtml: '<a href="https://example.org/view">Review <b>receipt</b></a>',
+  });
+  expect(forwardStart(thread, [email]).form.body).toContain(
+    "Review receipt (https://example.org/view)",
+  );
+});

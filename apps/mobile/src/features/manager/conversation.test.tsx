@@ -7,6 +7,7 @@ import type { PropsWithChildren, RefObject } from "react";
 import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
+import { takeLink } from "../links/pending";
 import { ManagerConversation } from "./conversation";
 import { mailChatDraft, resetManagerDraft } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
@@ -553,4 +554,62 @@ it.each([
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
   );
+});
+
+it("keeps a decision selected in Mail until its own chat consumes it", async () => {
+  const host = window as Window & {
+    nohmiMailDecisionChat?: { threadId: string; version: number; title: string };
+  };
+  const tag = { threadId: "thread", version: 2, title: "Review meeting time" };
+  const today = mount();
+  await ready();
+  host.nohmiMailDecisionChat = tag;
+  try {
+    fireEvent(window, new Event("nohmi:mail-decision-chat"));
+    expect(host.nohmiMailDecisionChat).toEqual(tag);
+    today.unmount();
+    mount(true, "mail");
+    await ready();
+    expect(host.nohmiMailDecisionChat).toBeUndefined();
+    expect(mailChatDraft.forOwner("owner").read().decision).toMatchObject({
+      key: "mail-decision:thread@2",
+      label: tag.title,
+    });
+  } finally {
+    delete host.nohmiMailDecisionChat;
+    mailChatDraft.forOwner("owner").link(null);
+  }
+});
+
+it.each([
+  true,
+  false,
+])("explains queued Mail delivery with upkeep connected %s", async (upkeepConnected) => {
+  h.history.mockResolvedValue({ ...page, queued: true, upkeepConnected });
+  mount(true, "mail");
+  await ready();
+  if (upkeepConnected) {
+    expect(screen.getByText(/Queued for Mail · Next upkeep/)).toBeTruthy();
+  } else {
+    expect(screen.getByText("Set up inbox upkeep")).toBeTruthy();
+  }
+});
+
+it("renders a sent conversation attachment as a link and preserves the optional note", async () => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  h.history.mockResolvedValue({
+    ...page,
+    messages: [
+      {
+        id: "sent",
+        direction: "inbound",
+        text: `Mail conversation: Board packet [mail-thread:${id}]\n\nPlease review.`,
+      },
+    ],
+  });
+  mount(true, "mail");
+  const link = await screen.findByRole("link", { name: "Open Board packet" });
+  expect(screen.getByText("Please review.")).toBeTruthy();
+  fireEvent.click(link);
+  expect(takeLink()).toEqual({ kind: "conversation", id });
 });

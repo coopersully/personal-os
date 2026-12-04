@@ -388,28 +388,29 @@ it("requires the reviewed Mail preview and an active profile before enabling a r
   expect(h.success).toHaveBeenCalledWith("Rule enabled", { id: "toast" });
 });
 
+const repairDecision = {
+  threadId: "thread",
+  sourceMessageId: "message",
+  version: 1,
+  state: "open",
+  title: "Schedule the repair",
+  summary: "The technician needs your availability.",
+  evidence: "Requested by email today",
+  recipients: ["office@example.test"],
+  candidates: [
+    {
+      id: "time",
+      label: "Offer a time",
+      segments: [
+        { kind: "text", value: "I can do " },
+        { kind: "freeform", label: "Availability", value: "" },
+      ],
+    },
+  ],
+};
 it("prepares a complete reply in the card and sends the exact saved revision", async () => {
   h.listMailRules.mockResolvedValue([]);
-  const decision = {
-    threadId: "thread",
-    sourceMessageId: "message",
-    version: 1,
-    state: "open",
-    title: "Schedule the repair",
-    summary: "The technician needs your availability.",
-    evidence: "Requested by email today",
-    recipients: ["office@example.test"],
-    candidates: [
-      {
-        id: "time",
-        label: "Offer a time",
-        segments: [
-          { kind: "text", value: "I can do " },
-          { kind: "freeform", label: "Availability", value: "" },
-        ],
-      },
-    ],
-  };
+  const decision = repairDecision;
   h.getManagedMailState.mockResolvedValue({
     decisions: [decision, { ...decision, threadId: "second", title: "Confirm pickup" }],
   });
@@ -478,4 +479,90 @@ it("offers inbox review when the server has no managed endpoint and no pending r
   );
   expect(await screen.findByText("Inbox review")).toBeTruthy();
   expect(h.error).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Tomorrow", "Tomorrow", "snooze"],
+  ["Already handled", "Handled", "resolve"],
+  ["Dismiss permanently", "Dismiss", "dismiss"],
+])("applies %s only after the left action is confirmed", async (option, label, action) => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  h.updateManagedMailDecision.mockResolvedValue(repairDecision);
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Short swipe"));
+  expect(h.spring).toHaveBeenCalled();
+  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(screen.getAllByRole("button", { name: option }).at(-1)!);
+  expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.click(btn(label));
+  await waitFor(() =>
+    expect(h.updateManagedMailDecision).toHaveBeenCalledWith("thread", {
+      expectedVersion: 1,
+      action,
+    }),
+  );
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("validates custom snooze days, keeps the card on failure and retries its reviewed version", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  h.updateManagedMailDecision
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue(repairDecision);
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(btn("Choose days…"));
+  const days = screen.getByLabelText("Days (1–365)");
+  fireEvent.change(days, { target: { value: "366" } });
+  expect(btn("Snooze")).toBeDisabled();
+  fireEvent.click(btn("Swipe left"));
+  expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.change(days, { target: { value: "7" } });
+  fireEvent.click(btn("Swipe left"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Couldn’t save"), { id: "toast" }),
+  );
+  fireEvent.click(btn("In 7 days"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Snoozed for 7 days", { id: "toast" }),
+  );
+  expect(h.updateManagedMailDecision.mock.calls).toEqual(
+    Array(2).fill(["thread", { action: "snooze", expectedVersion: 1, days: 7 }]),
+  );
+});
+
+it("saves edited reply text without sending and reports unconfirmed delivery separately", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  h.updateManagedMailDecision.mockImplementationOnce(async (_id, patch) => {
+    const updated = { ...repairDecision, version: 2, candidates: patch.candidates };
+    h.getManagedMailState.mockResolvedValue({ decisions: [updated] });
+    return updated;
+  });
+  h.sendManagedMailDecision.mockRejectedValueOnce(new Error("offline"));
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Reply options"));
+  fireEvent.click(btn("Edit reply"));
+  fireEvent.change(screen.getByLabelText("Reply text"), { target: { value: "I am free " } });
+  fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Wednesday." } });
+  fireEvent.click(btn("Reply options"));
+  fireEvent.click(btn("Save draft"));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Draft saved", { id: "toast" }));
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+  fireEvent.click(btn("Send"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Delivery is unconfirmed"), {
+      id: "toast",
+    }),
+  );
+  expect(h.sendManagedMailDecision).toHaveBeenCalledWith("thread", {
+    expectedVersion: 2,
+    candidateId: "time",
+    body: "I am free Wednesday.",
+  });
 });

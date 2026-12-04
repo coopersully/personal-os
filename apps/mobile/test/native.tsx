@@ -46,7 +46,7 @@ export function Pressable({
   style,
 }: Props & {
   onPress?: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
   onHoverIn?: () => void;
   onHoverOut?: () => void;
   disabled?: boolean;
@@ -71,7 +71,7 @@ export function Pressable({
       onClick={onPress}
       onContextMenu={(event) => {
         event.preventDefault();
-        onLongPress?.();
+        onLongPress?.({ nativeEvent: { pageX: event.pageX, pageY: event.pageY } });
       }}
       onMouseDown={() => setPressed(true)}
       onMouseUp={() => setPressed(false)}

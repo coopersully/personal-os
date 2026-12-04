@@ -5,6 +5,7 @@ import type {
   MailSetupAccount,
   MailThread,
   MailThreadSummary,
+  ManagedMailList,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -12,7 +13,10 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
+import { InboxReview } from "../decisions/inbox-review";
 import { InboxControls } from "./inbox-controls";
+import { InboxStatus } from "./inbox-status";
+import { MailListFilters } from "./list-controls";
 import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
 import { MailReader } from "./reader";
@@ -39,6 +43,16 @@ const h = vi.hoisted(() => ({
   summaries: vi.fn(),
   hosts: vi.fn(),
   saveProfile: vi.fn(),
+  createList: vi.fn(),
+  updateList: vi.fn(),
+  statuses: vi.fn(),
+  reviewStatus: vi.fn(),
+  managed: vi.fn(),
+  markListRead: vi.fn(),
+  adoptPreference: vi.fn(),
+  forgetPreference: vi.fn(),
+  cancelHost: vi.fn(),
+  replace: vi.fn(),
   push: vi.fn(),
   accounts: vi.fn(),
   messages: vi.fn(),
@@ -47,7 +61,7 @@ const h = vi.hoisted(() => ({
   snooze: vi.fn(),
   unsnooze: vi.fn(),
   drafts: vi.fn(),
-  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
+  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("../../components/setup-avatar", () => ({
   SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
@@ -90,7 +104,7 @@ vi.mock("expo-secure-store", () => ({
 }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
-  router: { setParams: h.setParams, push: h.push },
+  router: { setParams: h.setParams, push: h.push, replace: h.replace },
   useLocalSearchParams: () => h.params,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
     h.focus = effect;
@@ -112,20 +126,15 @@ vi.mock("../auth/context", () => ({
         listMailThreadSummaries: h.summaries,
         getManagedMailHostSetup: h.hosts,
         updateManagedMailProfile: h.saveProfile,
-        getManagedMailState: async () => ({
-          profile: {
-            setupComplete: !!h.saveProfile.mock.calls.length,
-            preset: "balanced",
-            flag: "balanced",
-            alerts: "balanced",
-            followUp: "balanced",
-            goal: "",
-            instructions: "",
-          },
-          lists: [],
-          decisions: [],
-          latestStatus: { writtenAt: "2026-11-09T12:00:00Z", message: "Your review is ready." },
-        }),
+        getMailStatus: h.reviewStatus,
+        listMailInboxStatuses: h.statuses,
+        cancelManagedMailHost: h.cancelHost,
+        createManagedMailList: h.createList,
+        updateManagedMailList: h.updateList,
+        getManagedMailState: h.managed,
+        markManagedMailListRead: h.markListRead,
+        adoptManagedMailSuggestion: h.adoptPreference,
+        removeManagedMailPreference: h.forgetPreference,
         getMailSetupContext: h.accounts,
         listMailMessages: h.messages,
         listMailThreads: h.fullThreads,
@@ -204,6 +213,21 @@ const accounts = [
 let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  h.managed.mockImplementation(async () => ({
+    profile: {
+      setupComplete: !!h.saveProfile.mock.calls.length,
+      preset: "balanced",
+      flag: "balanced",
+      alerts: "balanced",
+      followUp: "balanced",
+      goal: "",
+      instructions: "",
+    },
+    lists: [],
+    decisions: [],
+    latestStatus: { writtenAt: "2026-11-09T12:00:00Z", message: "Your review is ready." },
+  }));
+
   h.hosts.mockResolvedValue({ schedules: [] });
   h.owner = "owner";
   h.zone = "UTC";
@@ -2173,4 +2197,270 @@ it("walks from preferences through list selection to connecting a separate Mail 
     expect.objectContaining({ setupComplete: true, preset: "balanced" }),
   );
   expect(screen.getByText("Share Mail setup instructions")).toBeTruthy();
+});
+
+const travelList: ManagedMailList = {
+  id: "travel",
+  title: "Travel",
+  kind: "custom",
+  description: "Upcoming trips",
+  agentManaged: true,
+  enabled: true,
+  read: true,
+  retention: "30_days",
+  updatedAt: "2026-10-01T00:00:00Z",
+  expiresAt: null,
+  messages: [],
+};
+it("keeps a failed list draft open, then selects the confirmed new list after retry", async () => {
+  const choose = vi.fn();
+  h.createList.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(travelList);
+  render(wrap(<MailListFilters lists={[]} choose={choose} />));
+  fireEvent.click(screen.getByRole("button", { name: "New list" }));
+  const save = screen.getByRole("button", { name: "Save" });
+  expect(save).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Travel " } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Upcoming trips" } });
+  fireEvent.click(screen.getByRole("switch", { name: "Keep permanently" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Allow agent management" }));
+  fireEvent.click(save);
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  expect(choose).not.toHaveBeenCalled();
+  fireEvent.click(save);
+  await waitFor(() => expect(choose).toHaveBeenCalledWith(travelList.id));
+  expect(h.createList).toHaveBeenLastCalledWith({
+    title: "Travel",
+    description: "Upcoming trips",
+    retention: "permanent",
+    agentManaged: false,
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+it("renames, edits and pauses agent management from the list filter without selecting it", async () => {
+  const choose = vi.fn();
+  h.updateList.mockResolvedValue(travelList);
+  render(wrap(<MailListFilters lists={[travelList]} choose={choose} />));
+  const chip = screen.getByRole("button", { name: "Travel" });
+  fireEvent.contextMenu(chip);
+  fireEvent.click(screen.getByRole("button", { name: "Close list menu" }));
+  for (const [option, field, value, expected] of [
+    ["Rename", "Name", "Travel plans", { title: "Travel plans" }],
+    ["Edit details", "Description", "Flights and hotels", { description: "Flights and hotels" }],
+  ] as const) {
+    fireEvent.contextMenu(chip);
+    fireEvent.click(screen.getByRole("button", { name: option }));
+    fireEvent.change(screen.getByLabelText(field), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(h.updateList).toHaveBeenLastCalledWith("travel", expected);
+  }
+  fireEvent.contextMenu(chip);
+  fireEvent.click(screen.getByRole("button", { name: "Pause agent edits" }));
+  await waitFor(() =>
+    expect(h.updateList).toHaveBeenLastCalledWith("travel", { agentManaged: false }),
+  );
+  expect(choose).not.toHaveBeenCalled();
+  fireEvent.click(chip);
+  expect(choose).toHaveBeenCalledWith("travel");
+});
+
+it("retains the latest inbox summary during failure and retries the exact history page", async () => {
+  const latest = { writtenAt: new Date().toISOString(), message: "Two replies need review" };
+  const older = { writtenAt: "2026-09-23T12:00:00Z", message: "Inbox cleared" };
+  const dismiss = vi.fn();
+  h.statuses
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ statuses: [latest], nextBefore: latest.writtenAt })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ statuses: [older], nextBefore: null });
+  render(wrap(<InboxStatus latest={latest} inset={40} dismiss={dismiss} />));
+  fireEvent.click(screen.getByRole("button", { name: "View summary history" }));
+  const dialog = await screen.findByRole("dialog");
+  const retry = async (count: number) => {
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(count));
+    act(() => h.toast.error.mock.lastCall?.[1].action.onClick());
+  };
+  await retry(1);
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Earlier updates" }));
+  await retry(2);
+  expect(await within(dialog).findByText(older.message)).toBeVisible();
+  expect(h.statuses.mock.calls.map(([cursor]) => cursor)).toEqual([
+    undefined,
+    undefined,
+    latest.writtenAt,
+    latest.writtenAt,
+  ]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
+  expect(dismiss).toHaveBeenCalledOnce();
+});
+it("checks for the subscription host and opens the dedicated Mail chat only after registration", async () => {
+  h.params = { view: "automation" };
+  h.saveProfile();
+  h.hosts.mockResolvedValue({ schedules: [], bootstrap: "Install Mail upkeep" });
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
+  expect(screen.getByText("Install Mail upkeep")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Hide instructions" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith(
+      "Waiting for your Mail host to register",
+      expect.anything(),
+    ),
+  );
+  h.hosts.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t check the Mail connection.",
+      expect.anything(),
+    ),
+  );
+  h.hosts.mockResolvedValue({
+    schedules: [
+      {
+        id: "host",
+        version: 4,
+        label: "Subscription",
+        state: "active",
+        lastObservedAt: "2026-11-23T12:00:00Z",
+      },
+    ],
+    bootstrap: "Install Mail upkeep",
+  });
+  act(() => h.toast.error.mock.lastCall?.[1].action.onClick());
+  fireEvent.click(await screen.findByRole("button", { name: "Open Mail chat" }));
+  expect(h.replace).toHaveBeenCalledWith("/mail/chat");
+  h.cancelHost.mockResolvedValueOnce({});
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect this host" }));
+  await waitFor(() => expect(h.cancelHost).toHaveBeenCalledWith("host", 4));
+});
+
+it("opens a saved list, changes retention and read state, and returns to all lists", async () => {
+  const profile = {
+    preset: "balanced",
+    flag: "balanced",
+    alerts: "balanced",
+    followUp: "balanced",
+    setupComplete: true,
+    goal: "",
+    instructions: "",
+  };
+  const list = { ...travelList, read: false };
+  const data = { profile, lists: [list], decisions: [], suggestions: [], appliedPreferences: [] };
+  h.managed.mockResolvedValue(data);
+  h.markListRead.mockResolvedValue(list);
+  h.updateList.mockResolvedValue(list);
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByText(/Travel · 0 · Unread/));
+  await waitFor(() => expect(h.markListRead).toHaveBeenCalledWith(list.id, true, list.updatedAt));
+  expect(screen.getByText("No messages yet.")).toBeVisible();
+  fireEvent.click(screen.getByText("Edit details"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Keep permanently" }));
+  await waitFor(() =>
+    expect(h.updateList).toHaveBeenCalledWith(list.id, { retention: "permanent" }),
+  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Mark read" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Mark read" }));
+  await waitFor(() => expect(h.markListRead).toHaveBeenCalledWith(list.id, true));
+  fireEvent.click(screen.getByRole("button", { name: "All review lists" }));
+  expect(await screen.findByText(/Travel · 0 · Unread/)).toBeVisible();
+});
+it("adopts and removes a learned preference and saves independent triage overrides", async () => {
+  const profile = {
+    preset: "balanced",
+    flag: "balanced",
+    alerts: "balanced",
+    followUp: "balanced",
+    setupComplete: true,
+    goal: "",
+    instructions: "",
+  };
+  const preference = { id: "mute", category: "promotion", summary: "Hide promotional offers" };
+  h.managed.mockResolvedValue({
+    profile,
+    lists: [],
+    decisions: [],
+    suggestions: [preference],
+    appliedPreferences: [preference],
+  });
+  h.adoptPreference.mockResolvedValue(profile);
+  h.forgetPreference.mockResolvedValue(profile);
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByRole("button", { name: "Use this preference" }));
+  await waitFor(() => expect(h.adoptPreference).toHaveBeenCalledWith("mute"));
+  fireEvent.click(screen.getByText("Manage Mail settings"));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove preference" }));
+  await waitFor(() => expect(h.forgetPreference).toHaveBeenCalledWith("mute"));
+  fireEvent.click(screen.getByRole("button", { name: "Profile, Balanced" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Proactive" }));
+  fireEvent.click(screen.getByRole("button", { name: /When to alert me,/ }));
+  fireEvent.click(screen.getByRole("radio", { name: "Immediate deadlines" }));
+  fireEvent.change(screen.getByLabelText("Inbox goal"), { target: { value: "Inbox zero" } });
+  fireEvent.click(screen.getByRole("button", { name: "What should the agent do?, Not set" }));
+  fireEvent.change(screen.getByLabelText("What should the agent do?"), {
+    target: { value: "Group receipts" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  await waitFor(() =>
+    expect(h.saveProfile).toHaveBeenCalledWith({
+      ...profile,
+      preset: "proactive",
+      flag: "proactive",
+      alerts: "quiet",
+      followUp: "proactive",
+      goal: "Inbox zero",
+      instructions: "Group receipts",
+      enabledListIds: [],
+    }),
+  );
+});
+it("filters conversations by a managed list, clears its scope and opens selection from Inbox options", async () => {
+  const baseline = await h.managed();
+  h.managed.mockResolvedValue({ ...baseline, lists: [travelList] });
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(expect.objectContaining({ listId: "travel" })),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "All" }));
+  choose("Inbox options", "Mail settings");
+  expect(h.push).toHaveBeenCalledWith("/settings/mail");
+  choose("Inbox options", "Select messages");
+  expect(await screen.findByText("0 selected")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+  expect(await screen.findByText("2 selected")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel selection" }));
+  expect(await screen.findByRole("button", { name: "Inbox options" })).toBeVisible();
+});
+
+it("reviews the available inbox when no managed decision exists and keeps or archives each conversation", async () => {
+  h.reviewStatus
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ details: { openQuestions: [], latestReview: null } });
+  render(wrap(<InboxReview />));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry Mail review" }));
+  expect(await screen.findByText("No action required")).toBeVisible();
+  expect(screen.getByText("No check-in yet")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Review inbox" }));
+  await screen.findByText("Keep this conversation in your inbox?");
+  fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+  h.update.mockResolvedValueOnce(confirmedThread("two", { mailboxIds: [] }));
+  fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+  expect(await screen.findByText("Inbox review complete.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("No action required")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Review inbox" }));
+  expect(await screen.findByRole("button", { name: "Keep" })).toBeEnabled();
 });

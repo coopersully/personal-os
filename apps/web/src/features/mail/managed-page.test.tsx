@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import type { ManagedMailDecision, ManagedMailState } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/api";
+import { AddMessageToList } from "./managed-lists";
 import { managedMailKey } from "./managed-navigation";
 import { ManagedMailPage } from "./managed-page";
 
@@ -55,6 +56,26 @@ const state: ManagedMailState = {
   decisions: [decision, { ...decision, threadId: "second", title: "Another meeting" }],
   suggestions: [],
   appliedPreferences: [],
+};
+const workshop: ManagedMailState["lists"][number] = {
+  id: "custom",
+  kind: "custom",
+  title: "Workshop",
+  description: "Workshop replies",
+  read: false,
+  enabled: true,
+  updatedAt: when,
+  expiresAt: "2026-11-01T09:00:00.000Z",
+  retention: "30_days",
+  messages: [
+    {
+      messageId: "message",
+      threadId: "thread",
+      subject: "Reserve the room",
+      sender: "casey@example.org",
+      receivedAt: when,
+    },
+  ],
 };
 function mount(view: "setup" | "decisions" | "lists", data = state, path = "/mail") {
   vi.spyOn(api, "getManagedMailState").mockResolvedValue(data);
@@ -222,26 +243,7 @@ it("retains a custom draft after an agent revision, then saves it before snoozin
   });
 });
 it("opens a linked message, shows expiry, and updates list read state independently", async () => {
-  const list: ManagedMailState["lists"][number] = {
-    id: "custom",
-    kind: "custom",
-    title: "Workshop",
-    description: "Workshop replies",
-    read: false,
-    enabled: true,
-    updatedAt: when,
-    expiresAt: "2026-11-01T09:00:00.000Z",
-    retention: "30_days",
-    messages: [
-      {
-        messageId: "message",
-        threadId: "thread",
-        subject: "Reserve the room",
-        sender: "casey@example.org",
-        receivedAt: when,
-      },
-    ],
-  };
+  const list = workshop;
   const read = vi.spyOn(api, "markManagedMailListRead").mockResolvedValue({ ...list, read: true });
   mount("lists", { ...state, lists: [list] });
   const user = userEvent.setup();
@@ -299,4 +301,148 @@ it("disconnects the selected registration at its observed version and confirms w
     expect(success).toHaveBeenCalledWith("Mail host disconnected.", expect.any(Object)),
   );
   expect(screen.queryByText("Mail host disconnected.")).toBeNull();
+});
+
+it("creates a permanent owner-managed list and saves edits without changing its message links", async () => {
+  const create = vi.spyOn(api, "createManagedMailList").mockResolvedValue(workshop);
+  const update = vi.spyOn(api, "updateManagedMailList").mockResolvedValue(workshop);
+  const existing = { ...workshop, read: true };
+  mount("lists", { ...state, lists: [existing] });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Create a list" }));
+  expect(screen.getByRole("button", { name: "Save list" })).toBeDisabled();
+  await user.type(screen.getByLabelText("List name"), " Receipts ");
+  await user.type(screen.getByLabelText("What belongs here?"), "Renewals");
+  await user.click(screen.getByLabelText("Allow agent management"));
+  await user.selectOptions(screen.getByLabelText("Retention"), "permanent");
+  await user.click(screen.getByRole("button", { name: "Save list" }));
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith({
+      title: "Receipts",
+      description: "Renewals",
+      enabled: true,
+      agentManaged: false,
+      retention: "permanent",
+    }),
+  );
+  await user.click(screen.getByRole("link", { name: /Workshop/ }));
+  await user.click(screen.getByRole("button", { name: "Manage list" }));
+  await user.clear(screen.getByLabelText("List name"));
+  await user.type(screen.getByLabelText("List name"), "Spring workshop");
+  await user.click(screen.getByLabelText("Enable list"));
+  await user.click(screen.getByRole("button", { name: "Save list" }));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(existing.id, {
+      title: "Spring workshop",
+      description: existing.description,
+      enabled: false,
+      agentManaged: true,
+      retention: "30_days",
+    }),
+  );
+  expect(screen.getByRole("link", { name: /Reserve the room/ })).toBeVisible();
+});
+
+it("marks a list unread, unlinks a message and requires confirmation before deleting a custom list", async () => {
+  const list = { ...workshop, read: true };
+  const mark = vi.spyOn(api, "markManagedMailListRead").mockResolvedValue(list);
+  const remove = vi.spyOn(api, "removeManagedMailListMessage").mockResolvedValue(list);
+  const erase = vi.spyOn(api, "deleteManagedMailList").mockResolvedValue();
+  mount("lists", { ...state, lists: [list] }, "/mail?managed=lists&list=custom");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Mark unread" }));
+  await waitFor(() => expect(mark).toHaveBeenCalledWith(list.id, false));
+  await user.click(screen.getByRole("button", { name: "Remove from list" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(list.id, "message"));
+  await user.click(screen.getByRole("button", { name: "Manage list" }));
+  await user.click(screen.getByRole("button", { name: "Delete list" }));
+  expect(erase).not.toHaveBeenCalled();
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Delete Workshop?" })).getByRole("button", {
+      name: "Delete list",
+    }),
+  );
+  await waitFor(() => expect(erase).toHaveBeenCalledWith(list.id));
+  expect(await screen.findByRole("button", { name: "Create a list" })).toBeVisible();
+});
+
+it("lets the owner replace a date with text and save the complete draft without sending", async () => {
+  const user = userEvent.setup();
+  const update = vi
+    .spyOn(api, "updateManagedMailDecision")
+    .mockResolvedValue({ ...decision, version: 4 });
+  const send = vi.spyOn(api, "sendManagedMailDecision");
+  mount("decisions");
+  await user.click(await screen.findByRole("button", { name: "Write instead" }));
+  await user.type(screen.getByRole("textbox", { name: "Meeting date" }), "Wednesday");
+  await user.click(screen.getByRole("button", { name: "Edit entire reply" }));
+  expect(screen.getByRole("textbox", { name: "Reply text" })).toHaveValue(
+    "I can meet on Wednesday",
+  );
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith(
+      "thread",
+      expect.objectContaining({
+        action: "edit",
+        expectedVersion: 3,
+        candidates: expect.arrayContaining([
+          expect.objectContaining({
+            segments: [{ kind: "freeform", label: "Reply text", value: "I can meet on Wednesday" }],
+          }),
+        ]),
+      }),
+    ),
+  );
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("requires confirmation to dismiss and can mark a decision handled without sending", async () => {
+  const user = userEvent.setup();
+  const update = vi.spyOn(api, "updateManagedMailDecision").mockResolvedValue(decision);
+  mount("decisions");
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Dismiss permanently" }));
+  expect(update).not.toHaveBeenCalled();
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Dismiss this decision?" })).getByRole("button", {
+      name: "Dismiss permanently",
+    }),
+  );
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith("thread", { expectedVersion: 3, action: "dismiss" }),
+  );
+  await user.click(screen.getByRole("button", { name: "More actions" }));
+  await user.click(screen.getByRole("menuitem", { name: "Already handled" }));
+  await waitFor(() =>
+    expect(update).toHaveBeenCalledWith("thread", { expectedVersion: 3, action: "resolve" }),
+  );
+});
+
+it("offers eligible lists for a message and prevents adding an existing link twice", async () => {
+  const user = userEvent.setup();
+  const manual = { ...workshop, id: "manual", title: "Manual", messages: [] };
+  vi.spyOn(api, "getManagedMailState").mockResolvedValue({
+    ...state,
+    lists: [workshop, manual, { ...manual, id: "paused", title: "Paused", enabled: false }],
+  });
+  const add = vi.spyOn(api, "addManagedMailListMessage").mockResolvedValue(workshop);
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={new QueryClient()}>
+        <AddMessageToList messageId="message" />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+  await user.click(screen.getByRole("button", { name: "Add to managed list" }));
+  expect(await screen.findByRole("button", { name: "Workshop" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Paused" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Manual" }));
+  await waitFor(() => expect(add).toHaveBeenCalledWith("manual", "message"));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Add to managed list" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    ),
+  );
 });

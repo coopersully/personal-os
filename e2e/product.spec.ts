@@ -23,6 +23,10 @@ async function selectCalendarView(page: Page, view: string) {
   ).toBeVisible();
 }
 
+test.beforeEach(async ({ page }) => {
+  await fixtureWeather(page);
+});
+
 test("the repository QA fixture login exposes representative workspace data", async ({ page }) => {
   await page.goto("/login");
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
@@ -100,7 +104,6 @@ test("desktop navigation fills the viewport while long content scrolls independe
   test.skip(testInfo.project.name !== "desktop-chromium", "Desktop shell geometry");
   // This flow checks three workspaces and nine Calendar view/viewport combinations, then restores settings.
   test.setTimeout(90_000);
-  await fixtureWeather(page);
   await page.setViewportSize({ width: 1280, height: 480 });
   await page.goto("/login");
   await page.getByLabel("Email").fill("demo+full@nohmi.test");

@@ -489,14 +489,21 @@ describe.sequential("managed Mail", () => {
       .update(calendarAccounts)
       .set({ mailEnabled: false })
       .where(eq(calendarAccounts.id, accountId));
-    const state = await service.managed.state(owner.userId);
-    expect(state.decisions).toEqual([]);
-    expect(state.lists.flatMap((l) => l.messages)).toEqual([]);
-    expect(state.suggestions).toEqual([]);
-    expect(await service.managed.getDecision(owner.userId, thread.id)).toBe(null);
-    await expect(service.managed.link(owner, list.id, msg.id)).rejects.toMatchObject({
-      code: "not_found",
-    });
+    try {
+      const state = await service.managed.state(owner.userId);
+      expect(state.decisions).toEqual([]);
+      expect(state.lists.flatMap((l) => l.messages)).toEqual([]);
+      expect(state.suggestions).toEqual([]);
+      expect(await service.managed.getDecision(owner.userId, thread.id)).toBe(null);
+      await expect(service.managed.link(owner, list.id, msg.id)).rejects.toMatchObject({
+        code: "not_found",
+      });
+    } finally {
+      await client.db
+        .update(calendarAccounts)
+        .set({ mailEnabled: true })
+        .where(eq(calendarAccounts.id, accountId));
+    }
   });
   it("records sharing and agent reads independently and only for the conversation owner", async () => {
     const { thread } = await fixture();
@@ -562,5 +569,80 @@ describe.sequential("managed Mail", () => {
     await expect(
       service.managed.publishStatus(owner, { message: "Hello", previousWrittenAt: null }),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+  it("deletes only custom lists, keeps their messages and lets the owner restore a paused starter list", async () => {
+    const { msg, thread } = await fixture();
+    const managed = service.managed;
+    const builtIn = required(
+      (await managed.state(owner.userId)).lists.find((list) => list.kind === "unsubscribe"),
+    );
+    await expect(
+      managed.updateList(owner, builtIn.id, { retention: "30_days" }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const custom = await managed.createList(
+      owner,
+      createManagedMailListSchema.parse({ title: "Delete after review", retention: "permanent" }),
+    );
+    await managed.link(owner, custom.id, msg.id);
+    await expect(managed.deleteList(other.userId, custom.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await managed.deleteList(owner.userId, custom.id);
+    await expect(managed.readList(owner.userId, custom.id)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(
+      (await managed.link(owner, builtIn.id, msg.id)).messages.map((m) => m.threadId),
+    ).toContain(thread.id);
+    await managed.deleteList(owner.userId, builtIn.id);
+    await expect(managed.link(owner, builtIn.id, msg.id)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const restored = await managed.updateList(owner, builtIn.id, { enabled: true });
+    expect(restored.enabled).toBe(true);
+    expect(restored.messages.map((m) => m.messageId)).toContain(msg.id);
+  });
+  it("resolves recipients from reply-to and excludes the owner's addresses from an outgoing conversation", async () => {
+    for (const outgoing of [false, true]) {
+      const { thread, msg, input } = await fixture(
+        outgoing ? "owner@example.com" : "notify@example.com",
+      );
+      const address = { name: null, address: "person@example.com" };
+      await client.db
+        .update(mailMessages)
+        .set({
+          replyTo: outgoing ? [] : [address],
+          to: outgoing
+            ? [address, { name: null, address: "OWNER@example.com" }]
+            : [{ name: null, address: "owner@example.com" }],
+        })
+        .where(eq(mailMessages.id, msg.id));
+      const card = await service.managed.upsert(owner, thread.id, input);
+      expect(card.recipients).toEqual([address.address]);
+      await expect(
+        service.managed.send(
+          owner.userId,
+          thread.id,
+          { expectedVersion: card.version, candidateId: "absent", body: "hello" },
+          send,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      const resolved = await service.managed.change(owner.userId, thread.id, {
+        expectedVersion: card.version,
+        action: "resolve",
+      });
+      expect(
+        await service.managed.upsert(owner, thread.id, {
+          ...input,
+          expectedVersion: resolved.version,
+        }),
+      ).toEqual(resolved);
+      await expect(
+        service.managed.change(owner.userId, thread.id, {
+          expectedVersion: resolved.version,
+          action: "snooze",
+        }),
+      ).rejects.toMatchObject({ code: "conflict" });
+    }
   });
 });

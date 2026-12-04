@@ -37,3 +37,45 @@ it("queues an attached decision only in Mail and displays the saved delivery sta
   expect(await screen.findByText(/Queued for the next upkeep/)).toBeTruthy();
   expect(h.history).toHaveBeenCalledWith("UTC", undefined, "mail");
 });
+
+it("retries history, pages to an older reply and reuses the message ID after unconfirmed delivery", async () => {
+  const first = {
+    messages: [{ id: "recent", text: "Schedule ready", direction: "outbound" }],
+    queued: 1,
+    before: "previous",
+    upkeepConnected: false,
+  };
+  h.history
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockImplementation(async (_zone, before) =>
+      before
+        ? { messages: [{ id: "old", text: "First review", direction: "outbound" }], before: null }
+        : first,
+    );
+  h.post.mockClear().mockRejectedValueOnce(new Error("unconfirmed")).mockResolvedValueOnce({});
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MailChatPane ownerId="owner" timeZone="UTC" />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Retry conversation" }));
+  expect(await screen.findByText(/Connect Mail upkeep to receive replies/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Earlier messages" }));
+  expect(await screen.findByText("First review")).toBeVisible();
+  const input = screen.getByRole("textbox", { name: "Message Mail" });
+  fireEvent.change(input, { target: { value: " Check Tuesday " } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+  expect(input).toHaveValue(" Check Tuesday ");
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(input).toHaveValue(""));
+  expect(h.post.mock.calls[1]).toEqual(h.post.mock.calls[0]);
+  expect(h.post).toHaveBeenCalledWith({
+    workspace: "mail",
+    id: expect.any(String),
+    text: "Check Tuesday",
+  });
+});

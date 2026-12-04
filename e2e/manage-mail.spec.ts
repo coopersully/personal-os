@@ -2,6 +2,7 @@ import { createApiClient } from "@personal-os/api-client";
 import { test as base, expect } from "@playwright/test";
 import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { apiPort } from "./renderer.js";
+import { fixtureWeather } from "./weather-fixtures.js";
 
 const test = base.extend<{
   mail: { api: ReturnType<typeof createApiClient>; account: (typeof qaFixtureAccounts)[number] };
@@ -32,6 +33,10 @@ const test = base.extend<{
       await api.deleteAccessToken(token.id);
     }
   },
+});
+
+test.beforeEach(async ({ page }) => {
+  await fixtureWeather(page);
 });
 
 test("configure Manage Mail, fill a proposed reply, and keep it for tomorrow", async ({

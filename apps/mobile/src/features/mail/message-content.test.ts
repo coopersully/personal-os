@@ -85,3 +85,32 @@ describe("mail display content", () => {
     expect(mailParagraphs("<p>\n</p><img src='https://example.test/track'>")).toEqual([]);
   });
 });
+
+it("shortens long URLs while preserving destinations and surrounding punctuation", () => {
+  const url = `https://example.org/action?token=${"a".repeat(70)}&id=7`;
+  expect(mailParagraphs(`Details (${url}).\nSee https://example.org/a_(b).`)[0]?.runs).toEqual([
+    { text: "Details (" },
+    { text: "example.org", href: url },
+    { text: ").\nSee " },
+    { text: "https://example.org/a_(b)", href: "https://example.org/a_(b)" },
+    { text: "." },
+  ]);
+});
+
+it("uses action and Markdown labels in plain mail and keeps receipt fields distinct", () => {
+  const url = "https://tracking.example.org/receipt";
+  expect(
+    mailParagraphs(`See [December receipt](${url}) or View activity ( ${url} ).`)[0]?.runs,
+  ).toEqual([
+    { text: "See " },
+    { text: "December receipt", href: url },
+    { text: " or " },
+    { text: "View activity", href: url },
+    { text: "." },
+  ]);
+  expect(
+    mailParagraphs(
+      "--------\nOrder\n--------\n\nAmount: $5\nFrequency: Every two weeks\nstarting today",
+    ).map((p) => p.runs[0]?.text),
+  ).toEqual(["Order", "Amount: $5", "Frequency: Every two weeks starting today"]);
+});

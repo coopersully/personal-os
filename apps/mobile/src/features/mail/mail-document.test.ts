@@ -36,3 +36,24 @@ describe("the iPhone email document", () => {
     expect(html).toContain("<a>Hi</a>");
   });
 });
+
+it("keeps authored link labels, linkifies visible URLs, and preserves hidden preheaders", () => {
+  const link = `https://example.org/?id=${"a".repeat(70)}&amp;x=1`;
+  const doc = mailDocument(
+    `<p hidden>Preview</p><p>${link}</p><a href="${link}">View order</a><code>${link}</code>`,
+    false,
+  );
+  expect(doc).toContain(
+    `<p hidden>Preview</p><p><a href="${link}">example.org</a></p><a href="${link}">View order</a><code>${link}</code>`,
+  );
+});
+
+it("adapts fixed desktop layout tables without stretching small logo cells", () => {
+  const doc = mailDocument(
+    '<table width="600"><tr><td width="48">Logo</td><td style="min-width:520px">Receipt</td></tr></table>',
+    false,
+  );
+  expect(doc).toContain(
+    '<table data-mail-wide="" width="600"><tr><td width="48">Logo</td><td data-mail-wide="" style="min-width:520px">Receipt</td>',
+  );
+});

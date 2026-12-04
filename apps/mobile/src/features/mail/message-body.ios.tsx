@@ -7,6 +7,7 @@ import { toast } from "sonner-native";
 import { radius, useTheme } from "../../theme";
 import { useMail } from "./data";
 import { mailDocument } from "./mail-document";
+import { isMailHtml } from "./message-content";
 import { MailMessageText } from "./message-text";
 
 const Document = requireNativeView<
@@ -30,8 +31,7 @@ export function MailMessageBody({
 }) {
   const theme = useTheme();
   const [height, setHeight] = useState(1);
-  const original =
-    html || (/^\s*(?:<!doctype html|<html\b|<table\b|<div\b)/i.test(source) ? source : null);
+  const original = html || (isMailHtml(source) ? source : null);
   const { api, owner } = useMail();
   const inline =
     message?.attachments.filter(

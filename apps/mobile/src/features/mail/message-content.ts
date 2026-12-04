@@ -1,10 +1,12 @@
 import { decodeHTMLStrict } from "entities";
 import { Parser } from "htmlparser2";
+import { mailTextRuns } from "./message-links";
 
 // The provider's bodyText can contain an HTML-only MIME part. Require an email markup
 // element so plain-text comparisons and addresses such as <alex@example.org> survive.
 const markup =
   /^\s*(?:<!--|<\?xml\s|<!doctype\s+html\b|<(?:html|head|body|meta|link|title|script|noscript|template|iframe|form|table|tbody|tr|td|div|p|span|a|b|i|em|strong|h[1-6]|ul|ol|li|blockquote|pre|img|style|br|section|article|center|font)\b(?=[\s/>]))|<br\s*\/?>/i;
+export const isMailHtml = (source: string) => markup.test(source);
 const boundary =
   /^(?:address|article|aside|blockquote|center|div|footer|h[1-6]|header|hr|li|ol|p|pre|section|table|tr|ul)$/;
 const omitted =
@@ -33,7 +35,7 @@ const newsletterStyle =
 const presentationDeclaration =
   /^(?:font(?:-[a-z-]+)?|line-height|color|background(?:-[a-z-]+)?|border(?:-[a-z-]+)?|text-[a-z-]+|mso-[a-z-]+|padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|display|width|height|vertical-align)\s*:\s*[^{};]+$/i;
 const divider = /^\s*[-=_]{8,}\s*$/;
-const bodyParagraph = (text: string): MailParagraph => ({ kind: "body", runs: [{ text }] });
+const bodyParagraph = (text: string): MailParagraph => ({ kind: "body", runs: mailTextRuns(text) });
 
 function plainParagraphs(source: string): MailParagraph[] {
   const decoded = decodeHTMLStrict(source);
@@ -83,7 +85,11 @@ function plainParagraphs(source: string): MailParagraph[] {
     else if (/^(?:[-*•] |\d+[.)] |>|https?:\/\/)/.test(trimmed)) {
       finish(false);
       result.push(bodyParagraph(trimmed));
-    } else group.push(trimmed);
+    } else {
+      // Receipt fields start new lines; wrapped continuations belong to the same field.
+      if (/^[\p{L}][\p{L} -]{0,30}:\s+\S/u.test(trimmed)) finish(false);
+      group.push(trimmed.replace(/[ \t]{2,}/g, " "));
+    }
   }
   finish(false);
   return result;
@@ -100,7 +106,7 @@ function safeLink(value: string | undefined) {
 
 /** Project visible email into native paragraphs. No sender HTML, styling or resources are mounted. */
 export function mailParagraphs(source: string, html = false): MailParagraph[] {
-  if (!html && !markup.test(source)) {
+  if (!html && !isMailHtml(source)) {
     return plainParagraphs(source);
   }
   const paragraphs: MailParagraph[] = [];

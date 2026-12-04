@@ -54,7 +54,7 @@ export function SegmentedControl({
                   justifyContent: "center",
                   alignItems: "center",
                   minHeight: touchTarget,
-                  paddingHorizontal: spacing.sm,
+                  paddingHorizontal: spacing.xs,
                   borderRadius: radius.control,
                   backgroundColor: checked ? t.surface : t.canvas,
                 }}
@@ -63,7 +63,7 @@ export function SegmentedControl({
                   style={{
                     textAlign: "center",
                     fontSize: 14,
-                    fontWeight: checked ? "700" : "500",
+                    fontWeight: "600",
                     color: checked ? t.ink : t.secondary,
                   }}
                 >

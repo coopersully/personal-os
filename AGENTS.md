@@ -37,6 +37,9 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
   what they do well, denoise the person's life, and make each decision a yes or no.
 - Use the `nohmi-feature-design` skill to design a workspace or feature and `nohmi-brainstorm`
   to explore ideas with Cooper.
+- Domain skills carry the product intent for specific areas: `nohmi-agent-chat` (agent chat,
+  per-workspace channels, automations, async replies), `nohmi-memory`, and `nohmi-rituals`
+  (rituals and Today).
 
 ## Merge authority
 

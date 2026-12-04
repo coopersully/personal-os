@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
+import { SetupAvatarMotion } from "../../components/setup-avatar";
 import { tourTitles, WorkspaceTour } from "./workspace-tour";
 
 export function WorkspaceTourScreen({
@@ -21,16 +22,19 @@ export function WorkspaceTourScreen({
     );
   }, [page]);
   return (
-    <GuidedSetupPage
-      title={tourTitles[page] ?? ""}
-      back={page > 0 ? () => setPage(page - 1) : undefined}
-      backLabel="Previous preview"
-      secondary={onFinish}
-      secondaryLabel="Skip tour"
-      next={last ? onFinish : () => setPage(page + 1)}
-      nextLabel={last ? finishLabel : "Next"}
-    >
-      <WorkspaceTour page={page} />
-    </GuidedSetupPage>
+    <SetupAvatarMotion>
+      <GuidedSetupPage
+        step={page}
+        title={tourTitles[page] ?? ""}
+        back={page > 0 ? () => setPage(page - 1) : undefined}
+        backLabel="Previous preview"
+        secondary={onFinish}
+        secondaryLabel="Skip tour"
+        next={last ? onFinish : () => setPage(page + 1)}
+        nextLabel={last ? finishLabel : "Next"}
+      >
+        <WorkspaceTour page={page} />
+      </GuidedSetupPage>
+    </SetupAvatarMotion>
   );
 }

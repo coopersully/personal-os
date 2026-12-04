@@ -1,7 +1,7 @@
 import type { MailThreadSummary, ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { Fragment, type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Share, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -15,8 +15,10 @@ import {
   ToggleRow,
 } from "../../components/forms/form-rows";
 import { GuidedSetupPage } from "../../components/guided-setup-page";
+import { Icon } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { SetupAvatarMotion } from "../../components/setup-avatar";
 import { spacing, useTheme } from "../../theme";
 import {
   confirmMailRead,
@@ -32,6 +34,7 @@ import { MailReader } from "./reader";
 
 function MailSetupPage({
   title,
+  step,
   back,
   next,
   label,
@@ -39,6 +42,7 @@ function MailSetupPage({
   children,
 }: PropsWithChildren<{
   title: string;
+  step: number;
   back?: (() => void) | undefined;
   next: () => void;
   label: string;
@@ -47,6 +51,7 @@ function MailSetupPage({
   return (
     <GuidedSetupPage
       title={title}
+      step={step}
       back={back}
       secondary={() => router.replace("/mail")}
       secondaryLabel="Close"
@@ -134,27 +139,50 @@ function ManagedWorkspace() {
     }
   }
   const setup = settings || state.data?.profile.setupComplete === false;
-  const Container = installing ? Fragment : Screen;
+  const Container = installing ? SetupAvatarMotion : Screen;
   return (
     <SettingsAccentProvider workspace="mail">
       <Stack.Screen options={{ title: installing || setup ? "Setup" : list ? "List" : "Lists" }} />
       <Container {...(installing ? {} : { onRefresh: () => confirmMailRead(state.refetch()) })}>
         <View style={{ gap: spacing.sm, ...(installing ? { flex: 1 } : {}) }}>
           {installing && !started ? (
-            <MailSetupPage title="Inbox upkeep" label="Continue" next={() => setStarted(true)}>
-              <Text style={{ fontSize: 20, lineHeight: 28, color: theme.ink }}>
-                Give Mail its own agent to organize your inbox and draft replies for your review.
-              </Text>
+            <MailSetupPage
+              step={0}
+              title="Inbox upkeep"
+              label="Continue"
+              next={() => setStarted(true)}
+            >
               <Section title="What to expect">
-                <SectionNote>
-                  Choose what gets flagged and which lists to keep. Then connect a Mail automation
-                  on your existing subscription.
-                </SectionNote>
-                <SectionNote>
-                  Chat stays in Mail. Your agent can answer while it’s available or pick up your
-                  message at the next inbox review.
-                </SectionNote>
+                {(
+                  [
+                    ["inbox", "Choose what gets flagged and sorted into lists."],
+                    ["reply", "Review draft replies before sending."],
+                    [
+                      "comment",
+                      "Chat in Mail. If your agent is away, it replies at the next review.",
+                    ],
+                  ] as const
+                ).map(([icon, label]) => (
+                  <SectionItem key={icon}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.md,
+                        paddingVertical: spacing.md,
+                      }}
+                    >
+                      <Icon name={icon} size={20} color={theme.secondary} />
+                      <Text style={{ flex: 1, color: theme.ink, fontSize: 16, lineHeight: 22 }}>
+                        {label}
+                      </Text>
+                    </View>
+                  </SectionItem>
+                ))}
               </Section>
+              <Text style={{ color: theme.secondary, fontSize: 15, lineHeight: 21 }}>
+                Connect your existing subscription during setup.
+              </Text>
             </MailSetupPage>
           ) : state.isPending ? (
             <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
@@ -190,6 +218,7 @@ function ManagedWorkspace() {
             />
           ) : installing ? (
             <MailSetupPage
+              step={3}
               title="Connect your Mail agent"
               back={() => setSettings(true)}
               label={installed ? "Open Mail chat" : "Check connection"}
@@ -467,6 +496,7 @@ function ProfileEditor({
   if (!installing) return fields;
   return (
     <MailSetupPage
+      step={step === "profile" ? 1 : 2}
       title={step === "profile" ? "Your inbox preferences" : "Your starter lists"}
       back={step === "lists" ? () => setStep("profile") : back}
       label={step === "profile" ? "Choose lists" : "Connect Mail agent"}

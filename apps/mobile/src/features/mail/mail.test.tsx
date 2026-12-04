@@ -49,6 +49,10 @@ const h = vi.hoisted(() => ({
   drafts: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
 }));
+vi.mock("../../components/setup-avatar", () => ({
+  SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
+  SetupAvatar: ({ step }: { step: number }) => <span data-testid="avatar-step">{step}</span>,
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   type ListProps = Parameters<typeof native.FlatList>[0] & { onEndReached?: () => void };
@@ -2152,8 +2156,16 @@ it("looks up organization icons by public domain without sending a person's mail
 it("walks from preferences through list selection to connecting a separate Mail agent", async () => {
   h.params = { view: "automation" };
   render(wrap(<ManagedMailScreen />));
+  expect(await screen.findByText("What to expect")).toBeVisible();
+  expect(screen.getByTestId("avatar-step")).toHaveTextContent("0");
   fireEvent.click(await screen.findByText("Continue"));
+  expect(await screen.findByText("Your inbox preferences")).toBeVisible();
+  expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
   fireEvent.click(await screen.findByText("Choose lists"));
+  expect(screen.getByTestId("avatar-step")).toHaveTextContent("2");
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
+  fireEvent.click(screen.getByText("Choose lists"));
   expect(screen.getByText("Your starter lists")).toBeTruthy();
   fireEvent.click(screen.getByText("Connect Mail agent"));
   await screen.findByText("Connect your Mail agent");

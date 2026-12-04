@@ -1,12 +1,13 @@
 import { Stack } from "expo-router";
 import type { PropsWithChildren } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import orb from "../../assets/welcome-orb.png";
 import { useTheme } from "../theme";
 import { GlassButton } from "./glass-button";
+import { SetupAvatar } from "./setup-avatar";
 export function GuidedSetupPage({
   children,
+  step,
   title,
   back,
   backLabel = "Back",
@@ -19,6 +20,7 @@ export function GuidedSetupPage({
   primaryColor = "#005be6",
   hideHeader = false,
 }: PropsWithChildren<{
+  step: number;
   title: string;
   back?: (() => void) | undefined;
   backLabel?: string;
@@ -42,7 +44,6 @@ export function GuidedSetupPage({
         testID="tour-header"
         style={[s.header, { paddingLeft: 20 + insets.left, paddingRight: 20 + insets.right }]}
       >
-        <Image accessible={false} source={orb} style={s.orb} />
         {back && (
           <GlassButton
             label={backLabel}
@@ -57,6 +58,7 @@ export function GuidedSetupPage({
             {title}
           </Text>
         </View>
+        <SetupAvatar step={step} />
       </View>
       <View style={[s.panel, { backgroundColor: t.canvas }]}>
         <ScrollView
@@ -111,9 +113,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    overflow: "hidden",
   },
-  orb: { position: "absolute", right: 0, bottom: -40, width: 110, height: 110 },
   brand: { color: "#244760", fontSize: 14, fontWeight: "700" },
   title: { fontSize: 26, color: "#102d46", fontWeight: "700", letterSpacing: -0.8 },
   panel: { flex: 1, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden" },

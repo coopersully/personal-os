@@ -11,7 +11,7 @@ export const workspacePages = {
   ],
   mail: [
     { name: "index", label: "inbox", icon: "inbox" },
-    { name: "review", label: "decisions", icon: "views" },
+    { name: "review", label: "decisions", icon: "hand" },
     { name: "chat", label: "Agent Chat", icon: "comment" },
   ],
   finances: [

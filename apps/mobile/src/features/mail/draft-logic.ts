@@ -8,6 +8,7 @@ import type {
   MailThreadSummary,
 } from "@personal-os/domain";
 import { senderName } from "./logic";
+import { mailParagraphs } from "./message-content";
 
 /** What the composer holds while a person types: recipients stay text until they are saved. */
 export type DraftForm = {
@@ -202,6 +203,35 @@ export function replyStart(
   };
 }
 
+/** Only offer a group reply when there is another person to include. */
+export function replyAllStart(
+  thread: MailThreadSummary,
+  messages: readonly MailMessage[],
+  ownAddresses: readonly string[],
+): ComposeStart | null {
+  const latest = messages.at(-1);
+  if (!latest) return null;
+  const seen = new Set(ownAddresses.map((value) => value.toLowerCase()));
+  const outgoing = seen.has(latest.from.address.toLowerCase());
+  const unique = (addresses: readonly MailAddress[]) =>
+    addresses.filter((person) => {
+      const key = person.address.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const target = latest.replyTo.length ? latest.replyTo : [latest.from];
+  const to = unique(outgoing ? latest.to : [...target, ...latest.to]);
+  const cc = unique(latest.cc);
+  if (to.length + cc.length < 2) return null;
+  if (!to.length) to.push(...cc.splice(0, 1));
+  const start = replyStart(thread, messages, ownAddresses[0]);
+  return {
+    title: "Reply all",
+    form: { ...start.form, to: recipientText(to), cc: recipientText(cc) },
+  };
+}
+
 /** A forward is a new message carrying the latest message's text; attachments do not travel. */
 export function forwardStart(
   thread: MailThreadSummary,
@@ -216,7 +246,21 @@ export function forwardStart(
     `From: ${senderName(from)} <${from.address}>`,
     `Subject: ${thread.subject}`,
     "",
-    latest?.bodyText ?? "",
+    mailParagraphs(
+      latest?.bodyText?.trim() ? latest.bodyText : (latest?.bodyHtml ?? ""),
+      !latest?.bodyText?.trim() && !!latest?.bodyHtml,
+    )
+      .map(({ runs }) =>
+        runs
+          .map((run, index) => {
+            const endsLink = run.href && run.href !== runs[index + 1]?.href;
+            return endsLink && run.text.trim() !== run.href
+              ? `${run.text} (${run.href})`
+              : run.text;
+          })
+          .join(""),
+      )
+      .join("\n\n"),
   ].join("\n");
   return {
     title: "Forward",

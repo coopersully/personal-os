@@ -165,7 +165,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
   const [weeklyOpen, setShowWeekly] = useState(() => draft.weekly.length > 0);
   const weekly = useQuery({
     queryKey: ["today", owner, "weekly", "latest"],
-    enabled: Boolean(ready && focused && active && weeklyOpen),
+    enabled: Boolean(!workspace && ready && focused && active && weeklyOpen),
     queryFn: () => session.api().getWeeklyReview(),
   });
   const proposals = weeklyOpen && !weekly.isError ? weeklyProposals(weekly.data) : [];
@@ -524,12 +524,15 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
               alignItems: "center",
             }}
           >
+            <Icon name="hand" size={16} color={theme.information} />
             <Text numberOfLines={1} style={{ flex: 1, color: theme.information, fontSize: 13 }}>
-              {decision
-                ? decision.count === 1
-                  ? "1 item needs your decision"
-                  : decision.count + " items need your decision"
-                : "Clear previous decision"}
+              {linked && draft.decision
+                ? draft.decision.label
+                : decision
+                  ? decision.count === 1
+                    ? "1 item needs your decision"
+                    : decision.count + " items need your decision"
+                  : "Clear previous decision"}
             </Text>
             <View style={{ transform: [{ rotate: linked ? "-90deg" : "90deg" }] }}>
               <Icon name="chevron" size={14} color={theme.secondary} />

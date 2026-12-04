@@ -29,7 +29,13 @@ import {
   useMailMessages,
   useMailStewardship,
 } from "./data";
-import { type ComposeStart, forwardStart, mailtoStart, replyStart } from "./draft-logic";
+import {
+  type ComposeStart,
+  forwardStart,
+  mailtoStart,
+  replyAllStart,
+  replyStart,
+} from "./draft-logic";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { ThreadStewardship } from "./stewardship";
@@ -95,6 +101,24 @@ function ConversationReader({
   const own = accounts.data?.find((account) => account.accountId === thread.accountId)?.email;
   // A reply needs the person's own address to tell their messages from the other party's, so
   // it waits for that; a forward needs only the loaded conversation.
+  const groupReply =
+    compose && own && loaded
+      ? replyAllStart(
+          thread,
+          loaded,
+          accounts.data?.flatMap((account) => (account.email ? [account.email] : [])) ?? [own],
+        )
+      : null;
+  const groupAction: RowAction[] = groupReply
+    ? [
+        {
+          id: "reply-all",
+          label: "Reply all",
+          icon: "people",
+          onPress: () => setComposing(groupReply),
+        },
+      ]
+    : [];
   const offered: readonly RowAction[] = [
     ...(compose && loaded?.length && own
       ? [
@@ -116,6 +140,7 @@ function ConversationReader({
           },
         ]
       : []),
+    ...groupAction,
     ...(actions ?? []),
   ];
   const native = Platform.OS === "ios";
@@ -334,7 +359,7 @@ function ConversationReader({
               <GlassSurface
                 key={action.id}
                 isInteractive
-                style={{ flex: 1, borderRadius: touchTarget / 2 }}
+                style={{ flex: 1, flexDirection: "row", borderRadius: touchTarget / 2 }}
               >
                 <Pressable
                   accessibilityRole="button"
@@ -359,6 +384,14 @@ function ConversationReader({
                     {action.label}
                   </Text>
                 </Pressable>
+                {action.id === "reply" && groupAction.length > 0 && (
+                  <RowActions
+                    placement="header"
+                    chevron
+                    label="Choose reply recipients"
+                    actions={[action, ...groupAction]}
+                  />
+                )}
               </GlassSurface>
             ))}
           </View>

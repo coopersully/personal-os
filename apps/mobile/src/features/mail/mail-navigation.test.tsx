@@ -52,6 +52,8 @@ vi.mock("./filter-menu.ios", () => ({
     </>
   ),
 }));
+const queue = vi.hoisted(() => ({ rows: [] as unknown[], deferrals: { data: {} } }));
+vi.mock("../decisions/mail-queue", () => ({ useMailQueue: () => queue }));
 vi.mock("./data", () => ({
   useMail: () => ({ owner: "me" }),
   useMailAccounts: () => ({
@@ -88,4 +90,13 @@ it("starts with every inbox checked, updates the dock title and composes from th
   expect(screen.getByRole("tab", { name: "Decisions" })).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Agent Chat" }));
   expect((await import("expo-router")).router.navigate).toHaveBeenCalledWith("/mail/chat");
+});
+
+it("announces the pending count and removes the badge when the queue clears", () => {
+  queue.rows = [{}, {}];
+  const view = render(<MailNavigation />);
+  expect(screen.getByRole("tab", { name: "Decisions, 2 pending" })).toHaveTextContent("2");
+  queue.rows = [];
+  view.rerender(<MailNavigation />);
+  expect(screen.getByRole("tab", { name: "Decisions" })).not.toHaveTextContent("2");
 });

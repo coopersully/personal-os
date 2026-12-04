@@ -5,7 +5,6 @@ import {
   type FinanceDecision,
   type FinanceDecisionReply,
   readFinanceDecisions,
-  readMailDecisions,
 } from "@personal-os/api-client/decisions";
 import type {
   MailRule,
@@ -26,6 +25,7 @@ import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
+import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
 
@@ -52,10 +52,6 @@ type Props = {
   preferredMailThread?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
-function refId(card: WorkspaceDecisionRef) {
-  if ("managed" in card) return `mail-decision:${card.id}@${card.revision}`;
-  return [card.workspace, card.id, card.revision].join(":");
-}
 function timeLabel(value: string, zone: string) {
   return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
@@ -111,18 +107,13 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "finances"],
     queryFn: () => readFinanceDecisions(api),
   });
-  const mail = useQuery({
-    ...settings,
-    enabled: !!owner && show("mail"),
-    queryKey: ["decisions", owner, "mail"],
-    queryFn: () => readMailDecisions(api),
-  });
-  const managed = useQuery({
-    ...settings,
-    enabled: !!owner && show("mail"),
-    queryKey: managedMailKey(owner),
-    queryFn: () => api.getManagedMailState(),
-  });
+  const {
+    mail,
+    managed,
+    deferrals,
+    deferred,
+    rows: mailRows,
+  } = useMailQueue({ api, owner }, show("mail"));
   useEffect(() => {
     if (managed.isError)
       toast.error("Couldn’t load Mail decisions.", {
@@ -141,11 +132,6 @@ function DecisionQueue({
     enabled: !!owner && show("tasks"),
     queryKey: ["decisions", owner, "tasks"],
     queryFn: () => api.listScheduleProposals("tasks"),
-  });
-  const deferrals = useQuery({
-    ...settings,
-    queryKey: ["decisions", owner, "deferred"],
-    queryFn: () => api.listDecisionDeferrals(),
   });
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
@@ -180,28 +166,15 @@ function DecisionQueue({
       client.invalidateQueries({ queryKey: ["tasks"] }),
     ]);
   }
-  const deferred = new Set(deferrals.data?.deferred.map(refId));
   const rows: Decision[] = [
-    ...(!show("mail") ? [] : (managed.data?.decisions.filter((d) => d.state === "open") ?? [])).map(
-      (managed) => ({
-        workspace: "mail" as const,
-        id: managed.threadId,
-        revision: String(managed.version),
-        managed,
-      }),
-    ),
+    ...mailRows.filter((card) => "managed" in card),
     ...(!show("finances") ? [] : (finance.data ?? [])).map((review) => ({
       workspace: "finances" as const,
       id: review.id,
       revision: review.revision,
       review,
     })),
-    ...(!show("mail") ? [] : (mail.data ?? [])).map((rule) => ({
-      workspace: "mail" as const,
-      id: rule.id,
-      revision: String(rule.version),
-      rule,
-    })),
+    ...mailRows.filter((card) => "rule" in card),
     ...[
       ...(show("calendar") ? (calendar.data ?? []) : []),
       ...(show("tasks") ? (tasks.data ?? []) : []),

@@ -13,6 +13,7 @@ import {
   newStart,
   parseRecipients,
   recipientText,
+  replyAllStart,
   replyRecipient,
   replyStart,
   sameDraft,
@@ -250,4 +251,35 @@ it("opens an email link as an editable draft on the conversation’s account", (
     body: "Hello",
     threadId: null,
   });
+});
+
+it("keeps group replies threaded, preserves Cc and removes duplicates and own accounts", () => {
+  const person = (address: string) => ({ name: null, address });
+  const group = message({
+    replyTo: [person("desk@example.test")],
+    to: [person("mywork@example.test")],
+    cc: [person("sam@example.test"), person("DESK@example.test")],
+  });
+  expect(
+    replyAllStart(thread, [group], ["ME@example.test", "mywork@example.test"])?.form,
+  ).toMatchObject({ to: "desk@example.test", cc: "sam@example.test", threadId: thread.id });
+  expect(replyAllStart(thread, [message()], ["me@example.test"])).toBeNull();
+  expect(
+    replyAllStart(
+      thread,
+      [{ ...group, from: person("mywork@example.test"), to: [person("desk@example.test")] }],
+      ["mywork@example.test"],
+    )?.form.to,
+  ).toBe("desk@example.test");
+});
+it("quotes visible text when forwarding an HTML-only message", () => {
+  const start = forwardStart(thread, [
+    message({
+      bodyText: "",
+      bodyHtml:
+        '<style>p{color:red}</style><p>Board &amp; budget <a href="https://example.test/packet">packet</a></p>',
+    }),
+  ]);
+  expect(start.form.body).toContain("Board & budget packet (https://example.test/packet)");
+  expect(start.form.body).not.toContain("<style>");
 });

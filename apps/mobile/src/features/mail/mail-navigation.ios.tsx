@@ -6,6 +6,7 @@ import { GlassButton } from "../../components/glass-button";
 import { GlassSurface } from "../../components/glass-surface";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
+import { useMailQueue } from "../decisions/mail-queue";
 import { useSettingsResource } from "../settings/data";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts } from "./data";
@@ -34,6 +35,8 @@ function MailPages() {
   const theme = useTheme();
   const accent = workspaceColor(theme, "mail");
   const insets = useSafeAreaInsets();
+  const queue = useMailQueue(useMail());
+  const pending = queue.deferrals.data ? queue.rows.length : 0;
   const path = usePathname();
   const { data: accounts = [] } = useMailAccounts();
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
@@ -114,17 +117,44 @@ function MailPages() {
   const tab = (label: string, selectedTab: boolean, onPress: () => void) => (
     <Pressable
       accessibilityRole="tab"
-      accessibilityLabel={label}
+      accessibilityLabel={
+        label === "Decisions" && pending ? `Decisions, ${pending} pending` : label
+      }
       accessibilityState={{ selected: selectedTab }}
       onPress={onPress}
       style={{ flex: 1, height: 52, alignItems: "center", justifyContent: "center" }}
     >
-      <Icon
-        name={label === "Decisions" ? "views" : label === "Agent Chat" ? "comment" : "inbox"}
-        filled={selectedTab}
-        size={22}
-        color={selectedTab ? accent : theme.secondary}
-      />
+      <View style={{ alignItems: "center" }}>
+        <Icon
+          name={label === "Decisions" ? "hand" : label === "Agent Chat" ? "comment" : "inbox"}
+          filled={selectedTab}
+          size={22}
+          color={selectedTab ? accent : theme.secondary}
+        />
+        {label === "Decisions" && pending > 0 && (
+          <View
+            style={{
+              position: "absolute",
+              left: 16,
+              top: -4,
+              minWidth: 16,
+              paddingHorizontal: 3,
+              height: 16,
+              borderRadius: 8,
+              backgroundColor: theme.mail,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <Text
+              allowFontScaling={false}
+              style={{ fontSize: 10, fontWeight: "700", color: theme.white }}
+            >
+              {pending > 99 ? "99+" : pending}
+            </Text>
+          </View>
+        )}
+      </View>
       <Text
         numberOfLines={1}
         style={{ color: selectedTab ? accent : theme.secondary, fontSize: 12 }}

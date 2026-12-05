@@ -72,18 +72,23 @@ enum RitualStore {
  ) throws -> Bool {
   let files = FileManager.default
   guard files.fileExists(atPath: previous.path) else {
-   // A previous attempt may have moved the file before Keychain deletion returned.
-   if files.fileExists(atPath: current.path), try quarantinedFiles(previous).isEmpty,
-    let previousKey = try lookupKey(address(previous)), try lookupKey(address(current)) == previousKey
-   {
+   // A move or explicit discard may have finished before the old Keychain item was removed.
+   guard try quarantinedFiles(previous).isEmpty, try lookupKey(address(previous)) != nil else {
+    return true
+   }
+   if files.fileExists(atPath: current.path) {
     let sealed = try Data(contentsOf: current)
-    if (try? decode(sealed, key: previousKey, identity: identity)) != nil {
+    if let currentKey = try lookupKey(address(current)),
+     (try? decode(sealed, key: currentKey, identity: identity)) != nil
+    {
      try retireKey(address(previous))
     }
+   } else if try quarantinedFiles(current).isEmpty {
+    try retireKey(address(previous))
    }
    return true
   }
-  guard !files.fileExists(atPath: current.path) else {
+  guard !files.fileExists(atPath: current.path), try quarantinedFiles(current).isEmpty else {
    throw NativeError.message("Two saved ritual records need recovery")
   }
   let attributes = try previous.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
@@ -155,18 +160,31 @@ enum RitualStore {
  }
  static func read(_ identity: String) throws -> [String: Any] {
   let (previous, current) = try locations(identity)
+  return try readLocations(
+   previous: previous, current: current, identity: identity, lookupKey: existingKey,
+   storeKey: insertKey, retireKey: deleteKey)
+ }
+
+ static func readLocations(
+  previous: URL, current: URL, identity: String, lookupKey: (String) throws -> SymmetricKey?,
+  storeKey: (SymmetricKey, String) throws -> Void, retireKey: (String) throws -> Void
+ ) throws -> [String: Any] {
   let files = FileManager.default
-  if files.fileExists(atPath: previous.path), files.fileExists(atPath: current.path) {
-   return try readConflict(previous: previous, current: current, identity: identity, lookupKey: existingKey)
+  if files.fileExists(atPath: previous.path) {
+   let currentNeedsRecovery = try !quarantinedFiles(current).isEmpty
+   if currentNeedsRecovery || files.fileExists(atPath: current.path) {
+    return try readConflict(previous: previous, current: current, identity: identity, lookupKey: lookupKey)
+   }
   }
   let moved = try moveAuthenticatedFile(
-   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey,
-   retireKey: deleteKey)
+   from: previous, to: current, identity: identity, lookupKey: lookupKey, storeKey: storeKey,
+   retireKey: retireKey)
   let url = moved ? current : previous
-  var value = try readFile(url, identity: identity, lookupKey: { try existingKey(address(url)) })
+  var value = try readFile(url, identity: identity, lookupKey: { try lookupKey(address(url)) })
   if moved, try !quarantinedFiles(previous).isEmpty { value["storageWarning"] = true }
   return value
  }
+
  static func readConflict(
   previous: URL, current: URL, identity: String, lookupKey: (String) throws -> SymmetricKey?
  ) throws -> [String: Any] {

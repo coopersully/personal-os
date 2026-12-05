@@ -240,14 +240,59 @@ extension RitualTests {
   let current = directory.appendingPathComponent("personal-os.current.sealed")
   try Data("earlier".utf8).write(to: previous)
   try Data("current".utf8).write(to: current)
+  let oldKey = SymmetricKey(size: .bits256)
+  var keys = ["previous": oldKey, "personal-os.current": oldKey]
   var attempts: [String] = []
   XCTAssertThrowsError(try RitualStore.clear(previous: previous, current: current) { address in
    XCTAssertFalse(files.fileExists(atPath: previous.path))
    XCTAssertFalse(files.fileExists(atPath: current.path))
    attempts.append(address)
    if address == "previous" { throw NativeError.message("Locked Keychain") }
+   keys.removeValue(forKey: address)
   })
   XCTAssertEqual(attempts, ["previous", "personal-os.current"])
+  XCTAssertNotNil(keys["previous"])
+  let replacementKey = SymmetricKey(size: .bits256)
+  keys["personal-os.current"] = replacementKey
+  let fresh = try XCTUnwrap(AES.GCM.seal(
+   Data("{}".utf8), using: replacementKey, authenticating: Data("account".utf8)).combined)
+  try fresh.write(to: current)
+  XCTAssertTrue(try RitualStore.moveAuthenticatedFile(
+   from: previous, to: current, identity: "account", lookupKey: { keys[$0] },
+   storeKey: { _, _ in XCTFail("Discard recovery must not recreate a key") },
+   retireKey: { keys.removeValue(forKey: $0) }))
+  XCTAssertNil(keys["previous"])
+  XCTAssertEqual(try Data(contentsOf: current), fresh)
+ }
+
+
+ func testRitualConflictSurvivesRepeatedReadsAfterCurrentRecordIsQuarantined() throws {
+  let files = FileManager.default
+  let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try files.createDirectory(at: directory, withIntermediateDirectories: true)
+  defer { try? files.removeItem(at: directory) }
+  let previous = directory.appendingPathComponent("previous.sealed")
+  let current = directory.appendingPathComponent("personal-os.current.sealed")
+  let previousKey = SymmetricKey(size: .bits256)
+  let currentKey = SymmetricKey(size: .bits256)
+  let sealed = try XCTUnwrap(AES.GCM.seal(
+   Data("{\"queue\":[\"earlier\"]}".utf8), using: previousKey,
+   authenticating: Data("original".utf8)).combined)
+  let corrupt = Data("unreadable current ciphertext".utf8)
+  try sealed.write(to: previous)
+  try corrupt.write(to: current)
+  for _ in 0..<2 {
+   let value = try RitualStore.readLocations(
+    previous: previous, current: current, identity: "original",
+    lookupKey: { $0 == "previous" ? previousKey : currentKey },
+    storeKey: { _, _ in XCTFail("Conflict must not install a key") },
+    retireKey: { _ in XCTFail("Conflict must not retire a key") })
+   XCTAssertEqual(value["storageConflict"] as? Bool, true)
+   XCTAssertEqual(value["storageWarning"] as? Bool, true)
+   XCTAssertEqual((value["alternateStorage"] as? [String: Any])?["queue"] as? [String], ["earlier"])
+  }
+  XCTAssertEqual(try Data(contentsOf: previous), sealed)
+  XCTAssertEqual(try Data(contentsOf: XCTUnwrap(RitualStore.quarantinedFiles(current).first)), corrupt)
  }
 
 }

@@ -31,9 +31,9 @@ describe("baseline ledger planning", () => {
       /Incomplete archived migration history/,
     );
     for (const badEntry of [
-      archive[0],
-      { ...archive[2], createdAt: 19 },
-      { ...archive[2], hash: "unknown" },
+      historical,
+      { ...checkpoint, createdAt: 19 },
+      { ...checkpoint, hash: "unknown" },
     ]) {
       expect(() =>
         planBaselineMigrations([row(historical), row(badEntry)], archive, [baseline]),

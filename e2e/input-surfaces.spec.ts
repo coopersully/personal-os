@@ -11,7 +11,8 @@ for (const width of [390, 1100]) {
     if (!formBox) throw new Error("Missing auth form");
     const panel = page.locator(".auth-brand-panel");
     const brandHeader = page.locator(".auth-header__brand");
-    await expect(brandHeader).toHaveText("nohmi");
+    await expect(brandHeader).toHaveAccessibleName("nohmi home");
+    await expect(brandHeader.locator(".brand-wordmark")).toHaveAttribute("aria-label", "nohmi");
     const headerBox = await brandHeader.boundingBox();
     if (!headerBox) throw new Error("Missing auth brand header");
     expect(headerBox.y).toBe(24);

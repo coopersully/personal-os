@@ -427,6 +427,11 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         DispatchQueue.main.async {
           guard expected == self.revision else { return }
           let desired = Set(plan.map(\.identifier))
+          let pendingByID = Dictionary(
+            pending.map { (canonicalNotificationID($0.identifier), $0) },
+            uniquingKeysWith: { existing, other in
+              canonicalNotificationID(other.identifier) == other.identifier ? other : existing
+            })
           let preserved = Dictionary(
             uniqueKeysWithValues: pending.compactMap {
               request -> (String, UNNotificationRequest)? in
@@ -444,7 +449,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             {
               return preserved[request.identifier] != nil
             }
-            return desired.contains(request.identifier)
+            let canonical = canonicalNotificationID(request.identifier)
+            return desired.contains(canonical) && pendingByID[canonical]?.identifier == request.identifier
           }
           self.center.removePendingNotificationRequests(withIdentifiers: obsolete)
           for request in preserved.values { self.enqueue(request) }
@@ -453,9 +459,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
               self.isCurrent($0.content.userInfo)
             })
           for notification in delivered {
-            self.ledger[notification.request.identifier] = notification.date.timeIntervalSince1970
+            self.ledger[canonicalNotificationID(notification.request.identifier)] = notification.date.timeIntervalSince1970
           }
-          let pendingByID = Dictionary(uniqueKeysWithValues: pending.map { ($0.identifier, $0) })
           for alert in plan {
             // Replacing an existing pending identifier updates content/sound and scheduling; the ledger only suppresses requests absent from the OS after their due time.
             if pendingByID[alert.identifier] == nil, let fire = self.ledger[alert.identifier],
@@ -463,17 +468,20 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             {
               continue
             }
-            self.add(alert, snapshot: s, preferences: p)
+            self.add(
+              alert, snapshot: s, preferences: p,
+              replacing: pendingByID[alert.identifier]?.identifier)
           }
           self.persist()
           self.retryMail(
-            knownIDs: Set(pending.map(\.identifier) + delivered.map { $0.request.identifier }))
+            knownIDs: Set((pending.map(\.identifier) + delivered.map { $0.request.identifier }).map(canonicalNotificationID)))
         }
       }
     }
   }
   func add(
-    _ alert: PlannedAlert, snapshot s: NativeSnapshot, preferences p: NotificationPreferences
+    _ alert: PlannedAlert, snapshot s: NativeSnapshot, preferences p: NotificationPreferences,
+    replacing identifier: String? = nil
   ) {
     let content = UNMutableNotificationContent()
     content.title = alert.title
@@ -491,7 +499,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
       "occurrence": occurrence ?? "", "fireAt": alert.fireAt.timeIntervalSince1970,
     ]
     let request = UNNotificationRequest(
-      identifier: alert.identifier, content: content,
+      identifier: identifier ?? alert.identifier, content: content,
       trigger: UNTimeIntervalNotificationTrigger(
         timeInterval: max(1, alert.fireAt.timeIntervalSinceNow), repeats: false))
     enqueue(request, ledgerID: alert.identifier, fireAt: alert.fireAt)
@@ -517,16 +525,23 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     guard let s = snapshot, s.serverUrl == server, s.accountId == userID, preferences.enabled,
       preferences.mail, preferences.mailAccountIds.contains(accountID)
     else { return }
-    let identifier = stableID(s.identity, "mail", id)
+    let identifier = notificationID(s.identity, "mail", id)
     guard ledger[identifier] == nil else { return }
     let fire = AlertPlanner.afterQuietHours(
       Date().addingTimeInterval(1), preferences: preferences, calendar: s.calendar)
     let summary = fire.timeIntervalSinceNow > 60
-    try mailOutbox().accept(
+    let outbox = try mailOutbox()
+    if outbox.receipts.values.contains(where: {
+      $0.identity == s.identity && canonicalNotificationID($0.arrivalID) == identifier
+    }) {
+      refreshMailDelivery()
+      return
+    }
+    try outbox.accept(
       PendingMailDelivery(
         arrivalID: identifier,
         requestID: summary
-          ? stableID(s.identity, "mail-summary", accountID, fire.timeIntervalSince1970.description)
+          ? notificationID(s.identity, "mail-summary", accountID, fire.timeIntervalSince1970.description)
           : identifier,
         server: server, userID: userID, mailAccountID: accountID,
         title: summary
@@ -542,7 +557,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         DispatchQueue.main.async {
           guard expected == self.revision else { return }
           self.retryMail(
-            knownIDs: Set(pending.map(\.identifier) + delivered.map { $0.request.identifier }))
+            knownIDs: Set((pending.map(\.identifier) + delivered.map { $0.request.identifier }).map(canonicalNotificationID)))
         }
       }
     }
@@ -554,7 +569,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
       try outbox.prune(
         identity: s.identity, accountIDs: preferences.mailAccountIds, preview: preferences.preview)
       let groups = Dictionary(
-        grouping: outbox.receipts.values.filter { $0.scheduledAt == nil }, by: \.requestID)
+        grouping: outbox.receipts.values.filter { $0.scheduledAt == nil },
+        by: { canonicalNotificationID($0.requestID) })
       for (requestID, arrivals) in groups.sorted(by: { $0.key < $1.key }).prefix(16) {
         guard !mailSubmissions.contains(requestID), let first = arrivals.first else { continue }
         let ids = arrivals.map(\.arrivalID)

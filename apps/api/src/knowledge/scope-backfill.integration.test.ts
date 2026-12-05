@@ -13,6 +13,7 @@ import {
   sessions,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import {
   type AccessScope,
   accessScopeSchema,
@@ -28,7 +29,7 @@ import { hashToken } from "../security.js";
 import type { Principal } from "../types.js";
 import { createKnowledgeRecordService } from "./record-service.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 const memory: AccessScope[] = ["knowledge:read", "knowledge:write"];
 const workspacePrefixes = ["tasks", "calendar", "mail", "finances", "texting", "reminders"];
 const resource = "https://api.example.com/mcp";

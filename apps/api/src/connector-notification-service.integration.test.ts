@@ -277,18 +277,25 @@ describe.sequential("connector notification service", () => {
 
   it("routes and deduplicates Gmail pushes after the previous digest is retired", async () => {
     await service.ensureGoogleSubscriptions(accountId);
+    const mailbox = and(
+      eq(connectorSubscriptions.accountId, accountId),
+      eq(connectorSubscriptions.kind, "gmail_mailbox"),
+    );
+    await database.db
+      .update(connectorSubscriptions)
+      .set({ remoteIdentityHash: "retired-digest" })
+      .where(mailbox);
+
     await service.renewDueSubscriptions();
     const [subscription] = await database.db
-      .update(connectorSubscriptions)
-      .set({ remoteIdentityHash: null })
-      .where(
-        and(
-          eq(connectorSubscriptions.accountId, accountId),
-          eq(connectorSubscriptions.kind, "gmail_mailbox"),
-        ),
-      )
-      .returning({ current: connectorSubscriptions.remoteIdentityHashV2 });
+      .select({
+        current: connectorSubscriptions.remoteIdentityHashV2,
+        retired: connectorSubscriptions.remoteIdentityHash,
+      })
+      .from(connectorSubscriptions)
+      .where(mailbox);
     expect(subscription?.current).toMatch(/^[a-f0-9]{64}$/);
+    expect(subscription?.retired).toBeNull();
 
     await expect(service.receiveGmailNotification("unrelated@example.com", "101")).resolves.toBe(
       "unknown",

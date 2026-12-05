@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -349,7 +349,27 @@ export async function repairTasks(runtime, acknowledgement) {
   const migrations = resolve(
     new URL("../../packages/database/migrations", import.meta.url).pathname,
   );
-  const journal = JSON.parse(readFileSync(join(migrations, "meta/_journal.json"), "utf8"));
+  const archivePath = join(migrations, "previous-ledger.json");
+  const archiveCommit = existsSync(archivePath)
+    ? JSON.parse(readFileSync(archivePath, "utf8")).commit
+    : null;
+  if (archiveCommit !== null && !/^[0-9a-f]{40}$/.test(archiveCommit))
+    throw new Error("Invalid historical task-repair archive reference.");
+  const readMigration = (file) => {
+    if (!archiveCommit) return readFileSync(join(migrations, file), "utf8");
+    const relative = `packages/database/migrations/${file}`;
+    return execFileSync(
+      "git",
+      ["-C", resolve(migrations, "../../.."), "show", `${archiveCommit}:${relative}`],
+      { encoding: "utf8" },
+    );
+  };
+  if (!archiveCommit && !existsSync(join(migrations, "meta/_journal.json"))) {
+    throw new Error(
+      "Historical task repair requires the archived source checkout documented in the Mac restore runbook.",
+    );
+  }
+  const journal = JSON.parse(readMigration("meta/_journal.json"));
   const ledger = JSON.parse(
     await query(
       "SELECT coalesce(json_agg(t),'[]') FROM (SELECT hash,created_at FROM drizzle.__drizzle_migrations) t;",
@@ -359,7 +379,7 @@ export async function repairTasks(runtime, acknowledgement) {
     journal,
     ledger,
     (await query("SELECT to_regclass('public.task_lists') IS NOT NULL;")) === "t",
-    (tag) => readFileSync(join(migrations, `${tag}.sql`), "utf8"),
+    (tag) => readMigration(`${tag}.sql`),
   );
   if (plan) {
     writePrivate(receiptPath, JSON.stringify({ ...receipt, status: "repairing" }, null, 2));

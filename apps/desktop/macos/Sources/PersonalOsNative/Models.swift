@@ -1,7 +1,6 @@
 import CryptoKit
 import Foundation
 
-private let previousNativePrefix = "ilo."
 private let nativePrefix = "personal-os."
 
 enum NativePreference: String, CaseIterable {
@@ -10,37 +9,49 @@ enum NativePreference: String, CaseIterable {
   case notificationLedger = "notificationLedger.v1"
 
   var key: String { nativePrefix + rawValue }
-  private var previousKey: String { previousNativePrefix + rawValue }
 
-  // Retain one authoritative ledger while a previous desktop release can still
-  // write it or clear it on logout. An empty previous ledger is authoritative too.
   static func loadNotificationLedger(in defaults: UserDefaults) -> [String: Double] {
-    let ledger = Self.notificationLedger
-    return (defaults.dictionary(forKey: ledger.previousKey) as? [String: Double])
-      ?? (defaults.dictionary(forKey: ledger.key) as? [String: Double]) ?? [:]
+    let saved = (defaults.dictionary(forKey: notificationLedger.key) as? [String: Double]) ?? [:]
+    return Dictionary(saved.map { (canonicalNotificationID($0.key), $0.value) }, uniquingKeysWith: max)
   }
 
   static func saveNotificationLedger(_ entries: [String: Double], in defaults: UserDefaults) {
-    let ledger = Self.notificationLedger
-    defaults.set(entries, forKey: ledger.previousKey)
-    defaults.set(entries, forKey: ledger.key)
+    defaults.set(entries, forKey: notificationLedger.key)
   }
 
-  static func migrate(in defaults: UserDefaults) {
-    saveNotificationLedger(loadNotificationLedger(in: defaults), in: defaults)
-    for preference in allCases where preference != .notificationLedger {
-      let legacyKey = preference.previousKey
-      if let legacyValue = defaults.object(forKey: legacyKey) {
-        if defaults.object(forKey: preference.key) == nil {
-          defaults.set(legacyValue, forKey: preference.key)
-        }
-        defaults.removeObject(forKey: legacyKey)
+  static func migrate(
+    in defaults: UserDefaults,
+    domain: String = Bundle.main.bundleIdentifier ?? "app.personal-os.desktop"
+  ) {
+    let values = defaults.persistentDomain(forName: domain) ?? [:]
+    for preference in allCases {
+      let candidates = values.keys.filter { key in
+        let parts = key.split(separator: ".", maxSplits: 1)
+        return key != preference.key && parts.count == 2 && parts[1] == preference.rawValue
       }
-      if let fingerprint = defaults.string(forKey: preference.key),
-        fingerprint.hasPrefix(previousNativePrefix)
+      // A single previous notification ledger remains authoritative, even after a logout.
+      if candidates.count == 1, let previousKey = candidates.first, let previous = values[previousKey] {
+        if preference == .notificationLedger {
+          if let ledger = previous as? [String: Double] {
+            saveNotificationLedger(ledger, in: defaults)
+            defaults.removeObject(forKey: previousKey)
+          }
+        } else if let fingerprint = previous as? String {
+          if defaults.object(forKey: preference.key) == nil {
+            defaults.set(fingerprint, forKey: preference.key)
+          }
+          defaults.removeObject(forKey: previousKey)
+        }
+      }
+      if preference != .notificationLedger,
+        let fingerprint = defaults.string(forKey: preference.key), !fingerprint.hasPrefix(nativePrefix)
       {
-        let digest = fingerprint.dropFirst(previousNativePrefix.count)
-        defaults.set(nativePrefix + digest, forKey: preference.key)
+        let parts = fingerprint.split(separator: ".", maxSplits: 1)
+        if parts.count == 2, parts[1].count == 64,
+          parts[1].allSatisfy({ "0123456789abcdef".contains($0) })
+        {
+          defaults.set(nativePrefix + parts[1], forKey: preference.key)
+        }
       }
     }
   }
@@ -214,8 +225,16 @@ private func nativeDigest(_ parts: [String]) -> String {
 
 func nativeFingerprint(_ value: String) -> String { nativePrefix + nativeDigest([value]) }
 
-// Durable request IDs and sealed ritual entries keep their existing storage address.
-func stableID(_ parts: String...) -> String { previousNativePrefix + nativeDigest(parts) }
+func notificationID(_ parts: String...) -> String { nativePrefix + nativeDigest(parts) }
+
+func canonicalNotificationID(_ identifier: String) -> String {
+  let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)
+  guard parts.count >= 2, let digest = parts.dropFirst().first, digest.count == 64,
+    digest.allSatisfy({ "0123456789abcdef".contains($0) }),
+    parts.dropFirst(2).allSatisfy({ $0 == "snooze" })
+  else { return identifier }
+  return nativePrefix + parts.dropFirst().joined(separator: ".")
+}
 
 func validMeetingURL(_ raw: String?) -> URL? {
   guard let raw, let u = URL(string: raw),
@@ -264,7 +283,7 @@ struct AlertPlanner {
           max(due, now.addingTimeInterval(1)), preferences: p, calendar: s.calendar)
         alerts.append(
           PlannedAlert(
-            identifier: stableID(s.identity, kind, item.id, item.dueAt!), kind: kind,
+            identifier: notificationID(s.identity, kind, item.id, item.dueAt!), kind: kind,
             materialID: item.id, title: p.preview ? item.title : "\(kind.capitalized) due",
             body: p.preview ? "Due now" : "Open nohmi to view details", fireAt: fire,
             path: kind == "task" ? "/tasks" : "/reminders", conferenceURL: nil))
@@ -274,7 +293,7 @@ struct AlertPlanner {
       let day = s.calendar.startOfDay(for: now).timeIntervalSince1970.description
       alerts.append(
         PlannedAlert(
-          identifier: stableID(s.identity, "catchup", day), kind: "summary", materialID: "",
+          identifier: notificationID(s.identity, "catchup", day), kind: "summary", materialID: "",
           title: "Work to catch up on", body: "\(missed.count) incomplete due items in nohmi",
           fireAt: afterQuietHours(now.addingTimeInterval(2), preferences: p, calendar: s.calendar),
           path: "/today", conferenceURL: nil))
@@ -293,7 +312,7 @@ struct AlertPlanner {
         guard fire < end else { continue }
         alerts.append(
           PlannedAlert(
-            identifier: stableID(s.identity, "event", event.id, event.startsAt), kind: "event",
+            identifier: notificationID(s.identity, "event", event.id, event.startsAt), kind: "event",
             materialID: event.id, title: p.preview ? event.title : "Upcoming event",
             body: "Open nohmi for event details", fireAt: fire, path: "/calendar",
             conferenceURL: validMeetingURL(event.conferenceUrl)?.absoluteString))

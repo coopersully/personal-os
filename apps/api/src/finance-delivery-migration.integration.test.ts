@@ -1,12 +1,12 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { prepareBaselineEvidence } from "./finance/baseline-qualification-evidence.js";
 import { migrationsWithout } from "./test-migrations.js";
 
 it("upgrades existing Finance evidence and preferences without rewriting owner choices", async () => {
-  const folder = resolve(process.cwd(), "packages/database/migrations");
+  const folder = historicalMigrations();
   const historical = await migrationsWithout(folder, "nohmi-finance-delivery-upgrade-", [
     "0124_finance_transaction_coverage",
     "0125_finance_bypass_confirmation_provenance",

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createPlaidConnector } from "@personal-os/connectors";
 import {
   accessTokens,
@@ -41,6 +40,7 @@ import {
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -419,7 +419,7 @@ describe.sequential("finance service", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+    const migrationsFolder = historicalMigrations();
     const legacyMigrations = await migrationsWithout(migrationsFolder, "nohmi-finance-legacy-", [
       "0041_domain_profile_approvals",
       "0042_finance_provider_direction",

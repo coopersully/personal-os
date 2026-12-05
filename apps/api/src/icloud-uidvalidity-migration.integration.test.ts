@@ -1,5 +1,4 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import {
   attentionItems,
   createDatabaseClient,
@@ -10,6 +9,7 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { migrationsWithout } from "./test-migrations.js";
@@ -26,7 +26,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+    const migrationsFolder = historicalMigrations();
     migrationsBeforeUidValidity = await migrationsWithout(
       migrationsFolder,
       "personal-os-icloud-uidvalidity-migration-",
@@ -192,7 +192,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
     const attentionId = attentionResult.rows[0]?.id;
     if (!snooze || !draft || !attentionId) throw new Error("Dependent fixtures were not created.");
 
-    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+    await migrateDatabase(database.db, historicalMigrations());
 
     const migratedStates = await database.pool.query<{
       completed_at: Date | null;

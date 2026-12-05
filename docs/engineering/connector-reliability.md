@@ -46,9 +46,9 @@ accounts already marked reconnect. Reconnect accounts whose credentials are expi
 
 ## Interactive boundary
 
-Production's application load balancer closes an idle request after 60 seconds. Every provider HTTP
-request and initial socket connection uses a 15-second timeout so the API retains time to persist a
-result and send a structured response.
+The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.
+Every provider HTTP request and initial socket connection uses a 15-second timeout so the API
+retains time to persist a result and send a structured response.
 
 A connection endpoint or OAuth callback may:
 
@@ -87,6 +87,15 @@ eligibility, closed authorization outcome, and initial trigger share one transac
 
 Enabled notification configuration fails startup unless Gmail's OIDC audience and Calendar's
 webhook URL are the exact HTTPS notification routes on the configured API origin.
+
+Gmail matches a normalized mailbox identity by its current keyed digest. A successful renewal
+persists that digest and clears the superseded digest field so the supported transition release
+can still receive notifications after a rollback. Before enabling the current-only receiver,
+measure active and renewing Gmail subscriptions without the current digest, including rows under
+renewal. The expected count is zero. If the count is higher, keep the transition release serving
+until renewal or authenticated notification populates the missing digests. Verify the serving and
+rollback revisions before switching and recheck the aggregate count after rollout. Real Gmail
+delivery requires an authorized active subscription and is verified separately from HTTP health.
 
 An app-password connector can only validate credentials by contacting the provider. It therefore
 persists a pending account first and performs verification as the first asynchronous sync. A failed

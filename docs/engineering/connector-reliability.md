@@ -46,9 +46,9 @@ accounts already marked reconnect. Reconnect accounts whose credentials are expi
 
 ## Interactive boundary
 
-Production's application load balancer closes an idle request after 60 seconds. Every provider HTTP
-request and initial socket connection uses a 15-second timeout so the API retains time to persist a
-result and send a structured response.
+The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.
+Every provider HTTP request and initial socket connection uses a 15-second timeout so the API
+retains time to persist a result and send a structured response.
 
 A connection endpoint or OAuth callback may:
 

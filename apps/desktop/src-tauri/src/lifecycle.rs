@@ -306,6 +306,15 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         app.set_menu(application_menu)?;
     }
     crate::native::initialize(app);
+    #[cfg(target_os = "macos")]
+    let launched_at_login = crate::native::launched_at_login();
+    #[cfg(not(target_os = "macos"))]
+    let launched_at_login = Some(false);
+    if launched_at_login == Some(true) {
+        hide(app);
+    } else {
+        show(app);
+    }
     let deep_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
@@ -323,18 +332,17 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         crate::updates::wait_for_startup(&app).await;
         let settings = app.state::<DesktopState>().settings.lock().await.clone();
         match crate::native::call(&app, json!({"op":"configure","settings":settings})).await {
-            Ok(_status) => {
+            Ok(_) => {
                 #[cfg(target_os = "macos")]
                 {
-                    let app = app.clone();
-                    let launched_at_login = _status["launchedAtLogin"].as_bool();
-                    let _ = app.clone().run_on_main_thread(move || {
-                        let visibility = app.state::<StartupVisibility>();
+                    let foreground_app = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let visibility = foreground_app.state::<StartupVisibility>();
                         if should_restore_startup_window(
                             launched_at_login,
                             visibility.hidden_by_user.load(Ordering::Relaxed),
                         ) {
-                            show(&app);
+                            show(&foreground_app);
                         }
                     });
                 }
@@ -350,6 +358,20 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn main_starts_hidden_until_the_launch_mode_is_resolved() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("valid desktop configuration");
+        let windows = config["app"]["windows"]
+            .as_array()
+            .expect("configured windows");
+        let main = windows
+            .iter()
+            .find(|window| window["label"] == "main")
+            .expect("main window");
+        assert_eq!(main["visible"], false);
+    }
+
     #[test]
     fn interactive_startup_raises_window_without_overriding_login_or_user_hide() {
         assert!(should_restore_startup_window(Some(false), false));

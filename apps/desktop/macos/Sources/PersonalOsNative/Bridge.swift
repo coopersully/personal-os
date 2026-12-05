@@ -55,7 +55,6 @@ final class NativeCompanion {
           Self.emit(["action": "refresh"])
         })
     }
-    if launchedAtLogin { DispatchQueue.main.async { Self.emit(["action": "hide"]) } }
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),
@@ -114,6 +113,8 @@ final class NativeCompanion {
       return value
     }
     switch op {
+    case "startup_launch_mode":
+      return ["ok": true, "launchedAtLogin": launchedAtLogin]
     case "ritual_bind_account":
       let server = try string("serverUrl")
       guard let token = try SessionKeychain.get(server) else { throw NativeError.message("Sign in to use rituals.") }

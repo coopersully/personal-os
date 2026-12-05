@@ -1,5 +1,13 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { CompleteTaskInput, Task } from "@personal-os/domain";
+import { resourceQueryMeta, TASK_DETAIL_RESOURCE } from "../query/policy.js";
+import { isQueryKeyInScope, readInScope } from "../query/scoped.js";
+import {
+  ClientScopeChangedError,
+  type ClientSessionScope,
+  clientSessionScope,
+  sameClientSessionScope,
+} from "../session/scope.js";
 
 /*
  * Task read and completion contract shared by the web and Expo clients (NOH-174).
@@ -25,23 +33,12 @@ import type { CompleteTaskInput, Task } from "@personal-os/domain";
  */
 
 /** Authenticated account and API server whose records a cached task read belongs to. */
-export type TaskQueryScope = Readonly<{ accountId: string; origin: string }>;
+export type TaskQueryScope = ClientSessionScope;
 
 /** Returns null until both the signed-in account and the server origin are known. */
-export function taskQueryScope(input: {
-  accountId: string | null | undefined;
-  origin: string | null | undefined;
-}): TaskQueryScope | null {
-  if (!input.accountId || !input.origin) return null;
-  return { accountId: input.accountId, origin: new URL(input.origin).origin };
-}
+export const taskQueryScope = clientSessionScope;
 
-export function sameTaskQueryScope(
-  left: TaskQueryScope | null | undefined,
-  right: TaskQueryScope | null | undefined,
-): boolean {
-  return !!left && !!right && left.accountId === right.accountId && left.origin === right.origin;
-}
+export const sameTaskQueryScope = sameClientSessionScope;
 
 /**
  * Keys keep `"tasks"` first so existing `["tasks"]` prefix invalidation still reaches
@@ -58,17 +55,11 @@ export const taskQueryKeys = {
 
 /** True for a shared task key that belongs to `scope`; use it as a cache predicate. */
 export function isTaskQueryKeyInScope(queryKey: readonly unknown[], scope: TaskQueryScope) {
-  const keyScope = queryKey[2];
-  return (
-    queryKey[0] === "tasks" &&
-    typeof keyScope === "object" &&
-    keyScope !== null &&
-    sameTaskQueryScope(keyScope as TaskQueryScope, scope)
-  );
+  return queryKey[0] === "tasks" && isQueryKeyInScope(queryKey, scope);
 }
 
 /** Raised when a response returns after its account or server stopped being current. */
-export class TaskScopeChangedError extends Error {
+export class TaskScopeChangedError extends ClientScopeChangedError {
   public constructor() {
     super("Your account changed before this task loaded.");
     this.name = "TaskScopeChangedError";
@@ -81,7 +72,7 @@ export type TaskCompletionClient = TaskReadClient & {
 };
 
 /** Detail reads always confirm with the server when a view mounts. */
-export const TASK_DETAIL_STALE_TIME_MS = 0;
+export const TASK_DETAIL_STALE_TIME_MS = TASK_DETAIL_RESOURCE.freshness.staleTimeMs;
 
 /**
  * Reads one Task for `scope`, refusing to resolve once `currentScope()` names another
@@ -94,14 +85,12 @@ export async function readTaskInScope(options: {
   scope: TaskQueryScope;
   taskId: string;
 }): Promise<Task> {
-  if (!sameTaskQueryScope(options.currentScope(), options.scope)) {
-    throw new TaskScopeChangedError();
-  }
-  const task = await options.client.getTask(options.taskId);
-  if (!sameTaskQueryScope(options.currentScope(), options.scope)) {
-    throw new TaskScopeChangedError();
-  }
-  return task;
+  return readInScope({
+    currentScope: options.currentScope,
+    scope: options.scope,
+    read: () => options.client.getTask(options.taskId),
+    error: () => new TaskScopeChangedError(),
+  });
 }
 
 /**
@@ -129,6 +118,7 @@ export function taskDetailQueryOptions(options: {
     },
     enabled: !!scope && !!taskId,
     staleTime: TASK_DETAIL_STALE_TIME_MS,
+    meta: resourceQueryMeta(TASK_DETAIL_RESOURCE),
   };
 }
 

@@ -1,3 +1,4 @@
+import { applyScopedCachePlan } from "@personal-os/client-features/query";
 import {
   isTaskQueryKeyInScope,
   type TaskCachePlan,
@@ -23,11 +24,24 @@ export function useTaskQueryScope() {
   return { scope, currentScope };
 }
 
-/** Applies a shared completion cache plan with the Expo QueryClient. */
-export async function applyTaskCachePlan(queryClient: QueryClient, plan: TaskCachePlan) {
+/**
+ * Applies a shared completion cache plan with the Expo QueryClient. With a `guard`, a
+ * plan acknowledged after logout, account replacement or a server change is dropped
+ * instead of written into the session that is current now. Returns whether it applied.
+ */
+export async function applyTaskCachePlan(
+  queryClient: QueryClient,
+  plan: TaskCachePlan,
+  guard?: { scope: TaskQueryScope; currentScope: () => TaskQueryScope | null },
+) {
+  if (guard) {
+    const set = plan.set ? { queryKey: plan.set.queryKey, data: plan.set.task } : null;
+    return applyScopedCachePlan(queryClient, { ...plan, set }, guard);
+  }
   if (plan.set) queryClient.setQueryData(plan.set.queryKey, plan.set.task);
   for (const queryKey of plan.remove) queryClient.removeQueries({ queryKey, exact: true });
   await Promise.all(plan.invalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  return true;
 }
 
 /** Cancels and drops every shared task read of a replaced account or server. */

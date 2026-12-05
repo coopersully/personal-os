@@ -30,10 +30,15 @@ import {
 } from "react";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
+import {
+  bindQueryClientSession,
+  queryClientSession,
+  useQueryClientSession,
+} from "../auth/query-session";
 
 const Search = createContext({ search: "", setSearch: (_value: string) => {} });
 export function createMobileQueryClient() {
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({
       onError: (error, query) => {
         // Authoritative denial invalidates this query's private data, even when a refresh owns its toast.
@@ -41,6 +46,9 @@ export function createMobileQueryClient() {
         if (error instanceof ApiClientError && (error.status === 401 || error.status === 403)) {
           query.setState({ data: undefined });
         }
+        // A rejected session ends its scope once; scoped reads of it are discarded.
+        if (error instanceof ApiClientError && error.status === 401)
+          queryClientSession(client)?.reject();
         if (!query.meta?.scopedReadFeedback && !isReadFeedbackHeld(query))
           toast.error(errorMessage(error));
       },
@@ -50,11 +58,14 @@ export function createMobileQueryClient() {
       mutations: { retry: false },
     },
   });
+  bindQueryClientSession(client);
+  return client;
 }
 
 export function MobileDataProvider({ children }: PropsWithChildren) {
   const [search, setSearch] = useState("");
   const [client] = useState(createMobileQueryClient);
+  useQueryClientSession(client);
   useEffect(() => () => client.clear(), [client]);
   return (
     <QueryClientProvider client={client}>

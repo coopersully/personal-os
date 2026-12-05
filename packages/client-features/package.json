@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./capabilities": "./src/capabilities/index.ts",
+    "./query": "./src/query/index.ts",
+    "./session": "./src/session/index.ts",
+    "./session/testing": "./src/session/testing.ts",
     "./tasks": "./src/tasks/index.ts"
   },
   "scripts": {

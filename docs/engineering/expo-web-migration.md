@@ -38,6 +38,47 @@ Recorded for the task destination work (NOH-173) at `663f3da6`. Paths are relati
 
 The destination contract must keep `/task-editor?id&kind[&readOnly&deleted]`, `/tasks?task=<id>` and `/reminders?reminder=<id>` round-tripping through sign-in, and must decide what the Vite-served and Expo-served hosts do with each.
 
+## Navigation destinations and dispatch
+
+NOH-145 (package 05) publishes one typed destination per route family in
+`@personal-os/client-features/navigation`, built on the Tasks pilot contract
+(`packages/client-features/src/tasks/destination.ts`). `parseDestination` returns one of three
+results. **Valid** gives a typed destination and its canonical href. **Invalid** gives a defined
+recovery (the family root and a Sonner notice). **Unmodeled** means the path or a key is outside
+the contract, so the URL stays as written and the compatibility renderer keeps it.
+`resolveNavigation` applies the same rules in both router adapters:
+[React Router](../../apps/web/src/navigation/destinations.ts) and
+[Expo Router](../../apps/mobile/src/navigation/destinations.ts). It rewrites legacy shapes to
+canonical form, keeping the fragment. Expo screen addresses such as `/task-editor` stay on the
+Expo host. On the Vite host they redirect to the canonical `/tasks?…` path, which fixes the
+sign-in return loss in the trace above. A record link that also carries view state, such as
+`/tasks?view=today&task=<id>`, is kept as written.
+
+[`apps/mobile/src/navigation/dispatch.ts`](../../apps/mobile/src/navigation/dispatch.ts) is the
+single dispatch point. `owns(path, search)` combines the exact-path allowlist with the four
+feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
+`owns`. To switch a route, edit this module, its inventory row and its parity case together.
+
+Parameter round-trip matrix. Every row is a test in
+[`destination.test.ts`](../../packages/client-features/src/navigation/destination.test.ts), and the
+dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigation/dispatch.test.ts).
+
+| Family | Canonical (parse → serialize is identical) | Legacy → canonical | Invalid → recovery | Server link and Expo dispatch |
+| --- | --- | --- | --- | --- |
+| Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **kept on web** because Expo has no archived-container view |
+| Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **kept on web** because the guard rejects `follow`. Calendar can switch it in `owns` |
+| Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
+| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): canonical, **kept on web** in the browser; iPhone opens `/finance-transaction` |
+| Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
+| Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
+| Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |
+
+Sign-in return: `navigationReturnTarget` keeps `authenticationDestination`'s safety rules, and
+the web adapter test checks they agree. It returns typed destinations in canonical form with
+their fragment, invalid ones as their recovery, and unmodeled or view-state forms exactly as
+written. `staleDestinationRecovery` sends a 403, 404 or 410 record to the same view without the
+record, with a notice.
+
 ## Browser route and release matrix
 
 Use this table when choosing which screen to edit. **Local** means the browser opened from

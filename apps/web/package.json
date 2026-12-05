@@ -30,6 +30,7 @@
     "@fontsource-variable/geist": "^5.3.0",
     "@hono/node-server": "2.1.6",
     "@personal-os/api-client": "workspace:*",
+    "@personal-os/client-features": "workspace:*",
     "@personal-os/domain": "workspace:*",
     "@personal-os/ui": "workspace:*",
     "@tanstack/react-query": "^5.83.0",

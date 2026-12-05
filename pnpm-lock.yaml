@@ -195,6 +195,9 @@ importers:
       '@personal-os/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@personal-os/client-features':
+        specifier: workspace:*
+        version: link:../../packages/client-features
       '@personal-os/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -337,6 +340,9 @@ importers:
       '@personal-os/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@personal-os/client-features':
+        specifier: workspace:*
+        version: link:../../packages/client-features
       '@personal-os/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -470,6 +476,15 @@ importers:
 
   packages/api-client:
     dependencies:
+      '@personal-os/domain':
+        specifier: workspace:*
+        version: link:../domain
+
+  packages/client-features:
+    dependencies:
+      '@personal-os/api-client':
+        specifier: workspace:*
+        version: link:../api-client
       '@personal-os/domain':
         specifier: workspace:*
         version: link:../domain

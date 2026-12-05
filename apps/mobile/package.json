@@ -7,6 +7,7 @@
     "@expo/metro-runtime": "~58.0.17",
     "@expo/ui": "~58.0.27",
     "@personal-os/api-client": "workspace:*",
+    "@personal-os/client-features": "workspace:*",
     "@personal-os/domain": "workspace:*",
     "@personal-os/web": "workspace:*",
     "@tanstack/react-query": "^5.101.2",

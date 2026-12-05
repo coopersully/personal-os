@@ -27,6 +27,7 @@ function moduleArgument(node) {
 
 const clientPackages = new Set([
   "@personal-os/api-client",
+  "@personal-os/client-features",
   "@personal-os/domain",
   "@personal-os/ui",
 ]);

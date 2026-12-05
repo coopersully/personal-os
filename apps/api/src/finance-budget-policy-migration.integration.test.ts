@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { evaluateFinanceBudgetPolicy } from "./finance/budget-policy-evaluator.js";
 import { migrationsWithout } from "./test-migrations.js";
@@ -18,7 +19,7 @@ describe.sequential("budget policy management migration", () => {
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
-    const folder = resolve(process.cwd(), "packages/database/migrations");
+    const folder = historicalMigrations();
     const prior = await migrationsWithout(
       folder,
       "personal-os-budget-policy-",

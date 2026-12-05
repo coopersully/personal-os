@@ -3,9 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { planBaselineMigrations } from "../../packages/database/src/baseline-ledger.ts";
 import { backup, restore, run } from "./commands.mjs";
 import { privateFile, writePrivate } from "./safety.mjs";
-import { taskRepairPlan, taskRepairStatement } from "./task-repair.mjs";
 import { unseal } from "./unseal.mjs";
 
 // Database tools only. Never start API, MCP, schedulers or provider clients on a
@@ -88,17 +88,8 @@ export async function rehearse(dump, destination, image, revision, sourcePath, b
       "--",
       "packages/database/migrations",
     ]);
-    const latest = await postgres([
-      "psql",
-      "-U",
-      "personal_os",
-      "-d",
-      "personal_os",
-      "-Atc",
-      "SELECT coalesce(max(created_at),0) FROM drizzle.__drizzle_migrations;",
-    ]);
-    if (!/^\d+$/.test(latest)) throw new Error("Invalid restored migration ledger.");
     const migrations = join(repository, "packages/database/migrations");
+    const archive = JSON.parse(readFileSync(join(migrations, "previous-ledger.json"), "utf8"));
     const journal = JSON.parse(readFileSync(join(migrations, "meta/_journal.json"), "utf8"));
     const ledger = JSON.parse(
       await postgres([
@@ -108,53 +99,35 @@ export async function rehearse(dump, destination, image, revision, sourcePath, b
         "-d",
         "personal_os",
         "-Atc",
-        "SELECT coalesce(json_agg(t),'[]') FROM (SELECT hash,created_at FROM drizzle.__drizzle_migrations) t;",
+        "SELECT coalesce(json_agg(t ORDER BY id),'[]') FROM (SELECT id,hash,created_at::text FROM drizzle.__drizzle_migrations) t;",
       ]),
     );
-    const taskListsExist = await postgres([
-      "psql",
-      "-U",
-      "personal_os",
-      "-d",
-      "personal_os",
-      "-Atc",
-      "SELECT to_regclass('public.task_lists') IS NOT NULL;",
-    ]);
-    const repair = taskRepairPlan(journal, ledger, taskListsExist === "t", (tag) =>
-      readFileSync(join(migrations, `${tag}.sql`), "utf8"),
-    );
+    const files = journal.entries.map((entry) => {
+      if (!/^[0-9a-z_]+$/.test(entry.tag)) throw new Error("Invalid migration tag.");
+      const source = readFileSync(join(migrations, `${entry.tag}.sql`), "utf8");
+      return {
+        tag: entry.tag,
+        createdAt: entry.when,
+        hash: createHash("sha256").update(source).digest("hex"),
+        source,
+      };
+    });
+    const { initialState, appliedCount } = planBaselineMigrations(ledger, archive.entries, files);
+    if (initialState === "fresh")
+      throw new Error("A production restore rehearsal requires a tracked migration ledger.");
+    const pending = files.slice(Math.max(appliedCount, 1));
     writePrivate(
       join(root, "migration-gap.json"),
       JSON.stringify(
-        {
-          repair: repair?.tag ?? null,
-          missing: journal.entries
-            .filter(
-              (entry) =>
-                !ledger.some(
-                  (row) =>
-                    row.hash ===
-                    createHash("sha256")
-                      .update(readFileSync(join(migrations, `${entry.tag}.sql`)))
-                      .digest("hex"),
-                ),
-            )
-            .map((entry) => entry.tag),
-        },
+        { initialState, baseline: files[0].tag, pending: pending.map((entry) => entry.tag) },
         null,
         2,
       ),
     );
-    const pending = journal.entries.filter((entry) => entry.when > Number(latest));
     const pendingSql = join(root, "pending-migrations.sql");
     writePrivate(
       pendingSql,
-      `BEGIN;\n${taskRepairStatement(repair)}\n${pending
-        .map((entry) => {
-          if (!/^[0-9a-z_]+$/.test(entry.tag)) throw new Error("Invalid migration tag.");
-          return readFileSync(join(migrations, `${entry.tag}.sql`), "utf8");
-        })
-        .join("\n")}\nROLLBACK;`,
+      `BEGIN;\n${pending.map((entry) => entry.source).join("\n")}\nROLLBACK;`,
     );
     await postgres(["psql", "-v", "ON_ERROR_STOP=1", "-U", "personal_os", "-d", "personal_os"], {
       input: pendingSql,

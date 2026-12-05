@@ -2505,7 +2505,7 @@ export const executionPolicySettings = pgTable(
 export const financeAccounts = pgTable(
   "finance_accounts",
   {
-    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(1n),
+    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -2778,12 +2778,12 @@ export const financeMerchantAliases = pgTable(
 export const financeTransactions = pgTable(
   "finance_transactions",
   {
-    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(1n),
+    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
     reimbursementRelationshipRevision: bigint("reimbursement_relationship_revision", {
       mode: "bigint",
     })
       .notNull()
-      .default(1n),
+      .default(sql`1`),
     reimbursementRelationshipState: jsonb("reimbursement_relationship_state")
       .$type<unknown[]>()
       .notNull()
@@ -3137,8 +3137,8 @@ export const financeReviewCases = pgTable(
       .$type<import("@personal-os/domain").FinanceReviewActionState>()
       .notNull()
       .default({ state: "absent" }),
-    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull().default(0n),
-    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(1n),
+    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull().default(sql`0`),
+    contextualRevision: bigint("contextual_revision", { mode: "bigint" }).notNull().default(sql`1`),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
@@ -5518,8 +5518,8 @@ export const financeContextualQuestions = pgTable(
     reviewCaseId: uuid("review_case_id").notNull(),
     transactionId: uuid("transaction_id").notNull(),
     accountId: uuid("account_id").notNull(),
-    workRevision: bigint("work_revision", { mode: "bigint" }).notNull().default(1n),
-    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull().default(1n),
+    workRevision: bigint("work_revision", { mode: "bigint" }).notNull().default(sql`1`),
+    actionRevision: bigint("action_revision", { mode: "bigint" }).notNull().default(sql`1`),
     accountRevision: bigint("account_revision", { mode: "bigint" }).notNull(),
     transactionRevision: bigint("transaction_revision", { mode: "bigint" }).notNull(),
     reviewRevision: bigint("review_revision", { mode: "bigint" }).notNull(),
@@ -6087,7 +6087,7 @@ export const financeConversations = pgTable(
     userId: uuid("user_id")
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
-    nextSequence: bigint("next_sequence", { mode: "bigint" }).notNull().default(0n),
+    nextSequence: bigint("next_sequence", { mode: "bigint" }).notNull().default(sql`0`),
   },
   (table) => [check("finance_conversations_sequence_check", sql`${table.nextSequence} >= 0`)],
 );
@@ -6219,7 +6219,9 @@ export const financeConversationReadCursors = pgTable(
     userId: uuid("user_id")
       .primaryKey()
       .references(() => users.id, { onDelete: "cascade" }),
-    readThroughSequence: bigint("read_through_sequence", { mode: "bigint" }).notNull().default(0n),
+    readThroughSequence: bigint("read_through_sequence", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -6408,7 +6410,7 @@ export const financeMaintenanceExecutionBindings = pgTable(
     submissionFingerprint: text("submission_fingerprint").notNull(),
     originalActorId: uuid("original_actor_id").notNull(),
     currentActorId: uuid("current_actor_id").notNull(),
-    bindingRevision: bigint("binding_revision", { mode: "bigint" }).notNull().default(1n),
+    bindingRevision: bigint("binding_revision", { mode: "bigint" }).notNull().default(sql`1`),
     authorizationConnectionId: uuid("authorization_connection_id").notNull(),
     automationScheduleId: uuid("automation_schedule_id").notNull(),
     protocolVersion: text("protocol_version").notNull(),

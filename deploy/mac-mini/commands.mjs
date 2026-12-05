@@ -349,6 +349,11 @@ export async function repairTasks(runtime, acknowledgement) {
   const migrations = resolve(
     new URL("../../packages/database/migrations", import.meta.url).pathname,
   );
+  const archivePath = join(migrations, "previous-ledger.json");
+  if (existsSync(archivePath)) {
+    const { commit } = JSON.parse(readFileSync(archivePath, "utf8"));
+    throw new Error(`Run historical task repair from the archived checkout at ${commit}.`);
+  }
   const journal = JSON.parse(readFileSync(join(migrations, "meta/_journal.json"), "utf8"));
   const ledger = JSON.parse(
     await query(

@@ -81,8 +81,8 @@ operational ledger.
 | `API_SHUTDOWN_TIMEOUT_MS` | Bounded API quiesce budget in milliseconds; production uses `105000` within the 120-second Compose stop grace period |
 | `ALLOWED_ORIGINS` | Comma-separated browser and Tauri origins |
 | `APP_ENCRYPTION_KEY` | Base64-encoded 32-byte key for OAuth credentials |
-| `GOOGLE_CLIENT_ID` | Google OAuth client ID; required in production and injected from Parameter Store |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret; required in production and injected from Parameter Store |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID; required in the private Mac production configuration |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret; required in the private Mac production configuration |
 | `GOOGLE_REDIRECT_URI` | Exact registered Google OAuth callback |
 | `GOOGLE_GMAIL_PUSH_ENABLED` | Independent Gmail push gate; defaults off and fails closed unless every Pub/Sub value below is present |
 | `GOOGLE_GMAIL_PUBSUB_TOPIC` | Fully qualified Gmail watch topic (`projects/.../topics/...`) |
@@ -104,9 +104,6 @@ operational ledger.
 | `MCP_PUBLIC_URL` | Canonical public MCP origin, for example `https://mcp.example.com` |
 | `MCP_RESOURCE_URL` | Canonical MCP resource URI, normally `https://mcp.example.com/mcp` |
 | `MCP_INTERNAL_SECRET` | Random 32+ character secret shared only by the API and MCP containers |
-| `AGENT_SKILL_SOURCE_URL` | Optional public source override for the nohmi setup compatibility reference. Blank derives the versioned website URL from `APP_BASE_URL`; an override must contain the configured immutable revision. |
-| `AGENT_SKILL_VERSION` | Semantic version advertised for the exact optional setup reference |
-| `AGENT_SKILL_REVISION` | Immutable source identifier embedded in `AGENT_SKILL_SOURCE_URL`, such as a Git commit or release digest |
 | `REGISTRATION_MODE` | Must be `invite` in production; the API refuses to boot in open mode |
 | `OWNER_EMAILS` | Comma-separated email addresses allowed to issue invitations |
 | `X_CLIENT_ID` | X OAuth 2.0 client ID |
@@ -165,8 +162,6 @@ The public MCP endpoint publishes protected-resource metadata and directs client
 
 The authenticated connection-guide API derives its MCP URL from
 `MCP_RESOURCE_URL` and its optional skill-reference link from
-`APP_BASE_URL` plus the checked release path when `AGENT_SKILL_SOURCE_URL` is
-blank. It publishes `AGENT_SKILL_VERSION` and `AGENT_SKILL_REVISION` beside that
 link and refuses an override that does not contain its revision. The web build
 copies the repository-owned skill tree to
 `/skills/nohmi-setup/v0.3.0/`, with `SKILL.md` as the advertised entrypoint. A
@@ -186,7 +181,6 @@ for every release.
 ### Upgrade an explicit setup override
 
 If an environment still specifies a retired official guide, clear
-`AGENT_SKILL_SOURCE_URL`, `AGENT_SKILL_VERSION`, and `AGENT_SKILL_REVISION`
 from its deployment environment before starting the API. With those overrides
 unset, the API derives the guide URL from the canonical `APP_BASE_URL` and
 uses the release identity in the checked manifest. The current revision is

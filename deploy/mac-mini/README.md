@@ -183,6 +183,12 @@ still contains unpreserved writes. `rehearse.mjs` also accepts recovery backups;
 its optional final argument is an age identity path for exercising local
 backup/encryption/decryption before a second empty-target restore.
 
+A restore rehearsal against the active schema baseline validates the archived
+ledger, then runs any later pending SQL in a transaction that is rolled back.
+For a backup predating the baseline boundary, use the immutable release and task
+repair documented in the [migration policy](../../docs/engineering/database-migrations.md)
+to finish that historical chain in a disposable rehearsal first.
+
 ## Operations and remaining gates
 
 `status` is read-only. `start` requires previous activation; `stop` selects exact

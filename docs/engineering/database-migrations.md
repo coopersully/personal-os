@@ -27,6 +27,33 @@ shared, preview, staging, or production database, it is immutable. Add a new
 migration for every correction; never edit, delete, reorder, or renumber an
 applied/published migration or its journal entry.
 
+### PostgreSQL 17 schema baseline
+
+Cooper approved the naming-cutover archive on December 4, 2026. The database
+maintainers own this one-time archive of the original migration directory through
+[release `a5c6f62c`](https://github.com/coopersully/personal-os/tree/a5c6f62cbdae65fc61472197095ca71663b42ba6/packages/database/migrations).
+The commit preserves the SQL, hashes, snapshots and original journal ordering.
+Tests for migrations in that release read the exact committed files. The exception
+covers only that archive and ends when the verified baseline is deployed.
+New active migrations follow the append-only rule.
+
+The new baseline contains the public schema built by that history on PostgreSQL 17.
+It runs only on a database with an empty public schema and no migration rows.
+The complete 166-entry archived ledger and the documented 162-entry production
+ledger both qualify for adoption. The four absent entries in production represent
+reconciled parallel task and Finance changes. Active source keeps the historical
+hashes and timestamps so startup can validate either form before appending a
+baseline receipt. Existing history and application rows are preserved. An
+unrecognized or incomplete history fails closed. Finish the archived release in
+an isolated rehearsal before moving that database to the current release.
+
+The baseline receipt uses the first timestamp after the terminal archived
+migration. The previous deployed API can read the database during rollback
+because the receipt adds no application tables or columns to an adopted database.
+Keep the normal single migration-capable writer and use the controller's
+encrypted pre-switch backup. Concurrent baseline startup in a disposable
+database is covered by an advisory transaction lock.
+
 Feature branches resolve numbering while catching up with `main`. The migration
 journal is integration-owned, so coordinate conflicts rather than independently
 rewriting its history.

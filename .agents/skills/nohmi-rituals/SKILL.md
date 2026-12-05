@@ -43,7 +43,7 @@ the earlier full-viewport ritual, the 30-second skip hold and streak warnings. T
 in NOH-59 changes that and must update the master design in the same change when it ships. Don't
 copy the older behavior into new surfaces; don't claim the new behavior shipped until the
 [implementation log](../../../docs/product/implementation-log.md) says so. The
-[rituals plan](../../../docs/superpowers/plans/2026-09-29-morning-night-rituals.md) records how the
+[rituals plan](../../../docs/implementation/plans/2026-09-29-morning-night-rituals.md) records how the
 original ritual was built.
 
 ## Designing a ritual or Today change

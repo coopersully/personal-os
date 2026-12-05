@@ -46,7 +46,7 @@ export function AgentWaitStatus({
           }}
         />
         <Text style={{ color: theme.secondary, fontSize: 13 }}>
-          {thinking ? "Agent is thinking…" : "Waiting for your agent…"}
+          {thinking ? "Agent is thinking…" : "Queued for your agent"}
         </Text>
       </View>
       {nextCheck && <Text style={{ color: theme.secondary, fontSize: 12 }}>{nextCheck}</Text>}

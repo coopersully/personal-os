@@ -116,6 +116,7 @@ export type NormalizedRemoteMailThread = {
   mailboxIds: string[];
   messages?: Array<{
     attachments: MailAttachment[];
+    bodyHtml?: string;
     bodyText: string;
     cc: MailAddress[];
     from: MailAddress;
@@ -267,6 +268,11 @@ export type GoogleConnector = {
     redirectUri?: string,
   ) => Promise<GoogleCredentials>;
   getProfile: (credentials: GoogleCredentials) => Promise<CredentialResult<ProviderProfile>>;
+  readMailThread?: (
+    credentials: GoogleCredentials,
+    remoteThreadId: string,
+    operation?: ProviderOperationOptions,
+  ) => Promise<CredentialResult<NormalizedRemoteMailThread | null>>;
   getMailThreadState?: (
     credentials: GoogleCredentials,
     remoteThreadId: string,
@@ -331,6 +337,11 @@ export type GoogleConnector = {
 };
 
 export type ICloudConnector = {
+  readMailHtml?: (
+    credentials: ICloudCredentials,
+    messageId: string,
+    operation?: ProviderOperationOptions,
+  ) => Promise<string>;
   downloadMailAttachment?: (
     credentials: ICloudCredentials,
     messageId: string,

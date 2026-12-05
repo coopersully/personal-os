@@ -314,6 +314,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
+import { FinanceConversationPage } from "@/features/finances/conversation-page";
+import { MailChatPane } from "@/features/mail/chat-pane";
+import { ManagedMailPage } from "@/features/mail/managed-page";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
 import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
@@ -1225,6 +1228,8 @@ function AuthenticatedApp({ user }: { user: User }) {
   const sidebarState = sidebarWidth === collapsedSidebarWidth ? "collapsed" : "expanded";
   const location = useLocation();
   const shellPathname = normalizeShellPathname(location.pathname);
+  const isMailInbox =
+    shellPathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
   const activeWorkspace = workspaceForPath(location.pathname);
   const sectionOwner = activeWorkspace?.id ?? "settings";
@@ -1488,7 +1493,7 @@ function AuthenticatedApp({ user }: { user: User }) {
         />
         <WorkspaceLayout
           contentMode={
-            !navigationSection && !isMessageView && (isCalendarWorkspace || sidebarMode === "mail")
+            !navigationSection && !isMessageView && (isCalendarWorkspace || isMailInbox)
               ? "panes"
               : "page"
           }
@@ -1600,7 +1605,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           }
         >
           <main
-            className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && shellPathname === "/mail" ? " content--mail" : ""}`}
+            className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
             id="main-content"
             data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
           >
@@ -1661,12 +1666,23 @@ function AuthenticatedApp({ user }: { user: User }) {
             </div>
           </main>
         </WorkspaceLayout>
-        {!isMessageView && (
+        {!isMessageView && shellPathname !== "/finances/chat" && (
           <AgentChatPane
+            workspace={sectionOwner}
             triggerTarget={chatTriggerTarget}
-            content={expoWorkspace?.manager()}
+            content={
+              sectionOwner === "mail" ? (
+                <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+              ) : sectionOwner === "finances" ? (
+                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                  <FinanceConversationPage key={user.id} ownerId={user.id} />
+                </div>
+              ) : (
+                expoWorkspace?.manager()
+              )
+            }
             demo={isLocalChatDemo(user.email)}
-            key={user.id}
+            key={`${user.id}:${sectionOwner === "finances" ? "finances" : "default"}`}
             userId={user.id}
             timeZone={user.planningTimezone}
           />
@@ -1760,7 +1776,27 @@ function WorkspaceRoutes({
           key={workspace}
           path={`/${workspace}/decisions`}
           element={
-            isLocalChatDemo(user.email) ? (
+            workspace === "mail" ? (
+              <>
+                <ManagedMailPage
+                  view="decisions"
+                  inactiveFallback={
+                    isLocalChatDemo(user.email) ? null : <Navigate replace to="/mail?review=open" />
+                  }
+                />
+                {isLocalChatDemo(user.email) ? (
+                  <DemoDecisions
+                    userId={user.id}
+                    timeZone={user.planningTimezone}
+                    workspace="mail"
+                  />
+                ) : (
+                  <ShadcnButton asChild variant="ghost">
+                    <Link to="/mail?review=open">Review Mail rules and other requests</Link>
+                  </ShadcnButton>
+                )}
+              </>
+            ) : isLocalChatDemo(user.email) ? (
               <DemoDecisions
                 key={user.id}
                 userId={user.id}

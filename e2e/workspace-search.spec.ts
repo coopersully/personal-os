@@ -5,6 +5,7 @@ import type {
 } from "../packages/domain/src/workspace-settings.js";
 import { renderer } from "./renderer.js";
 import { selectSetting } from "./settings-controls.js";
+import { fixtureWeather } from "./weather-fixtures.js";
 import { revealWorkspaceOptions } from "./workspace-header-controls.js";
 
 async function preserveWorkspacePreferences(
@@ -888,6 +889,7 @@ async function expectFloatingActionInWorkspace(control: Locator) {
 }
 
 async function signInForFinanceControls(page: Page) {
+  await fixtureWeather(page);
   await page.goto("/login");
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
@@ -1001,6 +1003,7 @@ test("Finance consolidates route controls and remembers the cash flow view", asy
         .getByRole("button", { name: "Add account", exact: true });
       await expectFloatingActionInWorkspace(create);
       if (!isMobile) {
+        await header.getByRole("button", { name: "Open agent chat" }).click();
         const chat = page.getByRole("complementary", { name: "Agent chat" });
         const resize = chat.getByRole("separator", { name: "Resize agent chat" });
         const before = await create.boundingBox();

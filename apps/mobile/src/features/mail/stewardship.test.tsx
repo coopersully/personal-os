@@ -12,9 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
-import { snoozedScope } from "./logic";
 import { MailReader } from "./reader";
-import { MailThreadList } from "./thread-list";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -123,7 +121,6 @@ vi.mock("../auth/context", () => ({
 }));
 
 const ONE = "11111111-1111-4111-8111-111111111111";
-const ELSEWHERE = "22222222-2222-4222-8222-222222222222";
 const summary = (id: string, patch: Partial<MailThreadSummary> = {}): MailThreadSummary => ({
   accountId: "33333333-3333-4333-8333-333333333333",
   from: { name: "Maya Chen", address: "maya@example.test" },
@@ -296,152 +293,17 @@ function expectNoInlineResult() {
 }
 const listed = { name: /Maya Chen/ };
 
-it("lists what needs you above the inbox, current items only and the most important first", async () => {
-  h.attention.mockResolvedValue([
-    item("low", "Newsletter choice", { importance: "low" }),
-    item("old", "Expired request", { expiresAt: "2020-01-01T00:00:00.000Z" }),
-    item("run", "Mail run finished", { kind: "run_summary", importance: "critical" }),
-    item("fare", "Approve the fare", { importance: "critical" }),
-    item("note", "A note without a conversation", {
-      relatedEntityType: null,
-      relatedEntityId: null,
-    }),
-  ]);
-  render(wrap(<InboxRoute />));
-
-  expect(await screen.findByRole("heading", { name: "Needs you" })).toBeTruthy();
-  expect(h.attention).toHaveBeenCalledExactlyOnceWith({
-    domain: "mail",
-    status: "open",
-    limit: 100,
-  });
-  const titles = screen
-    .getAllByText(/^(Approve the fare|Newsletter choice|A note without a conversation)$/)
-    .map((node) => node.textContent);
-  expect(titles).toEqual([
-    "Approve the fare",
-    "A note without a conversation",
-    "Newsletter choice",
-  ]);
-  expect(screen.getByText("Approve the fare summary")).toBeTruthy();
-  expect(screen.getByText("Critical")).toBeTruthy();
-  expect(screen.queryByText("Expired request")).toBeNull();
-  expect(screen.queryByText("Mail run finished")).toBeNull();
-  // An item that is not about a conversation has nothing to open.
-  expect(screen.queryByRole("button", { name: /A note without a conversation/ })).toBeNull();
-  expect(h.toast.error).not.toHaveBeenCalled();
-});
-
-it("keeps the first three in view until asked for the rest", async () => {
-  h.attention.mockResolvedValue(
-    ["One", "Two", "Three", "Four", "Five"].map((title, index) =>
-      item(title, `Item ${title}`, { updatedAt: `2026-11-09T08:00:0${9 - index}.000Z` }),
-    ),
-  );
-  render(wrap(<InboxRoute />));
-
-  await screen.findByText("Item Three");
-  expect(screen.queryByText("Item Four")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Show all 5" }));
-  expect(screen.getByText("Item Five")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Show all 5" })).toBeNull();
-});
-
-it("shows no section when nothing needs you, when the read fails, or outside the inbox", async () => {
-  const first = render(wrap(<InboxRoute />));
-  await screen.findByRole("button", listed);
-  await waitFor(() => expect(h.attention).toHaveBeenCalledOnce());
-  expect(screen.queryByRole("heading", { name: "Needs you" })).toBeNull();
-  first.unmount();
-  client.clear();
-
-  h.attention.mockRejectedValue(new Error("offline"));
-  const second = render(wrap(<InboxRoute />));
-  await screen.findByRole("button", listed);
-  await waitFor(() => expect(h.attention).toHaveBeenCalledTimes(2));
-  expect(screen.queryByRole("heading", { name: "Needs you" })).toBeNull();
-  // The inbox stays usable; only an explicit refresh reports this read.
-  expect(h.toast.error).not.toHaveBeenCalled();
-  second.unmount();
-  client.clear();
-
-  h.attention.mockResolvedValue([item("fare", "Approve the fare")]);
-  render(wrap(<MailThreadList scope={snoozedScope} />));
-  await screen.findByRole("button", listed);
-  expect(h.attention).toHaveBeenCalledTimes(2);
-  expect(screen.queryByRole("heading", { name: "Needs you" })).toBeNull();
-});
-
-it("steps aside for a selection and for search results", async () => {
-  h.attention.mockResolvedValue([item("fare", "Approve the fare")]);
-  const view = render(wrap(<InboxRoute />));
-  await screen.findByRole("heading", { name: "Needs you" });
-
-  fireEvent.contextMenu(screen.getByRole("button", listed));
-  expect(screen.getByText("1 selected")).toBeTruthy();
-  expect(screen.queryByRole("heading", { name: "Needs you" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("heading", { name: "Needs you" })).toBeTruthy();
-
-  h.params = { mailSearch: "agenda" };
-  view.rerender(wrap(<InboxRoute />));
-  await screen.findByText("Results for “agenda”");
-  expect(screen.queryByRole("heading", { name: "Needs you" })).toBeNull();
-});
-
-it("opens a listed conversation from its row without another read", async () => {
+it("keeps decisions out of the inbox and opens the tapped conversation", async () => {
   h.attention.mockResolvedValue([item("fare", "Approve the fare")]);
   render(wrap(<InboxRoute />));
-  await screen.findByRole("button", listed);
-
-  fireEvent.click(await screen.findByRole("button", { name: /Approve the fare/ }));
-
+  const row = await screen.findByRole("button", listed);
+  expect(h.attention).not.toHaveBeenCalled();
+  expect(screen.queryByText("Needs you")).toBeNull();
+  expect(screen.queryByText("Approve the fare")).toBeNull();
+  fireEvent.click(row);
   const reader = await screen.findByRole("dialog");
-  expect(within(reader).getByRole("heading", { name: "Board packet" })).toBeTruthy();
   expect(await within(reader).findByText("Please review before Thursday.")).toBeTruthy();
   expect(h.thread).not.toHaveBeenCalled();
-  expect(h.toast.loading).not.toHaveBeenCalled();
-});
-
-it("reads a conversation the inbox has not listed, and says so when it is gone", async () => {
-  h.attention.mockResolvedValue([item("fare", "Approve the fare", { relatedEntityId: ELSEWHERE })]);
-  h.thread.mockResolvedValueOnce({
-    ...summary(ELSEWHERE, { subject: "Fare approval" }),
-    bodyText: "Never kept",
-    remoteThreadId: "remote",
-    to: [],
-  });
-  render(wrap(<InboxRoute />));
-
-  fireEvent.click(await screen.findByRole("button", { name: /Approve the fare/ }));
-
-  const reader = await screen.findByRole("dialog");
-  expect(within(reader).getByRole("heading", { name: "Fare approval" })).toBeTruthy();
-  expect(h.thread).toHaveBeenCalledExactlyOnceWith(ELSEWHERE);
-  expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Opening conversation…", {
-    id: "mail-open-owner",
-  });
-  expect(h.toast.dismiss).toHaveBeenCalledWith("mail-open-owner");
-  fireEvent.click(within(reader).getByRole("button", { name: "Close" }));
-
-  h.thread.mockRejectedValueOnce(rejection(404));
-  fireEvent.click(screen.getByRole("button", { name: /Approve the fare/ }));
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "This conversation is no longer available.",
-      { id: "mail-open-owner" },
-    ),
-  );
-  h.thread.mockRejectedValueOnce(new Error("offline"));
-  fireEvent.click(screen.getByRole("button", { name: /Approve the fare/ }));
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenLastCalledWith(
-      "Couldn’t open this conversation. Check your connection and try again.",
-      { id: "mail-open-owner" },
-    ),
-  );
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expectNoInlineResult();
 });
 
 const openReader = async () => {

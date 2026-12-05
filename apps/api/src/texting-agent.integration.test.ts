@@ -277,7 +277,11 @@ describe.sequential("Texting agent lifecycle", () => {
     true,
   ])("keeps in-app replies in the conversation with SMS enabled=%s", async (smsEnabled) => {
     const f = await fixture(smsEnabled);
-    const message = { id: crypto.randomUUID(), text: "What is on my calendar?" };
+    const message = {
+      id: crypto.randomUUID(),
+      text: "Which email needs a reply?",
+      workspace: "mail" as const,
+    };
     await f.service.postMessage(f.human, message);
     if (smsEnabled) {
       current = new Date(current.getTime() + 1000);
@@ -290,6 +294,7 @@ describe.sequential("Texting agent lifecycle", () => {
     const invocationId = crypto.randomUUID();
     const batch = await f.service.claim(f.agent, run.id, { invocationId });
     expect(batch.messages.map((input) => input.id)).toEqual([message.id]);
+    expect(batch.messages[0]?.workspaces).toEqual(["mail"]);
     await f.service.checkpoint(f.agent, run.id, {
       invocationId,
       annotations: [{ messageId: message.id, workspaces: ["calendar"] }],
@@ -297,7 +302,7 @@ describe.sequential("Texting agent lifecycle", () => {
     });
     const reply = {
       invocationId,
-      body: "Lunch at noon.",
+      body: "Your calendar invite needs a reply.",
       workspaces: ["calendar"],
       replyToMessageIds: [message.id],
     };
@@ -314,6 +319,8 @@ describe.sequential("Texting agent lifecycle", () => {
         deliveredAt: now(),
       },
     ]);
+    const history = await f.texting.conversation(f.human, "UTC", { limit: 50, workspace: "mail" });
+    expect(history.messages.map((m) => m.text)).toEqual([message.text, reply.body]);
     expect(f.twilio.sendMessage).not.toHaveBeenCalled();
     expect((await f.service.status(f.human)).verifiedAt).toBe(now().toISOString());
     if (smsEnabled) {

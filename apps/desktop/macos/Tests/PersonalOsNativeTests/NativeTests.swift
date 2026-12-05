@@ -480,6 +480,44 @@ extension NativeTests {
     XCTAssertEqual(newCredential, currentToken)
     XCTAssertEqual(store.read()?.identity, replacement.identity)
   }
+  func testLogoutDrainsAnOldWidgetWriteThatAlreadyReadItsSnapshot() throws {
+    let (directory, store) = try temporaryStore()
+    let priorCache = directory.appendingPathComponent("personal-os-widget-v1.json")
+    let priorLock = directory.appendingPathComponent("previous-widget.lock")
+    try store.write(snapshot())
+    try JSONEncoder().encode(snapshot()).write(to: priorCache)
+
+    let oldRead = expectation(description: "older widget read while holding its lock")
+    let oldWrote = expectation(description: "older widget tried to write its pre-logout data")
+    let logoutFinished = expectation(description: "logout finished after the old reader drained")
+    DispatchQueue.global().async {
+      let descriptor = Darwin.open(priorLock.path, O_CREAT | O_RDWR, 0o600)
+      guard descriptor >= 0 else { return XCTFail("could not create test predecessor lock") }
+      defer { Darwin.close(descriptor) }
+      guard flock(descriptor, LOCK_EX) == 0 else { return XCTFail("could not acquire test predecessor lock") }
+      defer { flock(descriptor, LOCK_UN) }
+      guard let earlier = try? Data(contentsOf: priorCache) else { return XCTFail("missing old test snapshot") }
+      oldRead.fulfill()
+      for _ in 0..<100 where FileManager.default.fileExists(atPath: priorCache.path) {
+        Thread.sleep(forTimeInterval: 0.01)
+      }
+      XCTAssertFalse(FileManager.default.fileExists(atPath: priorCache.path))
+      do {
+        try earlier.write(to: priorCache, options: .atomic)
+        oldWrote.fulfill()
+      } catch { XCTFail(error.localizedDescription) }
+    }
+    wait(for: [oldRead], timeout: 2)
+    DispatchQueue.global().async {
+      do {
+        try store.clear()
+        logoutFinished.fulfill()
+      } catch { XCTFail(error.localizedDescription) }
+    }
+    wait(for: [oldWrote, logoutFinished], timeout: 3, enforceOrder: true)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: priorCache.path))
+    XCTAssertNil(store.read())
+  }
   func testRevokedWidgetSessionDoesNotClearReplacementAccountOrToken() throws {
     let (_, store) = try temporaryStore()
     let original = snapshot()

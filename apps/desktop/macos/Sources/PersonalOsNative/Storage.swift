@@ -155,9 +155,8 @@ struct WidgetSnapshotFileStore {
   var url: URL { container.appendingPathComponent("personal-os-widget-v2.json") }
   private var lockURL: URL { container.appendingPathComponent("personal-os-widget.lock") }
 
-  private func previousSnapshots() throws -> [URL] {
-    let suffix = "-widget-v1.json"
-    return try FileManager.default.contentsOfDirectory(at: container, includingPropertiesForKeys: nil)
+  private func versionedFiles(suffix: String) throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(at: container, includingPropertiesForKeys: nil)
       .filter { file in
         let name = file.lastPathComponent
         guard name.hasSuffix(suffix) else { return false }
@@ -166,6 +165,48 @@ struct WidgetSnapshotFileStore {
           $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-")
         }
       }
+      .sorted { $0.lastPathComponent < $1.lastPathComponent }
+  }
+
+  private func retirePreviousSnapshots() throws {
+    let suffix = "-widget-v1.json"
+    // Remove the old read paths first. Any older extension that could republish a cache
+    // already opened its lock before reading one of those paths.
+    for previous in try versionedFiles(suffix: suffix) { try removeIfPresent(previous) }
+
+    var currentLock = stat()
+    guard lstat(lockURL.path, &currentLock) == 0 else {
+      throw NativeError.message("Could not identify current widget storage lock")
+    }
+    var held: [(descriptor: Int32, device: dev_t, inode: ino_t)] = []
+    defer {
+      for lock in held.reversed() {
+        flock(lock.descriptor, LOCK_UN)
+        Darwin.close(lock.descriptor)
+      }
+    }
+    for lock in try versionedFiles(suffix: "-widget.lock") where lock.lastPathComponent != lockURL.lastPathComponent {
+      let descriptor = Darwin.open(lock.path, O_RDWR | O_NOFOLLOW)
+      guard descriptor >= 0 else { throw NativeError.message("Could not retire older widget storage") }
+      var status = stat()
+      guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+        Darwin.close(descriptor)
+        throw NativeError.message("Invalid older widget storage lock")
+      }
+      if (status.st_dev == currentLock.st_dev && status.st_ino == currentLock.st_ino)
+        || held.contains(where: { $0.device == status.st_dev && $0.inode == status.st_ino })
+      {
+        Darwin.close(descriptor)
+        continue
+      }
+      guard flock(descriptor, LOCK_EX) == 0 else {
+        Darwin.close(descriptor)
+        throw NativeError.message("Could not retire older widget storage")
+      }
+      held.append((descriptor, status.st_dev, status.st_ino))
+    }
+    // With earlier readers drained, remove any cache they wrote back before releasing their lock.
+    for previous in try versionedFiles(suffix: suffix) { try removeIfPresent(previous) }
   }
 
   func locked<T>(_ operation: () throws -> T) throws -> T {
@@ -189,9 +230,7 @@ struct WidgetSnapshotFileStore {
     }
     try data.write(to: url, options: .atomic)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    for previous in try previousSnapshots() {
-      try removeIfPresent(previous)
-    }
+    try retirePreviousSnapshots()
   }
   func read() -> NativeSnapshot? { try? locked { readUnlocked() } }
   private func readUnlocked() -> NativeSnapshot? {
@@ -239,10 +278,8 @@ struct WidgetSnapshotFileStore {
   }
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
-    for previous in try previousSnapshots() {
-      try removeIfPresent(previous)
-    }
     try removeIfPresent(url)
+    try retirePreviousSnapshots()
   }
   private func removeIfPresent(_ file: URL) throws {
     do {

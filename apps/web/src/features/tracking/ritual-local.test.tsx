@@ -192,7 +192,8 @@ it("offers signed-out export and discard for both preserved records without prom
   const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   try {
     fireEvent.click(screen.getByRole("button", { name: "Export pending changes" }));
-    const blob = createObjectURL.mock.calls[0][0];
+    const blob = createObjectURL.mock.calls[0]?.[0];
+    if (!blob) throw new Error("Expected a downloadable recovery export");
     const contents = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));

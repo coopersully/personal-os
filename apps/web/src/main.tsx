@@ -1,7 +1,7 @@
 import { registerSW } from "virtual:pwa-register";
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { isDesktopShell, prepareWebDocument, WebRoot } from "./web-root.js";
+import { hasSession } from "@personal-os/api-client/session";
+import { isLandingRequest } from "./public-entry.js";
+import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 
 prepareWebDocument();
 
@@ -26,8 +26,19 @@ async function clearDevelopmentPwaState() {
 const root = document.getElementById("root");
 if (!root) throw new Error("The application root is missing.");
 
-createRoot(root).render(
-  <StrictMode>
-    <WebRoot />
-  </StrictMode>,
-);
+// A visitor without a session at the site root gets the landing page alone. The signed-in
+// application, most of the bundle, loads only when it is needed.
+async function start(container: HTMLElement) {
+  if (
+    isLandingRequest(window.location, isDesktopShell()) &&
+    !(await hasSession(import.meta.env.VITE_API_BASE_URL || window.location.origin))
+  ) {
+    const { mountLanding } = await import("./features/public-site/landing-entry.js");
+    mountLanding(container);
+    return;
+  }
+  const { mountApp } = await import("./app-entry.js");
+  mountApp(container);
+}
+
+void start(root);

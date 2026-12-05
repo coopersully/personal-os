@@ -56,8 +56,11 @@ rule below.
 
 Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
 using the production origin. `public/sitemap.xml` and `public/robots.txt` are maintained by hand;
-add a new public page to the sitemap. Landing images declare their intrinsic size, load lazily below
-the first screen, and the client keeps the prerendered landing on screen while the session check runs.
+add a new public page to the sitemap. Landing images declare their intrinsic size and load lazily below
+the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/me` and, for a visitor
+without a session, mounts `landing-entry.tsx` alone, so the signed-in application bundle (`app-entry.tsx`)
+is never downloaded for the landing page. Every other route, and a signed-in visit to the root, loads the
+application as before.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
 authentication brand panel explain context, tools, and controls in plain language.

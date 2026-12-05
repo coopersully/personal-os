@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { BRAND_PROMISE } from "../../brand.js";
+import { BRAND_LINE } from "../../brand.js";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
 import { Button } from "../../components/ui/button.js";
 import {
@@ -108,7 +108,7 @@ export function PublicSiteLayout({
               <a href="/" aria-label="nohmi home">
                 <PersonalOsBrandMark />
               </a>
-              <p className="max-w-sm text-sm leading-relaxed">{BRAND_PROMISE}</p>
+              <p className="max-w-sm text-sm leading-relaxed">{BRAND_LINE}</p>
             </div>
             <nav
               aria-label="public documentation"

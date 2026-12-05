@@ -1192,7 +1192,7 @@
 }
 .guide-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin-block: 1.5rem;
 }
@@ -1261,12 +1261,11 @@ img.device-screen__capture {
 .site-photo img {
   background: #e9e4da;
 }
-/* Sections below the first screen skip layout and paint until they are near the viewport. */
-.site-workspaces,
-.site-steps,
-.site-pair,
-.site-photo,
-.site-invite {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 40rem;
+@media (min-width: 1024px) {
+  .guide-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .guide-facts:has(> div:nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

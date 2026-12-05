@@ -18,3 +18,21 @@ export {
   taskDestinationReturnTarget,
   taskEditorRoute,
 } from "./destination.js";
+export {
+  completeTaskCommand,
+  isTaskQueryKeyInScope,
+  readTaskInScope,
+  reconcileTaskCompletion,
+  sameTaskQueryScope,
+  TASK_DETAIL_STALE_TIME_MS,
+  type TaskCachePlan,
+  type TaskCompletionClient,
+  type TaskCompletionOutcome,
+  type TaskQueryScope,
+  type TaskReadClient,
+  TaskScopeChangedError,
+  taskCompletionCachePlan,
+  taskDetailQueryOptions,
+  taskQueryKeys,
+  taskQueryScope,
+} from "./query.js";

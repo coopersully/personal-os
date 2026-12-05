@@ -184,7 +184,9 @@ vi.mock("../../components/icons", () => ({
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: () => ({ state: { user: { planningTimezone: h.timezone } } }),
+  useAuth: () => ({
+    state: { status: "signedIn", user: { id: "user-a", planningTimezone: h.timezone } },
+  }),
 }));
 vi.mock("sonner-native", () => ({
   toast: { success: h.success, error: h.error, loading: h.loading },

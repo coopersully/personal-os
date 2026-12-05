@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import {
   createReminderInputSchema,
   createTaskInputSchema,
@@ -25,6 +26,7 @@ import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { TagsField } from "./tags-field";
+import { useTaskQueryScope } from "./task-query";
 import { Action, Choice, confirm, Field, FormBody, Section, State } from "./ui";
 
 type TaskEditorParams = {
@@ -51,16 +53,25 @@ export function TaskEditorRecord({
   const kind = params.kind === "reminder" ? "reminder" : "task";
   const recordIdentity = `${kind}:${params.id ?? "new"}`;
   const [openedRecord, setOpenedRecord] = useState<string | null>(null);
-  const record = useQuery({
-    queryKey: ["tasks", "detail", kind, params.id, params.deleted],
-    enabled: !!params.id,
+  const taskScope = useTaskQueryScope();
+  // Live Task reads use the shared account/server-scoped contract; trash and reminders
+  // keep their local reads until their own contracts move.
+  const sharedTask = kind === "task" && params.deleted !== "1";
+  const taskRead = taskDetailQueryOptions({
+    client: api,
+    currentScope: taskScope.currentScope,
+    scope: taskScope.scope,
+    taskId: sharedTask ? params.id : null,
+  });
+  const record = useQuery<Task | Reminder, Error, Task | Reminder, readonly unknown[]>({
+    queryKey: sharedTask ? taskRead.queryKey : ["tasks", "detail", kind, params.id, params.deleted],
+    enabled: sharedTask ? taskRead.enabled : !!params.id,
     staleTime: 0,
     refetchOnMount: "always",
     queryFn: async () => {
+      if (sharedTask) return taskRead.queryFn();
       if (params.deleted === "1") return loadTrashedRecord(api, kind, params.id as string);
-      return kind === "task"
-        ? api.getTask(params.id as string)
-        : api.getReminder(params.id as string);
+      return api.getReminder(params.id as string);
     },
   });
   useEffect(() => {

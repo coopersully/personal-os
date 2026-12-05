@@ -14,6 +14,7 @@ const publicRoot = join(appRoot, "public");
 const webOnly = new Set([
   "sw.js",
   "about",
+  "manifesto",
   "docs",
   "privacy",
   "terms",

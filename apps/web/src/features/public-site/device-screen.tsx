@@ -1,21 +1,54 @@
 import type { ReactNode } from "react";
 
-const devices = { tasks: "phone", mail: "laptop", calendar: "laptop", finances: "tablet" } as const;
+export type Device = "phone" | "laptop" | "tablet";
+type Workspace = "tasks" | "mail" | "calendar" | "finances";
+
+const devices = {
+  tasks: "phone",
+  mail: "laptop",
+  calendar: "laptop",
+  finances: "tablet",
+} as const satisfies Record<Workspace, Device>;
+
+/** A flat device drawn in CSS, so screens stay sharp at any size and need no frame artwork. */
+export function DeviceFrame({
+  device,
+  live = false,
+  className = "",
+  children,
+}: {
+  device: Device;
+  live?: boolean;
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`device-screen device-screen--${device}${live ? " device-screen--live" : ""} ${className}`.trim()}
+    >
+      <div className="device-screen__body">{children}</div>
+      {device === "laptop" && <span aria-hidden="true" className="device-screen__base" />}
+    </div>
+  );
+}
 
 export function DeviceScreen({
   workspace,
   alt,
+  device = devices[workspace],
+  className,
+  eager = false,
   children,
 }: {
-  workspace: keyof typeof devices;
+  workspace: Workspace;
   alt: string;
+  device?: Device;
+  className?: string;
+  eager?: boolean;
   children?: ReactNode;
 }) {
-  const device = devices[workspace];
   return (
-    <div
-      className={`device-screen device-screen--${device}${children ? " device-screen--live" : ""}`}
-    >
+    <DeviceFrame device={device} live={Boolean(children)} className={className}>
       {children ? (
         <div className="device-screen__capture device-screen__live">{children}</div>
       ) : (
@@ -23,16 +56,9 @@ export function DeviceScreen({
           className="device-screen__capture"
           src={`/brand/devices/${workspace}-premiere.jpg`}
           alt={alt}
-          loading="lazy"
+          loading={eager ? undefined : "lazy"}
         />
       )}
-      <img
-        className="device-screen__frame"
-        src={`/brand/devices/${device}-v2.webp`}
-        alt=""
-        width={device === "phone" ? 1024 : 1536}
-        height={device === "phone" ? 1536 : 1024}
-      />
-    </div>
+    </DeviceFrame>
   );
 }

@@ -1,6 +1,7 @@
 # Homepage product previews
 
-The phone, laptop, monitor and tablet are generated device frames. Each frames a separate capture of the product.
+The phone, laptop and tablet frames are drawn in CSS (`.device-screen` in `documents.css`), so this
+folder holds only the product captures they frame.
 
 Screenshots were captured from the real local app using the opt-in fictional premiere story
 for Alex Morgan (`demo+full@nohmi.test`), in light mode. See `docs/engineering/qa-fixtures.md`.
@@ -17,4 +18,4 @@ income total $6,800; settled production expenses total $3,520; the film fund ret
 The screenshots show recorded demo state, not live bank connections or automated agent actions.
 Every scene links to its full-size capture. Refresh from the real fixture UI when the app changes.
 
-WebP device frames and JPEG screenshots have PNG counterparts for cached pages.
+JPEG screenshots have PNG counterparts for cached pages.

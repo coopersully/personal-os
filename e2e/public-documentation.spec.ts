@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const pages = [
   ["about", "a personal harness."],
+  ["manifesto", "manifesto"],
   ["docs", "your tools. your terms."],
   ["privacy", "Privacy policy"],
   ["terms", "Terms of use"],
@@ -42,7 +43,7 @@ test.describe("public documentation without JavaScript or a session", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
       await expect(page.getByRole("navigation", { name: "public documentation" })).toBeVisible();
       await expect(page.locator('header [data-slot="navigation-menu"]')).toBeVisible();
-      if (["about", "docs", "support"].includes(path)) {
+      if (["about", "manifesto", "docs", "support"].includes(path)) {
         await expect(page.locator("main.public-editorial")).toBeVisible();
       } else {
         await expect(page.locator('main [data-slot="card"]')).toBeVisible();
@@ -137,7 +138,7 @@ test("the product landing page links to dedicated authentication and public docu
     page.getByRole("heading", { level: 1, name: "a little less to keep in your head." }),
   ).toBeVisible();
   await page.getByRole("tab", { name: "mail", exact: true }).click();
-  await expect(page.getByRole("tabpanel")).toContainText("The cinema confirmed the booking.");
+  await expect(page.getByRole("tabpanel")).toContainText("Sorted before you look.");
   await expect(
     page
       .getByRole("navigation", { name: "product navigation" })
@@ -219,11 +220,11 @@ test("public button highlights retain readable labels in dark system appearance"
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   for (const control of [
-    page.getByRole("link", { name: "see the workspaces" }),
     page
       .getByRole("navigation", { name: "product navigation" })
       .getByRole("link", { name: "guide" }),
-    page.getByRole("button", { name: "Tomorrow", exact: true }),
+    page.getByRole("button", { name: "Keep it", exact: true }),
+    page.getByRole("button", { name: "No", exact: true }),
   ]) {
     await control.hover();
     await expect

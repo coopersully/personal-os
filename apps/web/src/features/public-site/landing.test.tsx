@@ -33,11 +33,11 @@ it("switches the visible screen, guide link and named example with the keyboard"
   act(() => screen.getByRole("tab", { name: "tasks" }).focus());
   await user.keyboard("{ArrowRight}");
   const panel = within(screen.getByRole("tabpanel", { name: "mail" }));
-  expect(panel.getByText("Rowan")).toBeVisible();
+  expect(panel.getByText("Sorted before you look.")).toBeVisible();
   expect(panel.getByRole("link", { name: "mail guide" })).toHaveAttribute("href", "/docs/mail/");
 });
 
-it("opens the native workspace and sends or defers a sample cinema reply", async () => {
+it("opens the native workspace and answers the sample ask with undo beside the result", async () => {
   const user = userEvent.setup();
   render(
     <MemoryRouter>
@@ -48,13 +48,28 @@ it("opens the native workspace and sends or defers a sample cinema reply", async
     "src",
     "/previews/tasks/index.html",
   );
-  const card = within(screen.getByRole("region", { name: "You set the access." }));
-  await user.click(card.getByRole("button", { name: "Write my own" }));
-  expect(card.getByRole("button", { name: "Send reply" })).toBeDisabled();
-  await user.type(card.getByRole("textbox", { name: "Your reply" }), "Friday works.");
-  await user.click(card.getByRole("button", { name: "Send reply" }));
-  expect(card.getByText("Friday works.")).toBeVisible();
-  await user.click(card.getByRole("button", { name: "Try again" }));
-  await user.click(card.getByRole("button", { name: "Tomorrow" }));
-  expect(card.getByText("Deferred until tomorrow in preview")).toBeVisible();
+  const ask = within(screen.getByRole("region", { name: "One question at a time." }));
+  await user.click(ask.getByRole("button", { name: "Keep it" }));
+  expect(ask.getByText("Kept in Subscriptions.")).toBeVisible();
+  await user.click(ask.getByRole("button", { name: "Undo" }));
+  await user.click(ask.getByRole("button", { name: "No" }));
+  expect(ask.getByText("Removed from Subscriptions.")).toBeVisible();
+});
+
+it("links the manifesto, data use and sign-up from the page", () => {
+  render(
+    <MemoryRouter>
+      <ProductLanding />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("link", { name: "read the manifesto" })).toHaveAttribute(
+    "href",
+    "/manifesto/",
+  );
+  expect(screen.getByRole("link", { name: "data and agent access" })).toHaveAttribute(
+    "href",
+    "/data-use/",
+  );
+  for (const link of screen.getAllByRole("link", { name: "use invite code" }))
+    expect(link).toHaveAttribute("href", "/signup");
 });

@@ -634,7 +634,7 @@ function MailInbox({ user }: { user: User }) {
   );
 }
 
-function MailDraftList({
+export function MailDraftList({
   drafts,
   openDraft,
   reconcile,
@@ -849,7 +849,7 @@ function MailSecondaryNavigation({
   );
 }
 
-function UnifiedMailDestinations({
+export function UnifiedMailDestinations({
   listScope,
   onNavigate,
   selectedAccountIds,
@@ -927,7 +927,7 @@ function UnifiedMailDestinations({
   );
 }
 /* v8 ignore stop */
-function ThreadRow({
+export function ThreadRow({
   active,
   density,
   select,

@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { View } from "react-native";
+import { AgentPortrait } from "../../components/agent-portrait";
 import { balanceHint, balancesFor } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
 import { OverviewMetric } from "./overview-metric";
@@ -193,7 +194,12 @@ export function FinanceOverviewScreen() {
                 <FinanceRow
                   key={entry.id}
                   title={financeLabel(entry.action)}
-                  subtitle={entry.explanation}
+                  subtitle={
+                    entry.agentAccount
+                      ? `${entry.agentAccount.displayName} · ${entry.explanation}`
+                      : entry.explanation
+                  }
+                  leading={entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
                   value={financeLabel(entry.status)}
                   icon="history"
                   onPress={() =>

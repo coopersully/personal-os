@@ -20,8 +20,8 @@ unrelated cards, or an AI chat surface.
   a repeated page subtitle.
 - **Posture:** neutral, capable, soft, and direct. nohmi is unafraid of color but
   unopinionated in its use: the product has no signature hue.
-- **Wordmark:** the lowercase text wordmark is primary. The sky-blue glass orb avatar identifies the app in launchers,
-  authentication and constrained navigation. Its dimensional finish belongs to the mark.
+- **Wordmark:** the outlined lowercase Baskervville Italic wordmark is primary. The [white n tile](brand-kit.md) identifies the app in launchers,
+  authentication and constrained navigation.
 - **Auth decoration:** the desktop-only neutral card may tile the static favicon
   glyph at low opacity. Tiles pulse independently with stable randomized delays
   and slow durations; no hover behavior, orbit, glow, or rapid flashing. Reduced
@@ -1202,14 +1202,11 @@ Verify header geometry at 320px, 390px, and desktop widths, including title wrap
 keyboard-accessible selectors, and retained account/search filters. Automated geometry
 and interaction checks establish implementation behavior, not user comprehension.
 
-### Lowercase interface typography
+### Interface writing
 
-App-owned interface copy is presented in lowercase, including buttons, headings,
-menus, empty states, and placeholders. This is a presentation rule, not a data
-migration. Inputs, code, and marked user/provider content retain their casing;
-use `data-user-content` for content whose spelling must be preserved. Shared event
-and task titles and mail content retain their original presentation. Use lowercase
-source copy for new interface text as well.
+Name the action or outcome. Keep the detail that changes the decision. Preserve user-entered text and provider names. See the [brand voice examples](brand-kit.html#copy).
+
+### Mobile header controls
 
 On mobile, header controls use a 44px square target. Account filters collapse their
 visible count/plus decoration while retaining the complete accessible label.
@@ -1426,6 +1423,8 @@ one full-width Actions field after the record details, with compact icon buttons
 positioning. Command columns are omitted from CSV exports. Accounts is the initial consumer,
 with direct Edit, Transactions, and applicable reconnect/sync actions.
 
+
+For a user-created agent’s default portrait, use the [agent figure assets and placement rules](brand-kit.md#agent-figures). Portraits are identity artwork in image slots. Commands continue to use the shared icon registry.
 
 Institution artwork from authenticated provider metadata is rendered by `BrandMark` through its
 validated PNG image source and shared fallback. Approved bundled marks cover Chase, American

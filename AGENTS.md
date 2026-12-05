@@ -33,7 +33,8 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 ## Product Design
 
 - Every workspace and feature should feel inevitable. Before proposing or reviewing what a
-  feature does, read `docs/design/principles.md`: benchmark the best apps in the category, keep
+  feature does, read `docs/design/principles.md` (and `docs/design/brand-kit.md` for anything
+  about how nohmi looks or sounds): benchmark the best apps in the category, keep
   what they do well, denoise the person's life, and make each decision a yes or no.
 - Use the `nohmi-feature-design` skill to design a workspace or feature and `nohmi-brainstorm`
   to explore ideas with Cooper.

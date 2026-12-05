@@ -1935,7 +1935,7 @@ describe("Personal OS web app", () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
     setup("/");
     expect(
-      await screen.findByRole("heading", { name: "your digital exoskeleton." }),
+      await screen.findByRole("heading", { name: "a little less to keep in your head." }),
     ).toBeInTheDocument();
     expect(mocks.getMe).toHaveBeenCalled();
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
@@ -1944,7 +1944,7 @@ describe("Personal OS web app", () => {
         name: "sign in",
       }),
     ).toHaveAttribute("href", "/login");
-    expect(screen.getAllByRole("link", { name: "get started" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "use invite code" })[0]).toHaveAttribute(
       "href",
       "/signup",
     );

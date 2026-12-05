@@ -334,7 +334,15 @@ const mailDraftFields = {
   to: z.array(mailRecipientInputSchema).max(100).default([]),
 };
 
-export const createMailDraftInputSchema = z.object(mailDraftFields);
+/**
+ * `clientRequestId` is an optional create identity chosen by the client. A retry
+ * with the same identity, account and content returns the draft the first
+ * request created instead of a second draft; reuse for different content is a
+ * conflict. Clients without it keep the previous create-per-request behavior.
+ */
+export const createMailDraftInputSchema = z.object(mailDraftFields).extend({
+  clientRequestId: idSchema.optional(),
+});
 export type CreateMailDraftInput = z.infer<typeof createMailDraftInputSchema>;
 
 export const updateMailDraftInputSchema = z.object(mailDraftFields).extend({

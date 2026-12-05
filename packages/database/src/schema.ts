@@ -1415,10 +1415,34 @@ export const mailDrafts = pgTable(
       .$type<"draft" | "sending" | "sent" | "reconcile">()
       .notNull()
       .default("draft"),
+    /** Optional client-chosen create identity; a retry with it returns this draft. */
+    createRequestId: uuid("create_request_id"),
+    /** Digest of the create request, so a reused identity with other content is refused. */
+    createRequestFingerprint: text("create_request_fingerprint"),
+    /**
+     * The last send claim a person reconciled as not sent. Its provider call may
+     * still finish; a late acceptance for this claim records the draft as sent.
+     */
+    sendReleasedClaimId: uuid("send_released_claim_id"),
+    sendReleasedClaimedAt: timestamp("send_released_claimed_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index("mail_drafts_user_updated_idx").on(table.userId, table.updatedAt),
+    uniqueIndex("mail_drafts_create_request_idx")
+      .on(table.userId, table.accountId, table.createRequestId)
+      .where(sql`${table.createRequestId} IS NOT NULL`),
+    check(
+      "mail_drafts_create_request_check",
+      sql`(${table.createRequestId} IS NULL) = (${table.createRequestFingerprint} IS NULL)`,
+    ),
+    check(
+      "mail_drafts_send_release_check",
+      sql`
+        (${table.sendReleasedClaimId} IS NULL) = (${table.sendReleasedClaimedAt} IS NULL)
+        AND (${table.sendReleasedClaimId} IS NULL OR ${table.sentAt} IS NULL)
+      `,
+    ),
     check(
       "mail_drafts_send_state_check",
       sql`

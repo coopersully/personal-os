@@ -14,55 +14,13 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { AppToaster } from "../components/app-toaster";
 import { SessionContext } from "../features/auth/context";
 import { createRendererSession } from "../features/auth/renderer-session";
-import { isExpoCalendarRoute } from "../features/calendar/web-route";
-import { isExpoFinanceRoute } from "../features/finances/web-route";
-import { isExpoMailRoute } from "../features/mail/web-route";
 import { ManagerConversation } from "../features/manager/conversation";
 import { resetManagerDraft } from "../features/manager/conversation-draft";
 import { ManagerPaneVisibility } from "../features/manager/pane-visibility";
 import { createMobileQueryClient } from "../features/tasks/data";
-import { isExpoTaskRoute } from "../features/tasks/web-route";
+import { owns } from "../navigation/dispatch";
 import { WebWorkspaceActive, WebWorkspaceSlot } from "../navigation/web-workspace-slot";
 
-const expoPaths = new Set([
-  "/today",
-  "/reviews",
-  "/calendar-event",
-  "/calendar-event-blocks",
-  "/calendar-event-edit",
-  "/finance-account",
-  "/finance-account-duplicate",
-  "/finance-account-edit",
-  "/finance-automation-new",
-  "/finance-automations",
-  "/finance-budget-category",
-  "/finance-budget-edit",
-  "/finance-budget-plan",
-  "/finance-cashflow",
-  "/finance-chat-reference",
-  "/finance-goal",
-  "/finance-goal-edit",
-  "/finance-goal-progress",
-  "/finance-import",
-  "/finance-notification",
-  "/finance-reviews",
-  "/finance-setup",
-  "/finance-transaction",
-  "/finance-transaction-edit",
-  "/task-browser",
-  "/task-container",
-  "/task-containers",
-  "/task-editor",
-  "/task-preferences",
-
-  "/messages",
-  "/agent-chat",
-  "/finances/decisions",
-  "/mail/decisions",
-  "/mail/managed",
-  "/tasks/decisions",
-  "/calendar/decisions",
-]);
 const FeatureCache = createContext<QueryClient | null>(null);
 
 function BrowserAccount({ user, children }: PropsWithChildren<{ user: User }>) {
@@ -107,12 +65,7 @@ export default function WebRootLayout() {
     <Navigator>
       <ExpoWebHost
         workspace={{
-          owns: (path, search) =>
-            expoPaths.has(path) ||
-            isExpoTaskRoute(path, search) ||
-            isExpoMailRoute(path, search) ||
-            isExpoCalendarRoute(path, search) ||
-            isExpoFinanceRoute(path, search),
+          owns,
           pathname,
           onSignedOut: resetManagerDraft,
           enter: (href) => router.replace(href as Href),

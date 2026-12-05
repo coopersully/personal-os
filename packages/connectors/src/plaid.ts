@@ -17,6 +17,20 @@ export type PlaidLinkTokenInput = {
   accessToken?: string;
   /** OAuth return address for a native client; omitted, the request is unchanged. */
   redirectUri?: string;
+  /** Transaction webhook destination for a new Item; omitted, the request is unchanged. */
+  webhook?: string;
+};
+
+/** A Plaid webhook signing key (JWK, ES256 on P-256) with Unix-second lifetimes. */
+export type PlaidWebhookVerificationKey = {
+  alg: "ES256";
+  createdAt: number;
+  crv: "P-256";
+  expiredAt: number | null;
+  kid: string;
+  kty: "EC";
+  x: string;
+  y: string;
 };
 
 export type PlaidItemToken = { accessToken: string; itemId: string };
@@ -137,6 +151,9 @@ export type PlaidConnector = {
   getItem(accessToken: string): Promise<PlaidItemSnapshot>;
   getInstitutionBranding?(institutionId: string): Promise<FinanceInstitutionBranding>;
   getAccounts(accessToken: string): Promise<PlaidAccountSnapshot[]>;
+  getWebhookVerificationKey?(keyId: string): Promise<PlaidWebhookVerificationKey>;
+  /** Sets the Item's webhook destination and returns the URL Plaid now holds. */
+  updateItemWebhook?(accessToken: string, webhook: string): Promise<{ webhook: string }>;
   syncTransactions(input: {
     accessToken: string;
     cursor: string | null;
@@ -663,6 +680,8 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
             ? {}
             : { transactions: { days_requested: input.transactions.daysRequested } }),
           ...(input.redirectUri ? { redirect_uri: input.redirectUri } : {}),
+          // Existing Items change destination only through /item/webhook/update.
+          ...(input.webhook && !input.accessToken ? { webhook: input.webhook } : {}),
           user: { client_user_id: input.userId },
         }),
       );
@@ -686,6 +705,7 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
           ...(input.accessToken
             ? {}
             : { transactions: { days_requested: input.transactions.daysRequested } }),
+          ...(input.webhook && !input.accessToken ? { webhook: input.webhook } : {}),
           user: { client_user_id: input.userId },
           hosted_link: { url_lifetime_seconds: 1800 },
         }),
@@ -880,6 +900,42 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
         subtype: account.subtype,
         type: account.type,
       }));
+    },
+    async getWebhookVerificationKey(keyId) {
+      const value = parse(
+        z.object({
+          key: z.object({
+            alg: z.literal("ES256"),
+            created_at: z.number().int().nonnegative(),
+            crv: z.literal("P-256"),
+            expired_at: z.number().int().nonnegative().nullable(),
+            kid: z.string().min(1).max(256),
+            kty: z.literal("EC"),
+            x: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
+            y: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
+          }),
+        }),
+        await plaidRequest("/webhook_verification_key/get", { key_id: keyId }, 16_384),
+      );
+      if (value.key.kid !== keyId) throw invalidResponse();
+      return {
+        alg: value.key.alg,
+        createdAt: value.key.created_at,
+        crv: value.key.crv,
+        expiredAt: value.key.expired_at,
+        kid: value.key.kid,
+        kty: value.key.kty,
+        x: value.key.x,
+        y: value.key.y,
+      };
+    },
+    async updateItemWebhook(accessToken, webhook) {
+      const value = parse(
+        z.object({ item: z.object({ webhook: z.string().nullable().optional() }) }),
+        await plaidRequest("/item/webhook/update", { access_token: accessToken, webhook }, 65_536),
+      );
+      if (value.item.webhook !== webhook) throw invalidResponse();
+      return { webhook };
     },
     async syncTransactions(input) {
       const value = parse(

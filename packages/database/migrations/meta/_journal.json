@@ -8,6 +8,13 @@
       "when": 1796263946141,
       "tag": "0168_schema_baseline",
       "breakpoints": false
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796506182504,
+      "tag": "0169_finance_provider_item_fast_sync",
+      "breakpoints": true
     }
   ]
 }

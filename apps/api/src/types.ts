@@ -94,6 +94,10 @@ export type RequestLog = TransportDiagnostics & {
     | "finance_host_handoff"
     | "finance_approved_batch_failed"
     | "finance_receipt_mail_search_failed"
+    | "finance_sync_requested"
+    | "plaid_webhook_received"
+    | "plaid_webhook_registration_failed"
+    | "plaid_webhook_rejected"
     | "mail_rule_work_dispatch_failed"
     | "finance_configuration_section_failed"
     | "finance_onboarding_chat_unavailable"
@@ -105,6 +109,9 @@ export type RequestLog = TransportDiagnostics & {
   section?: "profile" | "preferences" | "income" | "budget" | "accounts" | "guidance" | "execution";
   failureCount?: number;
   freshnessAgeMs?: number;
+  /** Items a webhook or app open made due, or matched, for `finance_sync_requested`. */
+  requestedItemCount?: number;
+  matchedItemCount?: number;
   initializationComplete?: boolean;
   initializedAccountCount?: number;
   initializedManualAccountCount?: number;

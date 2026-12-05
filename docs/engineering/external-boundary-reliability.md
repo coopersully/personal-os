@@ -268,6 +268,59 @@ and logo display, and inspect `branding_failure_code` / `branding_next_refresh_a
 Green local tests can still coexist with missing bank artwork, Plaid configuration rejection,
 provider downtime or browser image-decoder failures. These retain honest fallbacks.
 
+## Plaid transaction webhooks and sync on open
+
+Two signals make a Plaid Item due sooner than the six-hour poll. Neither calls a Plaid data API nor
+writes a transaction: each only moves the Item's `next_sync_at` and records `sync_requested_at`,
+and the existing once-a-minute scheduler runs the ordinary claimed `/transactions/sync`. The paid
+`/transactions/refresh` is never used. The poll stays as the safety net.
+
+**Webhook.** `POST /v1/webhooks/plaid` is public and exists only when `PLAID_WEBHOOK_URL` is set to
+exactly that route on `API_BASE_URL` (startup fails otherwise). Plaid reaches it over HTTPS/443
+through Cloudflare Tunnel and the gateway, which already routes every API path. The API reads at
+most 64 KiB, then verifies the `Plaid-Verification` JWT: the algorithm is pinned to ES256 before
+any key lookup, the issue time must be within five minutes, the SHA-256 of the exact body must
+match, and the signature must verify with the key Plaid serves from
+`/webhook_verification_key/get` (shared 15-second transport, 16 KiB response). A rotated key
+verifies only what it signed before `expired_at`. Keys are cached in memory for a day; uncached
+lookups are limited to ten a minute because the request chooses the key id. Unverifiable deliveries
+get 401 and change nothing. A key lookup that fails, or a database write that fails, gets 503 so
+Plaid redelivers. A verified delivery whose `environment` differs from `PLAID_ENV`, whose type is
+not a transaction sync code, or whose Item is unknown gets 200 and changes nothing.
+
+For a verified `TRANSACTIONS` webhook (`SYNC_UPDATES_AVAILABLE`, and the legacy update and removal
+codes), the commit point is the single update of the matching Items. A healthy idle Item becomes
+due now. An Item in backoff or needing repair keeps its schedule; its request is only recorded. An
+Item whose claim is in flight is marked; when that sync succeeds after a request newer than its
+claim start, it stays due instead of waiting six hours, so news that arrived mid-sync is read on the
+next scheduler pass. Duplicate and reordered deliveries are idempotent because the sync is
+cursor-based. Process loss after the commit leaves a due Item; before it, Plaid redelivers.
+
+**Registration.** New Link tokens (web, iPhone and hosted Link) carry the webhook. Plaid does not
+change an existing Item's webhook through update-mode Link, so the ordinary claimed sync converges
+each Item with `/item/webhook/update` when its stored `webhook_url` differs, then stores the URL
+Plaid confirmed. A failure is logged as `plaid_webhook_registration_failed` with a fixed code, never
+fails the sync, and is retried on the next sync. Existing Items therefore register within one poll
+interval of deployment, or sooner on an app open, without reconnecting.
+
+**Sync on open.** Opening Finances on web or iPhone, or returning to it, calls
+`POST /v1/finances/sync-requests` (human session, at most once a minute per owner). Healthy idle
+Items whose last success is older than 15 minutes become due; fresh, already due, in-flight and
+recovering Items are reported and left alone. The client refreshes Finance reads once, 90 seconds
+later, if a sync is pending. Success and failure are silent, like an autosave.
+
+Tests prove signature, freshness, body binding, algorithm pinning, key expiry and lookup bounds
+with generated P-256 keys, and on PostgreSQL the durable request, in-flight race, backoff and
+repair protection, owner scoping, deduplication and registration convergence. They cannot prove
+that Plaid's production keys verify, that Plaid can reach the public route through Cloudflare (a bot
+rule or challenge would silently block it), that Plaid sends webhooks for every institution, or how
+quickly Plaid has new data. Production evidence after deploy: set `PLAID_WEBHOOK_URL`, observe
+`plaid_webhook_registration_failed` absent and `webhook_url` filled on each Item after its next sync,
+fire a sandbox webhook (`/sandbox/item/fire_webhook`) against a sandbox deployment or watch for
+`plaid_webhook_received` with `source: "sync_requested"` in production, and confirm a sync follows
+within about a minute. Rollback is unsetting the variable: the route disappears, Plaid's deliveries
+fail and stop mattering, and polling and app opens continue.
+
 ## Expo human session boundary
 
 The native client consumes the existing API's expiring, revocable human sessions using

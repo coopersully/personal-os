@@ -3,6 +3,7 @@ import {
   createGoogleConnector,
   createICloudConnector,
   createPlaidConnector,
+  createPlaidWebhookVerifier,
   createTwilioConnector,
   createXConnector,
 } from "@personal-os/connectors";
@@ -147,6 +148,7 @@ import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
+import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
@@ -538,6 +540,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     plaidEnvironment: dependencies.config.plaidEnvironment,
     ...(dependencies.config.plaidIosRedirectUri
       ? { plaidIosRedirectUri: dependencies.config.plaidIosRedirectUri }
+      : {}),
+    ...(dependencies.config.plaidWebhookUrl
+      ? { plaidWebhookUrl: dependencies.config.plaidWebhookUrl }
       : {}),
     encryptionKey: dependencies.config.encryptionKey,
     ...(dependencies.log ? { log: dependencies.log } : {}),
@@ -1784,6 +1789,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     stewardship: calendarStewardship,
   });
 
+  // Public: Plaid signs each delivery. Absent unless a webhook URL is configured.
+  const plaidWebhookKey = plaid?.getWebhookVerificationKey?.bind(plaid);
+  registerPlaidWebhookRoutes({
+    app,
+    environment: dependencies.config.plaidEnvironment,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
+    requestSync: (providerItemId) => finances.requestPlaidWebhookSync(providerItemId),
+    ...(dependencies.config.plaidWebhookUrl && plaidWebhookKey
+      ? { verifier: createPlaidWebhookVerifier({ fetchKey: plaidWebhookKey, now }) }
+      : {}),
+  });
   registerTextingRoutes({
     app,
     apiBaseUrl: dependencies.config.apiBaseUrl,

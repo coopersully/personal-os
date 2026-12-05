@@ -51,16 +51,19 @@ The guide is one continuous page. `content/public/docs.html` marks each chapter 
 anchors and a contents list. Search and the contents highlight come from `content/public/guide.js`,
 which the generator inlines into `/docs/` only; without JavaScript the search field stays hidden and
 the page reads the same. At Cooper's direction (2026-12-05) the guide describes the finished
-product, not only what is deployed, and says so in its alpha note. The legal pages keep the stricter
-rule below.
+product, not only what is deployed, and says so in its alpha note. That exception covers the guide
+alone and only its description of product capability: the landing page, about page, manifesto and
+legal pages keep the rule below, and the guide still may not make the promises that rule forbids.
 
 Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
 using the production origin. `public/sitemap.xml` and `public/robots.txt` are maintained by hand;
 add a new public page to the sitemap. Landing images declare their intrinsic size and load lazily below
-the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/me` and, for a visitor
-without a session, mounts `landing-entry.tsx` alone, so the signed-in application bundle (`app-entry.tsx`)
-is never downloaded for the landing page. Every other route, and a signed-in visit to the root, loads the
-application as before.
+the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/me` and, when the API
+confirms there is no session (a 401), mounts `landing-entry.tsx` alone, so the signed-in application
+bundle (`app-entry.tsx`) is not imported or run before the landing page appears. Every other route, a
+signed-in visit to the root, and a session check that fails or times out load the application as
+before. The service worker still precaches the application chunks in the background after the page
+is shown; keeping visitors off that download is a separate change.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
 authentication brand panel explain context, tools, and controls in plain language.

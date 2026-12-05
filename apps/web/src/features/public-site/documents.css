@@ -1104,6 +1104,15 @@
 .guide-results a:focus-visible {
   background: var(--card);
 }
+.guide-contents a:focus-visible,
+.guide-results a:focus-visible,
+.guide-chapter__head a:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+.guide-chapter__head a:focus-visible {
+  border-radius: 0.25rem;
+}
 .guide-results span,
 .guide-results p,
 .guide-results__empty {

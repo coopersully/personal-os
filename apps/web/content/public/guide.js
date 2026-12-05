@@ -13,13 +13,20 @@
     const label = chapter.querySelector("h2")?.textContent ?? "";
     let entry = { id: chapter.id, chapter: label, title: label, text: "" };
     entries.push(entry);
-    for (const node of chapter.querySelectorAll(".public-prose > *")) {
+    const nodes = chapter.querySelectorAll(
+      ".public-prose > *, .public-guide-example, .public-guide-screenshot figcaption",
+    );
+    for (const node of nodes) {
       if (node.tagName === "H3") {
         entry = { id: node.id, chapter: label, title: node.textContent ?? "", text: "" };
         entries.push(entry);
-      } else {
+      } else if (node.closest(".public-prose")) {
         const parts = node.matches("p") ? [node] : node.querySelectorAll("li, dt, dd, p");
         for (const part of parts) entry.text += ` ${part.textContent ?? ""}`;
+      } else {
+        // Example cards and captions: join each piece of text so words do not run together.
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) entry.text += ` ${walker.currentNode.textContent ?? ""}`;
       }
     }
   }

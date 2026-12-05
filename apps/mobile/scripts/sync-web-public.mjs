@@ -28,6 +28,7 @@ export async function webPublicEntries(directory = join(webRoot, "public")) {
 }
 
 export async function syncWebPublic() {
+  await import("./build-task-preview.mjs");
   const entries = await webPublicEntries();
   for (const entry of entries) {
     await rm(join(publicRoot, entry), { force: true, recursive: true });

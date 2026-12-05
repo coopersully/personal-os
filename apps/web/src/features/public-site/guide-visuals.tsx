@@ -10,6 +10,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { WorkspaceIcon, workspaceIds } from "@/components/workspace-identity";
+import { DeviceScreen } from "./device-screen.js";
 import { GuideExample } from "./guide-examples.js";
 import { guidePages } from "./guide-pages.js";
 
@@ -102,7 +103,7 @@ export function GuideVisuals({
           href={`/brand/devices/${example.image}`}
           aria-label={`open full-size ${key} product screenshot`}
         >
-          <img src={`/brand/devices/${example.image}`} alt={example.caption} loading="lazy" />
+          <DeviceScreen workspace={key} alt={example.caption} />
         </a>
         <figcaption>
           {example.caption} <span>select to view full size.</span>

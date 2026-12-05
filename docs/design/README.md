@@ -4,11 +4,15 @@ nohmi is a calm, unopinionated workspace for a person and their agents. The
 system exists to make the product feel intentional at every scale, while making
 its UI predictable to build and review.
 
+Open the [brand kit](brand-kit.html) for the approved artwork, editable campaign covers, photo references and voice. Open the
+[design kit](design-kit.html) in a browser for the identity placement, layout specimen and searchable component library.
+
 ## Source of truth
 
 - [`principles.md`](principles.md) holds the rules for deciding what a workspace or
   feature should be: make it feel inevitable, benchmark the best apps, denoise, and
-  reduce every decision to a yes or no.
+  prefer a clear yes or no when the decision supports it.
+- [Component catalog](library/catalog.json) defines component selection, usage, implementation links and preview variations. The [authoring guide](library/README.md) explains how to add or update a story.
 - [`system.md`](system.md) defines the cross-product visual language, interaction
   rules, component contracts, and the agent implementation protocol.
 - [`pages/today.md`](pages/today.md) is the reference page specification. New

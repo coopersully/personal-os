@@ -326,7 +326,6 @@ p {
   gap: 6px;
   letter-spacing: 0.03em;
   padding: 5px 8px;
-  text-transform: lowercase;
   white-space: nowrap;
 }
 .badge i {
@@ -384,7 +383,6 @@ p {
   font-size: 10px;
   letter-spacing: 0.13em;
   margin-bottom: 8px;
-  text-transform: lowercase;
 }
 
 .center-screen {
@@ -975,7 +973,6 @@ p {
   min-height: 1.75rem;
   overflow: hidden;
   padding: 6px 12px 5px;
-  text-transform: lowercase;
   white-space: nowrap;
 }
 .nav-list {
@@ -1153,7 +1150,6 @@ p {
   font-weight: 700;
   letter-spacing: 0.08em;
   margin: 0;
-  text-transform: lowercase;
 }
 .workspace-dock-sheet__items {
   gap: 0;
@@ -1314,7 +1310,6 @@ p {
   font-family: var(--app-font-mono);
   font-size: 0.5625rem;
   letter-spacing: 0.08em;
-  text-transform: lowercase;
 }
 .weather-popover__stats dd {
   font-size: 0.75rem;
@@ -2229,7 +2224,6 @@ p {
   justify-content: space-between;
   letter-spacing: 0.1em;
   margin: 0 2px 9px;
-  text-transform: lowercase;
 }
 .reminder-group h3 span {
   background: var(--ui-muted);
@@ -2283,7 +2277,6 @@ p {
   font-size: 9px;
   letter-spacing: 0.1em;
   margin: 0 2px 9px;
-  text-transform: lowercase;
 }
 .pinterest-wallpaper__controls {
   gap: 18px;
@@ -2621,7 +2614,6 @@ p {
   font-weight: 700;
   letter-spacing: 0.06em;
   margin: 0 0 0.5rem;
-  text-transform: lowercase;
 }
 .event-details-card__sharing > dl {
   display: grid;
@@ -2896,7 +2888,6 @@ p {
   font-family: "DM Mono", monospace;
   font-size: 8px;
   text-align: right;
-  text-transform: lowercase;
 }
 .calendar-timeline-scroll,
 .week-calendar {
@@ -3020,7 +3011,6 @@ p {
   font-family: "DM Mono", monospace;
   font-size: 0.5625rem;
   opacity: 0.72;
-  text-transform: lowercase;
 }
 .calendar-drag-overlay strong {
   font-size: 1rem;
@@ -3434,7 +3424,6 @@ p {
   color: var(--muted);
   font-family: "DM Mono", monospace;
   font-size: 8px;
-  text-transform: lowercase;
 }
 .week-day-header > div:first-child > button,
 .month-day > header button {
@@ -3490,7 +3479,6 @@ p {
   font-size: 8px;
   padding: 8px 10px;
   text-align: right;
-  text-transform: lowercase;
 }
 .month-grid {
   background: var(--calendar-grid-rule);
@@ -5248,7 +5236,6 @@ p {
   color: var(--muted);
   font-family: "DM Mono", monospace;
   font-size: 7px;
-  text-transform: lowercase;
 }
 .event-block-row select {
   background: var(--input);
@@ -6277,12 +6264,13 @@ p {
 }
 
 .brand-wordmark {
-  color: var(--content-primary);
-  display: inline-flex;
+  display: inline-block;
+  height: 1em;
+  aspect-ratio: 2669 / 727;
   font-size: 1.125rem;
-  font-weight: 620;
-  letter-spacing: -0.045em;
-  line-height: 1;
+  color: var(--content-primary);
+  background-color: currentColor;
+  mask: url("/wordmark.svg") center / contain no-repeat;
 }
 
 .brand-mark {
@@ -7651,7 +7639,6 @@ html.pet-window #root {
 .settings-subsection__label h2 { font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground); }
 /* Settings titles use title case; field help and prose retain sentence case. */
 .settings-page h1,
-.settings-page h2 { text-transform: lowercase; }
 /* Explicit Settings rows share geometry; domain fields keep their save contracts. */
 .settings-panel [data-slot="field-group"] { gap: 0; }
 .settings-panel [data-settings-row] {
@@ -8106,6 +8093,7 @@ html.pet-window #root {
   --muted-foreground: color-mix(in oklab, var(--primary-foreground) 65%, var(--primary));
   --control-hover-background: var(--secondary);
   --selection: var(--secondary);
+  --selection-foreground: var(--secondary-foreground);
   --card-spacing: .5rem;
   scroll-padding-block: 3.5rem .5rem;
   overscroll-behavior: contain;
@@ -8248,8 +8236,6 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
   .workspace-header-options [data-size] > svg { width: 1rem; height: 1rem; }
 }
 
-/* Lowercase is interface typography; stored data and editable values are untouched. */
-body { text-transform: lowercase; }
 :is(input, textarea, [contenteditable="true"], pre, code, [data-user-content], [data-slot="event-card-title"], [data-slot="task-item-title"], .mail-thread-row__sender, .mail-thread-row__subject, .mail-thread-row__snippet, .mail-reader__body, .mail-reader__sender-line) { text-transform: none; }
 .settings-page__description { margin: 0 0 1.5rem; color: var(--muted-foreground); font-size: .875rem; }
 .today-section-label { min-height: 2.75rem; margin-bottom: 0; font-size: .75rem; font-weight: 500; color: var(--muted-foreground); }
@@ -8306,8 +8292,6 @@ body { text-transform: lowercase; }
   .today-title-short { display: inline; }
 
 }
-/* Native button defaults must follow the app's copy casing too. */
-button, select, input::placeholder, textarea::placeholder { text-transform: lowercase; }
 @media (max-width: 767px) {
   .workspace-app-bar[data-header-layout="sentence"] .account-selection-trigger,
   .workspace-app-bar[data-header-layout="sentence"] .review-navigation[data-slot="button"] {

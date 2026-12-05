@@ -16,11 +16,14 @@ test.describe("public documentation without JavaScript or a session", () => {
   test("the product landing page is readable and navigable", async ({ page }) => {
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
-    await expect(page.locator(".public-hero__scene").first()).toHaveCSS("animation-name", "none");
-    await expect(page.getByRole("button", { name: "pause scenery" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("your digital exoskeleton.");
     await expect(
-      page.getByRole("link", { name: "get started", exact: true }).first(),
+      page.getByRole("navigation", { name: "Workspace guides" }).getByRole("link"),
+    ).toHaveCount(4);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "a little less to keep in your head.",
+    );
+    await expect(
+      page.getByRole("link", { name: "use invite code", exact: true }).first(),
     ).toHaveAttribute("href", "/signup");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -84,10 +87,9 @@ test.describe("public documentation without JavaScript or a session", () => {
           .getByRole("navigation", { name: "document navigation" })
           .getByRole("link", { name: workspace, exact: true }),
       ).toHaveAttribute("aria-current", "page");
-      await expect(page.locator(".public-guide-screenshot img")).toHaveAttribute(
-        "src",
-        `/brand/devices/${workspace}-premiere.jpg`,
-      );
+      await expect(
+        page.locator(".public-guide-screenshot .device-screen__capture"),
+      ).toHaveAttribute("src", `/brand/devices/${workspace}-premiere.jpg`);
       await expect(page.locator(".public-guide-example")).toHaveCount(2);
       await expect(
         page.getByText("example workflow · you, directly", { exact: true }),
@@ -132,16 +134,17 @@ test("the product landing page links to dedicated authentication and public docu
   await page.route("**/v1/**", (route) => route.abort());
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "your digital exoskeleton." }),
+    page.getByRole("heading", { level: 1, name: "a little less to keep in your head." }),
   ).toBeVisible();
-  await expect(page.locator('[data-slot="card"]')).toHaveCount(5);
+  await page.getByRole("tab", { name: "mail", exact: true }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("The cinema confirmed the booking.");
   await expect(
     page
       .getByRole("navigation", { name: "product navigation" })
       .getByRole("link", { name: "sign in", exact: true }),
   ).toHaveAttribute("href", "/login");
   await expect(
-    page.getByRole("link", { name: "get started", exact: true }).first(),
+    page.getByRole("link", { name: "use invite code", exact: true }).first(),
   ).toHaveAttribute("href", "/signup");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
@@ -188,14 +191,14 @@ test("login restores a protected destination and does not replace the product ro
 });
 
 for (const path of ["/", "/docs/mail/"]) {
-  test(`public navigation stays pill-shaped while scrolling on ${path}`, async ({ page }) => {
+  test(`public navigation docks on scroll and clears at the top on ${path}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(path);
     const nav = page.locator(".public-nav");
     await expect(nav.getByRole("link", { name: "sign in", exact: true })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "get started", exact: true })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "use invite code", exact: true })).toHaveCount(0);
     await expect(nav).toHaveCSS("border-radius", "9999px");
-    await expect(nav).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.4)");
+    await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await page.evaluate(() => window.scrollTo(0, 350));
     await expect
       .poll(() => nav.evaluate((node) => getComputedStyle(node).backdropFilter))
@@ -204,6 +207,65 @@ for (const path of ["/", "/docs/mail/"]) {
     await page.screenshot({ path: test.info().outputPath("scrolled-nav.png") });
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(nav).toHaveCSS("border-radius", "9999px");
-    await expect(nav).toHaveCSS("backdrop-filter", "blur(24px) saturate(1.4)");
+    await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   });
 }
+
+test("public button highlights retain readable labels in dark system appearance", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Hover is a pointer interaction.");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  for (const control of [
+    page.getByRole("link", { name: "see the workspaces" }),
+    page
+      .getByRole("navigation", { name: "product navigation" })
+      .getByRole("link", { name: "guide" }),
+    page.getByRole("button", { name: "Tomorrow", exact: true }),
+  ]) {
+    await control.hover();
+    await expect
+      .poll(() =>
+        control.evaluate((node) => {
+          const style = getComputedStyle(node);
+          const luminance = (color: string) => {
+            const channels = color.match(/[\d.]+/g)?.map(Number) ?? [];
+            if (channels.length !== 3) return NaN;
+            return channels.reduce((total, value, index) => {
+              const s = value / 255;
+              return (
+                total +
+                [0.2126, 0.7152, 0.0722][index]! *
+                  (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4)
+              );
+            }, 0);
+          };
+          const bg = luminance(style.backgroundColor);
+          const fg = luminance(style.color);
+          return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+        }),
+      )
+      .toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test("the phone runs the mobile task editor with disposable records", async ({ page }) => {
+  await page.goto("/");
+  const phone = page.frameLocator('iframe[title="Premiere night task workspace"]');
+  await page.getByTitle("Premiere night task workspace").scrollIntoViewIfNeeded();
+  await phone.getByRole("button", { name: "Open task: Send the guest list" }).click();
+  await phone.getByRole("textbox", { name: "Title", exact: true }).fill("Confirm the guest list");
+  await phone.getByRole("button", { name: "Save changes" }).click();
+  await phone.getByRole("checkbox", { name: "Complete Confirm the guest list" }).click();
+  await expect(
+    phone.getByRole("checkbox", { name: "Reopen Confirm the guest list" }),
+  ).toBeChecked();
+  await phone.getByRole("button", { name: "Add task" }).click();
+  await phone.getByRole("textbox", { name: "Title", exact: true }).fill("Test the microphones");
+  await phone.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    phone.getByRole("button", { name: "Open task: Test the microphones" }),
+  ).toBeVisible();
+});

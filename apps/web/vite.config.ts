@@ -108,7 +108,10 @@ export default defineConfig(({ mode }) => {
         workbox: {
           navigateFallback: "/index.html",
           // Public policies must remain real HTML pages, including for installed PWAs.
-          navigateFallbackDenylist: [/^\/(about|docs|privacy|terms|data-use|sms|support)(?:\/|$)/],
+          navigateFallbackDenylist: [
+            /^\/previews\//,
+            /^\/(about|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+          ],
           runtimeCaching: [
             {
               handler: "NetworkOnly",

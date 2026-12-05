@@ -258,5 +258,5 @@ export function PersonalOsBrandMark({
     return <img alt={BRAND_NAME} className="brand-mark--compact" src="/icon.svg" />;
   }
 
-  return <span className="brand-wordmark">{BRAND_NAME}</span>;
+  return <span className="brand-wordmark" role="img" aria-label={BRAND_NAME} />;
 }

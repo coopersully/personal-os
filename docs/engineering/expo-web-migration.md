@@ -7,6 +7,8 @@ what ships; this page does not change any deployment.
 
 Execution tracking uses [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation).
 
+The approved migration scope covers web/PWA, iPhone and macOS. The Windows build, native Android and dedicated iPad app are deferred. Offline scope covers the shell and retry, existing device queues and online confirmation for consequential writes. The [target architecture and epic plan](../implementation/specs/2026-12-05-target-architecture-and-migration.md) maps that scope to delivery tasks and release gates.
+
 ## Browser route and release matrix
 
 Use this table when choosing which screen to edit. **Local** means the browser opened from

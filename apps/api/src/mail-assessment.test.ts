@@ -273,7 +273,7 @@ describe("Mail stewardship assessment", () => {
     );
 
     expect(result.dispositionTransitions).toEqual([
-      expect.objectContaining({ disposition: "deferred", reasonCode: "active_ilo_snooze" }),
+      expect.objectContaining({ disposition: "deferred", reasonCode: "active_nohmi_snooze" }),
     ]);
     expect(result.obligationTransitions).toEqual([]);
   });

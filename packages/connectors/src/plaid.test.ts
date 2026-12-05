@@ -423,7 +423,7 @@ describe("bounded Plaid historical evidence", () => {
 });
 
 const linkInput = {
-  clientName: "ilo",
+  clientName: "nohmi",
   countryCodes: ["US"],
   language: "en",
   linkCustomizationName: "default",
@@ -466,7 +466,7 @@ describe("Plaid connector", () => {
     expect(requestUrl).toBe("https://production.plaid.com/link/token/create");
     expect(requestBody).toEqual({
       client_id: "client-id",
-      client_name: "ilo",
+      client_name: "nohmi",
       country_codes: ["US"],
       language: "en",
       link_customization_name: "default",

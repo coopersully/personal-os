@@ -49,14 +49,14 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
   const server = new McpServer(
     {
       icons: [{ mimeType: "image/png", src: `${appBaseUrl}/icon-192.png` }],
-      name: "ilo",
+      name: "nohmi",
       title: "nohmi",
       version: "0.1.0",
     },
     {
       maxToolInputElements: 10_000,
       instructions:
-        "Call get_ilo_context first; with memory access it includes the memory core. Inspect authoritative state before proposing changes, use preview tools before consequential commits, and verify mutations from returned state or activity. nohmi's API remains the authority for access and policy.",
+        "Call get_nohmi_context first; with memory access it includes the memory core. Inspect authoritative state before proposing changes, use preview tools before consequential commits, and verify mutations from returned state or activity. nohmi's API remains the authority for access and policy.",
     },
   );
   const tools = createPersonalOsToolSurface(server, {

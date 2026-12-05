@@ -356,7 +356,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     const database = await createIsolatedDatabase("task_organization_parallel_0055");
     const financeHistory = await migrationsWithout(
       migrationsFolder,
-      "ilo-task-organization-parallel-0055-",
+      "personal-os-task-organization-parallel-0055-",
       [
         "0055_task_organization",
         reconciliationMigration,
@@ -525,7 +525,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     await requireTaskOrganizationMigration();
     const database = await createIsolatedDatabase("task_organization_upgrade");
     const priorMigrations = await migrationsBeforeTaskOrganization(
-      "ilo-task-organization-upgrade-",
+      "personal-os-task-organization-upgrade-",
     );
     await migrateDatabase(database.db, priorMigrations);
 
@@ -681,7 +681,7 @@ describe.sequential("Task organization migration", { timeout: 15_000 }, () => {
     await requireTaskOrganizationMigration();
     const database = await createIsolatedDatabase("task_organization_oversized");
     const priorMigrations = await migrationsBeforeTaskOrganization(
-      "ilo-task-organization-oversized-",
+      "personal-os-task-organization-oversized-",
     );
     await migrateDatabase(database.db, priorMigrations);
     const insertedUser = await database.pool.query<{ id: string }>(

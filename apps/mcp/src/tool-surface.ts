@@ -22,7 +22,7 @@ const errorSchema = z.object({
 
 export const personalOsToolOutputSchema = z
   .object({
-    _ilo: z.object({
+    _nohmi: z.object({
       domain: z.string(),
       links: z.object({
         activity: z.url(),
@@ -102,9 +102,9 @@ export function createPersonalOsToolSurface(
             ...config,
             _meta: {
               ...config._meta,
-              "ilo/domain": definition.domain,
-              "ilo/policy": definition.policy,
-              "ilo/stage": definition.stage,
+              "nohmi/domain": definition.domain,
+              "nohmi/policy": definition.policy,
+              "nohmi/stage": definition.stage,
               ...(definition.presentation
                 ? { ui: { resourceUri: financePresentationResourceUris[definition.presentation] } }
                 : {}),
@@ -158,7 +158,7 @@ function attachPersonalOsMetadata(
     ...value,
     structuredContent: {
       ...value.structuredContent,
-      _ilo: {
+      _nohmi: {
         domain: definition.domain,
         links: createPersonalOsAppLinks(appBaseUrl, definition.domain),
         policy: definition.policy,

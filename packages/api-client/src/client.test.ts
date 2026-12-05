@@ -1283,11 +1283,11 @@ function apiFetch() {
           skill: {
             displayName: "nohmi Guided Setup",
             installPrompt: "Install the nohmi skill.",
-            invocation: "$ilo-setup",
-            name: "ilo-setup",
+            invocation: "$nohmi-setup",
+            name: "nohmi-setup",
             revision: "release-0.1.0",
             setupPrompt: "Set up nohmi.",
-            sourceUrl: "https://example.com/ilo-setup",
+            sourceUrl: "https://example.com/nohmi-setup",
             version: "0.1.0",
           },
         },
@@ -2357,7 +2357,7 @@ describe("Personal OS API client", () => {
     const api = createApiClient({
       baseUrl: "https://api.example.com/",
       fetch,
-      headers: { "x-ilo-client": "web" },
+      headers: { "x-personal-os-client": "web" },
       token: "pos_token",
     });
     expect(api).not.toHaveProperty("listAutomations");
@@ -2971,7 +2971,7 @@ describe("Personal OS API client", () => {
     });
     await expect(api.getAgentConnectionGuide()).resolves.toMatchObject({
       mcpUrl: "https://mcp.example.com/mcp",
-      skill: { name: "ilo-setup" },
+      skill: { name: "nohmi-setup" },
     });
     await expect(
       api.listAgentAccessWorkItems({ cursor: "opaque-next", kind: "review", limit: 10 }),
@@ -3148,7 +3148,7 @@ describe("Personal OS API client", () => {
     expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
       "Bearer pos_token",
     );
-    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("x-ilo-client")).toBe("web");
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("x-personal-os-client")).toBe("web");
     const updateMailCall = fetch.mock.calls.find(
       ([url, init]) =>
         new URL(String(url)).pathname === `/v1/mail/threads/${id}` && init?.method === "PATCH",

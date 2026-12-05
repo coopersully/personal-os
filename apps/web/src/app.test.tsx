@@ -1261,12 +1261,12 @@ function defaults() {
     mcpUrl: "https://mcp.example.com/mcp",
     skill: {
       displayName: "nohmi Guided Setup",
-      installPrompt: "Install nohmi Guided Setup from https://example.com/ilo-setup.",
-      invocation: "$ilo-setup",
-      name: "ilo-setup",
+      installPrompt: "Install nohmi Guided Setup from https://example.com/nohmi-setup.",
+      invocation: "$nohmi-setup",
+      name: "nohmi-setup",
       revision: "release-0.1.0",
-      setupPrompt: "Use $ilo-setup to set up nohmi.",
-      sourceUrl: "https://example.com/ilo-setup",
+      setupPrompt: "Use $nohmi-setup to set up nohmi.",
+      sourceUrl: "https://example.com/nohmi-setup",
       version: "0.1.0",
     },
   });
@@ -3467,7 +3467,7 @@ describe("Personal OS web app", () => {
                 {
                   ...basePlan.steps[0],
                   id: "complete",
-                  owner: "ilo",
+                  owner: "nohmi",
                   state: "complete",
                   title: "Confirm setup",
                   userAction: null,

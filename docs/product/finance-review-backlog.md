@@ -112,8 +112,8 @@ Finance Chat owns concise, linked questions and batch approvals. Answers durably
 work and receive a verified result; they do not silently create permanent rules. Reuse the original
 routine, current-instruction bootstrap and notification controls. Each later month uses the same
 policy with a fresh proposal and explicit carryover, rather than resetting history or automatically
-approving a plan. See the [detailed design](../superpowers/specs/2026-11-12-finance-inbox-zero-design.md)
-and [implementation plan](../superpowers/plans/2026-11-12-finance-inbox-zero.md).
+approving a plan. See the [detailed design](../implementation/specs/2026-11-12-finance-inbox-zero-design.md)
+and [implementation plan](../implementation/plans/2026-11-12-finance-inbox-zero.md).
 
 
 ### Exact owner approval and resumable batches

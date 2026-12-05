@@ -106,8 +106,8 @@ Successful execution observed for 232 of 232 normal-discovery tools in the audit
 | `get_finance_transaction` | 5 | 0 | finance-review.integration.test.ts, ledger.integration.test.ts |
 | `get_finance_wealth_summary` | 1 | 0 | queries.integration.test.ts |
 | `get_financial_profile` | 1 | 0 | queries.integration.test.ts |
-| `get_ilo_context` | 1 | 0 | queries.integration.test.ts |
-| `get_ilo_setup` | 2 | 0 | queries.integration.test.ts, guidance.integration.test.ts |
+| `get_nohmi_context` | 1 | 0 | queries.integration.test.ts |
+| `get_nohmi_setup` | 2 | 0 | queries.integration.test.ts, guidance.integration.test.ts |
 | `get_mail_maintenance_run` | 1 | 0 | mail-stewardship.integration.test.ts |
 | `get_mail_question` | 1 | 0 | mail-stewardship.integration.test.ts |
 | `get_mail_review` | 1 | 0 | mail-stewardship.integration.test.ts |

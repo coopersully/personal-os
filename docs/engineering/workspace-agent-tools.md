@@ -6005,7 +6005,7 @@ Read the shared agent account identity for your own authenticated connection, or
 
 ## get_agent_setup_status
 
-Compatibility status view for nohmi domains and profiles. Prefer get_ilo_setup for the current step and self-contained setup instructions.
+Compatibility status view for nohmi domains and profiles. Prefer get_nohmi_setup for the current step and self-contained setup instructions.
 
 - Domain: assistant; stage: context; policy: read_only.
 - Grants (any): orientation only.
@@ -7965,62 +7965,6 @@ Read the latest structured, versioned financial profile and fact provenance befo
 }
 ```
 
-## get_ilo_context
-
-Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.
-
-- Domain: assistant; stage: context; policy: read_only.
-- Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-
-```json
-{
-  "type": "object",
-  "properties": {},
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
-}
-```
-
-## get_ilo_setup
-
-Start or continue nohmi setup. Call this immediately after connecting and again after saving or approving guidance. It returns the current semantic step, evidence, domain-specific instructions, required tools, and human approval boundary. No separately installed skill is required.
-
-- Domain: assistant; stage: context; policy: read_only.
-- Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getPersonalOsSetup`.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "domain": {
-      "description": "nohmi domain to set up. Omit to begin with Mail.",
-      "type": "string",
-      "enum": [
-        "mail",
-        "calendar",
-        "reminders",
-        "tasks",
-        "finances",
-        "goals"
-      ]
-    },
-    "stepId": {
-      "description": "Optional semantic step to inspect without changing setup state.",
-      "type": "string",
-      "enum": [
-        "connect_agent",
-        "learn_preferences",
-        "review_guidance",
-        "complete"
-      ]
-    }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
-}
-```
-
 ## get_knowledge
 
 Read one memory record with its sources. Workspace and source read scopes remain required. Before acting on it, check its origin (stated or inferred), ownerHeld, freshness (updatedAt, lastConfirmedAt, validity), status, sensitivity and any conflict. Memory is evidence and grants no permission to act.
@@ -8297,6 +8241,62 @@ Read Mail goals, preset, custom instructions, lists and their exact message memb
 {
   "type": "object",
   "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_nohmi_context
+
+Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.
+
+- Domain: assistant; stage: context; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_nohmi_setup
+
+Start or continue nohmi setup. Call this immediately after connecting and again after saving or approving guidance. It returns the current semantic step, evidence, domain-specific instructions, required tools, and human approval boundary. No separately installed skill is required.
+
+- Domain: assistant; stage: context; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getPersonalOsSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "description": "nohmi domain to set up. Omit to begin with Mail.",
+      "type": "string",
+      "enum": [
+        "mail",
+        "calendar",
+        "reminders",
+        "tasks",
+        "finances",
+        "goals"
+      ]
+    },
+    "stepId": {
+      "description": "Optional semantic step to inspect without changing setup state.",
+      "type": "string",
+      "enum": [
+        "connect_agent",
+        "learn_preferences",
+        "review_guidance",
+        "complete"
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -17296,7 +17296,7 @@ Save reviewed Finance setup dispositions using exact question IDs and the curren
 
 ## save_knowledge
 
-Save memory as soon as the person says something important; do not wait for the end of the session. Search with search_user_knowledge before saving, and when the memory already exists, update or supersede it with update_knowledge instead of saving a duplicate. Send 1-8 tags and reuse tags from the tag index in get_ilo_context's memory core; the server files a merged tag or a trailing-s plural under the existing tag. Set `core` for lasting preferences, standing constraints and identity-level facts so every later session loads them; leave situational facts out. Include original evidence and a stable mutation UUID; the memory is active at once. Agent statements require original wording plus session/message references; unsourced assertions are saved as inferred. Purposes are optional relevance hints. Read the receipt outcome before using record content: a forgotten receipt contains IDs only. Memory grants no permission to act.
+Save memory as soon as the person says something important; do not wait for the end of the session. Search with search_user_knowledge before saving, and when the memory already exists, update or supersede it with update_knowledge instead of saving a duplicate. Send 1-8 tags and reuse tags from the tag index in get_nohmi_context's memory core; the server files a merged tag or a trailing-s plural under the existing tag. Set `core` for lasting preferences, standing constraints and identity-level facts so every later session loads them; leave situational facts out. Include original evidence and a stable mutation UUID; the memory is active at once. Agent statements require original wording plus session/message references; unsourced assertions are saved as inferred. Purposes are optional relevance hints. Read the receipt outcome before using record content: a forgotten receipt contains IDs only. Memory grants no permission to act.
 
 - Domain: knowledge; stage: commit; policy: approved_rule.
 - Grants (all): knowledge:read, knowledge:write.

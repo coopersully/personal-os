@@ -60,7 +60,7 @@ Use the shared [feedback rubric](../feedback.md) for every operation.
 
 The Memory screen is not in Settings yet. The web screen ships in PR 2 and the iPhone screen in
 PR 3 (COO-168). Their target is in
-[the agent-managed memory design](../../superpowers/specs/2026-11-15-persistent-memory-design.md)
+[the agent-managed memory design](../../implementation/specs/2026-11-15-persistent-memory-design.md)
 §5.9: All, Conflicts, Archived and Trash lists; text and tag search; origin, sensitivity and
 freshness on each row; and confirm, resolve, archive, restrict, Trash, restore, Delete now, export
 and tag management with Sonner feedback.

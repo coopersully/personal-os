@@ -162,15 +162,29 @@ describe("connector sync health policy", () => {
     }
   });
 
-  it("normalizes legacy product names in stored health messages", () => {
+  it.each([
+    [
+      "This connection was interrupted. PreviousBrand will retry automatically.",
+      "This connection was interrupted. nohmi will retry automatically.",
+    ],
+    [
+      "Google is temporarily rate-limiting PreviousBrand. PreviousBrand will retry automatically.",
+      "Google is temporarily rate-limiting nohmi. nohmi will retry automatically.",
+    ],
+    [
+      "Google returned an unexpected response. PreviousBrand is resolving this.",
+      "Google returned an unexpected response. nohmi is resolving this.",
+    ],
+    ["Contact PreviousBrand for access.", "Contact PreviousBrand for access."],
+  ])("normalizes only application-authored health templates", (syncError, expected) => {
     expect(
       connectionHealthForAccount({
         nextSyncAt: now,
-        syncError: "This connection was interrupted. ilo will retry automatically.",
+        syncError,
         syncRecovery: "automatic",
         syncStatus: "error",
       }).message,
-    ).toBe("This connection was interrupted. nohmi will retry automatically.");
+    ).toBe(expected);
   });
 
   it("keeps an unavailable retry message empty when no safe message was stored", () => {

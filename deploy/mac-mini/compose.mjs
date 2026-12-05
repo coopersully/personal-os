@@ -37,7 +37,9 @@ export function validateConfig(config) {
     throw new Error("Every image must be pinned by digest or local image ID.");
   // PostgreSQL 18 changes its volume layout. Add explicit support only with a tested migration.
   if (![16, 17].includes(config.postgresMajor))
-    throw new Error("Supported PostgreSQL majors are 16 and 17; match live RDS before choosing.");
+    throw new Error(
+      "Supported PostgreSQL majors are 16 and 17; match the source database before restoring.",
+    );
   if (typeof config.backupRecipient !== "string" || !/^age1[a-z0-9]+$/.test(config.backupRecipient))
     throw new Error("An age public backup recipient is required.");
   return config;
@@ -157,41 +159,8 @@ function serialize(env) {
 }
 
 export function environmentFiles(source, password) {
-  // Project a preserved AWS export onto the approved free-tier nohmi origins.
-  // Do not rewrite arbitrary secret strings or mutate the recovery export.
-  source = { ...source };
-  const origins = {
-    "https://app.ilo.coopersully.me": "https://nohmi.coopersully.me",
-    "https://api.ilo.coopersully.me": "https://nohmi-api.coopersully.me",
-    "https://mcp.ilo.coopersully.me": "https://nohmi-mcp.coopersully.me",
-  };
-  const rehost = (value) => {
-    for (const [oldOrigin, newOrigin] of Object.entries(origins)) {
-      if (value === oldOrigin || value.startsWith(`${oldOrigin}/`))
-        return newOrigin + value.slice(oldOrigin.length);
-    }
-    return value;
-  };
-  for (const key of [
-    "APP_BASE_URL",
-    "API_BASE_URL",
-    "MCP_RESOURCE_URL",
-    "GOOGLE_REDIRECT_URI",
-    "X_REDIRECT_URI",
-    "GOOGLE_CALENDAR_WEBHOOK_URL",
-    "GOOGLE_GMAIL_PUSH_AUDIENCE",
-    "AGENT_SKILL_SOURCE_URL",
-  ])
-    if (source[key]) source[key] = rehost(source[key]);
-  for (const key of ["ALLOWED_ORIGINS", "MCP_ALLOWED_ORIGINS"])
-    if (source[key])
-      source[key] = source[key]
-        .split(",")
-        .map((value) => rehost(value.trim()))
-        .join(",");
-  source.ALLOWED_ORIGINS ??= "https://nohmi.coopersully.me";
-  if (source.EMAIL_FROM)
-    source.EMAIL_FROM = source.EMAIL_FROM.replace(/^(?:ilo|nomi)\s*</i, "nohmi <");
+  // Render from the recorded Mac production configuration without mutating it.
+  source = { ...source, ALLOWED_ORIGINS: source.ALLOWED_ORIGINS ?? "https://nohmi.coopersully.me" };
   if (!/^[a-f0-9]{64}$/.test(password))
     throw new Error("Database password must be 32 random hex bytes.");
   for (const key of [

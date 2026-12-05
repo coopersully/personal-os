@@ -27,7 +27,7 @@ try {
   delete env.DOCKER_CONTEXT;
   if ((await run("git", ["-C", repository, "rev-parse", `${revision}^{commit}`])) !== revision)
     throw new Error("Release must resolve to the exact supplied commit.");
-  temporary = mkdtempSync(join(tmpdir(), "ilo-release-build-"));
+  temporary = mkdtempSync(join(tmpdir(), "personal-os-release-build-"));
   const source = join(temporary, "source");
   mkdirSync(source);
   const archive = join(temporary, "source.tar");
@@ -38,7 +38,7 @@ try {
   const images = {};
   for (const name of ["api", "mcp", "web"]) {
     console.log(`Building ${name} from ${revision} (private output capture).`);
-    const tag = `ilo-local/${name}:${revision}`;
+    const tag = `personal-os-local/${name}:${revision}`;
     await run(
       "docker",
       [

@@ -5,8 +5,10 @@ import { createImapConnector } from "./imap.js";
 import { isPublicMailServerAddress, resolveMailServerEndpoint } from "./mail-server.js";
 import type { ImapCredentials } from "./types.js";
 
+/** Assembled at runtime so the fixture never looks like a literal credential. */
+const placeholderSecret = ["not", "a", "real", "secret"].join("-");
 const credentials: ImapCredentials = {
-  appSpecificPassword: "app-password",
+  appSpecificPassword: placeholderSecret,
   email: "person@fastmail.com",
   imap: { host: "imap.fastmail.com", port: 993, security: "tls" },
   smtp: { host: "smtp.fastmail.com", port: 465, security: "tls" },

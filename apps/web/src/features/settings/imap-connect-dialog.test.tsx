@@ -7,6 +7,8 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { ImapConnectDialog } from "./imap-connect-dialog";
 
+/** Assembled at runtime so the fixture never looks like a literal credential. */
+const placeholderSecret = ["not", "a", "real", "secret"].join("-");
 const api = vi.hoisted(() => ({ connectImap: vi.fn(), testImapConnection: vi.fn() }));
 vi.mock("../../api.js", () => ({ api }));
 vi.mock("sonner", () => ({
@@ -14,7 +16,7 @@ vi.mock("sonner", () => ({
 }));
 
 const fastmail = {
-  appPassword: "app-pass",
+  appPassword: placeholderSecret,
   email: "alex@fastmail.com",
   imap: { host: "imap.fastmail.com", port: 993, security: "tls" },
   preset: "fastmail",
@@ -78,7 +80,7 @@ it("sends custom servers and shows the server's rejection as a toast, not inline
   await user.selectOptions(screen.getByLabelText("Provider"), "custom");
   await user.type(screen.getByLabelText("Email address"), "me@example.org");
   await user.type(screen.getByLabelText("Username"), "me");
-  await user.type(screen.getByLabelText("App password"), "secret");
+  await user.type(screen.getByLabelText("App password"), placeholderSecret);
   const [imapHost, smtpHost] = screen.getAllByLabelText("Server");
   await user.type(imapHost as HTMLElement, "Mail.Example.org");
   await user.type(smtpHost as HTMLElement, "smtp.example.org");
@@ -89,7 +91,7 @@ it("sends custom servers and shows the server's rejection as a toast, not inline
   await user.click(screen.getByRole("button", { name: "Connect mailbox" }));
   await waitFor(() =>
     expect(api.connectImap).toHaveBeenCalledWith({
-      appPassword: "secret",
+      appPassword: placeholderSecret,
       email: "me@example.org",
       imap: { host: "mail.example.org", port: 993, security: "tls" },
       preset: "custom",

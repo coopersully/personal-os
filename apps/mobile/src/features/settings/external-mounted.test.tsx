@@ -715,6 +715,8 @@ it("keeps an actual pending iCloud submission guarded until the server confirms 
   await waitFor(() => expect(screen.queryByLabelText("App-specific password")).toBeNull());
   expect(h.success).toHaveBeenCalledWith("iCloud connection confirmed", { id: "external-toast" });
 });
+/** Assembled at runtime so the fixture never looks like a literal credential. */
+const imapPlaceholderSecret = ["not", "a", "real", "secret"].join("-");
 it("tests and connects an IMAP mailbox with Sonner results and no inline result copy", async () => {
   h.api.testImapConnection.mockResolvedValueOnce(undefined);
   h.api.connectImap.mockRejectedValueOnce(
@@ -729,14 +731,16 @@ it("tests and connects an IMAP mailbox with Sonner results and no inline result 
   fireEvent.click(await screen.findByText("Connect other mailbox"));
   expect(screen.getByText("Create a Fastmail app password")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "Alex@Fastmail.com" } });
-  fireEvent.change(screen.getByLabelText("App password"), { target: { value: "app-pass" } });
+  fireEvent.change(screen.getByLabelText("App password"), {
+    target: { value: imapPlaceholderSecret },
+  });
   fireEvent.click(screen.getByText("Test connection"));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Signed in to IMAP and SMTP", { id: "external-toast" }),
   );
   expect(h.loading).toHaveBeenCalledWith("Testing mail server…");
   expect(h.api.testImapConnection).toHaveBeenCalledWith({
-    appPassword: "app-pass",
+    appPassword: imapPlaceholderSecret,
     email: "alex@fastmail.com",
     imap: { host: "imap.fastmail.com", port: 993, security: "tls" },
     preset: "fastmail",

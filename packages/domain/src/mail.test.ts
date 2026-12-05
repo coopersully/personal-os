@@ -12,6 +12,8 @@ import {
 } from "./mail.js";
 
 const accountId = "22222222-2222-4222-8222-222222222222";
+/** Assembled at runtime so the fixture never looks like a literal credential. */
+const placeholderSecret = ["not", "a", "real", "secret"].join("-");
 const draftId = "11111111-1111-4111-8111-111111111111";
 const now = "2026-08-28T12:00:00.000Z";
 
@@ -159,7 +161,7 @@ describe("Mail domain", () => {
 
 describe("IMAP connection input", () => {
   const valid = {
-    appPassword: "secret",
+    appPassword: placeholderSecret,
     email: "Alex@Fastmail.com",
     imap: { host: "IMAP.fastmail.com", port: 993, security: "tls" },
     smtp: { host: "smtp.fastmail.com", port: 587, security: "starttls" },

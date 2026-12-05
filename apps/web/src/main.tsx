@@ -53,9 +53,11 @@ start(root).catch((error: unknown) => {
   message.setAttribute("role", "alert");
   message.style.cssText = "margin:4rem auto;max-width:24rem;padding:0 1.5rem;text-align:center";
   message.append("nohmi could not load. ");
-  const reload = document.createElement("a");
-  reload.href = window.location.href;
+  const reload = document.createElement("button");
+  reload.type = "button";
   reload.textContent = "Reload the page";
-  message.append(reload, ".");
+  reload.style.cssText = "font:inherit;text-decoration:underline;cursor:pointer";
+  reload.addEventListener("click", () => window.location.reload());
+  message.append(reload);
   root.replaceChildren(message);
 });

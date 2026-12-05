@@ -162,15 +162,22 @@ extension RitualTests {
    storeKey: { key, address in
     keys[address] = key
     throw NativeError.message("Interrupted after copying the key")
-   }))
+   }, retireKey: { _ in XCTFail("Key retirement must wait for the move") }))
   XCTAssertEqual(try Data(contentsOf: previous), sealed)
   XCTAssertFalse(files.fileExists(atPath: current.path))
 
-  XCTAssertTrue(try RitualStore.moveAuthenticatedFile(
+  XCTAssertThrowsError(try RitualStore.moveAuthenticatedFile(
    from: previous, to: current, identity: identity, lookupKey: { keys[$0] },
-   storeKey: { _, _ in XCTFail("Retry must reuse the already-copied key") }))
+   storeKey: { _, _ in XCTFail("Retry must reuse the already-copied key") },
+   retireKey: { _ in throw NativeError.message("Interrupted after moving the ciphertext") }))
   XCTAssertFalse(files.fileExists(atPath: previous.path))
   XCTAssertEqual(try Data(contentsOf: current), sealed)
+  XCTAssertNotNil(keys["previous"])
+  XCTAssertTrue(try RitualStore.moveAuthenticatedFile(
+   from: previous, to: current, identity: identity, lookupKey: { keys[$0] },
+   storeKey: { _, _ in XCTFail("The current file and key are already in place") },
+   retireKey: { keys.removeValue(forKey: $0) }))
+  XCTAssertNil(keys["previous"])
   let value = try RitualStore.readFile(current, identity: identity) { keys["personal-os.current"] }
   XCTAssertEqual((value["queue"] as? [[String: String]])?.first?["answer"], "private")
  }
@@ -184,33 +191,63 @@ extension RitualTests {
   let current = directory.appendingPathComponent("personal-os.current.sealed")
   let key = SymmetricKey(size: .bits256)
   let sealed = try XCTUnwrap(AES.GCM.seal(
-   Data("{}".utf8), using: key, authenticating: Data("original".utf8)).combined)
+   Data("{\"queue\":[\"earlier\"]}".utf8), using: key, authenticating: Data("original".utf8)).combined)
   try sealed.write(to: previous)
   let unexpectedStore: (SymmetricKey, String) throws -> Void = { _, _ in
    XCTFail("A failed migration cannot install a key")
   }
+  let unexpectedRetirement: (String) throws -> Void = { _ in XCTFail("The original key must be preserved") }
   XCTAssertFalse(try RitualStore.moveAuthenticatedFile(
    from: previous, to: current, identity: "another-account", lookupKey: { _ in key },
-   storeKey: unexpectedStore))
+   storeKey: unexpectedStore, retireKey: unexpectedRetirement))
   XCTAssertThrowsError(try RitualStore.moveAuthenticatedFile(
    from: previous, to: current, identity: "original",
-   lookupKey: { _ in throw NativeError.message("Locked Keychain") }, storeKey: unexpectedStore))
+   lookupKey: { _ in throw NativeError.message("Locked Keychain") }, storeKey: unexpectedStore, retireKey: unexpectedRetirement))
   XCTAssertThrowsError(try RitualStore.moveAuthenticatedFile(
    from: previous, to: current, identity: "original",
    lookupKey: { $0 == "previous" ? key : SymmetricKey(size: .bits256) },
-   storeKey: unexpectedStore))
+   storeKey: unexpectedStore, retireKey: unexpectedRetirement))
   XCTAssertThrowsError(try RitualStore.moveAuthenticatedFile(
    from: previous, to: current, identity: "original", lookupKey: { $0 == "previous" ? key : nil },
-   storeKey: { _, _ in }))
+   storeKey: { _, _ in }, retireKey: unexpectedRetirement))
   XCTAssertEqual(try Data(contentsOf: previous), sealed)
   XCTAssertFalse(files.fileExists(atPath: current.path))
 
-  let independent = Data("other saved record".utf8)
+  let currentKey = SymmetricKey(size: .bits256)
+  let independent = try XCTUnwrap(AES.GCM.seal(
+   Data("{\"queue\":[\"current\"]}".utf8), using: currentKey,
+   authenticating: Data("original".utf8)).combined)
   try independent.write(to: current)
+  let recovery = try RitualStore.readConflict(
+   previous: previous, current: current, identity: "original",
+   lookupKey: { $0 == "previous" ? key : currentKey })
+  XCTAssertEqual(recovery["storageConflict"] as? Bool, true)
+  XCTAssertEqual(recovery["queue"] as? [String], ["current"])
+  XCTAssertEqual((recovery["alternateStorage"] as? [String: Any])?["queue"] as? [String], ["earlier"])
   XCTAssertThrowsError(try RitualStore.moveAuthenticatedFile(
    from: previous, to: current, identity: "original", lookupKey: { _ in key },
-   storeKey: unexpectedStore))
+   storeKey: unexpectedStore, retireKey: unexpectedRetirement))
   XCTAssertEqual(try Data(contentsOf: previous), sealed)
   XCTAssertEqual(try Data(contentsOf: current), independent)
  }
+
+ func testRitualClearRemovesBothFilesBeforeAttemptingBothKeyDeletions() throws {
+  let files = FileManager.default
+  let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try files.createDirectory(at: directory, withIntermediateDirectories: true)
+  defer { try? files.removeItem(at: directory) }
+  let previous = directory.appendingPathComponent("previous.sealed")
+  let current = directory.appendingPathComponent("personal-os.current.sealed")
+  try Data("earlier".utf8).write(to: previous)
+  try Data("current".utf8).write(to: current)
+  var attempts: [String] = []
+  XCTAssertThrowsError(try RitualStore.clear(previous: previous, current: current) { address in
+   XCTAssertFalse(files.fileExists(atPath: previous.path))
+   XCTAssertFalse(files.fileExists(atPath: current.path))
+   attempts.append(address)
+   if address == "previous" { throw NativeError.message("Locked Keychain") }
+  })
+  XCTAssertEqual(attempts, ["previous", "personal-os.current"])
+ }
+
 }

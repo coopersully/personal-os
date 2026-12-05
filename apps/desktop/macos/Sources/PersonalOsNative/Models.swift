@@ -214,7 +214,7 @@ private func nativeDigest(_ parts: [String]) -> String {
 
 func nativeFingerprint(_ value: String) -> String { nativePrefix + nativeDigest([value]) }
 
-// Durable request IDs and sealed ritual entries keep their existing storage address.
+// Existing notification requests and pre-transition ritual records use this address.
 func stableID(_ parts: String...) -> String { previousNativePrefix + nativeDigest(parts) }
 
 func validMeetingURL(_ raw: String?) -> URL? {

@@ -68,10 +68,21 @@ enum RitualStore {
  static func moveAuthenticatedFile(
   from previous: URL, to current: URL, identity: String,
   lookupKey: (String) throws -> SymmetricKey?,
-  storeKey: (SymmetricKey, String) throws -> Void
+  storeKey: (SymmetricKey, String) throws -> Void, retireKey: (String) throws -> Void
  ) throws -> Bool {
   let files = FileManager.default
-  guard files.fileExists(atPath: previous.path) else { return true }
+  guard files.fileExists(atPath: previous.path) else {
+   // A previous attempt may have moved the file before Keychain deletion returned.
+   if files.fileExists(atPath: current.path), try quarantinedFiles(previous).isEmpty,
+    let previousKey = try lookupKey(address(previous)), try lookupKey(address(current)) == previousKey
+   {
+    let sealed = try Data(contentsOf: current)
+    if (try? decode(sealed, key: previousKey, identity: identity)) != nil {
+     try retireKey(address(previous))
+    }
+   }
+   return true
+  }
   guard !files.fileExists(atPath: current.path) else {
    throw NativeError.message("Two saved ritual records need recovery")
   }
@@ -95,6 +106,7 @@ enum RitualStore {
    }
   }
   try files.moveItem(at: previous, to: current)
+  if try quarantinedFiles(previous).isEmpty { try retireKey(address(previous)) }
   return true
  }
 
@@ -143,24 +155,56 @@ enum RitualStore {
  }
  static func read(_ identity: String) throws -> [String: Any] {
   let (previous, current) = try locations(identity)
+  let files = FileManager.default
+  if files.fileExists(atPath: previous.path), files.fileExists(atPath: current.path) {
+   return try readConflict(previous: previous, current: current, identity: identity, lookupKey: existingKey)
+  }
   let moved = try moveAuthenticatedFile(
-   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey)
+   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey,
+   retireKey: deleteKey)
   let url = moved ? current : previous
   var value = try readFile(url, identity: identity, lookupKey: { try existingKey(address(url)) })
   if moved, try !quarantinedFiles(previous).isEmpty { value["storageWarning"] = true }
   return value
  }
+ static func readConflict(
+  previous: URL, current: URL, identity: String, lookupKey: (String) throws -> SymmetricKey?
+ ) throws -> [String: Any] {
+  var value = try readFile(current, identity: identity, lookupKey: { try lookupKey(address(current)) })
+  let alternate = try readFile(previous, identity: identity, lookupKey: { try lookupKey(address(previous)) })
+  value["storageConflict"] = true
+  value["alternateStorage"] = alternate
+  return value
+ }
+
+ private static func deleteKey(_ address: String) throws {
+  let status = SecItemDelete(keyQuery(address) as CFDictionary)
+  if status != errSecItemNotFound { try SessionKeychain.check(status) }
+ }
+
  static func deleteFiles(_ url: URL) throws {
   if FileManager.default.fileExists(atPath:url.path) {try FileManager.default.removeItem(at:url)}
   for quarantine in try quarantinedFiles(url) { try FileManager.default.removeItem(at: quarantine) }
  }
+ static func clear(previous: URL, current: URL, removeKey: (String) throws -> Void) throws {
+  // Remove all ciphertext before Keychain can reject access to either alias.
+  var firstFailure: Error?
+  for url in [previous, current] {
+   do { try deleteFiles(url) }
+   catch { if firstFailure == nil { firstFailure = error } }
+  }
+  // Keep the keys when removing any ciphertext failed so recovery can retry.
+  if let firstFailure { throw firstFailure }
+  for url in [previous, current] {
+   do { try removeKey(address(url)) }
+   catch { if firstFailure == nil { firstFailure = error } }
+  }
+  if let firstFailure { throw firstFailure }
+ }
+
  static func delete(_ identity: String) throws {
   let (previous, current) = try locations(identity)
-  for url in [previous, current] {
-   try deleteFiles(url)
-   let status = SecItemDelete(keyQuery(address(url)) as CFDictionary)
-   if status != errSecItemNotFound { try SessionKeychain.check(status) }
-  }
+  try clear(previous: previous, current: current, removeKey: deleteKey)
  }
 
  static func write(_ identity: String, _ value: [String: Any]) throws {
@@ -170,7 +214,8 @@ enum RitualStore {
   }
   let (previous, current) = try locations(identity)
   guard try moveAuthenticatedFile(
-   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey)
+   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey,
+   retireKey: deleteKey)
   else { throw NativeError.message("Recover saved ritual data before replacing it") }
   let key: SymmetricKey
   if let existing = try existingKey(address(current)) {

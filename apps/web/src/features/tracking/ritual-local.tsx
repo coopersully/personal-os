@@ -14,6 +14,11 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
     queryFn: () =>
       invoke<{
         storageWarning?: boolean;
+        alternateStorage?: {
+          queue: unknown[];
+          localHistory: unknown[];
+          storageWarning: boolean;
+        } | null;
         queue: unknown[];
         enabled: boolean;
         localHistory: unknown[];
@@ -23,7 +28,10 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
       }),
     refetchInterval: 10000,
   });
+  const alternate = local.data?.alternateStorage;
+  const storageConflict = alternate != null;
   useSettingsError(error, error);
+  useSettingsError(storageConflict, "Two saved routine records need review.");
   useSettingsError(
     local.data?.storageWarning,
     "Routine storage needs attention. Export pending changes before resetting local data.",
@@ -67,9 +75,13 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
     presentation: "Unable to show the ritual on this Mac",
   };
   const retryAt = health ? new Date(health.nextRetryAt) : null;
-  const hasPending = Boolean(local.data?.queue?.length || local.data?.localHistory?.length);
-  const storageWarning = local.data?.storageWarning === true;
-  if (recoveryOnly && !hasPending && !storageWarning) return null;
+  const pendingCount = (local.data?.queue?.length ?? 0) + (alternate?.queue.length ?? 0);
+  const hasPending = Boolean(
+    pendingCount || local.data?.localHistory?.length || alternate?.localHistory?.length,
+  );
+  const canExport = hasPending || storageConflict;
+  const storageWarning = local.data?.storageWarning === true || alternate?.storageWarning === true;
+  if (recoveryOnly && !canExport && !storageWarning) return null;
   return (
     <div className="flex flex-col gap-2">
       {storageWarning ? (
@@ -81,7 +93,10 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
           </AlertDescription>
         </Alert>
       ) : null}
-      {recoveryOnly && hasPending ? (
+      {storageConflict ? (
+        <p>Two local routine records were preserved. Export both copies before discarding them.</p>
+      ) : null}
+      {recoveryOnly && hasPending && !storageConflict ? (
         <p>
           Unsynced ritual changes remain on this Mac from your previous session. Sign back into the
           same account to sync them, or export and discard them before switching accounts.
@@ -114,13 +129,11 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
           </AlertDescription>
         </Alert>
       ) : null}
-      {hasPending || storageWarning ? (
+      {canExport || storageWarning ? (
         <>
-          <p role="status">
-            {local.data?.queue?.length ?? 0} ritual changes are waiting to sync or need review.
-          </p>
+          <p role="status">{pendingCount} ritual changes are waiting to sync or need review.</p>
           <div className="flex gap-2">
-            {hasPending ? (
+            {canExport ? (
               <Button variant="outline" onClick={exportPending}>
                 Export pending changes
               </Button>
@@ -129,7 +142,7 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
               Discard pending changes
             </Button>
           </div>
-          {!recoveryOnly && hasPending ? (
+          {!recoveryOnly && canExport ? (
             <details>
               <summary>Inspect pending changes</summary>
               <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">
@@ -142,9 +155,11 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
       {confirm ? (
         <div role="alert">
           <p>
-            {storageWarning
-              ? "Permanently discard the unreadable recovery copy and any unsynced changes on this Mac?"
-              : "Discard the unsynced changes on this Mac? Export them first if you want to keep a copy."}
+            {storageConflict
+              ? "Permanently discard both saved routine records on this Mac?"
+              : storageWarning
+                ? "Permanently discard the unreadable recovery copy and any unsynced changes on this Mac?"
+                : "Discard the unsynced changes on this Mac? Export them first if you want to keep a copy."}
           </p>
           <Button variant="destructive" onClick={() => void discard()}>
             Discard changes

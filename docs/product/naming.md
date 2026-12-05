@@ -49,9 +49,11 @@ does not claim the repository-wide migration below is complete. In particular:
   notifications still reference them. The compatibility lock and stable notification request IDs
   preserve coordination across releases. An authenticated encrypted ritual file moves to its
   Personal OS address after the existing Keychain key is available there. The move preserves the
-  original ciphertext and can resume after interrupted key installation. Prior unreadable copies
-  remain available to the recovery flow. Desktop recovery uses a later signed release that reads
-  both storage addresses, since an earlier release cannot read a file moved to the new address.
+  original ciphertext and can resume after interrupted key installation or retirement. The old
+  key is retired once the moved file is readable and no older unreadable copy needs it. A later
+  signed release reads both addresses. If an earlier build created a second record, the app
+  pauses sync and lets the user export pending changes and history from both records locally
+  or explicitly discard the saved copies.
 - Finance playbook IDs and Texting provenance values are serialized domain values, distinct from
   implementation constant/type names. Gmail renewals and matching authenticated notifications
   populate the new Personal OS digest.

@@ -24,7 +24,10 @@ export async function retryMailRead(read: () => Promise<{ isError: boolean }>) {
     await confirmMailRead(read());
     toast.success("Mail loaded", { id });
   } catch {
-    toast.error("Couldn’t load mail. Check your connection and try again.", { id });
+    toast.error("Couldn’t load mail.", {
+      id,
+      action: { label: "Retry", onClick: () => void retryMailRead(read) },
+    });
   }
 }
 
@@ -38,11 +41,28 @@ export function useMail() {
   };
 }
 
+export function useMailUpkeep(poll = false) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "managed-hosts"],
+    queryFn: () => api.getManagedMailHostSetup(),
+    enabled: !!owner,
+    refetchInterval: poll ? 5000 : false,
+    meta: { scopedReadFeedback: true },
+  });
+}
+
 /**
  * Body-free thread summaries for one scope. Search runs on the server so it covers mail that has
  * not been paged in; typing is debounced and each search keeps its own pages.
  */
-export function useMailThreads(scope: MailScope, search: string, accountIds: string[] = []) {
+export function useMailThreads(
+  scope: MailScope,
+  search: string,
+  accountIds: string[] = [],
+  enabled = true,
+  listId?: string,
+) {
   const { api, owner } = useMail();
   const typed = search.trim();
   const [query, setQuery] = useState(typed);
@@ -58,23 +78,41 @@ export function useMailThreads(scope: MailScope, search: string, accountIds: str
       "summaries",
       target,
       query,
-      ...(accountIds.length ? [accountIds] : []),
+      ...(accountIds.length || !enabled ? [accountIds] : []),
+      ...(listId ? [{ listId }] : []),
+      ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
     ],
     meta,
-    enabled: !!owner,
+    enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
-    queryFn: ({ pageParam }) =>
-      api.listMailThreadSummaries({
+    queryFn: async ({ pageParam }) => {
+      const pagination = {
+        limit: MAIL_PAGE_SIZE,
+        ...(listId ? { listId } : {}),
+        ...(query ? { query } : {}),
+        ...pageParam,
+      };
+      if (scope.kind === "scheduled") {
+        const pages = await Promise.all(
+          scope.mailboxIds.map((mailboxId) =>
+            api.listMailThreadSummaries({ mailboxId, ...pagination }),
+          ),
+        );
+        // Each mailbox uses the same descending (time, id) cursor. Keep one combined page.
+        return [...new Map(pages.flat().map((row) => [row.id, row])).values()]
+          .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id))
+          .slice(0, MAIL_PAGE_SIZE);
+      }
+      return api.listMailThreadSummaries({
         ...(scope.kind === "mailbox"
           ? { mailboxId: scope.mailboxId }
-          : scope.kind === "inbox" || scope.kind === "sent"
+          : scope.kind !== "starred" && scope.kind !== "snoozed" && scope.kind !== "unread"
             ? { mailboxRole: scope.kind }
             : { [scope.kind]: true }),
         ...(accountIds.length && scope.kind !== "mailbox" ? { accountIds } : {}),
-        limit: MAIL_PAGE_SIZE,
-        ...(query ? { query } : {}),
-        ...pageParam,
-      }),
+        ...pagination,
+      });
+    },
     getNextPageParam: nextMailPage,
   });
   // Covers the typing pause and the server read, so a search never looks idle while in flight.
@@ -104,20 +142,9 @@ export function useMailMessages(threadId: string) {
     queryKey: ["mail", owner, "messages", threadId],
     meta,
     enabled: !!owner,
-    queryFn: () => api.listMailMessages(threadId),
+    queryFn: () => api.listMailMessages(threadId, "rich"),
     gcTime: 0,
     staleTime: 0,
-  });
-}
-
-/** Open Mail attention items, as Today reads them. `enabled` keeps other mailboxes from asking. */
-export function useMailAttention(enabled = true) {
-  const { api, owner } = useMail();
-  return useQuery({
-    queryKey: ["mail", owner, "attention"],
-    meta,
-    enabled: enabled && !!owner,
-    queryFn: () => api.listAttentionItems({ domain: "mail", status: "open", limit: 100 }),
   });
 }
 
@@ -224,3 +251,5 @@ export function useMailRevalidation() {
     }, [client, owner]),
   );
 }
+
+export const managedMailKey = (owner?: string) => ["mail", owner, "managed"] as const;

@@ -1163,6 +1163,69 @@
       "when": 1796263946131,
       "tag": "0158_gmail_subscription_identity_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1796263946132,
+      "tag": "0159_managed_mail",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1796263946133,
+      "tag": "0160_managed_mail_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1796263946134,
+      "tag": "0161_mail_message_html",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796263946135,
+      "tag": "0162_mail_agent_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796263946136,
+      "tag": "0163_managed_mail_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1796263946137,
+      "tag": "0164_mail_list_agent_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1796263946138,
+      "tag": "0165_mail_preferences_and_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1796263946139,
+      "tag": "0166_workspace_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1796263946140,
+      "tag": "0167_mail_decision_text_consent",
+      "breakpoints": true
     }
   ]
 }

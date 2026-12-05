@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { type Database, textingConnections, textMessages, users } from "@personal-os/database";
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { recordMailDiscussion } from "./mail-chat-context.js";
 import { encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
 import { dashboardNoticeBodies } from "./today-dashboard-notices.js";
@@ -97,7 +98,13 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
     )
       throw new AppError("forbidden", "Authorized local host required.");
   }
-  async function post(userId: string, id: string, text: string, recordOnly = false) {
+  async function post(
+    userId: string,
+    id: string,
+    text: string,
+    recordOnly = false,
+    workspace?: "mail",
+  ) {
     return db.transaction(async (tx) => {
       await checkFixture(tx, userId);
       const prior = await tx.query.textMessages.findFirst({
@@ -115,12 +122,14 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
         .limit(5);
       if (!recordOnly && pending.length === 5)
         throw new AppError("conflict", "Wait for your queued messages to finish.");
+      if (workspace === "mail") await recordMailDiscussion(tx, userId, text);
       const occurredAt = now();
       await tx.insert(textMessages).values({
         id,
         connectionId: fixtureConnection,
         userId,
         body: text,
+        workspaces: workspace ? [workspace] : [],
         direction: "inbound",
         senderKind: "human",
         status: "delivered",
@@ -139,6 +148,7 @@ export function createLocalManagerDemo(db: Database, encryptionKey: string, now:
           occurredAtSource: "nohmi",
           replyKey,
           replyToMessageIds: [id],
+          workspaces: workspace ? [workspace] : [],
         });
       await tx
         .update(textingConnections)

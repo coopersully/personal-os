@@ -1,3 +1,4 @@
+import type { NativePushEventDestination } from "@personal-os/domain";
 /** Native APNs lifecycle. Async results are fenced by owner and session epoch. */
 export interface FinancePushApi {
   registerNativePushDevice(input: {
@@ -5,6 +6,7 @@ export interface FinancePushApi {
     token: string;
     environment: "sandbox" | "production";
     financeEnabled: boolean;
+    mailEnabled?: boolean;
   }): Promise<{ audience: string }>;
   disableNativePushDevice(installationId: string): Promise<unknown>;
   getNativePushEvent(
@@ -12,7 +14,8 @@ export interface FinancePushApi {
     installationId: string,
   ): Promise<{
     audience: string;
-    destination: "finance_chat" | "finance_attention" | "finance_activity";
+    destination: NativePushEventDestination["destination"];
+    threadId?: string;
   }>;
 }
 export interface FinancePushPorts {
@@ -21,12 +24,17 @@ export interface FinancePushPorts {
   permission: (request: boolean) => Promise<boolean>;
   token: () => Promise<string>;
   installationId: () => Promise<string>;
+  mail?: {
+    read: () => Promise<boolean>;
+    save: (value: boolean) => Promise<void>;
+    update: (value: boolean) => void;
+  };
   readEnabled: () => Promise<boolean>;
   saveEnabled: (enabled: boolean) => Promise<void>;
   clearPresented: () => Promise<void>;
   open: (
-    destination: "finance_chat" | "finance_attention" | "finance_activity",
-    event: { eventId: string; installationId: string },
+    destination: NativePushEventDestination["destination"],
+    event: { eventId: string; installationId: string; threadId?: string },
   ) => void;
   update: (enabled: boolean) => void;
   environment: "sandbox" | "production";
@@ -35,7 +43,7 @@ export function financePushPayload(value: unknown): { eventId: string; audience:
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
   return data.version === 1 &&
-    data.kind === "finance" &&
+    (data.kind === "finance" || data.kind === "mail") &&
     typeof data.eventId === "string" &&
     data.eventId.length > 0 &&
     typeof data.audience === "string" &&
@@ -46,6 +54,7 @@ export function financePushPayload(value: unknown): { eventId: string; audience:
 export function createFinancePush(ports: FinancePushPorts) {
   let active = true;
   let enabled = false;
+  let mailEnabled = false;
   let audience: string | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   const handled = new Set<string>();
@@ -68,7 +77,7 @@ export function createFinancePush(ports: FinancePushPorts) {
   }
   async function sync(request = false, rotatedToken?: string) {
     check();
-    if (!enabled) {
+    if (!enabled && !mailEnabled) {
       await disable();
       return;
     }
@@ -76,8 +85,7 @@ export function createFinancePush(ports: FinancePushPorts) {
     check();
     if (!allowed) {
       await disable();
-      if (request)
-        throw new Error("Allow notifications in iOS Settings to enable Finance notifications.");
+      if (request) throw new Error("Allow notifications in iOS Settings to receive alerts.");
       return;
     }
     const token = rotatedToken ?? (await ports.token());
@@ -88,7 +96,8 @@ export function createFinancePush(ports: FinancePushPorts) {
       installationId,
       token,
       environment: ports.environment,
-      financeEnabled: true,
+      financeEnabled: enabled,
+      ...(mailEnabled ? { mailEnabled: true } : {}),
     });
     check();
     audience = registration.audience;
@@ -97,41 +106,46 @@ export function createFinancePush(ports: FinancePushPorts) {
     restore: () =>
       serial(async () => {
         enabled = await ports.readEnabled();
+        mailEnabled = (await ports.mail?.read()) ?? false;
         check();
         ports.update(enabled);
+        ports.mail?.update(mailEnabled);
         await sync();
       }),
     refresh: (rotatedToken?: string) => serial(() => sync(false, rotatedToken)),
-    change: (value: boolean) =>
+    change: (value: boolean, channel: "finance" | "mail" = "finance") =>
       serial(async () => {
         check();
-        // Persist opt-out before network work, so a failed unregister cannot re-enable later.
+        const mail = channel === "mail";
+        const persist = mail ? ports.mail?.save : ports.saveEnabled;
+        const update = mail ? ports.mail?.update : ports.update;
+        if (!persist || !update) throw new Error("Notification settings are unavailable.");
+        if (mail) mailEnabled = value;
+        else enabled = value;
+        audience = null;
         if (!value) {
-          enabled = false;
-          audience = null;
           try {
-            await ports.saveEnabled(false);
+            await persist(false);
           } finally {
             check();
-            ports.update(false);
-            await disable();
+            update(false);
+            await sync();
           }
           return;
         }
-        enabled = true;
         try {
           await sync(true);
           check();
-          await ports.saveEnabled(true);
+          await persist(true);
           check();
-          ports.update(true);
+          update(true);
         } catch (error) {
-          enabled = false;
+          if (mail) mailEnabled = false;
+          else enabled = false;
           audience = null;
           if (current()) {
-            ports.update(false);
-            // A failed local consent write must not leave a live remote subscription.
-            await disable().catch(() => {});
+            update(false);
+            await sync().catch(() => {});
           }
           throw error;
         }
@@ -141,16 +155,21 @@ export function createFinancePush(ports: FinancePushPorts) {
         const payload = financePushPayload(data);
         if (!current()) return false;
         // Keep launch responses available while registration is waiting for connectivity.
-        if (enabled && !audience) return false;
-        if (!enabled || !payload || payload.audience !== audience || handled.has(payload.eventId))
+        const optedIn = (data as { kind?: string } | null)?.kind === "mail" ? mailEnabled : enabled;
+        if (optedIn && !audience) return false;
+        if (!optedIn || !payload || payload.audience !== audience || handled.has(payload.eventId))
           return true;
         const installationId = await ports.installationId();
         check();
         const target = await ports.api.getNativePushEvent(payload.eventId, installationId);
         check();
-        if (!enabled || target.audience !== audience || payload.audience !== audience) return true;
+        if (!optedIn || target.audience !== audience || payload.audience !== audience) return true;
         handled.add(payload.eventId);
-        ports.open(target.destination, { eventId: payload.eventId, installationId });
+        ports.open(target.destination, {
+          eventId: payload.eventId,
+          installationId,
+          ...(target.threadId ? { threadId: target.threadId } : {}),
+        });
         return true;
       }),
     dispose: () => {

@@ -121,6 +121,30 @@ In v1, nohmi does not infer intent from prose and does not use model judgment fo
 a bounded question when explicit evidence is absent. Maintenance does not initiate delivery;
 the signed-in Mail surface and separately authorized exact-draft MCP calls use the delivery service.
 
+### Recurring Manage Mail
+
+The owner shares setup instructions with their external agent. Codex registers its actual routine ID,
+interval, timezone and next slot. Claude registers its actual routine ID and local scheduled times.
+The authenticated API binds that registration to its owner and durable connection. It uses the
+existing Mail read/write HTTPS API and MCP transport. The scheduler runs outside nohmi.
+
+At each invocation the original connection loads fresh instructions, including the saved schedule
+ID and version. nohmi records the load time. Codex supplies its next slot and nohmi calculates
+Claude's next slot from the declared local cadence. These observations describe host activity.
+The durable Mail run provides evidence of maintenance progress, pending effects and settlement.
+
+The host passes its binding to `maintain_mail` on start and resume. A retry can supply the exact
+run ID and scope. A blocked retry retains the binding in its successor. Unfinished bound runs wait
+for the host's next invocation. An authorized replacement can retire an abandoned run when its
+original grant becomes unavailable and its lease has expired. Completed steps and provider-effect
+records remain available for reconciliation. The owner can disconnect a deleted external schedule
+in Mail settings, which revokes its nohmi registration and retires its abandoned work. The external
+scheduler owns changes to the routine itself.
+
+Mail read and write access permit filing and preparing reply choices. The owner reviews the exact
+reply and recipients before sending. The host receives suggestions from repeated dismissals, and
+the person can adopt or remove those preferences.
+
 ## Acceptance
 
 - Mail uses the full workspace body: the conversation list and reader fill the
@@ -230,3 +254,35 @@ Sent filters and selected accounts; Drafts mirrors the owner-wide unsent draft v
 The counts use shared sidebar metadata and refresh with conversation/draft changes.
 
 Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Snoozed, Sent, and Drafts, reusing sidebar rows/counts and preserving selected accounts. Compose stays in a bottom-right floating action above the section app bar.
+
+On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
+
+The dock groups Inbox and Decisions on the left with a separate compose button on the right. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and keeps explicit review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+
+iPhone conversation avatars use the connected account photo when the sender address matches.
+Organization senders can use a cached site icon. The lookup sends only the public registrable
+domain to DuckDuckGo, excluding personal mailbox providers. An unavailable image falls back to
+the sender’s initial. The iPhone status overlay samples the scrolling inbox through a native
+blur with a feathered lower edge and a light Mail tint.
+
+When a server still exposes Mail stewardship but lacks managed reply cards, Decisions shows
+available rules or stewardship questions and offers manual inbox review. Keeping a conversation
+advances locally. Archiving requires an explicit action on the conversation.
+
+On iPhone, the Inbox badge counts unread mail in the selected inboxes. Each conversation with an
+open decision has a white hand on a Mail-colored badge beside its timestamp. The Inbox summary
+floats under search. Its backdrop blurs the entire paragraph and feathers below the text. Closing
+it restores the Inbox options menu in the same position. The menu opens the summary, starts
+selection, or opens Mail settings. Holding a row also selects it. The selection bar provides
+select all, read, unread, archive, snooze, and cancel.
+
+Mail settings store left and right swipe actions independently. A new account starts with archive
+on the left and read or unread on the right. Either gesture can also star, snooze, or do nothing.
+The Decisions empty state shows the latest recorded review or summary publication as the agent’s
+check-in. Opening or refreshing Mail never advances that timestamp.
+
+Mail push is opt-in on each iPhone. New inbox messages, agent replies (Mail chat or a confirmed
+decision reply), and published summaries each have their own account preference, initially off.
+Mail uses the native APNs delivery queue and global notification quiet hours. Lock-screen copy
+omits senders, subjects, bodies, and summary text. A tap resolves the event against the signed-in
+session and opens the conversation, chat, or summary history.

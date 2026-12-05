@@ -14,6 +14,7 @@ const names = [
   "Search",
   "MapPin",
   "Reply",
+  "Hand",
   "CircleArrowUp",
   "Tags",
   "Layers",

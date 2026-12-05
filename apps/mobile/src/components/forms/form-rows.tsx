@@ -360,7 +360,7 @@ export function Field({
         accessibilityLabel={label}
         placeholderTextColor={t.secondary}
         {...props}
-        autoFocus={compact && editing}
+        autoFocus={props.autoFocus ?? (compact && editing)}
         onBlur={(event) => {
           setEditing(false);
           props.onBlur?.(event);

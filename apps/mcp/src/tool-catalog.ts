@@ -475,6 +475,23 @@ export const personalOsToolCatalog = {
   create_mail_attention_item: write("mail", ["mail:write"]),
   create_mail_rule: write("mail", ["mail:write"], { openWorld: true }),
   update_mail_rule: write("mail", ["mail:write"]),
+  get_managed_mail_decision: read("mail", ["mail:read"]),
+  remove_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),
+  list_mail_inbox_statuses: read("mail", ["mail:read"]),
+  get_managed_mail_state: read("mail", ["mail:read"]),
+  get_managed_mail_host_setup: read("mail", ["mail:read"]),
+  register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
+  process_mail_chat: write("mail", ["mail:read", "mail:write"]),
+  load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
+  publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+
+  create_managed_mail_list: write("mail", ["mail:read", "mail:write"]),
+  update_managed_mail_list: write("mail", ["mail:read", "mail:write"]),
+  add_managed_mail_list_message: write("mail", ["mail:read", "mail:write"]),
+  put_managed_mail_decision: write("mail", ["mail:read", "mail:write"]),
   get_mail_status: {
     ...read("mail", ["mail:read"]),
     idempotent: true,

@@ -4,11 +4,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { formerName } from "../../../scripts/check-public-brand-contract.mjs";
 import { productionReady, publishRelease } from "./publish-release.mjs";
 
 const source = "a".repeat(40);
 async function scenario({
   existing,
+  releases = existing ? [existing] : [],
+  generatedNotes = "Release notes",
+  inspectNotes = () => {},
   state = "success",
   main = source,
   automatic = true,
@@ -36,12 +40,13 @@ async function scenario({
       },
       command: () => {
         if (incomplete) throw new Error("Missing Intel artifact");
+        inspectNotes(readFileSync("release-notes.md", "utf8"));
       },
       github: (...args) => {
         calls.push(args);
         if (args.includes("api")) {
           const path = args.find((arg) => arg.startsWith("repos/"));
-          if (path.endsWith("generate-notes")) return JSON.stringify({ body: "Release notes" });
+          if (path.endsWith("generate-notes")) return JSON.stringify({ body: generatedNotes });
           if (path.includes("releases?")) {
             assert.deepEqual(args.slice(1), [
               "--paginate",
@@ -49,7 +54,7 @@ async function scenario({
               "--jq",
               ".[] | {tag_name,draft,prerelease}",
             ]);
-            return existing ? JSON.stringify(existing) : "";
+            return releases.map((release) => JSON.stringify(release)).join("\n");
           }
           if (path.includes("releases/tags/"))
             return JSON.stringify({
@@ -105,6 +110,32 @@ test("publishes complete automatic release only after source deployment succeeds
 });
 test("manual tag remains draft", async () => {
   assert.equal(published(await scenario({ automatic: false })), false);
+});
+test("compares with the highest stable public tag and excludes obsolete branding from both surfaces", async () => {
+  const calls = await scenario({
+    releases: [
+      { tag_name: "v0.1.9", draft: true },
+      { tag_name: "v0.1.8", prerelease: true },
+      { tag_name: "v0.0.9" },
+      { tag_name: "v0.1.0" },
+    ],
+    generatedNotes: `## What's Changed\n* Improve nohmi updates\n* Retire ${formerName} setup\n`,
+    inspectNotes: (notes) =>
+      assert.equal(
+        notes,
+        `## What's Changed\n* Improve nohmi updates\n\n\nVerified source: ${source}\n`,
+      ),
+  });
+  const generation = calls.find((args) => args.some((arg) => arg.endsWith("generate-notes")));
+  assert.deepEqual(generation?.slice(2), [
+    "-f",
+    "tag_name=v0.1.1",
+    "-f",
+    "previous_tag_name=v0.1.0",
+  ]);
+  assert.ok(
+    calls.some((args) => args.includes("--notes-file") && args.includes("release-notes.md")),
+  );
 });
 test("superseded source remains draft", async () => {
   assert.equal(published(await scenario({ main: "b".repeat(40) })), false);

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { brandViolations } from "../../../scripts/check-public-brand-contract.mjs";
 import { compareVersions, listReleaseEntries, stableTag } from "./automatic-release.mjs";
 
 const run = (command, args) =>
@@ -63,9 +64,26 @@ export async function publishRelease({
   const source = env.SOURCE_SHA;
   if (automatic && !/^[0-9a-f]{40}$/.test(source ?? ""))
     throw new Error("Verified source required");
-  const notes = JSON.parse(
-    github("api", `repos/${repo}/releases/generate-notes`, "-f", `tag_name=${tag}`),
-  ).body;
+  const releases = listReleaseEntries(github);
+  const previous = releases
+    .filter((release) => !release.draft && !release.prerelease && stableTag.test(release.tag_name))
+    .map((release) => release.tag_name)
+    .sort(compareVersions)
+    .at(-1);
+  if (previous && compareVersions(previous, tag) > 0) {
+    throw new Error("A newer public version already exists; refusing to regress latest");
+  }
+  const existing = releases.find((release) => release.tag_name === tag);
+  if (existing && !existing.draft)
+    throw new Error("Public releases are immutable; refusing to replace assets");
+  const comparison = previous ? ["-f", `previous_tag_name=${previous}`] : [];
+  const { body } = JSON.parse(
+    github("api", `repos/${repo}/releases/generate-notes`, "-f", `tag_name=${tag}`, ...comparison),
+  );
+  const notes = body
+    .split("\n")
+    .filter((line) => brandViolations("Release notes", line).length === 0)
+    .join("\n");
   writeFileSync(
     "release-notes.md",
     `${notes}\n${automatic ? `\nVerified source: ${source}\n` : ""}`,
@@ -76,21 +94,6 @@ export async function publishRelease({
     "release-assets",
     "release-notes.md",
   ]);
-  const releases = listReleaseEntries(github);
-  if (
-    releases.some(
-      (release) =>
-        !release.draft &&
-        !release.prerelease &&
-        stableTag.test(release.tag_name) &&
-        compareVersions(release.tag_name, tag) > 0,
-    )
-  ) {
-    throw new Error("A newer public version already exists; refusing to regress latest");
-  }
-  const existing = releases.find((release) => release.tag_name === tag);
-  if (existing && !existing.draft)
-    throw new Error("Public releases are immutable; refusing to replace assets");
   const assets = readdirSync("release-assets").map((file) => `release-assets/${file}`);
   if (existing) {
     github("release", "upload", tag, ...assets, "--clobber");

@@ -18,7 +18,6 @@ const previousIdentityKey = `${formerName}/connector-notification/remote-identit
 const previousHostedServer = `https://api.${formerName}.coopersully.me`;
 const previousNotificationLedger = `${formerName}.notificationLedger.v1`;
 const previousPetPosition = `${formerName}.pet.position`;
-const previousReleaseNamespace = `${formerName}-local`;
 const previousSyncError = `This connection was interrupted. ${formerName} will retry automatically.`;
 // Each entry exempts one standalone occurrence in its owning file. Remove entries
 // when the owning migration or rollback contract retires.
@@ -64,8 +63,6 @@ const retained = new Map([
     "apps/desktop/src-tauri/src/desktop.rs",
     [quoted(previousHostedServer), quoted(previousHostedServer)],
   ],
-  ["deploy/mac-mini/continuous-io.mjs", [quoted(previousReleaseNamespace)]],
-  ["deploy/mac-mini/continuous-io.test.mjs", [quoted(previousReleaseNamespace)]],
   ["packages/database/migrations/0038_agent_setup_foundation.sql", [`'__${formerName}_rule_v2__'`]],
   ["packages/database/migrations/0050_connector_sync_health.sql", [`'${previousSyncError}'`]],
   [

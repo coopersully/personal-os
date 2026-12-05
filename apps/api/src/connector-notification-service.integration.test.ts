@@ -277,6 +277,15 @@ describe.sequential("connector notification service", () => {
 
   it("routes and deduplicates Gmail pushes after the previous digest is retired", async () => {
     await service.ensureGoogleSubscriptions(accountId);
+    const mailbox = and(
+      eq(connectorSubscriptions.accountId, accountId),
+      eq(connectorSubscriptions.kind, "gmail_mailbox"),
+    );
+    await database.db
+      .update(connectorSubscriptions)
+      .set({ remoteIdentityHash: "retired-digest" })
+      .where(mailbox);
+
     await service.renewDueSubscriptions();
     const [subscription] = await database.db
       .select({
@@ -284,12 +293,7 @@ describe.sequential("connector notification service", () => {
         retired: connectorSubscriptions.remoteIdentityHash,
       })
       .from(connectorSubscriptions)
-      .where(
-        and(
-          eq(connectorSubscriptions.accountId, accountId),
-          eq(connectorSubscriptions.kind, "gmail_mailbox"),
-        ),
-      );
+      .where(mailbox);
     expect(subscription?.current).toMatch(/^[a-f0-9]{64}$/);
     expect(subscription?.retired).toBeNull();
 

@@ -1,5 +1,4 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import {
   attentionItems,
   auditEvents,
@@ -17,6 +16,7 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import type { ConnectedAccountHealth } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, inArray } from "drizzle-orm";
@@ -76,7 +76,7 @@ describe.sequential("mail service", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+    const migrationsFolder = historicalMigrations();
     temporaryMigrationsFolder = await migrationsWithout(migrationsFolder, "personal-os-mail-", [
       "0038_agent_setup_foundation",
       "0039_mail_exact_match_policy_normalization",

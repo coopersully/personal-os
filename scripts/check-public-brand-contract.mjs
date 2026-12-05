@@ -15,32 +15,15 @@ const formerBrand = new RegExp(
 );
 const quoted = (value) => JSON.stringify(value);
 const previousReleaseNamespace = `${formerName}-local`;
-const previousSyncError = `This connection was interrupted. ${formerName} will retry automatically.`;
 // Each entry exempts one standalone occurrence in its owning file. Remove entries
 // when the owning migration or rollback contract retires.
 const retained = new Map([
-  [
-    "apps/api/src/notification-migration.integration.test.ts",
-    [
-      `["${formerName}", "provider"]`,
-      `["${formerName}", "twilio"]`,
-      `=== "${formerName}" ? "nohmi"`,
-      `=== "${formerName}" ? "nohmi"`,
-      `textOccurredAtSourceSchema.safeParse("${formerName}").success`,
-    ],
-  ],
   ["deploy/mac-mini/continuous-io.mjs", [quoted(previousReleaseNamespace)]],
   ["deploy/mac-mini/continuous-io.test.mjs", [quoted(previousReleaseNamespace)]],
-  ["packages/database/migrations/0038_agent_setup_foundation.sql", [`'__${formerName}_rule_v2__'`]],
-  ["packages/database/migrations/0050_connector_sync_health.sql", [`'${previousSyncError}'`]],
-  [
-    "packages/database/migrations/0086_notification_foundation.sql",
-    [`WHERE occurred_at_source = '${formerName}';`, `WHERE source = '${formerName}';`],
-  ],
-  ["packages/database/src/schema.test.ts", [quoted(previousSyncError)]],
 ]);
 
 const builtRoots = ["apps/web/dist", "apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
+
 export function brandViolations(name, source, { build = false, strict = false } = {}) {
   const violations = [];
   if (formerBrand.test(name)) violations.push(`${name} uses the former name in its path`);

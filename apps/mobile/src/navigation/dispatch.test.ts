@@ -10,6 +10,11 @@ describe("owns", () => {
   it.each([
     ["/today", ""],
     ["/messages", "?workspace=mail"],
+    ["/agent-chat", ""],
+    ["/reviews", ""],
+    // Legacy conversation bookmarks redirect inside Expo (NOH-157, inventory W-15).
+    ["/calendar/messages", ""],
+    ["/finances/messages", "?preview=agent"],
     ["/task-editor", `?id=${id}&kind=task`],
     ["/finance-transaction", `?id=${id}`],
     ["/mail/decisions", ""],
@@ -78,6 +83,10 @@ describe("dispatch", () => {
     // Legacy aliases.
     [`/reminders?reminder=${id}`, { owner: "expo", href: `/tasks?reminder=${id}`, replace: true }],
     ["/agent-chat", { owner: "expo", href: "/messages", replace: true }],
+    [
+      "/tasks/messages?workspace=mail",
+      { owner: "expo", href: "/messages?workspace=tasks", replace: true },
+    ],
     ["/finances/budgets", { owner: "expo", href: "/finances/plan", replace: true }],
     ["/settings?section=mail", { owner: "web", href: "/settings?page=mail", replace: true }],
     ["/calendar/", { owner: "web", href: "/calendar", replace: true }],

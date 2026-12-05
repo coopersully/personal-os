@@ -1,3 +1,4 @@
+import { parseTaskDestination } from "@personal-os/client-features/tasks";
 import {
   canonicalWorkspaceParams,
   idSchema,
@@ -18,6 +19,7 @@ const keys = new Set<string>([
   "project",
   "task",
   "reminder",
+  "from",
   "lifecycle",
   "archive",
   "containerStatus",
@@ -37,6 +39,9 @@ export function isExpoTaskRoute(pathname: string, search: string | URLSearchPara
       ) && ["updated", "newest", "name", "target"].includes(p.get("containerSort") ?? "updated")
     );
   if (p.has("view") && !workspaceViews.some((v) => v === p.get("view"))) return false;
+  // A record link follows the shared destination contract; `from` only qualifies a record.
+  if ((p.has("task") || p.has("reminder") || p.has("from")) && !taskDestination(pathname, p))
+    return false;
   for (const field of ["task", "reminder", "project", "list"])
     if (p.has(field) && !idSchema.safeParse(p.get(field)).success) return false;
   if (
@@ -50,13 +55,19 @@ export function isExpoTaskRoute(pathname: string, search: string | URLSearchPara
   return taskWorkspaceQuerySchema.safeParse(workspaceQuery(p)).success;
 }
 
+function taskDestination(pathname: string, params: URLSearchParams) {
+  const parsed = parseTaskDestination(`${pathname}?${params}`);
+  return parsed.status === "valid" ? parsed.destination : null;
+}
+
 export function detailScope(pathname: string, search: string) {
   const params = canonicalWorkspaceParams(new URLSearchParams(search), pathname === "/reminders");
   const project = params.get("project"),
     list = params.get("list"),
     view = params.get("view");
-  const selected = params.get("task") ?? params.get("reminder");
-  const kind = params.has("task") ? ("task" as const) : ("reminder" as const);
+  const destination = taskDestination(pathname, params);
+  const selected = destination?.id ?? null;
+  const kind = destination?.kind ?? ("task" as const);
   const directory: "lists" | "projects" | "archive" | null =
     params.get("archive") === "all"
       ? ("archive" as const)

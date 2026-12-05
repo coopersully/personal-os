@@ -282,7 +282,7 @@ it("keeps undated reminders actionable and preserves read-only entity navigation
   fireEvent.click(screen.getByRole("button", { name: /Check the renewal/ }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-editor",
-    params: { id: "reminder", kind: "reminder", readOnly: "1" },
+    params: { id: "reminder", kind: "reminder", from: "today", readOnly: "1" },
   });
 });
 it("prioritizes the over-budget badge above high pacing", () => {

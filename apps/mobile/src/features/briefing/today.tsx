@@ -1,3 +1,4 @@
+import { taskEditorRoute } from "@personal-os/client-features/tasks";
 import {
   type CalendarEvent,
   localDateAt,
@@ -177,10 +178,12 @@ export default function TodayHome() {
         last={false}
         pending={data.completing}
         onOpen={() =>
-          router.push({
-            pathname: "/task-editor",
-            params: { id: item.record.id, kind: item.kind, readOnly: item.readOnly ? "1" : "0" },
-          })
+          router.push(
+            taskEditorRoute(
+              { kind: item.kind, id: item.record.id, origin: { view: "today" } },
+              { readOnly: item.readOnly },
+            ),
+          )
         }
         onSelect={() => {}}
         onComplete={() => void data.complete(item)}

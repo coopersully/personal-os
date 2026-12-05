@@ -27,9 +27,15 @@ import type { RequestLog } from "./types.js";
 
 const TRIGGER_CLAIM_LEASE_MS = 5 * 60_000;
 
-function deriveIdentityKey(encryptionKey: string, namespace: string): Buffer {
+function deriveMailboxIdentityKey(encryptionKey: string): Buffer {
   return Buffer.from(
-    hkdfSync("sha256", Buffer.from(encryptionKey, "base64"), Buffer.alloc(0), namespace, 32),
+    hkdfSync(
+      "sha256",
+      Buffer.from(encryptionKey, "base64"),
+      Buffer.alloc(0),
+      "personal-os/connector-notification/remote-identity/v2",
+      32,
+    ),
   );
 }
 
@@ -92,15 +98,7 @@ export function createConnectorNotificationService({
   log,
   now,
 }: Options) {
-  const remoteIdentityKeys = encryptionKey
-    ? {
-        previous: deriveIdentityKey(encryptionKey, "ilo/connector-notification/remote-identity/v1"),
-        current: deriveIdentityKey(
-          encryptionKey,
-          "personal-os/connector-notification/remote-identity/v2",
-        ),
-      }
-    : null;
+  const mailboxIdentityKey = encryptionKey ? deriveMailboxIdentityKey(encryptionKey) : null;
 
   function observe(input: {
     ageMs?: number;
@@ -434,8 +432,7 @@ export function createConnectorNotificationService({
     async renewDueSubscriptions(
       options: { concurrency?: number; limit?: number } = {},
     ): Promise<{ attempted: number; failed: number; skipped: number; succeeded: number }> {
-      const identityKeys = remoteIdentityKeys;
-      if (!google || !encryptionKey || !identityKeys)
+      if (!google || !encryptionKey || !mailboxIdentityKey)
         return { attempted: 0, failed: 0, skipped: 0, succeeded: 0 };
       const configuredAccounts = await db
         .select({ id: calendarAccounts.id })
@@ -615,12 +612,10 @@ export function createConnectorNotificationService({
                 leaseExpiresAt: null,
                 nextAttemptAt: null,
                 providerCursor,
-                remoteIdentityHash: account.email
-                  ? hashMailboxIdentity(identityKeys.previous, account.email)
-                  : null,
+                remoteIdentityHash: null,
                 remoteIdentityHashV2:
                   subscription.kind === "gmail_mailbox" && account.email
-                    ? hashMailboxIdentity(identityKeys.current, account.email)
+                    ? hashMailboxIdentity(mailboxIdentityKey, account.email)
                     : null,
                 remoteResourceId,
                 renewAfter,
@@ -723,7 +718,7 @@ export function createConnectorNotificationService({
       mailboxIdentity: string,
       historyId: string,
     ): Promise<"accepted" | "duplicate" | "unknown"> {
-      if (!remoteIdentityKeys) {
+      if (!mailboxIdentityKey) {
         observe({
           event: "connector_notification_received",
           notificationDisposition: "rejected",
@@ -733,8 +728,7 @@ export function createConnectorNotificationService({
         });
         return "unknown";
       }
-      const previousHash = hashMailboxIdentity(remoteIdentityKeys.previous, mailboxIdentity);
-      const currentHash = hashMailboxIdentity(remoteIdentityKeys.current, mailboxIdentity);
+      const currentHash = hashMailboxIdentity(mailboxIdentityKey, mailboxIdentity);
       const outcome = await db.transaction(async (transaction) => {
         const subscriptions = await transaction
           .select()
@@ -742,15 +736,7 @@ export function createConnectorNotificationService({
           .where(
             and(
               eq(connectorSubscriptions.kind, "gmail_mailbox"),
-              or(
-                eq(connectorSubscriptions.remoteIdentityHash, previousHash),
-                // An older binary can update only the previous digest during rollback.
-                // Its digest stays authoritative while present.
-                and(
-                  isNull(connectorSubscriptions.remoteIdentityHash),
-                  eq(connectorSubscriptions.remoteIdentityHashV2, currentHash),
-                ),
-              ),
+              eq(connectorSubscriptions.remoteIdentityHashV2, currentHash),
               inArray(connectorSubscriptions.status, ["active", "renewing"]),
             ),
           )
@@ -766,7 +752,6 @@ export function createConnectorNotificationService({
             .update(connectorSubscriptions)
             .set({
               ...(isNewer ? { providerCursor: historyId } : {}),
-              remoteIdentityHashV2: currentHash,
               lastNotificationAt: now(),
               updatedAt: now(),
             })

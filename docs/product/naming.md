@@ -49,11 +49,11 @@ does not claim the repository-wide migration below is complete. In particular:
   notifications still reference them. The compatibility lock, stable notification request IDs, and
   encrypted ritual identifiers still preserve coordination and access across releases.
 - Finance playbook IDs and Texting provenance values are serialized domain values, distinct from
-  implementation constant/type names. Gmail renewals and matching authenticated notifications
-  populate the new Personal OS digest.
-  The previous digest remains authoritative during rollback. Before removing it, verify the Mac
-  deployment, confirm all live Gmail subscriptions have the new digest, and retire pre-transition
-  rollback images. New calendar overflow attachments use the internal Personal OS MIME type.
+  implementation names. Gmail renewals write the Personal OS mailbox digest. Before deploying
+  the current-digest-only receiver, verify every active or renewing Gmail subscription has a
+  current digest and that the supported rollback release can read current-only subscriptions.
+  Keep existing subscription rows and migration history. New calendar overflow attachments use
+  the internal Personal OS MIME type.
 - The Mac Mini serves the versioned nohmi setup artifact from the shared release manifest. The
   production API and local worktrees use its defaults. An explicit custom source must identify
   its advertised immutable revision.

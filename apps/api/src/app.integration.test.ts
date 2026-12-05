@@ -4615,23 +4615,28 @@ describe.sequential("Personal OS API", () => {
       .returning();
     if (!account) throw new Error("Gmail push account was not created.");
     const privacyKey = Buffer.alloc(32, 1).toString("base64");
-    const hashMailbox = (namespace: string, email = "push-mailbox@example.com") =>
+    const hashMailbox = (email: string) =>
       createHmac(
         "sha256",
         Buffer.from(
-          hkdfSync("sha256", Buffer.from(privacyKey, "base64"), Buffer.alloc(0), namespace, 32),
+          hkdfSync(
+            "sha256",
+            Buffer.from(privacyKey, "base64"),
+            Buffer.alloc(0),
+            "personal-os/connector-notification/remote-identity/v2",
+            32,
+          ),
         ),
       )
         .update(email)
         .digest("hex");
-    const previousHash = hashMailbox("ilo/connector-notification/remote-identity/v1");
-    const currentHash = hashMailbox("personal-os/connector-notification/remote-identity/v2");
     await database.db.insert(connectorSubscriptions).values({
       accountId: account.id,
       kind: "gmail_mailbox",
       provider: "google",
       providerCursor: "100",
-      remoteIdentityHash: previousHash,
+      remoteIdentityHash: hashMailbox("unknown@example.com"),
+      remoteIdentityHashV2: hashMailbox("push-mailbox@example.com"),
       status: "active",
     });
     const envelope = (emailAddress: string, historyId: string) => ({
@@ -4656,15 +4661,6 @@ describe.sequential("Personal OS API", () => {
         .from(connectorSyncTriggers)
         .where(eq(connectorSyncTriggers.accountId, account.id)),
     ).resolves.toEqual([expect.objectContaining({ notificationCount: 1, reason: "notification" })]);
-    await expect(
-      database.db
-        .select({
-          previous: connectorSubscriptions.remoteIdentityHash,
-          current: connectorSubscriptions.remoteIdentityHashV2,
-        })
-        .from(connectorSubscriptions)
-        .where(eq(connectorSubscriptions.accountId, account.id)),
-    ).resolves.toEqual([{ previous: previousHash, current: currentHash }]);
     const duplicate = await request("/v1/connectors/google/gmail/notifications", {
       auth: "none",
       body: envelope("push-mailbox@example.com", "101"),
@@ -4677,33 +4673,12 @@ describe.sequential("Personal OS API", () => {
         .from(connectorSyncTriggers)
         .where(eq(connectorSyncTriggers.accountId, account.id)),
     ).resolves.toEqual([{ notificationCount: 1 }]);
-    await database.db
-      .update(connectorSubscriptions)
-      .set({
-        remoteIdentityHashV2: hashMailbox(
-          "personal-os/connector-notification/remote-identity/v2",
-          "unknown@example.com",
-        ),
-      })
-      .where(eq(connectorSubscriptions.accountId, account.id));
     const unknown = await request("/v1/connectors/google/gmail/notifications", {
       auth: "none",
       body: envelope("unknown@example.com", "102"),
       headers: { authorization: "Bearer valid-pubsub-token" },
     });
     expect(unknown.status).toBe(404);
-    const replayAfterRollback = await request("/v1/connectors/google/gmail/notifications", {
-      auth: "none",
-      body: envelope("push-mailbox@example.com", "101"),
-      headers: { authorization: "Bearer valid-pubsub-token" },
-    });
-    expect(replayAfterRollback.status).toBe(204);
-    await expect(
-      database.db
-        .select({ current: connectorSubscriptions.remoteIdentityHashV2 })
-        .from(connectorSubscriptions)
-        .where(eq(connectorSubscriptions.accountId, account.id)),
-    ).resolves.toEqual([{ current: currentHash }]);
     const unauthorized = await request("/v1/connectors/google/gmail/notifications", {
       auth: "none",
       body: envelope("push-mailbox@example.com", "102"),

@@ -279,16 +279,19 @@ describe.sequential("connector notification service", () => {
     await service.ensureGoogleSubscriptions(accountId);
     await service.renewDueSubscriptions();
     const [subscription] = await database.db
-      .update(connectorSubscriptions)
-      .set({ remoteIdentityHash: null })
+      .select({
+        current: connectorSubscriptions.remoteIdentityHashV2,
+        retired: connectorSubscriptions.remoteIdentityHash,
+      })
+      .from(connectorSubscriptions)
       .where(
         and(
           eq(connectorSubscriptions.accountId, accountId),
           eq(connectorSubscriptions.kind, "gmail_mailbox"),
         ),
-      )
-      .returning({ current: connectorSubscriptions.remoteIdentityHashV2 });
+      );
     expect(subscription?.current).toMatch(/^[a-f0-9]{64}$/);
+    expect(subscription?.retired).toBeNull();
 
     await expect(service.receiveGmailNotification("unrelated@example.com", "101")).resolves.toBe(
       "unknown",

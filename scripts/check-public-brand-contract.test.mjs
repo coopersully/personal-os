@@ -16,19 +16,20 @@ test("rejects former names in source, paths, and built product output", () => {
 });
 
 test("transition exceptions are scoped to the owning file and exact identifier", () => {
-  const previousIdentityKey = `${formerName}/connector-notification/remote-identity/v1`;
-  const literal = JSON.stringify(previousIdentityKey);
-  const owningFile = "apps/api/src/connector-notification-service.ts";
+  const previousPetPosition = `${formerName}.pet.position`;
+  const literal = JSON.stringify(previousPetPosition);
+  const owningFile = "apps/desktop/macos/Sources/PersonalOsNative/PetPlacement.swift";
   assert.deepEqual(brandViolations(owningFile, literal), []);
+  assert.equal(brandViolations("apps/api/dist/main.js", literal, { build: true }).length, 1);
   assert.equal(brandViolations(owningFile, literal, { strict: true }).length, 1);
   assert.equal(brandViolations("apps/api/src/other.ts", literal).length, 1);
   assert.equal(brandViolations(owningFile, `${formerName}/another-identifier`).length, 1);
   assert.equal(
-    brandViolations(owningFile, JSON.stringify(`prefix/${previousIdentityKey}`)).length,
+    brandViolations(owningFile, JSON.stringify(`prefix/${previousPetPosition}`)).length,
     1,
   );
   for (const suffix of ["/invented", "?new", "#fragment", "%2Fnew", "@new", "~new"]) {
-    const extendedLiteral = JSON.stringify(previousIdentityKey + suffix);
+    const extendedLiteral = JSON.stringify(previousPetPosition + suffix);
     assert.equal(brandViolations(owningFile, extendedLiteral).length, 1);
     assert.equal(
       brandViolations("apps/api/dist/main.js", extendedLiteral, { build: true }).length,

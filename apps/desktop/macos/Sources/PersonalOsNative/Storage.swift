@@ -118,18 +118,50 @@ enum SharedSnapshotStore {
 struct WidgetSnapshotFileStore {
   let container: URL
   var url: URL { container.appendingPathComponent("personal-os-widget-v1.json") }
-  private var previousURL: URL { container.appendingPathComponent("ilo-widget-v1.json") }
+  private var lockURL: URL { container.appendingPathComponent("personal-os-widget.lock") }
+
+  private func previousFiles(suffix: String, excluding current: URL) throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(at: container, includingPropertiesForKeys: nil)
+      .filter { file in
+        let name = file.lastPathComponent
+        guard name != current.lastPathComponent, name.hasSuffix(suffix) else { return false }
+        let namespace = name.dropLast(suffix.count)
+        return !namespace.isEmpty && namespace.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+      }
+      .sorted { $0.lastPathComponent < $1.lastPathComponent }
+  }
 
   func locked<T>(_ operation: () throws -> T) throws -> T {
-    // The previous widget may still be running while the host bundle updates.
-    let descriptor = Darwin.open(
-      container.appendingPathComponent("ilo-widget.lock").path, O_CREAT | O_RDWR, 0o600)
-    guard descriptor >= 0 else { throw NativeError.message("Could not lock widget storage") }
-    defer { Darwin.close(descriptor) }
-    guard flock(descriptor, LOCK_EX) == 0 else {
-      throw NativeError.message("Could not lock widget storage")
+    var locks: [(descriptor: Int32, device: dev_t, inode: ino_t)] = []
+    defer {
+      for lock in locks.reversed() {
+        flock(lock.descriptor, LOCK_UN)
+        Darwin.close(lock.descriptor)
+      }
     }
-    defer { flock(descriptor, LOCK_UN) }
+    func acquire(_ url: URL, create: Bool) throws {
+      let descriptor = Darwin.open(url.path, O_RDWR | O_NOFOLLOW | (create ? O_CREAT : 0), 0o600)
+      guard descriptor >= 0 else { throw NativeError.message("Could not lock widget storage") }
+      var status = stat()
+      guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+        Darwin.close(descriptor)
+        throw NativeError.message("Invalid widget storage lock")
+      }
+      if locks.contains(where: { $0.device == status.st_dev && $0.inode == status.st_ino }) {
+        Darwin.close(descriptor)
+        return
+      }
+      guard flock(descriptor, LOCK_EX) == 0 else {
+        Darwin.close(descriptor)
+        throw NativeError.message("Could not lock widget storage")
+      }
+      locks.append((descriptor, status.st_dev, status.st_ino))
+    }
+    try acquire(lockURL, create: true)
+    // An extension still running during replacement holds its existing app-group lock.
+    for previous in try previousFiles(suffix: "-widget.lock", excluding: lockURL) {
+      try acquire(previous, create: false)
+    }
     return try operation()
   }
   func write(_ snapshot: NativeSnapshot) throws { try locked { try writeUnlocked(snapshot) } }
@@ -140,19 +172,28 @@ struct WidgetSnapshotFileStore {
     }
     try data.write(to: url, options: .atomic)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    try removeIfPresent(previousURL)
+    for previous in try previousFiles(suffix: "-widget-v1.json", excluding: url) {
+      try removeIfPresent(previous)
+    }
   }
   func read() -> NativeSnapshot? { try? locked { try readUnlocked() } }
   private func readUnlocked() throws -> NativeSnapshot? {
     let files = FileManager.default
-    if !files.fileExists(atPath: url.path), files.fileExists(atPath: previousURL.path) {
-      try files.moveItem(at: previousURL, to: url)
-    }
-    guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-      size <= 256 * 1024, let data = try? Data(contentsOf: url),
-      let s = try? JSONDecoder().decode(NativeSnapshot.self, from: data), s.schemaVersion == 1
+    if files.fileExists(atPath: url.path) { return decodeSnapshot(at: url) }
+    let previous = try previousFiles(suffix: "-widget-v1.json", excluding: url)
+    guard previous.count == 1, let source = previous.first, let snapshot = decodeSnapshot(at: source)
     else { return nil }
-    return s
+    try files.moveItem(at: source, to: url)
+    return snapshot
+  }
+  private func decodeSnapshot(at source: URL) -> NativeSnapshot? {
+    guard let attributes = try? source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+      attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+      let size = attributes.fileSize, size <= 256 * 1024,
+      let data = try? Data(contentsOf: source),
+      let snapshot = try? JSONDecoder().decode(NativeSnapshot.self, from: data), snapshot.schemaVersion == 1
+    else { return nil }
+    return snapshot
   }
   func removeCompleted(id: String, kind: String, identity: String) throws {
     try locked {
@@ -185,7 +226,9 @@ struct WidgetSnapshotFileStore {
   }
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
-    try removeIfPresent(previousURL)
+    for previous in try previousFiles(suffix: "-widget-v1.json", excluding: url) {
+      try removeIfPresent(previous)
+    }
     try removeIfPresent(url)
   }
   private func removeIfPresent(_ file: URL) throws {

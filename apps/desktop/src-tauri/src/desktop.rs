@@ -7,7 +7,6 @@ use tauri::{Emitter, Manager};
 use tokio::sync::{watch, Mutex, Notify};
 
 pub const HOSTED_SERVER: &str = "https://nohmi-api.coopersully.me";
-const LEGACY_HOSTED_SERVER: &str = "https://api.ilo.coopersully.me";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -158,13 +157,6 @@ impl DesktopSettings {
         Ok(())
     }
 }
-fn migrate_legacy_hosted_server(settings: &mut DesktopSettings) -> bool {
-    if settings.server_url != LEGACY_HOSTED_SERVER {
-        return false;
-    }
-    settings.server_url = HOSTED_SERVER.into();
-    true
-}
 pub fn canonical_server(input: &str) -> Result<String, String> {
     let url = url::Url::parse(input.trim()).map_err(|_| "Enter a valid API server URL.")?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -245,17 +237,7 @@ impl DesktopState {
                 .unwrap_or("http://localhost:8787")
                 .into();
         }
-        let migrated = migrate_legacy_hosted_server(&mut settings);
         settings.validate()?;
-        if migrated {
-            let temporary = settings_path.with_extension("tmp");
-            std::fs::write(
-                &temporary,
-                serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?,
-            )
-            .map_err(|e| e.to_string())?;
-            std::fs::rename(temporary, &settings_path).map_err(|e| e.to_string())?;
-        }
         Ok(Self {
             settings: Mutex::new(settings),
             settings_path,
@@ -635,10 +617,6 @@ mod tests {
             DesktopSettings::default().server_url,
             "https://nohmi-api.coopersully.me"
         );
-        let mut legacy = DesktopSettings::default();
-        legacy.server_url = "https://api.ilo.coopersully.me".into();
-        assert!(migrate_legacy_hosted_server(&mut legacy));
-        assert_eq!(legacy.server_url, "https://nohmi-api.coopersully.me");
         assert_eq!(
             canonical_server("https://EXAMPLE.com:443/").unwrap(),
             "https://example.com"

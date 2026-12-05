@@ -11,13 +11,16 @@ final class NativeTests: XCTestCase {
     defer { defaults.removePersistentDomain(forName: suite) }
 
     let identity = "https://api.example.com|a"
-    defaults.set(stableID(identity), forKey: "ilo.native.identityFingerprint")
-    defaults.set("older", forKey: "ilo.native.serverFingerprint")
+    let previousIdentity = "previous.native.identityFingerprint"
+    let previousServer = "previous.native.serverFingerprint"
+    let previousLedger = "previous.notificationLedger.v1"
+    defaults.set("previous." + nativeFingerprint(identity).dropFirst("personal-os.".count), forKey: previousIdentity)
+    defaults.set("older", forKey: previousServer)
     defaults.set("current", forKey: NativePreference.serverFingerprint.key)
-    defaults.set(["alert": 100.0], forKey: "ilo.notificationLedger.v1")
+    defaults.set(["alert": 100.0], forKey: previousLedger)
 
-    NativePreference.migrate(in: defaults)
-    NativePreference.migrate(in: defaults)
+    NativePreference.migrate(in: defaults, domain: suite)
+    NativePreference.migrate(in: defaults, domain: suite)
 
     XCTAssertEqual(
       defaults.string(forKey: NativePreference.identityFingerprint.key), nativeFingerprint(identity))
@@ -27,32 +30,41 @@ final class NativeTests: XCTestCase {
     XCTAssertEqual(
       defaults.dictionary(forKey: NativePreference.notificationLedger.key) as? [String: Double],
       ["alert": 100.0])
-    XCTAssertNil(defaults.object(forKey: "ilo.native.identityFingerprint"))
-    XCTAssertNil(defaults.object(forKey: "ilo.native.serverFingerprint"))
-    XCTAssertEqual(
-      defaults.dictionary(forKey: "ilo.notificationLedger.v1") as? [String: Double],
-      ["alert": 100.0])
+    XCTAssertNil(defaults.object(forKey: previousIdentity))
+    XCTAssertNil(defaults.object(forKey: previousServer))
+    XCTAssertNil(defaults.object(forKey: previousLedger))
   }
   func testNotificationLedgerPreservesDismissalsAndLogoutAcrossRollback() throws {
     let suite = "NotificationLedgerTests.\(UUID())"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
 
-    let previousKey = "ilo.notificationLedger.v1"
+    let previousKey = "previous.notificationLedger.v1"
     NativePreference.saveNotificationLedger(["dismissed": 100.0], in: defaults)
-    var rollbackLedger = try XCTUnwrap(defaults.dictionary(forKey: previousKey) as? [String: Double])
-    XCTAssertEqual(rollbackLedger, ["dismissed": 100.0])
-    rollbackLedger["deliveredWhileRolledBack"] = 200.0
+    XCTAssertNil(defaults.object(forKey: previousKey))
+    let rollbackLedger = ["dismissed": 100.0, "deliveredWhileRolledBack": 200.0]
     defaults.set(rollbackLedger, forKey: previousKey)
-    NativePreference.migrate(in: defaults)
+    NativePreference.migrate(in: defaults, domain: suite)
     XCTAssertEqual(NativePreference.loadNotificationLedger(in: defaults), rollbackLedger)
     XCTAssertEqual(
       defaults.dictionary(forKey: NativePreference.notificationLedger.key) as? [String: Double],
       rollbackLedger)
 
     defaults.set([String: Double](), forKey: previousKey)
-    NativePreference.migrate(in: defaults)
+    NativePreference.migrate(in: defaults, domain: suite)
     XCTAssertTrue(NativePreference.loadNotificationLedger(in: defaults).isEmpty)
+  }
+  func testOldRequestIDsAndSnoozesShareTheirCurrentLedgerIdentity() throws {
+    let suite = "NotificationAddressTests.\(UUID())"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let current = notificationID("account", "event", "test", "occurrence")
+    let previous = "previous." + current.dropFirst("personal-os.".count)
+    XCTAssertEqual(canonicalNotificationID(previous), current)
+    XCTAssertEqual(canonicalNotificationID(previous + ".snooze"), current + ".snooze")
+    XCTAssertEqual(canonicalNotificationID(NotificationMaintenance.testIdentifier), NotificationMaintenance.testIdentifier)
+    NativePreference.saveNotificationLedger([previous: 2, current: 1, previous + ".snooze": 3], in: defaults)
+    XCTAssertEqual(NativePreference.loadNotificationLedger(in: defaults), [current: 2, current + ".snooze": 3])
   }
   func snapshot() -> NativeSnapshot {
     NativeSnapshot(
@@ -404,7 +416,7 @@ extension NativeTests {
   }
   func testWidgetCacheMovesToCurrentNameAndClearsBothNames() throws {
     let (directory, store) = try temporaryStore()
-    let previous = directory.appendingPathComponent("ilo-widget-v1.json")
+    let previous = directory.appendingPathComponent("previous-widget-v1.json")
     let original = snapshot()
     let previousData = try JSONEncoder().encode(original)
     try previousData.write(to: previous)
@@ -425,6 +437,22 @@ extension NativeTests {
     try store.clear()
     XCTAssertNil(store.read())
     XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
+  }
+  func testWidgetLockReusesOneInodeWhenAnOlderLockIsAnAlias() throws {
+    let (directory, store) = try temporaryStore()
+    let current = directory.appendingPathComponent("personal-os-widget.lock")
+    let previous = directory.appendingPathComponent("previous-widget.lock")
+    try Data().write(to: current)
+    try FileManager.default.linkItem(at: current, to: previous)
+    let ran = expectation(description: "widget storage does not lock one inode twice")
+    DispatchQueue.global().async {
+      do {
+        try store.locked { ran.fulfill() }
+      } catch {
+        XCTFail(error.localizedDescription)
+      }
+    }
+    wait(for: [ran], timeout: 2)
   }
   func testRevokedWidgetSessionDoesNotClearReplacementAccountOrToken() throws {
     let (_, store) = try temporaryStore()

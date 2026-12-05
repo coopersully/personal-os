@@ -115,11 +115,49 @@ enum RitualStore {
   return true
  }
 
- private static func locations(_ identity: String) throws -> (previous: URL, current: URL) {
+ private static func keyAddresses() throws -> [String] {
+  let query: [String: Any] = [
+   kSecClass as String: kSecClassGenericPassword,
+   kSecAttrService as String: "app.personal-os.ritual-key",
+   kSecReturnAttributes as String: true,
+   kSecMatchLimit as String: kSecMatchLimitAll,
+  ]
+  var result: CFTypeRef?
+  let status = SecItemCopyMatching(query as CFDictionary, &result)
+  if status == errSecItemNotFound { return [] }
+  try SessionKeychain.check(status)
+  guard let items = result as? [[String: Any]] else { throw NativeError.message("Invalid ritual storage keys") }
+  return items.compactMap { $0[kSecAttrAccount as String] as? String }
+ }
+
+ static func previousAddress(
+  matching current: String, fileNames: [String], keyAddresses: [String]
+ ) throws -> String? {
+  guard let digest = current.split(separator: ".", maxSplits: 1).last else { return nil }
+  let fileAddresses = fileNames.compactMap { name -> String? in
+   guard name.hasSuffix(".sealed") else { return nil }
+   let stem = String(name.dropLast(".sealed".count))
+   guard let recovery = stem.range(of: ".unreadable-") else { return stem }
+   guard UUID(uuidString: String(stem[recovery.upperBound...])) != nil else { return nil }
+   return String(stem[..<recovery.lowerBound])
+  }
+  let candidates = Set((fileAddresses + keyAddresses).filter { address in
+   let parts = address.split(separator: ".", maxSplits: 1)
+   return address != current && parts.count == 2 && parts[1] == digest
+    && parts[0].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+  })
+  guard candidates.count <= 1 else { throw NativeError.message("Multiple saved ritual records need recovery") }
+  return candidates.first
+ }
+
+ private static func locations(_ identity: String) throws -> (previous: URL?, current: URL) {
   let base = try directory()
+  let current = nativeFingerprint(identity)
+  let names = try FileManager.default.contentsOfDirectory(atPath: base.path)
+  let previous = try previousAddress(matching: current, fileNames: names, keyAddresses: keyAddresses())
   return (
-   base.appendingPathComponent(stableID(identity) + ".sealed"),
-   base.appendingPathComponent(nativeFingerprint(identity) + ".sealed")
+   previous.map { base.appendingPathComponent($0 + ".sealed") },
+   base.appendingPathComponent(current + ".sealed")
   )
  }
 
@@ -160,6 +198,9 @@ enum RitualStore {
  }
  static func read(_ identity: String) throws -> [String: Any] {
   let (previous, current) = try locations(identity)
+  guard let previous else {
+   return try readFile(current, identity: identity, lookupKey: { try existingKey(address(current)) })
+  }
   return try readLocations(
    previous: previous, current: current, identity: identity, lookupKey: existingKey,
    storeKey: insertKey, retireKey: deleteKey)
@@ -222,7 +263,12 @@ enum RitualStore {
 
  static func delete(_ identity: String) throws {
   let (previous, current) = try locations(identity)
-  try clear(previous: previous, current: current, removeKey: deleteKey)
+  if let previous {
+   try clear(previous: previous, current: current, removeKey: deleteKey)
+  } else {
+   try deleteFiles(current)
+   try deleteKey(address(current))
+  }
  }
 
  static func write(_ identity: String, _ value: [String: Any]) throws {
@@ -231,10 +277,10 @@ enum RitualStore {
    throw NativeError.message("Sync pending ritual changes before adding more.")
   }
   let (previous, current) = try locations(identity)
-  guard try moveAuthenticatedFile(
+  if let previous, try !moveAuthenticatedFile(
    from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey,
    retireKey: deleteKey)
-  else { throw NativeError.message("Recover saved ritual data before replacing it") }
+  { throw NativeError.message("Recover saved ritual data before replacing it") }
   let key: SymmetricKey
   if let existing = try existingKey(address(current)) {
    key = existing

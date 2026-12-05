@@ -2,6 +2,31 @@ import CryptoKit
 import XCTest
 @testable import PersonalOsNative
 final class RitualTests: XCTestCase {
+ func testPreviousRitualAddressMatchesOnlyTheSameIdentityDigest() throws {
+  let identity = "https://api.example.com|test"
+  let canonical = nativeFingerprint(identity)
+  let digest = try XCTUnwrap(canonical.split(separator: ".", maxSplits: 1).last)
+  let previous = "previous." + digest
+  let other = nativeFingerprint("https://api.example.com|other")
+  XCTAssertEqual(
+   try RitualStore.previousAddress(
+    matching: canonical, fileNames: [previous + ".sealed", other + ".sealed"], keyAddresses: []),
+   previous)
+  XCTAssertEqual(
+   try RitualStore.previousAddress(
+    matching: canonical, fileNames: [previous + ".unreadable-" + UUID().uuidString + ".sealed"],
+    keyAddresses: [previous, canonical]),
+   previous)
+  XCTAssertEqual(
+   try RitualStore.previousAddress(matching: canonical, fileNames: [], keyAddresses: [previous]),
+   previous)
+  XCTAssertNil(try RitualStore.previousAddress(
+   matching: canonical, fileNames: ["wrong-prefix." + digest + ".txt", canonical + ".sealed"],
+   keyAddresses: [canonical, other]))
+  XCTAssertThrowsError(try RitualStore.previousAddress(
+   matching: canonical, fileNames: [previous + ".sealed"], keyAddresses: ["alternate." + digest]))
+ }
+
  func testPresentationRequiresPendingUnlockedAndDue() {
   let now = Date(timeIntervalSince1970: 1000)
   let current:[String:Any] = ["status":"pending", "dueAt":"1970-01-01T00:15:00Z", "expiresAt":"1970-01-01T00:30:00Z"]

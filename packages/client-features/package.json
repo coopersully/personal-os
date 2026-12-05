@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./navigation": "./src/navigation/index.ts",
     "./tasks": "./src/tasks/index.ts"
   },
   "scripts": {

@@ -58,6 +58,7 @@ const cases = [
       changed_packages: [
         "@personal-os/api",
         "@personal-os/api-client",
+        "@personal-os/client-features",
         "@personal-os/connectors",
         "@personal-os/database",
         "@personal-os/domain",
@@ -98,6 +99,7 @@ const cases = [
       containers: true,
       changed_packages: [
         "@personal-os/api-client",
+        "@personal-os/client-features",
         "@personal-os/mcp",
         "@personal-os/mobile",
         "@personal-os/web",

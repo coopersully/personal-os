@@ -2752,7 +2752,7 @@ it("builds Today from owner-scoped live reads and opens canonical details", asyn
   fireEvent.click(screen.getByRole("button", { name: "Open task: Send the proposal" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/task-editor",
-    params: { id: "live-task", kind: "task", readOnly: "0" },
+    params: { from: "today", id: "live-task", kind: "task", readOnly: "0" },
   });
   expect(screen.queryByText("sample day")).toBeNull();
 });

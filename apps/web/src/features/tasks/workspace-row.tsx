@@ -28,7 +28,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatRelativeMaterialDateTime } from "../../lib/date-format";
-import { availableActions, type WorkspaceAction, workspaceActionLabels } from "./workspace-actions";
+import {
+  availableActions,
+  itemKey,
+  type WorkspaceAction,
+  workspaceActionLabels,
+} from "./workspace-actions";
 
 export function WorkspaceRow({
   item,
@@ -83,6 +88,7 @@ export function WorkspaceRow({
       data-completed={completed}
       data-priority={record.priority}
       data-selected={selected}
+      data-task-key={itemKey(item)}
     >
       <Completion>
         <Checkbox

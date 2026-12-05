@@ -1,5 +1,6 @@
 import { taskRowColors } from "@personal-os/design-tokens/task-row";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
+import type { ComponentRef, Ref } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -28,6 +29,7 @@ export function TaskRow({
   onSelect,
   onComplete,
   onOpen,
+  openRef,
 }: {
   item: TaskWorkspaceItem;
   /** The saved row-detail preference; nothing optional shows until it has loaded. */
@@ -44,6 +46,8 @@ export function TaskRow({
   onSelect: () => void;
   onComplete: () => void;
   onOpen: () => void;
+  /** The open control, for screens that return keyboard focus to the row they opened. */
+  openRef?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   const t = useTheme();
   const roles = taskRowColors[t.dark ? "dark" : "light"];
@@ -112,6 +116,7 @@ export function TaskRow({
         </View>
       </Pressable>
       <Pressable
+        ref={openRef}
         accessibilityRole="button"
         accessibilityLabel={`Open ${item.kind}: ${item.record.title}`}
         accessibilityValue={summary ? { text: summary } : undefined}

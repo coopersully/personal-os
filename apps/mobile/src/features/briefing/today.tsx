@@ -7,8 +7,8 @@ import {
   parseLocalDate,
   type TaskWorkspaceItem,
 } from "@personal-os/domain";
-import { type Href, router, Stack } from "expo-router";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type Href, router, Stack, useFocusEffect } from "expo-router";
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { SecondaryItem } from "../../components/dashboard-ui";
 import { Icon, type IconName } from "../../components/icons";
@@ -154,6 +154,27 @@ export default function TodayHome() {
   const data = useTodayData();
   const { timezone, now } = data;
   const [conversation, setConversation] = useState<MailThreadSummary | null>(null);
+  // In the browser, returning from a task editor puts keyboard focus back on the row that
+  // opened it, or on the row now in its place when that task left Today.
+  const openRows = useRef(new Map<string, unknown>());
+  const taskKeys = useRef<string[]>([]);
+  const returnFocus = useRef<{ key: string; index: number } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      const target = returnFocus.current;
+      if (Platform.OS !== "web" || !target) return;
+      returnFocus.current = null;
+      const frame = requestAnimationFrame(() => {
+        const keys = taskKeys.current;
+        const key = keys.includes(target.key)
+          ? target.key
+          : keys[Math.min(target.index, keys.length - 1)];
+        const row = key ? openRows.current.get(key) : null;
+        (row as { focus?: () => void } | undefined)?.focus?.();
+      });
+      return () => cancelAnimationFrame(frame);
+    }, []),
+  );
   if (!timezone)
     return (
       <Screen chrome>
@@ -166,25 +187,32 @@ export default function TodayHome() {
       </Screen>
     );
   const tasks = data.tasks.data?.items ?? [];
+  taskKeys.current = tasks.map((item) => item.kind + item.record.id);
   function checklistItem(item: TaskWorkspaceItem) {
+    const key = item.kind + item.record.id;
     return (
       <TaskRow
         compact
-        key={item.kind + item.record.id}
+        key={key}
+        openRef={(row) => {
+          if (row) openRows.current.set(key, row);
+          else openRows.current.delete(key);
+        }}
         item={item}
         marked={false}
         selecting={false}
         first={false}
         last={false}
         pending={data.completing}
-        onOpen={() =>
+        onOpen={() => {
+          returnFocus.current = { key, index: taskKeys.current.indexOf(key) };
           router.push(
             taskEditorRoute(
               { kind: item.kind, id: item.record.id, origin: { view: "today" } },
               { readOnly: item.readOnly },
             ),
-          )
-        }
+          );
+        }}
         onSelect={() => {}}
         onComplete={() => void data.complete(item)}
       />

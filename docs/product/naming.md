@@ -46,8 +46,12 @@ does not claim the repository-wide migration below is complete. In particular:
   read moves an existing snapshot to the Personal OS filename under the shared lock.
   Logout and session revocation remove both filenames. New notification categories use the
   Personal OS namespace. At launch the app retains older categories only when pending or delivered
-  notifications still reference them. The compatibility lock, stable notification request IDs, and
-  encrypted ritual identifiers still preserve coordination and access across releases.
+  notifications still reference them. The compatibility lock and stable notification request IDs
+  preserve coordination across releases. An authenticated encrypted ritual file moves to its
+  Personal OS address after the existing Keychain key is available there. The move preserves the
+  original ciphertext and can resume after interrupted key installation. Prior unreadable copies
+  remain available to the recovery flow. Desktop recovery uses a later signed release that reads
+  both storage addresses, since an earlier release cannot read a file moved to the new address.
 - Finance playbook IDs and Texting provenance values are serialized domain values, distinct from
   implementation constant/type names. Gmail renewals and matching authenticated notifications
   populate the new Personal OS digest.

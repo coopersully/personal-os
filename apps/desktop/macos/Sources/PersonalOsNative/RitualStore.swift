@@ -17,20 +17,102 @@ func ritualBoundAccount(_ binding: [String: Any], token: String?) -> String? {
 
 /// Private responses never enter the plain desktop preference or widget stores.
 enum RitualStore {
- static func key(_ identity:String, create:Bool = true)throws->SymmetricKey? {
-  let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"app.personal-os.ritual-key",kSecAttrAccount as String:stableID(identity)]
-  var lookup=query;lookup[kSecReturnData as String]=true;lookup[kSecMatchLimit as String]=kSecMatchLimitOne
-  var result:CFTypeRef?;let status=SecItemCopyMatching(lookup as CFDictionary,&result)
-  if status==errSecSuccess,let data=result as? Data {return SymmetricKey(data:data)}
-  guard status==errSecItemNotFound else {throw NativeError.message("Unable to unlock ritual storage (\(status))")}
-  guard create else { return nil }
-  let key=SymmetricKey(size:.bits256);var insert=query;insert[kSecValueData as String]=key.withUnsafeBytes{Data($0)};insert[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-  try SessionKeychain.check(SecItemAdd(insert as CFDictionary,nil));return key
+ private static func keyQuery(_ address: String) -> [String: Any] {
+  [
+   kSecClass as String: kSecClassGenericPassword,
+   kSecAttrService as String: "app.personal-os.ritual-key",
+   kSecAttrAccount as String: address,
+  ]
  }
- static func file(_ identity:String)throws->URL {
-  let base=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true).appendingPathComponent("app.personal-os.desktop/rituals",isDirectory:true)
-  try FileManager.default.createDirectory(at:base,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-  return base.appendingPathComponent(stableID(identity)+".sealed")
+
+ private static func existingKey(_ address: String) throws -> SymmetricKey? {
+  var lookup = keyQuery(address)
+  lookup[kSecReturnData as String] = true
+  lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+  var result: CFTypeRef?
+  let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+  if status == errSecItemNotFound { return nil }
+  try SessionKeychain.check(status)
+  guard let bytes = result as? Data, bytes.count == 32 else {
+   throw NativeError.message("Invalid ritual storage key")
+  }
+  return SymmetricKey(data: bytes)
+ }
+
+ private static func insertKey(_ key: SymmetricKey, at address: String) throws {
+  var item = keyQuery(address)
+  item[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
+  item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+  let status = SecItemAdd(item as CFDictionary, nil)
+  // A retry may find the same key already installed after an interrupted file move.
+  if status == errSecDuplicateItem, try existingKey(address) == key { return }
+  try SessionKeychain.check(status)
+ }
+
+ private static func directory() throws -> URL {
+  let base = try FileManager.default.url(
+   for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+  ).appendingPathComponent("app.personal-os.desktop/rituals", isDirectory: true)
+  try FileManager.default.createDirectory(
+   at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+  return base
+ }
+
+ private static func address(_ url: URL) -> String {
+  url.deletingPathExtension().lastPathComponent
+ }
+
+ /// Installs the same key under the current address before moving authenticated ciphertext.
+ /// The move leaves one authoritative file and a retry can reuse an already-installed key.
+ /// An unreadable source stays where the caller's existing recovery flow can quarantine it.
+ static func moveAuthenticatedFile(
+  from previous: URL, to current: URL, identity: String,
+  lookupKey: (String) throws -> SymmetricKey?,
+  storeKey: (SymmetricKey, String) throws -> Void
+ ) throws -> Bool {
+  let files = FileManager.default
+  guard files.fileExists(atPath: previous.path) else { return true }
+  guard !files.fileExists(atPath: current.path) else {
+   throw NativeError.message("Two saved ritual records need recovery")
+  }
+  let attributes = try previous.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+  guard attributes.isRegularFile == true, attributes.isSymbolicLink != true else {
+   throw NativeError.message("Invalid ritual storage file")
+  }
+  let sealed = try Data(contentsOf: previous)
+  // A locked Keychain error must propagate without quarantining or moving the original.
+  guard let key = try lookupKey(address(previous)),
+   (try? decode(sealed, key: key, identity: identity)) != nil
+  else { return false }
+  if let currentKey = try lookupKey(address(current)) {
+   guard currentKey == key else {
+    throw NativeError.message("Conflicting ritual storage keys need recovery")
+   }
+  } else {
+   try storeKey(key, address(current))
+   guard try lookupKey(address(current)) == key else {
+    throw NativeError.message("Unable to verify the copied ritual storage key")
+   }
+  }
+  try files.moveItem(at: previous, to: current)
+  return true
+ }
+
+ private static func locations(_ identity: String) throws -> (previous: URL, current: URL) {
+  let base = try directory()
+  return (
+   base.appendingPathComponent(stableID(identity) + ".sealed"),
+   base.appendingPathComponent(nativeFingerprint(identity) + ".sealed")
+  )
+ }
+
+ private static func decode(_ sealed: Data, key: SymmetricKey, identity: String) throws -> [String: Any] {
+  let plain = try AES.GCM.open(
+   AES.GCM.SealedBox(combined: sealed), using: key, authenticating: Data(identity.utf8))
+  guard let value = try JSONSerialization.jsonObject(with: plain) as? [String: Any] else {
+   throw NativeError.message("Invalid ritual storage")
+  }
+  return value
  }
  static func quarantinedFiles(_ url: URL) throws -> [URL] {
   let prefix = url.deletingPathExtension().lastPathComponent + ".unreadable-"
@@ -48,9 +130,7 @@ enum RitualStore {
    let existingKey = try lookupKey()
    do {
     guard let existingKey else { throw NativeError.message("Missing ritual key") }
-    let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: existingKey, authenticating: Data(identity.utf8))
-    guard let decoded = try JSONSerialization.jsonObject(with: plain) as? [String: Any] else { throw NativeError.message("Invalid ritual storage") }
-    value = decoded
+    value = try decode(sealed, key: existingKey, identity: identity)
    } catch {
     let quarantine = url.deletingLastPathComponent().appendingPathComponent(url.deletingPathExtension().lastPathComponent + ".unreadable-" + UUID().uuidString + ".sealed")
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -61,23 +141,50 @@ enum RitualStore {
   else { value.removeValue(forKey: "storageWarning") }
   return value
  }
- static func read(_ identity:String)throws->[String:Any] {
-  try readFile(file(identity), identity: identity, lookupKey: { try key(identity, create: false) })
+ static func read(_ identity: String) throws -> [String: Any] {
+  let (previous, current) = try locations(identity)
+  let moved = try moveAuthenticatedFile(
+   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey)
+  let url = moved ? current : previous
+  var value = try readFile(url, identity: identity, lookupKey: { try existingKey(address(url)) })
+  if moved, try !quarantinedFiles(previous).isEmpty { value["storageWarning"] = true }
+  return value
  }
  static func deleteFiles(_ url: URL) throws {
   if FileManager.default.fileExists(atPath:url.path) {try FileManager.default.removeItem(at:url)}
   for quarantine in try quarantinedFiles(url) { try FileManager.default.removeItem(at: quarantine) }
  }
- static func delete(_ identity:String)throws {
-  try deleteFiles(file(identity))
-  let query:[String:Any]=[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"app.personal-os.ritual-key",kSecAttrAccount as String:stableID(identity)]
-  let status=SecItemDelete(query as CFDictionary)
-  if status != errSecItemNotFound {try SessionKeychain.check(status)}
+ static func delete(_ identity: String) throws {
+  let (previous, current) = try locations(identity)
+  for url in [previous, current] {
+   try deleteFiles(url)
+   let status = SecItemDelete(keyQuery(address(url)) as CFDictionary)
+   if status != errSecItemNotFound { try SessionKeychain.check(status) }
+  }
  }
- static func write(_ identity:String,_ value:[String:Any])throws {
-  let plain=try JSONSerialization.data(withJSONObject:value);guard plain.count<=768*1024 else {throw NativeError.message("Sync pending ritual changes before adding more.")}
-  guard let encryptionKey = try key(identity) else { throw NativeError.message("Missing ritual key") }
-  let sealed=try AES.GCM.seal(plain,using:encryptionKey,authenticating:Data(identity.utf8));guard let combined=sealed.combined else {throw NativeError.message("Cannot protect ritual data")}
-  let url=try file(identity);try combined.write(to:url,options:.atomic);try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+
+ static func write(_ identity: String, _ value: [String: Any]) throws {
+  let plain = try JSONSerialization.data(withJSONObject: value)
+  guard plain.count <= 768 * 1024 else {
+   throw NativeError.message("Sync pending ritual changes before adding more.")
+  }
+  let (previous, current) = try locations(identity)
+  guard try moveAuthenticatedFile(
+   from: previous, to: current, identity: identity, lookupKey: existingKey, storeKey: insertKey)
+  else { throw NativeError.message("Recover saved ritual data before replacing it") }
+  let key: SymmetricKey
+  if let existing = try existingKey(address(current)) {
+   key = existing
+  } else {
+   guard !FileManager.default.fileExists(atPath: current.path) else {
+    throw NativeError.message("Recover saved ritual data before replacing it")
+   }
+   key = SymmetricKey(size: .bits256)
+   try insertKey(key, at: address(current))
+  }
+  let sealed = try AES.GCM.seal(plain, using: key, authenticating: Data(identity.utf8))
+  guard let combined = sealed.combined else { throw NativeError.message("Cannot protect ritual data") }
+  try combined.write(to: current, options: .atomic)
+  try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: current.path)
  }
 }

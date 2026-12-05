@@ -52,18 +52,16 @@ export async function runOwned(command, args, { env = process.env, timeout = 4 *
   }
 }
 
-const releaseNamespaces = ["personal-os-local", "ilo-local"];
+const releaseNamespace = "personal-os-local";
 const releaseRepositories = new Set(
-  releaseNamespaces.flatMap((namespace) =>
-    ["api", "mcp", "web"].map((name) => `${namespace}/${name}`),
-  ),
+  ["api", "mcp", "web"].map((name) => `${releaseNamespace}/${name}`),
 );
 const revision = /^[a-f0-9]{40}$/;
 const imageId = /^sha256:[a-f0-9]{64}$/;
 // Bounded build cache keeps dependency layers warm without regrowing the disk.
 export const buildCacheKeep = "3GB";
 
-// Only commit-tagged application images in the current and previous release namespaces
+// Only commit-tagged application images in the release namespace
 // are candidates. Kept revisions, configured images and any image referenced by a
 // container (running or stopped) are never removed. Removal is by tag, so an
 // image still carrying a kept tag is merely untagged, never deleted.
@@ -276,7 +274,8 @@ export function controllerIO(repository, overrides = {}) {
           "image",
           "ls",
           "--no-trunc",
-          ...releaseNamespaces.flatMap((namespace) => ["--filter", `reference=${namespace}/*`]),
+          "--filter",
+          `reference=${releaseNamespace}/*`,
           "--format",
           "{{.Repository}}\t{{.Tag}}\t{{.ID}}",
         ])

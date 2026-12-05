@@ -187,8 +187,8 @@ controller now bounds that growth itself, under the same operation lock:
 - **Retention.** After a successful switch (skipped while maintenance is
   requested) it keeps the new revision and the rollback release; a preflight
   reclaim keeps the serving revision, the candidate and the rollback release.
-  Other commit-tagged API, MCP, and web images in the current and previous release
-  namespaces are removed in batches of 50. Images referenced by any container (running or stopped), the active
+  Other commit-tagged API, MCP, and web images in `personal-os-local` are removed
+  in batches of 50. Images referenced by any container (running or stopped), the active
   configuration's image IDs and the rollback image IDs are excluded, under any
   tag. A container whose image identity is not an exact ID fails the reclaim
   before anything is removed. Removal is by tag without `--force`: removing an
@@ -196,8 +196,9 @@ controller now bounds that growth itself, under the same operation lock:
   otherwise it is only untagged. It then runs `docker builder prune --force
   --keep-storage 3GB`. Volumes, containers, digest-pinned ancillary images and
   other repositories are never touched. Dangling untagged images are not pruned.
-  Drop the previous namespace from retention once its tag inventory is empty and
-  the serving and rollback releases both have current-namespace tags.
+  Before installing the controller that retires the previous release namespace,
+  verify the previous image inventory is empty and the serving and rollback
+  images both carry `personal-os-local` tags.
 - A reclaim failure records `retentionError: image-retention-failed` in `status`
   and never blocks or rolls back a release; the next reclaim retries and clears it.
 - Pruning build cache means the next build re-downloads and re-verifies pinned
@@ -221,7 +222,7 @@ compared with the controller's `dockerFree`. Also confirm `docker builder prune
 --keep-storage` is still accepted (newer releases deprecate it for
 `--reserved-space`). With a large existing backlog, the first reclaim may hold
 the operation lock for several minutes. An attended prune of old release tags in
-the current and previous namespaces at installation avoids that.
+the release namespace at installation avoids that.
 
 ## Bounds and evidence
 

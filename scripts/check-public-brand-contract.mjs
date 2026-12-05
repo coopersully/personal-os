@@ -20,16 +20,6 @@ const previousNotificationLedger = `${formerName}.notificationLedger.v1`;
 const previousPetPosition = `${formerName}.pet.position`;
 const previousReleaseNamespace = `${formerName}-local`;
 const previousSyncError = `This connection was interrupted. ${formerName} will retry automatically.`;
-const previousSetupBaseUrl = "https://github.com/coopersully/personal-os/tree";
-const previousSetupValues = [
-  ...["main", "d8c27c725d18827829a3f99534d5d6dfbe715360"].map(
-    (revision) => `${previousSetupBaseUrl}/${revision}/skills/${formerName}-setup`,
-  ),
-  ...["0.1.0", "0.2.0", "0.2.1"].map(
-    (version) => `/skills/${formerName}-setup/v${version}/SKILL.md`,
-  ),
-];
-
 // Each entry exempts one standalone occurrence in its owning file. Remove entries
 // when the owning migration or rollback contract retires.
 const retained = new Map([
@@ -83,11 +73,10 @@ const retained = new Map([
     [`WHERE occurred_at_source = '${formerName}';`, `WHERE source = '${formerName}';`],
   ],
   ["packages/database/src/schema.test.ts", [quoted(previousSyncError)]],
-  ["packages/domain/src/personal-os-setup-release.json", previousSetupValues.map(quoted)],
 ]);
 
 const builtRoots = ["apps/web/dist", "apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
-const builtApiExceptions = [previousIdentityKey, ...previousSetupValues].map(quoted);
+const builtApiExceptions = [quoted(previousIdentityKey)];
 const builtRetained = new Map([
   ["apps/api/dist/main.js", builtApiExceptions],
   ["apps/api/dist/main.js.map", builtApiExceptions.map((value) => quoted(value).slice(1, -1))],

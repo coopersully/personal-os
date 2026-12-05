@@ -1,7 +1,7 @@
 # nohmi naming contract
 
 - Status: Accepted target contract; repository-wide migration pending
-- Last reconciled: 2026-12-02
+- Last reconciled: 2026-12-04
 
 ## Names
 
@@ -54,8 +54,9 @@ does not claim the repository-wide migration below is complete. In particular:
   The previous digest remains authoritative during rollback. Before removing it, verify the Mac
   deployment, confirm all live Gmail subscriptions have the new digest, and retire pre-transition
   rollback images. New calendar overflow attachments use the internal Personal OS MIME type.
-- The setup release manifest still recognizes previous official artifacts so existing deployments
-  load the new release metadata. Validate that upgrade path before retiring the migration entries.
+- The Mac Mini serves the versioned nohmi setup artifact from the shared release manifest. The
+  production API and local worktrees use its defaults. An explicit custom source must identify
+  its advertised immutable revision.
 - The desktop app and bundled widgets register and emit `nohmi://` together. Verify open and join
   actions after installing the signed bundle. The retired cloud deployment workflow and its operational bindings have been removed. Live DNS
   and Mac runtime changes still require production evidence. New local release images use

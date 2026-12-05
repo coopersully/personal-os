@@ -9,7 +9,6 @@ PRIMARY_ENV_FILE="$PRIMARY_ROOT/.env"
 ENV_FILE="$ROOT/.env"
 OVERLAY_FILE="$ROOT/.env.codex.local"
 COMPOSE_MANAGER="$ROOT/.codex/scripts/compose-runtime-manager.mjs"
-AGENT_SKILL_RELEASE_MANIFEST="$ROOT/packages/domain/src/personal-os-setup-release.json"
 
 log() { printf '[personal-os] %s\n' "$*"; }
 die() { printf '[personal-os] error: %s\n' "$*" >&2; exit 1; }
@@ -56,11 +55,6 @@ ensure_primary_env() {
       "$PRIMARY_ROOT/.env.example" >"$temporary"
     chmod 600 "$temporary"; mv "$temporary" "$PRIMARY_ENV_FILE"
     log "Created the primary checkout .env with generated local secrets."
-  fi
-  if [[ -f "$ROOT/scripts/migrate-agent-skill-environment.mjs" && -f "$AGENT_SKILL_RELEASE_MANIFEST" ]]; then
-    node "$ROOT/scripts/migrate-agent-skill-environment.mjs" \
-      "$PRIMARY_ENV_FILE" \
-      "$AGENT_SKILL_RELEASE_MANIFEST"
   fi
   if [[ "$ROOT" != "$PRIMARY_ROOT" ]]; then cp "$PRIMARY_ENV_FILE" "$ENV_FILE"; chmod 600 "$ENV_FILE"; fi
 }

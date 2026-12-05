@@ -2075,9 +2075,8 @@ export function createMailService({
             ),
           );
       }
-      return records.map((message) => ({
+      const messages: MailMessage[] = records.map((message) => ({
         attachments: message.attachments,
-        ...(message.bodyHtml ? { bodyHtml: message.bodyHtml } : {}),
         bodyText: message.bodyText,
         cc: message.cc,
         from: message.from,
@@ -2089,6 +2088,22 @@ export function createMailService({
         threadId: message.threadId,
         to: message.to,
       }));
+      if (rich) {
+        // Preserve the plain alternative for every message. Spend the remaining mobile
+        // response budget on the newest rich bodies, including their JSON escaping.
+        let remaining = 2_000_000 - JSON.stringify({ messages }).length;
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const html = records[i]?.bodyHtml;
+          const message = messages[i];
+          if (!html || !message) continue;
+          const cost = ',"bodyHtml":'.length + JSON.stringify(html).length;
+          if (cost <= remaining) {
+            message.bodyHtml = html;
+            remaining -= cost;
+          }
+        }
+      }
+      return messages;
     },
 
     async listMailboxes(userId: string): Promise<Mailbox[]> {

@@ -10,6 +10,7 @@ import {
   executionPolicySettings,
   mailMessages,
   mailThreads,
+  mailWorkspaceSettings,
   managedMailDecisions,
   managedMailNotices,
   managedMailProfiles,
@@ -246,6 +247,14 @@ describe.sequential("durable SMS handoff notices", () => {
       await db.transaction((tx) => syncManagedMailNotice(tx, f.userId, card, profile, instant));
       return card;
     }
+    const unconsented = await createCard();
+    expect(
+      await db
+        .select()
+        .from(managedMailNotices)
+        .where(eq(managedMailNotices.threadId, unconsented.threadId)),
+    ).toHaveLength(0);
+    await db.insert(mailWorkspaceSettings).values({ userId: f.userId, decisionTexts: true });
     const first = await createCard();
     await createCard();
     const dispatch = createManagedMailNoticeDispatcher({

@@ -550,12 +550,8 @@ describe("database schema contracts", () => {
       "0154_today_weekly_preference",
       "0155_today_dashboard_notices",
       "0156_phone_free_conversations",
-      "0155_today_dashboard_notices",
-      "0156_phone_free_conversations",
       "0157_mail_rule_default_naming",
       "0158_gmail_subscription_identity_v2",
-      "0157_today_dashboard_notices",
-      "0158_phone_free_conversations",
       "0159_managed_mail",
       "0160_managed_mail_notices",
       "0161_mail_message_html",
@@ -564,6 +560,7 @@ describe("database schema contracts", () => {
       "0164_mail_list_agent_management",
       "0165_mail_preferences_and_push",
       "0166_workspace_chat",
+      "0167_mail_decision_text_consent",
     ]);
   });
 

@@ -18,6 +18,7 @@ describe("workspace settings contracts", () => {
       swipeRight: "unread",
       notifyNewMail: false,
       notifyAgentReply: false,
+      decisionTexts: false,
       notifySummary: false,
     });
     expect(getDefaultWorkspacePreferences("finances")).toEqual({

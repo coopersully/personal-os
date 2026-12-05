@@ -5,6 +5,8 @@ import { and, asc, count, desc, eq, inArray, isNull, lte, notExists, or, sql } f
 import { alias } from "drizzle-orm/pg-core";
 import { AppError } from "./errors.js";
 
+import { enqueueNativePushEvent } from "./native-push-service.js";
+
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 const replies = alias(messages, "replies");
 export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorkspace) {
@@ -147,6 +149,16 @@ export function workspaceChat(tx: Tx, userId: string, workspace: SpecialistWorks
           createdAt: sql`greatest(clock_timestamp(),${source.createdAt.toISOString()}::timestamptz + interval '1 millisecond')`,
         })
         .returning({ id: messages.id });
+      if (saved && workspace === "mail") {
+        await enqueueNativePushEvent(tx, {
+          userId,
+          sourceType: "mail_chat",
+          kind: "reply",
+          sourceId: saved.id,
+          sourceRevision: saved.id,
+          createdAt: at,
+        });
+      }
       return saved;
     },
   };

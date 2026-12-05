@@ -73,7 +73,7 @@ import { visibleConnectorRefreshInterval } from "../connections/health.js";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
 import { useMailLayoutPreferences } from "./layout-preferences";
 import { AddMessageToList } from "./managed-lists";
-import { managedMailKey, managedMailViews } from "./managed-navigation";
+import { managedMailViews } from "./managed-navigation";
 import { ManagedMailPage } from "./managed-page";
 
 export const mailListScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
@@ -210,6 +210,11 @@ function mailDate(value: string, timeZone: string) {
 
 export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   const [params] = useSearchParams();
+  const hosts = useQuery({
+    queryKey: ["managed-mail-hosts"],
+    queryFn: api.getManagedMailHostSetup,
+  });
+  const active = hosts.data?.schedules.some((schedule) => schedule.state === "active");
   const accounts = useQuery({
     queryFn: api.listConnectors,
     queryKey: ["connectors"],
@@ -253,15 +258,17 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
             </SidebarMenu>
           )}
           <SidebarMenu>
-            {Object.entries(managedMailViews).map(([view, title]) => (
-              <SidebarMenuItem key={view}>
-                <SidebarMenuButton asChild isActive={params.get("managed") === view}>
-                  <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
-                    {title}
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
+            {Object.entries(managedMailViews)
+              .filter(([view]) => view !== "decisions" || active)
+              .map(([view, title]) => (
+                <SidebarMenuItem key={view}>
+                  <SidebarMenuButton asChild isActive={params.get("managed") === view}>
+                    <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
+                      {title}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
           </SidebarMenu>
         </nav>
       </SidebarGroupContent>
@@ -300,16 +307,6 @@ function MailInbox({ user }: { user: User }) {
   const selectedId = params.get("thread");
   const search = params.get("q")?.trim() ?? "";
   const listScope = mailListScopeFromSearch(params);
-  const showDecision =
-    listScope === "all" && !mailboxId && !accountIds.length && !search && !selectedId;
-  const managed = useQuery({
-    queryKey: managedMailKey,
-    queryFn: api.getManagedMailState,
-    enabled: showDecision,
-    refetchInterval: 60_000,
-  });
-  const decision =
-    showDecision && managed.data?.profile.setupComplete ? managed.data.decisions[0] : undefined;
   const [composeIntent, setComposeIntent] = useState<ComposeIntent | null>(null);
   const { settings: layoutSettings, save: saveLayout } = useMailLayoutPreferences();
   const density =
@@ -537,20 +534,6 @@ function MailInbox({ user }: { user: User }) {
               data-workspace-scroll=""
               className="mail-thread-list"
             >
-              {decision && (
-                <Link
-                  className="block border-b p-3 hover:bg-muted"
-                  to={`/mail?managed=decisions&decision=mail-decision:${decision.threadId}@${decision.version}`}
-                >
-                  <span className="text-xs text-muted-foreground">
-                    {decision.urgency === "urgent"
-                      ? "Time-sensitive decision"
-                      : "Needs your attention"}
-                  </span>
-                  <strong className="block">{decision.title}</strong>
-                  <span className="block text-sm text-muted-foreground">{decision.summary}</span>
-                </Link>
-              )}
               {listScope === "drafts" ? (
                 drafts.isPending ? (
                   <PageLoading />

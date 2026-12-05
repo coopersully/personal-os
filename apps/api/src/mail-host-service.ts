@@ -40,6 +40,22 @@ const mailSchedules = sql`${automationHostSchedules.schedule}->'effectiveScopes'
 export function createManagedMailHostService(db: Database, now: () => Date) {
   // This signal only shortens an existing host wait. PostgreSQL remains authoritative.
   const chatArrivals = new EventEmitter();
+  function liveGrant(at: Date) {
+    return sql<boolean>`EXISTS (${db
+      .select({ id: accessTokens.id })
+      .from(accessTokens)
+      .where(
+        and(
+          eq(accessTokens.userId, automationHostSchedules.userId),
+          eq(
+            accessTokens.authorizationConnectionId,
+            automationHostSchedules.authorizationConnectionId,
+          ),
+          activeHostConnectionGrant(at),
+          sql`${accessTokens.scopes} @> ${JSON.stringify(managedMailHostScopes)}::jsonb`,
+        ),
+      )})`;
+  }
   async function connection(tx: Tx, principal: Principal, at: Date) {
     const id = principal.authorizationConnectionId;
     if (
@@ -203,6 +219,7 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
             and(
               mailSchedules,
               eq(automationHostSchedules.userId, userId),
+              liveGrant(now()),
               sql`${automationHostSchedules.schedule}->>'state' = 'active'`,
             ),
           )
@@ -270,7 +287,7 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
       if (principal.actorType === "agent" && !connectionId)
         return { bootstrap: managedMailInstallInstructions, schedules: [] };
       const rows = await db
-        .select({ schedule: automationHostSchedules.schedule })
+        .select({ schedule: automationHostSchedules.schedule, authorized: liveGrant(now()) })
         .from(automationHostSchedules)
         .where(
           and(
@@ -283,7 +300,15 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
         );
       return {
         bootstrap: managedMailInstallInstructions,
-        schedules: rows.map((row) => row.schedule),
+        schedules: rows.map(({ schedule, authorized }) =>
+          !authorized && schedule.state === "active"
+            ? automationHostScheduleSchema.parse({
+                ...schedule,
+                state: "revoked",
+                nextExpectedAt: null,
+              })
+            : schedule,
+        ),
       };
     },
     async register(principal: Principal, input: RegisterManagedMailHostInput, requestId: string) {

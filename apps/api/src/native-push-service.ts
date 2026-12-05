@@ -147,7 +147,7 @@ export function createNativePushService(options: {
       if (!(await optedIn(tx, event.userId, alert))) return false;
       const source =
         event.sourceType === "mail_chat"
-          ? sql`SELECT 1 FROM text_messages WHERE user_id=${event.userId}::uuid AND id=${event.sourceId}::uuid AND sender_kind='agent' AND direction='outbound' AND workspaces @> '["mail"]'::jsonb`
+          ? sql`SELECT 1 FROM workspace_chat_messages WHERE user_id=${event.userId}::uuid AND id=${event.sourceId}::uuid AND workspace='mail' AND reply_to IS NOT NULL`
           : event.sourceType === "mail_summary"
             ? sql`SELECT 1 FROM managed_mail_statuses WHERE user_id=${event.userId}::uuid AND written_at=${event.sourceRevision}::timestamptz`
             : event.sourceType === "mail_message"

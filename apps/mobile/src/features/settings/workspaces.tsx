@@ -66,6 +66,7 @@ const labels: Record<string, string> = {
   notifyNewMail: "New messages",
   notifyAgentReply: "Agent replies",
   notifySummary: "Summary ready",
+  decisionTexts: "Text me about decisions",
   mailConversationLayout: "Conversation layout",
   mailListDensity: "List density",
   mailListWidth: "List width (%)",
@@ -133,6 +134,7 @@ const preferenceGroups = [
     keys: ["notifyNewMail", "notifyAgentReply", "notifySummary"],
     help: "Choose which updates can notify your iPhone.",
   },
+  { title: "Text messages", keys: ["decisionTexts"] },
   { title: "Search", keys: ["includeArchivedInSearch"] },
   {
     title: "Mail layout on other devices",

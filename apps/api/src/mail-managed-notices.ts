@@ -3,6 +3,7 @@ import {
   type Database,
   mailMessages,
   mailThreads,
+  mailWorkspaceSettings,
   managedMailDecisions,
   managedMailNotices,
   managedMailProfiles,
@@ -59,6 +60,11 @@ export function mailNoticeTier(
 }
 
 async function settings(tx: Tx, userId: string, now: Date) {
+  const consent = await tx.query.mailWorkspaceSettings.findFirst({
+    columns: { decisionTexts: true },
+    where: eq(mailWorkspaceSettings.userId, userId),
+  });
+  if (!consent?.decisionTexts) return null;
   const owner = await tx.query.users.findFirst({
     columns: { planningTimezone: true },
     where: eq(users.id, userId),

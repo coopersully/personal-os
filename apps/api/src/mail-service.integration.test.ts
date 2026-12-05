@@ -566,6 +566,36 @@ describe.sequential("mail service", () => {
       "<table>original</table>",
     );
     expect(gateway.readOriginalBodies).toHaveBeenCalledTimes(2);
+    const bodyHtml = "<p>" + '"'.repeat(256_000) + "</p>";
+    const added = await database.db
+      .insert(mailMessages)
+      .values(
+        Array.from({ length: 4 }, (_, i) => ({
+          threadId,
+          remoteMessageId: `long-html-${i}`,
+          bodyText: "Plain alternative",
+          bodyHtml,
+          from: { name: "Sender", address: "sender@example.test" },
+          receivedAt: new Date(Date.UTC(2026, 7, i + 1)),
+        })),
+      )
+      .returning({ id: mailMessages.id });
+    try {
+      const messages = await service.listMessages(userId, threadId, true);
+      expect(JSON.stringify({ messages }).length).toBeLessThanOrEqual(2_000_000);
+      expect(messages.at(-1)?.bodyHtml).toBe(bodyHtml);
+      expect(
+        messages.filter((m) => m.bodyText === "Plain alternative" && !m.bodyHtml),
+      ).toHaveLength(1);
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          added.map((m) => m.id),
+        ),
+      );
+    }
+
     await expect(service.listMessages(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });

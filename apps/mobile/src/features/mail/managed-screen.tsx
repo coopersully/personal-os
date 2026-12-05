@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { MailThreadSummary, ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
@@ -203,7 +204,13 @@ function ManagedWorkspace() {
               {state.isFetching ? (
                 <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
               ) : (
-                <SectionNote>Your preferences couldn’t be loaded.</SectionNote>
+                <SectionNote>
+                  {state.error instanceof ApiClientError &&
+                  state.error.status === 404 &&
+                  state.error.code === "not_found"
+                    ? "Mail upkeep isn’t available on this server yet."
+                    : "Your preferences couldn’t be loaded."}
+                </SectionNote>
               )}
             </MailSetupPage>
           ) : state.isPending ? (

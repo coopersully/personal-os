@@ -22975,6 +22975,9 @@ Patch only supplied mail preferences using the observed expectedRevision. Omitte
         "notifyAgentReply": {
           "type": "boolean"
         },
+        "decisionTexts": {
+          "type": "boolean"
+        },
         "notifySummary": {
           "type": "boolean"
         },

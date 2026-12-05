@@ -5883,6 +5883,7 @@ export const mailWorkspaceSettings = pgTable(
     swipeRight: text("swipe_right").notNull().default("unread"),
     notifyNewMail: boolean("notify_new_mail").notNull().default(false),
     notifyAgentReply: boolean("notify_agent_reply").notNull().default(false),
+    decisionTexts: boolean("decision_texts").notNull().default(false),
     notifySummary: boolean("notify_summary").notNull().default(false),
     mailListWidth: doublePrecision("mail_list_width").notNull().default(34),
   },

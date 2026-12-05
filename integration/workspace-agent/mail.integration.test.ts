@@ -2,6 +2,8 @@ import {
   calendarAccounts,
   mailMessages,
   mailThreads,
+  mailWorkspaceSettings,
+  nativePushEvents,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { eq, sql } from "drizzle-orm";
@@ -181,6 +183,13 @@ describe("Manage Mail host binding", () => {
       workspace: "mail" as const,
     };
     const binding = { scheduleId: schedule.id, expectedVersion: schedule.version };
+    await f.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: f.owner.id, notifyAgentReply: true })
+      .onConflictDoUpdate({
+        target: mailWorkspaceSettings.userId,
+        set: { notifyAgentReply: true },
+      });
     const waiting = api.mailChatTurn({ ...binding, waitSeconds: 5 });
     await human.postManagerMessage(input);
     await human.postManagerMessage(input);
@@ -208,6 +217,14 @@ describe("Manage Mail host binding", () => {
     ]);
     expect(published.isError).not.toBe(true);
     const history = await human.getManagerConversation("UTC", undefined, "mail");
+    const publishedReply = history.messages.find((message) => message.text === answer.reply.text);
+    expect(publishedReply).toBeDefined();
+    expect(
+      await f.db
+        .select({ source: nativePushEvents.sourceId })
+        .from(nativePushEvents)
+        .where(eq(nativePushEvents.sourceType, "mail_chat")),
+    ).toEqual([{ source: publishedReply?.id }]);
     expect(history.queued).toBe(0);
     expect(history.messages.filter((m) => m.text === answer.reply.text)).toHaveLength(1);
     await expect(
@@ -307,6 +324,11 @@ describe("Manage Mail host binding", () => {
       })
       .where(eq(workspaceMaintenanceRuns.id, before.id));
     await first.revoke();
+    const ownerClient = await connectHumanFinanceClient(f);
+    expect(
+      (await ownerClient.getManagedMailHostSetup()).schedules.find((host) => host.id === a.id)
+        ?.state,
+    ).toBe("revoked");
     await expect(second.api.maintainMail({ host: hostB, scope })).rejects.toMatchObject({
       status: 409,
     });

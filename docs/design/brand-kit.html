@@ -228,18 +228,17 @@ for (const panel of document.querySelectorAll(".palette")) {
   }
 }
 const scene = document.querySelector("#scene");
-const descriptions = {
-  bicycle: "A bicycle rests against a sunlit wall.",
-  pottery: "A potter shapes the rim of a clay vessel.",
-  reading: "An open book and a glass of tea sit beside a window."
+const covers = {
+  bicycle: { art: "brand-assets/cover-bicycle.svg", description: "A bicycle rests against a sunlit wall." },
+  pottery: { art: "brand-assets/cover-pottery.svg", description: "A potter shapes the rim of a clay vessel." },
+  reading: { art: "brand-assets/cover-reading.svg", description: "An open book and a glass of tea sit beside a window." }
 };
 function showCover() {
-  const name = Object.hasOwn(descriptions, scene.value) ? scene.value : "bicycle";
-  const artwork = "brand-assets/cover-" + name + ".svg";
+  const cover = Object.hasOwn(covers, scene.value) ? covers[scene.value] : covers.bicycle;
   const image = document.querySelector("#cover-art");
-  image.src = artwork;
-  image.alt = "nohmi. a little less to keep in your head. " + descriptions[name];
-  document.querySelector("#cover-download").href = artwork;
+  image.src = cover.art;
+  image.alt = "nohmi. a little less to keep in your head. " + cover.description;
+  document.querySelector("#cover-download").href = cover.art;
 }
 scene.addEventListener("change", showCover);
 window.addEventListener("pageshow", showCover);

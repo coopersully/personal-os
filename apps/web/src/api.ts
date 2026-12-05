@@ -1,11 +1,9 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
 
-import { desktopFetch, hostedServer, isDesktop } from "./features/desktop/bridge.js";
+import { apiBaseUrl } from "./api-origin.js";
+import { desktopFetch, isDesktop } from "./features/desktop/bridge.js";
 
-export function apiBaseUrl(configuredBaseUrl: string | undefined, desktop: boolean) {
-  if (desktop) return hostedServer;
-  return configuredBaseUrl || window.location.origin;
-}
+export { apiBaseUrl };
 
 // Older desktop builds stored tokens in web storage. Require a fresh Keychain-backed sign-in.
 if (isDesktop()) localStorage.removeItem("personal-os.desktop-session");

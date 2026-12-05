@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   listTaskProjects: vi.fn(),
   completeTask: vi.fn(),
   completeReminder: vi.fn(),
+  getMe: vi.fn().mockResolvedValue({ id: "user-a" }),
   getTask: vi.fn(),
   getReminder: vi.fn(),
   listTasks: vi.fn(),

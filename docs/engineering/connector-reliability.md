@@ -160,6 +160,10 @@ must be checked separately before claiming production recovery.
 
 Gmail and Calendar watches renew durably before expiry. iCloud IMAP IDLE sessions are bounded
 change signals only; they never replace the authoritative five-minute reconciliation.
+Plaid transaction webhooks and Finance app opens are change signals of the same kind: a verified
+webhook or a stale app open only makes an Item due, and the fenced claimed sync remains the only
+writer. The six-hour Plaid poll stays authoritative; see "Plaid transaction webhooks and sync on
+open" in [`external-boundary-reliability.md`](external-boundary-reliability.md).
 
 ## Provider transport inventory
 
@@ -169,6 +173,7 @@ change signals only; they never replace the authoritative five-minute reconcilia
 | iCloud Calendar | `caldav.icloud.com` | HTTPS/CalDAV | TCP 443 |
 | iCloud Mail read and projection | `imap.mail.me.com` | IMAP over TLS | TCP 993 |
 | iCloud Mail authorized draft delivery | `smtp.mail.me.com` | SMTP submission with STARTTLS | TCP 587 |
+| Plaid webhook ingress | Plaid to `/v1/webhooks/plaid` via Cloudflare Tunnel | HTTPS | inbound 443 (tunnel) |
 
 The signed-in Mail workspace may submit a durable, human-confirmed plain-text draft. A scoped MCP
 agent may submit an exact observed draft revision only with `mail:write`, `mail:execute` and enabled

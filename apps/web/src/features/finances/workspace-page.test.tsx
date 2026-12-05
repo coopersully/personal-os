@@ -39,6 +39,7 @@ vi.mock("./activity-page.js", () => ({
   },
 }));
 vi.mock("./spending-page", () => ({ FinanceSpendingPage: () => <p>Spending destination</p> }));
+vi.mock("./use-finance-open-sync", () => ({ useFinanceOpenSync: () => undefined }));
 
 it.each([
   ["chat", "Chat for owner-one"],

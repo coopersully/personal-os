@@ -1,0 +1,375 @@
+import { resolve } from "node:path";
+import { ConnectorError, type PlaidConnector } from "@personal-os/connectors";
+import {
+  createDatabaseClient,
+  type DatabaseClient,
+  financeAccounts,
+  financeProviderItems,
+  migrateDatabase,
+  users,
+} from "@personal-os/database";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { eq } from "drizzle-orm";
+import { createFinanceProviderItemSyncService } from "./finance-provider-item-sync-service.js";
+import { encryptJson } from "./security.js";
+import type { RequestLog } from "./types.js";
+
+const now = new Date("2026-08-16T12:00:00.000Z");
+const later = new Date(now.getTime() + 6 * 60 * 60_000);
+const key = Buffer.alloc(32, 21).toString("base64");
+const webhookUrl = "https://api.example.com/v1/webhooks/plaid";
+
+function emptyPage(cursor: string) {
+  return {
+    added: [],
+    hasMore: false,
+    modified: [],
+    nextCursor: cursor,
+    removed: [],
+    transactionsUpdateStatus: "HISTORICAL_UPDATE_COMPLETE" as const,
+  };
+}
+
+function plaid(overrides: Partial<PlaidConnector> = {}): PlaidConnector {
+  return {
+    createLinkToken: async () => "unused",
+    exchangePublicToken: async () => ({ accessToken: "access-token", itemId: "item-remote" }),
+    getAccounts: async () => [],
+    getItem: async () => ({ itemId: "item-remote" }),
+    syncTransactions: async () => emptyPage("cursor-final"),
+    validateCredentials: async () => undefined,
+    ...overrides,
+  };
+}
+
+describe.sequential("Finance fast sync requests", () => {
+  let container: StartedPostgreSqlContainer;
+  let database: DatabaseClient;
+
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine")
+      .withDatabase("personal_os")
+      .withUsername("personal_os")
+      .withPassword("personal_os")
+      .start();
+    database = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+  }, 120_000);
+
+  afterAll(async () => {
+    await database?.pool.end();
+    await container?.stop();
+  });
+
+  async function fixture(
+    input: {
+      lastSyncedAt?: Date | null;
+      nextSyncAt?: Date | null;
+      retrying?: boolean;
+      reconnect?: boolean;
+      userId?: string;
+      withAccount?: boolean;
+    } = {},
+  ) {
+    const userId = input.userId ?? crypto.randomUUID();
+    if (!input.userId)
+      await database.db.insert(users).values({
+        displayName: `Fast sync ${userId}`,
+        email: `fast-sync-${userId}@example.com`,
+        id: userId,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      });
+    const failing = input.retrying || input.reconnect;
+    const providerItemId = `remote-${crypto.randomUUID()}`;
+    const [item] = await database.db
+      .insert(financeProviderItems)
+      .values({
+        encryptedCredentials: encryptJson({ accessToken: `token-${providerItemId}` }, key),
+        lastSyncedAt: input.lastSyncedAt === undefined ? null : input.lastSyncedAt,
+        nextSyncAt: input.nextSyncAt === undefined ? later : input.nextSyncAt,
+        provider: "plaid",
+        providerItemId,
+        syncState: input.reconnect ? "blocked" : input.retrying ? "retrying" : "current",
+        ...(failing
+          ? {
+              syncError: "Plaid is temporarily unavailable.",
+              syncErrorCategory: "transport" as const,
+              syncErrorCode: "plaid_transport_failure",
+              syncFailureCount: 1,
+              syncRecovery: input.reconnect ? ("reconnect" as const) : ("automatic" as const),
+            }
+          : {}),
+        userId,
+      })
+      .returning();
+    if (!item) throw new Error("Provider Item fixture was not created.");
+    if (input.withAccount !== false)
+      await database.db.insert(financeAccounts).values({
+        institution: "Fast Bank",
+        name: "Checking",
+        provider: "plaid",
+        providerAccountId: `account-${providerItemId}`,
+        providerItemId,
+        providerItemRecordId: item.id,
+        status: "connected",
+        syncState: "current",
+        userId,
+      });
+    return { item, providerItemId, userId };
+  }
+
+  function service(provider: PlaidConnector = plaid(), log?: (entry: RequestLog) => void) {
+    return createFinanceProviderItemSyncService({
+      db: database.db,
+      encryptionKey: key,
+      ...(log ? { log } : {}),
+      now: () => now,
+      plaid: provider,
+      prepareTransaction: async (remote) => ({
+        category: null,
+        categoryConfidence: null,
+        categorySource: null,
+        isTransfer: false,
+        merchant: remote.name,
+        needsReview: false,
+        remote,
+      }),
+      resolveProjectionLookups: async () => ({ categoryId: null, merchantId: null }),
+      resolveScopeAccountId: async () => undefined,
+      webhookUrl,
+    });
+  }
+
+  async function item(id: string) {
+    const [row] = await database.db
+      .select()
+      .from(financeProviderItems)
+      .where(eq(financeProviderItems.id, id));
+    if (!row) throw new Error("Provider Item disappeared.");
+    return row;
+  }
+
+  function accountsFor(providerItemId: string) {
+    return async () => [
+      {
+        accountId: `account-${providerItemId}`,
+        balanceCurrent: 10,
+        currencyCode: "USD",
+        mask: null,
+        name: "Checking",
+        officialName: null,
+        subtype: "checking",
+        type: "depository" as const,
+      },
+    ];
+  }
+
+  it("makes an idle Item due on a webhook, then returns to the poll interval after the sync", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const created = await fixture();
+    const logs: RequestLog[] = [];
+    const subject = service(
+      plaid({
+        getAccounts: accountsFor(created.providerItemId),
+        updateItemWebhook: async (_token, url) => ({ webhook: url }),
+      }),
+      (entry) => logs.push(entry),
+    );
+    await expect(subject.requestSyncForProviderItem(created.providerItemId)).resolves.toEqual({
+      alreadyDue: 0,
+      fresh: 0,
+      inFlight: 0,
+      requested: 1,
+      unavailable: 0,
+    });
+    const requested = await item(created.item.id);
+    expect(requested.nextSyncAt).toEqual(now);
+    expect(requested.syncRequestedAt).not.toBeNull();
+    expect(requested.syncCursor).toBeNull();
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        event: "finance_sync_requested",
+        matchedItemCount: 1,
+        requestedItemCount: 1,
+        source: "webhook",
+      }),
+    );
+
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ attempted: 1, succeeded: 1 });
+    const synced = await item(created.item.id);
+    expect(synced.nextSyncAt).toEqual(later);
+    expect(synced.syncRequestedAt).toBeNull();
+    expect(synced.syncCursor).toBe("cursor-final");
+  });
+
+  it("keeps an Item due when a webhook arrives while its sync is in flight", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const created = await fixture({ nextSyncAt: now });
+    let release!: () => void;
+    const gate = new Promise<void>((resolvePromise) => {
+      release = resolvePromise;
+    });
+    let entered!: () => void;
+    const inProvider = new Promise<void>((resolvePromise) => {
+      entered = resolvePromise;
+    });
+    let calls = 0;
+    const subject = service(
+      plaid({
+        getAccounts: accountsFor(created.providerItemId),
+        syncTransactions: async () => {
+          calls += 1;
+          if (calls === 1) {
+            entered();
+            await gate;
+          }
+          return emptyPage(`cursor-${calls}`);
+        },
+        updateItemWebhook: async (_token, url) => ({ webhook: url }),
+      }),
+    );
+    const running = subject.syncDueItems();
+    await inProvider;
+    await expect(subject.requestSyncForProviderItem(created.providerItemId)).resolves.toMatchObject(
+      { inFlight: 1, requested: 0 },
+    );
+    // An app open while the same sync runs is deduplicated against the live claim.
+    await expect(subject.requestSyncForUser(created.userId)).resolves.toMatchObject({
+      inFlight: 1,
+      requested: 0,
+    });
+    release();
+    await expect(running).resolves.toMatchObject({ succeeded: 1 });
+    const afterFirst = await item(created.item.id);
+    expect(afterFirst.nextSyncAt).toEqual(now);
+    expect(afterFirst.syncRequestedAt).not.toBeNull();
+
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ succeeded: 1 });
+    const afterSecond = await item(created.item.id);
+    expect(calls).toBe(2);
+    expect(afterSecond.nextSyncAt).toEqual(later);
+    expect(afterSecond.syncRequestedAt).toBeNull();
+  });
+
+  it("never overrides backoff or repair and ignores unknown or account-less Items", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const retrying = await fixture({ retrying: true });
+    const reconnect = await fixture({ nextSyncAt: null, reconnect: true });
+    const orphan = await fixture({ withAccount: false });
+    const subject = service();
+    await expect(subject.requestSyncForProviderItem(retrying.providerItemId)).resolves.toEqual({
+      alreadyDue: 0,
+      fresh: 0,
+      inFlight: 0,
+      requested: 0,
+      unavailable: 1,
+    });
+    await expect(
+      subject.requestSyncForProviderItem(reconnect.providerItemId),
+    ).resolves.toMatchObject({ requested: 0, unavailable: 1 });
+    await expect(subject.requestSyncForProviderItem(orphan.providerItemId)).resolves.toEqual({
+      alreadyDue: 0,
+      fresh: 0,
+      inFlight: 0,
+      requested: 0,
+      unavailable: 0,
+    });
+    await expect(subject.requestSyncForProviderItem("never-connected")).resolves.toMatchObject({
+      requested: 0,
+    });
+    expect((await item(retrying.item.id)).nextSyncAt).toEqual(later);
+    expect((await item(reconnect.item.id)).nextSyncAt).toBeNull();
+    expect((await item(orphan.item.id)).nextSyncAt).toEqual(later);
+    // A recovering Item still learns that Plaid had news, for its eventual success.
+    expect((await item(retrying.item.id)).syncRequestedAt).not.toBeNull();
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ attempted: 0 });
+  });
+
+  it("asks only for the opener's stale, idle Items and deduplicates repeated opens", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const stale = await fixture({ lastSyncedAt: new Date(now.getTime() - 16 * 60_000) });
+    const fresh = await fixture({
+      lastSyncedAt: new Date(now.getTime() - 5 * 60_000),
+      userId: stale.userId,
+    });
+    const never = await fixture({ lastSyncedAt: null, userId: stale.userId });
+    const due = await fixture({ nextSyncAt: now, userId: stale.userId });
+    const backoff = await fixture({ retrying: true, userId: stale.userId });
+    const otherUser = await fixture({ lastSyncedAt: new Date(now.getTime() - 60 * 60_000) });
+    const subject = service();
+
+    await expect(subject.requestSyncForUser(stale.userId)).resolves.toEqual({
+      alreadyDue: 1,
+      fresh: 1,
+      inFlight: 0,
+      requested: 2,
+      unavailable: 1,
+    });
+    expect((await item(stale.item.id)).nextSyncAt).toEqual(now);
+    expect((await item(never.item.id)).nextSyncAt).toEqual(now);
+    expect((await item(fresh.item.id)).nextSyncAt).toEqual(later);
+    expect((await item(due.item.id)).nextSyncAt).toEqual(now);
+    expect((await item(backoff.item.id)).nextSyncAt).toEqual(later);
+    expect((await item(otherUser.item.id)).nextSyncAt).toEqual(later);
+
+    await expect(subject.requestSyncForUser(stale.userId)).resolves.toMatchObject({
+      alreadyDue: 3,
+      requested: 0,
+    });
+  });
+
+  it("registers the configured webhook once per Item and never fails a sync over it", async () => {
+    await database.db.update(financeProviderItems).set({ nextSyncAt: null });
+    const created = await fixture({ nextSyncAt: now });
+    const updates: Array<{ token: string; url: string }> = [];
+    let fail = true;
+    const logs: RequestLog[] = [];
+    const subject = service(
+      plaid({
+        getAccounts: accountsFor(created.providerItemId),
+        updateItemWebhook: async (token, url) => {
+          updates.push({ token, url });
+          if (fail)
+            throw new ConnectorError({
+              category: "rejected",
+              code: "plaid_rejected",
+              disposition: "operator",
+              message: "Plaid rejected the request.",
+              status: 400,
+            });
+          return { webhook: url };
+        },
+      }),
+      (entry) => logs.push(entry),
+    );
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ succeeded: 1 });
+    expect((await item(created.item.id)).webhookUrl).toBeNull();
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        code: "plaid_rejected",
+        event: "plaid_webhook_registration_failed",
+        status: 400,
+      }),
+    );
+    expect(JSON.stringify(logs)).not.toContain(`token-${created.providerItemId}`);
+
+    fail = false;
+    await database.db
+      .update(financeProviderItems)
+      .set({ nextSyncAt: now })
+      .where(eq(financeProviderItems.id, created.item.id));
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ succeeded: 1 });
+    expect((await item(created.item.id)).webhookUrl).toBe(webhookUrl);
+
+    await database.db
+      .update(financeProviderItems)
+      .set({ nextSyncAt: now })
+      .where(eq(financeProviderItems.id, created.item.id));
+    await expect(subject.syncDueItems()).resolves.toMatchObject({ succeeded: 1 });
+    expect(updates).toEqual([
+      { token: `token-${created.providerItemId}`, url: webhookUrl },
+      { token: `token-${created.providerItemId}`, url: webhookUrl },
+    ]);
+  });
+});

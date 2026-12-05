@@ -8,6 +8,7 @@ export { providerFetch } from "./http.js";
 export * from "./icloud.js";
 export * from "./pinterest.js";
 export * from "./plaid.js";
+export * from "./plaid-webhook.js";
 export * from "./subscription-host.js";
 export * from "./twilio.js";
 export * from "./types.js";

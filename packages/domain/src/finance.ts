@@ -1521,6 +1521,6 @@ export * from "./finance/maintenance-execution.js";
 export * from "./finance/occurrence-match.js";
 export * from "./finance/onboarding-readiness.js";
 export * from "./finance/payday-projection.js";
-
 export * from "./finance/recurring-occurrences.js";
 export * from "./finance/recurring-schedule.js";
+export * from "./finance/sync-request.js";

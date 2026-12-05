@@ -2226,6 +2226,22 @@ it("walks from preferences through list selection to connecting a separate Mail 
   expect(h.replace).toHaveBeenCalledWith("/mail");
 });
 
+it("explains when the signed-in Mail server has not released upkeep yet", async () => {
+  h.params = { view: "automation" };
+  h.managed.mockRejectedValue(
+    new ApiClientError({
+      status: 404,
+      code: "not_found",
+      message: "The requested endpoint does not exist.",
+    }),
+  );
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("Mail upkeep isn’t available on this server yet.")).toBeVisible();
+  expect(screen.queryByText("Custom goal")).toBeNull();
+  expect(h.saveProfile).not.toHaveBeenCalled();
+});
+
 it("keeps the onboarding header available when preferences fail and restores a saved custom goal", async () => {
   const baseline = await h.managed();
   const profile = { ...baseline.profile, goal: "Triage after lunch", setupComplete: false };

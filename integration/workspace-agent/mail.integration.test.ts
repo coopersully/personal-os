@@ -324,10 +324,9 @@ describe("Manage Mail host binding", () => {
       })
       .where(eq(workspaceMaintenanceRuns.id, before.id));
     await first.revoke();
-    const ownerClient = await connectHumanFinanceClient(f);
+    const human = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
     expect(
-      (await ownerClient.getManagedMailHostSetup()).schedules.find((host) => host.id === a.id)
-        ?.state,
+      (await human.getManagedMailHostSetup()).schedules.find((host) => host.id === a.id)?.state,
     ).toBe("revoked");
     await expect(second.api.maintainMail({ host: hostB, scope })).rejects.toMatchObject({
       status: 409,
@@ -347,7 +346,6 @@ describe("Manage Mail host binding", () => {
       lastSafeError: { code: "host_unavailable" },
     });
     await expect(second.api.cancelManagedMailHost(b.id, 1)).rejects.toMatchObject({ status: 403 });
-    const human = await connectHumanFinanceClient({ ...f, owner: f.otherOwner });
     await f.db
       .update(workspaceMaintenanceRuns)
       .set({ status: "blocked", leaseClaimId: null, leaseExpiresAt: null })

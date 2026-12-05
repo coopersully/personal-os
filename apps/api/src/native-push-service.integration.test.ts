@@ -19,6 +19,7 @@ import {
   notificationPreferences,
   sessions,
   users,
+  workspaceChatMessages,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { defaultNotificationPreferences } from "@personal-os/domain";
@@ -128,6 +129,44 @@ describe.sequential("private native Finance delivery", () => {
     if (!row) throw new Error("missing event");
     return row;
   }
+  it("opens agent replies in the dedicated Mail chat and suppresses replies whose source disappears", async () => {
+    const principal = await owner();
+    const input = { ...deviceInput(), mailEnabled: true, financeEnabled: false };
+    await service().register(principal, input);
+    await database.db
+      .insert(mailWorkspaceSettings)
+      .values({ userId: principal.userId, notifyAgentReply: true });
+    const questionId = randomUUID();
+    const replyId = randomUUID();
+    const channel = { userId: principal.userId, workspace: "mail" as const };
+    await database.db
+      .insert(workspaceChatMessages)
+      .values({ ...channel, id: questionId, body: "Review this." });
+    await database.db
+      .insert(workspaceChatMessages)
+      .values({ ...channel, id: replyId, replyTo: questionId, body: "Private reply" });
+    await database.db.transaction((tx) =>
+      enqueueNativePushEvent(tx, {
+        userId: principal.userId,
+        sourceId: replyId,
+        sourceRevision: replyId,
+        sourceType: "mail_chat",
+        kind: "reply",
+        createdAt: clock,
+      }),
+    );
+    await service().dispatch();
+    const payload = transport.mock.calls[0]?.[0].payload;
+    if (!payload) throw new Error("Expected a Mail reply notification");
+    expect(JSON.stringify(payload)).not.toContain("Private reply");
+    expect(await service().resolve(principal, payload.eventId, input.installationId)).toMatchObject(
+      { destination: "mail_chat" },
+    );
+    await database.db.delete(workspaceChatMessages).where(eq(workspaceChatMessages.id, replyId));
+    await expect(
+      service().resolve(principal, payload.eventId, input.installationId),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
   it("sends Mail summaries with Finance off and checks Mail opt-out again at tap time", async () => {
     const principal = await owner();
     const input = { ...deviceInput(), financeEnabled: false, mailEnabled: true };

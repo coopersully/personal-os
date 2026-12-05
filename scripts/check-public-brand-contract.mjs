@@ -14,14 +14,11 @@ const formerBrand = new RegExp(
   `(?<![a-zA-Z0-9])${formerNameAnyCase}(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])${formerName}(?=[A-Z])|${formerPascalName}(?=[A-Z])`,
 );
 const quoted = (value) => JSON.stringify(value);
-const previousIdentityKey = `${formerName}/connector-notification/remote-identity/v1`;
 const previousReleaseNamespace = `${formerName}-local`;
 const previousSyncError = `This connection was interrupted. ${formerName} will retry automatically.`;
 // Each entry exempts one standalone occurrence in its owning file. Remove entries
 // when the owning migration or rollback contract retires.
 const retained = new Map([
-  ["apps/api/src/app.integration.test.ts", [quoted(previousIdentityKey)]],
-  ["apps/api/src/connector-notification-service.ts", [quoted(previousIdentityKey)]],
   [
     "apps/api/src/notification-migration.integration.test.ts",
     [
@@ -44,16 +41,10 @@ const retained = new Map([
 ]);
 
 const builtRoots = ["apps/web/dist", "apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
-const builtApiExceptions = [quoted(previousIdentityKey)];
-const builtRetained = new Map([
-  ["apps/api/dist/main.js", builtApiExceptions],
-  ["apps/api/dist/main.js.map", builtApiExceptions.map((value) => quoted(value).slice(1, -1))],
-]);
-
 export function brandViolations(name, source, { build = false, strict = false } = {}) {
   const violations = [];
   if (formerBrand.test(name)) violations.push(`${name} uses the former name in its path`);
-  const exceptions = strict ? [] : ((build ? builtRetained : retained).get(name) ?? []);
+  const exceptions = strict || build ? [] : (retained.get(name) ?? []);
   const masked = exceptions.reduce(
     (result, value) => result.replace(value, " ".repeat(value.length)),
     source,

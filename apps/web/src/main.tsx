@@ -42,6 +42,10 @@ async function start(container: HTMLElement) {
   mountApp(container);
 }
 
+// The desktop shell never shows the landing page, so its prerendered markup must not sit on
+// screen while the application chunk loads.
+if (isDesktopShell()) root.replaceChildren();
+
 start(root).catch((error: unknown) => {
   // A chunk can fail to load after a deploy or on a poor connection. Say so and offer a reload.
   console.error("nohmi could not start.", error);

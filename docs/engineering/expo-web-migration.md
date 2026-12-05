@@ -9,6 +9,35 @@ Execution tracking uses [COO-281 — Personal workstation](https://linear.app/co
 
 The approved migration scope covers web/PWA, iPhone and macOS. The Windows build, native Android and dedicated iPad app are deferred. Offline scope covers the shell and retry, existing device queues and online confirmation for consequential writes. The [target architecture and epic plan](../implementation/specs/2026-12-05-target-architecture-and-migration.md) maps that scope to delivery tasks and release gates.
 
+The [route and artifact inventory](expo-route-inventory.md) (NOH-141, taken at `663f3da6`) lists every
+path, query and fragment shape with its owning package and verification case. The matrix below
+stays the short guide to which screen to edit.
+
+## Today to task detail and sign-in return trace
+
+Recorded for the task destination work (NOH-173) at `663f3da6`. Paths are relative to the repository root.
+
+**Expo web, signed in.**
+
+1. Today opens a row with `router.push({ pathname: "/task-editor", params: { id, kind, readOnly } })` (`apps/mobile/src/features/briefing/today.tsx:178-184`). List rows use the same call with an added `deleted` flag (`apps/mobile/src/features/tasks/task-list.tsx:293-303`); search, weekly check-in and the iPhone notification handler also target it (`features/search/destinations.ts:59-61`, `features/briefing/weekly-check-in.tsx:37`, `features/notifications/provider.ios.tsx:177`).
+2. The URL is `/task-editor?id=<id>&kind=task|reminder&readOnly=0|1[&deleted=0|1]`, with no fragment. Expo owns it by exact path (`apps/mobile/src/app/_layout.web.tsx:55`, checked in `owns` at lines 110-111), not by a guard function.
+3. The shell adopts the history entry into the Expo navigator without a reload (`apps/web/src/components/expo-workspace.tsx:36-55`, calling `enter` at `_layout.web.tsx:118`). Back returns to Today; `e2e/expo-workstation.spec.ts:79-82` asserts the URL and the return.
+
+**Signed out or expired session on that URL.**
+
+4. The shell gates run before Expo ownership is consulted. `AppContent` redirects any non-auth path to `/login?next=<encodeURIComponent(pathname + search + hash)>` (`apps/web/src/app.tsx:636-642`).
+5. The sign-in screen keeps `next` across login, sign-up and recovery (`app.tsx:861-868`) and shows the destination chip (`apps/web/src/features/public-site/login-destination.tsx:14-31`; the label reads "Task Editor").
+6. After login the session query resolves and `app.tsx:645-647` navigates to `authenticationDestination(search)`. That function accepts only a same-origin local path, returns `pathname + search + hash`, and falls back to `/today` for `//`, backslashes, control characters, `/` and auth paths (`apps/web/src/features/public-site/auth-navigation.ts:8-27`).
+7. The restored `/task-editor?…` repeats hop 2, so Expo opens the same task. No test covers hops 4 to 7 for this path: `app.test.tsx:1975-1985` proves the return only for `/settings?page=security`, and `app-tests/web-layout.test.tsx` never asserts `owns("/task-editor", …)`.
+
+**Legacy aliases of the same destination.**
+
+- `/tasks?task=<id>` and `/reminders?reminder=<id>` are the canonical web record links. The Expo Tasks guard accepts them (`apps/mobile/src/features/tasks/web-route.ts:11-24`), server search emits them (`apps/api/src/workspace-search/sources.ts:51`), and the iPhone association file claims them (`apps/web/public/.well-known/apple-app-site-association`). The iPhone maps them to `/task-editor?id=<id>&kind=…` (`apps/mobile/src/features/links/parse.ts:22-28`, `:74-83`), queues the link (`links/intent.ts:10-16`, `links/pending.ts:14-24`) and opens it after sign-in (`links/opener.tsx:19-32`).
+- `readOnly` and `deleted` exist only on `/task-editor`. The iPhone link mapper reads one record parameter and discards the rest (`parse.ts:82`), so no external alias carries them.
+- On the Vite release `/task-editor` has no route, so it reaches the workspace wildcard and redirects to `/today` (`apps/web/src/app.tsx:1900`). A sign-in return to this URL therefore loses the task on any Vite-served build. Vite Today opens the task in an in-memory editor with no URL at all (`app.tsx:2847`).
+
+The destination contract must keep `/task-editor?id&kind[&readOnly&deleted]`, `/tasks?task=<id>` and `/reminders?reminder=<id>` round-tripping through sign-in, and must decide what the Vite-served and Expo-served hosts do with each.
+
 ## Browser route and release matrix
 
 Use this table when choosing which screen to edit. **Local** means the browser opened from

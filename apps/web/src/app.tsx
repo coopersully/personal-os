@@ -379,10 +379,7 @@ import {
   MailSidebar as MailFeatureSidebar,
 } from "./features/mail/mail.js";
 import { MailAppBarControls, MailAppBarTitle } from "./features/mail/workspace-header.js";
-import {
-  authenticationDestination,
-  isAuthenticationPath,
-} from "./features/public-site/auth-navigation.js";
+import { isAuthenticationPath } from "./features/public-site/auth-navigation.js";
 import { ProductLanding } from "./features/public-site/landing.js";
 import { RemindersCreateButton } from "./features/reminders/page.js";
 import { ReviewFlowHost } from "./features/reviews/flow.js";
@@ -437,6 +434,7 @@ import { invalidateMaterial } from "./lib/material-queries.js";
 import { SettingsFeedbackContext } from "./lib/settings-feedback.js";
 import { formatRelativeTime } from "./lib/time-format.js";
 import { useFeedbackMutation } from "./lib/use-feedback-mutation.js";
+import { returnDestination, signInRedirect, webNavigation } from "./navigation/destinations.js";
 import {
   navigationOwnerForLocation,
   rendersApplicationShell,
@@ -635,15 +633,10 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   }
   if (signedOut) {
     if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
-    return (
-      <Navigate
-        replace
-        to={`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`}
-      />
-    );
+    return <Navigate replace to={signInRedirect(location)} />;
   }
   if (me.data && isAuthenticationPath(location.pathname)) {
-    return <Navigate replace to={authenticationDestination(location.search)} />;
+    return <Navigate replace to={returnDestination(location.search)} />;
   }
   if (me.isError && !me.data)
     return (
@@ -662,6 +655,14 @@ function AuthenticatedExperience({ user }: { user: User }) {
   const expo = useContext(ExpoWorkspaceContext);
   useDocumentTheme(user.theme);
   const location = useLocation();
+  // The Expo host normalizes on entry through its own dispatch, which keeps screen addresses
+  // such as `/task-editor` that only it serves; the Vite host normalizes here (NOH-156).
+  const resolution = expo ? null : webNavigation(location);
+  const notice = resolution?.action === "redirect" ? resolution.notice : undefined;
+  useEffect(() => {
+    if (notice) toast.error(notice, { id: "navigation-recovery" });
+  }, [notice]);
+  if (resolution?.action === "redirect") return <Navigate replace to={resolution.href} />;
   // A standalone flow owns the whole viewport and must resolve before the
   // redirect that sends unfinished accounts into it, or the redirect chases
   // its own destination and never renders.

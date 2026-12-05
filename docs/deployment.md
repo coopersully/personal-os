@@ -183,24 +183,19 @@ manifest, and `pnpm lint` fails if `.env.example` or Compose advertises a
 different tuple. Change the manifest and both deployment projections together
 for every release.
 
-### Upgrade from an earlier official release
+### Upgrade an explicit setup override
 
-Older local installs may retain either former authoritative GitHub URL in
-`.env`: the mutable `main` directory, the first commit-pinned directory, or the
-nohmi-hosted v0.1.0 path. Setup and Start recognize only those exact legacy
-official values or a blank derived source paired with known legacy metadata.
-They remove the override and write the current manifest version/revision so the
-URL follows the environment's canonical `APP_BASE_URL`. The migration is
-idempotent. The API applies the same narrow compatibility normalization so a
-container or production process that does not use the Codex lifecycle can boot
-during rollout.
+If an environment still specifies a retired official guide, clear
+`AGENT_SKILL_SOURCE_URL`, `AGENT_SKILL_VERSION`, and `AGENT_SKILL_REVISION`
+from its deployment environment before starting the API. With those overrides
+unset, the API derives the guide URL from the canonical `APP_BASE_URL` and
+uses the release identity in the checked manifest. The current revision is
+`v0.3.0`.
 
-Custom URLs, including custom URLs ending in `/main` or `/latest`, are never
-rewritten as a nohmi release. Deployments with a custom source must set all three
-values to a matching immutable tuple; invalid or incomplete custom
-configuration continues to fail startup. A legacy official URL paired with
-explicit, conflicting version metadata is also preserved for validation rather
-than silently overwritten.
+For a custom guide, set the source URL, version, and revision together. The API
+refuses to start when the source does not identify the configured revision,
+and a valid explicitly pinned source remains in the guide until its operator
+changes it.
 
 ### Optional setup-reference distribution boundary
 

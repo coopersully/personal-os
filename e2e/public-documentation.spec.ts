@@ -220,11 +220,11 @@ test("public button highlights retain readable labels in dark system appearance"
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   for (const control of [
-    page.getByRole("link", { name: "see the workspaces" }),
     page
       .getByRole("navigation", { name: "product navigation" })
       .getByRole("link", { name: "guide" }),
-    page.getByRole("button", { name: "Tomorrow", exact: true }),
+    page.getByRole("button", { name: "Keep it", exact: true }),
+    page.getByRole("button", { name: "No", exact: true }),
   ]) {
     await control.hover();
     await expect

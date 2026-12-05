@@ -38,8 +38,8 @@ test("transition exceptions are scoped to the owning file and exact identifier",
   assert.equal(brandViolations(owningFile, [literal, literal].join("\n")).length, 1);
   assert.equal(
     brandViolations(
-      "apps/desktop/macos/Sources/PersonalOsNative/PetPlacement.swift",
-      JSON.stringify(`${formerName}.pet.position.extra`),
+      "deploy/mac-mini/continuous-io.mjs",
+      JSON.stringify(`${formerName}-local/api-extra`),
     ).length,
     1,
   );

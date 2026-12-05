@@ -14,42 +14,10 @@ const formerBrand = new RegExp(
   `(?<![a-zA-Z0-9])${formerNameAnyCase}(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])${formerName}(?=[A-Z])|${formerPascalName}(?=[A-Z])`,
 );
 const quoted = (value) => JSON.stringify(value);
-const previousHostedServer = `https://api.${formerName}.coopersully.me`;
-const previousNotificationLedger = `${formerName}.notificationLedger.v1`;
-const previousPetPosition = `${formerName}.pet.position`;
 const previousReleaseNamespace = `${formerName}-local`;
 // Each entry exempts one standalone occurrence in its owning file. Remove entries
 // when the owning migration or rollback contract retires.
 const retained = new Map([
-  ["apps/desktop/macos/Sources/PersonalOsNative/Models.swift", [quoted(`${formerName}.`)]],
-  ["apps/desktop/macos/Sources/PersonalOsNative/PetPlacement.swift", [quoted(previousPetPosition)]],
-  [
-    "apps/desktop/macos/Sources/PersonalOsNative/Storage.swift",
-    [quoted(`${formerName}-widget-v1.json`), quoted(`${formerName}-widget.lock`)],
-  ],
-  [
-    "apps/desktop/macos/Tests/PersonalOsNativeTests/NativeTests.swift",
-    [
-      quoted(`${formerName}.native.identityFingerprint`),
-      quoted(`${formerName}.native.identityFingerprint`),
-      quoted(`${formerName}.native.serverFingerprint`),
-      quoted(`${formerName}.native.serverFingerprint`),
-      quoted(previousNotificationLedger),
-      quoted(previousNotificationLedger),
-      quoted(previousNotificationLedger),
-      quoted(`${formerName}-widget-v1.json`),
-    ],
-  ],
-  [
-    "apps/desktop/macos/Tests/PersonalOsNativeTests/PetGeometryTests.swift",
-    [previousPetPosition, previousPetPosition, previousPetPosition, previousPetPosition].map(
-      quoted,
-    ),
-  ],
-  [
-    "apps/desktop/src-tauri/src/desktop.rs",
-    [quoted(previousHostedServer), quoted(previousHostedServer)],
-  ],
   ["deploy/mac-mini/continuous-io.mjs", [quoted(previousReleaseNamespace)]],
   ["deploy/mac-mini/continuous-io.test.mjs", [quoted(previousReleaseNamespace)]],
 ]);

@@ -148,7 +148,7 @@ struct CompleteWorkIntent: AppIntent {
       throw NativeError.message("This widget belongs to a previous sign-in. Open nohmi to refresh.")
     }
     guard let group = SessionKeychain.accessGroup, !group.isEmpty,
-      let token = try SessionKeychain.get(origin)
+      let token = try SessionKeychain.getCurrent(origin)
     else {
       throw NativeError.message(
         "Open nohmi to sign in. Widget completion requires provisioned shared Keychain access.")

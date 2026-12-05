@@ -221,8 +221,9 @@ final class PetGeometryTests: XCTestCase {
     let suite = "nohmi.pet.migration.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(["display": "42", "x": 0.3, "y": 0.6], forKey: "ilo.pet.position")
-    let store = PetPlacementStore(defaults: defaults)
+    let olderPosition = "previous.pet.position"
+    defaults.set(["display": "42", "x": 0.3, "y": 0.6], forKey: olderPosition)
+    let store = PetPlacementStore(defaults: defaults, preferencesDomain: suite)
     XCTAssertEqual(store.legacyDisplay, "42")
     let visible = CGRect(x: -1000, y: 70, width: 1000, height: 600)
     let geometry = PetGeometry(bounds: area, obstacles: [])
@@ -237,14 +238,31 @@ final class PetGeometryTests: XCTestCase {
       area.minY + saved.y * (area.height - 72), visible.minY + 0.6 * (visible.height - 72),
       accuracy: 0.001)
     XCTAssertNil(saved.anchor)
-    XCTAssertNil(defaults.object(forKey: "ilo.pet.position"))
+    XCTAssertNil(defaults.object(forKey: olderPosition))
     XCTAssertEqual(store.activeDisplay, "external-uuid")
-    defaults.set(["display": "42", "x": 0.9, "y": 0.1], forKey: "ilo.pet.position")
+    defaults.set(["display": "42", "x": 0.9, "y": 0.1], forKey: olderPosition)
     store.migrateLegacy(
       display: "external-uuid", visible: visible, geometry: geometry,
       size: CGSize(width: 72, height: 72))
     XCTAssertEqual(store.load("external-uuid")?.x, saved.x)
-    XCTAssertNil(defaults.object(forKey: "ilo.pet.position"))
+    XCTAssertNil(defaults.object(forKey: olderPosition))
+  }
+  func testAmbiguousOldPlacementsStayIntact() throws {
+    let suite = "nohmi.pet.migration.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let previous = "previous.pet.position"
+    let alternate = "alternate.pet.position"
+    defaults.set(["display": "one", "x": 0.3, "y": 0.6], forKey: previous)
+    defaults.set(["display": "two", "x": 0.4, "y": 0.7], forKey: alternate)
+    let store = PetPlacementStore(defaults: defaults, preferencesDomain: suite)
+    XCTAssertNil(store.legacyDisplay)
+    store.migrateLegacy(
+      display: "one", visible: area, geometry: PetGeometry(bounds: area, obstacles: []),
+      size: CGSize(width: 72, height: 72))
+    XCTAssertNil(store.load("one"))
+    XCTAssertNotNil(defaults.object(forKey: previous))
+    XCTAssertNotNil(defaults.object(forKey: alternate))
   }
   func testIdleRequiresThreeUninterruptedEligibleSeconds() {
     var idle = PetIdlePolicy()

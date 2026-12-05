@@ -170,3 +170,66 @@ test("client surfaces use public exports and the Expo host's declared bridge", (
     /client\.cts:1: @personal-os\/api-client\/esm/,
   );
 });
+
+test("each renderer reads only its own generated design-token output", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "token-imports-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  function write(path, content) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  mkdirSync(join(root, "node_modules/@personal-os"), { recursive: true });
+  write(
+    "packages/design-tokens/package.json",
+    JSON.stringify({
+      name: "@personal-os/design-tokens",
+      version: "1.0.0",
+      exports: {
+        "./native": "./src/native.ts",
+        "./web": "./src/web.ts",
+        "./web.css": "./src/web.css",
+      },
+    }),
+  );
+  write("packages/design-tokens/src/native.ts", "export const native = 1;");
+  write("packages/design-tokens/src/web.ts", "export const web = 1;");
+  write("packages/design-tokens/src/web.css", ":root {}");
+  symlinkSync(
+    join(root, "packages/design-tokens"),
+    join(root, "node_modules/@personal-os/design-tokens"),
+    "dir",
+  );
+  for (const dir of ["apps/web", "apps/mobile"]) {
+    write(
+      `${dir}/package.json`,
+      JSON.stringify({
+        name: `@personal-os/${dir.split("/")[1]}`,
+        version: "1.0.0",
+        dependencies: { "@personal-os/design-tokens": "workspace:*" },
+      }),
+    );
+    write(
+      `${dir}/tsconfig.json`,
+      JSON.stringify({ compilerOptions: { module: "ESNext", moduleResolution: "Bundler" } }),
+    );
+  }
+  write("apps/web/src/tokens.ts", 'import "@personal-os/design-tokens/web";');
+  write("apps/mobile/src/tokens.ts", 'import "@personal-os/design-tokens/native";');
+  assert.deepEqual(checkImports(root, "apps/web"), []);
+  assert.deepEqual(checkImports(root, "apps/mobile"), []);
+
+  write("apps/web/src/invalid.ts", 'import "@personal-os/design-tokens/native";');
+  write(
+    "apps/mobile/src/invalid.ts",
+    'import "@personal-os/design-tokens/web";\nimport "@personal-os/design-tokens/web.css";',
+  );
+  assert.match(
+    checkImports(root, "apps/web").join("\n"),
+    /invalid\.ts:1: @personal-os\/design-tokens\/native .*Only apps\/mobile may read/,
+  );
+  const mobile = checkImports(root, "apps/mobile");
+  assert.equal(mobile.length, 2);
+  assert.match(mobile[0], /invalid\.ts:1: @personal-os\/design-tokens\/web .*Only apps\/web/);
+  assert.match(mobile[1], /invalid\.ts:2: @personal-os\/design-tokens\/web\.css /);
+});

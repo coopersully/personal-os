@@ -301,17 +301,6 @@ live, time-sensitive density.
 Use the semantic tokens in `apps/web/src/styles.css`; do not introduce feature
 colors, raw color utilities, or a second spacing scale.
 
-Roles shared by the web and Expo renderers come from `@personal-os/design-tokens`.
-Its DTCG sources (`packages/design-tokens/tokens`) generate a CSS file of web
-variables and a typed native module; run
-`pnpm --filter @personal-os/design-tokens generate` after editing a source, and a
-test fails when the outputs are stale. Web roles alias an existing `styles.css`
-variable, whose value the source must match. The task-row roles
-(`task-row-label-secondary` and `task-row-status-{open,completed,overdue}`) are the
-first migrated set. Their `com.nohmi.native` values preserve today's native colors
-until the wider palette work converges the two renderers. A row never conveys
-status by color alone: each status also has a label or accessibility state.
-
 | Concern | Contract |
 | --- | --- |
 | Type | Geist is the single product typeface, including compact time, date, count, identifier, and source metadata. |
@@ -327,6 +316,55 @@ status by color alone: each status also has a label or accessibility state.
 Calendar grids use one-pixel `--line` separators owned by the grid container. A
 day cell must not add a second coincident border, and current or selected-day
 color may not replace the grid surface or obscure its time rules.
+
+### Shared design tokens
+
+`@personal-os/design-tokens` is the single source for values every renderer shares.
+It has three levels:
+
+1. **Base values** (`tokens/base.tokens.json`): the color palette and the native
+   spacing, radius and touch-target scale. Renderers never read palette colors directly.
+2. **Semantic roles** (`tokens/color.{light,dark}.tokens.json`): each role references one
+   palette value per theme. The roles are `canvas`, `surface`, `foreground`,
+   `foreground-secondary`, `separator`, `primary`, `on-primary`, `focus-ring`,
+   `destructive`, `warning`, `success`, `information`, `workspace.{today,tasks,mail,calendar,finances}`
+   and `workspace-fill.{tasks,mail,calendar,finances}`.
+3. **Shared component roles** (`tokens/task-row.tokens.json`): `task-row-label-secondary`
+   and `task-row-status-{open,completed,overdue}` reference semantic roles. Other component
+   choices stay in each renderer, where system type, Dynamic Type, contrast, pointer density
+   and platform controls may shape them.
+
+**iPhone wins on conflict.** When the web and iPhone disagree on a shared role, the role
+takes the iPhone value and the web changes to match. There are no per-renderer value
+exceptions in the sources; a test rejects them.
+
+Style Dictionary (pinned in the package) parses the DTCG sources and resolves references for
+each theme; the package's generator renders the outputs so one file holds both themes and the
+bytes depend only on the sources. Run `pnpm --filter @personal-os/design-tokens generate`
+after editing a source. A test fails when the checked-in outputs are stale, when key order
+changes the bytes, or when a text role misses WCAG AA (4.5:1 on `canvas` and `surface`;
+3:1 for focus, status controls, and identity tints on cards).
+
+| Output | Path | Reader |
+| --- | --- | --- |
+| CSS variables (`--role-*`, `--task-row-*`) | `@personal-os/design-tokens/web.css` | Web only, imported by `styles.css` |
+| CSS variable names | `@personal-os/design-tokens/web` | Web only |
+| Typed values (`colorRoles`, `taskRowColors`, `spacing`, `radius`, `size`) | `@personal-os/design-tokens/native` | Expo only, through `apps/mobile/src/theme.ts` |
+| Swift (`DesignTokens.Role`, `DesignTokens.TaskRow`) | `packages/design-tokens/src/generated/DesignTokens.swift` | Mac widgets, compiled by `build-widgets.sh` |
+
+`pnpm lint:imports` rejects a renderer importing another renderer's output. Theme preference
+stays outside generation: the web toggles `.dark` and Expo chooses `colorRoles.light` or
+`colorRoles.dark`; the outputs only carry both themes' values.
+
+The web maps its existing variables onto the roles where the meaning is the same:
+`--canvas`, `--surface`, `--content-primary`, `--content-secondary`, `--border-subtle`,
+`--primary`, `--primary-foreground`, `--ring`, `--danger` (and so `--destructive`),
+`--status-{info,success,warning}`, `--workspace-*-accent` and `--workspace-*-fill`. Web-only
+neighbors, such as popovers, selection, sidebars and status tints, stay in `styles.css` and
+are calibrated around the shared roles by `scripts/check-theme-token-contract.mjs`. That
+contract keeps its contrast minimums; cross-theme balance between two shared roles belongs to
+the token source. A row never conveys status by color alone: each status also has a label or
+accessibility state.
 
 ### Tonal separation
 
@@ -613,10 +651,11 @@ This keeps chrome from competing with the four workspace colors. The selected
 nohmi values are calibrated to our borderless surface and text contrast budgets;
 they are not an unmodified Radix theme or a claim of automatic accessibility.
 
-Light mode uses a soft gray canvas (`#e8e8e8`), off-white cards (`#f9f9f9`),
-and charcoal text (`#202020`). Dark mode uses charcoal canvas (`#202020`),
-neutral raised cards (`#2d2d2d`), and soft light text (`#eeeeee`). Navigation and
-overlays follow the same achromatic scale. Never use pure white or pure black
+The canvas, card and text values are the shared iPhone roles. Light mode uses a warm
+off-white canvas (`#faf9f7`), slightly deeper grouped cards (`#efeeeb`), and charcoal
+text (`#202024`). Dark mode uses a zinc canvas (`#18181b`), raised cards (`#27272b`),
+and soft light text (`#fafafa`). Web navigation and overlays use near-neutral steps
+calibrated against those roles. Never use pure white or pure black
 for app-owned theme surfaces, text, or controls. The theme contract validator
 rejects those endpoints. Provider artwork and user-authored material are content,
 not sources for theme tokens.

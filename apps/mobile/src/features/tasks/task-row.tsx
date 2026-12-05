@@ -1,4 +1,4 @@
-import { taskRowColors } from "@personal-os/design-tokens/task-row";
+import { taskRowColors } from "@personal-os/design-tokens/native";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import type { ComponentRef, Ref } from "react";
 import { Pressable, Text, View } from "react-native";

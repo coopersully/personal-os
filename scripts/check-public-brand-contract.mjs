@@ -13,26 +13,12 @@ const formerNameAnyCase = [...formerName]
 const formerBrand = new RegExp(
   `(?<![a-zA-Z0-9])${formerNameAnyCase}(?![a-zA-Z0-9])|(?<![a-zA-Z0-9])${formerName}(?=[A-Z])|${formerPascalName}(?=[A-Z])`,
 );
-const quoted = (value) => JSON.stringify(value);
-const previousReleaseNamespace = `${formerName}-local`;
-// Each entry exempts one standalone occurrence in its owning file. Remove entries
-// when the owning migration or rollback contract retires.
-const retained = new Map([
-  ["deploy/mac-mini/continuous-io.mjs", [quoted(previousReleaseNamespace)]],
-  ["deploy/mac-mini/continuous-io.test.mjs", [quoted(previousReleaseNamespace)]],
-]);
-
 const builtRoots = ["apps/web/dist", "apps/mobile/dist", "apps/api/dist", "apps/mcp/dist"];
 
-export function brandViolations(name, source, { build = false, strict = false } = {}) {
+export function brandViolations(name, source) {
   const violations = [];
   if (formerBrand.test(name)) violations.push(`${name} uses the former name in its path`);
-  const exceptions = strict || build ? [] : (retained.get(name) ?? []);
-  const masked = exceptions.reduce(
-    (result, value) => result.replace(value, " ".repeat(value.length)),
-    source,
-  );
-  for (const [line, content] of masked.split("\n").entries()) {
+  for (const [line, content] of source.split("\n").entries()) {
     if (formerBrand.test(content)) {
       violations.push(`${name}:${line + 1} uses the former product name`);
     }
@@ -48,18 +34,18 @@ function* buildFiles(root) {
   }
 }
 
-function scan(names, options) {
+function scan(names) {
   const violations = [];
   for (const name of names) {
     const path = join(projectRoot, name);
     const file = lstatSync(path, { throwIfNoEntry: false });
     if (!file?.isFile()) {
-      violations.push(...brandViolations(name, "", options));
+      violations.push(...brandViolations(name, ""));
       continue;
     }
     const contents = readFileSync(path);
     violations.push(
-      ...brandViolations(name, contents.includes(0) ? "" : contents.toString("utf8"), options),
+      ...brandViolations(name, contents.includes(0) ? "" : contents.toString("utf8")),
     );
   }
   return violations;
@@ -67,13 +53,12 @@ function scan(names, options) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const build = process.argv.includes("--build-output");
-  const strict = process.argv.includes("--strict");
   const names = build
     ? builtRoots.flatMap((path) => [...buildFiles(path)])
     : execFileSync("git", ["ls-files", "-z"], { cwd: projectRoot, encoding: "utf8" })
         .split("\0")
         .filter(Boolean);
-  const violations = scan(names, { build, strict });
+  const violations = scan(names);
   if (violations.length > 0) {
     console.error(`Product naming violations:\n${violations.join("\n")}`);
     process.exitCode = 1;

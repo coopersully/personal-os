@@ -169,18 +169,17 @@ function fakeRuntime(responses) {
   };
 }
 
-test("reclaim safely removes unused release tags in both namespaces", async () => {
+test("reclaim safely removes only unused Personal OS release tags", async () => {
   const container = "f".repeat(64);
-  const previousNamespace = "ilo-local";
   const { calls, runtime } = fakeRuntime({
     "image ls": () =>
       [
-        `${previousNamespace}/api\t${sha("a")}\t${id("1")}`,
-        `${previousNamespace}/web\t${sha("c")}\t${id("3")}`,
+        `personal-os-local/api\t${sha("a")}\t${id("1")}`,
+        `personal-os-local/web\t${sha("c")}\t${id("3")}`,
         `personal-os-local/mcp\t${sha("d")}\t${id("4")}`,
-        `${previousNamespace}/mcp\t${sha("e")}\t${id("8")}`,
-        `${previousNamespace}/api\t${sha("f")}\t${id("9")}`,
-        `${previousNamespace}/other\t${sha("d")}\t${id("4")}`,
+        `unrelated-local/mcp\t${sha("e")}\t${id("8")}`,
+        `personal-os-local/api\t${sha("f")}\t${id("9")}`,
+        `personal-os-local/other\t${sha("d")}\t${id("4")}`,
       ].join("\n"),
     "container ls": () => container,
     "container inspect": () => id("3"),
@@ -192,11 +191,11 @@ test("reclaim safely removes unused release tags in both namespaces", async () =
   const removed = calls.filter((c) => c.args[0] === "image" && c.args[1] === "rm");
   assert.deepEqual(
     removed.map((c) => c.args),
-    [["image", "rm", `personal-os-local/mcp:${sha("d")}`, `${previousNamespace}/mcp:${sha("e")}`]],
+    [["image", "rm", `personal-os-local/mcp:${sha("d")}`]],
   );
   const imageListing = calls.find(({ args }) => args[0] === "image" && args[1] === "ls");
   assert.ok(imageListing.args.includes("reference=personal-os-local/*"));
-  assert.ok(imageListing.args.includes(`reference=${previousNamespace}/*`));
+  assert.equal(imageListing.args.filter((arg) => arg.startsWith("reference=")).length, 1);
   assert.ok(calls.some((c) => c.args.includes(container)));
   const prune = calls.at(-1).args;
   assert.deepEqual(prune, ["builder", "prune", "--force", "--keep-storage", "3GB"]);

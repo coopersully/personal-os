@@ -19,6 +19,8 @@ describe("owns", () => {
     ["/mail", `?thread=${id}&account=${list}`],
     ["/calendar", "?view=agenda&date=2026-12-05"],
     ["/calendar", `?event=${id}`],
+    ["/calendar", `?follow=0&event=${id}`],
+    ["/calendar", "?view=day&date=2026-11-17&follow=1&weekends=0"],
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
   ])("Expo owns %s%s", (path, search) => {
@@ -32,7 +34,8 @@ describe("owns", () => {
     ["/tasks/lists", "?sort=name"],
     ["/calendar", ""],
     ["/calendar", "?view=week"],
-    ["/calendar", `?follow=0&event=${id}`],
+    ["/calendar", "?view=week&date=2026-11-17&follow=1"],
+    ["/calendar", "?view=day&layout=desktop"],
     ["/mail", `?view=all&thread=${id}`],
     ["/mail", "?layout=desktop"],
     ["/finances/transactions", `?transactionId=${id}`],
@@ -65,7 +68,7 @@ describe("dispatch", () => {
     [`/mail?view=all&thread=${id}`, { owner: "expo", href: `/mail?thread=${id}`, replace: true }],
     [
       `/calendar?follow=0&date=2026-11-17&event=${id}`,
-      { owner: "web", href: `/calendar?date=2026-11-17&event=${id}&follow=0`, replace: true },
+      { owner: "expo", href: `/calendar?date=2026-11-17&event=${id}&follow=0`, replace: true },
     ],
     [
       `/finances/transactions?transactionId=${id}`,

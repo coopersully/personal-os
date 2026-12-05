@@ -66,13 +66,13 @@ UI renders it. "Vite release" is the behavior on the shipping artifact for the s
 
 | ID | URL shape | Local result | Vite release | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
-| A-C1 | `/calendar?view=day`, `?view=agenda&date=YYYY-MM-DD` (real date) | Expo | Web Calendar | CAL | `calendar/web-route.test.ts` |
-| A-C2 | `/calendar?event=<id>` with no `view`; `?view=day&event=<id>` | Expo | Web Calendar | CAL | `calendar/web-route.test.ts` |
-| A-C3 | Bare `/calendar` | Web | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts` (empty string) |
-| A-C4 | `?view=week`, `?view=month`, any other `view` | Web | Web Calendar | CAL | `calendar/web-route.test.ts` |
-| A-C5 | Any key beyond `view`, `date`, `event`: `weekends`, `series`, `follow`, `layout`, `review` | Web | Web Calendar | CAL | `calendar/web-route.test.ts` (`weekends`, `series`); others gap |
-| A-C6 | Impossible date (`2026-02-30`), malformed event id | Web | Web Calendar | CAL | `calendar/web-route.test.ts` |
-| A-C7 | Server search link `/calendar?follow=0&date=<d>&event=<id>` (`apps/api/src/workspace-search/sources.ts:27`) | Web (`follow` is unsupported) | Web Calendar | CAL | gap: shape untested against the guard |
+| A-C1 | `/calendar?view=day`, `?view=agenda&date=YYYY-MM-DD` (real date), in any key order, with optional `follow` and `weekends` (`0` or `1`) | Expo; `follow` and `weekends` are kept on every change so the grid gets them back (NOH-149) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
+| A-C2 | `/calendar?event=<id>` with no `view`; `?view=day\|agenda&event=<id>` | Expo; closing keeps date, view and options. A recurring occurrence is replaced by `?view=week&…&event=<id>` (Web grid) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
+| A-C3 | Bare `/calendar`, or only `date`/`follow`/`weekends` | Web: the default layout follows the account's view preference and viewport, and the DOM grid is not yet composed in Expo | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts` |
+| A-C4 | `?view=week`, `?view=month` | Web (DOM grid with keyboard navigation) | Web Calendar | CAL | `calendar/web-route.test.ts`; round trip in `calendar/browser-route.test.ts` |
+| A-C5 | Unmodeled keys (`series`, `layout`, …) and `review` | Web | Web Calendar | CAL | `calendar/web-route.test.ts` |
+| A-C6 | Impossible date (`2026-02-30`, `2027-02-29`), unknown `view`, malformed event id, `follow`/`weekends` other than `0`/`1`, repeated keys | Recovery to `/calendar` with a notice (shared contract), then Web | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
+| A-C7 | Server search link `/calendar?follow=0&date=<d>&event=<id>` (`apps/api/src/workspace-search/sources.ts:27`) | Reordered to canonical, then Expo; closing opens the grid at `<d>` without following now | Web Calendar | CAL | `navigation/dispatch.test.ts`; `calendar/browser-route.test.ts` |
 
 ### A-M. Mail guard (`mail/web-route.ts`)
 
@@ -155,7 +155,7 @@ the shipping Vite artifact serves.
 | --- | --- | --- | --- | --- | --- |
 | D-1 | Workspace search (`apps/api/src/workspace-search/sources.ts:51`) | `/tasks?task=<id>`, `/reminders?reminder=<id>` | Expo (A-T3) | TASKS | `tasks/web-route.test.ts` |
 | D-2 | Workspace search (`sources.ts:63`, `:73`) | `/tasks?list=<id>[&archive=list]`, `/tasks?project=<id>[&archive=project]` | Expo without `archive`; Web with it (A-T6) | TASKS | `tasks/web-route.test.ts` |
-| D-3 | Workspace search (`sources.ts:27`) | `/calendar?follow=0&date=<d>&event=<id>` | Web (A-C7) | CAL | gap |
+| D-3 | Workspace search (`sources.ts:27`) | `/calendar?follow=0&date=<d>&event=<id>` | Expo (A-C7) | CAL | `navigation/dispatch.test.ts` |
 | D-4 | Workspace search (`sources.ts:96`, `:108`) | `/mail?view=all&thread=<id>`, `/mail?mailbox=<id>` | `view=all` Web; mailbox Expo (A-M5, A-M2) | MAIL | gap for `view=all` |
 | D-5 | Workspace search (`sources.ts:121`, `:131`, `:37`, `:86`) | `/finances/transactions?transactionId=<id>`, `/finances/accounts`, `/settings?section=calendar`, `/settings?section=mail&reviewRule=<id>` | Transaction link Web (A-F8); accounts Expo; settings Web | FIN | gap for the transaction link |
 | D-6 | Apple association file (`apps/web/public/.well-known/apple-app-site-association`) | `/tasks?task=`, `/reminders?reminder=`, `/finances/transactions?transactionId=`, `/calendar?event=`, `/mail?thread=`, `/plaid/return` | Browser keeps the web URL; iPhone maps through `apps/mobile/src/features/links/parse.ts:22-50` | IOS | `features/links/parse.test.ts`; `deploy/mac-mini/public-nginx.test.mjs` (serves the file as JSON) |

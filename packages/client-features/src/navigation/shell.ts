@@ -1,4 +1,4 @@
-import { type FamilyParse, readKeys, unmodeled, valid } from "./url.js";
+import { type FamilyParse, readKeys, trimTrailingSlashes, unmodeled, valid } from "./url.js";
 
 /**
  * Shell destinations: the sign-in screens with their return target, and setup. Canonical:
@@ -15,7 +15,7 @@ export type ShellDestination =
   | { family: "shell"; screen: "setup" };
 
 export function isAuthenticationPath(path: string): boolean {
-  const normalized = path.replace(/\/+$/, "");
+  const normalized = trimTrailingSlashes(path);
   return authenticationScreens.some((screen) => `/${screen}` === normalized);
 }
 

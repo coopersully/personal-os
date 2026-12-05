@@ -77,3 +77,4 @@ export type {
   NavigationInvalidReason,
   NavigationRecovery,
 } from "./url.js";
+export { normalizedPath, trimTrailingSlashes } from "./url.js";

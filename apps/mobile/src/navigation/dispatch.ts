@@ -1,4 +1,4 @@
-import { resolveNavigation } from "@personal-os/client-features/navigation";
+import { normalizedPath, resolveNavigation } from "@personal-os/client-features/navigation";
 import { isExpoCalendarRoute } from "../features/calendar/web-route";
 import { isExpoFinanceRoute } from "../features/finances/web-route";
 import { isExpoMailRoute } from "../features/mail/web-route";
@@ -83,7 +83,7 @@ export function dispatch(location: string): ExpoDispatch {
   const resolution = resolveNavigation(location, { keepScreens: true });
   const href = resolution.action === "redirect" ? resolution.href : location;
   const url = new URL(href, "https://nohmi.invalid");
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const path = normalizedPath(url.pathname);
   const result: ExpoDispatch = {
     owner: owns(path, url.search) ? "expo" : "web",
     href,

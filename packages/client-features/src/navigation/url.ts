@@ -82,7 +82,14 @@ export function resolveUrl(input: string | URL, origin: string): URL | null {
   }
 }
 
-export const normalizedPath = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+/** Strips trailing slashes in linear time (a `/\/+$/` regex backtracks on long slash runs). */
+export function trimTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) end -= 1;
+  return path.slice(0, end);
+}
+
+export const normalizedPath = (pathname: string) => trimTrailingSlashes(pathname) || "/";
 
 /**
  * Reads the keys a shape models. Returns `"unmodeled"` when any other key is present and

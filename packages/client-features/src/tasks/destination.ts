@@ -118,7 +118,9 @@ export function parseTaskDestination(
   const url = resolveUrl(input, base);
   if (!url || url.origin !== new URL(base).origin || url.username || url.password)
     return invalid("foreign-origin");
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+  let end = url.pathname.length;
+  while (end > 0 && url.pathname.charCodeAt(end - 1) === 47) end -= 1;
+  const path = url.pathname.slice(0, end) || "/";
   const params = url.searchParams;
   let kind: TaskRecordKind;
   let id: string | null | undefined;

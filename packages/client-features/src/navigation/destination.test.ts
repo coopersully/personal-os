@@ -563,3 +563,15 @@ describe("stale records", () => {
     expect(staleDestinationRecovery({ family: "today", screen: "today" }, 404)).toBeNull();
   });
 });
+
+describe("trailing slash normalization", () => {
+  it("strips trailing slashes in linear time", async () => {
+    const { normalizedPath, trimTrailingSlashes } = await import("./url.js");
+    expect(trimTrailingSlashes("/login///")).toBe("/login");
+    expect(normalizedPath("///")).toBe("/");
+    const hostile = `${"/".repeat(200_000)}x`;
+    const started = performance.now();
+    expect(trimTrailingSlashes(hostile)).toBe(hostile);
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+});

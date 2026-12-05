@@ -46,7 +46,7 @@ covers the root, seven legacy documents, and the Mail, Tasks, Calendar and Finan
 with JavaScript disabled on desktop and mobile. The nginx route test separately covers all thirteen document paths.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
-authentication brand panel explain context, tools, and controls in plain language.
+authentication brand panel explain context, tools, and controls in lowercase source copy.
 External light blue stays scoped to public/unauthenticated brand surfaces; product chrome stays
 neutral. Quoted consent, legal commitments, and external identities retain their required form.
 

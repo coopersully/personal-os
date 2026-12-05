@@ -51,24 +51,3 @@ export function generatedAgentName(seed: string): string {
   const value = Number.parseInt(seed.replaceAll("-", "").slice(0, 8), 16) || 0;
   return `${adjectives[value % adjectives.length]} ${nouns[Math.floor(value / adjectives.length) % nouns.length]} ${seed.slice(-4)}`;
 }
-
-// Version 1 is a fixed table. Changing its order or length would reassign existing accounts.
-export const agentPortraitPoses = [
-  "listen",
-  "greet",
-  "consider",
-  "present",
-  "lean",
-  "fold",
-  "acknowledge",
-  "celebrate",
-  "ready",
-] as const;
-
-export function agentPortraitPose(account: Pick<AgentAccount, "avatarSeed" | "avatarVersion">) {
-  let hash = 2166136261;
-  for (const character of `${account.avatarVersion}:${account.avatarSeed}`) {
-    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
-  }
-  return agentPortraitPoses[hash % agentPortraitPoses.length]!;
-}

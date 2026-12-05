@@ -50,7 +50,7 @@ for (const width of [320, 390, 1100]) {
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
       .toBe(false);
     expect(await header.evaluate((element) => getComputedStyle(element).textTransform)).toBe(
-      "none",
+      "lowercase",
     );
     await page.screenshot({ path: `.context/settings-refresh-${width}.png` });
   });

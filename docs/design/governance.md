@@ -169,8 +169,10 @@ pages explain that category with concrete capabilities and honest availability.
 Apply the accepted direction in `foundations.md` and control contracts in
 `system.md` to new and revised surfaces:
 
-- Product identity uses the monochrome n tile. Workspace, content and semantic colors retain their meanings.
-- The visible label and accessible name identify the same action. User content and external names retain their spelling.
+- Company/external light blue has not leaked into signed-in chrome, selection,
+  focus, or action defaults. Meaningful content and semantic colors remain intact.
+- Authored copy and accessible names are lowercase; user content and external
+  identities retain their supplied spelling. There is no blanket CSS transform.
 - Text, icon, chevron, and hit-area bounds are checked separately. Glyphs stay
   14–16px, chevrons 12px, with real text clearance and stable control padding.
 - Row collections have one padding owner. Repeated parts share proportions;

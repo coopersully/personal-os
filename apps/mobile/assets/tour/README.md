@@ -17,4 +17,5 @@ Keep the same picnic scenario across the six surfaces so the agent's work can be
 
 The filenames form the complete six-surface × two-theme × two-state matrix. The workspace-tour test
 checks every file's PNG signature and 786 × 1704 pixel dimensions (393 × 852 at 2×). Re-run that
-focused test after refreshing captures.
+focused test after refreshing captures. `welcome-orb.png` is generated separately from the orb and
+eyes in `apps/web/public/icon.svg` by `node scripts/generate-app-mark.mjs`.

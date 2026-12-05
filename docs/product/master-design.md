@@ -39,7 +39,7 @@ or dashboard is not valuable by itself. Preserve the canonical workspace and pol
 
 The public category and brand line are **“a personal harness.”** Describe current capabilities
 from implementation evidence; use this framing for the target without implying that every part
-has shipped. The [brand kit](../design/brand-kit.md) pairs the lowercase wordmark with the original white n on charcoal. Signed-in chrome uses neutral surfaces.
+has shipped. Light blue belongs to the external brand; signed-in product chrome remains neutral.
 
 ## 2. Product promise
 

@@ -3,7 +3,6 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { AgentPortrait } from "../../components/agent-portrait";
 import { ActivityEvidence } from "./activity-evidence";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { Conversation } from "./conversation";
@@ -44,12 +43,7 @@ function Activity({ onConversation }: { onConversation: () => void }) {
             <FinanceRow
               key={entry.id}
               title={financeLabel(entry.action)}
-              subtitle={
-                entry.agentAccount
-                  ? `${entry.agentAccount.displayName} · ${entry.explanation}`
-                  : entry.explanation
-              }
-              leading={entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
+              subtitle={entry.explanation}
               value={financeLabel(entry.status)}
               icon="history"
               accessibilityHint="Shows the evidence for this activity"

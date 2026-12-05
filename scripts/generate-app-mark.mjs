@@ -8,12 +8,10 @@
 // set (.icns, .ico, Windows Square*Logo, Android, iOS) is derived from a 1024px master by the
 // Tauri CLI. That master is written to a temporary directory so it never ships in the web bundle.
 import { execFileSync } from "node:child_process";
-import { copyFile, cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
-
-await import("./generate-brand-lockups.mjs");
 
 const repositoryRoot = resolve(import.meta.dirname, "..");
 const publicDirectory = resolve(repositoryRoot, "apps", "web", "public");
@@ -47,7 +45,7 @@ try {
       deviceScaleFactor: 1,
     });
     await page.setContent(
-      `<!doctype html><style>html,body{margin:0;padding:0}body>svg{display:block;width:${size}px;height:${size}px}</style>${markup}`,
+      `<!doctype html><style>html,body{margin:0;padding:0}svg{display:block;width:${size}px;height:${size}px}</style>${markup}`,
     );
     await writeFile(
       resolve(directory, output),
@@ -56,6 +54,29 @@ try {
     await page.close();
     console.log(`${output.padEnd(24)} ${size}x${size}`);
   }
+
+  // The tour's avatar is the authored orb and eyes from the same master, without the app-mark
+  // ribbon. Keeping it generated prevents onboarding artwork from drifting from nohmi's identity.
+  const iconMarkup = await readFile(resolve(publicDirectory, "icon.svg"), "utf8");
+  const avatarMarkup = iconMarkup
+    .replace('viewBox="0 0 512 512"', 'viewBox="0 145 512 512"')
+    .replace('<g clip-path="url(#icon-mask)">', "<g>");
+  if (avatarMarkup === iconMarkup || !avatarMarkup.includes('id="orb"')) {
+    throw new Error("Could not derive the onboarding avatar from apps/web/public/icon.svg");
+  }
+  const avatarPage = await browser.newPage({
+    viewport: { width: 512, height: 512 },
+    deviceScaleFactor: 1,
+  });
+  await avatarPage.setContent(
+    `<!doctype html><style>html,body{margin:0;padding:0}svg{display:block;width:512px;height:512px}#tile,#ribbon{display:none}</style>${avatarMarkup}`,
+  );
+  await writeFile(
+    resolve(repositoryRoot, "apps", "mobile", "assets", "welcome-orb.png"),
+    await avatarPage.screenshot({ omitBackground: true, type: "png" }),
+  );
+  await avatarPage.close();
+  console.log("welcome-orb.png        512x512 (derived from icon.svg)");
 } finally {
   await browser.close();
 }
@@ -70,32 +91,9 @@ console.log("\nRegenerating the desktop icon set from the 1024px master...");
 const pnpmExecutable = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 execFileSync(
   pnpmExecutable,
-  ["exec", "tauri", "icon", "--ios-color", "#18181b", resolve(staging, "icon-1024.png")],
+  ["exec", "tauri", "icon", "--ios-color", "#56baff", resolve(staging, "icon-1024.png")],
   {
     cwd: resolve(repositoryRoot, "apps", "desktop"),
     stdio: "inherit",
-  },
-);
-
-// Tauri shares its default input between desktop and iOS. Use the opaque Expo
-// master for the Apple mobile set so the system can apply its own corner mask.
-const mobileOutput = resolve(staging, "full-bleed");
-execFileSync(
-  pnpmExecutable,
-  [
-    "exec",
-    "tauri",
-    "icon",
-    "--output",
-    mobileOutput,
-    resolve(repositoryRoot, "apps/mobile/assets/icon.png"),
-  ],
-  { cwd: resolve(repositoryRoot, "apps/desktop"), stdio: "pipe" },
-);
-await cp(
-  resolve(mobileOutput, "ios"),
-  resolve(repositoryRoot, "apps/desktop/src-tauri/icons/ios"),
-  {
-    recursive: true,
   },
 );

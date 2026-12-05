@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner-native";
-import { agentPortraitSource } from "../../components/agent-portrait";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
@@ -384,7 +383,6 @@ export function FinanceAutomationRegistrationScreen() {
               disabled={pending || !eligible.length}
               options={eligible.map((item) => ({
                 value: item.id,
-                ...(item.agentAccount ? { image: agentPortraitSource(item.agentAccount) } : {}),
                 label: item.agentAccount
                   ? `${item.agentAccount.displayName} · ${item.label}`
                   : item.label,

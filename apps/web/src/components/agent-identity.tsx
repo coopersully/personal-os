@@ -1,6 +1,5 @@
-import { type AgentAccount, agentPortraitPose } from "@personal-os/domain";
-import { createContext, useContext } from "react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import type { AgentAccount } from "@personal-os/domain";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 export const agentPlatformLabels = {
   claude: "Claude",
@@ -9,24 +8,31 @@ export const agentPlatformLabels = {
   unknown: "Unknown platform",
 } as const;
 
-// The offline kit shares the app’s files through its relative asset directory.
-export const AgentPortraitDirectory = createContext("/brand/agents/");
-export function useAgentPortrait(account: AgentAccount) {
-  return useContext(AgentPortraitDirectory) + "portrait-" + agentPortraitPose(account) + ".png";
+// Version 1: FNV-1a over the versioned seed, then a mirrored 5 × 5 pattern.
+// Deliberately independent of mutable profile names and platform labels.
+export function agentAvatarCells(seed: string, version: 1): boolean[] {
+  let hash = 2166136261;
+  for (const character of `${version}:${seed}`) {
+    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0;
+  }
+  return Array.from({ length: 25 }, (_, index) => {
+    const column = index % 5;
+    const bit = Math.floor(index / 5) * 3 + Math.min(column, 4 - column);
+    return bit === 7 || ((hash >>> bit) & 1) === 1;
+  });
 }
 
-export function AgentAvatar({
-  account,
-  large = false,
-}: {
-  account: AgentAccount;
-  large?: boolean;
-}) {
-  const src = useAgentPortrait(account);
+export function AgentAvatar({ account }: { account: AgentAccount }) {
   return (
-    <Avatar aria-hidden="true" className={large ? "size-24 bg-secondary" : "bg-secondary"}>
-      <AvatarImage alt="" src={src} />
-      <AvatarFallback>{account.displayName.trim().slice(0, 1)}</AvatarFallback>
+    <Avatar aria-hidden="true">
+      <AvatarFallback>
+        <span className="grid size-5 grid-cols-5 grid-rows-5 overflow-hidden rounded-sm">
+          {agentAvatarCells(account.avatarSeed, account.avatarVersion).map((filled, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: Fixed immutable grid positions are cell identities.
+            <span key={`cell-${index}`} className={filled ? "bg-current" : "bg-transparent"} />
+          ))}
+        </span>
+      </AvatarFallback>
     </Avatar>
   );
 }

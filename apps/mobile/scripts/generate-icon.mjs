@@ -9,7 +9,7 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1024, height: 1024 } });
   await page.setContent(
-    `<style>html,body{margin:0;background:white}body>svg{display:block;width:1024px;height:1024px}</style>${svg}`,
+    `<style>html,body{margin:0;background:white}svg{display:block;width:1024px;height:1024px}</style>${svg}`,
   );
   await writeFile(
     resolve(root, "apps/mobile/assets/icon.png"),

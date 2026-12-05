@@ -7,7 +7,7 @@ Status: required public access; shared shadcn public layout.
 A visitor or messaging reviewer must understand what nohmi does, who operates it, how information
 is handled, and what optional texting consent means before creating an account or giving consent.
 Every page uses one shared product header and tonal footer. The landing page uses workspace
-previews. Editorial articles and workspace guides use a campaign hero and open reading layout; guides add a responsive sidebar and inline visual walkthroughs. Legal documents retain the plain navigation and reading cards.
+cards. Editorial articles and workspace guides use a campaign hero and open reading layout; guides add a responsive sidebar and inline visual walkthroughs. Legal documents retain the plain navigation and reading cards.
 
 ## Access and rendering
 
@@ -24,7 +24,7 @@ require that application bundle. Both landing and authentication footers expose 
 `features/public-site/layout.tsx` owns the shared header, shadcn NavigationMenu, Button links,
 and subtle-tone footer. All public sections align to the same `max-w-6xl`
 container with `px-6 sm:px-8` gutters, 24px grid gaps, and `py-12 sm:py-16` section spacing.
-Interactive workspace previews use standard shadcn Tabs. Document pages reuse
+Workspace cards use the existing Card composition and workspace identities. Document pages reuse
 that shell with a responsive navigation/reading layout and a consistent prose rhythm.
 
 `apps/web/content/public/*.html` owns reviewed document content. `public:generate` renders that
@@ -57,11 +57,64 @@ build. A production deployment and Twilio approval require separate evidence.
 ## Exterior brand and composition
 
 The brand category and line are **“a personal harness.”** Explain it through the person's
-context, tools, and controls. The landing hero says “a little less to keep in your head.” Set the headline and invitation link on Paper. Place the pottery photograph in its own block. Keep the public nav, skip link, public documentation and grouped footer. The landing page stays light in either system theme. Keep authentication presentation with its existing owner.
+context, tools, and controls. The landing hero says “your digital exoskeleton.” Its bounded
+760–900px desktop composition places live text above the glass orb avatar and fades into the white content below. Mobile uses a
+790px minimum composition with readable text clearance. Decorative images have empty alternative
+text. Four equally weighted workspace cards describe familiar work; the control section explains
+access, review, and revocation. Signup remains an invitation-based alpha.
+
+Use lowercase authored copy, including accessible names. Preserve user content, external names,
+quoted consent, and policy commitments. The about page explains the category; the guide supports
+getting started. Legal documents remain complete, readable, and linked from every public surface.
+
+The photographic landing composition stays light in either system theme so its opaque white
+foreground joins the page without a seam. Documentation and authenticated screens retain their
+existing theme behavior.
+
+External light blue is available only to company branding; signed-in product chrome has no favored hue. Authentication presentation remains with the Account presentation owner and retains current-main forms and decoration.
+The public footer has no border and inverts the page’s body tokens: foreground for its surface and background for its text. This follows the page theme, including the light landing page inside a dark system theme. The landing hero scenery extends behind the floating nav pill. No brand token
+changes signed-in product chrome. Other surfaces use the shared neutral theme tokens.
+
+Use 16px gaps between equal workspace cards, 32px square icon slots with 14–16px glyphs, one layer
+of card padding, and 16px outer radii. Control sections use two columns;
+narrow screens stack them and workspace cards reduce from four to two to one column. Preserve
+text at zoom rather than clipping to a fixed height. Invitation code slots share available form
+width at 320px; coarse-pointer primary actions and public navigation retain at least 44px targets without enlarging glyphs.
+
+Landing and editorial document headers use a stable translucent pill at every breakpoint.
+Legal pages retain the scroll-driven docking treatment with reduced-motion and older-browser fallbacks. The inverse-tone footer groups
+links under product, account, and legal, with the current-year operator copyright and a quiet
+background wordmark. Authentication keeps its current functional form, policy links and decoration; this integration does not restyle it.
+
+Public copy is direct and restrained. Name the capability, action, or consequence; remove slogans,
+repeated assurances, and unsupported comparisons. Keep the master-plan vision distinguishable
+from available behavior, and retain consent, permission, and recovery details where they matter.
+
+The hero uses nine locally hosted nature scenes supplied by the user behind the nav, copy, and
+avatar. Provenance is recorded in `apps/web/public/brand/SOURCES.md`. Remove embedded collage
+separators before export; retain proportions and use responsive 960/1920-pixel WebP files.
+Scenery is static without JavaScript; animation starts only once its pause control is available. Scenes repeat at a smaller scale with alternating horizontal and vertical reflection so adjacent edges match with an eight-pixel blur and a light irregular noise layer, revealing more of each image rather than cropping it to cover the banner. Nine scenes crossfade on a 4.5-second cycle (one scene every half second);
+a compact pause/play button in the lower corner freezes the sequence, and reduced motion shows the first still. A stable
+dark scrim protects white text contrast, while the lower edge fades into the white page.
 
 ## Product previews
 
-Show one interactive premiere workspace at a time. Lead with Tasks. Run the mobile Tasks list and record editor inside the phone with disposable sample records. Frame Mail and Calendar in the laptop and Finances in the tablet. On static HTML, provide the capture and working guide links. Pair each agent’s circular portrait and name with a proactive suggestion in the shared Texting message bubble. Follow the Manage Mail reply decision pattern for the cinema example. Visitors can select a suggestion, edit it, write their own, defer or simulate sending. Keep all preview edits local. Use standard rounding on inset surfaces and photography. Edge-to-edge sections have square edges. The public header uses the favicon and docks into a glass pill as the visitor scrolls. Keep access controls and the invitation requirement easy to find.
+Below the workspace introduction, four editorial sections show actual local demo screens:
+Tasks on a phone, Mail on a laptop, Calendar on a monitor, and Finances on a landscape tablet.
+The opt-in premiere fixture tells one fictional story: Alex finishes a short film, confirms the
+screening, prepares the final week, and settles production expenses. Use fictional demo records,
+never personal or production data. Screenshots show real recorded state, not invented agent actions.
+Provide a full-size screenshot link for closer inspection. Keep fixture provenance in this specification rather than repeating demo captions below the devices.
+
+`product-previews.tsx` owns the composition. Device bodies and fixture screenshots remain independent layers.
+Center each device in its section, keep its aspect ratio, and position the screenshot in the visible
+aperture. Keep descriptive alternative text, lazy loading, and links to the full-size screenshots.
+The orb avatar is the only nohmi character used in current compositions.
+
+Published image URLs remain available when formats change so cached public pages keep working.
+
+The closing campaign scene pairs the orb avatar with an illustrative agent-texting wrap-up of
+the premiere story. Preserve message reading order and legibility on mobile. It connects the completed filmmaking goal, reconciled budget, follow-up email, and protected calendar time. Drafts remain subject to review. These are campaign story beats, not evidence of production actions. Workspace labels compose the existing shadcn Badge with the same scoped glass tokens as the public navigation.
 
 The application cursor is adapted from Cooper’s portfolio worktree (`7399f03`, `src/lib/dot-cursor.ts`). Preserve native text/resize/action semantics, keyboard and touch fallbacks, forced-color/high-contrast opt-out, and reduced-motion behavior; remove all listeners and restore the native cursor on unmount.
 
@@ -69,13 +122,13 @@ The application cursor is adapted from Cooper’s portfolio worktree (`7399f03`,
 ### Document layout families
 
 About, Guide, and Support use the company editorial layout: a quiet campaign hero,
-large typography, the n tile, open prose, and compact product navigation.
+large typography, the orb avatar, open prose, and compact product navigation.
 Privacy, Terms, Data Use, and Texting Terms retain the plain policy reading layout.
 New document types must explicitly opt into the editorial family; unknown types default to policy.
 Agent-texting campaign messages always align left; only the person's replies align right,
 including the compact composition on mobile.
 
-Decorative article heroes use the app mark from the canonical SVG beside the heading.
+Decorative article heroes use the app avatar from the canonical SVG beside the heading.
 
 ### Workspace guide coverage
 
@@ -92,7 +145,7 @@ The guide is a static, independently addressable page family: `/docs/`, `/docs/t
 `/docs/mail/`, `/docs/tasks/`, `/docs/calendar/`, `/docs/finances/`, and `/docs/agents/`.
 Use a shared sticky guide sidebar on desktop and compact wrapping navigation on mobile.
 Workspace pages show actual product fixture screenshots with useful captions and full-size links.
-Place screenshots with manual instructions and separate labeled examples beside manual and agent instructions. Use workspace components for manual work and Texting bubbles for conversations;
+Place screenshots with manual instructions and separate shadcn Card/ItemGroup examples beside manual and agent instructions; use muted Items and label each as an example,
 keep it noninteractive, and preserve the distinction from product screenshots. Keep workspace icons
 in the shared identity component. The generator and production/dev route lists share guide metadata.
 

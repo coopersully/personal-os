@@ -1,4 +1,4 @@
-import { Image, View } from "react-native";
+import { View } from "react-native";
 import { useTheme } from "../../theme";
 import { Icon, type IconName } from "../icons";
 import { SettingLabel, SettingValue } from "../settings-row-content";
@@ -9,13 +9,7 @@ export interface EnumChoiceProps {
   value: string | null;
   valueLabel?: string;
   valueColor?: string;
-  options: readonly {
-    value: string;
-    label: string;
-    icon?: IconName;
-    image?: number;
-    color?: string;
-  }[];
+  options: readonly { value: string; label: string; icon?: IconName; color?: string }[];
   onChange: (value: string) => void;
   disabled?: boolean;
   icon?: IconName;
@@ -63,19 +57,10 @@ export function EnumChoiceLabel({
   icon,
 }: EnumChoiceProps) {
   const t = useTheme();
-  const image = options.find((option) => option.value === value)?.image;
   const glyph = icon ?? fieldIcons[label];
   return (
     <View style={formRow}>
-      {image ? (
-        <Image
-          accessible={false}
-          source={image}
-          style={{ width: 32, height: 32, borderRadius: 16 }}
-        />
-      ) : (
-        glyph && <Icon name={glyph} color={t.secondary} size={22} />
-      )}
+      {glyph && <Icon name={glyph} color={t.secondary} size={22} />}
       <SettingLabel>{label}</SettingLabel>
       <SettingValue style={{ color: valueColor ?? t.secondary }}>
         {valueLabel ?? options.find((option) => option.value === value)?.label ?? "None"}

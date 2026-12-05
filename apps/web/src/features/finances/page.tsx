@@ -2073,7 +2073,9 @@ function BudgetMetricCardContent({
   return (
     <span className="block">
       <span className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground">{label}</span>
+        <span className="text-xs font-medium lowercase tracking-wide text-muted-foreground">
+          {label}
+        </span>
         {aside ? <span className="shrink-0">{aside}</span> : null}
       </span>
       <span

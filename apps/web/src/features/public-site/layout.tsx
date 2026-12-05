@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { BRAND_PROMISE } from "../../brand.js";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
 import { Button } from "../../components/ui/button.js";
@@ -56,26 +56,16 @@ export function PublicSiteLayout({
   children: ReactNode;
   contentId?: string;
 }) {
-  const header = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (window.CSS?.supports?.("animation-timeline: scroll()")) return;
-    const update = () => {
-      if (header.current) header.current.dataset.docked = String(window.scrollY > 32);
-    };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
-  }, []);
   return (
     <div className="public-site flex min-h-svh flex-col bg-background text-foreground">
       <a className="skip-link" href={`#${contentId}`}>
         skip to content
       </a>
-      <header ref={header} className="public-header">
+      <header className="public-header">
         <div className={publicContainer}>
           <div className="public-nav">
             <a href="/" aria-label="nohmi home">
-              <img src="/icon.svg" width={32} height={32} alt="" />
+              <PersonalOsBrandMark />
             </a>
             <NavigationMenu aria-label="product navigation" viewport={false}>
               <NavigationMenuList className="flex-wrap gap-1">

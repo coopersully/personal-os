@@ -8,7 +8,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useNavigation } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { AgentPortrait, agentPortraitSource } from "../../components/agent-portrait";
 import { editorDismissOptions } from "../../components/editor-header";
 import {
   Field,
@@ -84,9 +83,6 @@ function Identity({
               }),
             }}
           />
-          <View style={{ alignItems: "center", paddingVertical: 12 }}>
-            <AgentPortrait account={account} size={96} />
-          </View>
           <Field
             label="Name"
             value={name}
@@ -160,7 +156,6 @@ function Connection({
           { value: "none", label: "Not linked" },
           ...directory.accounts.map((account) => ({
             value: account.id,
-            image: agentPortraitSource(account),
             label: account.displayName,
           })),
         ]}
@@ -209,7 +204,7 @@ function ConnectedAgents({
             key={account.id}
             label={account.displayName}
             value={account.accountLabel ?? platformLabels[account.platform]}
-            leading={<AgentPortrait account={account} />}
+            icon="agent"
             onPress={() => onEdit(account)}
           />
         ))}

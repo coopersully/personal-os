@@ -53,7 +53,9 @@ Unknown historical actors retain a generic attribution rather than a guessed acc
 
 Use the same generated name and avatar throughout settings, Finance registration, automation rows,
 and attributed activity. Optional personal/work labels and platform help distinguish accounts.
-Assign one of nine bundled walnut portraits with the shared version-one hash of the immutable avatar seed. Keep the ordered pose table stable across releases and renderers. Settings, connection pickers and recorded activity resolve the photo from the same account. Accounts may share a pose. Supply the display name as accessible text. The account stores its existing seed and version only. Portrait selection and uploads are outside the account editor.
+Generate a symmetrical identicon locally from the opaque seed using a versioned renderer. No email,
+credential, image upload, avatar hosting service, or external image request is needed. Avatar colors
+are decorative, and accessible text always supplies the identity.
 
 ## Boundary and recovery
 

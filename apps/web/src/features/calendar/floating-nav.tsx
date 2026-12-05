@@ -185,7 +185,7 @@ export function CalendarFloatingNav({
   );
 }
 
-export function DateJumpCard({
+function DateJumpCard({
   anchor,
   close,
   onNavigate,
@@ -229,7 +229,7 @@ export function DateJumpCard({
   );
 }
 
-export function EventLocationPicker({ onDismiss }: { onDismiss: () => void }) {
+function EventLocationPicker({ onDismiss }: { onDismiss: () => void }) {
   const [inputValue, setInputValue] = useState("");
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<WeatherLocationOption | null>(null);
@@ -537,7 +537,7 @@ function isValidTimePart(value: string, minimum: number, maximum: number) {
   return number >= minimum && number <= maximum;
 }
 
-export function InlineEventComposer({
+function InlineEventComposer({
   calendars,
   close,
   draft,

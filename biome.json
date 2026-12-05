@@ -6,8 +6,6 @@
       "**",
       "!**/coverage",
       "!**/dist",
-      "!docs/design/library/specimens.js",
-      "!docs/design/library/components.css",
       "!**/node_modules",
       "!packages/database/migrations/meta",
       "!**/playwright-report",
@@ -30,12 +28,6 @@
       "!.codex/run"
     ]
   },
-  "overrides": [
-    {
-      "includes": ["docs/design/library/preview.css"],
-      "css": { "parser": { "tailwindDirectives": true } }
-    }
-  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

@@ -41,7 +41,6 @@ const h = vi.hoisted(() => ({
   dismiss: undefined as undefined | (() => void),
 }));
 vi.mock("react-native", () => ({
-  Image: ({ source }: { source: string }) => <img alt="" src={source} />,
   Linking: { openURL: h.openURL },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children, style }: PropsWithChildren<{ style?: object }>) => (
@@ -414,10 +413,6 @@ it("edits an agent identity explicitly and refreshes authoritative directory sta
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Updated helper" } });
   fireEvent.change(screen.getByLabelText("Account label"), { target: { value: "Work account" } });
   fireEvent.change(screen.getByLabelText("Platform"), { target: { value: "claude" } });
-  expect(screen.getByRole("presentation")).toHaveAttribute(
-    "src",
-    expect.stringContaining("portrait-"),
-  );
   expect(update).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>

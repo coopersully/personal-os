@@ -2,9 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceActivityEntry, FinanceActivityEvidencePage } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { View } from "react-native";
 import { toast } from "sonner-native";
-import { AgentPortrait } from "../../components/agent-portrait";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useFinance } from "./data";
@@ -137,21 +135,15 @@ export function ActivityEvidence({
       <FinanceRow title="All activity" icon="views" onPress={onClose} />
       <Card>
         <Copy>{financeLabel(entry.action)}</Copy>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          {entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
-          <View style={{ flexShrink: 1 }}>
-            <Copy secondary>
-              {[
-                financeLabel(entry.status),
-                entry.agentAccount?.displayName ??
-                  (entry.actor ? financeLabel(entry.actor.type) : ""),
-                when(entry.occurredAt),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </Copy>
-          </View>
-        </View>
+        <Copy secondary>
+          {[
+            financeLabel(entry.status),
+            entry.agentAccount?.displayName ?? (entry.actor ? financeLabel(entry.actor.type) : ""),
+            when(entry.occurredAt),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Copy>
         <Copy>{entry.explanation}</Copy>
         {entry.kind === "human_answer_decision" && entry.status === "accepted" && (
           <Copy secondary>

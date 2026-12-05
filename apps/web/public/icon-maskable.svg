@@ -1,12 +1,120 @@
+<?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="nohmi">
   <defs>
-    <linearGradient id="graphite" x2="0.16" y2="1">
-      <stop stop-color="#303034"/><stop offset=".48" stop-color="#202023"/><stop offset="1" stop-color="#171719"/>
+    <clipPath id="icon-mask">
+      <rect width="512" height="512"/>
+    </clipPath>
+    <radialGradient id="tile-color" cx=".48" cy=".30" r=".83">
+      <stop offset="0" stop-color="#98d9ff" stop-opacity="1"/>
+      <stop offset="0.63" stop-color="#56baff" stop-opacity="1"/>
+      <stop offset="0.94" stop-color="#3898e4" stop-opacity="1"/>
+      <stop offset="1" stop-color="#78ccff" stop-opacity="1"/>
+    </radialGradient>
+    <radialGradient id="contact" gradientUnits="userSpaceOnUse" cx="256" cy="265" r="223">
+      <stop offset="0" stop-color="#235475" stop-opacity="0.46"/>
+      <stop offset="0.85" stop-color="#255778" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#245071" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orb-color" cx=".46" cy=".54" r=".55">
+      <stop offset="0" stop-color="#081625" stop-opacity="1"/>
+      <stop offset="0.51" stop-color="#0e2338" stop-opacity="1"/>
+      <stop offset="0.76" stop-color="#193952" stop-opacity="1"/>
+      <stop offset="0.91" stop-color="#305c80" stop-opacity="1"/>
+      <stop offset="1" stop-color="#507da2" stop-opacity="1"/>
+    </radialGradient>
+    <radialGradient id="orb-light" gradientUnits="userSpaceOnUse" cx="202" cy="153" r="119">
+      <stop offset="0" stop-color="#76aacb" stop-opacity="0.56"/>
+      <stop offset="1" stop-color="#76aacb" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="eye-color" cx=".40" cy=".24" r=".84">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".39" stop-color="#f5faff"/>
+      <stop offset=".63" stop-color="#d2e2f2"/>
+      <stop offset=".79" stop-color="#abc2d7"/>
+      <stop offset=".92" stop-color="#e5f5ff"/>
+      <stop offset="1" stop-color="#81a5c1"/>
+    </radialGradient>
+    <linearGradient id="eye-reflection" x1=".36" y1="0" x2=".64" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset=".82" stop-color="#fff" stop-opacity=".94"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".25"/>
     </linearGradient>
-    <linearGradient id="edge" x2=".20" y2="1">
-      <stop stop-color="white" stop-opacity=".22"/><stop offset=".46" stop-color="white" stop-opacity=".025"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+    <linearGradient id="silk" x1=".12" y1="1" x2=".9" y2=".05">
+      <stop offset="0" stop-color="#56b4fc" stop-opacity="1"/>
+      <stop offset="0.24" stop-color="#237dce" stop-opacity="1"/>
+      <stop offset="0.52" stop-color="#71c7ff" stop-opacity="1"/>
+      <stop offset="0.77" stop-color="#b6e9ff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#64bcff" stop-opacity="1"/>
     </linearGradient>
+    <radialGradient id="pearl" gradientUnits="userSpaceOnUse" cx="167" cy="97" r="118">
+      <stop offset="0" stop-color="#effaff" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#effaff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ice" gradientUnits="userSpaceOnUse" cx="123" cy="386" r="82">
+      <stop offset="0" stop-color="#cfffff" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#cfffff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lilac" gradientUnits="userSpaceOnUse" cx="403" cy="323" r="106">
+      <stop offset="0" stop-color="#d0f3ff" stop-opacity="0.88"/>
+      <stop offset="1" stop-color="#d0f3ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="fold" gradientUnits="userSpaceOnUse" cx="332" cy="124" r="73">
+      <stop offset="0" stop-color="#3985c4" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#3985c4" stop-opacity="0"/>
+    </radialGradient>
+    <path id="ribbon-contour" fill-rule="evenodd" d="M 463.00000000 256.00000000 A 207.00000000 207.00000000 0 0 1 459.02255304 296.38369666 A 207.00000000 207.00000000 0 0 1 447.24306323 335.21547050 A 207.00000000 207.00000000 0 0 1 428.11420975 371.00303824 A 207.00000000 207.00000000 0 0 1 402.37110371 402.37110371 A 207.00000000 207.00000000 0 0 1 371.00303824 428.11420975 A 207.00000000 207.00000000 0 0 1 335.21547050 447.24306323 A 207.00000000 207.00000000 0 0 1 296.38369666 459.02255304 A 207.00000000 207.00000000 0 0 1 256.00000000 463.00000000 A 207.00000000 207.00000000 0 0 1 215.61630334 459.02255304 A 207.00000000 207.00000000 0 0 1 176.78452950 447.24306323 A 207.00000000 207.00000000 0 0 1 140.99696176 428.11420975 A 207.00000000 207.00000000 0 0 1 109.62889629 402.37110371 A 207.00000000 207.00000000 0 0 1 83.88579025 371.00303824 A 207.00000000 207.00000000 0 0 1 64.75693677 335.21547050 A 207.00000000 207.00000000 0 0 1 52.97744696 296.38369666 A 207.00000000 207.00000000 0 0 1 49.00000000 256.00000000 A 207.00000000 207.00000000 0 0 1 52.97744696 215.61630334 A 207.00000000 207.00000000 0 0 1 64.75693677 176.78452950 A 207.00000000 207.00000000 0 0 1 83.88579025 140.99696176 A 207.00000000 207.00000000 0 0 1 109.62889629 109.62889629 A 207.00000000 207.00000000 0 0 1 140.99696176 83.88579025 A 207.00000000 207.00000000 0 0 1 176.78452950 64.75693677 A 207.00000000 207.00000000 0 0 1 215.61630334 52.97744696 A 207.00000000 207.00000000 0 0 1 256.00000000 49.00000000 A 207.00000000 207.00000000 0 0 1 296.38369666 52.97744696 A 207.00000000 207.00000000 0 0 1 335.21547050 64.75693677 A 207.00000000 207.00000000 0 0 1 371.00303824 83.88579025 A 207.00000000 207.00000000 0 0 1 402.37110371 109.62889629 A 207.00000000 207.00000000 0 0 1 428.11420975 140.99696176 A 207.00000000 207.00000000 0 0 1 447.24306323 176.78452950 A 207.00000000 207.00000000 0 0 1 459.02255304 215.61630334 A 207.00000000 207.00000000 0 0 1 463.00000000 256.00000000 Z M 410.00000000 256.00000000 A 154.00000000 154.00000000 0 0 1 407.04093318 286.04390959 A 154.00000000 154.00000000 0 0 1 398.27744801 314.93324858 A 154.00000000 154.00000000 0 0 1 384.04632029 341.55781589 A 154.00000000 154.00000000 0 0 1 364.89444430 364.89444430 A 154.00000000 154.00000000 0 0 1 341.55781589 384.04632029 A 154.00000000 154.00000000 0 0 1 314.93324858 398.27744801 A 154.00000000 154.00000000 0 0 1 286.04390959 407.04093318 A 154.00000000 154.00000000 0 0 1 256.00000000 410.00000000 A 154.00000000 154.00000000 0 0 1 225.95609041 407.04093318 A 154.00000000 154.00000000 0 0 1 197.06675142 398.27744801 A 154.00000000 154.00000000 0 0 1 170.44218411 384.04632029 A 154.00000000 154.00000000 0 0 1 147.10555570 364.89444430 A 154.00000000 154.00000000 0 0 1 127.95367971 341.55781589 A 154.00000000 154.00000000 0 0 1 113.72255199 314.93324858 A 154.00000000 154.00000000 0 0 1 104.95906682 286.04390959 A 154.00000000 154.00000000 0 0 1 102.00000000 256.00000000 A 154.00000000 154.00000000 0 0 1 104.95906682 225.95609041 A 154.00000000 154.00000000 0 0 1 113.72255199 197.06675142 A 154.00000000 154.00000000 0 0 1 127.95367971 170.44218411 A 154.00000000 154.00000000 0 0 1 147.10555570 147.10555570 A 154.00000000 154.00000000 0 0 1 170.44218411 127.95367971 A 154.00000000 154.00000000 0 0 1 197.06675142 113.72255199 A 154.00000000 154.00000000 0 0 1 225.95609041 104.95906682 A 154.00000000 154.00000000 0 0 1 256.00000000 102.00000000 A 154.00000000 154.00000000 0 0 1 286.04390959 104.95906682 A 154.00000000 154.00000000 0 0 1 314.93324858 113.72255199 A 154.00000000 154.00000000 0 0 1 341.55781589 127.95367971 A 154.00000000 154.00000000 0 0 1 364.89444430 147.10555570 A 154.00000000 154.00000000 0 0 1 384.04632029 170.44218411 A 154.00000000 154.00000000 0 0 1 398.27744801 197.06675142 A 154.00000000 154.00000000 0 0 1 407.04093318 225.95609041 A 154.00000000 154.00000000 0 0 1 410.00000000 256.00000000 Z"/>
+    <radialGradient id="rounded-section" gradientUnits="userSpaceOnUse" cx="256" cy="256" r="207">
+      <stop offset="0" stop-color="#204f76" stop-opacity="0.85"/>
+      <stop offset="0.744" stop-color="#205c8b" stop-opacity="0.86"/>
+      <stop offset="0.758" stop-color="#4084b1" stop-opacity="0.72"/>
+      <stop offset="0.79" stop-color="#427eac" stop-opacity="0.33"/>
+      <stop offset="0.84" stop-color="#a6ddff" stop-opacity="0.04"/>
+      <stop offset="0.88" stop-color="#e2f7ff" stop-opacity="0.27"/>
+      <stop offset="0.926" stop-color="#e7f9ff" stop-opacity="0.38"/>
+      <stop offset="0.959" stop-color="#c7ecff" stop-opacity="0.19"/>
+      <stop offset="0.99" stop-color="#5196c8" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#4885b2" stop-opacity="0.48"/>
+    </radialGradient>
   </defs>
-  <rect width="512" height="512" fill="url(#graphite)"/>
-  <svg x="110" y="137" width="292" height="238" viewBox="12 -456 497 470" fill="#fafafa"><path data-glyph-box="12 -456 497 470" d="M375.54 14Q328.95 14 316.53 -19.18Q304.12 -52.35 325.59 -116.18L403.29 -345.7Q414.29 -379.7 405.24 -399.2Q396.18 -418.7 368.77 -418.7Q345.65 -418.7 318.86 -404.73Q292.06 -390.76 266.42 -366.94Q240.77 -343.11 220.74 -313.5Q200.72 -283.88 189.72 -252.29L106.19 0H12.7L127.41 -342.82Q141.41 -384.12 133.41 -399.47Q125.41 -414.82 89.41 -414.82H68.41L76.59 -441.77L244.48 -444.77L204.89 -306.59L200.83 -323.53Q242.24 -386.77 297.95 -421.27Q353.66 -455.77 413.42 -455.77Q472.25 -455.77 491.34 -421.26Q510.43 -386.76 488.37 -321.58L409.67 -87.06Q399.67 -57.89 402.49 -42.27Q405.31 -26.65 418.02 -26.65Q433.13 -26.65 451.96 -43.65Q470.78 -60.65 487.37 -91.65L508.72 -78.18Q457.61 14 375.54 14Z"/></svg>
+  <g clip-path="url(#icon-mask)">
+    <g id="tile">
+      <rect x="0" y="0" width="512" height="512" fill="url(#tile-color)"/>
+      <g transform="translate(256 401) scale(1.22) translate(-256 -256)">
+        <circle cx="256" cy="265" r="223" fill="url(#contact)"/>
+      </g>
+    </g>
+    <g transform="translate(256 401) scale(1.22) translate(-256 -256)">
+      <g id="orb">
+        <circle cx="256" cy="256" r="147" fill="url(#orb-color)"/>
+        <circle cx="256" cy="256" r="147" fill="url(#orb-light)"/>
+      </g>
+    </g>
+    <g transform="translate(256 401) scale(1.22) translate(-256 -256)">
+      <g id="eyes">
+        <g id="eye-left" transform="translate(210 241)">
+          <path d="M 0,-35 C -11,-35 -17,-21 -17,-1 C -17,20 -11,34 0,34 C 10,34 15,20 15,0 C 15,-20 10,-35 0,-35 Z" fill="#020e1c" transform="translate(0 1.1) scale(1.045 1.025)"/>
+          <path d="M 0,-35 C -11,-35 -17,-21 -17,-1 C -17,20 -11,34 0,34 C 10,34 15,20 15,0 C 15,-20 10,-35 0,-35 Z" fill="url(#eye-color)"/>
+          <path d="M -8 -19 Q -7 -28 0 -30 Q 4 -31 4 -27 Q 2 -21 -5 -17 Q -9 -15 -8 -19Z" fill="url(#eye-reflection)"/>
+          <path d="M 2 29 Q 8 26 11 18" fill="none" stroke="#f6fcff" stroke-width="1.45" stroke-linecap="round" opacity=".87"/>
+        </g>
+        <g id="eye-right" transform="translate(302 241)">
+          <path d="M 0,-35 C 11,-35 17,-21 17,-1 C 17,20 11,34 0,34 C -10,34 -15,20 -15,0 C -15,-20 -10,-35 0,-35 Z" fill="#020e1c" transform="translate(0 1.1) scale(1.045 1.025)"/>
+          <path d="M 0,-35 C 11,-35 17,-21 17,-1 C 17,20 11,34 0,34 C -10,34 -15,20 -15,0 C -15,-20 -10,-35 0,-35 Z" fill="url(#eye-color)"/>
+          <path d="M -8 -19 Q -7 -28 0 -30 Q 4 -31 4 -27 Q 2 -21 -5 -17 Q -9 -15 -8 -19Z" fill="url(#eye-reflection)"/>
+          <path d="M 2 29 Q 8 26 11 18" fill="none" stroke="#f6fcff" stroke-width="1.45" stroke-linecap="round" opacity=".87"/>
+        </g>
+      </g>
+    </g>
+    <g transform="translate(256 401) scale(1.22) translate(-256 -256)">
+      <g id="ribbon">
+        <use href="#ribbon-contour" fill="url(#silk)"/>
+        <use href="#ribbon-contour" fill="url(#pearl)"/>
+        <use href="#ribbon-contour" fill="url(#ice)"/>
+        <use href="#ribbon-contour" fill="url(#lilac)"/>
+        <use href="#ribbon-contour" fill="url(#fold)"/>
+        <use href="#ribbon-contour" fill="url(#rounded-section)"/>
+        <use href="#ribbon-contour" fill="none" stroke="#e4f8ff" stroke-opacity=".32" stroke-width="1.1"/>
+      </g>
+    </g>
+  </g>
 </svg>

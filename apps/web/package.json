@@ -23,7 +23,7 @@
     "dev:container": "pnpm dev",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "public:generate": "node ../mobile/scripts/build-task-preview.mjs && tsx --tsconfig tsconfig.json scripts/generate-public-documents.tsx"
+    "public:generate": "tsx --tsconfig tsconfig.json scripts/generate-public-documents.tsx"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

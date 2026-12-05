@@ -78,7 +78,6 @@ export function TaskRow({
     >
       <Pressable
         accessibilityRole="checkbox"
-        aria-checked={selecting ? marked : done}
         accessibilityLabel={`${selecting ? "Select" : done ? "Reopen" : "Complete"} ${item.record.title}`}
         accessibilityState={{
           checked: selecting ? marked : done,

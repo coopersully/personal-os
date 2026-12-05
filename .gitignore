@@ -61,5 +61,3 @@ apps/web/.public-site/
 apps/mobile/public/*
 !apps/mobile/public/index.html
 .turbo/
-
-/apps/web/public/previews/tasks/

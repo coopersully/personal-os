@@ -19,7 +19,6 @@ import {
   workspaceIds,
 } from "@/components/workspace-identity";
 import { cn } from "@/lib/utils";
-import { MessageBubble } from "./message-bubble";
 import { MessageMarkdown } from "./message-markdown";
 
 export type ConversationWorkspace = WorkspaceId;
@@ -198,13 +197,24 @@ export function ConversationView({
                   <span>{reference}</span>
                 </div>
               )}
-              <MessageBubble human={human} system={system}>
+              <div
+                className={cn(
+                  system
+                    ? "max-w-full whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground"
+                    : "min-w-0 max-w-[92%] rounded-2xl px-3 py-2 text-sm leading-relaxed text-foreground normal-case",
+                  human
+                    ? "whitespace-pre-wrap rounded-br-sm bg-muted"
+                    : system
+                      ? ""
+                      : "rounded-bl-sm bg-secondary/65",
+                )}
+              >
                 {human || system ? (
                   <p>{body || "Message without text"}</p>
                 ) : (
                   <MessageMarkdown text={message.text || "Message without text"} />
                 )}
-              </MessageBubble>
+              </div>
               <div
                 className={cn(
                   "flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground",

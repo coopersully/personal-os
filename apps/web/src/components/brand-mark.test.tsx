@@ -7,7 +7,7 @@ import { PersonalOsBrandMark as BrandMark } from "./brand-marks.js";
 describe("BrandMark", () => {
   it("renders the neutral wordmark", () => {
     render(<BrandMark />);
-    expect(screen.getByRole("img", { name: "nohmi" })).toHaveClass("brand-wordmark");
+    expect(screen.getByText("nohmi")).toHaveClass("brand-wordmark");
     expect(document.querySelector("svg")).not.toBeInTheDocument();
   });
 

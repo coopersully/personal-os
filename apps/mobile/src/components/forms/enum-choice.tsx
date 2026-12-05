@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Image, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { radius, spacing, useTheme } from "../../theme";
 import { Icon } from "../icons";
 
@@ -67,13 +67,6 @@ export function EnumChoice(props: EnumChoiceProps) {
                     gap: spacing.md,
                   }}
                 >
-                  {option.image && (
-                    <Image
-                      accessible={false}
-                      source={option.image}
-                      style={{ width: 32, height: 32, borderRadius: 16 }}
-                    />
-                  )}
                   {option.icon && <Icon name={option.icon} color={t.secondary} />}
                   <Text style={{ flex: 1, color: t.ink, fontSize: 17 }}>{option.label}</Text>
                   {option.value === value && <Icon name="save" color={t.ink} />}

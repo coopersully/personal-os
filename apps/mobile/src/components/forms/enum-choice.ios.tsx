@@ -10,6 +10,7 @@ import {
 import { useAssets } from "expo-asset";
 import { useTheme } from "../../theme";
 import { enumMenuIcons } from "../enum-menu-icons";
+import { icons } from "../icons";
 import { useSettingsAccent } from "../settings-accent";
 import { EnumChoiceLabel, type EnumChoiceProps } from "./enum-choice-label";
 
@@ -19,6 +20,13 @@ export type { EnumChoiceProps } from "./enum-choice-label";
 export function EnumChoice(props: EnumChoiceProps) {
   const t = useTheme();
   const accent = useSettingsAccent();
+  const [assets] = useAssets([
+    ...props.options.map(
+      (option) =>
+        (option.icon ? enumMenuIcons[option.icon]?.[t.dark ? "dark" : "light"] : undefined) ??
+        icons.settings,
+    ),
+  ]);
   const selected =
     props.valueLabel ??
     props.options.find((option) => option.value === props.value)?.label ??
@@ -53,28 +61,19 @@ export function EnumChoice(props: EnumChoiceProps) {
           }}
           modifiers={[pickerStyle("inline"), disabled(!!props.disabled)]}
         >
-          {props.options.map((option) => {
-            const artwork =
-              option.image ??
-              (option.icon && enumMenuIcons[option.icon]?.[t.dark ? "dark" : "light"]);
-            return (
-              <HStack key={option.value} modifiers={[tag(option.value)]}>
-                {typeof artwork === "number" && <MenuOptionImage key={artwork} source={artwork} />}
-                <Text>{option.label}</Text>
-              </HStack>
-            );
-          })}
+          {props.options.map((option, index) => (
+            <HStack key={option.value} modifiers={[tag(option.value)]}>
+              {option.icon && enumMenuIcons[option.icon] && assets?.[index]?.localUri && (
+                <Image
+                  uiImage={assets[index].localUri ?? undefined}
+                  modifiers={[resizable(), frame({ width: 20, height: 20 })]}
+                />
+              )}
+              <Text>{option.label}</Text>
+            </HStack>
+          ))}
         </Picker>
       </Menu>
     </Host>
   );
-}
-
-// useAssets reads its source on mount. Key this view by source when an option changes.
-function MenuOptionImage({ source }: { source: number }) {
-  const [assets] = useAssets([source]);
-  const uri = assets?.[0]?.localUri;
-  return uri ? (
-    <Image uiImage={uri} modifiers={[resizable(), frame({ width: 20, height: 20 })]} />
-  ) : null;
 }

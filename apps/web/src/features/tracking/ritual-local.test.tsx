@@ -215,3 +215,17 @@ it("offers signed-out export and discard for both preserved records without prom
     screen.getByText("Permanently discard both saved routine records on this Mac?"),
   ).toBeTruthy();
 });
+
+it("explains that the export excludes unreadable ciphertext before discard", async () => {
+  invoke.mockResolvedValue({
+    enabled: true,
+    storageWarning: true,
+    queue: [],
+    localHistory: [],
+    alternateStorage: { queue: [{ body: { answer: "readable" } }], localHistory: [] },
+  });
+  mount();
+  expect(await screen.findByRole("button", { name: "Export pending changes" })).toBeTruthy();
+  expect(screen.getByText(/export includes only readable changes/i)).toBeTruthy();
+  expect(screen.getByText(/recovery copies stay on this Mac until discard/)).toBeTruthy();
+});

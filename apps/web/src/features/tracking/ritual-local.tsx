@@ -79,9 +79,8 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
   const hasPending = Boolean(
     pendingCount || local.data?.localHistory?.length || alternate?.localHistory?.length,
   );
-  const canExport = hasPending || storageConflict;
   const storageWarning = local.data?.storageWarning === true || alternate?.storageWarning === true;
-  if (recoveryOnly && !canExport && !storageWarning) return null;
+  if (recoveryOnly && !hasPending && !storageConflict && !storageWarning) return null;
   return (
     <div className="flex flex-col gap-2">
       {storageWarning ? (
@@ -94,7 +93,12 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
         </Alert>
       ) : null}
       {storageConflict ? (
-        <p>Two local routine records were preserved. Export both copies before discarding them.</p>
+        <p>
+          Two local routine records were preserved.
+          {storageWarning
+            ? " The export includes only readable changes. Encrypted recovery copies stay on this Mac until discard."
+            : " Export any pending changes you want to keep before discarding the records."}
+        </p>
       ) : null}
       {recoveryOnly && hasPending && !storageConflict ? (
         <p>
@@ -129,11 +133,11 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
           </AlertDescription>
         </Alert>
       ) : null}
-      {canExport || storageWarning ? (
+      {hasPending || storageConflict || storageWarning ? (
         <>
           <p role="status">{pendingCount} ritual changes are waiting to sync or need review.</p>
           <div className="flex gap-2">
-            {canExport ? (
+            {hasPending ? (
               <Button variant="outline" onClick={exportPending}>
                 Export pending changes
               </Button>
@@ -142,7 +146,7 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
               Discard pending changes
             </Button>
           </div>
-          {!recoveryOnly && canExport ? (
+          {!recoveryOnly && hasPending ? (
             <details>
               <summary>Inspect pending changes</summary>
               <pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">

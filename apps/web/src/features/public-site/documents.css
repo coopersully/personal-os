@@ -42,6 +42,7 @@
 }
 .public-landing {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--site-gap);
   padding: clamp(7rem, 12vw, 10.5rem) var(--site-gutter) 0;
   color: var(--foreground);
@@ -94,8 +95,14 @@
   text-decoration: underline;
   text-underline-offset: 0.25em;
 }
+.site-link:focus-visible {
+  border-radius: 0.25rem;
+  outline: 2px solid currentcolor;
+  outline-offset: 3px;
+}
 .site-hero {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 1.75rem;
   text-align: center;
@@ -270,6 +277,7 @@
 .device-screen__body {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   background: #1c1a17;
   box-shadow:
@@ -997,6 +1005,16 @@
   .public-site:is(:has(.public-landing), :has(.public-editorial)) .public-nav ul {
     flex-wrap: nowrap;
     gap: 0;
+  }
+}
+@media (max-width: 379px) {
+  .public-site:is(:has(.public-landing), :has(.public-editorial)) .public-nav {
+    gap: 0.25rem;
+  }
+  .public-site:is(:has(.public-landing), :has(.public-editorial)) .public-nav > a,
+  .public-site:is(:has(.public-landing), :has(.public-editorial)) .public-nav nav a {
+    padding-inline: 6px;
+    font-size: 0.8125rem;
   }
 }
 

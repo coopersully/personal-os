@@ -20,6 +20,7 @@ export function DraftInput({ value, enabled, change, submit }: DraftInputProps) 
       style={{
         flex: 1,
         minWidth: 0,
+        boxSizing: "border-box",
         minHeight: 44,
         maxHeight: 128,
         resize: "none",

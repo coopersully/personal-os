@@ -133,22 +133,21 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
     );
     const accountId = accountResult.rows[0]?.id;
     if (!accountId) throw new Error("Migration account was not created.");
-    const [thread] = await database.db
-      .insert(mailThreads)
-      .values({
+    // Seed the schema as it existed before UIDVALIDITY migration.
+    const {
+      rows: [thread],
+    } = await database.pool.query<{ id: string; remoteThreadId: string; updatedAt: Date }>(
+      `INSERT INTO mail_threads (user_id, account_id, provider, remote_thread_id, subject, snippet,
+          body_text, from_address, to_addresses, remote_mailbox_ids, received_at)
+       VALUES ($1,$2,'icloud','INBOX:42','Historical source','Historical source','Historical source body',$3,$4,'["INBOX"]','2026-07-20T12:00:00Z')
+       RETURNING id, remote_thread_id AS "remoteThreadId", updated_at AS "updatedAt"`,
+      [
+        user.id,
         accountId,
-        bodyText: "Historical source body",
-        from: { address: "sender@example.com", name: null },
-        provider: "icloud",
-        receivedAt: new Date("2026-07-20T12:00:00.000Z"),
-        remoteMailboxIds: ["INBOX"],
-        remoteThreadId: "INBOX:42",
-        snippet: "Historical source",
-        subject: "Historical source",
-        to: [{ address: user.email, name: null }],
-        userId: user.id,
-      })
-      .returning();
+        JSON.stringify({ address: "sender@example.com", name: null }),
+        JSON.stringify([{ address: user.email, name: null }]),
+      ],
+    );
     if (!thread) throw new Error("Migration thread was not created.");
     const [snooze] = await database.db
       .insert(mailSnoozes)

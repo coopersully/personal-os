@@ -4,7 +4,7 @@ import {
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
   idSchema,
-  maintenanceRequestSchema,
+  mailMaintenanceRequestSchema,
   previewMailResponseBriefInputSchema,
   setMailDispositionInputSchema,
   updateMailObligationInputSchema,
@@ -68,7 +68,8 @@ export function registerMailStewardshipRoutes({
     const principal = context.get("principal");
     const result = await maintenance.maintain(
       principal.userId,
-      await parseOptionalBody(context, maintenanceRequestSchema),
+      await parseOptionalBody(context, mailMaintenanceRequestSchema),
+      principal,
     );
     const memory =
       (await workflowMemory?.(principal, "mail", {

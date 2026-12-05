@@ -3352,3 +3352,39 @@ it("keeps a record id inside its own path segment on single-record reads", async
     `https://api.example.com/v1/mail/threads/${encoded}/messages`,
   ]);
 });
+
+it("preserves managed Mail revisions and opaque list and preference IDs at the wire boundary", async () => {
+  const calls: Array<[string, string, unknown]> = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    calls.push([init?.method ?? "GET", path, init?.body ? JSON.parse(String(init.body)) : null]);
+    return json({
+      list: { id: "saved list" },
+      decision: { version: 9 },
+      profile: { preset: "quiet" },
+    });
+  };
+  const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
+  expect(await api.markManagedMailListRead("my/list", false, now)).toEqual({ id: "saved list" });
+  await api.markManagedMailListRead("my/list");
+  expect(
+    await api.updateManagedMailDecision("my/thread", {
+      action: "snooze",
+      expectedVersion: 8,
+      days: 3,
+    }),
+  ).toEqual({ version: 9 });
+  expect(await api.adoptManagedMailSuggestion("my/key")).toEqual({ preset: "quiet" });
+  expect(await api.removeManagedMailPreference("my/key")).toEqual({ preset: "quiet" });
+  expect(calls).toEqual([
+    ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: false, expectedUpdatedAt: now }],
+    ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: true }],
+    [
+      "PATCH",
+      "/v1/mail/managed/decisions/my%2Fthread",
+      { action: "snooze", expectedVersion: 8, days: 3 },
+    ],
+    ["POST", "/v1/mail/managed/suggestions/my%2Fkey/adopt", {}],
+    ["DELETE", "/v1/mail/managed/preferences/my%2Fkey", null],
+  ]);
+});

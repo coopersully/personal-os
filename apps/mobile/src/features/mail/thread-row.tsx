@@ -1,20 +1,18 @@
 import type { MailThreadSummary } from "@personal-os/domain";
-import { Pressable, Text, View } from "react-native";
+import { decodeHTMLStrict } from "entities";
+import { Platform, Pressable, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
-import { spacing, useTheme, workspaceColor } from "../../theme";
+import { spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { actionsKey, messageTime, senderName } from "./logic";
+import { decodeMailPreview } from "./message-content";
 
-/**
- * One conversation: sender, time, subject and preview, with unread carried by dot and weight.
- * Its actions sit beside the row, not inside it, so they never open the conversation.
- * A long press starts a selection; while one is under way a tap selects instead of opening, the
- * leading mark shows whether the row is selected, and the row's own actions step aside.
- * `wake` is when a snoozed conversation returns, already worded for the planning time zone.
- */
+import { SenderAvatar } from "./sender-avatar";
+
 export function ThreadRow({
   thread,
+  decision = false,
   wake,
   actions,
   selecting = false,
@@ -23,6 +21,7 @@ export function ThreadRow({
   onSelect,
 }: {
   thread: MailThreadSummary;
+  decision?: boolean;
   wake?: string;
   actions: readonly RowAction[];
   selecting?: boolean;
@@ -33,102 +32,168 @@ export function ThreadRow({
   const t = useTheme();
   const accent = workspaceColor(t, "mail");
   const sender = senderName(thread.from);
-  const subject = thread.subject || "No subject";
+  const subject = decodeHTMLStrict(thread.subject) || "No subject";
+  const preview = decodeMailPreview(thread.snippet);
+  const time = messageTime(thread.receivedAt);
+  const star = actions.find((action) => action.id === "star");
+  const remaining = actions.filter((action) => action.id !== "star");
   return (
     <View
       style={{
         backgroundColor: t.canvas,
         flexDirection: "row",
-        paddingVertical: spacing.lg,
-        paddingRight: spacing.page,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
       }}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[
-          thread.unread ? "Unread" : "",
-          thread.starred ? "Starred" : "",
-          sender,
-          subject,
-          thread.snippet,
-          messageTime(thread.receivedAt),
-          thread.messageCount > 1 ? `${thread.messageCount} messages` : "",
-          wake ? `Returns ${wake}` : "",
-        ]
-          .filter(Boolean)
-          .join(". ")}
-        accessibilityHint={
-          selecting
-            ? "Selects or deselects the conversation."
-            : "Opens the conversation. Touch and hold to select it."
-        }
-        accessibilityState={selecting ? { selected: marked } : undefined}
-        onPress={selecting && onSelect ? onSelect : onOpen}
-        onLongPress={onSelect}
-        style={{ flex: 1, minWidth: 0, flexDirection: "row" }}
-      >
-        <View style={{ width: 28, alignItems: "center", paddingTop: selecting ? 2 : 7 }}>
-          {selecting ? (
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 9,
-                borderWidth: 1.5,
-                alignItems: "center",
-                justifyContent: "center",
-                borderColor: marked ? accent : t.secondary,
-                backgroundColor: marked ? accent : "transparent",
-              }}
-            >
-              {marked && <Icon name="save" size={13} color={t.canvas} />}
-            </View>
-          ) : (
-            thread.unread && (
-              <View
-                style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: t.information }}
-              />
-            )
-          )}
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-          <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "baseline" }}>
-            <Text
-              numberOfLines={1}
-              style={{
-                color: t.ink,
-                flex: 1,
-                fontSize: 17,
-                fontWeight: thread.unread ? "700" : "500",
-              }}
-            >
-              {sender}
-            </Text>
-            {thread.starred && <Icon name="star" size={12} color={t.secondary} filled />}
-            <Text style={{ color: t.secondary, fontSize: 13 }}>
-              {messageTime(thread.receivedAt)}
-            </Text>
-          </View>
-          <Text
-            numberOfLines={1}
-            style={{ color: t.ink, fontSize: 15, fontWeight: thread.unread ? "600" : "400" }}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[
+            thread.unread ? "Unread" : "",
+            thread.starred ? "Starred" : "",
+            decision ? "Decision needed" : "",
+            thread.agentDiscussedAt ? "Shared in Agent Chat" : "",
+            sender,
+            subject,
+            preview,
+            time,
+            thread.messageCount > 1 ? `${thread.messageCount} messages` : "",
+            wake ? `Returns ${wake}` : "",
+          ]
+            .filter(Boolean)
+            .join(". ")}
+          accessibilityHint={
+            selecting
+              ? "Selects or deselects the conversation."
+              : "Opens the conversation. Touch and hold to select it."
+          }
+          accessibilityState={selecting ? { selected: marked } : undefined}
+          onPress={selecting && onSelect ? onSelect : onOpen}
+          onLongPress={onSelect}
+          style={{ minHeight: 60, minWidth: 0, flexDirection: "row", gap: spacing.md }}
+        >
+          <View
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: selecting ? (marked ? accent : t.surface) : undefined,
+              borderColor: t.secondary,
+              borderWidth: selecting && !marked ? 1 : 0,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
           >
-            {subject}
-            {thread.messageCount > 1 ? ` · ${thread.messageCount}` : ""}
-          </Text>
-          <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
-            {thread.snippet || "No preview available"}
-          </Text>
-          {wake && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-              <Icon name="clock" size={13} color={accent} />
-              <Text style={{ color: accent, fontSize: 13 }}>Returns {wake}</Text>
+            {selecting ? (
+              marked && <Icon name="check" size={20} color={t.canvas} />
+            ) : (
+              <SenderAvatar from={thread.from} />
+            )}
+            {!selecting && thread.unread && (
+              <View
+                style={{
+                  position: "absolute",
+                  right: 0,
+                  bottom: 0,
+                  width: 11,
+                  height: 11,
+                  borderRadius: 6,
+                  backgroundColor: t.information,
+                  borderWidth: 2,
+                  borderColor: t.canvas,
+                }}
+              />
+            )}
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: t.ink,
+                  flex: 1,
+                  fontSize: 16,
+                  fontWeight: thread.unread ? "700" : "500",
+                }}
+              >
+                {sender}
+              </Text>
+              {decision && (
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 10,
+                    backgroundColor: accent,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Icon name="hand" size={13} color="#fff" />
+                </View>
+              )}
+              {thread.agentDiscussedAt && <Icon name="comment" size={15} color={t.secondary} />}
+              <Text
+                style={{
+                  color: thread.unread ? t.ink : t.secondary,
+                  fontSize: 12,
+                  fontWeight: thread.unread ? "600" : "400",
+                }}
+              >
+                {time}
+              </Text>
             </View>
-          )}
-        </View>
-      </Pressable>
-      {!selecting && (
-        <RowActions key={actionsKey(actions)} label={`Actions for ${subject}`} actions={actions} />
+            <View style={{ paddingRight: !selecting && star ? touchTarget : 0 }}>
+              <Text
+                numberOfLines={2}
+                style={{ color: t.ink, fontSize: 15, fontWeight: thread.unread ? "700" : "400" }}
+              >
+                {subject}
+                {thread.messageCount > 1 ? ` · ${thread.messageCount}` : ""}
+              </Text>
+              {preview ? (
+                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+                  {preview}
+                </Text>
+              ) : null}
+            </View>
+            {wake && <Text style={{ color: accent, fontSize: 13 }}>Returns {wake}</Text>}
+          </View>
+        </Pressable>
+        {!selecting && star && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={thread.starred ? `Remove star from ${subject}` : `Star ${subject}`}
+            accessibilityState={{ selected: thread.starred, disabled: !!star.disabled }}
+            disabled={star.disabled}
+            onPress={star.onPress}
+            style={{
+              position: "absolute",
+              right: 0,
+              bottom: 0,
+              width: touchTarget,
+              height: touchTarget,
+              alignItems: "flex-end",
+              justifyContent: "center",
+              opacity: star.disabled ? 0.45 : 1,
+            }}
+          >
+            <Icon
+              name="star"
+              size={20}
+              filled={thread.starred}
+              color={thread.starred ? t.warning : t.secondary}
+            />
+          </Pressable>
+        )}
+      </View>
+      {!selecting && Platform.OS !== "ios" && (
+        <RowActions
+          key={actionsKey(remaining)}
+          label={`Actions for ${subject}`}
+          actions={remaining}
+        />
       )}
     </View>
   );

@@ -10,7 +10,7 @@ export type NativePushProviderResult =
 export type NativePushPayload = {
   aps: { alert: { title: string; body: string }; sound: "default" };
   version: 1;
-  kind: "finance";
+  kind: "finance" | "mail";
   eventId: string;
   audience: string;
 };

@@ -116,6 +116,7 @@ export const mailRecipientInputSchema = z.object({
 export type MailRecipientInput = z.infer<typeof mailRecipientInputSchema>;
 
 export const mailThreadSchema = z.object({
+  agentDiscussedAt: isoDateTimeSchema.optional(),
   accountId: idSchema,
   bodyText: z.string(),
   from: mailAddressSchema,
@@ -148,6 +149,7 @@ export const mailThreadSummarySchema = mailThreadSchema.omit({
 export type MailThreadSummary = z.infer<typeof mailThreadSummarySchema>;
 
 export const mailAttachmentSchema = z.object({
+  contentId: z.string().max(1024).optional(),
   contentType: z.string(),
   filename: z.string(),
   id: z.string(),
@@ -177,6 +179,7 @@ export function calendarAttachmentProjectionOverflow(providerPartId: string): Ma
 
 export const mailMessageSchema = z.object({
   attachments: z.array(mailAttachmentSchema),
+  bodyHtml: z.string().optional(),
   bodyText: z.string(),
   cc: z.array(mailAddressSchema),
   from: mailAddressSchema,
@@ -225,6 +228,7 @@ export const mailCalendarCommitmentIntakeSchema = z
 export type MailCalendarCommitmentIntake = z.infer<typeof mailCalendarCommitmentIntakeSchema>;
 
 export const mailListQuerySchema = z.object({
+  listId: idSchema.optional(),
   accountIds: z
     .string()
     .transform((value) => value.split(",").filter(Boolean))

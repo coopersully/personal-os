@@ -100,24 +100,27 @@ export function useTaskResources() {
   });
   return { lists, projects, settings };
 }
+/**
+ * Rereads the task workspace after a confirmed change. Native editor sheets remain mounted
+ * while dismissing, so their snapshots are marked stale but a just-trashed record is not
+ * refetched until the editor opens again. Navigation counts are one read per row; they catch
+ * up without holding the action open, and a count read still in flight was taken before the
+ * change, so it is dropped before the counts are read again.
+ */
+export async function refreshTaskReads(client: QueryClient) {
+  await client.invalidateQueries({ queryKey: ["tasks"], refetchType: "none" });
+  await client.refetchQueries({
+    queryKey: ["tasks"],
+    type: "active",
+    predicate: ({ queryKey }) =>
+      queryKey[1] !== "detail" && queryKey[1] !== "container" && queryKey[1] !== "count",
+  });
+  const counts = { queryKey: ["tasks", "count"], type: "active" } as const;
+  void client.cancelQueries(counts).then(() => client.refetchQueries(counts));
+}
 export function useTaskAction() {
   const client = useQueryClient();
-  const refresh = async () => {
-    // Native editor sheets remain mounted while dismissing. Mark their snapshots stale,
-    // but do not refetch a just-trashed record until the editor is opened again.
-    await client.invalidateQueries({ queryKey: ["tasks"], refetchType: "none" });
-    await client.refetchQueries({
-      queryKey: ["tasks"],
-      type: "active",
-      predicate: ({ queryKey }) =>
-        queryKey[1] !== "detail" && queryKey[1] !== "container" && queryKey[1] !== "count",
-    });
-    // Navigation counts are one read per row; they catch up without holding the action open.
-    // A first read still in flight was taken before this action and would otherwise be reused,
-    // so it is dropped before the counts are read again.
-    const counts = { queryKey: ["tasks", "count"], type: "active" } as const;
-    void client.cancelQueries(counts).then(() => client.refetchQueries(counts));
-  };
+  const refresh = () => refreshTaskReads(client);
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   async function run<T>(

@@ -2,6 +2,14 @@
 // Renderer-neutral: no React, DOM or React Native imports. Each pilot contract
 // (destination, query, row tokens) adds its exports here.
 export {
+  type TaskCompletionNotice,
+  type TaskCompletionNoticeAction,
+  type TaskCompletionNoticeOptions,
+  type TaskCompletionResult,
+  taskCompletionLoadingTitle,
+  taskCompletionNotice,
+} from "./completion-notice.js";
+export {
   invalidTaskDestinationRecovery,
   parseTaskDestination,
   staleTaskDestinationRecovery,

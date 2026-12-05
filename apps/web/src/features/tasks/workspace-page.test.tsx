@@ -932,3 +932,37 @@ it.each([
   expect(await screen.findByText("Nothing here yet")).toBeVisible();
   expect(mocks.listTasks).toHaveBeenCalledWith(expect.objectContaining({ projectId: "launch" }));
 });
+
+it("completes one listed task through the shared contract with one Sonner toast", async () => {
+  const loading = vi.spyOn(toast, "loading").mockReturnValue("completion");
+  const success = vi.spyOn(toast, "success");
+  mocks.completeTask.mockResolvedValue({ ...task.record, lifecycle: "completed", revision: 3 });
+  const { browser } = setup("/tasks?list=inbox");
+  await browser.click(await screen.findByRole("checkbox", { name: "Complete Plan trip" }));
+  await waitFor(() =>
+    expect(success).toHaveBeenCalledExactlyOnceWith("Task completed.", { id: "completion" }),
+  );
+  expect(loading).toHaveBeenCalledWith("Completing task…");
+  expect(mocks.completeTask).toHaveBeenCalledExactlyOnceWith("t", { expectedRevision: 2 });
+  expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
+  loading.mockRestore();
+  success.mockRestore();
+});
+
+it("names a task deleted elsewhere in the completion toast, not inline", async () => {
+  const error = vi.spyOn(toast, "error");
+  const { ApiClientError } = await import("@personal-os/api-client");
+  mocks.completeTask.mockRejectedValue(
+    new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
+  );
+  const { browser } = setup();
+  await browser.click(await screen.findByRole("checkbox", { name: "Complete Plan trip" }));
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(
+      "This task is no longer available.",
+      expect.objectContaining({ duration: Number.POSITIVE_INFINITY }),
+    ),
+  );
+  expect(screen.queryByText("This task is no longer available.")).not.toBeInTheDocument();
+  error.mockRestore();
+});

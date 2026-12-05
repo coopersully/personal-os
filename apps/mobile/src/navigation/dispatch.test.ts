@@ -21,6 +21,8 @@ describe("owns", () => {
     ["/calendar", `?event=${id}`],
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
+    ["/tasks", `?list=${list}&archive=list`],
+    ["/tasks", `?archive=project&project=${list}`],
   ])("Expo owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(true);
   });
@@ -28,7 +30,7 @@ describe("owns", () => {
   it.each([
     ["/settings", "?page=security"],
     ["/tasks", "?review=open"],
-    ["/tasks", `?list=${list}&archive=list`],
+    ["/tasks", `?archive=list&list=${list}&view=all`],
     ["/tasks/lists", "?sort=name"],
     ["/calendar", ""],
     ["/calendar", "?view=week"],
@@ -73,7 +75,7 @@ describe("dispatch", () => {
     ],
     [
       `/tasks?list=${list}&archive=list`,
-      { owner: "web", href: `/tasks?archive=list&list=${list}`, replace: true },
+      { owner: "expo", href: `/tasks?archive=list&list=${list}`, replace: true },
     ],
     // Legacy aliases.
     [`/reminders?reminder=${id}`, { owner: "expo", href: `/tasks?reminder=${id}`, replace: true }],

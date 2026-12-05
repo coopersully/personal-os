@@ -193,8 +193,7 @@ it("rereads a conflicting completion and shows the current task instead of writi
   expect(state.audits).toEqual([]);
   expect(h.toast.error).toHaveBeenCalledWith("This task changed elsewhere", {
     id: "toast-1",
-    description:
-      "It was edited on another device. Review the current version before completing it.",
+    description: "It was edited somewhere else. Review the current version before completing it.",
   });
   expect(queryClient.getQueryData(taskQueryKeys.detail(scopeA, id))).toMatchObject({
     title: "File taxes by Friday",

@@ -15,7 +15,7 @@ export async function probeSession(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await request(`${baseUrl.replace(/\/+$/, "")}/v1/me`, {
+    const response = await request(`${baseUrl.replace(/\/$/, "")}/v1/me`, {
       credentials: "include",
       signal: controller.signal,
     });

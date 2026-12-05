@@ -21,7 +21,7 @@ entry remains the application. Public page headers link home and to `/login`.
 | `/about/` | Product identity, mission, workspaces, operator |
 | `/manifesto/` | Why nohmi exists, in Cooper's voice, with sources |
 | `/docs/` | Getting started, connections, delegation, help |
-| `/docs/{today,mail,tasks,calendar,finances,agents}/` | Individual visual workspace and agent-permission walkthroughs |
+| `/docs/{today,mail,tasks,calendar,finances,agents}/` | Former per-workspace addresses; each redirects to its chapter of `/docs/` |
 | `/privacy/` | Collection, use, sharing, SMS consent, retention, rights requests |
 | `/terms/` | Service agreement, acceptable use, agents, SMS, limitations |
 | `/data-use/` | Plain-language data and agent-access explanation |
@@ -30,7 +30,7 @@ entry remains the application. Public page headers link home and to `/login`.
 
 Use the **actual deployed APP_BASE_URL** plus these paths for submission; do not substitute an API
 origin, localhost, or an unverified product domain. The documentation has no JavaScript or account
-requirement. Edit reviewed content in `apps/web/content/public`; `public:generate` renders eight top-level documents and six nested guides
+requirement. Edit reviewed content in `apps/web/content/public`; `public:generate` renders eight top-level documents and six redirects for the former nested guides
 through the shared public shell, editorial guide navigation and plain legal layout before dev/build. Vite publishes compiled stylesheet links
 for these documents; nginx serves directory indexes before the app
 fallback. Extensionless public URLs redirect to a relative trailing-slash path, preserving the
@@ -43,8 +43,21 @@ The root product page is also rendered from `ProductLanding` during `public:gene
 embeds that shared markup in the root HTML before loading the client app, so the product page and
 its policy links remain readable without JavaScript. The generated fragment is ignored; edit the
 React component rather than maintaining a second copy of the landing text. Browser acceptance
-covers the root, eight top-level documents, and the Mail, Tasks, Calendar and Finances guides
+covers the root, eight top-level documents, the guide chapters and the six former guide addresses
 with JavaScript disabled on desktop and mobile. The nginx route test separately covers all fourteen document paths.
+
+The guide is one continuous page. `content/public/docs.html` marks each chapter with
+`<!-- chapter:<id>:<Label> -->`; the generator turns chapters into numbered sections with stable
+anchors and a contents list. Search and the contents highlight come from `content/public/guide.js`,
+which the generator inlines into `/docs/` only; without JavaScript the search field stays hidden and
+the page reads the same. At Cooper's direction (2026-12-05) the guide describes the finished
+product, not only what is deployed, and says so in its alpha note. The legal pages keep the stricter
+rule below.
+
+Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
+using the production origin. `public/sitemap.xml` and `public/robots.txt` are maintained by hand;
+add a new public page to the sitemap. Landing images declare their intrinsic size, load lazily below
+the first screen, and the client keeps the prerendered landing on screen while the session check runs.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
 authentication brand panel explain context, tools, and controls in plain language.

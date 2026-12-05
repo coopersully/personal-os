@@ -1,6 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader } from "../../components/ui/card.js";
-import { guideSlugs } from "./guide-pages.js";
-import { GuideContent, GuideNavigation } from "./guide-visuals.js";
+import { guideChapters } from "./guide-pages.js";
+import { GuideChapters, GuideContent, GuideNavigation } from "./guide-visuals.js";
 import { PublicSiteLayout, publicContainer, publicDocuments } from "./layout.js";
 
 export function PublicDocument({
@@ -16,7 +16,8 @@ export function PublicDocument({
   eyebrow: string;
   content: string;
 }) {
-  const guide = guideSlugs.includes(slug as (typeof guideSlugs)[number]);
+  const guide = slug === "docs";
+  const chapters = guide ? guideChapters(content) : [];
   const manifesto = slug === "manifesto";
   const editorial = guide || manifesto || ["about", "support"].includes(slug);
   if (editorial) {
@@ -25,7 +26,7 @@ export function PublicDocument({
         <main
           id="content"
           tabIndex={-1}
-          className={manifesto ? "public-editorial public-manifesto" : "public-editorial"}
+          className={`public-editorial${manifesto ? " public-manifesto" : ""}${guide ? " public-guide" : ""}`}
         >
           <header className="public-editorial-hero">
             <div className={publicContainer}>
@@ -38,7 +39,7 @@ export function PublicDocument({
           </header>
           <div className={`${publicContainer} public-editorial-body`}>
             {manifesto ? null : guide ? (
-              <GuideNavigation slug={slug} />
+              <GuideNavigation chapters={chapters} />
             ) : (
               <nav aria-label="document navigation" className="public-editorial-nav">
                 {publicDocuments
@@ -55,7 +56,7 @@ export function PublicDocument({
               </nav>
             )}
             <div className="min-w-0">
-              <GuideContent slug={slug} content={content} />
+              {guide ? <GuideChapters chapters={chapters} /> : <GuideContent content={content} />}
             </div>
           </div>
         </main>

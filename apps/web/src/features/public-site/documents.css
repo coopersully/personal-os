@@ -848,15 +848,6 @@
   }
 }
 
-.public-guide-contents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin-bottom: 40px;
-}
-.public-guide-contents a {
-  font-size: 14px;
-}
 .public-editorial-prose :is(h2, h3) {
   scroll-margin-top: 110px;
 }
@@ -865,17 +856,6 @@
   font-weight: 500;
   margin: 28px 0 12px;
   letter-spacing: -0.02em;
-}
-.public-guide-sidebar {
-  position: sticky;
-  top: 100px;
-  align-self: start;
-}
-.public-guide-sidebar [data-slot="item-title"] {
-  font-size: 14px;
-}
-.public-guide-sidebar [data-slot="item"] {
-  min-height: 44px;
 }
 .public-guide-visuals {
   display: grid;
@@ -907,15 +887,6 @@
 }
 .public-guide-screenshot figcaption span {
   display: block;
-}
-@media (max-width: 767px) {
-  .public-guide-sidebar {
-    position: static;
-  }
-  .public-guide-sidebar [data-slot="item-group"] {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 .public-guide-example {
   --ui-muted: #e6e6e6;
@@ -1027,4 +998,257 @@
     flex-wrap: nowrap;
     gap: 0;
   }
+}
+
+/* The guide: one continuous page of numbered chapters, a sticky contents list and search. */
+.guide-sidebar {
+  position: sticky;
+  top: 6rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-self: start;
+  max-height: calc(100svh - 7.5rem);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.guide-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.75rem;
+  padding-inline: 0.875rem;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+.guide-search[hidden],
+.guide-results[hidden],
+.guide-contents[hidden] {
+  display: none;
+}
+.guide-search:focus-within {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+.guide-search svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+}
+.guide-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 0.875rem;
+}
+.guide-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.guide-search__key {
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  font-family: inherit;
+  font-size: 0.75rem;
+}
+.guide-contents ol,
+.guide-results {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-contents a {
+  display: block;
+  padding: 0.5rem 0.875rem;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.guide-contents a:hover,
+.guide-contents a[aria-current="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.guide-results a {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.875rem;
+  font-size: 0.875rem;
+}
+.guide-results a:hover,
+.guide-results a:focus-visible {
+  background: var(--card);
+}
+.guide-results span,
+.guide-results p,
+.guide-results__empty {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.guide-results__empty {
+  padding: 0.625rem 0.875rem;
+}
+.guide-results strong {
+  font-weight: 500;
+}
+.guide-results mark {
+  border-radius: 0.1875rem;
+  background: color-mix(in oklab, var(--foreground) 14%, transparent);
+  color: var(--foreground);
+}
+.guide-chapters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.public-guide .public-editorial-body {
+  grid-template-columns: 16rem minmax(0, 1fr);
+}
+.guide-chapter {
+  padding-block: clamp(2.5rem, 5vw, 4.5rem);
+  border-top: 1px solid var(--border);
+  scroll-margin-top: 5.5rem;
+}
+.public-guide .public-guide-walkthrough > * {
+  max-width: 44rem;
+}
+.guide-chapter:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.guide-chapter__head {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.guide-chapter__head h2 {
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+.public-guide .public-prose .guide-lead {
+  color: var(--foreground);
+  font-size: clamp(1.125rem, 1.6vw, 1.3125rem);
+  line-height: 1.5;
+}
+.public-guide .public-prose h3 {
+  margin-top: 2.25rem;
+  scroll-margin-top: 6.5rem;
+}
+.public-guide .public-prose ol {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: guide-step;
+}
+.public-guide .public-prose ol > li {
+  position: relative;
+  padding: 1rem 1.25rem 1rem 3.5rem;
+  border-radius: 1rem;
+  background: var(--card);
+  counter-increment: guide-step;
+}
+.public-guide .public-prose ol > li::before {
+  content: counter(guide-step);
+  position: absolute;
+  top: 1rem;
+  left: 1.25rem;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+.guide-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin-block: 1.5rem;
+}
+.guide-facts > div {
+  display: grid;
+  align-content: start;
+  gap: 0.375rem;
+  padding: 1.25rem;
+  border-radius: 1rem;
+  background: var(--card);
+}
+.guide-facts dt,
+.guide-list dt {
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.guide-facts dd,
+.guide-list dd {
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.guide-list {
+  display: grid;
+  margin-block: 1.5rem;
+}
+.guide-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 1.5rem;
+  padding-block: 1rem;
+  border-top: 1px solid var(--border);
+}
+.guide-note {
+  margin-block: 1.75rem 0;
+  padding: 1.25rem;
+  border-radius: 1rem;
+  background: var(--card);
+  font-size: 0.9375rem;
+}
+.public-guide .public-prose .guide-note p {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+@media (max-width: 767px) {
+  .public-guide .public-editorial-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-sidebar {
+    position: static;
+    max-height: none;
+  }
+  .guide-contents ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .guide-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem;
+  }
+}
+
+/* Captures hold their space and show a quiet placeholder until the image arrives. */
+img.device-screen__capture {
+  background: linear-gradient(100deg, #e9e4da 40%, #f2eee6 50%, #e9e4da 60%) 0 0 / 300% 100%;
+}
+.site-photo img {
+  background: #e9e4da;
+}
+/* Sections below the first screen skip layout and paint until they are near the viewport. */
+.site-workspaces,
+.site-steps,
+.site-pair,
+.site-photo,
+.site-invite {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40rem;
 }

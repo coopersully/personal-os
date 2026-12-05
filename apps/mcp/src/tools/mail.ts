@@ -87,6 +87,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       description:
         "List or search cached conversations across connected accounts. Preserve each conversation's accountId and use accountIds to keep work inside the inbox scope the user selected.",
       inputSchema: z.object({
+        listId: id.optional(),
         accountIds: z.array(id).optional(),
         limit: z.number().int().min(1).max(200).default(100),
         mailboxId: id.optional(),

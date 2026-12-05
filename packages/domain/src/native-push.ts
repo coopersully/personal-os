@@ -6,6 +6,7 @@ export const nativePushDeviceInputSchema = z
     token: z.string().regex(/^[a-fA-F0-9]{64,512}$/),
     environment: z.enum(["sandbox", "production"]),
     financeEnabled: z.boolean(),
+    mailEnabled: z.boolean().optional(),
   })
   .strict();
 export type NativePushDeviceInput = z.infer<typeof nativePushDeviceInputSchema>;
@@ -24,7 +25,14 @@ export type NativePushEventDetail = {
   webUrl: string;
 };
 export type NativePushEventDestination = {
-  destination: "finance_chat" | "finance_attention" | "finance_activity";
+  threadId?: string;
+  destination:
+    | "mail_chat"
+    | "mail_inbox"
+    | "mail_summary"
+    | "finance_chat"
+    | "finance_attention"
+    | "finance_activity";
   detail?: NativePushEventDetail;
   audience: string;
 };

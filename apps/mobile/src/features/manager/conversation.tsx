@@ -1,5 +1,10 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { nextAgentCheckLabel, splitDecisionReply } from "@personal-os/domain/texting";
+import {
+  formatMailConversation,
+  nextAgentCheckLabel,
+  splitDecisionReply,
+  splitMailConversation,
+} from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useFocusEffect } from "expo-router";
@@ -26,7 +31,8 @@ import {
 import { toast } from "sonner-native";
 import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
-import { useTheme } from "../../theme";
+import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
+import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
   answerFinanceDecisionReply,
@@ -34,14 +40,28 @@ import {
   type FinanceDecisionReply,
   FinanceDecisions,
 } from "../decisions/finance-decisions";
-import { decisionPrefix, managerDraft, weeklyProposals, weeklyReply } from "./conversation-draft";
+import { offerLink } from "../links/pending";
+import { MailLoading } from "../mail/loading";
+import {
+  decisionPrefix,
+  mailChatDraft,
+  managerDraft,
+  weeklyProposals,
+  weeklyReply,
+} from "./conversation-draft";
 import { DraftInput } from "./draft-input";
 import { MessageBody } from "./message-body";
 import { ManagerPaneVisibility } from "./pane-visibility";
 import { AgentWaitStatus } from "./wait-status";
 import { managerWorkspaceLink } from "./workspace-link";
 
-export function ManagerConversation({ embedded = false }: { embedded?: boolean } = {}) {
+export function ManagerConversation({
+  embedded = false,
+  workspace,
+}: {
+  embedded?: boolean;
+  workspace?: "mail";
+} = {}) {
   const setOpen = useContext(ManagerPaneVisibility)?.setOpen;
   useEffect(() => {
     if (embedded && setOpen) {
@@ -49,9 +69,13 @@ export function ManagerConversation({ embedded = false }: { embedded?: boolean }
       return () => setOpen(false);
     }
   }, [embedded, setOpen]);
-  return embedded ? <Conversation focused /> : <FocusedConversation />;
+  return embedded ? (
+    <Conversation focused workspace={workspace} />
+  ) : (
+    <FocusedConversation workspace={workspace} />
+  );
 }
-function FocusedConversation() {
+function FocusedConversation({ workspace }: { workspace: "mail" | undefined }) {
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -59,9 +83,9 @@ function FocusedConversation() {
       return () => setFocused(false);
     }, []),
   );
-  return <Conversation focused={focused} />;
+  return <Conversation focused={focused} workspace={workspace} />;
 }
-function Conversation({ focused }: { focused: boolean }) {
+function Conversation({ focused, workspace }: { focused: boolean; workspace: "mail" | undefined }) {
   const { session, state } = useAuth();
   const theme = useTheme();
   const owner = state.user?.id;
@@ -73,11 +97,11 @@ function Conversation({ focused }: { focused: boolean }) {
   }, []);
   const client = useQueryClient();
   const history = useInfiniteQuery({
-    queryKey: ["manager-conversation", owner, timeZone],
+    queryKey: ["manager-conversation", owner, timeZone, ...(workspace ? [workspace] : [])],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, queryKey, signal }) => {
       try {
-        return await session.api().getManagerConversation(timeZone, pageParam);
+        return await session.api().getManagerConversation(timeZone, pageParam, workspace);
       } catch (error) {
         if (
           !signal.aborted &&
@@ -139,20 +163,53 @@ function Conversation({ focused }: { focused: boolean }) {
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
   const follow = useRef(true);
   const currentDecision = useRef<FinanceDecisionReply>(null);
-  const buffer = useMemo(() => managerDraft.forOwner(owner), [owner]);
+  const buffer = useMemo(
+    () => (workspace ? mailChatDraft : managerDraft).forOwner(owner),
+    [owner, workspace],
+  );
   const draft = useSyncExternalStore(buffer.subscribe, buffer.read, buffer.read);
   const sending = buffer.busy();
   const ready = latest?.ready && !history.isError;
   const [weeklyOpen, setShowWeekly] = useState(() => draft.weekly.length > 0);
   const weekly = useQuery({
     queryKey: ["today", owner, "weekly", "latest"],
-    enabled: Boolean(ready && focused && active && weeklyOpen),
+    enabled: Boolean(!workspace && ready && focused && active && weeklyOpen),
     queryFn: () => session.api().getWeeklyReview(),
   });
   const proposals = weeklyOpen && !weekly.isError ? weeklyProposals(weekly.data) : [];
   const [decision, setDecision] = useState<DecisionContext | null>(null);
+  const [taggedThread, setTaggedThread] = useState<string>(
+    () => buffer.read().decision?.key.match(/^mail-decision:([^@]+)@/)?.[1] ?? "",
+  );
+  useEffect(() => {
+    if (workspace !== "mail" || !owner || Platform.OS !== "web" || typeof window === "undefined")
+      return;
+    const host = window as Window & {
+      nohmiMailDecisionChat?: { threadId: string; version: number; title: string };
+    };
+    const consume = () => {
+      const tag = host.nohmiMailDecisionChat;
+      if (!tag) return;
+      delete host.nohmiMailDecisionChat;
+      setTaggedThread(tag.threadId);
+      buffer.link({
+        key: `mail-decision:${tag.threadId}@${tag.version}`,
+        id: `managed-mail:${owner}:${tag.threadId}:${tag.version}`,
+        label: tag.title,
+      });
+    };
+    consume();
+    window.addEventListener("nohmi:mail-decision-chat", consume);
+    return () => window.removeEventListener("nohmi:mail-decision-chat", consume);
+  }, [buffer, owner, workspace]);
+  useEffect(() => {
+    const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);
+    if (workspace && tag?.[1]) setTaggedThread(tag[1]);
+  }, [workspace, draft.decision?.key]);
   const linked =
-    !!decision && !draft.detached && (!draft.text.trim() || draft.decision?.key === decision.key);
+    !!decision &&
+    !draft.detached &&
+    (draft.decision ? draft.decision.key === decision.key : !workspace && !draft.text.trim());
   function anchor() {
     const ref = currentDecision.current;
     return ref && decision
@@ -165,7 +222,7 @@ function Conversation({ focused }: { focused: boolean }) {
       : null;
   }
   function change(value: string) {
-    buffer.change(value, linked ? anchor() : null, proposals);
+    buffer.change(value, draft.decision ?? (linked ? anchor() : null), proposals);
   }
   async function send() {
     if (!ready) return;
@@ -173,7 +230,9 @@ function Conversation({ focused }: { focused: boolean }) {
       toast.info("The decision changed. Unlink your draft or link it to the current decision.");
       return;
     }
-    const payload = decisionPrefix(draft.decision) + draft.text.trim();
+    const payload = draft.conversation
+      ? formatMailConversation(draft.conversation, draft.text)
+      : decisionPrefix(draft.decision) + draft.text.trim();
     if (payload.length > 1600) {
       toast.info("Shorten your reply or unlink the decision.");
       return;
@@ -184,7 +243,7 @@ function Conversation({ focused }: { focused: boolean }) {
     let posting = false;
     let toastId: ReturnType<typeof toast.loading> | undefined;
     try {
-      if (!message.applied) {
+      if (!workspace && !message.applied && !draft.conversation) {
         const reply = draft.decision ? null : weeklyReply(message.text, draft.weekly, proposals);
         if (reply === "ambiguous" || reply === "stale") {
           toast.info(
@@ -210,7 +269,7 @@ function Conversation({ focused }: { focused: boolean }) {
           await api.acceptWeeklyFollowUp(current.periodStart, current.kind);
           message.applied = true;
           void client.invalidateQueries({ queryKey: ["tasks"] });
-        } else {
+        } else if (!draft.decision?.id.startsWith("managed-mail:")) {
           const result = await answerFinanceDecisionReply(
             message.text,
             draft.decision,
@@ -232,9 +291,11 @@ function Conversation({ focused }: { focused: boolean }) {
       await session.api().postManagerMessage({
         id: message.id,
         text: payload,
+        ...(workspace ? { workspace } : {}),
         ...(message.applied ? { recordOnly: true } : {}),
       });
       sent = true;
+      if (draft.conversation) void client.invalidateQueries({ queryKey: ["mail", owner] });
       follow.current = true;
       toast.success(
         message.applied && weeklyReply(message.text, draft.weekly, draft.weekly)
@@ -259,7 +320,7 @@ function Conversation({ focused }: { focused: boolean }) {
         flex: 1,
         minWidth: 0,
         backgroundColor: theme.canvas,
-        padding: 12,
+        padding: workspace === "mail" ? 0 : 12,
         ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
       }}
     >
@@ -300,10 +361,15 @@ function Conversation({ focused }: { focused: boolean }) {
             <Text style={{ color: theme.secondary }}>Earlier messages</Text>
           </Pressable>
         )}
-        {history.isPending && <ActivityIndicator accessibilityLabel="Loading conversation" />}
+        {history.isPending &&
+          (workspace === "mail" ? (
+            <MailLoading kind="chat" label="Loading conversation" />
+          ) : (
+            <ActivityIndicator accessibilityLabel="Loading conversation" />
+          ))}
         {ready && !messages.length && (
           <Text style={{ color: theme.secondary, textAlign: "center" }}>
-            Say hello to your agent.
+            {workspace ? "Ask your agent about your mail." : "Say hello to your agent."}
           </Text>
         )}
         {messages.map((message) => {
@@ -311,9 +377,12 @@ function Conversation({ focused }: { focused: boolean }) {
           const { body: rawBody, destination } = mine
             ? { body: message.text, destination: null }
             : managerWorkspaceLink(message.text);
-          const { reference, body } = mine
-            ? splitDecisionReply(rawBody)
-            : { reference: null, body: rawBody };
+          const attachment = mine ? splitMailConversation(rawBody) : null;
+          const { reference, body } = attachment?.tag
+            ? { reference: null, body: attachment.body }
+            : mine
+              ? splitDecisionReply(rawBody)
+              : { reference: null, body: rawBody };
           return (
             <View
               key={message.id}
@@ -351,7 +420,27 @@ function Conversation({ focused }: { focused: boolean }) {
                   backgroundColor: mine ? theme.ink : theme.ink + "0C",
                 }}
               >
-                <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
+                {attachment?.tag && (
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={`Open ${attachment.tag.subject}`}
+                    onPress={() =>
+                      attachment.tag && offerLink({ kind: "conversation", id: attachment.tag.id })
+                    }
+                    style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 }}
+                  >
+                    <Icon name="mail" size={16} color={theme.canvas} />
+                    <Text
+                      numberOfLines={2}
+                      style={{ color: theme.canvas, flexShrink: 1, fontWeight: "600" }}
+                    >
+                      {attachment.tag.subject}
+                    </Text>
+                  </Pressable>
+                )}
+                {!!body && (
+                  <MessageBody text={body} mine={mine} color={mine ? theme.canvas : theme.ink} />
+                )}
                 {destination && (
                   <Pressable
                     accessibilityRole="link"
@@ -373,7 +462,7 @@ function Conversation({ focused }: { focused: boolean }) {
             </View>
           );
         })}
-        {ready && (
+        {ready && !workspace && (
           <View
             style={{
               gap: 4,
@@ -439,7 +528,14 @@ function Conversation({ focused }: { focused: boolean }) {
             ))}
           </View>
         )}
-        {ready && (latest.thinking || !!latest.queued) && (
+        {ready && workspace && !!latest.queued && (
+          <WorkspaceChatQueue
+            workspace="Mail"
+            needsSetup={latest.upkeepConnected === false}
+            onSetup={() => router.push("/mail/managed?view=automation")}
+          />
+        )}
+        {ready && !workspace && (latest.thinking || !!latest.queued) && (
           <AgentWaitStatus
             thinking={latest.thinking}
             nextCheck={latest.thinking ? null : nextAgentCheckLabel(latest.nextCheckAt, timeZone)}
@@ -457,7 +553,7 @@ function Conversation({ focused }: { focused: boolean }) {
           backgroundColor: linked ? theme.canvas : undefined,
         }}
       >
-        {ready && (decision || draft.decision) && (
+        {ready && !draft.conversation && (decision || draft.decision) && (
           <Pressable
             accessibilityRole="button"
             aria-expanded={linked}
@@ -475,12 +571,15 @@ function Conversation({ focused }: { focused: boolean }) {
               alignItems: "center",
             }}
           >
+            <Icon name="hand" size={16} color={theme.information} />
             <Text numberOfLines={1} style={{ flex: 1, color: theme.information, fontSize: 13 }}>
-              {decision
-                ? decision.count === 1
-                  ? "1 item needs your decision"
-                  : decision.count + " items need your decision"
-                : "Clear previous decision"}
+              {linked && draft.decision
+                ? draft.decision.label
+                : decision
+                  ? decision.count === 1
+                    ? "1 item needs your decision"
+                    : decision.count + " items need your decision"
+                  : "Clear previous decision"}
             </Text>
             <View style={{ transform: [{ rotate: linked ? "-90deg" : "90deg" }] }}>
               <Icon name="chevron" size={14} color={theme.secondary} />
@@ -488,13 +587,15 @@ function Conversation({ focused }: { focused: boolean }) {
           </Pressable>
         )}
         {ready && (
-          <Collapsible expanded={linked || !decision}>
+          <Collapsible expanded={!draft.conversation && (linked || !decision)}>
             <ScrollView
               style={{ flexGrow: 0, flexShrink: 1 }}
               keyboardShouldPersistTaps="handled"
               {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
             >
               <FinanceDecisions
+                workspace={workspace}
+                preferredMailThread={taggedThread}
                 replyRef={currentDecision}
                 onDecision={setDecision}
                 joined={linked}
@@ -502,37 +603,86 @@ function Conversation({ focused }: { focused: boolean }) {
             </ScrollView>
           </Collapsible>
         )}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-end",
-            gap: 8,
-            borderRadius: 14,
-            backgroundColor: theme.surface,
-            padding: 6,
-          }}
-        >
-          <DraftInput
-            value={draft.text}
-            enabled={!!ready && !sending}
-            submit={() => void send()}
-            change={change}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            disabled={!ready || sending || !draft.text.trim()}
-            onPress={() => void send()}
+        <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
+          {(draft.conversation || (linked && draft.decision)) && (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, gap: 6 }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  draft.conversation ? "Remove attached conversation" : "Remove attached decision"
+                }
+                disabled={sending || !!draft.attempt}
+                onPress={() => (draft.conversation ? buffer.attach(null) : buffer.link(null))}
+                style={{
+                  maxWidth: 260,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  borderRadius: 14,
+                  paddingHorizontal: 10,
+                  minHeight: 30,
+                  backgroundColor:
+                    (draft.conversation
+                      ? workspaceColor(theme, "mail")
+                      : (decision?.color ?? theme.information)) + "20",
+                }}
+              >
+                <Icon
+                  name={draft.conversation ? "mail" : "hand"}
+                  size={14}
+                  color={
+                    draft.conversation
+                      ? workspaceColor(theme, "mail")
+                      : (decision?.color ?? theme.information)
+                  }
+                />
+                <Text
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, fontSize: 13, fontWeight: "600", color: theme.ink }}
+                >
+                  {draft.conversation?.subject ?? draft.decision?.label}
+                </Text>
+                <Icon name="cancel" size={12} color={theme.secondary} />
+              </Pressable>
+            </ScrollView>
+          )}
+          <View
             style={{
-              width: 44,
-              height: 44,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: ready && !sending && draft.text.trim() ? 1 : 0.45,
+              flexDirection: "row",
+              alignItems: "flex-end",
+              gap: 8,
+              borderRadius: 14,
+              backgroundColor: theme.surface,
+              minHeight: 44,
             }}
           >
-            <Icon name="send" color={theme.ink} size={26} filled />
-          </Pressable>
+            <DraftInput
+              value={draft.text}
+              enabled={!!ready && !sending}
+              submit={() => void send()}
+              change={change}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send message"
+              disabled={!ready || sending || (!draft.text.trim() && !draft.conversation)}
+              onPress={() => void send()}
+              style={{
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: ready && !sending && (draft.text.trim() || draft.conversation) ? 1 : 0.45,
+              }}
+            >
+              <Icon name="send" color={theme.ink} size={26} filled />
+            </Pressable>
+          </View>
         </View>
       </View>
       {latest && !latest.ready && !history.isError && (

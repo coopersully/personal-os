@@ -602,7 +602,7 @@ export function createFinanceMaintenanceService({
   }
 
   async function dispatchRun(runId: string): Promise<FinanceMaintenanceRun | null> {
-    const claim = await maintenance.claim(runId);
+    const claim = await maintenance.claim(runId, "finances");
     if (!claim) return null;
     const { claimId, run } = claim;
     const executionFence =
@@ -1274,8 +1274,11 @@ export function createFinanceMaintenanceService({
       return { attempted: due.length, claimed: runs.length, runs };
     },
     dispatchRun,
-    getRun(userId: string, runId: string) {
-      return maintenance.getOwnedRun(userId, runId);
+    async getRun(userId: string, runId: string) {
+      const run = await maintenance.getOwnedRun(userId, runId);
+      if (run.domain !== "finances")
+        throw new AppError("not_found", "Finance maintenance run not found.");
+      return run;
     },
     async startOrResume(userId: string, scope: MaintenanceScope): Promise<FinanceMaintenanceRun> {
       const observed = await currentStatus(userId, scope);

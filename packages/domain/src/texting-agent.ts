@@ -105,7 +105,12 @@ export type TextingAgentClaim = {
   run: TextingAgentRun;
   pendingWork: { runId: string; item: TextingAgentWork }[];
   nextPendingWorkCursor: z.infer<typeof textingAgentWorkCursorSchema> | null;
-  messages: { id: string; text: string; occurredAt: string }[];
+  messages: {
+    id: string;
+    text: string;
+    occurredAt: string;
+    workspaces?: z.infer<typeof textWorkspaceSchema>[];
+  }[];
   instructions: string;
 };
 

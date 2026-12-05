@@ -49,7 +49,7 @@ export type MailApiClient = {
   createMailRule(input: CreateMailRuleInput): Promise<MailRule>;
   deleteMailDraft(id: string): Promise<void>;
   getMailThread(id: string): Promise<MailThread>;
-  listMailMessages(threadId: string): Promise<MailMessage[]>;
+  listMailMessages(threadId: string, format?: "rich"): Promise<MailMessage[]>;
   listMailDrafts(): Promise<MailDraft[]>;
   listMailRules(): Promise<MailRule[]>;
   getMailSetupContext(): Promise<MailSetupContext>;
@@ -142,9 +142,9 @@ export function createMailApiClient(
       const response = await request<{ setup: MailSetupContext }>("/v1/mail/setup-context");
       return response.setup;
     },
-    async listMailMessages(threadId) {
+    async listMailMessages(threadId, format) {
       const response = await request<{ messages: MailMessage[] }>(
-        `/v1/mail/threads/${encodeURIComponent(threadId)}/messages`,
+        `/v1/mail/threads/${encodeURIComponent(threadId)}/messages${format === "rich" ? "?format=rich" : ""}`,
       );
       return response.messages;
     },

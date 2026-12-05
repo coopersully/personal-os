@@ -59,6 +59,7 @@ const expoPaths = new Set([
   "/agent-chat",
   "/finances/decisions",
   "/mail/decisions",
+  "/mail/managed",
   "/tasks/decisions",
   "/calendar/decisions",
 ]);

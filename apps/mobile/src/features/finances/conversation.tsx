@@ -3,6 +3,7 @@ import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
 import { agentMessageText } from "../../components/agent-message-text";
+import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme } from "../../theme";
 import { ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
@@ -230,6 +231,9 @@ export function Conversation() {
               })}
               {!messages.length && (
                 <Copy secondary>Your Finance conversation will appear here.</Copy>
+              )}
+              {messages.at(-1)?.authorKind === "user" && (
+                <WorkspaceChatQueue workspace="Finances" />
               )}
             </ScrollView>
           </ReadState>

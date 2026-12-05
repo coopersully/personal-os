@@ -13,6 +13,7 @@ import {
   mailRuleWorkItems,
   mailSnoozes,
   mailThreads,
+  managedMailDecisions,
 } from "@personal-os/database";
 import type {
   ActivateMailRuleInput,
@@ -45,7 +46,20 @@ import {
   matchesMailRule,
   resolveStoredMailRule,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import {
   type ConnectedMailGateway,
@@ -55,6 +69,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
 import {
   auditAttentionItemMetadata,
@@ -85,6 +100,13 @@ export function createMailService({
   now: () => Date;
   reviewSigningKey: string;
 }) {
+  async function managedDraft(userId: string, id: string, executor: Pick<Database, "select"> = db) {
+    const [record] = await executor
+      .select({ id: managedMailDecisions.threadId })
+      .from(managedMailDecisions)
+      .where(and(eq(managedMailDecisions.userId, userId), eq(managedMailDecisions.draftId, id)));
+    return !!record;
+  }
   function previewFingerprint(
     preview: Omit<MailRulePreview, "fingerprint">,
     reviewedAt = preview.previewedAt,
@@ -404,6 +426,22 @@ export function createMailService({
             "The mail conversation changed while the provider update was in progress.",
           );
         }
+        // A read receipt advances the thread revision without changing the evidence.
+        // Carry only cards still bound to the exact revision that this write replaced.
+        if (input.unread !== undefined && input.starred === undefined && !input.mailboxIds) {
+          await transaction
+            .update(managedMailDecisions)
+            .set({
+              card: sql`jsonb_set(${managedMailDecisions.card}, '{sourceThreadRevision}', to_jsonb(${updatedAt.toISOString()}::text))`,
+            })
+            .where(
+              and(
+                eq(managedMailDecisions.threadId, id),
+                eq(managedMailDecisions.userId, userId),
+                sql`${managedMailDecisions.card}->>'sourceThreadRevision' = ${before.updatedAt.toISOString()}`,
+              ),
+            );
+        }
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "mail.thread.updated",
@@ -493,8 +531,36 @@ export function createMailService({
         sql`${mailThreads.remoteMailboxIds} @> ${JSON.stringify([mailbox.remoteMailboxId])}::jsonb`,
       );
     }
-    if (query.mailboxRole) {
+    if (query.listId) {
       conditions.push(sql`exists (
+        select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
+        join mail_messages m on m.id=links.message_id
+        join calendar_accounts a on a.id=${mailThreads.accountId} and a.user_id=l.user_id and a.mail_enabled
+        where l.id=${query.listId} and l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
+          and (l.expires_at is null or l.expires_at > ${now()})
+      )`);
+    }
+    if (query.mailboxRole === "inbox" && !query.query && !query.listId) {
+      conditions.push(sql`not exists (
+        select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
+        join mail_messages m on m.id=links.message_id
+        where l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
+          and (l.kind='waiting' or exists (
+            select 1 from managed_mail_decisions d where d.thread_id=m.thread_id and d.user_id=l.user_id
+            and d.card->>'category'=l.quiet_category and d.card->>'consequential'='false'
+            and d.card->>'sourceMessageId'=m.id::text
+          ))
+          and (l.expires_at is null or l.expires_at > ${now()})
+          and not exists (
+            select 1 from mail_messages newer
+            join calendar_accounts account on account.id=${mailThreads.accountId}
+            where newer.thread_id=m.thread_id and (newer.received_at,newer.id)>(m.received_at,m.id)
+            and (l.kind<>'waiting' or lower(newer.from_address->>'address') is distinct from lower(account.email))
+          )
+      )`);
+    }
+    if (query.mailboxRole) {
+      const folderMatch = sql`exists (
           select 1 from ${mailboxes}
           inner join ${calendarAccounts}
             on ${calendarAccounts.id} = ${mailboxes.accountId}
@@ -504,12 +570,22 @@ export function createMailService({
             and ${mailboxes.role} = ${query.mailboxRole}
             and ${mailboxes.deletedAt} is null
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
-        )`);
+        )`;
+      // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
+      conditions.push(
+        query.mailboxRole === "archive"
+          ? sql`(
+        (${mailThreads.provider} = 'google' and not (${mailThreads.remoteMailboxIds} ?| array['INBOX','SPAM','TRASH','DRAFT','SENT','SCHEDULED']))
+        or (${mailThreads.provider} <> 'google' and ${folderMatch})
+      )`
+          : folderMatch,
+      );
     }
     return conditions;
   }
 
   return {
+    managed: createManagedMailService(db, now),
     async searchReceiptCandidates(
       userId: string,
       input: { amount: number; from: string; merchant: string; to: string },
@@ -619,6 +695,8 @@ export function createMailService({
         .where(and(eq(mailDrafts.id, id), eq(mailDrafts.userId, userId)))
         .limit(1);
       if (!before) throw new AppError("not_found", "The Mail draft was not found.");
+      if (await managedDraft(userId, id))
+        throw new AppError("conflict", "Edit this reply from its Mail decision.");
       if (before.sendStatus !== "draft" || before.sentAt) {
         throw new AppError("conflict", "This Mail draft is no longer editable.");
       }
@@ -704,6 +782,8 @@ export function createMailService({
     },
 
     async deleteDraft(userId: string, id: string): Promise<void> {
+      if (await managedDraft(userId, id))
+        throw new AppError("conflict", "Dismiss this reply from its Mail decision.");
       const [deleted] = await db
         .delete(mailDrafts)
         .where(
@@ -794,6 +874,7 @@ export function createMailService({
       const claimId = randomUUID();
       const claimedAt = now();
       await db.transaction(async (tx) => {
+        await verifyManagedMailSend(tx, context.principal, input.draftId, input.confirmedUpdatedAt);
         await tx
           .select({ id: mailDrafts.id })
           .from(mailDrafts)
@@ -991,6 +1072,11 @@ export function createMailService({
         if (draft.sendStatus !== "reconcile" && !staleSending) {
           throw new AppError("conflict", "This draft has no uncertain delivery to reconcile.");
         }
+        if (context.principal.actorType !== "user" && (await managedDraft(userId, id, transaction)))
+          throw new AppError(
+            "forbidden",
+            "Only the owner can reconcile delivery of a decision reply.",
+          );
         const reconciledAt = now();
         const [reconciled] = await transaction
           .update(mailDrafts)
@@ -1925,9 +2011,19 @@ export function createMailService({
         size: bytes.length,
       };
     },
-    async listMessages(userId: string, threadId: string): Promise<MailMessage[]> {
+    async listMessages(
+      userId: string,
+      threadId: string,
+      rich = false,
+      agentRead = false,
+    ): Promise<MailMessage[]> {
       const records = await db
-        .select({ message: mailMessages })
+        .select({
+          ...getTableColumns(mailMessages),
+          accountId: mailThreads.accountId,
+          remoteThreadId: mailThreads.remoteThreadId,
+          bodyHtml: rich ? mailMessages.bodyHtml : sql<null>`null`,
+        })
         .from(mailMessages)
         .innerJoin(mailThreads, eq(mailMessages.threadId, mailThreads.id))
         .where(
@@ -1946,7 +2042,40 @@ export function createMailService({
           .limit(1);
         if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
       }
-      return records.map(({ message }) => ({
+      const first = records[0];
+      const missing = rich ? records.filter((m) => m.bodyHtml === null) : [];
+      if (first && missing.length && gateway.readOriginalBodies) {
+        // Older imports stored only the text alternative. A provider outage still permits reading it.
+        const bodies = await gateway
+          .readOriginalBodies(userId, first.accountId, first.remoteThreadId)
+          .catch(() => null);
+        if (bodies) {
+          await db.transaction(async (tx) => {
+            for (const message of missing) {
+              const original = bodies.get(message.remoteMessageId);
+              if (original === undefined) continue;
+              await tx
+                .update(mailMessages)
+                .set({ bodyHtml: original })
+                .where(and(eq(mailMessages.id, message.id), isNull(mailMessages.bodyHtml)));
+              message.bodyHtml = original;
+            }
+          });
+        }
+      }
+      if (agentRead && first) {
+        await db
+          .update(mailThreads)
+          .set({ agentSeenAt: sql`now()` })
+          .where(
+            and(
+              eq(mailThreads.userId, userId),
+              eq(mailThreads.id, threadId),
+              isNull(mailThreads.deletedAt),
+            ),
+          );
+      }
+      const messages: MailMessage[] = records.map((message) => ({
         attachments: message.attachments,
         bodyText: message.bodyText,
         cc: message.cc,
@@ -1959,6 +2088,22 @@ export function createMailService({
         threadId: message.threadId,
         to: message.to,
       }));
+      if (rich) {
+        // Preserve the plain alternative for every message. Spend the remaining mobile
+        // response budget on the newest rich bodies, including their JSON escaping.
+        let remaining = 2_000_000 - JSON.stringify({ messages }).length;
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const html = records[i]?.bodyHtml;
+          const message = messages[i];
+          if (!html || !message) continue;
+          const cost = ',"bodyHtml":'.length + JSON.stringify(html).length;
+          if (cost <= remaining) {
+            message.bodyHtml = html;
+            remaining -= cost;
+          }
+        }
+      }
+      return messages;
     },
 
     async listMailboxes(userId: string): Promise<Mailbox[]> {

@@ -1477,3 +1477,9 @@ the user's default time zone. Existing record timestamps remain instants when ed
 Follow [Mobile forms](mobile-forms.md) for the shared row anatomy, alignment, spacing,
 section structure, entity identity and scan/navigation rules. Fields stay visible in named
 sections; do not hide ordinary or optional form fields behind Show more/More details controls.
+
+### Dropdowns and chat attachments
+
+Keep each menu choice on one line. Use a short verb for an action or a recognizable name for a destination. Add an icon when it helps distinguish choices. Align icons and account avatars in equal-width slots, keep avatars round, and truncate long account names at the end. Preserve the full name for accessibility.
+
+Place chat attachments in one horizontally scrolling row of removable badges inside the composer, above the text. Use the source workspace color alongside an icon and label. Keep an empty composer one input row tall.

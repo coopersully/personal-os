@@ -198,6 +198,9 @@ importers:
       '@personal-os/client-features':
         specifier: workspace:*
         version: link:../../packages/client-features
+      '@personal-os/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@personal-os/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -343,6 +346,9 @@ importers:
       '@personal-os/client-features':
         specifier: workspace:*
         version: link:../../packages/client-features
+      '@personal-os/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@personal-os/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -541,6 +547,8 @@ importers:
       drizzle-kit:
         specifier: ^0.31.4
         version: 0.31.10
+
+  packages/design-tokens: {}
 
   packages/domain:
     dependencies:

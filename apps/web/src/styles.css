@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "./features/public-site/documents.css";
+@import "@personal-os/design-tokens/task-row.css";
 
 @custom-variant dark (&:is(.dark *));
 

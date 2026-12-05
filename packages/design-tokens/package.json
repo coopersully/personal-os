@@ -1,0 +1,15 @@
+{
+  "name": "@personal-os/design-tokens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./task-row": "./src/generated/task-row.ts",
+    "./task-row.css": "./src/generated/task-row.css"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "check": "node scripts/generate.mjs --check",
+    "typecheck": "tsc --noEmit"
+  }
+}

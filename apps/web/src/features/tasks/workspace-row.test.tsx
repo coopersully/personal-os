@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { taskRowCssVariables } from "@personal-os/design-tokens/task-row";
+import { taskRowCssVariables } from "@personal-os/design-tokens/web";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach } from "vitest";

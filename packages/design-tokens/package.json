@@ -4,12 +4,16 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./task-row": "./src/generated/task-row.ts",
-    "./task-row.css": "./src/generated/task-row.css"
+    "./native": "./src/generated/native.ts",
+    "./web": "./src/generated/web.ts",
+    "./web.css": "./src/generated/web.css"
   },
   "scripts": {
     "generate": "node scripts/generate.mjs",
     "check": "node scripts/generate.mjs --check",
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "style-dictionary": "5.8.0"
   }
 }

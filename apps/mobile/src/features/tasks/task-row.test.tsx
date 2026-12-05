@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { taskRowColors } from "@personal-os/design-tokens/task-row";
+import { taskRowColors } from "@personal-os/design-tokens/native";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";

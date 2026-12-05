@@ -1,4 +1,4 @@
-import { type PropsWithChildren, type ReactNode, useState } from "react";
+import { type PropsWithChildren, type ReactNode, type Ref, useState } from "react";
 
 // Accessible event adapter for application behavior tests, not native layout/glass assertions.
 type Props = PropsWithChildren<{
@@ -44,7 +44,9 @@ export function Pressable({
   accessibilityRole,
   accessibilityState,
   style,
+  ref,
 }: Props & {
+  ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
   onLongPress?: (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
   onHoverIn?: () => void;
@@ -62,6 +64,7 @@ export function Pressable({
   };
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={accessibilityLabel}
       {...semantics}

@@ -79,6 +79,23 @@ their fragment, invalid ones as their recovery, and unmodeled or view-state form
 written. `staleDestinationRecovery` sends a 403, 404 or 410 record to the same view without the
 record, with a notice.
 
+## Tasks pilot
+
+Today → open task → complete → return (NOH-146) runs on both clients against
+`@personal-os/client-features/tasks`. Genuinely shared: the destination parser and return/stale
+recovery (`parseTaskDestination`, `taskDestinationReturnHref`, `staleTaskDestinationRecovery`),
+the scoped read and completion command with reread reconciliation (`completeTaskCommand`,
+`reconcileTaskCompletion`), the cache plan, and the row tokens. Each app still owns a thin
+`useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`,
+`apps/web/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
+guards against a replaced account and remembers an unknown result so the next attempt rereads
+first; the outcome-to-copy mapping is duplicated and is the next candidate to lift. Platform-specific:
+the Expo ten-second Undo and Today query keys, Expo Router's back-or-replace exit
+(`editor-return.ts`), the Expo editor's load-failure recovery, keyboard focus return (row refs and
+`useFocusEffect` on Expo web; `focus-return.ts` with the dialog's `onCloseAutoFocus` on Vite web),
+and the Vite dialog, which edits an in-memory record and therefore meets a deleted task at
+completion (`missing`) rather than at load.
+
 ## Browser route and release matrix
 
 Use this table when choosing which screen to edit. **Local** means the browser opened from

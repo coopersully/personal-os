@@ -1,13 +1,14 @@
 import { applyScopedCachePlan } from "@personal-os/client-features/query";
 import {
   isTaskQueryKeyInScope,
+  sameTaskQueryScope,
   type TaskCachePlan,
   type TaskQueryScope,
   taskQueryScope,
 } from "@personal-os/client-features/tasks";
 import type { User } from "@personal-os/domain";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { api } from "../../api";
 import { currentApiOrigin } from "../../api-origin";
 import { appClientSession } from "../../lib/query-client";
@@ -62,4 +63,19 @@ export async function discardTaskScope(queryClient: QueryClient, scope: TaskQuer
     isTaskQueryKeyInScope(queryKey, scope);
   await queryClient.cancelQueries({ predicate });
   queryClient.removeQueries({ predicate });
+}
+
+/**
+ * Drops the previous account's or server's shared task reads once the scope changes, so a
+ * late response or cached record from account A never renders for account B.
+ */
+export function useDiscardReplacedTaskScope(scope: TaskQueryScope | null) {
+  const queryClient = useQueryClient();
+  const previous = useRef(scope);
+  useEffect(() => {
+    const replaced = previous.current;
+    previous.current = scope;
+    if (replaced && !sameTaskQueryScope(replaced, scope))
+      void discardTaskScope(queryClient, replaced);
+  }, [queryClient, scope]);
 }

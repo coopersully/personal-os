@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { defaultTodayComposition, resolveTodayDashboard } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TodayHome from "../../app/(workspaces)/index";
@@ -12,6 +12,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
   push: vi.fn(),
+  focus: (() => undefined) as () => undefined | (() => void),
   refresh: vi.fn(),
   location: vi.fn(),
   hero: vi.fn(),
@@ -47,7 +48,14 @@ vi.mock("react-native", async () => {
   };
 });
 vi.mock("react-native-svg", () => ({ default: "svg", Circle: "circle" }));
-vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
+vi.mock("expo-router", () => ({
+  router: { push: h.push },
+  Stack: { Screen: () => null },
+  // Each call registers the screen's focus callback; tests run it to simulate returning.
+  useFocusEffect: (callback: () => undefined | (() => void)) => {
+    h.focus = callback;
+  },
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, onScroll }: PropsWithChildren<{ onScroll?: (event: unknown) => void }>) => (
@@ -674,4 +682,41 @@ it("distinguishes loading and unavailable spending from a zero total", () => {
   fireEvent.click(screen.getByRole("button", { name: "This week" }));
   expect(screen.getByText("Spending unavailable")).toBeVisible();
   expect(screen.queryByText("No category spending this week.")).toBeNull();
+});
+
+it("returns browser keyboard focus to the Today row that opened a task, or the row in its place", async () => {
+  const row = (id: string, title: string) => ({
+    kind: "task",
+    readOnly: false,
+    relevantAt: null,
+    record: { id, title, dueAt: null, priority: "medium", lifecycle: "open" },
+  });
+  h.data = {
+    ...data(),
+    tasks: query({ items: [row("first", "Pay rent"), row("second", "Book dentist")], total: 2 }),
+  };
+  const view = render(<TodayHome />);
+  fireEvent.click(screen.getByRole("button", { name: /Open task: Pay rent/ }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { id: "first", kind: "task", from: "today", readOnly: "0" },
+  });
+  (document.activeElement as HTMLElement | null)?.blur();
+  h.focus();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Open task: Pay rent/ }),
+    ),
+  );
+
+  // The completed task left Today, so focus lands on the row that took its place.
+  fireEvent.click(screen.getByRole("button", { name: /Open task: Pay rent/ }));
+  h.data = { ...data(), tasks: query({ items: [row("second", "Book dentist")], total: 1 }) };
+  view.rerender(<TodayHome />);
+  h.focus();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Open task: Book dentist/ }),
+    ),
+  );
 });

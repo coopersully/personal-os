@@ -106,6 +106,50 @@ dashboard card, opens a task from Today and returns, and records a decision defe
 through the real API. The test has no Claude dependency. `pnpm test:e2e` continues
 to use the shipping web renderer.
 
+### Export host for browser acceptance
+
+`PERSONAL_OS_E2E_RENDERER=expo-export` runs Playwright against the static Expo web export
+instead of Vite or Metro. `e2e/serve.ts` starts the same PostgreSQL container, migrated
+archive, API and seeded QA accounts as the Vite suite, runs `export:web --clear` into
+`apps/mobile/dist`, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184`
+(API on 8807). Docker is required. The renderer-neutral journey is
+`e2e/release-host-journey.spec.ts`: sign in, open Today, load and reload
+`/settings?page=security` directly, then log out and confirm the session is gone.
+
+```sh
+pnpm exec playwright test e2e/release-host-journey.spec.ts             # Vite
+PERSONAL_OS_E2E_RENDERER=expo-export \
+  pnpm exec playwright test e2e/release-host-journey.spec.ts           # Expo export
+```
+
+Set `PERSONAL_OS_E2E_EXPORT_DIR=<dir>` to serve an existing export without rebuilding.
+That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` set
+to the harness origin. Any other spec can run with the same variable. Specs that branch on
+`renderer !== "vite"` treat the export like Metro.
+
+The host mirrors `deploy/nginx.conf` behind `deploy/mac-mini/gateway.conf`. HTML and
+unknown paths return `index.html` with `Cache-Control: no-cache`. `/assets/`, `/skills/`
+and `/_expo/` files are `public, max-age=31536000, immutable`, and a missing file there is
+a real 404. MIME types come from the nginx 1.29 image, so `.js` is
+`application/javascript` and `.webmanifest`/`.ttf` are `application/octet-stream`. The
+apple-app-site-association file is JSON, `/health/live` is answered locally, and responses
+carry the gateway's `nosniff` and `no-referrer` headers. A spec test asserts these rules.
+
+Deliberate differences from production, for the performance and public delivery work:
+
+- `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
+  calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
+- Production nginx has no `/_expo/` location. Missing hashed bundles there would return the
+  HTML shell. Add an immutable `try_files $uri =404` location before shipping the export.
+- Every production location sets `add_header`, which replaces the server-level list.
+  `Permissions-Policy` is therefore never sent, and the harness omits it too.
+- No TLS, HSTS, compression, ETag or Cloudflare edge. Transfer and timing figures from this
+  host are not production figures.
+- The export has no generated public documents (`/privacy/`, `/docs/…`) or agent skill
+  files. Those remain Vite-owned, so public-documentation specs cannot pass on this host yet.
+- The export registers its service worker. Each Playwright test uses a fresh context, so
+  no worker or cache carries over between tests.
+
 ## Remaining phases
 
 Each phase is its own PR and keeps Vite working until the cutover phase.

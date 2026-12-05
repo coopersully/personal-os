@@ -119,7 +119,7 @@ export type RequestLog = TransportDiagnostics & {
   nextSyncAt?: string | null;
   notificationDisposition?: "accepted" | "duplicate" | "rejected" | undefined;
   path: string;
-  provider?: Extract<CalendarProvider, "google" | "icloud"> | "plaid" | "x";
+  provider?: Extract<CalendarProvider, "google" | "icloud"> | "imap" | "plaid" | "x";
   renewalLagMs?: number | undefined;
   requestId: string;
   status: number;

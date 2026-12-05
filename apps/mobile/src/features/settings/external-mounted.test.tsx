@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -47,6 +48,8 @@ const h = vi.hoisted(() => ({
     syncConnector: vi.fn(),
     selectXBookmarkFolder: vi.fn(),
     connectICloud: vi.fn(),
+    connectImap: vi.fn(),
+    testImapConnection: vi.fn(),
     startTextingVerification: vi.fn(),
     checkTextingVerification: vi.fn(),
     saveNotificationPreferences: vi.fn(),
@@ -711,6 +714,43 @@ it("keeps an actual pending iCloud submission guarded until the server confirms 
   await act(async () => finish({ accountId: "icloud", email: "alex@icloud.com" }));
   await waitFor(() => expect(screen.queryByLabelText("App-specific password")).toBeNull());
   expect(h.success).toHaveBeenCalledWith("iCloud connection confirmed", { id: "external-toast" });
+});
+it("tests and connects an IMAP mailbox with Sonner results and no inline result copy", async () => {
+  h.api.testImapConnection.mockResolvedValueOnce(undefined);
+  h.api.connectImap.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "unprocessable",
+      details: { code: "imap_mail_authorization_failed" },
+      message: "The mail server authorization is no longer valid.",
+      status: 422,
+    }),
+  );
+  show(<ConnectionsSettingsScreen />);
+  fireEvent.click(await screen.findByText("Connect other mailbox"));
+  expect(screen.getByText("Create a Fastmail app password")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "Alex@Fastmail.com" } });
+  fireEvent.change(screen.getByLabelText("App password"), { target: { value: "app-pass" } });
+  fireEvent.click(screen.getByText("Test connection"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Signed in to IMAP and SMTP", { id: "external-toast" }),
+  );
+  expect(h.loading).toHaveBeenCalledWith("Testing mail server…");
+  expect(h.api.testImapConnection).toHaveBeenCalledWith({
+    appPassword: "app-pass",
+    email: "alex@fastmail.com",
+    imap: { host: "imap.fastmail.com", port: 993, security: "tls" },
+    preset: "fastmail",
+    smtp: { host: "smtp.fastmail.com", port: 465, security: "tls" },
+  });
+  fireEvent.click(screen.getByText("Connect mailbox"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("The mail server authorization is no longer valid.", {
+      id: "external-toast",
+    }),
+  );
+  expect(screen.queryByText("Signed in to IMAP and SMTP")).toBeNull();
+  expect(screen.queryByText("The mail server authorization is no longer valid.")).toBeNull();
+  expect(screen.getByLabelText("App password")).toBeTruthy();
 });
 it("shows provider unavailability without sending and requires named confirmation for active destination disconnect", async () => {
   h.resources.texting = { ...disconnected(), providerReady: false };

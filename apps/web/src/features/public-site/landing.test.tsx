@@ -1,41 +1,60 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
 import { ProductLanding } from "./landing.js";
 
-it("keeps scenery static until an interactive pause control can mount", () => {
+it("renders four working guide links before JavaScript loads", () => {
   const html = renderToStaticMarkup(
     <MemoryRouter>
       <ProductLanding />
     </MemoryRouter>,
   );
-  const document = new DOMParser().parseFromString(html, "text/html");
-  expect(document.querySelector(".public-hero")?.getAttribute("data-motion-ready")).toBe("false");
-  expect(document.querySelector('button[aria-label="pause scenery"]')?.hasAttribute("hidden")).toBe(
-    true,
-  );
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const links = doc.querySelectorAll('nav[aria-label="Workspace guides"] a');
+  expect(Array.from(links, (a) => a.getAttribute("href"))).toEqual([
+    "/docs/tasks/",
+    "/docs/mail/",
+    "/docs/calendar/",
+    "/docs/finances/",
+  ]);
 });
 
-it("lets the visitor pause and resume scenery with a clearly named toggle", () => {
-  const { container } = render(
+it("switches the visible screen, guide link and named example with the keyboard", async () => {
+  const user = userEvent.setup();
+  render(
     <MemoryRouter>
       <ProductLanding />
     </MemoryRouter>,
   );
-  const hero = container.querySelector(".public-hero");
-  const pause = screen.getByRole("button", { name: "pause scenery" });
-  expect(pause).toBeVisible();
-  expect(pause).not.toHaveAttribute("aria-pressed");
-  expect(hero).toHaveAttribute("data-motion-ready", "true");
-  fireEvent.click(pause);
-  const resume = screen.getByRole("button", { name: "resume scenery" });
-  expect(resume).not.toHaveAttribute("aria-pressed");
-  expect(resume).toHaveAttribute("title", "resume scenery");
-  expect(hero).toHaveAttribute("data-scenery-paused", "true");
-  fireEvent.click(resume);
-  expect(screen.getByRole("button", { name: "pause scenery" })).not.toHaveAttribute("aria-pressed");
-  expect(hero).toHaveAttribute("data-scenery-paused", "false");
+  act(() => screen.getByRole("tab", { name: "tasks" }).focus());
+  await user.keyboard("{ArrowRight}");
+  const panel = within(screen.getByRole("tabpanel", { name: "mail" }));
+  expect(panel.getByText("Rowan")).toBeVisible();
+  expect(panel.getByRole("link", { name: "mail guide" })).toHaveAttribute("href", "/docs/mail/");
+});
+
+it("opens the native workspace and sends or defers a sample cinema reply", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter>
+      <ProductLanding />
+    </MemoryRouter>,
+  );
+  expect(screen.getByTitle("Premiere night task workspace")).toHaveAttribute(
+    "src",
+    "/previews/tasks/index.html",
+  );
+  const card = within(screen.getByRole("region", { name: "You set the access." }));
+  await user.click(card.getByRole("button", { name: "Write my own" }));
+  expect(card.getByRole("button", { name: "Send reply" })).toBeDisabled();
+  await user.type(card.getByRole("textbox", { name: "Your reply" }), "Friday works.");
+  await user.click(card.getByRole("button", { name: "Send reply" }));
+  expect(card.getByText("Friday works.")).toBeVisible();
+  await user.click(card.getByRole("button", { name: "Try again" }));
+  await user.click(card.getByRole("button", { name: "Tomorrow" }));
+  expect(card.getByText("Deferred until tomorrow in preview")).toBeVisible();
 });

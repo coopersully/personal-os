@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import orb from "../../../assets/welcome-orb.png";
+import mark from "../../../assets/icon.png";
 import { GlassButton } from "../../components/glass-button";
 import { useTheme } from "../../theme";
 import { tourTitles, WorkspaceTour } from "./workspace-tour";
@@ -35,13 +35,12 @@ export function WorkspaceTourScreen({
     );
   }, [page]);
   return (
-    <View style={{ flex: 1, backgroundColor: "#56baff", paddingTop: insets.top }}>
-      <Stack.Screen options={{ statusBarStyle: "dark" }} />
+    <View style={{ flex: 1, backgroundColor: t.canvas, paddingTop: insets.top }}>
+      <Stack.Screen options={{ statusBarStyle: t.dark ? "light" : "dark" }} />
       <View
         testID="tour-header"
         style={[s.header, { paddingLeft: 20 + insets.left, paddingRight: 20 + insets.right }]}
       >
-        <Image accessible={false} source={orb} style={s.orb} />
         {page > 0 && (
           <GlassButton
             label="Previous preview"
@@ -51,11 +50,12 @@ export function WorkspaceTourScreen({
           />
         )}
         <View style={{ flex: 1 }}>
-          <Text style={s.brand}>nohmi</Text>
-          <Text accessibilityRole="header" style={s.title}>
+          <Text style={[s.brand, { color: t.secondary }]}>nohmi</Text>
+          <Text accessibilityRole="header" style={[s.title, { color: t.ink }]}>
             {tourTitles[page]}
           </Text>
         </View>
+        <Image accessible={false} source={mark} style={s.mark} />
       </View>
       <View style={[s.panel, { backgroundColor: t.canvas }]}>
         <ScrollView
@@ -92,9 +92,9 @@ export function WorkspaceTourScreen({
           <Pressable
             accessibilityRole="button"
             onPress={last ? onFinish : () => setPage(page + 1)}
-            style={[s.control, { backgroundColor: "#005be6" }]}
+            style={[s.control, { backgroundColor: t.ink }]}
           >
-            <Text style={[s.label, { color: "white" }]}>{last ? finishLabel : "Next"}</Text>
+            <Text style={[s.label, { color: t.canvas }]}>{last ? finishLabel : "Next"}</Text>
           </Pressable>
         </View>
       </View>
@@ -110,9 +110,9 @@ const s = StyleSheet.create({
     gap: 12,
     overflow: "hidden",
   },
-  orb: { position: "absolute", right: 0, bottom: -40, width: 110, height: 110 },
-  brand: { color: "#244760", fontSize: 14, fontWeight: "700" },
-  title: { fontSize: 26, color: "#102d46", fontWeight: "700", letterSpacing: -0.8 },
+  mark: { width: 40, height: 40, borderRadius: 9 },
+  brand: { fontSize: 14, fontWeight: "700" },
+  title: { fontSize: 26, fontWeight: "700", letterSpacing: -0.8 },
   panel: { flex: 1, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden" },
   footer: {
     paddingHorizontal: 20,

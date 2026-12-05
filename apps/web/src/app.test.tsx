@@ -1931,6 +1931,14 @@ describe("Personal OS web app", () => {
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
   });
+  it("keeps the landing page on screen while the session check is still running", () => {
+    mocks.getMe.mockReturnValue(new Promise(() => {}));
+    setup("/");
+    expect(
+      screen.getByRole("heading", { name: "a little less to keep in your head." }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Opening nohmi")).not.toBeInTheDocument();
+  });
   it("renders the public landing page for a visitor after checking their session", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
     setup("/");

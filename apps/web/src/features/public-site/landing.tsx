@@ -42,6 +42,7 @@ export function ProductLanding() {
               device="laptop"
               alt="The Mail workspace on a laptop, with Finances on a tablet and Tasks on a phone."
               eager
+              priority
               className="site-stage__laptop"
             />
             <DeviceScreen
@@ -141,6 +142,7 @@ export function ProductLanding() {
             height={933}
             alt="A potter shapes the rim of a vessel on the wheel."
             loading="lazy"
+            decoding="async"
           />
           <figcaption>Saturday, 2:10 PM. Nothing needs you.</figcaption>
         </figure>

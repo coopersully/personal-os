@@ -10,6 +10,14 @@ const devices = {
   finances: "tablet",
 } as const satisfies Record<Workspace, Device>;
 
+// Intrinsic capture sizes reserve each screen's space before its image arrives.
+const captures = {
+  tasks: [390, 890],
+  mail: [1280, 720],
+  calendar: [1360, 680],
+  finances: [1080, 780],
+} as const satisfies Record<Workspace, readonly [number, number]>;
+
 /** A flat device drawn in CSS, so screens stay sharp at any size and need no frame artwork. */
 export function DeviceFrame({
   device,
@@ -38,6 +46,7 @@ export function DeviceScreen({
   device = devices[workspace],
   className,
   eager = false,
+  priority = false,
   children,
 }: {
   workspace: Workspace;
@@ -45,6 +54,7 @@ export function DeviceScreen({
   device?: Device;
   className?: string;
   eager?: boolean;
+  priority?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -56,7 +66,11 @@ export function DeviceScreen({
           className="device-screen__capture"
           src={`/brand/devices/${workspace}-premiere.jpg`}
           alt={alt}
+          width={captures[workspace][0]}
+          height={captures[workspace][1]}
+          decoding="async"
           loading={eager ? undefined : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
         />
       )}
     </DeviceFrame>

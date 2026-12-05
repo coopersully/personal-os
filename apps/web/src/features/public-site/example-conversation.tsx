@@ -1,23 +1,19 @@
 import { MessageBubble } from "../texting/message-bubble.js";
-import { ExamplePortrait, exampleAgents } from "./example-agents.js";
 
+const voices = { tasks: "Tasks", mail: "Mail", calendar: "Calendar", finances: "Finances" };
+
+/** Public examples speak as the workspace, the one voice a person sees in the product. */
 export function ExampleConversation({
   workspace,
   messages,
 }: {
-  workspace: keyof typeof exampleAgents;
+  workspace: keyof typeof voices;
   messages: readonly { human: boolean; text: string }[];
 }) {
-  const name = exampleAgents[workspace].name;
+  const name = voices[workspace];
   return (
     <div>
-      <div className="mb-4 flex items-center gap-3">
-        <ExamplePortrait workspace={workspace} />
-        <div>
-          <p className="font-semibold">{name}</p>
-          <p className="text-sm text-muted-foreground">example agent conversation</p>
-        </div>
-      </div>
+      <p className="site-label mb-4">{name} · example conversation</p>
       <ol
         aria-label="Example conversation"
         className="flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere]"

@@ -1,4 +1,9 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { createCacheBoundSession } from "@personal-os/client-features/query";
+import {
+  type ClientSessionController,
+  clientSessionScope,
+} from "@personal-os/client-features/session";
 import {
   type DefaultOptions,
   MutationCache,
@@ -10,7 +15,21 @@ import {
 // Native updater status belongs to the installation, not the signed-in server session.
 const isSessionQuery = (query: Query) => query.meta?.sessionIndependent !== true;
 
-export function createAppQueryClient(defaultOptions: DefaultOptions = {}) {
+const sessions = new WeakMap<QueryClient, ClientSessionController>();
+
+/**
+ * The shared session controller bound to an app QueryClient. Its current scope is the
+ * account and server scoped reads may populate; an ended scope's reads are cancelled
+ * and discarded. Undefined for clients not created by {@link createAppQueryClient}.
+ */
+export function appClientSession(client: QueryClient): ClientSessionController | undefined {
+  return sessions.get(client);
+}
+
+export function createAppQueryClient(
+  defaultOptions: DefaultOptions = {},
+  options: { origin?: () => string | null } = {},
+) {
   let sessionGeneration = 0;
   let sessionIdentity: unknown;
   const mutationSessions = new WeakMap<object, number>();
@@ -25,7 +44,10 @@ export function createAppQueryClient(defaultOptions: DefaultOptions = {}) {
         : deniedQuery
           ? [deniedQuery]
           : [];
-    if (error.status === 401) void client.cancelQueries({ predicate: isSessionQuery });
+    if (error.status === 401) {
+      session.reject();
+      void client.cancelQueries({ predicate: isSessionQuery });
+    }
     for (const query of deniedQueries) {
       query.setState({
         data: undefined,
@@ -49,6 +71,8 @@ export function createAppQueryClient(defaultOptions: DefaultOptions = {}) {
       },
     }),
   });
+  const session = createCacheBoundSession(client);
+  sessions.set(client, session);
   client.getQueryCache().subscribe((event) => {
     if (event.query.queryKey.length !== 1 || event.query.queryKey[0] !== "me") return;
     const data = event.type === "removed" ? undefined : event.query.state.data;
@@ -57,6 +81,12 @@ export function createAppQueryClient(defaultOptions: DefaultOptions = {}) {
     if (identity !== sessionIdentity) {
       sessionIdentity = identity;
       sessionGeneration += 1;
+      const scope = clientSessionScope({
+        accountId: typeof identity === "string" ? identity : null,
+        origin: options.origin?.() ?? null,
+      });
+      if (scope) session.confirm(scope);
+      else session.signOut();
     }
   });
   return client;

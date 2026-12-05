@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { mobileApiOrigin } from "./origin";
+import { bindForegroundRefresh } from "./query-lifecycle";
 import { createSession, type SessionState } from "./session";
 import { sessionStorage } from "./storage";
 
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       },
     }),
   );
+  useEffect(() => bindForegroundRefresh(), []);
   useEffect(() => {
     void session
       .restore()

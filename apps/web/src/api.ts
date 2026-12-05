@@ -1,6 +1,7 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
+import type { ClientTransport } from "@personal-os/client-features/session";
 
-import { apiBaseUrl } from "./api-origin.js";
+import { apiBaseUrl, currentApiOrigin } from "./api-origin.js";
 import { desktopFetch, isDesktop } from "./features/desktop/bridge.js";
 
 export { apiBaseUrl };
@@ -25,6 +26,22 @@ export const api = createApiClient({
         }
       : {}),
 });
+
+/**
+ * The credential transport this renderer injects into shared features: the browser's
+ * HttpOnly cookie, or on the Mac the native bridge that attaches Keychain credentials.
+ */
+export function apiTransport(): ClientTransport {
+  const desktop = isDesktop();
+  return {
+    kind: desktop ? "desktop-bridge" : "browser-cookie",
+    // Read at use: the Mac host resolves its selected server on the first bridged request.
+    get origin() {
+      return currentApiOrigin();
+    },
+    fetch: desktop ? desktopFetch : (input, init) => globalThis.fetch(input, init),
+  };
+}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong. Please try again.";

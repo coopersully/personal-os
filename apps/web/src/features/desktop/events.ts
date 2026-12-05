@@ -42,7 +42,7 @@ export function useDesktopActions(capture: (kind: "task" | "reminder" | "event")
         }),
         listen("desktop-session-invalidated", () => {
           if (disposed) return;
-          void resetDesktopSession(cache);
+          void resetDesktopSession(cache, "rejected");
         }),
         listen("desktop-material-changed", () => {
           if (!disposed) void cache.invalidateQueries();
@@ -51,7 +51,7 @@ export function useDesktopActions(capture: (kind: "task" | "reminder" | "event")
           if (disposed) return;
           if (payload.serverChanged) {
             resetDesktopConnection();
-            void resetDesktopSession(cache);
+            void resetDesktopSession(cache, "origin_changed");
           } else {
             void cache.invalidateQueries({ queryKey: ["desktop-settings"] });
           }

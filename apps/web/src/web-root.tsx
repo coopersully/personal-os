@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { BrowserRouter } from "react-router-dom";
+import { currentApiOrigin } from "./api-origin.js";
 import { App } from "./app.js";
 import { MotionProvider } from "./components/motion-provider.js";
 import { PortfolioCursor } from "./components/portfolio-cursor/portfolio-cursor.js";
@@ -32,13 +33,16 @@ export function prepareWebDocument() {
 }
 
 export function createWebQueryClient() {
-  return createAppQueryClient({
-    queries: {
-      refetchOnWindowFocus: queryWindowFocusPolicy(isDesktopShell(), window.location.hash),
-      retry: false,
-      staleTime: 15_000,
+  return createAppQueryClient(
+    {
+      queries: {
+        refetchOnWindowFocus: queryWindowFocusPolicy(isDesktopShell(), window.location.hash),
+        retry: false,
+        staleTime: 15_000,
+      },
     },
-  });
+    { origin: currentApiOrigin },
+  );
 }
 
 /** The complete signed-in and public web UI, independent of the bundler that hosts it. */

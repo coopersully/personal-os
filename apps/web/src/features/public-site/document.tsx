@@ -17,11 +17,16 @@ export function PublicDocument({
   content: string;
 }) {
   const guide = guideSlugs.includes(slug as (typeof guideSlugs)[number]);
-  const editorial = guide || ["about", "support"].includes(slug);
+  const manifesto = slug === "manifesto";
+  const editorial = guide || manifesto || ["about", "support"].includes(slug);
   if (editorial) {
     return (
       <PublicSiteLayout>
-        <main id="content" tabIndex={-1} className="public-editorial">
+        <main
+          id="content"
+          tabIndex={-1}
+          className={manifesto ? "public-editorial public-manifesto" : "public-editorial"}
+        >
           <header className="public-editorial-hero">
             <div className={publicContainer}>
               <div className="public-editorial-heading">
@@ -29,17 +34,10 @@ export function PublicDocument({
                 <h1>{title}</h1>
                 <p>{intro}</p>
               </div>
-              <img
-                className="public-editorial-avatar"
-                src="/icon.svg"
-                width={256}
-                height={256}
-                alt=""
-              />
             </div>
           </header>
           <div className={`${publicContainer} public-editorial-body`}>
-            {guide ? (
+            {manifesto ? null : guide ? (
               <GuideNavigation slug={slug} />
             ) : (
               <nav aria-label="document navigation" className="public-editorial-nav">

@@ -27,6 +27,7 @@ it("renders readable policy content and working public navigation without client
 
 it.each([
   "about",
+  "manifesto",
   "docs",
   "support",
   ...guideSlugs.filter((slug) => slug !== "docs"),
@@ -46,10 +47,29 @@ it.each([
   );
   const document = new DOMParser().parseFromString(html, "text/html");
   expect(Boolean(document.querySelector(".public-editorial"))).toBe(
-    ["about", "support", ...guideSlugs].includes(slug),
+    ["about", "manifesto", "support", ...guideSlugs].includes(slug),
   );
   expect(document.querySelector("main")?.textContent).toContain("readable content");
-  expect(document.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(`/${slug}/`);
+  expect(document.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(
+    slug === "manifesto" ? undefined : `/${slug}/`,
+  );
+});
+
+it("renders the manifesto as one centered column with linked notes", () => {
+  const html = renderToStaticMarkup(
+    <PublicDocument
+      slug="manifesto"
+      title="manifesto"
+      intro="intro"
+      eyebrow="nohmi / manifesto"
+      content='<p>A claim.<sup><a href="#note-1" aria-label="note 1">1</a></sup></p><ol class="public-notes"><li id="note-1">A source.</li></ol>'
+    />,
+  );
+  const document = new DOMParser().parseFromString(html, "text/html");
+  expect(document.querySelector("main.public-manifesto h1")?.textContent).toBe("manifesto");
+  expect(document.querySelector('nav[aria-label="document navigation"]')).toBeNull();
+  expect(document.querySelector('header a[href="/manifesto/"]')).not.toBeNull();
+  expect(document.querySelector("#note-1")?.textContent).toBe("A source.");
 });
 
 it.each([

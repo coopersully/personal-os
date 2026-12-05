@@ -47,6 +47,7 @@ crash.log
 
 # Public document HTML is rendered from reviewed content during dev/build.
 apps/web/public/about/
+apps/web/public/manifesto/
 apps/web/public/docs/
 apps/web/public/privacy/
 apps/web/public/terms/

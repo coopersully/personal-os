@@ -110,7 +110,7 @@ export default defineConfig(({ mode }) => {
           // Public policies must remain real HTML pages, including for installed PWAs.
           navigateFallbackDenylist: [
             /^\/previews\//,
-            /^\/(about|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+            /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
           ],
           runtimeCaching: [
             {
@@ -147,6 +147,7 @@ export default defineConfig(({ mode }) => {
           if (!stylesheet?.[1]) throw new Error("Missing compiled public stylesheet.");
           for (const slug of [
             "about",
+            "manifesto",
             ...guideSlugs,
             "privacy",
             "terms",
@@ -167,9 +168,16 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use(async (request, response, next) => {
             const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
             if (
-              !["about", ...guideSlugs, "privacy", "terms", "data-use", "sms", "support"].includes(
-                pathname.replace(/^\/|\/$/g, ""),
-              )
+              ![
+                "about",
+                "manifesto",
+                ...guideSlugs,
+                "privacy",
+                "terms",
+                "data-use",
+                "sms",
+                "support",
+              ].includes(pathname.replace(/^\/|\/$/g, ""))
             ) {
               next();
               return;

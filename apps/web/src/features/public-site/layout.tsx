@@ -11,6 +11,7 @@ import {
 
 export const publicDocuments = [
   { slug: "about", label: "about" },
+  { slug: "manifesto", label: "manifesto" },
   { slug: "docs", label: "guide" },
   { slug: "privacy", label: "privacy" },
   { slug: "terms", label: "terms" },
@@ -24,6 +25,7 @@ const footerGroups = [
     title: "product",
     links: [
       { href: "/about/", label: "about" },
+      { href: "/manifesto/", label: "manifesto" },
       { href: "/docs/", label: "guide" },
       { href: "/support/", label: "support" },
     ],
@@ -75,12 +77,15 @@ export function PublicSiteLayout({
         <div className={publicContainer}>
           <div className="public-nav">
             <a href="/" aria-label="nohmi home">
-              <img src="/icon.svg" width={32} height={32} alt="" />
+              <PersonalOsBrandMark />
             </a>
             <NavigationMenu aria-label="product navigation" viewport={false}>
               <NavigationMenuList className="flex-wrap gap-1">
                 <NavigationMenuItem>
                   <NavigationMenuLink href="/docs/">guide</NavigationMenuLink>
+                </NavigationMenuItem>
+                <NavigationMenuItem>
+                  <NavigationMenuLink href="/manifesto/">manifesto</NavigationMenuLink>
                 </NavigationMenuItem>
                 <NavigationMenuItem>
                   <Button asChild>

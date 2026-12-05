@@ -463,7 +463,7 @@ async fn sync(
     data: &mut Value,
 ) -> Result<(), String> {
     if data["storageConflict"] == true {
-        return Err("Export conflicting ritual records before continuing sync.".into());
+        return Err("Review the conflicting saved routine records before continuing sync.".into());
     }
     let (status, latest) = api(app, server, account, "/v1/rituals/current", "GET", None).await?;
     if status != 200 {

@@ -162,6 +162,7 @@ it("offers signed-out export and discard for both preserved records without prom
     enabled: true,
     queue: [{ body: { answer: "current copy" } }],
     localHistory: [],
+    deliveryHealth: { stage: "sync", nextRetryAt: "2026-10-26T00:15:00Z" },
     alternateStorage: {
       queue: [{ body: { answer: "earlier copy" } }],
       localHistory: [],
@@ -184,6 +185,7 @@ it("offers signed-out export and discard for both preserved records without prom
     "Two saved routine records need review.",
     expect.objectContaining({ id: expect.any(String) }),
   );
+  expect(toast.error).toHaveBeenCalledTimes(1);
   const createObjectURL = vi.fn<(blob: Blob) => string>().mockReturnValue("blob:recovery");
   const revokeObjectURL = vi.fn();
   vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });

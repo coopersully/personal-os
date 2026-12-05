@@ -33,11 +33,11 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
   useSettingsError(error, error);
   useSettingsError(storageConflict, "Two saved routine records need review.");
   useSettingsError(
-    local.data?.storageWarning,
+    !storageConflict && local.data?.storageWarning,
     "Routine storage needs attention. Export pending changes before resetting local data.",
   );
   useSettingsError(
-    local.data?.deliveryHealth,
+    !storageConflict && local.data?.deliveryHealth,
     "Routine changes have not synced. Check your connection; nohmi will retry.",
   );
   async function discard() {
@@ -66,7 +66,7 @@ export function RitualLocal({ recoveryOnly = false }: { recoveryOnly?: boolean }
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const health = local.isError ? null : local.data?.deliveryHealth;
+  const health = local.isError || storageConflict ? null : local.data?.deliveryHealth;
   const stageMessages: Record<string, string> = {
     identity: "Unable to confirm the account for this Mac",
     store_read: "Unable to read saved ritual changes on this Mac",

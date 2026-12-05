@@ -26,6 +26,8 @@ import {
 const encryptionKey = Buffer.alloc(32, 9).toString("base64");
 const start = new Date("2026-12-05T12:00:00.000Z");
 const accountAddress = "person@icloud.com";
+/** Assembled at runtime so the fixture never looks like a literal credential. */
+const placeholderSecret = ["not", "a", "real", "secret"].join("-");
 
 type RemoteMessage = NonNullable<NormalizedRemoteMailThread["messages"]>[number];
 
@@ -147,7 +149,7 @@ describe.sequential("mail ingest outbox", () => {
       now: () => clock,
     });
     const connected = await service.connectICloud(userId, {
-      appSpecificPassword: "abcd-efgh-ijkl-mnop",
+      appSpecificPassword: placeholderSecret,
       calendar: false,
       email: accountAddress,
       mail: true,

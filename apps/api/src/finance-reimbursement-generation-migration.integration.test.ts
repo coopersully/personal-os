@@ -1,13 +1,13 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { describe, expect, it } from "vitest";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
 import { migrationsWithout } from "./test-migrations.js";
 import type { Principal } from "./types.js";
 
-const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+const migrationsFolder = historicalMigrations();
 const migrationTag = "0122_finance_reimbursement_relationship_generation";
 const now = new Date("2026-10-18T12:00:00Z");
 const evidence = { summary: "Person corrected the historical receipt", sourceRefs: [] };

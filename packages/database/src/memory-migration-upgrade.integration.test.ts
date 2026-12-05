@@ -1,11 +1,12 @@
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { sql } from "drizzle-orm";
+import { historicalMigrations } from "./historical-migrations.fixture.js";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase, users } from "./index.js";
 
-const realFolder = resolve(process.cwd(), "packages/database/migrations");
+const realFolder = historicalMigrations();
 
 type Journal = { entries: { tag: string }[] };
 

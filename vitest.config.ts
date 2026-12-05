@@ -26,7 +26,11 @@ export default defineConfig({
         "packages/database/src/schema.ts",
         "**/vite-env.d.ts",
       ],
-      include: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      include: [
+        "apps/*/src/**/*.{ts,tsx}",
+        "packages/*/src/**/*.{ts,tsx}",
+        "packages/database/src/baseline-ledger.mjs",
+      ],
       // A sharded hosted run exports raw results per machine and merges them before
       // conversion; see scripts/coverage-shard-provider.mjs. A single run uses v8 directly.
       ...(process.env.NOHMI_COVERAGE_MODE

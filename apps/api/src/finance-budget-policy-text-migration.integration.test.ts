@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
 it("corrects published empty-text admission without weakening validation or rewriting history", async () => {
   const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
   const database = createDatabaseClient(container.getConnectionUri());
-  const folder = resolve(process.cwd(), "packages/database/migrations");
+  const folder = historicalMigrations();
   const prior = await migrationsWithout(folder, "nohmi-policy-text-", [
     "0088_finance_budget_policy_nonempty_text",
     "0089_finance_contextual_questions",

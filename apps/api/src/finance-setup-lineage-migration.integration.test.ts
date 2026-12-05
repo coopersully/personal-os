@@ -1,11 +1,11 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
 it("preserves legacy setup/profile rows without inferred lineage and enforces tenant references", async () => {
-  const folder = resolve(process.cwd(), "packages/database/migrations");
+  const folder = historicalMigrations();
   const prior = await migrationsWithout(folder, "nohmi-setup-lineage-", [
     "0084_finance_setup_profile_lineage",
     "0085_finance_context_capture",

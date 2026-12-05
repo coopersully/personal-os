@@ -94,6 +94,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The historical Mac restore repair test verifies the immutable Git archive.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
@@ -135,6 +138,9 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Historical migration fixtures are read at their immutable commit.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2
@@ -273,6 +279,9 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Browser finance fixtures replay migrations at their archived commit.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2

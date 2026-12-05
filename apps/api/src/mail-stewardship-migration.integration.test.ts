@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { migrationsWithout } from "./test-migrations.js";
 
@@ -8,7 +8,7 @@ describe.sequential("Mail stewardship migration reconciliation", { timeout: 15_0
   let container: StartedPostgreSqlContainer;
   let database: DatabaseClient;
   let migrationsThroughDesktopMail: string | undefined;
-  const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+  const migrationsFolder = historicalMigrations();
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine")

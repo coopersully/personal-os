@@ -1,1 +1,0 @@
-ALTER TABLE "reminders" ADD COLUMN "tags" jsonb DEFAULT '[]'::jsonb NOT NULL;

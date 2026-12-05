@@ -1,11 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useContext } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WorkspaceHeaderControls } from "@/components/workspace-header-controls";
@@ -13,6 +17,7 @@ import { WorkspaceHeaderOptions } from "@/components/workspace-header-options";
 import { ExpoWorkspaceContext } from "../../components/expo-workspace";
 import { MailLayoutControl } from "./layout-control";
 import { isMailListScope, mailListScopeFromSearch, mailListScopeParams } from "./mail";
+import { managedMailViews } from "./managed-navigation";
 export function MailAppBarControls({
   sync,
   search,
@@ -60,6 +65,11 @@ export function MailAppBarControls({
 export function MailAppBarTitle() {
   const [params, setParams] = useSearchParams();
   const scope = mailListScopeFromSearch(params);
+  const hosts = useQuery({
+    queryKey: ["managed-mail-hosts"],
+    queryFn: api.getManagedMailHostSetup,
+  });
+  const active = hosts.data?.schedules.some((s) => s.state === "active");
   const views = {
     all: "Inbox",
     unread: "Unread",
@@ -68,7 +78,10 @@ export function MailAppBarTitle() {
     sent: "Sent",
     drafts: "Drafts",
   };
-  const label = params.has("mailbox") ? "Mailbox" : views[scope];
+  const managed = params.get("managed");
+  const label =
+    Object.entries(managedMailViews).find(([view]) => view === managed)?.[1] ??
+    (params.has("mailbox") ? "Mailbox" : views[scope]);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -83,11 +96,13 @@ export function MailAppBarTitle() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuRadioGroup
-          value={params.has("mailbox") ? "" : scope}
+          value={params.has("mailbox") || managed ? "" : scope}
           onValueChange={(value) => {
             if (!isMailListScope(value)) return;
             setParams((current) => {
               const next = new URLSearchParams(current);
+              next.delete("managed");
+              next.delete("list");
               next.delete("thread");
               next.delete("mailbox");
               for (const [key, entry] of Object.entries(mailListScopeParams(value))) {
@@ -104,6 +119,14 @@ export function MailAppBarTitle() {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        {Object.entries(managedMailViews)
+          .filter(([view]) => view !== "decisions" || active)
+          .map(([view, title]) => (
+            <DropdownMenuItem asChild key={view}>
+              <Link to={`/mail?managed=${view}`}>{title}</Link>
+            </DropdownMenuItem>
+          ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );

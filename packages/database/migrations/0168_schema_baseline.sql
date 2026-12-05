@@ -3856,7 +3856,8 @@ CREATE TABLE public.mail_messages (
     provider_revision text,
     message_id text,
     "references" jsonb DEFAULT '[]'::jsonb NOT NULL,
-    reply_to_addresses jsonb DEFAULT '[]'::jsonb NOT NULL
+    reply_to_addresses jsonb DEFAULT '[]'::jsonb NOT NULL,
+    body_html text
 );
 
 
@@ -4106,7 +4107,9 @@ CREATE TABLE public.mail_threads (
     starred boolean DEFAULT false NOT NULL,
     deleted_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    agent_seen_at timestamp with time zone,
+    agent_discussed_at timestamp with time zone
 );
 
 
@@ -4123,9 +4126,17 @@ CREATE TABLE public.mail_workspace_settings (
     mail_list_density text DEFAULT 'comfortable'::text NOT NULL,
     mail_list_width double precision DEFAULT 34 NOT NULL,
     mail_conversation_layout text DEFAULT 'split'::text NOT NULL,
+    swipe_left text DEFAULT 'archive'::text NOT NULL,
+    swipe_right text DEFAULT 'unread'::text NOT NULL,
+    notify_new_mail boolean DEFAULT false NOT NULL,
+    notify_agent_reply boolean DEFAULT false NOT NULL,
+    notify_summary boolean DEFAULT false NOT NULL,
+    decision_texts boolean DEFAULT false NOT NULL,
     CONSTRAINT mail_workspace_settings_density_check CHECK ((mail_list_density = ANY (ARRAY['compact'::text, 'comfortable'::text, 'expanded'::text]))),
     CONSTRAINT mail_workspace_settings_layout_check CHECK ((mail_conversation_layout = ANY (ARRAY['split'::text, 'single'::text]))),
+    CONSTRAINT mail_workspace_settings_left_swipe_check CHECK ((swipe_left = ANY (ARRAY['archive'::text, 'unread'::text, 'snooze'::text, 'star'::text, 'none'::text]))),
     CONSTRAINT mail_workspace_settings_revision_check CHECK ((revision > 0)),
+    CONSTRAINT mail_workspace_settings_right_swipe_check CHECK ((swipe_right = ANY (ARRAY['archive'::text, 'unread'::text, 'snooze'::text, 'star'::text, 'none'::text]))),
     CONSTRAINT mail_workspace_settings_width_check CHECK (((mail_list_width >= (5)::double precision) AND (mail_list_width <= (95)::double precision)))
 );
 
@@ -4149,6 +4160,117 @@ CREATE TABLE public.mailboxes (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     provider_revision text
+);
+
+
+--
+-- Name: managed_mail_decisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_decisions (
+    thread_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    card jsonb NOT NULL,
+    draft_id uuid,
+    draft_revision timestamp with time zone,
+    send_version integer,
+    edited_candidates jsonb DEFAULT '[]'::jsonb NOT NULL
+);
+
+
+--
+-- Name: managed_mail_dismissals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_dismissals (
+    thread_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    obligation_key text NOT NULL,
+    category text NOT NULL,
+    sender text NOT NULL
+);
+
+
+--
+-- Name: managed_mail_links; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_links (
+    list_id uuid NOT NULL,
+    message_id uuid NOT NULL
+);
+
+
+--
+-- Name: managed_mail_lists; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_lists (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    kind text NOT NULL,
+    title text NOT NULL,
+    description text NOT NULL,
+    enabled boolean NOT NULL,
+    retention text NOT NULL,
+    quiet_category text,
+    expires_at timestamp with time zone,
+    read boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    agent_managed boolean DEFAULT true NOT NULL,
+    CONSTRAINT managed_mail_list_expiry CHECK ((((retention = 'permanent'::text) AND (expires_at IS NULL)) OR ((kind = 'custom'::text) AND (retention = '30_days'::text) AND (expires_at IS NOT NULL))))
+);
+
+
+--
+-- Name: managed_mail_notices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_notices (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    action_key text NOT NULL,
+    connection_id uuid NOT NULL,
+    consent_epoch integer NOT NULL,
+    due_at timestamp with time zone NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    failures integer DEFAULT 0 NOT NULL,
+    message_id uuid,
+    CONSTRAINT managed_mail_notices_state_check CHECK ((state = ANY (ARRAY['pending'::text, 'submitted'::text, 'suppressed'::text, 'failed'::text])))
+);
+
+
+--
+-- Name: managed_mail_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_profiles (
+    user_id uuid NOT NULL,
+    profile jsonb NOT NULL,
+    muted_categories jsonb DEFAULT '[]'::jsonb NOT NULL
+);
+
+
+--
+-- Name: managed_mail_send_receipts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_send_receipts (
+    thread_id uuid NOT NULL,
+    version integer NOT NULL,
+    draft_id uuid NOT NULL
+);
+
+
+--
+-- Name: managed_mail_statuses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.managed_mail_statuses (
+    user_id uuid NOT NULL,
+    written_at timestamp with time zone NOT NULL,
+    message text NOT NULL
 );
 
 
@@ -4224,6 +4346,7 @@ CREATE TABLE public.native_push_devices (
     enrolled_at timestamp with time zone DEFAULT now() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    mail_enabled boolean DEFAULT false NOT NULL,
     CONSTRAINT native_push_devices_environment_check CHECK ((environment = ANY (ARRAY['sandbox'::text, 'production'::text]))),
     CONSTRAINT native_push_devices_revision_check CHECK ((revision > 0))
 );
@@ -4967,6 +5090,23 @@ CREATE TABLE public.users (
     setup_started_at timestamp with time zone,
     setup_completed_at timestamp with time zone,
     setup_dismissed_at timestamp with time zone
+);
+
+
+--
+-- Name: workspace_chat_messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workspace_chat_messages (
+    user_id uuid NOT NULL,
+    workspace text NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    body text NOT NULL,
+    reply_to uuid,
+    delivery_id uuid,
+    delivery_host_id uuid,
+    delivery_until timestamp with time zone,
+    created_at timestamp(3) with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -6399,6 +6539,86 @@ ALTER TABLE ONLY public.mailboxes
 
 
 --
+-- Name: managed_mail_decisions managed_mail_decisions_draft_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_decisions
+    ADD CONSTRAINT managed_mail_decisions_draft_id_key UNIQUE (draft_id);
+
+
+--
+-- Name: managed_mail_decisions managed_mail_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_decisions
+    ADD CONSTRAINT managed_mail_decisions_pkey PRIMARY KEY (thread_id);
+
+
+--
+-- Name: managed_mail_dismissals managed_mail_dismissals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_dismissals
+    ADD CONSTRAINT managed_mail_dismissals_pkey PRIMARY KEY (thread_id, obligation_key);
+
+
+--
+-- Name: managed_mail_links managed_mail_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_links
+    ADD CONSTRAINT managed_mail_links_pkey PRIMARY KEY (list_id, message_id);
+
+
+--
+-- Name: managed_mail_lists managed_mail_lists_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_lists
+    ADD CONSTRAINT managed_mail_lists_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: managed_mail_notices managed_mail_notices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_notices
+    ADD CONSTRAINT managed_mail_notices_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: managed_mail_notices managed_mail_notices_user_id_thread_id_action_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_notices
+    ADD CONSTRAINT managed_mail_notices_user_id_thread_id_action_key_key UNIQUE (user_id, thread_id, action_key);
+
+
+--
+-- Name: managed_mail_profiles managed_mail_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_profiles
+    ADD CONSTRAINT managed_mail_profiles_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: managed_mail_send_receipts managed_mail_send_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_send_receipts
+    ADD CONSTRAINT managed_mail_send_receipts_pkey PRIMARY KEY (thread_id, version);
+
+
+--
+-- Name: managed_mail_statuses managed_mail_statuses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_statuses
+    ADD CONSTRAINT managed_mail_statuses_pkey PRIMARY KEY (user_id, written_at);
+
+
+--
 -- Name: manager_specialist_requests manager_specialist_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6804,6 +7024,22 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workspace_chat_messages workspace_chat_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workspace_chat_messages
+    ADD CONSTRAINT workspace_chat_messages_pkey PRIMARY KEY (user_id, workspace, id);
+
+
+--
+-- Name: workspace_chat_messages workspace_chat_messages_user_id_workspace_reply_to_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workspace_chat_messages
+    ADD CONSTRAINT workspace_chat_messages_user_id_workspace_reply_to_key UNIQUE (user_id, workspace, reply_to);
 
 
 --
@@ -8753,6 +8989,48 @@ CREATE INDEX mailboxes_user_idx ON public.mailboxes USING btree (user_id);
 
 
 --
+-- Name: managed_mail_builtin_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX managed_mail_builtin_idx ON public.managed_mail_lists USING btree (user_id, kind) WHERE (kind <> 'custom'::text);
+
+
+--
+-- Name: managed_mail_decisions_owner_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX managed_mail_decisions_owner_idx ON public.managed_mail_decisions USING btree (user_id);
+
+
+--
+-- Name: managed_mail_dismissals_owner_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX managed_mail_dismissals_owner_idx ON public.managed_mail_dismissals USING btree (user_id);
+
+
+--
+-- Name: managed_mail_links_message_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX managed_mail_links_message_idx ON public.managed_mail_links USING btree (message_id);
+
+
+--
+-- Name: managed_mail_lists_owner_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX managed_mail_lists_owner_idx ON public.managed_mail_lists USING btree (user_id);
+
+
+--
+-- Name: managed_mail_notices_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX managed_mail_notices_due_idx ON public.managed_mail_notices USING btree (due_at, id) WHERE (state = 'pending'::text);
+
+
+--
 -- Name: manager_specialist_requests_thread; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9205,6 +9483,13 @@ CREATE INDEX texting_verification_user_idx ON public.texting_verification_challe
 --
 
 CREATE INDEX today_dashboard_notices_due_idx ON public.today_dashboard_notices USING btree (next_attempt_at, id) WHERE (state = 'pending'::text);
+
+
+--
+-- Name: workspace_chat_history_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX workspace_chat_history_idx ON public.workspace_chat_messages USING btree (user_id, workspace, created_at, id);
 
 
 --
@@ -12090,6 +12375,134 @@ ALTER TABLE ONLY public.mailboxes
 
 
 --
+-- Name: managed_mail_decisions managed_mail_decisions_draft_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_decisions
+    ADD CONSTRAINT managed_mail_decisions_draft_id_fkey FOREIGN KEY (draft_id) REFERENCES public.mail_drafts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: managed_mail_decisions managed_mail_decisions_thread_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_decisions
+    ADD CONSTRAINT managed_mail_decisions_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.mail_threads(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_decisions managed_mail_decisions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_decisions
+    ADD CONSTRAINT managed_mail_decisions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_dismissals managed_mail_dismissals_thread_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_dismissals
+    ADD CONSTRAINT managed_mail_dismissals_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.mail_threads(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_dismissals managed_mail_dismissals_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_dismissals
+    ADD CONSTRAINT managed_mail_dismissals_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_links managed_mail_links_list_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_links
+    ADD CONSTRAINT managed_mail_links_list_id_fkey FOREIGN KEY (list_id) REFERENCES public.managed_mail_lists(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_links managed_mail_links_message_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_links
+    ADD CONSTRAINT managed_mail_links_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.mail_messages(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_lists managed_mail_lists_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_lists
+    ADD CONSTRAINT managed_mail_lists_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_notices managed_mail_notices_thread_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_notices
+    ADD CONSTRAINT managed_mail_notices_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.mail_threads(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_notices managed_mail_notices_user_id_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_notices
+    ADD CONSTRAINT managed_mail_notices_user_id_connection_id_fkey FOREIGN KEY (user_id, connection_id) REFERENCES public.texting_connections(user_id, id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_notices managed_mail_notices_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_notices
+    ADD CONSTRAINT managed_mail_notices_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_notices managed_mail_notices_user_id_message_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_notices
+    ADD CONSTRAINT managed_mail_notices_user_id_message_id_fkey FOREIGN KEY (user_id, message_id) REFERENCES public.text_messages(user_id, id);
+
+
+--
+-- Name: managed_mail_profiles managed_mail_profiles_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_profiles
+    ADD CONSTRAINT managed_mail_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_send_receipts managed_mail_send_receipts_draft_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_send_receipts
+    ADD CONSTRAINT managed_mail_send_receipts_draft_id_fkey FOREIGN KEY (draft_id) REFERENCES public.mail_drafts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_send_receipts managed_mail_send_receipts_thread_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_send_receipts
+    ADD CONSTRAINT managed_mail_send_receipts_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES public.mail_threads(id) ON DELETE CASCADE;
+
+
+--
+-- Name: managed_mail_statuses managed_mail_statuses_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.managed_mail_statuses
+    ADD CONSTRAINT managed_mail_statuses_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: manager_specialist_requests manager_specialist_requests_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12647,6 +13060,22 @@ ALTER TABLE ONLY public.today_dashboard_settings
 
 ALTER TABLE ONLY public.today_weekly_reviews
     ADD CONSTRAINT today_weekly_reviews_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workspace_chat_messages workspace_chat_messages_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workspace_chat_messages
+    ADD CONSTRAINT workspace_chat_messages_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workspace_chat_messages workspace_chat_messages_user_id_workspace_reply_to_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workspace_chat_messages
+    ADD CONSTRAINT workspace_chat_messages_user_id_workspace_reply_to_fkey FOREIGN KEY (user_id, workspace, reply_to) REFERENCES public.workspace_chat_messages(user_id, workspace, id);
 
 
 --

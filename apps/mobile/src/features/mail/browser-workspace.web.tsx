@@ -94,6 +94,9 @@ export function BrowserMailWorkspace() {
             </option>
           ))}
         </select>
+        <a className="min-h-10 px-2 py-2 text-sm" href="/mail?managed=lists">
+          Review lists
+        </a>
         <button
           type="button"
           className="ml-auto min-h-10 px-2 text-sm text-muted-foreground"

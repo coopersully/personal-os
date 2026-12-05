@@ -9111,7 +9111,7 @@ button, select, input::placeholder, textarea::placeholder { text-transform: lowe
     contain: layout;
   }
   /* A finished route transition must release its transform so actions stay fixed while scrolling. */
-  .app-shell:has(> .agent-chat-preview) .workspace-route[data-direction] {
+  .app-shell .workspace-route[data-direction] {
     animation-fill-mode: backwards;
   }
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
-const archiveCommit = "a5c6f62cbdae65fc61472197095ca71663b42ba6";
+const archiveCommit = "f567b7b378a5c3d3d2080fd06ab3b379e5ac54d8";
 const archivePath = "packages/database/migrations";
 let extracted: string | undefined;
 

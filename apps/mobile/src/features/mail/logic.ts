@@ -1,6 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type {
-  AttentionItem,
   MailAddress,
   Mailbox,
   MailboxRole,
@@ -28,7 +27,8 @@ export const MAIL_SELECTION_LIMIT = 100;
 export type MailScope =
   | { kind: "inbox" }
   | { kind: "snoozed" }
-  | { kind: "unread" | "starred" | "sent" }
+  | { kind: "unread" | "starred" | "sent" | "spam" | "trash" | "archive" | "drafts" }
+  | { kind: "scheduled"; mailboxIds: string[] }
   | { kind: "mailbox"; mailboxId: string; title: string; account: string };
 
 export const inboxScope: MailScope = { kind: "inbox" };
@@ -36,9 +36,18 @@ export const snoozedScope: MailScope = { kind: "snoozed" };
 
 export function scopeTitle(scope: MailScope) {
   if (scope.kind === "mailbox") return scope.title;
-  return { inbox: "Inbox", snoozed: "Snoozed", unread: "Unread", starred: "Starred", sent: "Sent" }[
-    scope.kind
-  ];
+  return {
+    inbox: "Inbox",
+    snoozed: "Snoozed",
+    unread: "Unread",
+    starred: "Starred",
+    sent: "Sent",
+    spam: "Spam",
+    trash: "Trash",
+    archive: "Archive",
+    drafts: "Drafts",
+    scheduled: "Scheduled",
+  }[scope.kind];
 }
 
 /** The name a scope's cached lists are kept under. */
@@ -104,6 +113,7 @@ export function sortMailboxes(mailboxes: Mailbox[]) {
  * only under Snoozed until it returns, and `null` ends its snooze.
  */
 export type MailChange = {
+  starred?: boolean;
   unread?: boolean;
   mailboxIds?: string[];
   snoozedUntil?: string | null;
@@ -163,6 +173,7 @@ export function withMailChanges(
     const change = changes.get(thread.id);
     if (!change) return [thread];
     const { snoozedUntil, ...fields } = change;
+    if (target === "starred" && fields.starred === false) return [];
     if (snoozedUntil !== undefined && !!snoozedUntil !== (target === "snoozed")) return [];
     if (fields.mailboxIds && leftMailTarget(target, thread.mailboxIds, fields.mailboxIds))
       return [];
@@ -270,31 +281,6 @@ export function actionsKey(actions: readonly { id: string; icon: string }[]) {
 
 export function conversations(count: number) {
   return count === 1 ? "1 conversation" : `${count} conversations`;
-}
-
-const importanceRank = { critical: 0, high: 1, normal: 2, low: 3 } as const;
-
-/** Open Mail attention that is still current, most important first, newest first within a level. */
-export function mailAttention(items: AttentionItem[], now: Date) {
-  return items
-    .filter(
-      (item) =>
-        item.status === "open" &&
-        item.kind !== "run_summary" &&
-        (!item.expiresAt || Date.parse(item.expiresAt) > now.getTime()),
-    )
-    .sort(
-      (a, b) =>
-        importanceRank[a.importance] - importanceRank[b.importance] ||
-        b.updatedAt.localeCompare(a.updatedAt),
-    );
-}
-
-/** The conversation an attention item is about, when it is about one. */
-export function attentionThreadId(
-  item: Pick<AttentionItem, "relatedEntityId" | "relatedEntityType">,
-) {
-  return item.relatedEntityType === "mail_thread" ? item.relatedEntityId : null;
 }
 
 /** What a question rests on, named once each: "this conversation and a calendar event". */

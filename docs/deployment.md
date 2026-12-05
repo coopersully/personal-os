@@ -160,59 +160,19 @@ The MCP image binds to all container interfaces, requires a nohmi bearer token f
 
 The public MCP endpoint publishes protected-resource metadata and directs clients to nohmi's OAuth authorization server. A person signs in to nohmi once and consents to the MCP client; Google, iCloud, and other connected services remain internal to that nohmi account. The consent screen names the registered client and translates every requested scope into a user-facing permission. OAuth clients use dynamic registration, exact redirect-URI matching, S256 PKCE, five-minute one-time authorization codes, one-hour MCP audience-bound access tokens, and rotating refresh tokens. Do not reuse `MCP_INTERNAL_SECRET` outside the API and MCP containers, and use distinct values per environment.
 
-The authenticated connection-guide API derives its MCP URL from
-`MCP_RESOURCE_URL` and its optional skill-reference link from
-link and refuses an override that does not contain its revision. The web build
-copies the repository-owned skill tree to
-`/skills/nohmi-setup/v0.3.0/`, with `SKILL.md` as the advertised entrypoint. A
-self-contained release path is served read-only and cached as immutable by the
-production web edge; publishing changed bytes requires a new release path. A
-self-hosted deployment may publish its own public, immutable artifact URL and
-matching version/revision as one release unit. Keep the app, MCP, and optional
-skill override aligned with the deployed environment so Settings never teaches
-a host to use a staging, local, or changing endpoint.
+The authenticated connection guide derives its MCP URL from
+`MCP_RESOURCE_URL`. Setup uses the registered `get_nohmi_setup` MCP tool and
+the setup resources advertised to the signed-in host. After a deployment,
+verify an authenticated supported host can load orientation and one setup
+resource through the production MCP connection.
 
-The checked release identity lives in
-`packages/domain/src/personal-os-setup-release.json`. Runtime defaults read that
-manifest, and `pnpm lint` fails if `.env.example` or Compose advertises a
-different tuple. Change the manifest and both deployment projections together
-for every release.
-
-### Upgrade an explicit setup override
-
-If an environment still specifies a retired official guide, clear
-from its deployment environment before starting the API. With those overrides
-unset, the API derives the guide URL from the canonical `APP_BASE_URL` and
-uses the release identity in the checked manifest. The current revision is
-`v0.3.0`.
-
-For a custom guide, set the source URL, version, and revision together. The API
-refuses to start when the source does not identify the configured revision,
-and a valid explicitly pinned source remains in the guide until its operator
-changes it.
-
-### Optional setup-reference distribution boundary
-
-nohmi setup is driven by the authenticated `get_nohmi_setup` MCP tool. The hosted
-skill is an optional compatibility reference, not a prerequisite or completion
-signal. nohmi publishes its configured artifact identity but does not fetch or
-install it. A host may read the versioned website tree over public HTTPS without
-a nohmi credential. A denied, unreachable, rate-limited, or malformed reference
-must not block a host that can call `get_nohmi_setup`; it cannot grant more nohmi
-scope or activate a profile or rule. The host owns its download timeout, cache,
-and installation error, while the deployment owner repairs the published
-artifact or advances to a new immutable release.
-
-Configuration validation proves that the guide names a source, semantic
-version, and revision and that the URL embeds the revision. For the official
-release, the versioned website path is an append-only release artifact copied
-from the repository skill tree during the web build. A server can still return
-different bytes at a version-looking URL, so local tests and API readiness do
-not prove immutability, public reachability, or compatible-host installation.
-Release evidence must separately record an HTTPS fetch from outside the runtime
-and one least-privileged `get_nohmi_setup` invocation in a supported host. A skill
-install smoke is useful compatibility evidence, but it is not required setup
-evidence.
+The web build copies the optional setup reference to
+`/skills/nohmi-setup/v0.3.0/`, with `SKILL.md` as the entrypoint. The public
+edge serves that versioned directory read-only and caches it as immutable.
+Publishing different bytes requires a new release path and a corresponding
+update to `packages/domain/src/personal-os-setup-release.json`. Check the
+external HTTPS reference independently of the authenticated MCP setup. A
+reference download failure does not block a host that can call the setup tool.
 
 Build with the public API address compiled into the PWA:
 

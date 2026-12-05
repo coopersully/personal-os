@@ -21,6 +21,7 @@ import type { createMailService } from "../mail-service.js";
 import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
+import { registerManagedMailRoutes } from "./mail-managed.js";
 import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
@@ -42,6 +43,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       ? mailReadAccess(context, next)
       : mailFeatureAccess(context, next),
   );
+  registerManagedMailRoutes(app, mail.managed, mail, mutationContext);
   app.use("/v1/mail/rules/:id/activate", requireWorkspaceExecutionRoute(db, "mail"));
   app.use("/v1/mail/send", requireWorkspaceExecutionRoute(db, "mail"));
   app.use("/v1/mail/drafts/:id/reconcile", requireWorkspaceExecutionRoute(db, "mail"));
@@ -212,11 +214,17 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       );
     },
   );
-  app.get("/v1/mail/threads/:id/messages", async (context) =>
-    context.json({
-      messages: await mail.listMessages(context.get("principal").userId, context.req.param("id")),
-    }),
-  );
+  app.get("/v1/mail/threads/:id/messages", async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      messages: await mail.listMessages(
+        context.get("principal").userId,
+        context.req.param("id"),
+        context.req.query("format") === "rich",
+        context.get("principal").actorType === "agent",
+      ),
+    });
+  });
   app.get("/v1/mail/threads/:id", async (context) =>
     context.json({
       thread: await mail.getThread(context.get("principal").userId, context.req.param("id")),

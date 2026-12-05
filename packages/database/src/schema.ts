@@ -1282,6 +1282,8 @@ export const mailThreads = pgTable(
     to: jsonb("to_addresses").$type<MailAddress[]>().notNull().default([]),
     remoteMailboxIds: jsonb("remote_mailbox_ids").$type<string[]>().notNull().default([]),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    agentSeenAt: timestamp("agent_seen_at", { withTimezone: true }),
+    agentDiscussedAt: timestamp("agent_discussed_at", { withTimezone: true }),
     messageCount: integer("message_count").notNull().default(1),
     unread: boolean("unread").notNull().default(false),
     starred: boolean("starred").notNull().default(false),
@@ -1302,6 +1304,7 @@ export const mailMessages = pgTable(
       .notNull()
       .references(() => mailThreads.id, { onDelete: "cascade" }),
     remoteMessageId: text("remote_message_id").notNull(),
+    bodyHtml: text("body_html"),
     bodyText: text("body_text").notNull(),
     from: jsonb("from_address").$type<MailAddress>().notNull(),
     to: jsonb("to_addresses").$type<MailAddress[]>().notNull().default([]),
@@ -4540,6 +4543,44 @@ export const textMessages = pgTable(
   ],
 );
 
+export const managedMailNotices = pgTable(
+  "managed_mail_notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    actionKey: text("action_key").notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    consentEpoch: integer("consent_epoch").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    state: text("state")
+      .$type<"pending" | "suppressed" | "submitted" | "failed">()
+      .notNull()
+      .default("pending"),
+    failures: integer("failures").notNull().default(0),
+    messageId: uuid("message_id"),
+  },
+  (t) => [
+    unique().on(t.userId, t.threadId, t.actionKey),
+    foreignKey({
+      columns: [t.userId, t.connectionId],
+      foreignColumns: [textingConnections.userId, textingConnections.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.userId, t.messageId],
+      foreignColumns: [textMessages.userId, textMessages.id],
+    }),
+    check(
+      "managed_mail_notices_state_check",
+      sql`${t.state} IN ('pending','submitted','suppressed','failed')`,
+    ),
+    index("managed_mail_notices_due_idx").on(t.dueAt, t.id).where(sql`${t.state} = 'pending'`),
+  ],
+);
 export const todayDashboardNotices = pgTable(
   "today_dashboard_notices",
   {
@@ -5838,12 +5879,26 @@ export const mailWorkspaceSettings = pgTable(
     ...workspacePreferenceColumns(),
     mailConversationLayout: text("mail_conversation_layout").notNull().default("split"),
     mailListDensity: text("mail_list_density").notNull().default("comfortable"),
+    swipeLeft: text("swipe_left").notNull().default("archive"),
+    swipeRight: text("swipe_right").notNull().default("unread"),
+    notifyNewMail: boolean("notify_new_mail").notNull().default(false),
+    notifyAgentReply: boolean("notify_agent_reply").notNull().default(false),
+    decisionTexts: boolean("decision_texts").notNull().default(false),
+    notifySummary: boolean("notify_summary").notNull().default(false),
     mailListWidth: doublePrecision("mail_list_width").notNull().default(34),
   },
   (table) => [
     check(
       "mail_workspace_settings_layout_check",
       sql`${table.mailConversationLayout} IN ('split', 'single')`,
+    ),
+    check(
+      "mail_workspace_settings_left_swipe_check",
+      sql`${table.swipeLeft} IN ('archive','unread','snooze','star','none')`,
+    ),
+    check(
+      "mail_workspace_settings_right_swipe_check",
+      sql`${table.swipeRight} IN ('archive','unread','snooze','star','none')`,
     ),
     check("mail_workspace_settings_revision_check", sql`${table.revision} > 0`),
     check(
@@ -6830,6 +6885,7 @@ export const nativePushDevices = pgTable(
     encryptedToken: jsonb("encrypted_token").$type<EncryptedCredentials>().notNull(),
     tokenFingerprint: text("token_fingerprint").notNull().unique(),
     environment: text("environment").$type<"sandbox" | "production">().notNull(),
+    mailEnabled: boolean("mail_enabled").notNull().default(false),
     financeEnabled: boolean("finance_enabled").notNull(),
     revision: integer("revision").notNull().default(1),
     audience: uuid("audience").notNull().defaultRandom(),
@@ -6856,6 +6912,10 @@ export const nativePushEvents = pgTable(
     sourceId: uuid("source_id").notNull(),
     sourceType: text("source_type")
       .$type<
+        | "mail_chat"
+        | "mail_message"
+        | "mail_reply"
+        | "mail_summary"
         | "conversation_message"
         | "maintenance_run"
         | "contextual_question"
@@ -7538,5 +7598,150 @@ export const knowledgeDerivations = pgTable(
       sql`${table.kind} IN ('source_record', 'entity_meaning', 'content_evidence', 'revision_proposal')`,
     ),
     check("knowledge_derivations_no_self", sql`${table.recordId} <> ${table.sourceRecordId}`),
+  ],
+);
+
+export const managedMailStatuses = pgTable(
+  "managed_mail_statuses",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    writtenAt: timestamp("written_at", { withTimezone: true }).notNull(),
+    message: text("message").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.writtenAt] })],
+);
+
+export const managedMailProfiles = pgTable("managed_mail_profiles", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  profile: jsonb("profile").$type<import("@personal-os/domain").ManagedMailProfile>().notNull(),
+  mutedCategories: jsonb("muted_categories").$type<string[]>().notNull().default([]),
+});
+
+export const managedMailLists = pgTable(
+  "managed_mail_lists",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<import("@personal-os/domain").ManagedMailList["kind"]>().notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    enabled: boolean("enabled").notNull(),
+    agentManaged: boolean("agent_managed").notNull().default(true),
+    quietCategory: text("quiet_category"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    retention: text("retention").$type<"30_days" | "permanent">().notNull(),
+    read: boolean("read").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "managed_mail_list_expiry",
+      sql`(${t.retention}='permanent' AND ${t.expiresAt} IS NULL) OR (${t.kind}='custom' AND ${t.retention}='30_days' AND ${t.expiresAt} IS NOT NULL)`,
+    ),
+    index("managed_mail_lists_owner_idx").on(t.userId),
+    uniqueIndex("managed_mail_builtin_idx").on(t.userId, t.kind).where(sql`${t.kind} <> 'custom'`),
+  ],
+);
+export const managedMailLinks = pgTable(
+  "managed_mail_links",
+  {
+    listId: uuid("list_id")
+      .notNull()
+      .references(() => managedMailLists.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.listId, t.messageId] }),
+    index("managed_mail_links_message_idx").on(t.messageId),
+  ],
+);
+export const managedMailDecisions = pgTable(
+  "managed_mail_decisions",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    card: jsonb("card").$type<import("@personal-os/domain").ManagedMailDecision>().notNull(),
+    draftId: uuid("draft_id")
+      .unique()
+      .references(() => mailDrafts.id, { onDelete: "restrict" }),
+    draftRevision: timestamp("draft_revision", { withTimezone: true }),
+    sendVersion: integer("send_version"),
+    editedCandidates: jsonb("edited_candidates").$type<string[]>().notNull().default([]),
+  },
+  (t) => [index("managed_mail_decisions_owner_idx").on(t.userId)],
+);
+
+/** A confirmed send keeps its receipt after later conversation revisions. */
+export const managedMailSendReceipts = pgTable(
+  "managed_mail_send_receipts",
+  {
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    draftId: uuid("draft_id")
+      .notNull()
+      .references(() => mailDrafts.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.threadId, t.version] })],
+);
+
+export const managedMailDismissals = pgTable(
+  "managed_mail_dismissals",
+  {
+    threadId: uuid("thread_id")
+      .notNull()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    obligationKey: text("obligation_key").notNull(),
+    category: text("category")
+      .$type<import("@personal-os/domain").ManagedMailDecision["category"]>()
+      .notNull(),
+    sender: text("sender").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.threadId, t.obligationKey] }),
+    index("managed_mail_dismissals_owner_idx").on(t.userId),
+  ],
+);
+
+// One owner-scoped inbox for each workspace agent. Replies reference exactly one queued message.
+export const workspaceChatMessages = pgTable(
+  "workspace_chat_messages",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").notNull(),
+    id: uuid("id").notNull().defaultRandom(),
+    body: text("body").notNull(),
+    deliveryId: uuid("delivery_id"),
+    deliveryHostId: uuid("delivery_host_id"),
+    deliveryUntil: timestamp("delivery_until", { withTimezone: true }),
+    replyTo: uuid("reply_to"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workspace, t.id] }),
+    unique().on(t.userId, t.workspace, t.replyTo),
+    foreignKey({
+      columns: [t.userId, t.workspace, t.replyTo],
+      foreignColumns: [t.userId, t.workspace, t.id],
+    }),
+    index("workspace_chat_history_idx").on(t.userId, t.workspace, t.createdAt, t.id),
   ],
 );

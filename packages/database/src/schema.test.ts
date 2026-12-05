@@ -537,6 +537,15 @@ describe("database schema contracts", () => {
       "0156_phone_free_conversations",
       "0157_mail_rule_default_naming",
       "0158_gmail_subscription_identity_v2",
+      "0159_managed_mail",
+      "0160_managed_mail_notices",
+      "0161_mail_message_html",
+      "0162_mail_agent_context",
+      "0163_managed_mail_status",
+      "0164_mail_list_agent_management",
+      "0165_mail_preferences_and_push",
+      "0166_workspace_chat",
+      "0167_mail_decision_text_consent",
     ]);
   });
 

@@ -66,6 +66,12 @@ export const workspacePreferenceSchemas = {
       ...common,
       mailConversationLayout: z.enum(["split", "single"]).default("split"),
       mailListDensity: mailListDensityPreferenceSchema.default("comfortable"),
+      swipeLeft: z.enum(["archive", "unread", "snooze", "star", "none"]).default("archive"),
+      swipeRight: z.enum(["archive", "unread", "snooze", "star", "none"]).default("unread"),
+      notifyNewMail: z.boolean().default(false),
+      notifyAgentReply: z.boolean().default(false),
+      decisionTexts: z.boolean().default(false),
+      notifySummary: z.boolean().default(false),
       mailListWidth: mailListWidthPreferenceSchema.default(34),
     })
     .strict(),

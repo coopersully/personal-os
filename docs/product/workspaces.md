@@ -134,6 +134,47 @@ inbox while always preserving account identity, provider capabilities, and sourc
 - Maintain Mail toward zero untriaged important communication, producing questions and a durable
   review rather than hiding uncertainty.
 
+### Manage Mail
+
+After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail host, the inbox menu offers **Set up inbox upkeep**. Guided setup walks through preferences, starter lists, and registration of a dedicated Mail agent using the owner’s subscription. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
+
+Decisions live in their own tab. Users can create a list from the filter row or hold a list to rename it, edit its details, or change who manages it. Turning off agent management preserves membership and reserves edits for the owner.
+
+On iPhone, the conversation view and account selection are independent and together read as a sentence, such as “All conversations across all inboxes.” The native tab bar orders Decisions, Inbox and Chat first, with Compose as a separate action. The Decisions tab brings
+review cards, saved lists, and agent conversations together.
+
+The iPhone setup uses the signup tour’s avatar, aura, and glass Back control on every step. Each title fits on one line. Each profile describes its review behavior beside the choice. The inbox goal can be left empty, chosen from Inbox zero, Prioritize replies, or Stay on top of follow-ups, or written in the person’s own words.
+
+During setup the person chooses Quiet, Balanced (default), or Proactive and can tune three
+independent judgments: what deserves attention, when an alert should interrupt them, and when
+to suggest following up. They can change these settings, their inbox goal, and standing instructions
+later. Seeing more possible concerns need not increase interruptions. Balanced favors a digest for
+ordinary decisions and an early alert when waiting would cost an opportunity. Existing channel,
+privacy, quiet-hour and action permissions still apply.
+
+Needs action, Waiting for follow-up, and Unsubscribe from are permanent starter lists, all
+selected during setup and individually switchable afterward. A list has a title, description,
+linked messages, read state, and last meaningful update. Custom lists expire after 30 days by
+default and may be kept permanently. Opening a list acknowledges its current contents; harmless
+maintenance retries do not make it unread. Expiration removes the grouping while retaining the
+underlying mail. On iPhone, a horizontally scrolling row beneath the inbox selector starts with All and includes each enabled, unexpired review list. Selecting a list filters conversations within the selected accounts and folder. Waiting for follow-up is a local tag. An enabled waiting list hides those threads
+from the normal nohmi inbox without archiving at the provider. A reply that requires a decision or
+an overdue follow-up brings the thread back. Receipts, deliveries, and promotions can be filed
+quietly; exceptional action or a consequential deadline can supersede the routine classification.
+
+Each decision explains why it matters, links to the evidence, and can offer several distinct replies
+in the person's voice. The person can switch candidates, edit one, or write and send their own reply
+inside the card. Unknown details can be filled inline with text, date, or time fields or an original
+phrase. Sending requires a complete reviewed reply for current evidence and recipients. Chat can
+reference a specific decision and request another candidate. On iPhone, the hand tab shows the number of pending Mail decisions and hides the badge when the queue clears. Mail presents one decision at a time. The Decisions page stays fixed while longer cards can be read inside the deck. A header menu opens review lists and settings. Previous and next let the person browse without answering. Mail’s Chat tab uses the dedicated Mail subscription host, transcript, and draft. The conversation menu attaches the thread to a Mail chat draft. The person can remove it, send it alone, or include a note. A sent reference opens the source thread. Discussion and pending-decision icons appear in the inbox, while an agent message-read timestamp appears only inside the reader. Radio tabs show the reply choices above the draft, including Write my own. Switching choices preserves edits. The footer holds Send and the configurable left-swipe action. Swiping right sends the displayed reply, and swiping left applies the selected deferral or disposition. Snoozing defaults to tomorrow, supports a chosen number of local calendar days, and
+preserves edits. A new consequence that cannot wait breaks that snooze. The secondary permanent
+dismissal applies to that decision. Repeated similar dismissals may prompt a suggested preference
+that only takes effect after acceptance.
+
+External automation owns scheduling. On invocation it obtains current instructions and policy,
+reads relevant evidence, maintains lists and decisions, and resumes outstanding work. Guidance
+can shape a draft or a suggestion; learning and list membership cannot authorize provider effects.
+
 ## Tasks
 
 On Expo mobile, the native tab order is Today, Projects, Lists, Browse. Projects and Lists

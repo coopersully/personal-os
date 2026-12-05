@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import type { MigrationArchive } from "./baseline-ledger.js";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "./client.js";
@@ -44,7 +46,7 @@ describe.sequential("schema baseline migration", () => {
             "select count(*)::int AS count from pg_tables where schemaname='public'",
           )
         ).rows,
-      ).toEqual([{ count: 194 }]);
+      ).toEqual([{ count: 203 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {
@@ -58,21 +60,29 @@ describe.sequential("schema baseline migration", () => {
   ] as const)("adopts %s without modifying prior rows or user data", async (name) => {
     const client = await newDatabase(name);
     try {
-      await migrateDatabase(client.db, sourceHistory);
       if (name === "baseline_reconciled") {
-        const { readFile } = await import("node:fs/promises");
         const archive = JSON.parse(
           await readFile(resolve(current, "previous-ledger.json"), "utf8"),
         ) as MigrationArchive;
-        await client.pool.query("TRUNCATE drizzle.__drizzle_migrations RESTART IDENTITY");
-        for (const index of archive.reconciledOrder) {
-          const entry = archive.entries[index];
-          if (!entry) throw new Error("Invalid reconciled ledger fixture");
-          await client.pool.query(
-            "INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES($1,$2)",
-            [entry.hash, entry.createdAt],
-          );
+        const folder = await mkdtemp(join(tmpdir(), "personal-os-reconciled-history-"));
+        try {
+          await cp(sourceHistory, folder, { recursive: true });
+          const journalPath = join(folder, "meta/_journal.json");
+          const journal = JSON.parse(await readFile(journalPath, "utf8")) as {
+            entries: Array<{ tag: string }>;
+          };
+          journal.entries = archive.reconciledOrder.map((index) => {
+            const entry = journal.entries[index];
+            if (!entry) throw new Error("Invalid reconciled migration journal");
+            return entry;
+          });
+          await writeFile(journalPath, JSON.stringify(journal));
+          await migrateDatabase(client.db, folder);
+        } finally {
+          await rm(folder, { recursive: true, force: true });
         }
+      } else {
+        await migrateDatabase(client.db, sourceHistory);
       }
       const before = (await client.pool.query(ledger)).rows;
       const user = await client.pool.query(

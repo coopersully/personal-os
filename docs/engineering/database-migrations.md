@@ -31,7 +31,7 @@ applied/published migration or its journal entry.
 
 Cooper approved the naming-cutover archive on December 4, 2026. The database
 maintainers own this one-time archive of the original migration directory through
-[release `a5c6f62c`](https://github.com/coopersully/personal-os/tree/a5c6f62cbdae65fc61472197095ca71663b42ba6/packages/database/migrations).
+[release `f567b7b3`](https://github.com/coopersully/personal-os/tree/f567b7b378a5c3d3d2080fd06ab3b379e5ac54d8/packages/database/migrations).
 The commit preserves the SQL, hashes, snapshots and original journal ordering.
 Tests for migrations in that release read the exact committed files. The exception
 covers only that archive and ends when the verified baseline is deployed.
@@ -39,7 +39,7 @@ New active migrations follow the append-only rule.
 
 The new baseline contains the public schema built by that history on PostgreSQL 17.
 It runs only on a database with an empty public schema and no migration rows.
-The complete 166-entry archived ledger and the documented 162-entry production
+The complete 175-entry archived ledger and the documented 171-entry production
 ledger both qualify for adoption in their exact recorded order. The four absent
 entries in production represent reconciled parallel task and Finance changes. A
 historical task repair recorded its reconciliation after later migrations. Active source keeps the historical

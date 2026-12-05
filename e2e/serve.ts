@@ -2,9 +2,10 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { createApiClient } from "@personal-os/api-client";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { loadQaFixtures, qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
-import { createDatabaseClient } from "../packages/database/src/index.js";
+import { createDatabaseClient, migrateDatabase } from "../packages/database/src/index.js";
 import { completeFinanceSetupViaApi } from "./finance-setup-fixtures.js";
 import { prepareFinanceLegacyMigrationFixture } from "./finance-setup-legacy.js";
 
@@ -68,15 +69,13 @@ try {
     .start();
   const historicalDatabase = createDatabaseClient(postgres.getConnectionUri());
   try {
-    await prepareFinanceLegacyMigrationFixture(
-      historicalDatabase,
-      resolve(root, "packages/database/migrations"),
-    );
+    const archive = historicalMigrations();
+    await prepareFinanceLegacyMigrationFixture(historicalDatabase, archive);
+    await migrateDatabase(historicalDatabase.db, archive);
   } finally {
     await historicalDatabase.close();
   }
-  // Normal API startup now applies the actual published legacy migration and
-  // every later journal entry to the canonical historical records above.
+  // The API adopts the archived ledger through its normal startup path.
   api = start("pnpm", ["--filter", "@personal-os/api", "exec", "tsx", "src/main.ts"], {
     ALLOWED_ORIGINS: webUrl,
     API_BASE_URL: apiUrl,

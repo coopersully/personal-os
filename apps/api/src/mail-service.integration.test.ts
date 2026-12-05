@@ -47,6 +47,9 @@ describe.sequential("mail service", () => {
   let temporaryMigrationsFolder: string | null = null;
   let setupMigrationsFolder: string | null = null;
   const gateway = {
+    readOriginalBodies: vi.fn<NonNullable<ConnectedMailGateway["readOriginalBodies"]>>(
+      async () => new Map(),
+    ),
     downloadAttachment: vi.fn<NonNullable<ConnectedMailGateway["downloadAttachment"]>>(async () =>
       Buffer.from("test"),
     ),
@@ -506,6 +509,7 @@ describe.sequential("mail service", () => {
         { contentType: "text/plain", filename: "notes.txt", id: "attachment", size: 4 },
       ],
       bodyText: "Message body",
+      bodyHtml: "<p>Message <strong>body</strong></p>",
       cc: [],
       from: { address: "ada@example.com", name: "Ada" },
       messageId: "<message-1@example.com>",
@@ -530,9 +534,68 @@ describe.sequential("mail service", () => {
     await expect(service.getThread(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });
-    await expect(service.listMessages(userId, threadId)).resolves.toEqual([
-      expect.objectContaining({ bodyText: "Message body", threadId }),
+    const plain = await service.listMessages(userId, threadId);
+    expect(plain[0]?.bodyText).toBe("Message body");
+    expect(plain[0]).not.toHaveProperty("bodyHtml");
+    await expect(service.listMessages(userId, threadId, true)).resolves.toEqual([
+      expect.objectContaining({
+        bodyText: "Message body",
+        bodyHtml: "<p>Message <strong>body</strong></p>",
+        threadId,
+      }),
     ]);
+    await database.db
+      .update(mailMessages)
+      .set({ bodyHtml: null })
+      .where(eq(mailMessages.threadId, threadId));
+    gateway.readOriginalBodies.mockClear();
+    await service.listMessages(userId, threadId);
+    await expect(service.listMessages(crypto.randomUUID(), threadId, true)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    expect(gateway.readOriginalBodies).not.toHaveBeenCalled();
+    gateway.readOriginalBodies.mockRejectedValueOnce(new Error("Provider is offline"));
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyText).toBe("Message body");
+    gateway.readOriginalBodies.mockResolvedValueOnce(
+      new Map([["message-1", "<table>original</table>"]]),
+    );
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyHtml).toBe(
+      "<table>original</table>",
+    );
+    expect((await service.listMessages(userId, threadId, true))[0]?.bodyHtml).toBe(
+      "<table>original</table>",
+    );
+    expect(gateway.readOriginalBodies).toHaveBeenCalledTimes(2);
+    const bodyHtml = "<p>" + '"'.repeat(256_000) + "</p>";
+    const added = await database.db
+      .insert(mailMessages)
+      .values(
+        Array.from({ length: 4 }, (_, i) => ({
+          threadId,
+          remoteMessageId: `long-html-${i}`,
+          bodyText: "Plain alternative",
+          bodyHtml,
+          from: { name: "Sender", address: "sender@example.test" },
+          receivedAt: new Date(Date.UTC(2026, 7, i + 1)),
+        })),
+      )
+      .returning({ id: mailMessages.id });
+    try {
+      const messages = await service.listMessages(userId, threadId, true);
+      expect(JSON.stringify({ messages }).length).toBeLessThanOrEqual(2_000_000);
+      expect(messages.at(-1)?.bodyHtml).toBe(bodyHtml);
+      expect(
+        messages.filter((m) => m.bodyText === "Plain alternative" && !m.bodyHtml),
+      ).toHaveLength(1);
+    } finally {
+      await database.db.delete(mailMessages).where(
+        inArray(
+          mailMessages.id,
+          added.map((m) => m.id),
+        ),
+      );
+    }
+
     await expect(service.listMessages(userId, disabledAccountId)).rejects.toMatchObject({
       code: "not_found",
     });
@@ -913,6 +976,28 @@ describe.sequential("mail service", () => {
     await expect(service.listThreads(userId, { limit: 100, mailboxRole: "sent" })).resolves.toEqual(
       [expect.objectContaining({ id: secondThreadId })],
     );
+    await expect(
+      service.listThreads(userId, { limit: 100, mailboxRole: "archive" }),
+    ).resolves.toEqual([]);
+    const [original] = await database.db
+      .select({ labels: mailThreads.remoteMailboxIds })
+      .from(mailThreads)
+      .where(eq(mailThreads.id, threadId));
+    if (!original) throw new Error("Missing seeded conversation");
+    try {
+      await database.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds: ["Label_42"] })
+        .where(eq(mailThreads.id, threadId));
+      await expect(
+        service.listThreads(userId, { limit: 100, mailboxRole: "archive" }),
+      ).resolves.toEqual([expect.objectContaining({ id: threadId })]);
+    } finally {
+      await database.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds: original.labels })
+        .where(eq(mailThreads.id, threadId));
+    }
     await service.snoozeThread(userId, threadId, new Date("2026-07-18T12:00:00.000Z"));
     await expect(service.listThreads(userId, { limit: 100, snoozed: true })).resolves.toEqual([
       expect.objectContaining({ id: threadId, snoozedUntil: "2026-07-18T12:00:00.000Z" }),

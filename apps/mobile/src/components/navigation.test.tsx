@@ -38,6 +38,7 @@ const h = vi.hoisted(() => ({
   platform: { OS: "web" },
   reduced: false,
   navigate: vi.fn(),
+  replace: vi.fn(),
   setParams: vi.fn(),
   push: vi.fn(),
   selection: vi.fn(),
@@ -55,7 +56,7 @@ const h = vi.hoisted(() => ({
   changeReduced: undefined as undefined | ((value: boolean) => void),
 }));
 vi.mock("expo-router", () => ({
-  router: { navigate: h.navigate, push: h.push, setParams: h.setParams },
+  router: { replace: h.replace, navigate: h.navigate, push: h.push, setParams: h.setParams },
   usePathname: () => h.path,
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
@@ -244,7 +245,7 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
   expect(screen.getByLabelText("Search today")).toBe(search);
   fireEvent.click(screen.getByRole("button", { name: "Open tasks" }));
-  expect(h.navigate).toHaveBeenCalledWith("/tasks");
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Open mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
     ["settings", "/settings"],
@@ -493,7 +494,7 @@ it("selects a workspace after hold-and-drag and tolerates unavailable haptic har
   act(() => pan.onPanResponderMove?.(event(), gesture()));
   expect(screen.getByTestId("native-picker")).toHaveAttribute("data-selected", "tasks");
   await act(async () => pan.onPanResponderRelease?.(event(), gesture()));
-  expect(h.navigate).toHaveBeenCalledWith("/tasks");
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(h.selection).toHaveBeenCalled();
   expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
   expect(pan.onPanResponderTerminationRequest?.(event(), gesture())).toBe(false);
@@ -510,7 +511,7 @@ it("does not reopen the picker from a hold timer orphaned by a second grant", as
   act(() => pan.onPanResponderGrant?.(event(), gesture()));
   act(() => pan.onPanResponderMove?.(event(), gesture(20, 144, 20)));
   await act(async () => pan.onPanResponderRelease?.(event(), gesture()));
-  expect(h.navigate).toHaveBeenCalledWith("/tasks");
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
   await act(async () => vi.advanceTimersByTimeAsync(300));
   expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
@@ -536,7 +537,7 @@ it("supports quick slide, tap-open selection and cancellation without unintended
     pan.onPanResponderMove?.(event(), gesture(20, 144, 20));
   });
   act(() => pan.onPanResponderTerminate?.(event(), gesture()));
-  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
   act(() => {
     pan.onPanResponderGrant?.(event(), gesture());
     pan.onPanResponderRelease?.(event(), gesture());
@@ -546,11 +547,11 @@ it("supports quick slide, tap-open selection and cancellation without unintended
   act(() => menu.onPanResponderGrant?.(event(), gesture()));
   act(() => menu.onPanResponderMove?.(event(), gesture()));
   act(() => menu.onPanResponderRelease?.(event(), gesture()));
-  expect(h.navigate).toHaveBeenCalledWith("/tasks");
-  h.navigate.mockClear();
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
+  h.replace.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
   act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(500, 500)));
-  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
 });
 it("uses vertical workspace motion and horizontal page motion, honoring Reduce Motion", async () => {
   const progress = new Animated.Value(1);
@@ -578,7 +579,7 @@ it("uses vertical workspace motion and horizontal page motion, honoring Reduce M
   const count = h.animations.length;
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, tasks" }));
   fireEvent.click(screen.getByRole("button", { name: "Open today" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/");
+  expect(h.replace).toHaveBeenLastCalledWith("/");
   h.path = "/";
   rerender(<Shell />);
   expect(h.animations).toHaveLength(count);
@@ -734,7 +735,7 @@ it("cancels a pending workspace hold when the header unmounts", async () => {
   view.unmount();
   await act(async () => vi.advanceTimersByTimeAsync(250));
   expect(h.selection).not.toHaveBeenCalled();
-  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
 });
 it("does not select a workspace in Settings until a gesture resolves to a concrete menu row", async () => {
   h.path = "/settings";
@@ -745,11 +746,11 @@ it("does not select a workspace in Settings until a gesture resolves to a concre
   expect(screen.getByTestId("native-picker")).not.toHaveAttribute("data-selected");
   const menu = h.responders[1];
   act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(0, 0)));
-  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
   expect(screen.queryByTestId("native-picker")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, settings" }));
   await act(async () => menu.onPanResponderRelease?.(event(20, 144), gesture(0, 0)));
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks");
+  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
 });
 
 it("leaves Settings transitions to the native stack and resets workspace motion on return", async () => {

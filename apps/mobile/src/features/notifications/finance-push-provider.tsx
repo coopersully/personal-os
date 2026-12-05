@@ -5,3 +5,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
 export function FinancePushSettings() {
   return null;
 }
+
+export function MailPushSettings() {
+  return null;
+}

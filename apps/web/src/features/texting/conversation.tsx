@@ -6,6 +6,7 @@ import { Link, useLocation } from "react-router-dom";
 import { ArrowUpIcon, LockIcon } from "@/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
 import { workspaceIds } from "@/components/workspace-identity";
+import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
 import { useFeedbackMutation } from "@/lib/use-feedback-mutation";
 import { api } from "../../api.js";
 import { QueryFeedback } from "../../components/async-state.js";
@@ -64,12 +65,24 @@ export function LiveConversation({
   workspace,
   embedded = false,
 }: Props & { embedded?: boolean }) {
+  const { tag, clearTag } = useMailDecisionTag();
+  const prefix = decisionTagPrefix(tag);
   const [draft, setDraft] = useState("");
   const [messageId, setMessageId] = useState(() => crypto.randomUUID());
+  const payload = prefix + draft.trim();
+  const validDraft = Boolean(draft.trim()) && payload.length <= 1600;
+  const previousPrefix = useRef(prefix);
+  useEffect(() => {
+    if (previousPrefix.current !== prefix) {
+      previousPrefix.current = prefix;
+      setMessageId(crypto.randomUUID());
+    }
+  }, [prefix]);
   const send = useFeedbackMutation({
     feedback: { action: "send your message", safeToRetry: true },
-    mutationFn: () => api.postConversationMessage({ id: messageId, text: draft.trim() }),
+    mutationFn: () => api.postConversationMessage({ id: messageId, text: payload }),
     onSuccess: () => {
+      clearTag();
       setDraft("");
       setMessageId(crypto.randomUUID());
       void client.invalidateQueries({ queryKey: ["text-conversation", userId] });
@@ -278,9 +291,20 @@ export function LiveConversation({
           className="shrink-0 pb-3 pt-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (chatReady && !privateDenied && draft.trim() && !send.isPending) send.mutate();
+            if (chatReady && !privateDenied && validDraft && !send.isPending) send.mutate();
           }}
         >
+          {tag && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={clearTag}
+              aria-label={`Unlink ${tag.title}`}
+            >
+              {tag.title} ×
+            </Button>
+          )}
           <InputGroup className="chat-composer">
             <InputGroupTextarea
               className="min-h-12 max-h-36 overflow-y-auto"
@@ -292,7 +316,7 @@ export function LiveConversation({
               }}
               aria-label="Reply to your agent"
               placeholder={chatReady ? "Reply to your agent…" : "Connect your agent to reply"}
-              maxLength={1600}
+              maxLength={1600 - prefix.length}
               disabled={!chatReady || privateDenied || send.isPending}
               value={draft}
               onChange={(e) => {
@@ -306,7 +330,7 @@ export function LiveConversation({
                 aria-label="Send message"
                 title="Send message"
                 type="submit"
-                disabled={!chatReady || privateDenied || !draft.trim() || send.isPending}
+                disabled={!chatReady || privateDenied || !validDraft || send.isPending}
               >
                 <ArrowUpIcon />
               </Button>

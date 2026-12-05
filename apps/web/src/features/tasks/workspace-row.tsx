@@ -92,6 +92,7 @@ export function WorkspaceRow({
               : `${completeAction === "reopen" ? "Reopen" : "Complete"} ${record.title}`
           }
           checked={selectionMode ? selected : completed}
+          className="bg-(--task-row-status-open)/70 data-checked:bg-(--task-row-status-completed)"
           disabled={disabled || (selectionMode ? item.readOnly : !actions.includes(completeAction))}
           onCheckedChange={() => (selectionMode ? onSelect?.() : onAction(completeAction))}
         />
@@ -104,7 +105,7 @@ export function WorkspaceRow({
           {record.priority === "high" ? <span className="sr-only">High priority</span> : null}
           {item.kind === "reminder" ? <span className="sr-only">Reminder</span> : null}
           {record.dueAt || (item.kind === "task" && item.record.scheduledAt) || context || meta ? (
-            <TaskItemDescription>
+            <TaskItemDescription className="text-(--task-row-label-secondary)">
               {item.kind === "task" && item.record.scheduledAt ? (
                 <span>
                   Reserved {formatRelativeMaterialDateTime(item.record.scheduledAt, timeZone)}
@@ -113,7 +114,8 @@ export function WorkspaceRow({
               ) : null}
               {record.dueAt ? (
                 <>
-                  <span className={overdue ? "text-destructive" : undefined}>
+                  <span className={overdue ? "text-(--task-row-status-overdue)" : undefined}>
+                    {overdue ? <span className="sr-only">Overdue. </span> : null}
                     Due {formatRelativeMaterialDateTime(record.dueAt, timeZone)}
                   </span>
                   {context || meta ? " · " : ""}
@@ -125,7 +127,9 @@ export function WorkspaceRow({
             </TaskItemDescription>
           ) : null}
           {details.includes("notes") && record.notes ? (
-            <TaskItemDescription data-user-content>{record.notes}</TaskItemDescription>
+            <TaskItemDescription className="text-(--task-row-label-secondary)" data-user-content>
+              {record.notes}
+            </TaskItemDescription>
           ) : null}
           {details.includes("tags") && item.kind === "task" && item.record.tags.length ? (
             <span className="flex flex-wrap gap-1">

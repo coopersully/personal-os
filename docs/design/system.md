@@ -301,6 +301,17 @@ live, time-sensitive density.
 Use the semantic tokens in `apps/web/src/styles.css`; do not introduce feature
 colors, raw color utilities, or a second spacing scale.
 
+Roles shared by the web and Expo renderers come from `@personal-os/design-tokens`.
+Its DTCG sources (`packages/design-tokens/tokens`) generate a CSS file of web
+variables and a typed native module; run
+`pnpm --filter @personal-os/design-tokens generate` after editing a source, and a
+test fails when the outputs are stale. Web roles alias an existing `styles.css`
+variable, whose value the source must match. The task-row roles
+(`task-row-label-secondary` and `task-row-status-{open,completed,overdue}`) are the
+first migrated set. Their `com.nohmi.native` values preserve today's native colors
+until the wider palette work converges the two renderers. A row never conveys
+status by color alone: each status also has a label or accessibility state.
+
 | Concern | Contract |
 | --- | --- |
 | Type | Geist is the single product typeface, including compact time, date, count, identifier, and source metadata. |

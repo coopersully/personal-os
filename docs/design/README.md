@@ -6,6 +6,9 @@ its UI predictable to build and review.
 
 ## Source of truth
 
+- [`principles.md`](principles.md) holds the rules for deciding what a workspace or
+  feature should be: make it feel inevitable, benchmark the best apps, denoise, and
+  reduce every decision to a yes or no.
 - [`system.md`](system.md) defines the cross-product visual language, interaction
   rules, component contracts, and the agent implementation protocol.
 - [`pages/today.md`](pages/today.md) is the reference page specification. New

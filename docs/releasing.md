@@ -164,7 +164,10 @@ For the first rollout, keep automatic publication disabled. Validate the downloa
 candidate, Gatekeeper acceptance, account continuity and complete two-architecture draft. An
 operator then publishes the first complete release and immediately exercises the installed
 old-to-new check/download/replacement/relaunch path before enabling unattended publication.
-This is a controlled first public rollout, not proof of an upgrade before a feed exists.
+The controlled rollout validates the replacement through the actual update feed.
+Confirm an interactive upgrade relaunches the signed replacement and shows a
+usable nohmi window with no second launch. A launch at login can stay in the
+background.
 Also exercise signature rejection, escape during download, ritual recovery, Keychain/widget
 access, Finder/Dock reopen, offline launch and a read-only install location at the appropriate
 native or installed integration layer; record any architecture-specific evidence gaps explicitly.

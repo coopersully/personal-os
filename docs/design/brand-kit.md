@@ -1,88 +1,193 @@
 # nohmi brand kit
 
-[Open the visual brand kit](brand-kit.html) for the approved Baskervville identity, campaign covers and credited photography references. Download the SVG under each identity asset. The kit also includes [reusable brand lines and descriptions](brand-kit.html#copy).
+- Status: Decided direction (Cooper, December 5, 2026). Assets marked "to do" below are still being made.
+- Read with: [design principles](principles.md), [foundations](foundations.md), [system](system.md)
 
-![nohmi horizontal lockup](brand-assets/lockup.svg)
+nohmi's brand makes one promise: **a little less to keep in your head.** Everything on this page is
+a way of keeping that promise, or a rule against breaking it.
 
-**nohmi** is pronounced “know me.” The white n tile identifies the app when space is tight.
+The [visual brand kit](brand-kit.html) holds the artwork, covers, photography credits and copy
+examples. Where it disagrees with this page, this page wins.
 
-| Placement | Artwork |
+## The direction: calm in the product, warm on the page
+
+nohmi has two surfaces, and they do different jobs. We picked the
+[Native calm and Paper directions](https://claude.ai/artifact/WnTEL445tcmT8zt1NQisW1) and gave each
+one a surface.
+
+| | The product (app, notifications, agent chat) | The page (website, campaigns, docs, manifesto) |
+| --- | --- | --- |
+| Job | Get the person in and out with nothing left on their mind | Make someone want breathing room enough to try it |
+| Feels like | A native instrument: the phone's own type, a glance on the lock screen, a switch that clicks | A good paperback: warm paper, a serif voice, a photograph of a real afternoon |
+| Type | Platform system face on native, Geist on the web, DM Mono for times and counts | Baskervville Italic for the wordmark and headlines, Geist for body |
+| Color | Monochrome ink on neutral surfaces, plus workspace colors for identity only | Warm paper and ink, with photography carrying the color |
+| Mark | The bold italic lowercase **n** on a flat graphite tile | The Baskervville Italic wordmark |
+| Never | Serif display type, photography, decoration | App chrome pretending to be a product tour |
+
+The product earns trust by being quiet and exact. The page earns interest by being human. Neither
+borrows the other's tricks.
+
+## Psychology: what nohmi does to a mind
+
+These rules describe the effect nohmi has on a person's attention. Each one names the mechanism, so
+an agent or designer can check a screen against it.
+
+1. **Close open loops.** Unfinished things keep circling in the mind until they're written down
+   somewhere trusted (the Zeigarnik effect, and the reason a written plan quiets it). Every
+   surface ends in one of two states: one clear ask, or "nothing needs you," with what was handled
+   shown honestly. Never end a screen on an ambiguous pile.
+2. **Spend decisions, not attention.** Each choice costs willpower, and more options make each one
+   slower (decision fatigue, Hick's law). nohmi does the narrowing. The person gets one yes or no
+   with the recommended answer filled in and listed first. Defaults are powerful, so a default
+   must always be the answer nohmi would defend if asked why.
+3. **The person stays the author.** People trust automation they can see, predict and reverse,
+   and stop trusting it the moment it surprises them. Show who did what (you, or which workspace),
+   from which run, with undo next to the result. Prefer undo over confirmation dialogs.
+4. **Never say all clear without proof.** A calm screen built on missing data is a lie that gets
+   found out at the worst moment. When a sync is stale or a source is missing, say so in one line
+   and say what it affects.
+5. **Calm lives at the edge.** The best version of an answer is one the person never opens the
+   app for (Weiser and Brown's calm technology). Put the glance on the lock screen, the widget or
+   the Live Activity first, and the full app second.
+6. **End well.** People judge a stretch of time by its best moment and how it ended (the
+   peak-end rule). A checked-off task gets a small haptic and sound, and the list visibly clears.
+   The day can end with "that's everything."
+7. **No hooks.** nohmi is measured by what it takes off your mind, not by time in the app. These
+   are banned outright:
+   - Streaks, streak warnings, and anything that makes skipping feel like losing
+   - Red unread badges for anything that isn't a real ask
+   - Variable rewards, confetti, points or levels
+   - Guilt copy ("You missed your check-in!") and countdown pressure
+   - Notifications that exist to bring someone back rather than to tell them something
+
+## Opinions
+
+nohmi takes sides. When a design choice could go either way, these settle it.
+
+| We choose | Over |
 | --- | --- |
-| Page masthead or sign-in | Use the outlined Baskervville Italic wordmark. When the tile sits beside the name, align their centers and give the image empty alternative text. |
-| Compact navigation or favicon | Use the [app SVG](../../apps/web/public/icon.svg) at its natural square proportions. Give a mark-only link the accessible name of its destination. |
-| Home screen or launcher | Use the [full-bleed master](../../apps/web/public/icon-maskable.svg) for platform masking. Preserve the glyph’s built-in inset and let the platform shape the tile. |
-| Product walkthrough | Use a real screen capture for the task being explained. Keep the tile for the point where someone needs to identify the app. |
+| One yes or no, answer filled in | A menu of options |
+| Showing what was handled | Hiding it to look minimal |
+| Undo after the fact | "Are you sure?" before it |
+| One voice per workspace ("Finances") | A cast of bots and characters |
+| The phone's own type and gestures | A custom look that fights the platform |
+| Following the system's light or dark | A theme picker |
+| Lowercase, plain words | Brand-speak and exclamation marks |
+| A real record as the example | Illustration or stock imagery inside the product |
+| Skipping as an ordinary choice | Any cost for skipping |
+| Saying "I don't know yet" | Inventing an answer |
 
-## Palette and type
+## Identity
 
-The white Baskervville n sits on a graphite gradient from **#303034** to **#171719**. The rounded web artwork adds a fine upper-edge reflection. The opaque full-bleed asset leaves the edge to the platform mask. Apple supports simple gradient backgrounds and recommends system-rendered lighting for layered icons. [Apple app icons](https://developer.apple.com/design/human-interface-guidelines/app-icons)
+**Name.** nohmi, always lowercase, pronounced "know me." See [naming](../product/naming.md).
 
-On a busy background, place it in a quiet area with at least a quarter tile of space around it.
+**Line.** "a little less to keep in your head." Always lowercase, with the period. Use it on
+the page, the App Store and the manifesto. Inside the product, the line is the behavior, not a
+slogan on screen.
 
-Use Geist for web interface text and the platform system face on native screens. Give the page title the strongest weight. Use the shared secondary text color for dates and supporting detail. Reserve workspace colors for identifying workspaces and semantic colors for states such as a failed connection. Pair a state color with a readable label.
+**Mark.** The app icon and every product placement use a bold italic lowercase **n**, set in a
+sans, white on a flat graphite tile (#1E1E22). Flat, because foundations ban decorative gradients
+and the platform adds its own light. *To do:* draw the master and replace the Baskervville n in
+`apps/web/public/icon.svg`, then run `node scripts/generate-app-mark.mjs`. Until then the shipped
+Baskervville tile stays in place.
 
-## Casing
+**Wordmark.** The [Baskervville Italic wordmark](brand-assets/wordmark-baskervville.svg) is the
+only wordmark. It lives on the page: site header, covers, manifesto, sign-in masthead. The
+EB Garamond, upright, plain italic and large variants are retired; don't use them in new work.
 
-Default to lowercase for short controls, field labels, navigation and captions. Use sentence case for document titles, major editorial headings, named works and full sentences. Preserve proper names, acronyms and user content. The name **nohmi** and campaign line **“a little less to keep in your head.”** stay lowercase everywhere. Author the intended wording directly; preserve it in accessible labels.
+| Placement | Use |
+| --- | --- |
+| Home screen, favicon, notification, compact navigation | The n tile |
+| Website header, covers, manifesto, sign-in masthead | The Baskervville wordmark |
+| Product screens | Neither, unless the person needs to identify the app. The content is the brand. |
 
-## Theme palettes
+Give the tile at least a quarter tile of clear space. Give a mark-only link the accessible name of
+its destination, and give a decorative mark empty alternative text.
 
-The [interactive palettes](brand-kit.html#themes) pair Paper (light), Stone (mid-gray canvas, light text) and Graphite (dark) with the same control sample. The [shadcn stylesheet](brand-assets/shadcn-themes.css) includes surface, text, focus, input, destructive, sidebar and chart roles.
+## Color
+
+**In the product,** follow [foundations](foundations.md#material-and-color): monochrome ink for
+hierarchy and the primary action, status colors only for real states, and workspace colors
+(Calendar blue, Tasks violet, Mail rose, Finances green) only to identify a workspace. The app
+follows the system's light or dark setting. Paper is the light theme and Graphite is the dark
+theme. Stone is retired as a product theme.
+
+**On the page,** warm paper (#F6F2EA) and ink (#1C1A17), with photography carrying the color. Use
+one dark ink button. No accent color is needed when the photo is doing its job.
+
+## Type
+
+| Surface | Face | Notes |
+| --- | --- | --- |
+| iOS and Android | The platform system face | Gets Dynamic Type, the right weights and the look people already trust |
+| Web app | Geist | Already shipped in `apps/web/src/styles.css` |
+| Times, dates, counts, ids | DM Mono | Tabular numbers when values line up or update in place |
+| Page headlines and wordmark | Baskervville Italic | Large sizes only; never in the product |
+
+Casing: lowercase for short controls, labels, navigation and captions; sentence case for titles,
+headings and full sentences. Preserve proper names, acronyms and anything the person typed.
+
+## Workspaces and agents
+
+Each workspace has one voice. Every run, automation and chat about money speaks as **Finances**,
+shown with the solid Finances workspace icon and its name. A small label under a message names the
+run that sent it ("Morning upkeep · 8:02 AM"). See the
+[agent chat skill](../../.agents/skills/nohmi-agent-chat/SKILL.md).
+
+The walnut figures in the [visual kit](brand-kit.html#agents) are editorial artwork for the page,
+such as a story about connecting your own agent. They are not avatars in the product, they never
+carry status, and they don't stand in for a workspace. This follows the foundations rule against
+mascots and the one-voice decision.
 
 ## Voice
 
-Use a short verb and the object it acts on. A button can say **reconnect calendar**. A connection row can say **last synced 2 hours ago**. Preserve capitalization in names, user records and provider labels. Let the screen show ordinary success through the resulting state. Use the [feedback contract](feedback.md) for action confirmations and errors.
+**In the product,** name the record, its state and the action within reach, in as few words as
+the decision needs.
 
-The [design kit](design-kit.html) shows how these choices work together. Regenerate the web, mobile and desktop icons with `node scripts/generate-app-mark.mjs` after changing the masters.
+| Write | Not |
+| --- | --- |
+| Spotify went up to $11.99. Keep it in Subscriptions? | Heads up! We noticed a change in one of your subscriptions. |
+| Nothing needs you. 14 emails sorted, 3 charges filed. | You're all caught up! 🎉 |
+| Chase hasn't synced since Tuesday. Balances may be off. | Something went wrong. |
+| Finances replies on its next run, around 9 AM. | Finances is typing… |
 
-## Vector masters
+**On the page,** describe what breathing room feels like, in first person where Cooper is
+speaking. Show a specific use of someone's time: a ride, a half-finished pot, a book still open.
+Use available light and one clear gesture. Keep the photo intact and set the headline on paper.
+See the [photo references](brand-kit.html#photography).
 
-The [production wordmark](brand-assets/wordmark-baskervville.svg) uses Baskervville Italic at weight 520. Its initial supplies the white n in the [app icon master](../../apps/web/public/icon.svg). The campaign line is **“a little less to keep in your head.”** Baskervville Italic is the sole production wordmark. Covers have four named objects: paper, photograph, outlined wordmark and editable headline. The graphite tile and transparent n exports share a 512-unit canvas and register when their bounds align.
+## Feel
 
-Run `node scripts/generate-app-mark.mjs` after editing the icon or lettering to refresh the SVG downloads and platform exports.
+Tactile, quick and quiet. Checking something off gets a haptic, a short soft sound and a small
+animation, and the item leaves the list. Motion explains a change of place or state and stays off
+under reduced motion. Nothing on screen moves to get attention.
 
-## Photography and voice
+## Brand test
 
-Show a specific use of someone’s time. A ride, a half-finished pot or a book still open makes the campaign promise personal. Choose available light and one legible gesture. Keep the photo intact and set the headline on warm paper. Find the original photographs, credits and crop notes in the [photo references](brand-kit.html#photography).
+Before shipping anything a person will see, ask:
 
-In campaigns, describe what a little breathing room feels like. In product copy, name the record, its state and the action within reach. Keep the words that affect a decision. Preserve names and user-entered text. See the [voice examples](brand-kit.html#copy) and [design kit](design-kit.html) for applications.
+1. Does it leave the person with less to think about than before they saw it?
+2. Is every ask a yes or no, with our recommendation first?
+3. Could they ignore it completely without anything breaking or nagging?
+4. Does it show what was handled, and say plainly what's missing?
+5. Does it sound like one calm person, not a product or a mascot?
+6. Is it using the right surface's look: native calm in the product, paper on the page?
 
+## What changed from the first kit
 
-## Agent figures
+The first kit (Paper, Stone and Graphite, the gradient Baskervville tile, five alternate wordmarks
+and per-account walnut avatars) was strong on the page and too decorated for the product. This
+version keeps its wordmark, line, photography and voice for the page, and moves the product to
+native calm.
 
-The articulated walnut figure identifies an individual agent a person creates or connects. Assign the portrait automatically from the account’s immutable avatar seed. Pair the default portrait with its configured name wherever multiple agents appear. The white n tile identifies nohmi. Use the workspace’s reicon command glyphs for actions, and a person’s avatar for a human author.
+| Was | Now |
+| --- | --- |
+| Gradient graphite tile with a Baskervville n | Flat graphite tile with a bold italic sans n (to do) |
+| Five wordmark variants | Baskervville Italic only |
+| Paper, Stone and Graphite themes | Follow the system: Paper light, Graphite dark |
+| A walnut portrait per agent account | One workspace identity per workspace; figures are page art only |
+| Plus Jakarta Sans named in foundations | Geist on the web, system face on native |
 
-| Placement | Asset | Treatment |
-| --- | --- | --- |
-| Inline attribution or compact history | [Solid portrait](brand-assets/agents/portrait-solid.svg) | Use at 16–19 px in the surrounding text color. |
-| Agent list, picker or profile byline | [Outline portrait](brand-assets/agents/portrait-outline.svg) | Use at 20–32 px. The 24-unit grid, rounded ends and 1.5-unit stroke sit beside reicon controls. Keep portrait artwork in the image slot. |
-| Profile illustration or agent diagram | [Flat figure](brand-assets/agents/lay-figure-flat.svg) | Use from 48 px tall. The grouped SVG keeps the head, body, limbs and joints editable. |
-| Agent introduction, setup or editorial feature | [Studio figure](brand-assets/agents/lay-figure.png) | Use from 128 px tall. Place the transparent image on one quiet surface and leave the full pose visible. |
-
-Size the artwork to the space inside its container. At intermediate sizes keep the smaller portrait centered with breathing room. Preserve the walnut finish across Paper, Stone and Graphite. Use a dark portrait on Paper and a light portrait on Stone or Graphite. External SVG images use their intrinsic color. Apply the foreground via an image mask or recolor the monochrome artwork for the surface.
-
-Keep one assigned pose per account. Put running state, errors, access and approval in their own labeled controls. A pose describes the illustration only. Use empty alt text beside a visible agent name. A portrait-only link takes its accessible name from the agent and destination.
-
-### Poses and crops
-
-| Pose | Full figure | Avatar |
-| --- | --- | --- |
-| Listen · head tilted and hands gathered | [Full figure](brand-assets/agents/lay-figure.png) | [Portrait](../../apps/web/public/brand/agents/portrait-listen.png) |
-| Greet · palm turned forward in a wave | [Full figure](brand-assets/agents/lay-figure-greet.png) | [Portrait](../../apps/web/public/brand/agents/portrait-greet.png) |
-| Consider · one hand at the chin | [Full figure](brand-assets/agents/lay-figure-consider.png) | [Portrait](../../apps/web/public/brand/agents/portrait-consider.png) |
-| Present · offering an open palm | [Full figure](brand-assets/agents/lay-figure-present.png) | [Portrait](../../apps/web/public/brand/agents/portrait-present.png) |
-| Lean · leaning in to listen | [Full figure](brand-assets/agents/lay-figure-lean.png) | [Portrait](../../apps/web/public/brand/agents/portrait-lean.png) |
-| Fold · arms folded loosely | [Full figure](brand-assets/agents/lay-figure-fold.png) | [Portrait](../../apps/web/public/brand/agents/portrait-fold.png) |
-| Acknowledge · one hand over the chest | [Full figure](brand-assets/agents/lay-figure-acknowledge.png) | [Portrait](../../apps/web/public/brand/agents/portrait-acknowledge.png) |
-| Celebrate · both hands raised | [Full figure](brand-assets/agents/lay-figure-celebrate.png) | [Portrait](../../apps/web/public/brand/agents/portrait-celebrate.png) |
-| Ready · one arm relaxed beside the hip | [Full figure](brand-assets/agents/lay-figure-ready.png) | [Portrait](../../apps/web/public/brand/agents/portrait-ready.png) |
-
-Center the head on the same horizontal axis, about one third of the way down the portrait. Keep the head and defining gesture inside a circular mask. Inspect at 32 px before approving a new pose. Keep the assigned pose consistent across the agent’s profile, connection picker and activity. Use the square head-and-shoulders render in a portrait slot of 32 px or larger. At smaller sizes, use the compact SVG. Use a name and an explicit label for any status.
-
-### Pose the model
-
-Open the [Blender master](brand-assets/agents/lay-figure.blend). The nine named timeline markers follow the order in the table. For a new pose, duplicate a frame and rotate the named **POSE** pivots in Object Mode. Keyframe the changed rotations. The shoulder carries the elbow and wrist, and the hip carries the knee and ankle.
-
-The [768 px seamless walnut tile](brand-assets/agents/walnut-tile.png) is packed into the scene and repeats on each part’s Walnut UV map. Keep the grain fine and varied along each piece. Shape each hand as a single rounded paddle with a narrow wrist. Turn the broad face toward the viewer for a wave. Bend the elbow toward the front of the body and let the paddle continue the line of the forearm. Check the full silhouette for crossed limbs or floating feet before checking the circular crop. For a full figure use the three-quarter camera at 768 × 1000. For an avatar use the square camera at 384 × 384. Both use the same Cycles studio lights and transparent film.
-
-[Try the nine poses in profile, picker and activity previews](brand-kit.html#agents).
+Follow-ups: draw the new n tile master and regenerate icons; remove Stone from
+`brand-assets/shadcn-themes.css` and the kit page; update the walnut sections of
+[brand-kit.html](brand-kit.html) to page-only use.

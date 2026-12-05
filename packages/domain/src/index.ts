@@ -37,6 +37,7 @@ export * from "./knowledge-lifecycle.js";
 export * from "./knowledge-retrieval.js";
 export * from "./knowledge-tags.js";
 export * from "./mail.js";
+export * from "./mail-ingest.js";
 export * from "./mail-managed.js";
 export { managedReplyText } from "./mail-reply-text.js";
 export * from "./mail-stewardship.js";

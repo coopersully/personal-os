@@ -55,6 +55,7 @@ import {
   and,
   asc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
@@ -86,6 +87,12 @@ import {
   reconcileMissingMailCalendarCommitmentMessages,
   recordMailCalendarCommitmentIntakes,
 } from "./mail-calendar-intake.js";
+import {
+  buildMailMessageIngestedEvent,
+  enqueueMailMessageIngested,
+  isInboundMailMessage,
+  mailIngestDedupeKey,
+} from "./mail-ingest-outbox.js";
 import {
   applyMailRuleActionToState,
   classifyMailRuleProviderFailure,
@@ -2267,6 +2274,14 @@ export function createConnectorService({
           );
       }
 
+      const mailboxRoles = new Map(
+        (
+          await transaction
+            .select({ id: mailboxes.remoteMailboxId, role: mailboxes.role })
+            .from(mailboxes)
+            .where(and(eq(mailboxes.accountId, account.id), isNull(mailboxes.deletedAt)))
+        ).map((mailbox) => [mailbox.id, mailbox.role] as const),
+      );
       for (const thread of value.threads) {
         const [storedThread] = await transaction
           .insert(mailThreads)
@@ -2345,9 +2360,29 @@ export function createConnectorService({
               },
               target: [mailMessages.threadId, mailMessages.remoteMessageId],
             })
-            .returning();
+            // xmax is zero only for a row this statement inserted, not one it updated.
+            .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
+          if (
+            storedMessage.inserted &&
+            isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
+          ) {
+            await enqueueMailMessageIngested(transaction, {
+              dedupeKey: mailIngestDedupeKey(message),
+              event: buildMailMessageIngestedEvent({
+                accountAddress: account.email,
+                accountId: account.id,
+                message,
+                messageId: storedMessage.id,
+                ownerId: account.userId,
+                provider,
+                subject: thread.subject,
+                threadId: storedThread.id,
+              }),
+              now: now(),
+            });
+          }
           await recordMailCalendarCommitmentIntakes(transaction, {
             accountId: account.id,
             message: storedMessage,

@@ -116,9 +116,13 @@ export type NormalizedRemoteMailThread = {
   mailboxIds: string[];
   messages?: Array<{
     attachments: MailAttachment[];
+    /** Raw Authentication-Results header values, topmost first; parsed by the ingest event. */
+    authenticationResults?: string[];
     bodyHtml?: string;
     bodyText: string;
     cc: MailAddress[];
+    /** Topmost Delivered-To address, when the provider exposes one. */
+    deliveredTo?: string | null;
     from: MailAddress;
     /** Message-level membership; thread labels can include other received or sent messages. */
     mailboxIds?: string[];

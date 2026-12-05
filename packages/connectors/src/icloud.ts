@@ -601,6 +601,18 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                     ...(parsed?.html && Buffer.byteLength(parsed.html) <= MAX_MAIL_HTML_BYTES
                       ? { bodyHtml: parsed.html }
                       : {}),
+                    ...(parsed
+                      ? {
+                          authenticationResults: rawHeaderValues(
+                            parsed.headerLines,
+                            "authentication-results",
+                          ),
+                          deliveredTo:
+                            rawHeaderValues(parsed.headerLines, "delivered-to")[0]
+                              ?.replace(/^.*<([^>]+)>.*$/, "$1")
+                              .trim() || null,
+                        }
+                      : {}),
                     bodyText,
                     cc: parsed ? parsedAddresses(parsed.cc) : imapAddresses(message.envelope?.cc),
                     from: parsed
@@ -1072,4 +1084,21 @@ function fetchOptions(operation?: ProviderOperationOptions): {
   fetchOptions?: RequestInit;
 } {
   return operation?.signal ? { fetchOptions: { signal: operation.signal } } : {};
+}
+
+/** Unfolded raw values of a repeatable header, topmost first, bounded. */
+export function rawHeaderValues(
+  lines: ReadonlyArray<{ key: string; line: string }> | undefined,
+  name: string,
+): string[] {
+  return (lines ?? [])
+    .filter((header) => header.key.toLowerCase() === name)
+    .slice(0, 20)
+    .map((header) =>
+      header.line
+        .slice(header.line.indexOf(":") + 1)
+        .replace(/\r?\n[ \t]+/g, " ")
+        .trim()
+        .slice(0, 4_096),
+    );
 }

@@ -1378,7 +1378,7 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  get_ilo_context: {
+  get_nohmi_context: {
     readOnly: true,
     legacyScopes: [],
     scopeMatch: "any",
@@ -1387,7 +1387,7 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
-  get_ilo_setup: {
+  get_nohmi_setup: {
     readOnly: true,
     legacyScopes: [],
     scopeMatch: "any",

@@ -41,6 +41,9 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   const { stdout } = await execute("docker", [
     "run",
     "--detach",
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,noexec,nosuid,size=64m",
     "--publish",
     "127.0.0.1::8080",
     "--volume",

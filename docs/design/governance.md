@@ -1,4 +1,4 @@
-# ilo design governance
+# nohmi design governance
 
 - Status: Active working agreement
 - Purpose: Turn observations into durable improvements without turning taste
@@ -82,7 +82,7 @@ description. Established rules may omit the label in normative documents.
 | State | Meaning | Required evidence |
 | --- | --- | --- |
 | `required` | External standard or hard safety/accessibility/product invariant | Link to the authority and a conformance check |
-| `established` | Reusable ilo contract implemented on reference surfaces | Rationale, shared owner, states, and regression evidence |
+| `established` | Reusable nohmi contract implemented on reference surfaces | Rationale, shared owner, states, and regression evidence |
 | `trial` | Plausible approach being evaluated in bounded contexts | Hypothesis, intended learning, owner, and review point |
 | `exception` | Deliberate divergence for a specific context | Scope, reason the shared rule fails, and containment |
 | `deprecated` | Rule or pattern being removed | Replacement and migration boundary |
@@ -113,11 +113,11 @@ a pattern, or cannot name a user/system cost.
 
 Before adding or materially expanding a shared pattern, show that it is:
 
-| Criterion | ilo requirement |
+| Criterion | nohmi requirement |
 | --- | --- |
 | Needed | A named user job or recurring failure requires it. |
 | Distinct | Existing primitives and patterns cannot express the need without distortion. |
-| Coherent | It follows ilo foundations, tokens, copy, and interaction grammar. |
+| Coherent | It follows nohmi foundations, tokens, copy, and interaction grammar. |
 | Accessible | It meets WCAG 2.2 AA and follows native/APG keyboard conventions. |
 | Stateful | Loading, empty, error, disabled, permission, pending, and success behavior is defined as applicable. |
 | Versatile | It works across its intended content lengths, themes, widths, input methods, and data density. |
@@ -147,7 +147,7 @@ registry name states the meaning rather than repeating reicon's vendor name.
   the reason for divergence.
 - Preserve logical DOM, reading, and focus order. Responsive layout must not
   create a different or surprising sequence.
-- Focus must be visible, unobscured, and at least as clear as hover. ilo may use
+- Focus must be visible, unobscured, and at least as clear as hover. nohmi may use
   flat semantic surface, border, text, or underline treatment; “no ring” never
   means “no focus indication.”
 - Provide a non-drag and non-pointer path for every action. Do not use keyboard

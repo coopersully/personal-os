@@ -1,5 +1,6 @@
 import { createPrivateKey } from "node:crypto";
-import { personalOsSetupRelease, semanticVersionSchema } from "@personal-os/domain";
+import { semanticVersionSchema } from "@personal-os/domain";
+import { personalOsSetupRelease } from "@personal-os/domain/setup-release";
 import { z } from "zod";
 
 export const officialAgentSkill = personalOsSetupRelease;

@@ -176,6 +176,31 @@ final class MailDeliveryOutbox {
   }
 }
 
+enum NotificationCategories {
+  static func identifier(_ kind: String) -> String { "personal-os." + kind }
+
+  static func registration(
+    existing: Set<UNNotificationCategory>, requests: [UNNotificationRequest]
+  ) -> Set<UNNotificationCategory> {
+    let open = UNNotificationAction(identifier: "open", title: "Open nohmi", options: .foreground)
+    let complete = UNNotificationAction(identifier: "complete", title: "Complete", options: [])
+    let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 10 minutes", options: [])
+    let join = UNNotificationAction(identifier: "join", title: "Join meeting", options: .foreground)
+    let definitions = [
+      ("task", [open, complete, snooze]), ("reminder", [open, complete, snooze]),
+      ("event", [open]), ("meeting", [open, join]), ("mail", [open]), ("summary", [open]),
+    ]
+    let current = Set(definitions.map { kind, actions in
+      UNNotificationCategory(identifier: identifier(kind), actions: actions, intentIdentifiers: [])
+    })
+    let currentIDs = Set(current.map(\.identifier))
+    let inUse = Set(requests.map { $0.content.categoryIdentifier })
+    return current.union(existing.filter {
+      inUse.contains($0.identifier) && !currentIDs.contains($0.identifier)
+    })
+  }
+}
+
 enum PendingNotificationPolicy {
   static func refreshed(
     _ request: UNNotificationRequest, snapshot s: NativeSnapshot,
@@ -210,6 +235,8 @@ enum PendingNotificationPolicy {
     {
       return nil
     }
+    c.categoryIdentifier = NotificationCategories.identifier(
+      validMeetingURL(info["conferenceUrl"] as? String) == nil ? kind : "meeting")
     c.userInfo["fireAt"] = fire.timeIntervalSince1970
     c.sound = p.sound ? NotificationSound.softClick : nil
     if !p.preview {
@@ -234,8 +261,19 @@ enum NotificationMaintenance {
 final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
   private let center = UNUserNotificationCenter.current()
   private var revision = 0
+  private lazy var categoryRegistration = Task<Void, Never> { [center] in
+    let existing = await center.notificationCategories()
+    let pending = await center.pendingNotificationRequests()
+    let delivered = await center.deliveredNotifications()
+    center.setNotificationCategories(
+      NotificationCategories.registration(
+        existing: existing, requests: pending + delivered.map(\.request)))
+  }
   private lazy var deliveryQueue = NotificationDeliveryQueue(
-    submit: { [center] request in try await center.add(request) },
+    submit: { [center, categoryRegistration] request in
+      await categoryRegistration.value
+      try await center.add(request)
+    },
     remove: { [center] ids in center.removePendingNotificationRequests(withIdentifiers: ids) })
   // Manual tests survive routine snapshot reconciliation; account clearing still fences them.
   private lazy var testDeliveryQueue = NotificationDeliveryQueue(
@@ -255,9 +293,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     outbox = loaded
     return loaded
   }
-  private var ledger: [String: Double] =
-    UserDefaults.standard.dictionary(forKey: "ilo.notificationLedger.v1") as? [String: Double]
-    ?? [:]
+  private var ledger = NativePreference.loadNotificationLedger(in: .standard)
   var permission = "notDetermined"
   var permissionPending = false
   var alertAvailable = false
@@ -270,22 +306,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     super.init()
     center.delegate = self
     do { try NotificationSound.install() } catch { lastError = error.localizedDescription }
-    let open = UNNotificationAction(identifier: "open", title: "Open nohmi", options: .foreground)
-    let complete = UNNotificationAction(identifier: "complete", title: "Complete", options: [])
-    let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 10 minutes", options: [])
-    let join = UNNotificationAction(identifier: "join", title: "Join meeting", options: .foreground)
-    center.setNotificationCategories(
-      Set([
-        UNNotificationCategory(
-          identifier: "ilo.task", actions: [open, complete, snooze], intentIdentifiers: []),
-        UNNotificationCategory(
-          identifier: "ilo.reminder", actions: [open, complete, snooze], intentIdentifiers: []),
-        UNNotificationCategory(identifier: "ilo.event", actions: [open], intentIdentifiers: []),
-        UNNotificationCategory(
-          identifier: "ilo.meeting", actions: [open, join], intentIdentifiers: []),
-        UNNotificationCategory(identifier: "ilo.mail", actions: [open], intentIdentifiers: []),
-        UNNotificationCategory(identifier: "ilo.summary", actions: [open], intentIdentifiers: []),
-      ]))
+    _ = categoryRegistration
     refreshPermission()
   }
   func refreshPermission(completion: (() -> Void)? = nil) {
@@ -337,7 +358,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
           ($0.key, $0.value)
         })
     }
-    UserDefaults.standard.set(ledger, forKey: "ilo.notificationLedger.v1")
+    NativePreference.saveNotificationLedger(ledger, in: .standard)
   }
   func clear(preservingColdResponses: Bool = false, preservingTest: Bool = false) {
     revision += 1
@@ -411,7 +432,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
               request -> (String, UNNotificationRequest)? in
               guard
                 s.stale || request.content.userInfo["snoozed"] as? Bool == true
-                  || request.content.categoryIdentifier == "ilo.mail",
+                  || request.content.userInfo["kind"] as? String == "mail",
                 let refreshed = PendingNotificationPolicy.refreshed(
                   request, snapshot: s, preferences: p, now: Date())
               else { return nil }
@@ -419,7 +440,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             })
           let obsolete = NotificationMaintenance.removableIdentifiers(pending) { request in
             if s.stale || request.content.userInfo["snoozed"] as? Bool == true
-              || request.content.categoryIdentifier == "ilo.mail"
+              || request.content.userInfo["kind"] as? String == "mail"
             {
               return preserved[request.identifier] != nil
             }
@@ -457,7 +478,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     let content = UNMutableNotificationContent()
     content.title = alert.title
     content.body = alert.body
-    content.categoryIdentifier = alert.conferenceURL == nil ? "ilo.\(alert.kind)" : "ilo.meeting"
+    content.categoryIdentifier = NotificationCategories.identifier(
+      alert.conferenceURL == nil ? alert.kind : "meeting")
     if p.sound { content.sound = NotificationSound.softClick }
     let occurrence =
       alert.kind == "event"
@@ -544,7 +566,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         let c = UNMutableNotificationContent()
         c.title = preferences.preview ? first.title : "New mail"
         c.body = "Open nohmi to view your inbox"
-        c.categoryIdentifier = "ilo.mail"
+        c.categoryIdentifier = NotificationCategories.identifier("mail")
         if preferences.sound { c.sound = NotificationSound.softClick }
         c.userInfo = [
           "kind": "mail", "id": first.mailAccountID, "path": first.path,
@@ -630,6 +652,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
           let c = response.notification.request.content.mutableCopy()
             as? UNMutableNotificationContent
         else { return }
+        c.categoryIdentifier = NotificationCategories.identifier(kind)
         c.userInfo["snoozed"] = true
         let fire = AlertPlanner.afterQuietHours(
           Date().addingTimeInterval(600), preferences: self.preferences, calendar: s.calendar)

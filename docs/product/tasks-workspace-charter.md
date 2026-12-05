@@ -80,7 +80,7 @@ without changing the required hierarchy or source-of-truth contract.
 | Reviewer | Identify structural conflicts, stale assumptions, and recovery needs with source and revision evidence | nohmi audit, policy, and optimistic-concurrency contracts | Does not claim professional certification or infer success from process completion |
 
 The research interpretation and source links live in
-[the ontology specification](../superpowers/specs/2026-08-12-tasks-tracking-ontology-classification-design.md#research-interpretation).
+[the ontology specification](../implementation/specs/2026-08-12-tasks-tracking-ontology-classification-design.md#research-interpretation).
 The playbook is a versioned product contract; it must not move into MCP descriptions, a host prompt,
 or model memory.
 

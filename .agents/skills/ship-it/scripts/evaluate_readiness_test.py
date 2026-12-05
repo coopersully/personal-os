@@ -112,7 +112,7 @@ def ready_state(**overrides):
             "squashAllowed": True,
         },
     }
-    scope = {key: key == "full" for key in "prose_only full repo terraform node database browser desktop containers dependencies".split()}
+    scope = {key: key == "full" for key in "prose_only full repo node database browser desktop containers dependencies".split()}
     scope["changed_packages"] = []
     identity = dict(headSha=HEAD, baseSha=BASE, number=42, repository="owner/repo", repositoryId=1,
                     baseRef="main", mergeSha=HEAD, forceFull=False, runId=13, runAttempt=1,

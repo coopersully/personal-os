@@ -386,14 +386,13 @@ export async function repairTasks(runtime, acknowledgement) {
 }
 
 export async function activate(runtime, acknowledgement) {
-  if (!["--aws-writers-stopped", "--previous-writers-stopped"].includes(acknowledgement))
-    throw new Error(
-      "Activation requires --aws-writers-stopped after the attended freeze checklist.",
-    );
+  if (acknowledgement !== "--previous-writers-stopped") {
+    throw new Error("Recovery activation requires --previous-writers-stopped.");
+  }
   validateRestoreReceipt(
     JSON.parse(privateFile(join(runtime.root, "restore.json"))),
     runtime.config,
-    acknowledgement === "--previous-writers-stopped" ? "recovery" : "final-frozen",
+    "recovery",
   );
   await assertWritersStopped(runtime);
   // Persist before starting API: startup itself can migrate, sync or send externally.
@@ -531,7 +530,7 @@ export async function execute(action, configPath, args = []) {
         return "Restore completed. Compare restored-counts.txt with the frozen source before activation.";
       case "activate":
         await activate(runtime, args[0]);
-        return "Application activated. Local writes are now possible; AWS return must preserve them.";
+        return "Application activated. Local writes are now possible. Preserve them before any recovery.";
       case "repair-tasks":
         await repairTasks(runtime, args[0]);
         return "Skipped task reconciliation checked/applied on the restored Mac database; application remains stopped.";

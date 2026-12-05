@@ -62,7 +62,7 @@ envelope alone: inspect outcome, pending work, per-item dispositions and canonic
 
 ### Shared memory
 
-Begin with `get_ilo_context`. For credentials with `knowledge:read` it carries a `memory` section:
+Begin with `get_nohmi_context`. For credentials with `knowledge:read` it carries a `memory` section:
 the session-start core of lasting memories, the tag index and counts. Search with
 `search_user_knowledge` for anything else, and before saving, so an existing memory is updated or
 superseded instead of duplicated. Save as soon as the person says something important, reuse tags

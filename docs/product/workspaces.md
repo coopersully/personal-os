@@ -1,7 +1,7 @@
 # nohmi workspaces and interfaces
 
-> October 18 Finance experience revision: the consolidated [design](../superpowers/specs/2026-10-18-finance-experience-design.md)
-> and [implementation plan](../superpowers/plans/2026-10-18-finance-experience.md) define the target for setup,
+> October 18 Finance experience revision: the consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
+> and [implementation plan](../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting
 > earlier setup targets below. The current [Finance review-bypass policy](../design/pages/finances.md#accepted-direction-approvals-and-finance-activity) supersedes the budget-only human approval exception. This is not a
 > declaration that the redesigned experience has shipped.
@@ -88,8 +88,8 @@ recovery instructions must form a coherent interface across workspaces. Each ope
 executable example and a mapped execution test; a declared or skipped test does not establish
 coverage. Existing interface exceptions require explicit documentation and intentional migration.
 
-The [cross-workspace parity design](../superpowers/specs/2026-10-11-workspace-agent-parity-design.md)
-and [implementation plan](../superpowers/plans/2026-10-11-workspace-agent-parity.md) describe the
+The [cross-workspace parity design](../implementation/specs/2026-10-11-workspace-agent-parity-design.md)
+and [implementation plan](../implementation/plans/2026-10-11-workspace-agent-parity.md) describe the
 approved implementation scope. The [capability inventory](../engineering/workspace-agent-capabilities.md)
 and [execution evidence](../engineering/workspace-agent-execution.md) distinguish branch-local
 implementation and verification from production deployment and provider consent.

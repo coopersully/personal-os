@@ -19,7 +19,9 @@ const agentSkillRelease = JSON.parse(
     "utf8",
   ),
 ) as { sourcePath: string };
-const agentSkillSourceDirectory = fileURLToPath(new URL("../../skills/ilo-setup", import.meta.url));
+const agentSkillSourceDirectory = fileURLToPath(
+  new URL("../../skills/nohmi-setup", import.meta.url),
+);
 const agentSkillPublicDirectory = dirname(agentSkillRelease.sourcePath).replace(/^\/+/, "");
 
 function agentSkillSitePlugin(): Plugin {

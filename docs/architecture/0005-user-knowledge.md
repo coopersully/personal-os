@@ -55,7 +55,7 @@ preferences, and inferences.
 
 ## Lifecycle
 
-The November 15 [agent-managed memory design](../superpowers/specs/2026-11-15-persistent-memory-design.md)
+The November 15 [agent-managed memory design](../implementation/specs/2026-11-15-persistent-memory-design.md)
 supersedes the November 12 design. Agents manage memory and the person is the override. Agent saves
 are active at once, including inferences, which keep their `inferred` origin; origin never changes.
 An agent revision or supersession of a memory the person holds (`ownerHeld`) is stored as a linked

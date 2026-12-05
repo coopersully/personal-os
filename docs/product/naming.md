@@ -40,20 +40,19 @@ does not claim the repository-wide migration below is complete. In particular:
   setup handoff together. Reinstall the skill and refresh discovery in registered hosts, then
   verify orientation, setup, resource reads and scoped access before declaring the cutover live.
   Restore the previous MCP and setup builds together if host verification fails.
-- The desktop app migrates its saved fingerprint keys and values on startup. It writes the
-  notification ledger under both keys during the rollback window and reads the previous key first
-  so a rollback can record dismissals and clear that history on logout. The first widget cache
-  read moves an existing snapshot to the Personal OS filename under the shared lock.
-  Logout and session revocation remove both filenames. New notification categories use the
-  Personal OS namespace. At launch the app retains older categories only when pending or delivered
-  notifications still reference them. The compatibility lock and stable notification request IDs
-  preserve coordination across releases. An authenticated encrypted ritual file moves to its
-  Personal OS address after the existing Keychain key is available there. The move preserves the
-  original ciphertext and can resume after interrupted key installation or retirement. The old
-  key is retired once the moved file is readable and no older unreadable copy needs it. A later
-  signed release reads both addresses. If an earlier build created a second record, the app
-  pauses sync and lets the user export pending changes and history from both records locally
-  or explicitly discard the saved copies.
+- Desktop upgrades adopt a single matching saved preference from the app's private domain.
+  New notification requests and ledger keys use the Personal OS namespace. For an existing OS
+  notification, its digest identifies the same item across versions without reissuing it. A prior
+  widget extension uses a separate cache and Keychain slot and cannot clear a replacement sign-in.
+  The current app copies and verifies the saved session before removing its previous Keychain slot.
+  It refreshes the widget cache through an authenticated snapshot, retaining the old cache until
+  refresh or sign-out. Direct upgrades recognize the previous hosted connection by its verified
+  fingerprint and leave custom connections as configured.
+- The encrypted ritual store discovers a previous address by the exact identity digest in its
+  private files and Keychain service. The authenticated encrypted file moves after the current
+  address can read the existing key. The same ciphertext and recovery copies remain usable after
+  an interrupted move. If an earlier build wrote a second record, nohmi pauses sync and lets the
+  user export readable pending changes and history or explicitly discard the preserved records.
 - Finance playbook IDs and Texting provenance values are serialized domain values, distinct from
   implementation constant/type names. Gmail renewals and matching authenticated notifications
   populate the new Personal OS digest.
@@ -61,8 +60,7 @@ does not claim the repository-wide migration below is complete. In particular:
   deployment, confirm all live Gmail subscriptions have the new digest, and retire pre-transition
   rollback images. New calendar overflow attachments use the internal Personal OS MIME type.
 - The Mac Mini serves the versioned nohmi setup artifact from the shared release manifest. The
-  production API and local worktrees use its defaults. An explicit custom source must identify
-  its advertised immutable revision.
+  authenticated MCP connection exposes setup independently of the optional website reference.
 - The desktop app and bundled widgets register and emit `nohmi://` together. Verify open and join
   actions after installing the signed bundle. The retired cloud deployment workflow and its operational bindings have been removed. Live DNS
   and Mac runtime changes still require production evidence. New local release images use

@@ -414,18 +414,15 @@ extension NativeTests {
     XCTAssertThrowsError(try outbox.accept(receipt))
     XCTAssertTrue(outbox.receipts.isEmpty)
   }
-  func testWidgetCacheMovesToCurrentNameAndClearsBothNames() throws {
+  func testOldWidgetCacheIsRetainedUntilAuthenticatedReplacementOrLogout() throws {
     let (directory, store) = try temporaryStore()
     let previous = directory.appendingPathComponent("previous-widget-v1.json")
     let original = snapshot()
     let previousData = try JSONEncoder().encode(original)
     try previousData.write(to: previous)
 
-    XCTAssertEqual(store.read()?.identity, original.identity)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
-    XCTAssertEqual(try Data(contentsOf: store.url), previousData)
-
-    try previousData.write(to: previous)
+    XCTAssertNil(store.read())
+    XCTAssertEqual(try Data(contentsOf: previous), previousData)
     var replacement = original
     replacement.accountId = "replacement"
     try store.write(replacement)
@@ -438,21 +435,50 @@ extension NativeTests {
     XCTAssertNil(store.read())
     XCTAssertFalse(FileManager.default.fileExists(atPath: previous.path))
   }
-  func testWidgetLockReusesOneInodeWhenAnOlderLockIsAnAlias() throws {
+  func testWidgetSessionMigrationVerifiesCurrentCredentialBeforeRetiringPrevious() throws {
+    var old: String? = "previous"
+    var current: String?
+    XCTAssertThrowsError(try SessionKeychain.migrateCredential(
+      readCurrent: { current }, readPrevious: { old }, writeCurrent: { _ in },
+      removePrevious: { old = nil }))
+    XCTAssertEqual(old, "previous")
+
+    XCTAssertEqual(try SessionKeychain.migrateCredential(
+      readCurrent: { current }, readPrevious: { old }, writeCurrent: { current = $0 },
+      removePrevious: { old = nil }), "previous")
+    XCTAssertNil(old)
+
+    old = "older-widget"
+    XCTAssertEqual(try SessionKeychain.migrateCredential(
+      readCurrent: { current }, readPrevious: { old }, writeCurrent: { current = $0 },
+      removePrevious: { old = nil }), "previous")
+    XCTAssertEqual(old, "older-widget")
+  }
+  func testLatePreviousWidgetOperationCannotClearCurrentStorage() throws {
     let (directory, store) = try temporaryStore()
-    let current = directory.appendingPathComponent("personal-os-widget.lock")
-    let previous = directory.appendingPathComponent("previous-widget.lock")
-    try Data().write(to: current)
-    try FileManager.default.linkItem(at: current, to: previous)
-    let ran = expectation(description: "widget storage does not lock one inode twice")
-    DispatchQueue.global().async {
-      do {
-        try store.locked { ran.fulfill() }
-      } catch {
-        XCTFail(error.localizedDescription)
-      }
-    }
-    wait(for: [ran], timeout: 2)
+    let oldSnapshot = directory.appendingPathComponent("personal-os-widget-v1.json")
+    let oldLock = directory.appendingPathComponent("previous-widget.lock")
+    let previousToken = "previous-token"
+    let currentToken = "replacement-token"
+    var oldCredential: String? = previousToken
+    var newCredential: String? = currentToken
+    let original = snapshot()
+    var replacement = original
+    replacement.accountId = "replacement"
+
+    try store.write(replacement)
+    // An older WidgetKit process creates its lock late and revokes its own version's state.
+    try Data().write(to: oldLock)
+    try JSONEncoder().encode(original).write(to: oldSnapshot)
+    oldCredential = nil
+    try FileManager.default.removeItem(at: oldSnapshot)
+
+    XCTAssertNil(oldCredential)
+    XCTAssertEqual(try store.invalidateRevokedSession(
+      identity: original.identity, rejectedToken: previousToken,
+      readCredential: { newCredential }, deleteCredential: { newCredential = nil }), false)
+    XCTAssertEqual(newCredential, currentToken)
+    XCTAssertEqual(store.read()?.identity, replacement.identity)
   }
   func testRevokedWidgetSessionDoesNotClearReplacementAccountOrToken() throws {
     let (_, store) = try temporaryStore()

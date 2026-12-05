@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -7,6 +8,9 @@ use tauri::{Emitter, Manager};
 use tokio::sync::{watch, Mutex, Notify};
 
 pub const HOSTED_SERVER: &str = "https://nohmi-api.coopersully.me";
+// Attest the discontinued hosted origin while preserving exact matching for direct version skips.
+const PREVIOUS_HOSTED_ORIGIN_SHA256: &str =
+    "217899aefe97a8c6689a437dd0098be1b3d107bbe4d17f20684d30659b2a874f";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -157,6 +161,14 @@ impl DesktopSettings {
         Ok(())
     }
 }
+fn migrate_hosted_origin(settings: &mut DesktopSettings, previous_origin: &str) -> bool {
+    if format!("{:x}", Sha256::digest(settings.server_url.as_bytes())) != previous_origin {
+        return false;
+    }
+    settings.server_url = HOSTED_SERVER.into();
+    true
+}
+
 pub fn canonical_server(input: &str) -> Result<String, String> {
     let url = url::Url::parse(input.trim()).map_err(|_| "Enter a valid API server URL.")?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
@@ -237,7 +249,17 @@ impl DesktopState {
                 .unwrap_or("http://localhost:8787")
                 .into();
         }
+        let migrated = migrate_hosted_origin(&mut settings, PREVIOUS_HOSTED_ORIGIN_SHA256);
         settings.validate()?;
+        if migrated {
+            let temporary = settings_path.with_extension("tmp");
+            std::fs::write(
+                &temporary,
+                serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+            std::fs::rename(temporary, &settings_path).map_err(|e| e.to_string())?;
+        }
         Ok(Self {
             settings: Mutex::new(settings),
             settings_path,
@@ -611,6 +633,20 @@ mod tests {
             assert!(settings.validate().is_err());
         }
     }
+    #[test]
+    fn a_version_skip_rewrites_only_the_exact_verified_hosted_origin() {
+        let origin = "https://previous-hosted.example.test";
+        let approved = format!("{:x}", Sha256::digest(origin.as_bytes()));
+        let mut initial = DesktopSettings::default();
+        initial.server_url = origin.into();
+        assert!(migrate_hosted_origin(&mut initial, &approved));
+        assert_eq!(initial.server_url, HOSTED_SERVER);
+        assert!(!migrate_hosted_origin(&mut initial, &approved));
+        initial.server_url = format!("{origin}.invalid");
+        assert!(!migrate_hosted_origin(&mut initial, &approved));
+        assert_eq!(initial.server_url, format!("{origin}.invalid"));
+    }
+
     #[test]
     fn server_origins_are_canonical_and_transport_safe() {
         assert_eq!(

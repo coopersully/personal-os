@@ -4,11 +4,12 @@ import Security
 import WidgetKit
 
 enum SessionKeychain {
-  static let service = "app.personal-os.desktop.session"
+  private static let previousService = "app.personal-os.desktop.session"
+  static let service = "app.personal-os.desktop.session.v2"
   static var accessGroup: String? {
     Bundle.main.object(forInfoDictionaryKey: "PersonalOsKeychainAccessGroup") as? String
   }
-  static func query(_ server: String) throws -> [String: Any] {
+  private static func query(_ server: String, service: String) throws -> [String: Any] {
     var q: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
       kSecAttrAccount as String: try canonicalOrigin(server),
@@ -18,8 +19,8 @@ enum SessionKeychain {
     }
     return q
   }
-  static func get(_ server: String) throws -> String? {
-    var q = try query(server)
+  private static func read(_ server: String, service: String) throws -> String? {
+    var q = try query(server, service: service)
     q[kSecReturnData as String] = true
     q[kSecMatchLimit as String] = kSecMatchLimitOne
     var result: CFTypeRef?
@@ -31,14 +32,43 @@ enum SessionKeychain {
     }
     return token
   }
+  static func getCurrent(_ server: String) throws -> String? {
+    try read(server, service: service)
+  }
+  static func get(_ server: String) throws -> String? {
+    if let current = try getCurrent(server) { return current }
+    return try SharedSnapshotStore.credentialLock {
+      try migrateCredential(
+        readCurrent: { try getCurrent(server) },
+        readPrevious: { try read(server, service: previousService) },
+        writeCurrent: { try setUnlocked(server, value: $0) },
+        removePrevious: { try remove(server, service: previousService) })
+    }
+  }
+  static func migrateCredential(
+    readCurrent: () throws -> String?, readPrevious: () throws -> String?,
+    writeCurrent: (String) throws -> Void, removePrevious: () throws -> Void
+  ) throws -> String? {
+    if let current = try readCurrent() { return current }
+    guard let previous = try readPrevious() else { return nil }
+    try writeCurrent(previous)
+    guard try readCurrent() == previous else {
+      throw NativeError.message("Could not verify the updated Keychain session")
+    }
+    try removePrevious()
+    return previous
+  }
   static func set(_ server: String, value: String) throws {
-    try SharedSnapshotStore.credentialLock { try setUnlocked(server, value: value) }
+    try SharedSnapshotStore.credentialLock {
+      try setUnlocked(server, value: value)
+      try remove(server, service: previousService)
+    }
   }
   private static func setUnlocked(_ server: String, value: String) throws {
     guard !value.isEmpty, value.utf8.count <= 16384 else {
       throw NativeError.message("Invalid session value")
     }
-    let q = try query(server)
+    let q = try query(server, service: service)
     let data = Data(value.utf8)
     let status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: data] as CFDictionary)
     if status == errSecItemNotFound {
@@ -54,7 +84,12 @@ enum SessionKeychain {
     try SharedSnapshotStore.credentialLock { try deleteUnlocked(server) }
   }
   static func deleteUnlocked(_ server: String) throws {
-    let status = SecItemDelete(try query(server) as CFDictionary)
+    // If removal fails, do not expose the previous token as a fallback again.
+    try remove(server, service: previousService)
+    try remove(server, service: service)
+  }
+  private static func remove(_ server: String, service: String) throws {
+    let status = SecItemDelete(try query(server, service: service) as CFDictionary)
     if status != errSecItemNotFound { try check(status) }
   }
   static func check(_ status: OSStatus) throws {
@@ -104,7 +139,7 @@ enum SharedSnapshotStore {
     guard let fileStore else { return }
     let cleared = try fileStore.invalidateRevokedSession(
       identity: "\(server)|\(account)", rejectedToken: rejectedToken,
-      readCredential: { try SessionKeychain.get(server) },
+      readCredential: { try SessionKeychain.getCurrent(server) },
       deleteCredential: { try SessionKeychain.deleteUnlocked(server) })
     if cleared { WidgetCenter.shared.reloadAllTimelines() }
   }
@@ -117,51 +152,33 @@ enum SharedSnapshotStore {
 /// The same file-locking implementation is used by the app, extension and filesystem regression tests.
 struct WidgetSnapshotFileStore {
   let container: URL
-  var url: URL { container.appendingPathComponent("personal-os-widget-v1.json") }
+  var url: URL { container.appendingPathComponent("personal-os-widget-v2.json") }
   private var lockURL: URL { container.appendingPathComponent("personal-os-widget.lock") }
 
-  private func previousFiles(suffix: String, excluding current: URL) throws -> [URL] {
-    try FileManager.default.contentsOfDirectory(at: container, includingPropertiesForKeys: nil)
+  private func previousSnapshots() throws -> [URL] {
+    let suffix = "-widget-v1.json"
+    return try FileManager.default.contentsOfDirectory(at: container, includingPropertiesForKeys: nil)
       .filter { file in
         let name = file.lastPathComponent
-        guard name != current.lastPathComponent, name.hasSuffix(suffix) else { return false }
+        guard name.hasSuffix(suffix) else { return false }
         let namespace = name.dropLast(suffix.count)
-        return !namespace.isEmpty && namespace.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        return !namespace.isEmpty && namespace.allSatisfy {
+          $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-")
+        }
       }
-      .sorted { $0.lastPathComponent < $1.lastPathComponent }
   }
 
   func locked<T>(_ operation: () throws -> T) throws -> T {
-    var locks: [(descriptor: Int32, device: dev_t, inode: ino_t)] = []
-    defer {
-      for lock in locks.reversed() {
-        flock(lock.descriptor, LOCK_UN)
-        Darwin.close(lock.descriptor)
-      }
-    }
-    func acquire(_ url: URL, create: Bool) throws {
-      let descriptor = Darwin.open(url.path, O_RDWR | O_NOFOLLOW | (create ? O_CREAT : 0), 0o600)
-      guard descriptor >= 0 else { throw NativeError.message("Could not lock widget storage") }
-      var status = stat()
-      guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
-        Darwin.close(descriptor)
-        throw NativeError.message("Invalid widget storage lock")
-      }
-      if locks.contains(where: { $0.device == status.st_dev && $0.inode == status.st_ino }) {
-        Darwin.close(descriptor)
-        return
-      }
-      guard flock(descriptor, LOCK_EX) == 0 else {
-        Darwin.close(descriptor)
-        throw NativeError.message("Could not lock widget storage")
-      }
-      locks.append((descriptor, status.st_dev, status.st_ino))
-    }
-    try acquire(lockURL, create: true)
-    // An extension still running during replacement holds its existing app-group lock.
-    for previous in try previousFiles(suffix: "-widget.lock", excluding: lockURL) {
-      try acquire(previous, create: false)
-    }
+    // A previous extension can still access its cache and token while the bundle is replaced.
+    // The current client uses separate addresses, so the previous lock is irrelevant to it.
+    let descriptor = Darwin.open(lockURL.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+    guard descriptor >= 0 else { throw NativeError.message("Could not lock widget storage") }
+    defer { Darwin.close(descriptor) }
+    var status = stat()
+    guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+      flock(descriptor, LOCK_EX) == 0
+    else { throw NativeError.message("Could not lock widget storage") }
+    defer { flock(descriptor, LOCK_UN) }
     return try operation()
   }
   func write(_ snapshot: NativeSnapshot) throws { try locked { try writeUnlocked(snapshot) } }
@@ -172,19 +189,15 @@ struct WidgetSnapshotFileStore {
     }
     try data.write(to: url, options: .atomic)
     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    for previous in try previousFiles(suffix: "-widget-v1.json", excluding: url) {
+    for previous in try previousSnapshots() {
       try removeIfPresent(previous)
     }
   }
-  func read() -> NativeSnapshot? { try? locked { try readUnlocked() } }
-  private func readUnlocked() throws -> NativeSnapshot? {
-    let files = FileManager.default
-    if files.fileExists(atPath: url.path) { return decodeSnapshot(at: url) }
-    let previous = try previousFiles(suffix: "-widget-v1.json", excluding: url)
-    guard previous.count == 1, let source = previous.first, let snapshot = decodeSnapshot(at: source)
-    else { return nil }
-    try files.moveItem(at: source, to: url)
-    return snapshot
+  func read() -> NativeSnapshot? { try? locked { readUnlocked() } }
+  private func readUnlocked() -> NativeSnapshot? {
+    // Authenticated snapshots are published by the current host after login or refresh.
+    // Never let an earlier extension's cache resurrect a signed-out or replaced account.
+    decodeSnapshot(at: url)
   }
   private func decodeSnapshot(at source: URL) -> NativeSnapshot? {
     guard let attributes = try? source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
@@ -197,7 +210,7 @@ struct WidgetSnapshotFileStore {
   }
   func removeCompleted(id: String, kind: String, identity: String) throws {
     try locked {
-      guard var latest = try readUnlocked(), latest.identity == identity else { return }
+      guard var latest = readUnlocked(), latest.identity == identity else { return }
       if kind == "task" {
         latest.tasks.removeAll { $0.id == id }
       } else if kind == "reminder" {
@@ -214,7 +227,7 @@ struct WidgetSnapshotFileStore {
     readCredential: () throws -> String?, deleteCredential: () throws -> Void
   ) throws -> Bool {
     try locked {
-      guard try readUnlocked()?.identity == identity, try readCredential() == rejectedToken else {
+      guard readUnlocked()?.identity == identity, try readCredential() == rejectedToken else {
         return false
       }
       // Both checks and deletion occur under the same lock as host login writes.
@@ -226,7 +239,7 @@ struct WidgetSnapshotFileStore {
   }
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
-    for previous in try previousFiles(suffix: "-widget-v1.json", excluding: url) {
+    for previous in try previousSnapshots() {
       try removeIfPresent(previous)
     }
     try removeIfPresent(url)

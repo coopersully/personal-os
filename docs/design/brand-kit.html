@@ -234,10 +234,11 @@ const descriptions = {
   reading: "An open book and a glass of tea sit beside a window."
 };
 function showCover() {
-  const artwork = "brand-assets/cover-" + scene.value + ".svg";
+  const name = Object.hasOwn(descriptions, scene.value) ? scene.value : "bicycle";
+  const artwork = "brand-assets/cover-" + name + ".svg";
   const image = document.querySelector("#cover-art");
   image.src = artwork;
-  image.alt = "nohmi. a little less to keep in your head. " + descriptions[scene.value];
+  image.alt = "nohmi. a little less to keep in your head. " + descriptions[name];
   document.querySelector("#cover-download").href = artwork;
 }
 scene.addEventListener("change", showCover);

@@ -22,6 +22,8 @@ const previousReleaseNamespace = `${formerName}-local`;
 // Each entry exempts one standalone occurrence in its owning file. Remove entries
 // when the owning migration or rollback contract retires.
 const retained = new Map([
+  ["apps/api/src/app.integration.test.ts", [quoted(previousIdentityKey)]],
+  ["apps/api/src/connector-notification-service.ts", [quoted(previousIdentityKey)]],
   ["apps/desktop/macos/Sources/PersonalOsNative/Models.swift", [quoted(`${formerName}.`)]],
   ["apps/desktop/macos/Sources/PersonalOsNative/PetPlacement.swift", [quoted(previousPetPosition)]],
   [

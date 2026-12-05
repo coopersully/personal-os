@@ -5,26 +5,33 @@ function matches(row: DatabaseRow, entry: LedgerEntry): boolean {
   return row.created_at === String(entry.createdAt) && row.hash === entry.hash;
 }
 
-function validateArchivedLedger(rows: DatabaseRow[], archive: LedgerEntry[]): void {
-  const reconciled = archive.filter((entry) => !entry.reconciled);
-  const expected = rows.length === archive.length ? archive : reconciled;
-  const expectedEntries = new Set(expected.map((entry) => `${entry.createdAt}:${entry.hash}`));
-  for (const row of rows) {
-    if (!expectedEntries.delete(`${row.created_at}:${row.hash}`)) {
-      throw new Error(
-        "Unrecognized archived migration history. Finish the archived release first.",
-      );
-    }
-  }
-  if (expectedEntries.size) {
+export type MigrationArchive = {
+  entries: LedgerEntry[];
+  reconciledOrder: number[];
+};
+
+function validateArchivedLedger(rows: DatabaseRow[], archive: MigrationArchive): void {
+  const expected =
+    rows.length === archive.entries.length
+      ? archive.entries
+      : archive.reconciledOrder.map((index) => archive.entries[index]);
+  if (rows.length !== expected.length) {
     throw new Error("Incomplete archived migration history. Finish the archived release first.");
+  }
+  if (
+    rows.some((row, index) => {
+      const entry = expected[index];
+      return !entry || !matches(row, entry);
+    })
+  ) {
+    throw new Error("Unrecognized archived migration history. Finish the archived release first.");
   }
 }
 
 /** Validate the archived and current portions of the ledger before planning writes. */
 export function planBaselineMigrations(
   rows: DatabaseRow[],
-  archive: LedgerEntry[],
+  archive: MigrationArchive,
   migrations: LedgerEntry[],
 ): { appliedCount: number; initialState: "fresh" | "adopted" | "applied" } {
   const baseline = migrations[0];

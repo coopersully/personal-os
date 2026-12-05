@@ -94,6 +94,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The historical Mac restore repair test verifies the immutable Git archive.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v6
         with:
           version: 11.1.2

@@ -2,7 +2,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { type DatabaseRow, type LedgerEntry, planBaselineMigrations } from "./baseline-ledger.js";
+import {
+  type DatabaseRow,
+  type MigrationArchive,
+  planBaselineMigrations,
+} from "./baseline-ledger.js";
 import type { Database } from "./client.js";
 
 /** Initialize a fresh database, or adopt a complete archived ledger without editing its rows. */
@@ -11,9 +15,9 @@ export async function migrateFromBaseline(
   migrationsFolder: string,
   archivePath: string,
 ): Promise<void> {
-  const archive = JSON.parse(await readFile(join(migrationsFolder, archivePath), "utf8")) as {
-    entries: LedgerEntry[];
-  };
+  const archive = JSON.parse(
+    await readFile(join(migrationsFolder, archivePath), "utf8"),
+  ) as MigrationArchive;
   const migrations = readMigrationFiles({ migrationsFolder });
   await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(2078072891, 97)`);
@@ -33,7 +37,7 @@ export async function migrateFromBaseline(
 
     const { appliedCount, initialState } = planBaselineMigrations(
       rows,
-      archive.entries,
+      archive,
       migrations.map((migration) => ({ hash: migration.hash, createdAt: migration.folderMillis })),
     );
     if (initialState === "fresh") {

@@ -112,7 +112,7 @@ export async function rehearse(dump, destination, image, revision, sourcePath, b
         source,
       };
     });
-    const { initialState, appliedCount } = planBaselineMigrations(ledger, archive.entries, files);
+    const { initialState, appliedCount } = planBaselineMigrations(ledger, archive, files);
     if (initialState === "fresh")
       throw new Error("A production restore rehearsal requires a tracked migration ledger.");
     const pending = files.slice(Math.max(appliedCount, 1));
@@ -174,7 +174,7 @@ export async function rehearse(dump, destination, image, revision, sourcePath, b
           applicationStarted: false,
           encryptedRecordsVerified,
           pendingMigrationSqlValidated: pending.map((entry) => entry.tag),
-          reconciliationValidated: repair?.tag ?? null,
+          baselineLedgerValidated: initialState,
           backupRoundtrip,
         },
         null,

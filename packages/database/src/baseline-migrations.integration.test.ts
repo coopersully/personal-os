@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import type { MigrationArchive } from "./baseline-ledger.js";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "./client.js";
 import { historicalMigrations } from "./historical-migrations.fixture.js";
 
@@ -52,27 +53,26 @@ describe.sequential("schema baseline migration", () => {
   });
 
   it.each([
-    ["baseline_complete", []],
-    [
-      "baseline_reconciled",
-      [
-        "0055_task_organization",
-        "0059_task_organization_reconciliation",
-        "0072_finance_account_semantics",
-        "0072_finance_parallel_migration_reconciliation",
-      ],
-    ],
-  ] as const)("adopts %s without modifying prior rows or user data", async (name, skipped) => {
+    "baseline_complete",
+    "baseline_reconciled",
+  ] as const)("adopts %s without modifying prior rows or user data", async (name) => {
     const client = await newDatabase(name);
     try {
-      const { createHash } = await import("node:crypto");
-      const { readFile } = await import("node:fs/promises");
       await migrateDatabase(client.db, sourceHistory);
-      for (const tag of skipped) {
-        const exactMigration = await readFile(historicalMigrations(`${tag}.sql`));
-        await client.pool.query("DELETE FROM drizzle.__drizzle_migrations WHERE hash=$1", [
-          createHash("sha256").update(exactMigration).digest("hex"),
-        ]);
+      if (name === "baseline_reconciled") {
+        const { readFile } = await import("node:fs/promises");
+        const archive = JSON.parse(
+          await readFile(resolve(current, "previous-ledger.json"), "utf8"),
+        ) as MigrationArchive;
+        await client.pool.query("TRUNCATE drizzle.__drizzle_migrations RESTART IDENTITY");
+        for (const index of archive.reconciledOrder) {
+          const entry = archive.entries[index];
+          if (!entry) throw new Error("Invalid reconciled ledger fixture");
+          await client.pool.query(
+            "INSERT INTO drizzle.__drizzle_migrations(hash,created_at) VALUES($1,$2)",
+            [entry.hash, entry.createdAt],
+          );
+        }
       }
       const before = (await client.pool.query(ledger)).rows;
       const user = await client.pool.query(

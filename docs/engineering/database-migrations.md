@@ -40,8 +40,9 @@ New active migrations follow the append-only rule.
 The new baseline contains the public schema built by that history on PostgreSQL 17.
 It runs only on a database with an empty public schema and no migration rows.
 The complete 166-entry archived ledger and the documented 162-entry production
-ledger both qualify for adoption. The four absent entries in production represent
-reconciled parallel task and Finance changes. Active source keeps the historical
+ledger both qualify for adoption in their exact recorded order. The four absent
+entries in production represent reconciled parallel task and Finance changes. A
+historical task repair recorded its reconciliation after later migrations. Active source keeps the historical
 hashes and timestamps so startup can validate either form before appending a
 baseline receipt. Existing history and application rows are preserved. An
 unrecognized or incomplete history fails closed. Finish the archived release in

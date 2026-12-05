@@ -7,7 +7,7 @@ import {
   EventCardTime,
   EventCardTitle,
 } from "@/components/event-card";
-import { AgentIcon, CheckIcon, MailIcon } from "@/components/icons";
+import { CheckIcon, MailIcon } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -19,6 +19,8 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
+
+import { ExampleConversation } from "./example-conversation.js";
 
 const requests = {
   mail: [
@@ -47,23 +49,13 @@ export function GuideExample({
 }) {
   if (kind === "agent")
     return (
-      <ItemGroup aria-label="example agent conversation">
-        <Item size="sm" variant="secondary" className="ml-auto max-w-[88%]">
-          <ItemContent>
-            <ItemTitle>you</ItemTitle>
-            <ItemDescription>{requests[workspace][0]}</ItemDescription>
-          </ItemContent>
-        </Item>
-        <Item size="sm" variant="muted" className="mr-auto max-w-[88%]">
-          <ItemMedia variant="icon">
-            <AgentIcon aria-hidden="true" />
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle>nohmi</ItemTitle>
-            <ItemDescription>{requests[workspace][1]}</ItemDescription>
-          </ItemContent>
-        </Item>
-      </ItemGroup>
+      <ExampleConversation
+        workspace={workspace}
+        messages={[
+          { human: true, text: requests[workspace][0] },
+          { human: false, text: requests[workspace][1] },
+        ]}
+      />
     );
   if (workspace === "tasks")
     return (

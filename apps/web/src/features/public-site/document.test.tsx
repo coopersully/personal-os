@@ -72,9 +72,9 @@ it.each([
     `${workspace}-premiere.jpg`,
   );
   expect(doc.querySelector("main")?.textContent).toContain("example workflow");
-  expect(
-    doc.querySelectorAll('.public-guide-example [data-variant="muted"]').length,
-  ).toBeGreaterThanOrEqual(1);
+  expect(doc.querySelectorAll('.public-guide-example [data-slot="message-bubble"]')).toHaveLength(
+    2,
+  );
   expect(doc.querySelector(".public-guide-walkthrough")?.firstElementChild?.textContent).toContain(
     "instructions",
   );

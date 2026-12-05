@@ -1,0 +1,165 @@
+{
+  "thread": {
+    "accountId": "11111111-1111-4111-8111-111111111111",
+    "bodyText": "The north entrance will be open.",
+    "from": {
+      "address": "sender@example.com",
+      "name": "Maya Chen"
+    },
+    "id": "22222222-2222-4222-8222-222222222222",
+    "mailboxIds": [],
+    "messageCount": 3,
+    "provider": "google",
+    "receivedAt": "2026-10-09T12:00:00.000Z",
+    "remoteThreadId": "thread",
+    "snippet": "The north entrance will be open.",
+    "starred": false,
+    "subject": "Saturday at the studio",
+    "to": [],
+    "unread": false,
+    "updatedAt": "2026-10-09T12:00:00.000Z"
+  },
+  "messages": [
+    {
+      "attachments": [],
+      "bodyText": "Can we meet on Saturday?",
+      "cc": [],
+      "from": {
+        "address": "sender@example.com",
+        "name": "Maya Chen"
+      },
+      "id": "33333333-3333-4333-8333-333333333330",
+      "messageId": null,
+      "receivedAt": "2026-10-09T10:00:00.000Z",
+      "references": [],
+      "replyTo": [],
+      "threadId": "22222222-2222-4222-8222-222222222222",
+      "to": []
+    },
+    {
+      "attachments": [],
+      "bodyText": "Ten works for me.",
+      "cc": [],
+      "from": {
+        "address": "sender@example.com",
+        "name": "Maya Chen"
+      },
+      "id": "33333333-3333-4333-8333-333333333331",
+      "messageId": null,
+      "receivedAt": "2026-10-09T11:00:00.000Z",
+      "references": [],
+      "replyTo": [],
+      "threadId": "22222222-2222-4222-8222-222222222222",
+      "to": []
+    },
+    {
+      "attachments": [],
+      "bodyText": "The north entrance will be open.",
+      "cc": [],
+      "from": {
+        "address": "sender@example.com",
+        "name": "Maya Chen"
+      },
+      "id": "33333333-3333-4333-8333-333333333332",
+      "messageId": null,
+      "receivedAt": "2026-10-09T12:00:00.000Z",
+      "references": [],
+      "replyTo": [],
+      "threadId": "22222222-2222-4222-8222-222222222222",
+      "to": []
+    }
+  ],
+  "account": {
+    "accountId": "22222222-2222-4222-8222-222222222222",
+    "automation": {
+      "failedCount": 0,
+      "inProgressCount": 0,
+      "lastCompletedAt": null,
+      "pendingCount": 0,
+      "reconciliationCount": 0
+    },
+    "automaticRuleExecution": true,
+    "email": "me@example.com",
+    "health": {
+      "message": null,
+      "nextSyncAt": null,
+      "recovery": null,
+      "state": "ready"
+    },
+    "label": "Personal",
+    "lastSyncAttemptAt": null,
+    "lastSyncedAt": null,
+    "mailboxes": [],
+    "nextSyncAt": null,
+    "provider": "google",
+    "sendCapability": "available",
+    "syncError": null,
+    "syncStatus": "idle"
+  },
+  "draft": {
+    "accountId": "22222222-2222-4222-8222-222222222222",
+    "body": "Hello there",
+    "cc": [],
+    "createdAt": "2026-08-28T12:00:00.000Z",
+    "id": "33333333-3333-4333-8333-333333333333",
+    "reconciliationState": "none",
+    "sendClaimedAt": null,
+    "sendStatus": "draft",
+    "sentAt": null,
+    "subject": "Saturday at the studio",
+    "threadId": null,
+    "to": [
+      {
+        "address": "you@example.com",
+        "name": null
+      }
+    ],
+    "updatedAt": "2026-08-28T12:00:01.000Z"
+  },
+  "stewardship": {
+    "disposition": {
+      "createdAt": "2026-08-25T15:00:00.000Z",
+      "current": true,
+      "disposition": "active",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "rationale": "Explicitly active.",
+      "sourceThreadRevision": "2026-08-25T15:00:00.000Z",
+      "threadId": "22222222-2222-4222-8222-222222222222",
+      "version": 1
+    },
+    "obligations": [],
+    "questions": [
+      {
+        "accountId": "11111111-1111-4111-8111-111111111111",
+        "answer": null,
+        "answeredAt": null,
+        "createdAt": "2026-08-25T15:00:00.000Z",
+        "evidence": [
+          {
+            "accountId": "11111111-1111-4111-8111-111111111111",
+            "provider": "google",
+            "remoteId": "opaque",
+            "revision": "2026-08-25T15:00:00.000Z",
+            "sourceType": "mail_thread"
+          }
+        ],
+        "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "id": "44444444-4444-4444-8444-444444444444",
+        "kind": "needs_disposition",
+        "options": [
+          {
+            "label": "Reference only",
+            "value": "reference"
+          }
+        ],
+        "reason": "Choose a disposition.",
+        "status": "open",
+        "threadId": "22222222-2222-4222-8222-222222222222",
+        "updatedAt": "2026-08-25T15:00:00.000Z",
+        "version": 3
+      }
+    ],
+    "threadId": "22222222-2222-4222-8222-222222222222",
+    "threadUpdatedAt": "2026-08-25T15:00:00.000Z"
+  }
+}

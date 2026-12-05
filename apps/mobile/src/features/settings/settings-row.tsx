@@ -9,6 +9,7 @@ export function SettingsRow({
   label,
   value,
   icon,
+  leading,
   workspace,
   onPress,
 }: {
@@ -16,6 +17,7 @@ export function SettingsRow({
   value?: string;
   icon?: IconName;
   workspace?: SettingsWorkspace;
+  leading?: ReactNode;
   onPress: () => void;
 }) {
   const t = useTheme();
@@ -26,24 +28,25 @@ export function SettingsRow({
       onPress={onPress}
       style={({ pressed }) => ({ ...rowStyle, opacity: pressed ? 0.6 : 1 })}
     >
-      {icon &&
-        (workspace ? (
-          <View
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              flexShrink: 0,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: `${workspaceColor(t, workspace)}18`,
-            }}
-          >
-            <Icon name={icon} color={workspaceColor(t, workspace)} size={22} />
-          </View>
-        ) : (
-          <Icon name={icon} color={t.secondary} size={22} />
-        ))}
+      {leading ??
+        (icon &&
+          (workspace ? (
+            <View
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                flexShrink: 0,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: `${workspaceColor(t, workspace)}18`,
+              }}
+            >
+              <Icon name={icon} color={workspaceColor(t, workspace)} size={22} />
+            </View>
+          ) : (
+            <Icon name={icon} color={t.secondary} size={22} />
+          )))}
       <SettingsRowText label={label} value={value} />
       <View>
         <Icon name="chevron" color={t.secondary} size={16} />

@@ -60,10 +60,7 @@ These live in `apps/mobile/src/components` and are the only way to build form an
   the title is hidden until both sides are measured. A sheet that can be abandoned keeps Close
   or Cancel leading and passes its confirming control as `trailing`. A sheet that only confirms
   puts Done on the trailing side with `dismiss="trailing"`.
-- Stack header titles are app-owned copy and follow the lowercase rule in
-  [Lowercase interface typography](system.md#lowercase-interface-typography): "account",
-  "edit transaction", "new project". A title that is user content (a rule, calendar or record
-  name) keeps its spelling. A screen has one title: the bar names the kind of screen and the
+- Name the task in the stack header, such as “Edit transaction.” A record title keeps its spelling. A screen has one title: the bar names the kind of screen and the
   page heading, when there is one, shows the record's own name. Never repeat the bar title as
   the page heading; set the bar title to `""` when the page heading already says it.
 - `stackChromeOptions` is the `screenOptions` of every native stack. It sets the bar's interface

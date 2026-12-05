@@ -1,17 +1,17 @@
 import { type AgentAccount, agentPortraitPose } from "@personal-os/domain";
 import { Image } from "react-native";
-import acknowledge from "../../../web/public/brand/agents/portrait-acknowledge.png";
-import celebrate from "../../../web/public/brand/agents/portrait-celebrate.png";
-import consider from "../../../web/public/brand/agents/portrait-consider.png";
-import fold from "../../../web/public/brand/agents/portrait-fold.png";
-import greet from "../../../web/public/brand/agents/portrait-greet.png";
-import lean from "../../../web/public/brand/agents/portrait-lean.png";
-import listen from "../../../web/public/brand/agents/portrait-listen.png";
-import present from "../../../web/public/brand/agents/portrait-present.png";
-import ready from "../../../web/public/brand/agents/portrait-ready.png";
+import acknowledge from "../../assets/agents/portrait-acknowledge.png";
+import celebrate from "../../assets/agents/portrait-celebrate.png";
+import consider from "../../assets/agents/portrait-consider.png";
+import fold from "../../assets/agents/portrait-fold.png";
+import greet from "../../assets/agents/portrait-greet.png";
+import lean from "../../assets/agents/portrait-lean.png";
+import listen from "../../assets/agents/portrait-listen.png";
+import present from "../../assets/agents/portrait-present.png";
+import ready from "../../assets/agents/portrait-ready.png";
 import { useTheme } from "../theme";
 
-// Metro needs literal asset paths. Both renderers package these same nine masters.
+// Metro needs literal asset paths. These are copies of the web masters in apps/web/public/brand/agents.
 const pictures = {
   listen,
   greet,

@@ -1,4 +1,4 @@
-import { planBaselineMigrations } from "./baseline-ledger.js";
+import { planBaselineMigrations } from "./baseline-ledger.mjs";
 
 const historical = { createdAt: 10, hash: "historical" };
 const checkpoint = { createdAt: 20, hash: "checkpoint" };

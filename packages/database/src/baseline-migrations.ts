@@ -6,7 +6,7 @@ import {
   type DatabaseRow,
   type MigrationArchive,
   planBaselineMigrations,
-} from "./baseline-ledger.js";
+} from "./baseline-ledger.mjs";
 import type { Database } from "./client.js";
 
 /** Initialize a fresh database, or adopt a complete archived ledger without editing its rows. */

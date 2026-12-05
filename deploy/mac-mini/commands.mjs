@@ -364,6 +364,11 @@ export async function repairTasks(runtime, acknowledgement) {
       { encoding: "utf8" },
     );
   };
+  if (!archiveCommit && !existsSync(join(migrations, "meta/_journal.json"))) {
+    throw new Error(
+      "Historical task repair requires the archived source checkout documented in the Mac restore runbook.",
+    );
+  }
   const journal = JSON.parse(readMigration("meta/_journal.json"));
   const ledger = JSON.parse(
     await query(

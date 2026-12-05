@@ -3,7 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import type { MigrationArchive } from "./baseline-ledger.js";
+import type { MigrationArchive } from "./baseline-ledger.mjs";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "./client.js";
 import { historicalMigrations } from "./historical-migrations.fixture.js";
 

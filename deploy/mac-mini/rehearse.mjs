@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { planBaselineMigrations } from "../../packages/database/src/baseline-ledger.ts";
+import { planBaselineMigrations } from "../../packages/database/src/baseline-ledger.mjs";
 import { backup, restore, run } from "./commands.mjs";
 import { privateFile, writePrivate } from "./safety.mjs";
 import { unseal } from "./unseal.mjs";

@@ -1,16 +1,8 @@
-export type LedgerEntry = { createdAt: number; hash: string; reconciled?: true };
-export type DatabaseRow = { created_at: string; hash: string };
-
-function matches(row: DatabaseRow, entry: LedgerEntry): boolean {
+function matches(row, entry) {
   return row.created_at === String(entry.createdAt) && row.hash === entry.hash;
 }
 
-export type MigrationArchive = {
-  entries: LedgerEntry[];
-  reconciledOrder: number[];
-};
-
-function validateArchivedLedger(rows: DatabaseRow[], archive: MigrationArchive): void {
+function validateArchivedLedger(rows, archive) {
   const expected =
     rows.length === archive.entries.length
       ? archive.entries
@@ -29,11 +21,7 @@ function validateArchivedLedger(rows: DatabaseRow[], archive: MigrationArchive):
 }
 
 /** Validate the archived and current portions of the ledger before planning writes. */
-export function planBaselineMigrations(
-  rows: DatabaseRow[],
-  archive: MigrationArchive,
-  migrations: LedgerEntry[],
-): { appliedCount: number; initialState: "fresh" | "adopted" | "applied" } {
+export function planBaselineMigrations(rows, archive, migrations) {
   const baseline = migrations[0];
   if (!baseline) throw new Error("The schema baseline migration is missing.");
   const boundary = rows.findIndex((row) => row.created_at === String(baseline.createdAt));

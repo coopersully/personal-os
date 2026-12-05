@@ -187,7 +187,9 @@ A restore rehearsal against the active schema baseline validates the archived
 ledger, then runs any later pending SQL in a transaction that is rolled back.
 For a backup predating the baseline boundary, use the immutable release and task
 repair documented in the [migration policy](../../docs/engineering/database-migrations.md)
-to finish that historical chain in a disposable rehearsal first.
+to finish that historical chain in a disposable rehearsal first. Run historical
+repair from a source checkout containing the archived commit. The installed
+controller directory contains runtime tools and has no source archive.
 
 ## Operations and remaining gates
 

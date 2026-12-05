@@ -30,6 +30,17 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 - When a product conversation settles a durable decision, update the nearest canonical document in
   the same documentation change and keep target scope separate from implementation claims.
 
+## Product Design
+
+- Every workspace and feature should feel inevitable. Before proposing or reviewing what a
+  feature does, read `docs/design/principles.md`: benchmark the best apps in the category, keep
+  what they do well, denoise the person's life, and make each decision a yes or no.
+- Use the `nohmi-feature-design` skill to design a workspace or feature and `nohmi-brainstorm`
+  to explore ideas with Cooper.
+- Domain skills carry the product intent for specific areas: `nohmi-agent-chat` (agent chat,
+  per-workspace channels, automations, async replies), `nohmi-memory`, and `nohmi-rituals`
+  (rituals and Today).
+
 ## Merge authority
 
 Cooper grants standing authority to the assigned nohmi oversight outcome owner to carry assigned

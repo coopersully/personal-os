@@ -6,10 +6,9 @@ import { renderer } from "./renderer.js";
 
 // Captures the signed-in shell at desktop and phone widths for the Expo-native shell (NOH-140).
 // Under the Vite renderer it records the current web shell for comparison; under the export host
-// it records the Expo shell, which is on unless the build set the EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=0
-// kill switch. PERSONAL_OS_E2E_SHELL_SHOTS names the directory; without it the spec is skipped.
+// with EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1 it records the opt-in Expo shell. PERSONAL_OS_E2E_SHELL_SHOTS names the directory; without it the spec is skipped.
 const shots = process.env.PERSONAL_OS_E2E_SHELL_SHOTS;
-const flagged = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL !== "0";
+const flagged = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
 const account = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
 if (!account) throw new Error("The demo-full QA fixture is required.");
 

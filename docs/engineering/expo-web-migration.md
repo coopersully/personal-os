@@ -561,11 +561,15 @@ retirement (merged alongside).
 ### Expo-native browser shell (NOH-140)
 
 Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx`, which cost
-every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The browser
-now opens every document in the Expo-native shell in `apps/mobile/src/features/shell`.
-`EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=0` at export time is the kill switch: it restores the compatibility
-web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app always keeps the
-compatibility host.
+every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). With
+`EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` at export time, the browser opens every document in the
+Expo-native shell in `apps/mobile/src/features/shell`. It is off by default: turning it on failed
+browser acceptance because its sign-in screens lack the web policy links and registration
+history, and its header ignores the Mail reader layout
+([NOH-237](https://linear.app/nohmi/issue/NOH-237)). Without it every document uses the
+compatibility web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app
+always keeps the compatibility host. The measurements for this wave
+(`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
 - **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
   canonical, invalid links carry their notice) and renders `ExpoBrowserShell` around the routed
@@ -608,8 +612,8 @@ compatibility host.
   components with tooltips, get `RendererContext` from the light `@personal-os/web/renderer`
   entry (controlled router, `TooltipProvider` and the web CSS). It never imports `web-root`.
 
-Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`
-and `PERSONAL_OS_E2E_RENDERER=expo-export`. `e2e/release-host-journey.spec.ts` covers sign-in
+Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
+`PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in
 return, the Settings fallback (direct entry, reload, back to an Expo route) and sign-out.
 
 ## Remaining phases

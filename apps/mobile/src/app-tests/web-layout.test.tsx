@@ -112,6 +112,12 @@ vi.mock("@personal-os/web/expo-host", () => ({
 }));
 /** The kill-switched layout: the compatibility web host, loaded on demand. */
 const Compat = () => <WebRootLayout nativeShell={false} />;
+
+it("keeps the Expo-native shell off unless the export opts in", () => {
+  window.history.replaceState(null, "", "/today");
+  render(<WebRootLayout />);
+  expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
+});
 async function renderCompat() {
   const view = render(<Compat />);
   await screen.findByText("shared web ui");
@@ -275,7 +281,7 @@ it("keeps the web host behind the kill switch", async () => {
   expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
 });
 
-it("opens every document in the Expo-native shell by default, Expo route or web page", () => {
+it("with the shell on, opens every document in the Expo-native shell, Expo route or web page", () => {
   for (const entry of [
     "/tasks?view=all",
     "/today",
@@ -287,7 +293,7 @@ it("opens every document in the Expo-native shell by default, Expo route or web 
     "/setup",
   ]) {
     window.history.replaceState(null, "", entry);
-    const view = render(<WebRootLayout />);
+    const view = render(<WebRootLayout nativeShell />);
     const shell = screen.getByRole("region", { name: "expo shell" });
     expect(shell).toHaveAttribute("data-href", entry);
     expect(within(shell).getByText("routed workspace")).toBeInTheDocument();
@@ -302,7 +308,7 @@ it("opens every document in the Expo-native shell by default, Expo route or web 
 
 it("normalizes a legacy entry before the shell decides", () => {
   window.history.replaceState(null, "", "/tasks?review=open");
-  render(<WebRootLayout />);
+  render(<WebRootLayout nativeShell />);
   expect(screen.getByRole("region", { name: "expo shell" })).toHaveAttribute(
     "data-replace",
     "true",
@@ -313,7 +319,7 @@ it("keeps the Mac app on the compatibility web host", async () => {
   window.history.replaceState(null, "", "/tasks");
   Object.assign(window, { __TAURI_INTERNALS__: {} });
   try {
-    render(<WebRootLayout />);
+    render(<WebRootLayout nativeShell />);
     expect(await screen.findByText("shared web ui")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
   } finally {

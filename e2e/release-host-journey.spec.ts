@@ -8,6 +8,9 @@ const fixture = qaFixtureAccounts.find((candidate) => candidate.key === "demo-fu
 if (!fixture) throw new Error("The demo-full QA fixture is required.");
 const account = fixture;
 const directLink = "/settings?page=security";
+// The Expo-native browser shell is opt-in until its auth screens and Mail header match the web
+// shell (EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1 at export time).
+const nativeShell = renderer !== "vite" && process.env.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL === "1";
 
 async function signedIn(page: Page): Promise<boolean> {
   return (await page.request.get("/v1/me")).ok();
@@ -46,20 +49,23 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
   await expect(page).toHaveURL(/\/settings\?page=security$/);
   await expect(logOut).toBeVisible();
 
-  // The Settings web page hands back to an Expo route in the same document, and history moves
-  // between the two (the Expo-native shell's web fallback shares Expo Router's history).
-  await page
-    .getByRole("navigation", { name: "Workspace navigation" })
-    .getByRole("link", { name: /^today/i })
-    .click();
-  await expectToday(page);
-  await page.goBack();
-  await expect(page).toHaveURL(/\/settings\?page=security$/);
-  await expect(logOut).toBeVisible({ timeout: 30_000 });
-  await page.goForward();
-  await expectToday(page);
-  await page.goBack();
-  await expect(logOut).toBeVisible({ timeout: 30_000 });
+  // With the Expo-native shell, the Settings web page hands back to an Expo route in the same
+  // document, and history moves between the two (its web fallback shares Expo Router's
+  // history). The rail it clicks exists from 768 px wide.
+  if (nativeShell && (page.viewportSize()?.width ?? 0) >= 768) {
+    await page
+      .getByRole("navigation", { name: "Workspace navigation" })
+      .getByRole("link", { name: /^today/i })
+      .click();
+    await expectToday(page);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/settings\?page=security$/);
+    await expect(logOut).toBeVisible({ timeout: 30_000 });
+    await page.goForward();
+    await expectToday(page);
+    await page.goBack();
+    await expect(logOut).toBeVisible({ timeout: 30_000 });
+  }
 
   await logOut.click();
   await page

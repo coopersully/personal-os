@@ -9016,6 +9016,15 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("radio", { name: "Light" }));
     expect(await screen.findByText(/Couldn’t save your appearance/)).toBeInTheDocument();
     await browser.click(settingsNavigation.getByRole("link", { name: "Security & Access" }));
+    // Related rows write the canonical page, never a legacy `?section=` link (NOH-158).
+    expect(screen.getByRole("link", { name: "Open Signed-In Devices" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=sessions",
+    );
+    expect(screen.getByRole("link", { name: "Open Workspace Access" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=workspace-access",
+    );
     await browser.click(screen.getByRole("link", { name: "Open Signed-In Devices" }));
     await browser.click(
       screen.getAllByRole("button", { name: "Revoke session" })[0] as HTMLElement,
@@ -10180,8 +10189,10 @@ describe("Personal OS web app", () => {
     remindersView.unmount();
 
     mocks.listActivity.mockRejectedValueOnce(new Error("activity unavailable"));
-    const activityView = setup("/activity");
+    const activityView = setup("/activity?q=agent#log");
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
+    // The legacy path goes straight to the canonical page, keeping its query and fragment.
+    expect(activityView.location.value).toBe("/settings?page=activity&q=agent#log");
     activityView.unmount();
 
     mocks.listActivity.mockResolvedValue([]);

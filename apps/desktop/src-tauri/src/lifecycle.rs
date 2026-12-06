@@ -48,6 +48,9 @@ pub fn hide(app: &tauri::AppHandle) {
         let _ = app.set_dock_visibility(false);
     }
 }
+/// Canonical Settings pages the tray menu opens (`/settings?page=…`, NOH-158).
+pub const DESKTOP_SETTINGS_ROUTE: &str = "/settings?page=desktop";
+pub const RITUAL_SETTINGS_ROUTE: &str = "/settings?page=rituals";
 pub fn safe_route(path: &str) -> bool {
     if path.contains(['\\', '#', '\r', '\n']) || path.contains("..") {
         return false;
@@ -261,7 +264,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     tauri::async_runtime::spawn(async move {
                         forward(
                             &app,
-                            json!({"action":"open","path":"/settings?section=desktop"}),
+                            json!({"action":"open","path":DESKTOP_SETTINGS_ROUTE}),
                         )
                         .await;
                     });
@@ -272,7 +275,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             show(&app);
                             forward(
                                 &app,
-                                json!({"action":"open","path":"/settings?section=rituals"}),
+                                json!({"action":"open","path":RITUAL_SETTINGS_ROUTE}),
                             )
                             .await;
                         }
@@ -393,6 +396,14 @@ mod tests {
         assert!(safe_route("/calendar?day=2026-09-08"));
         for path in ["//evil.test", "/settings/../x", "/unknown", "/mail\\evil"] {
             assert!(!safe_route(path));
+        }
+    }
+    #[test]
+    fn tray_settings_routes_are_canonical_and_safe() {
+        for path in [DESKTOP_SETTINGS_ROUTE, RITUAL_SETTINGS_ROUTE] {
+            assert!(safe_route(path));
+            assert!(path.starts_with("/settings?page="));
+            assert!(!path.contains("section="));
         }
     }
 }

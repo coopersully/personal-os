@@ -14,6 +14,14 @@ const h = vi.hoisted(() => ({
   onState: undefined as undefined | ((state: unknown) => void),
   onApp: undefined as undefined | ((state: string) => void),
   error: vi.fn(),
+  unbindFocus: vi.fn(),
+  bindFocus: vi.fn(),
+}));
+vi.mock("./query-lifecycle", () => ({
+  bindForegroundRefresh: () => {
+    h.bindFocus();
+    return h.unbindFocus;
+  },
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("./storage", () => ({ sessionStorage: vi.fn() }));
@@ -57,8 +65,10 @@ it("restores once, exposes accepted identity, revalidates on foreground and remo
     h.onApp?.("active");
   });
   expect(h.revalidate).toHaveBeenCalledOnce();
+  expect(h.bindFocus).toHaveBeenCalledOnce();
   unmount();
   expect(h.remove).toHaveBeenCalledOnce();
+  expect(h.unbindFocus).toHaveBeenCalledOnce();
 });
 it("routes restore and foreground failures to Sonner", async () => {
   h.restore.mockRejectedValue(new Error("offline"));

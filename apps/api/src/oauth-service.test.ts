@@ -5,7 +5,7 @@ import { createOAuthService } from "./oauth-service.js";
 
 const serviceOptions = {
   now: () => new Date("2026-07-21T12:00:00.000Z"),
-  resource: "https://mcp.ilo.coopersully.me/mcp",
+  resource: "https://mcp.nohmi.example/mcp",
 };
 
 describe("OAuth authorized clients", () => {

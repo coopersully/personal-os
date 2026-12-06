@@ -93,7 +93,7 @@ successful equivalent hosted gates; do not keep rerunning the whole local suite 
 Apply the repository label `ci:full` to the PR before its next genuine opened, reopened,
 ready-for-review or synchronize event (normally the final source or catchup push). CI reads the label from that PR
 event payload and selects full scope: repository contracts, lint, Node quality, both browser
-projects, Terraform, and the existing macOS/Windows native matrix. The normal PR merge checkout,
+projects and the existing macOS/Windows native matrix. The normal PR merge checkout,
 head/base association, read-only permissions, source aggregate and metadata gate remain unchanged.
 Other PRs retain their classified scope.
 
@@ -302,7 +302,7 @@ gate reports success on the head commit without unblocking the merge. Only `pull
 ## Draft fast lane
 
 A draft PR is still being iterated, so its source run defers the browser and desktop matrices.
-Classification, Terraform, repository contracts, lint and Node quality with its test shards and
+Classification, repository contracts, lint and Node quality with its test shards and
 build still run. The classifier
 makes this decision from the PR event's draft flag and omits the two matrices from
 `required_jobs`; no job carries its own draft condition. The canonical scope, its expected jobs and

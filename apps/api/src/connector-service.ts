@@ -210,6 +210,11 @@ export type ConnectedEventGateway = {
 };
 
 export type ConnectedMailGateway = {
+  readOriginalBodies?: (
+    userId: string,
+    accountId: string,
+    remoteThreadId: string,
+  ) => Promise<Map<string, string>>;
   downloadAttachment?: (
     userId: string,
     accountId: string,
@@ -346,7 +351,7 @@ export function createConnectorService({
   google,
   googleCalendarWebhookUrl,
   googleGmailTopicName,
-  googleRedirectUri = "https://api.ilo.invalid/v1/connectors/google/callback",
+  googleRedirectUri = "https://api.nohmi.invalid/v1/connectors/google/callback",
   icloud = createICloudConnector(),
   icloudMailIdleConcurrency,
   icloudMailIdleEnabled,
@@ -648,6 +653,34 @@ export function createConnectorService({
   };
 
   const mailGateway: ConnectedMailGateway = {
+    async readOriginalBodies(userId, accountId, remoteThreadId) {
+      const account = await getAccount(userId, accountId);
+      const bodies = new Map<string, string>();
+      if (!account.mailEnabled) return bodies;
+      const timeout = 8000;
+      const operation = { signal: AbortSignal.timeout(timeout), deadlineMs: Date.now() + timeout };
+      if (account.provider === "icloud" && icloud.readMailHtml) {
+        bodies.set(
+          remoteThreadId,
+          await icloud.readMailHtml(
+            credentials<ICloudCredentials>(account),
+            remoteThreadId,
+            operation,
+          ),
+        );
+        return bodies;
+      }
+      if (account.provider !== "google" || !google.readMailThread) return bodies;
+      const result = await google.readMailThread(
+        credentials<GoogleCredentials>(account),
+        remoteThreadId,
+        operation,
+      );
+      await saveGoogleCredentials(account.id, result.credentials, true);
+      for (const message of result.value?.messages ?? [])
+        bodies.set(message.remoteMessageId, message.bodyHtml ?? "");
+      return bodies;
+    },
     async downloadAttachment(userId, accountId, messageId, attachment, signal) {
       signal?.throwIfAborted();
       const account = await getAccount(userId, accountId);
@@ -2280,6 +2313,7 @@ export function createConnectorService({
             .insert(mailMessages)
             .values({
               attachments: message.attachments,
+              bodyHtml: message.bodyHtml ?? "",
               bodyText: message.bodyText,
               cc: message.cc,
               from: message.from,
@@ -2296,6 +2330,7 @@ export function createConnectorService({
             .onConflictDoUpdate({
               set: {
                 attachments: message.attachments,
+                bodyHtml: message.bodyHtml ?? "",
                 bodyText: message.bodyText,
                 cc: message.cc,
                 from: message.from,

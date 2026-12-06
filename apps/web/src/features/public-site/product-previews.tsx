@@ -1,122 +1,124 @@
-import { ChevronRightIcon } from "@/components/icons";
-import { Button } from "@/components/ui/button";
-import { Card, CardFooter, CardHeader } from "@/components/ui/card";
-import { useState } from "react";
-import { WorkspaceIcon } from "@/components/workspace-identity";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { WorkspaceConversation } from "./workspace-conversation";
+import { useEffect, useState } from "react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.js";
+import { MessageBubble } from "../texting/message-bubble.js";
 import { DeviceScreen } from "./device-screen.js";
-import { type StoryId, stories, taskLists } from "./landing-stories";
 import { PremiereCalendar, PremiereFinances, PremiereMail } from "./premiere-records.js";
 import { PremiereTasks } from "./premiere-tasks.js";
 
-const workspaces = ["tasks", "mail", "calendar", "finances"] as const;
-const workspaceCopy = {
-  tasks: { name: "Tasks", description: "Keep lists, set due dates, and see what’s still open." },
-  mail: {
-    name: "Mail",
-    description: "Read a thread, edit a suggested reply, and choose when to send it.",
-  },
-  calendar: {
-    name: "Calendar",
-    description: "See work and personal plans together. Find the time between them.",
-  },
-  finances: {
-    name: "Finances",
-    description: "Track spending by category and see what’s left in your budget.",
-  },
+const liveWorkspaces = {
+  tasks: PremiereTasks,
+  mail: PremiereMail,
+  calendar: PremiereCalendar,
+  finances: PremiereFinances,
 };
 
+const previews = [
+  {
+    workspace: "tasks",
+    voice: "Tasks",
+    caption: "A list that ends.",
+    suggestion: "I’d check the projection before printing the programs.",
+    alt: "Premiere checklist with four completed tasks and four remaining.",
+  },
+  {
+    workspace: "mail",
+    voice: "Mail",
+    caption: "Sorted before you look.",
+    suggestion: "The booking is confirmed. Shall I thank the cinema?",
+    alt: "Cinema booking confirmation and the filmmaker’s reply.",
+  },
+  {
+    workspace: "calendar",
+    voice: "Calendar",
+    caption: "Time you can see.",
+    suggestion: "There’s an hour free before the screening for a final edit.",
+    alt: "Calendar showing production sessions and opening night.",
+  },
+  {
+    workspace: "finances",
+    voice: "Finances",
+    caption: "Every charge filed.",
+    suggestion: "The crew is paid. Want to set aside the remaining grant for next month?",
+    alt: "Production budget with grant income and settled expenses.",
+  },
+] as const;
+
 function WorkspacePreview({
-  workspace,
-  id,
-  live,
-  theme,
+  preview,
+  live = false,
 }: {
-  workspace: (typeof workspaces)[number];
-  id: StoryId;
-  live: boolean;
-  theme: string;
+  preview: (typeof previews)[number];
+  live?: boolean;
 }) {
-  const story = stories[id];
-  const { name, description } = workspaceCopy[workspace];
+  const { workspace, voice, caption, suggestion, alt } = preview;
+  const LiveScreen = liveWorkspaces[workspace];
+  const src = `/brand/devices/${workspace}-premiere.jpg`;
   return (
-    <section className="campaign-preview" id={workspace} aria-labelledby={`${workspace}-story`}>
-      <Card className="workspace-block campaign-preview-copy">
-        <CardHeader className="gap-2 p-0">
-          <h3 className="title-with-icon" id={`${workspace}-story`}>
-            <WorkspaceIcon workspace={workspace} size="title" />
-            {name}
-          </h3>
-          <p>{description}</p>
-        </CardHeader>
-        <CardFooter className="mt-auto justify-end p-0">
-          <a className="workspace-guide" href={`/docs/${workspace}/`}>
-            {name} guide
-            <ChevronRightIcon aria-hidden="true" className="size-4" />
-          </a>
-        </CardFooter>
-      </Card>
-      <WorkspaceConversation workspace={workspace} beat={story[workspace]} live={live} />
-      <div className="workspace-block campaign-screen">
-        <DeviceScreen workspace={workspace} alt={taskLists[id].title + " checklist"}>
-          {workspace === "tasks" ? (
-            live && <PremiereTasks id={id} theme={theme} />
-          ) : workspace === "mail" ? (
-            <PremiereMail mail={story.mail} interactive={live} />
-          ) : workspace === "calendar" ? (
-            <PremiereCalendar calendar={story.calendar} interactive={live} />
-          ) : (
-            <PremiereFinances rows={story.finances.rows} />
-          )}
+    <div className="site-preview">
+      <div className="site-preview__copy">
+        <h3>{caption}</h3>
+        <div className="grid min-w-0 justify-items-start gap-1">
+          <span className="site-label">{voice}</span>
+          <MessageBubble human={false}>{suggestion}</MessageBubble>
+        </div>
+        <a className="site-link" href={live ? `/docs/#${workspace}` : src}>
+          {live ? `${workspace} guide` : `view ${workspace} screen`}
+        </a>
+      </div>
+      <div className="site-preview__screen">
+        <DeviceScreen workspace={workspace} alt={alt}>
+          {live && <LiveScreen />}
         </DeviceScreen>
       </div>
-    </section>
+    </div>
   );
 }
 
-export function ProductPreviews({
-  id,
-  live,
-  onNextExample,
-}: {
-  id: StoryId;
-  live: boolean;
-  onNextExample: () => void;
-}) {
-  const [theme, setTheme] = useState("light");
+export function ProductPreviews() {
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => setInteractive(true), []);
   return (
-    <section id="workspaces" className="campaign-section" aria-labelledby="workspaces-heading">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="workspaces-heading">Your workspaces</h2>
-        {live && (
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={onNextExample}>
-              next example
-            </Button>
-            <NativeSelect
-              aria-label="Workspace preview theme"
-              value={theme}
-              onChange={(e) => setTheme(e.target.value)}
+    <section
+      id="workspaces"
+      className="site-tile site-workspaces"
+      aria-labelledby="workspaces-heading"
+    >
+      <div className="site-heading">
+        <p className="site-label">the workspaces</p>
+        <h2 id="workspaces-heading">Four workspaces. One place.</h2>
+      </div>
+      {interactive ? (
+        <Tabs defaultValue="tasks" className="w-full items-center gap-8">
+          <TabsList aria-label="Workspace previews" className="h-11 max-w-full">
+            {previews.map(({ workspace }) => (
+              <TabsTrigger key={workspace} value={workspace} className="px-2 sm:px-4">
+                {workspace}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {previews.map((preview) => (
+            <TabsContent
+              forceMount
+              className="w-full data-[state=inactive]:hidden"
+              key={preview.workspace}
+              value={preview.workspace}
             >
-              <NativeSelectOption value="light">Paper</NativeSelectOption>
-              <NativeSelectOption value="mid">Stone</NativeSelectOption>
-              <NativeSelectOption value="dark">Graphite</NativeSelectOption>
-            </NativeSelect>
-          </div>
-        )}
-      </div>
-      <div className="workspace-grid" data-nohmi-theme={theme}>
-        {workspaces.map((workspace) => (
-          <WorkspacePreview
-            key={`${id}-${workspace}`}
-            workspace={workspace}
-            id={id}
-            live={live}
-            theme={theme}
-          />
-        ))}
-      </div>
+              <WorkspacePreview preview={preview} live />
+            </TabsContent>
+          ))}
+        </Tabs>
+      ) : (
+        <>
+          <nav aria-label="Workspace guides" className="flex flex-wrap justify-center gap-6">
+            {previews.map(({ workspace }) => (
+              <a className="site-link" key={workspace} href={`/docs/#${workspace}`}>
+                {workspace}
+              </a>
+            ))}
+          </nav>
+          <WorkspacePreview preview={previews[0]} />
+        </>
+      )}
     </section>
   );
 }

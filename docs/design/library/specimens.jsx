@@ -167,18 +167,13 @@ function CalendarExample() {
     <Calendar mode="single" defaultMonth={new Date(2026, 11, 1)} selected={day} onSelect={setDay} />
   );
 }
-function ButtonExample() {
-  const [saved, setSaved] = React.useState(false);
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button disabled={saved} onClick={() => setSaved(true)}>
-        {saved ? "saved" : "save changes"}
-      </Button>
-      <Button variant="secondary" onClick={() => setSaved(false)}>
-        reset preview
-      </Button>
-    </div>
-  );
+function ButtonExample({ value = "default", label = "save changes" }) {
+  const [done, setDone] = React.useState(false);
+  const outcome = { default: "saved", secondary: "editing", ghost: "List details", destructive: "list deleted" };
+  return <div className="flex flex-wrap items-center gap-2">
+    <Button variant={value} onClick={() => setDone(true)} disabled={done}>{done ? outcome[value] : label}</Button>
+    {done && <Button variant="ghost" onClick={() => setDone(false)}>reset preview</Button>}
+  </div>;
 }
 function PaginationExample() {
   const [page, setPage] = React.useState(1);
@@ -228,12 +223,7 @@ const specimens = {
       <AvatarFallback>AJ</AvatarFallback>
     </Avatar>
   ),
-  badge: () => (
-    <div className="flex gap-2">
-      <Badge variant="secondary">draft</Badge>
-      <Badge variant="outline">read only</Badge>
-    </div>
-  ),
+  badge: ({ value = "secondary", label = "draft" }) => <Badge variant={value}>{label}</Badge>,
   breadcrumb: () => (
     <Breadcrumb>
       <BreadcrumbList>
@@ -267,14 +257,14 @@ const specimens = {
       <CarouselNext />
     </Carousel>
   ),
-  checkbox: () => (
+  checkbox: ({ value = true }) => (
     <Label className="flex items-center gap-2">
-      <Checkbox defaultChecked />
+      <Checkbox defaultChecked={value} />
       include completed tasks
     </Label>
   ),
-  collapsible: () => (
-    <Collapsible defaultOpen>
+  collapsible: ({ value = true }) => (
+    <Collapsible defaultOpen={value}>
       <CollapsibleTrigger asChild>
         <Button variant="secondary">list details</Button>
       </CollapsibleTrigger>
@@ -313,8 +303,8 @@ const specimens = {
       </ContextMenuContent>
     </ContextMenu>
   ),
-  dialog: () => (
-    <Dialog defaultOpen>
+  dialog: ({ value = true }) => (
+    <Dialog defaultOpen={value}>
       <DialogTrigger asChild>
         <Button>archive list</Button>
       </DialogTrigger>
@@ -332,8 +322,8 @@ const specimens = {
       </DialogContent>
     </Dialog>
   ),
-  drawer: () => (
-    <Drawer defaultOpen>
+  drawer: ({ value = true }) => (
+    <Drawer defaultOpen={value}>
       <DrawerTrigger asChild>
         <Button>sort tasks</Button>
       </DrawerTrigger>
@@ -346,8 +336,8 @@ const specimens = {
       </DrawerContent>
     </Drawer>
   ),
-  "dropdown-menu": () => (
-    <DropdownMenu defaultOpen>
+  "dropdown-menu": ({ value = true }) => (
+    <DropdownMenu defaultOpen={value}>
       <DropdownMenuTrigger asChild>
         <Button variant="secondary">list actions</Button>
       </DropdownMenuTrigger>
@@ -370,30 +360,30 @@ const specimens = {
       </EmptyContent>
     </Empty>
   ),
-  field: () => (
+  field: ({ value: invalid = false }) => (
     <Field>
       <FieldLabel htmlFor="account">account name</FieldLabel>
-      <Input id="account" defaultValue="personal" />
-      <FieldDescription>Visible only to you.</FieldDescription>
+      <Input id="account" aria-invalid={invalid} aria-describedby="account-hint" defaultValue={invalid ? "" : "personal"} />
+      <FieldDescription id="account-hint">{invalid ? "Enter an account name." : "Visible only to you."}</FieldDescription>
     </Field>
   ),
-  "hover-card": () => (
-    <HoverCard defaultOpen>
+  "hover-card": ({ value = true }) => (
+    <HoverCard defaultOpen={value}>
       <HoverCardTrigger asChild>
         <Button variant="link">Alex James</Button>
       </HoverCardTrigger>
       <HoverCardContent>Alex James · shared calendar owner</HoverCardContent>
     </HoverCard>
   ),
-  input: () => <Input aria-label="list name" defaultValue="weekend tasks" />,
+  input: ({ value }) => <Input readOnly={value === "readonly"} aria-label="list name" defaultValue="weekend tasks" />,
   "input-group": () => (
     <InputGroup>
       <InputGroupAddon>$</InputGroupAddon>
       <InputGroupInput aria-label="amount in dollars" defaultValue="36.00" />
     </InputGroup>
   ),
-  "input-otp": () => (
-    <InputOTP maxLength={4} defaultValue="72" aria-label="invitation code">
+  "input-otp": ({ value = "72" }) => (
+    <InputOTP maxLength={4} defaultValue={value} aria-label="invitation code">
       <InputOTPGroup>
         {[0, 1, 2, 3].map((index) => (
           <InputOTPSlot key={index} index={index} />
@@ -433,8 +423,8 @@ const specimens = {
     </NavigationMenu>
   ),
   pagination: PaginationExample,
-  popover: () => (
-    <Popover defaultOpen>
+  popover: ({ value = true }) => (
+    <Popover defaultOpen={value}>
       <PopoverTrigger asChild>
         <Button variant="secondary">due date</Button>
       </PopoverTrigger>
@@ -444,10 +434,10 @@ const specimens = {
       </PopoverContent>
     </Popover>
   ),
-  progress: () => (
+  progress: ({ value = 60 }) => (
     <div>
-      importing · 6 of 10
-      <Progress value={60} aria-label="importing" className="mt-2" />
+      {value === 100 ? "Imported 10 of 10" : "Importing · 6 of 10"}
+      <Progress value={value} aria-label="importing" className="mt-2" />
     </div>
   ),
   "radio-group": () => (
@@ -483,8 +473,8 @@ const specimens = {
       shared
     </div>
   ),
-  sheet: () => (
-    <Sheet defaultOpen>
+  sheet: ({ value = true }) => (
+    <Sheet defaultOpen={value}>
       <SheetTrigger asChild>
         <Button>task details</Button>
       </SheetTrigger>
@@ -537,9 +527,9 @@ const specimens = {
       loading events
     </div>
   ),
-  switch: () => (
+  switch: ({ value = true }) => (
     <Label className="flex items-center gap-2">
-      <Switch defaultChecked />
+      <Switch defaultChecked={value} />
       show weekends
     </Label>
   ),
@@ -563,8 +553,8 @@ const specimens = {
       </TableBody>
     </Table>
   ),
-  tabs: () => (
-    <Tabs defaultValue="open">
+  tabs: ({ value = "open" }) => (
+    <Tabs defaultValue={value}>
       <TabsList>
         <TabsTrigger value="open">open</TabsTrigger>
         <TabsTrigger value="done">completed</TabsTrigger>
@@ -573,26 +563,26 @@ const specimens = {
       <TabsContent value="done">Send the draft</TabsContent>
     </Tabs>
   ),
-  textarea: () => (
-    <Textarea aria-label="note" defaultValue="Bring the signed copy to the meeting." />
+  textarea: ({ value }) => (
+    <Textarea aria-label="note" placeholder="Add a note" defaultValue={value === "empty" ? "" : "Bring the signed copy to the meeting."} />
   ),
-  toggle: () => (
-    <Toggle aria-label="bold" defaultPressed>
+  toggle: ({ value = true }) => (
+    <Toggle aria-label="bold" defaultPressed={value}>
       <b>B</b>
     </Toggle>
   ),
-  "toggle-group": () => (
-    <ToggleGroup type="single" defaultValue="week">
-      {["day", "week", "month"].map((v) => (
+  "toggle-group": ({ value = "single" }) => (
+    <ToggleGroup type={value} defaultValue={value === "single" ? "week" : ["bold", "italic"]}>
+      {(value === "single" ? ["day", "week", "month"] : ["bold", "italic", "underline"]).map((v) => (
         <ToggleGroupItem key={v} value={v}>
           {v}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
   ),
-  tooltip: () => (
+  tooltip: ({ value = true }) => (
     <TooltipProvider>
-      <Tooltip defaultOpen>
+      <Tooltip defaultOpen={value}>
         <TooltipTrigger asChild>
           <Button variant="secondary">archive</Button>
         </TooltipTrigger>
@@ -609,7 +599,7 @@ if (document.body.hasAttribute("data-brand-kit")) {
   mountDisclosures();
 } else if (toolbar) {
   mountKitInspectors();
-  window.mountKitSelect = mountSelect;
+
   mountDisclosures();
   // Keep the primitive stylesheet and its reset inside the documentation controls.
   const shadow = toolbar.attachShadow({ mode: "open" });
@@ -655,15 +645,17 @@ if (document.body.hasAttribute("data-brand-kit")) {
       );
       return;
     }
+    const exampleIndex = Number(new URLSearchParams(location.search).get("example"));
+    const args = catalog.find(entry => entry.id === id || entry.id === "component-" + id)?.examples?.[exampleIndex]?.args;
     const Preview = specimens[id];
     if (Preview)
       root.render(
         workspace && id.startsWith("workspace-") ? (
           <StoryHost key={id} workspace={workspace}>
-            <Preview />
+            <Preview {...args} />
           </StoryHost>
         ) : (
-          <Preview key={id} />
+          <Preview key={id} {...args} />
         ),
       );
   }

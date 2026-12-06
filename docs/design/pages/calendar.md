@@ -176,7 +176,7 @@ and verify matching computed backgrounds and column alignment in both themes.
   At compact widths the workspace identity becomes icon-only and the range
   uses a shorter equivalent label; neither becomes a second app-bar row.
 - A Calendar-enabled account that requires renewed authorization produces one warning callout with
-  a direct Connections link. Automatic retry and ilo-owned service repair remain non-destructive
+  a direct Connections link. Automatic retry and nohmi-owned service repair remain non-destructive
   freshness state and do not interrupt the calendar with credential advice.
 
 ## Schedule health review

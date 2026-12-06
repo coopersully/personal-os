@@ -183,7 +183,7 @@ export const stepStateLabels: Record<AssistantSetupPlan["steps"][number]["state"
 };
 export const stepOwnerLabels: Record<AssistantSetupPlan["steps"][number]["owner"], string> = {
   agent: "Your agent",
-  ilo: "nohmi",
+  nohmi: "nohmi",
   person: "You",
 };
 export const supportLabels: Record<string, string> = {

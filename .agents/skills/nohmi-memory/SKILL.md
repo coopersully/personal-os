@@ -46,7 +46,7 @@ it, and let the person see and correct the model of their life.
 
 ## Agent tools
 
-Start every session with `get_ilo_context` (the memory core, capped at 4 KiB, plus the tag index).
+Start every session with `get_nohmi_context` (the memory core, capped at 4 KiB, plus the tag index).
 Then `get_context_for_intent` for a purpose-bound pack, `search_user_knowledge` and
 `get_knowledge` to read, `save_knowledge`, `update_knowledge` and `merge_knowledge_tags` to write.
 Keep reasoning in the agent and policy in the API; MCP stays thin (see `personal-os-mcp`).

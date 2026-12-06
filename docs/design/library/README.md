@@ -11,7 +11,7 @@ Use the app’s shared shadcn component wherever it supports the interaction, in
 ## Change a component
 
 1. Edit the production component in its owning feature or shared UI package.
-2. Update its selection rules in the catalog. Keep supplemental anatomy notes beside the entry in the design kit.
+2. Update its selection rules in the catalog. Document each meaningful variation in an `examples` record with its label, use case and either production props (`args`) or a named workspace story (`story`). The kit displays these comparisons together. A component with one presentation uses its catalog use case directly. Keep supplemental anatomy notes beside the entry in the design kit.
 3. In the workspace’s `.stories.jsx`, import the production component. Use named story objects with `render` and optional `args`. Add variations when they change what someone sees or can do. Keep fictional data beside the stories.
 4. Rebuild with `node docs/design/library/build.mjs`. Run `node docs/design/library/verify-workspaces.mjs` and inspect the changed stories at desktop and phone widths.
 

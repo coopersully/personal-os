@@ -9,15 +9,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
-import type { LandingStory } from "./landing-stories";
 
-export function PremiereMail({
-  interactive,
-  mail,
-}: {
-  interactive: boolean;
-  mail: LandingStory["mail"];
-}) {
+export function PremiereMail() {
   const [draft, setDraft] = useState(""),
     [editing, setEditing] = useState(false),
     [saved, setSaved] = useState("");
@@ -25,97 +18,93 @@ export function PremiereMail({
     <div className="premiere-records">
       <h4>Mail</h4>
       <details open>
-        <summary>{mail.subject}</summary>
-        <p>{mail.message}</p>
+        <summary>Maya · Cinema booking</summary>
+        <p>Opening night is confirmed for Friday at 7 pm. See you at the cinema.</p>
       </details>
-      {interactive &&
-        (editing ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (draft.trim()) {
-                setSaved(draft.trim());
-                setEditing(false);
-              }
-            }}
-          >
-            <Textarea
-              aria-label="Reply draft"
-              required
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <Button size="sm" disabled={!draft.trim()}>
-              Save draft
-            </Button>
-          </form>
-        ) : (
-          <>
-            {saved && (
-              <Item>
-                <ItemContent>
-                  <ItemTitle>Draft</ItemTitle>
-                  <ItemDescription>{saved}</ItemDescription>
-                </ItemContent>
-              </Item>
-            )}
-            <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-              {saved ? "Edit draft" : "Draft reply"}
-            </Button>
-          </>
-        ))}
+      {editing ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (draft.trim()) {
+              setSaved(draft.trim());
+              setEditing(false);
+            }
+          }}
+        >
+          <Textarea
+            aria-label="Reply draft"
+            required
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Button size="sm" disabled={!draft.trim()}>
+            Save draft
+          </Button>
+        </form>
+      ) : (
+        <>
+          {saved && (
+            <Item>
+              <ItemContent>
+                <ItemTitle>Draft</ItemTitle>
+                <ItemDescription>{saved}</ItemDescription>
+              </ItemContent>
+            </Item>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            {saved ? "Edit draft" : "Draft reply"}
+          </Button>
+        </>
+      )}
     </div>
   );
 }
 
-export function PremiereCalendar({
-  interactive,
-  calendar,
-}: {
-  interactive: boolean;
-  calendar: LandingStory["calendar"];
-}) {
-  const { events, days } = calendar;
+const events = [
+  ["Final edit", "2–3 pm", "Studio · Thursday"],
+  ["Opening night", "7–9 pm", "Cinema · Friday"],
+] as const;
+export function PremiereCalendar() {
   const [day, setDay] = useState<0 | 1>(0);
-
+  const [title, time, where] = events[day];
   return (
     <div className="premiere-records">
       <h4>Calendar</h4>
-      {interactive && (
-        <div className="flex gap-1">
-          {([0, 1] as const).map((i) => (
-            <Button
-              key={i}
-              size="sm"
-              aria-pressed={day === i}
-              variant={day === i ? "secondary" : "ghost"}
-              onClick={() => setDay(i)}
-            >
-              {days[i]}
-            </Button>
-          ))}
-        </div>
-      )}
-      {(interactive ? [events[day]] : events).map(([title, time, where]) => (
-        <EventCard key={title}>
-          <EventCardContent>
-            <EventCardTime>{time}</EventCardTime>
-            <EventCardBody>
-              <EventCardTitle>{title}</EventCardTitle>
-              <p>{where}</p>
-            </EventCardBody>
-          </EventCardContent>
-        </EventCard>
-      ))}
+      <div className="flex gap-1">
+        {([0, 1] as const).map((i) => (
+          <Button
+            key={i}
+            size="sm"
+            aria-pressed={day === i}
+            variant={day === i ? "secondary" : "ghost"}
+            onClick={() => setDay(i)}
+          >
+            {i === 0 ? "Thu 22" : "Fri 23"}
+          </Button>
+        ))}
+      </div>
+      <EventCard>
+        <EventCardContent>
+          <EventCardTime>{time}</EventCardTime>
+          <EventCardBody>
+            <EventCardTitle>{title}</EventCardTitle>
+            <p>{where}</p>
+          </EventCardBody>
+        </EventCardContent>
+      </EventCard>
     </div>
   );
 }
 
-export function PremiereFinances({ rows }: { rows: LandingStory["finances"]["rows"] }) {
+export function PremiereFinances() {
   return (
     <div className="premiere-records">
       <h4>Transactions</h4>
-      {rows.map(([name, amount, detail]) => (
+      {[
+        ["Film grant", "+$5,000", "Income · Production grant"],
+        ["Crew payment", "−$1,200", "Production · Settled expense"],
+        ["Venue rental", "−$600", "Venue · Settled expense"],
+      ].map(([name, amount, detail]) => (
         <details key={name}>
           <summary>
             {name} <span>{amount}</span>

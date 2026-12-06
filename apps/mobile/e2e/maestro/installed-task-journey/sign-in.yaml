@@ -1,0 +1,54 @@
+# NOH-147 installed task journey, part 1: a cleared install signs in to the seeded test API.
+# Run through `pnpm --filter @personal-os/mobile e2e:installed-task`, which verifies the API
+# origin baked into the build and, after this flow, that the session reached the test API
+# before part 2 mutates anything.
+appId: app.personal-os.mobile
+name: Installed task journey - sign in
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      all: deny
+- extendedWaitUntil:
+    visible: "Skip tour|Sign in to your account"
+    timeout: 60000
+- takeScreenshot: 01-launch
+- runFlow:
+    when:
+      visible: "Skip tour"
+    commands:
+      - tapOn: "Skip tour"
+- extendedWaitUntil:
+    visible: "Sign in to your account"
+    timeout: 30000
+# Each field shares its accessibility label with the visible caption above it, so the field is
+# the "Email"/"Password" element below that caption.
+- tapOn:
+    text: "Email"
+    below:
+      text: "Email"
+      index: 0
+- eraseText
+- inputText: ${EMAIL}
+- tapOn:
+    text: "Password"
+    below:
+      text: "Password"
+      index: 0
+- eraseText
+- inputText: ${PASSWORD}
+- takeScreenshot: 02-sign-in
+# Submit from the password field's "go" key; with the keyboard up, a tap on the Sign in button
+# only dismisses the keyboard.
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Tasks & reminders"
+    timeout: 30000
+# iOS offers to save the seeded test password; decline so nothing is stored in the keychain.
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- takeScreenshot: 03-today

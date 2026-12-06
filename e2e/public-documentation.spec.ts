@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 
 const pages = [
   ["about", "a personal harness."],
-  ["docs", "your tools. your terms."],
+  ["manifesto", "manifesto"],
+  ["docs", "The nohmi guide."],
   ["privacy", "Privacy policy"],
   ["terms", "Terms of use"],
   ["data-use", "Your data and agent access"],
@@ -16,7 +17,9 @@ test.describe("public documentation without JavaScript or a session", () => {
   test("the product landing page is readable and navigable", async ({ page }) => {
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
-    await expect(page.locator("#workspaces .campaign-preview").getByRole("link")).toHaveCount(4);
+    await expect(
+      page.getByRole("navigation", { name: "Workspace guides" }).getByRole("link"),
+    ).toHaveCount(4);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "a little less to keep in your head.",
     );
@@ -26,14 +29,6 @@ test.describe("public documentation without JavaScript or a session", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
-    const footerLink = page.locator(".public-footer-link").first();
-    await footerLink.hover();
-    const insets = await footerLink.evaluate((link) => {
-      const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(link);
-      return [parseFloat(paddingInlineStart), parseFloat(paddingInlineEnd)];
-    });
-    expect(insets[0]).toBeGreaterThan(0);
-    expect(insets[0]).toBe(insets[1]);
     await page
       .getByRole("navigation", { name: "public documentation" })
       .getByRole("link", { name: "privacy" })
@@ -48,7 +43,7 @@ test.describe("public documentation without JavaScript or a session", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
       await expect(page.getByRole("navigation", { name: "public documentation" })).toBeVisible();
       await expect(page.locator('header [data-slot="navigation-menu"]')).toBeVisible();
-      if (["about", "docs", "support"].includes(path)) {
+      if (["about", "manifesto", "docs", "support"].includes(path)) {
         await expect(page.locator("main.public-editorial")).toBeVisible();
       } else {
         await expect(page.locator('main [data-slot="card"]')).toBeVisible();
@@ -84,28 +79,33 @@ test.describe("public documentation without JavaScript or a session", () => {
     });
   }
 
-  for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
-    test(`${workspace} guide keeps product examples next to instructions`, async ({ page }) => {
-      const response = await page.goto(`/docs/${workspace}/`);
-      expect(response?.status()).toBe(200);
+  test("the guide is one continuous page with every chapter and its examples", async ({ page }) => {
+    const response = await page.goto("/docs/");
+    expect(response?.status()).toBe(200);
+    const contents = page.getByRole("navigation", { name: "Guide contents" });
+    await expect(contents.getByRole("link")).toHaveCount(13);
+    await expect(page.locator(".guide-chapter")).toHaveCount(13);
+    // Search needs the page's script, so the form stays out of the way without it.
+    await expect(page.locator(".guide-search")).toBeHidden();
+    for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
+      const chapter = page.locator(`#${workspace}`);
       await expect(
-        page
-          .getByRole("navigation", { name: "document navigation" })
-          .getByRole("link", { name: workspace, exact: true }),
-      ).toHaveAttribute("aria-current", "page");
-      await expect(
-        page.locator(".public-guide-screenshot .device-screen__capture"),
+        chapter.locator(".public-guide-screenshot .device-screen__capture"),
       ).toHaveAttribute("src", `/brand/devices/${workspace}-premiere.jpg`);
-      await expect(page.locator(".public-guide-example")).toHaveCount(2);
-      await expect(
-        page.getByText("example workflow · you, directly", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByText("example workflow · with an agent", { exact: true }),
-      ).toBeVisible();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      await expect(chapter.locator(".public-guide-example")).toHaveCount(2);
+    }
+    await contents.getByRole("link", { name: "Finances", exact: true }).click();
+    await expect(page).toHaveURL(/\/docs\/#finances$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+
+  for (const chapter of ["today", "mail", "tasks", "calendar", "finances", "agents"]) {
+    test(`the former ${chapter} guide address continues to its chapter`, async ({ page }) => {
+      await page.goto(`/docs/${chapter}/`);
+      await expect(page).toHaveURL(new RegExp(`/docs/#${chapter}$`));
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi guide.");
     });
   }
 
@@ -142,11 +142,8 @@ test("the product landing page links to dedicated authentication and public docu
   await expect(
     page.getByRole("heading", { level: 1, name: "a little less to keep in your head." }),
   ).toBeVisible();
-  await expect(page.locator("#workspaces .campaign-preview")).toHaveCount(4);
-  await expect(page.getByRole("heading", { name: "Mail", level: 3, exact: true })).toBeVisible();
-  const mark = await page.locator(".public-nav > a img").boundingBox();
-  const headline = await page.locator("#product-heading").boundingBox();
-  expect(mark?.x).toBe(headline?.x);
+  await page.getByRole("tab", { name: "mail", exact: true }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("Sorted before you look.");
   await expect(
     page
       .getByRole("navigation", { name: "product navigation" })
@@ -199,7 +196,7 @@ test("login restores a protected destination and does not replace the product ro
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy policy");
 });
 
-for (const path of ["/", "/docs/mail/"]) {
+for (const path of ["/", "/docs/"]) {
   test(`public navigation docks on scroll and clears at the top on ${path}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(path);
@@ -208,21 +205,10 @@ for (const path of ["/", "/docs/mail/"]) {
     await expect(nav.getByRole("link", { name: "use invite code", exact: true })).toHaveCount(0);
     await expect(nav).toHaveCSS("border-radius", "9999px");
     await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    const edges = () =>
-      nav.evaluate((node) => [
-        node.querySelector("img")?.getBoundingClientRect().left,
-        node.querySelector('a[href="/login"]')?.getBoundingClientRect().right,
-      ]);
-    const topEdges = await edges();
     await page.evaluate(() => window.scrollTo(0, 350));
     await expect
       .poll(() => nav.evaluate((node) => getComputedStyle(node).backdropFilter))
       .toBe("blur(24px) saturate(1.4)");
-    const [logo, signIn] = await edges();
-    expect(logo! - topEdges[0]!).toBeCloseTo(6);
-    expect(topEdges[1]! - signIn!).toBeCloseTo(6);
-    const bounds = await nav.boundingBox();
-    expect(logo! - bounds!.x).toBeCloseTo(bounds!.x + bounds!.width - signIn!);
     expect((await page.locator(".public-header").boundingBox())?.y).toBe(0);
     await page.screenshot({ path: test.info().outputPath("scrolled-nav.png") });
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -230,6 +216,25 @@ for (const path of ["/", "/docs/mail/"]) {
     await expect(nav).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   });
 }
+
+test("guide search finds a section, jumps to it and clears", async ({ page }) => {
+  await page.goto("/docs/");
+  const input = page.getByRole("searchbox", { name: "Search the guide" });
+  await expect(input).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(input).toBeFocused();
+  await input.fill("refund");
+  const results = page.locator("#guide-search-results");
+  await expect(results.getByRole("link").first()).toContainText("Finances");
+  await expect(page.getByRole("navigation", { name: "Guide contents" })).toBeHidden();
+  await input.fill("zzzz");
+  await expect(results).toContainText("Nothing in the guide matches that.");
+  await input.fill("undo");
+  await results.getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/docs\/#[a-z-]+$/);
+  await expect(input).toHaveValue("");
+  await expect(page.getByRole("navigation", { name: "Guide contents" })).toBeVisible();
+});
 
 test("public button highlights retain readable labels in dark system appearance", async ({
   page,
@@ -239,11 +244,11 @@ test("public button highlights retain readable labels in dark system appearance"
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
   for (const control of [
-    page.getByRole("link", { name: "see the workspaces" }),
     page
       .getByRole("navigation", { name: "product navigation" })
       .getByRole("link", { name: "guide" }),
-    page.getByRole("button", { name: "Tomorrow", exact: true }),
+    page.getByRole("button", { name: "Keep it", exact: true }),
+    page.getByRole("button", { name: "No", exact: true }),
   ]) {
     await control.hover();
     await expect
@@ -288,132 +293,4 @@ test("the phone runs the mobile task editor with disposable records", async ({ p
   await expect(
     phone.getByRole("button", { name: "Open task: Test the microphones" }),
   ).toBeVisible();
-});
-
-test("product headings stay stable as the workspace examples change", async ({ page }) => {
-  await page.goto("/");
-  for (const [id, title, mail, event, entry, reply] of [
-    [
-      "ride",
-      "Saturday ride",
-      "Jo · A first group ride",
-      "Bakery shift",
-      "Helmets",
-      "Count you both in?",
-    ],
-    [
-      "books",
-      "Book swap",
-      "Lou · I can bring the van",
-      "Take Mum to her appointment",
-      "Neighbors’ donations",
-      "Send Lou the pickup details?",
-    ],
-  ]) {
-    await page.getByRole("button", { name: "next example" }).click();
-    await expect(page.locator("#workspaces-heading")).toHaveText("Your workspaces");
-    await expect(page.locator("#agent-heading")).toHaveText("Review agent suggestions");
-    const phone = page.getByTitle(title + " task workspace");
-    await expect(phone).toHaveAttribute("src", "/previews/tasks/index.html?story=" + id);
-    await phone.scrollIntoViewIfNeeded();
-    await expect(
-      page.frameLocator(".campaign-screen iframe").getByRole("heading", { name: title }),
-    ).toBeVisible();
-    await expect(page.locator("#mail")).toContainText(mail);
-    await expect(page.locator("#calendar")).toContainText(event);
-    await expect(page.locator("#finances")).toContainText(entry);
-    await expect(page.getByRole("heading", { name: reply })).toBeVisible();
-  }
-  await page.reload();
-  await expect(page.getByTitle("Premiere night task workspace")).toBeVisible();
-  await expect(page.getByRole("button", { name: "next example" })).toBeVisible();
-});
-
-test("the native task editor keeps its draft when the workspace palette changes", async ({
-  page,
-}) => {
-  await page.goto("/");
-  const palette = page.getByRole("combobox", { name: "Workspace preview theme" });
-  const phone = page.frameLocator("#tasks iframe");
-  await phone.getByRole("button", { name: "Open task: Send the guest list" }).click();
-  const title = phone.getByRole("textbox", { name: "Title", exact: true });
-  await title.fill("Confirm the guest list");
-  for (const [theme, canvas, ink] of [
-    ["mid", "rgb(63, 63, 63)", "rgb(242, 242, 243)"],
-    ["dark", "rgb(32, 33, 31)", "rgb(240, 239, 233)"],
-    ["light", "rgb(246, 245, 241)", "rgb(34, 35, 33)"],
-  ] as const) {
-    await palette.selectOption(theme);
-    await expect(phone.locator("body")).toHaveCSS("background-color", canvas);
-    await expect(phone.getByRole("heading", { name: "task details", exact: true })).toHaveCSS(
-      "color",
-      ink,
-    );
-    await expect(title).toHaveValue("Confirm the guest list");
-  }
-  await phone.getByRole("button", { name: "Save changes" }).click();
-  await expect(
-    phone.getByRole("button", { name: "Open task: Confirm the guest list" }),
-  ).toBeVisible();
-});
-
-test("a workspace conversation continues from its opening bubble", async ({ page, isMobile }) => {
-  await page.goto("/");
-  const cell = page.locator("#tasks .campaign-agent");
-  const opening = cell.getByText("Deliver the final cut before the projection check.");
-  const dots = cell.locator(".campaign-typing");
-  await expect(dots).toHaveCSS("animation-play-state", "paused");
-  await expect(opening).toBeVisible();
-  const control = cell.getByRole("button", { name: "Conversation with Alder" });
-  if (isMobile) {
-    await control.tap();
-  } else {
-    await control.hover();
-    await expect(dots).toHaveCSS("animation-play-state", "running");
-    await page.mouse.move(0, 0);
-    await expect(dots).toHaveCSS("animation-play-state", "paused");
-    await expect(dots.locator("i").first()).toHaveCSS("animation-name", "none");
-    await expect(dots.locator("i").first()).toHaveCSS("transform", "none");
-    await control.hover();
-  }
-  await expect(cell.getByText("What comes next?")).toBeVisible();
-  await expect(cell.getByText("The projection check, Thursday at six.")).toBeVisible();
-  await expect(opening).toBeVisible();
-  await page.mouse.move(0, 0);
-  await control.click();
-  await expect(cell.locator('[data-slot="message-bubble"]')).toHaveCount(3);
-  await expect(dots).toHaveCount(0);
-});
-
-test("reply fields and the theme picker use their local palette in dark system appearance", async ({
-  page,
-}) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/");
-  const picker = page.getByRole("combobox", { name: "Workspace preview theme" });
-  await picker.focus();
-  await expect(picker).toHaveCSS("background-color", "rgb(240, 240, 240)");
-  await expect(picker).toHaveCSS("color", "rgb(32, 32, 32)");
-  await page.getByRole("button", { name: "Edit entire reply" }).click();
-  const reply = page.getByRole("textbox", { name: "Your reply" });
-  await expect(reply).toBeFocused();
-  await expect(reply).toHaveCSS("background-color", "rgb(240, 240, 240)");
-  await page.getByRole("button", { name: "Write my own" }).click();
-  await expect(reply).toBeFocused();
-  await expect(reply).toHaveValue("");
-  await expect(reply).toHaveCSS("color", "rgb(32, 32, 32)");
-  await expect(page.locator(".campaign-invite")).toContainText("private beta");
-  const mail = page.locator("#mail");
-  await mail.getByRole("button", { name: "Draft reply" }).click();
-  const draft = mail.getByRole("textbox", { name: "Reply draft" });
-  for (const [theme, bg, ink] of [
-    ["light", "rgb(234, 233, 227)", "rgb(34, 35, 33)"],
-    ["mid", "rgb(74, 74, 75)", "rgb(242, 242, 243)"],
-    ["dark", "rgb(53, 55, 49)", "rgb(240, 239, 233)"],
-  ]) {
-    await picker.selectOption(theme!);
-    await draft.focus();
-    await expect(draft).toHaveCSS("background-color", bg!);
-    await expect(draft).toHaveCSS("color", ink!);
-  }
 });

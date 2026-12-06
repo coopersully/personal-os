@@ -1,10 +1,10 @@
 # nohmi design system
 
-nohmi is a calm, unopinionated workspace for a person and their agents. The
+nohmi is a calm, opinionated workspace for a person and their agents. The
 system exists to make the product feel intentional at every scale, while making
 its UI predictable to build and review.
 
-Open the [brand kit](brand-kit.html) for the approved artwork, editable campaign covers, photo references and voice. Open the
+Read the [brand kit](brand-kit.md) for the brand direction, the psychology behind it and its rules. Open the [visual brand kit](brand-kit.html) for the artwork, editable campaign covers, photo references and voice. Open the
 [design kit](design-kit.html) in a browser for the identity placement, layout specimen and searchable component library.
 
 ## Source of truth

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
-import { maintenanceRequestSchema } from "@personal-os/domain";
+import { mailMaintenanceRequestSchema } from "@personal-os/domain";
 import { z } from "zod";
 import { apiResult } from "../tool-result.js";
 
@@ -33,8 +33,8 @@ export function registerMailStewardshipTools(server: McpServer, api: PersonalOsA
         readOnlyHint: false,
       },
       description:
-        "Request one durable Mail maintenance turn. The API owns scope, authority, retries, questions, approved-rule provider effects, and honest settlement. With knowledge:read, each response carries a Mail memory section of stated, inferred, tentative and conflicting memories, without sensitive ones; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead. This tool has no polling loop and cannot compose, draft, reply, forward, or send email.",
-      inputSchema: maintenanceRequestSchema,
+        "Request one durable Mail maintenance turn. A scheduled invocation must pass its registered host scheduleId and expectedVersion on every start or resume. The API owns scope, authority, retries, questions, approved-rule provider effects, and honest settlement. With knowledge:read, each response carries a Mail memory section of stated, inferred, tentative and conflicting memories, without sensitive ones; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead. This tool has no polling loop and cannot compose, draft, reply, forward, or send email.",
+      inputSchema: mailMaintenanceRequestSchema,
       title: "Maintain Mail workspace",
     },
     async (input) => apiResult(() => api.maintainMail(input)),

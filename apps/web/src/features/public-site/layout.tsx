@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
-import { ChevronRightIcon } from "@/components/icons";
-import { BRAND_PROMISE } from "../../brand.js";
+import { BRAND_LINE } from "../../brand.js";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
 import { Button } from "../../components/ui/button.js";
 import {
@@ -12,6 +11,7 @@ import {
 
 export const publicDocuments = [
   { slug: "about", label: "about" },
+  { slug: "manifesto", label: "manifesto" },
   { slug: "docs", label: "guide" },
   { slug: "privacy", label: "privacy" },
   { slug: "terms", label: "terms" },
@@ -25,6 +25,7 @@ const footerGroups = [
     title: "product",
     links: [
       { href: "/about/", label: "about" },
+      { href: "/manifesto/", label: "manifesto" },
       { href: "/docs/", label: "guide" },
       { href: "/support/", label: "support" },
     ],
@@ -75,13 +76,17 @@ export function PublicSiteLayout({
       <header ref={header} className="public-header">
         <div className={publicContainer}>
           <div className="public-nav">
-            <a href="/" aria-label="nohmi home">
-              <img src="/icon.svg" width={32} height={32} alt="" />
+            <a className="public-home" href="/" aria-label="nohmi home">
+              <img src="/icon.svg" width="28" height="28" alt="" />
+              <PersonalOsBrandMark />
             </a>
             <NavigationMenu aria-label="product navigation" viewport={false}>
               <NavigationMenuList className="flex-wrap gap-1">
                 <NavigationMenuItem>
                   <NavigationMenuLink href="/docs/">guide</NavigationMenuLink>
+                </NavigationMenuItem>
+                <NavigationMenuItem>
+                  <NavigationMenuLink href="/manifesto/">manifesto</NavigationMenuLink>
                 </NavigationMenuItem>
                 <NavigationMenuItem>
                   <Button asChild>
@@ -104,21 +109,23 @@ export function PublicSiteLayout({
               <a href="/" aria-label="nohmi home">
                 <PersonalOsBrandMark />
               </a>
-              <p className="max-w-sm text-sm leading-relaxed">{BRAND_PROMISE}</p>
+              <p className="max-w-sm text-sm leading-relaxed">{BRAND_LINE}</p>
             </div>
             <nav
               aria-label="public documentation"
               className="grid grid-cols-2 gap-8 text-sm sm:grid-cols-3"
             >
               {footerGroups.map(({ title, links }) => (
-                <section key={title} className="public-footer-group">
-                  <h2 className="text-xs font-medium">{title}</h2>
-                  <ul className="grid">
+                <section key={title} className="flex flex-col items-start gap-4">
+                  <h2 className="text-sm font-medium">{title}</h2>
+                  <ul className="flex flex-col gap-3">
                     {links.map(({ href, label }) => (
                       <li key={href}>
-                        <a className="public-footer-link" href={href}>
+                        <a
+                          className="text-muted-foreground underline-offset-4 hover:underline focus-visible:underline"
+                          href={href}
+                        >
                           {label}
-                          <ChevronRightIcon className="size-4" aria-hidden="true" />
                         </a>
                       </li>
                     ))}

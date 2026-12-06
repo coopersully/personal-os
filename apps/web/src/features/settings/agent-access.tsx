@@ -108,7 +108,9 @@ import {
 import { AgentAccountsSettings } from "./agent-accounts";
 import { ExecutionPolicySettingsCard } from "./execution-policy.js";
 import { MailConfiguration } from "./mail-configuration.js";
+import { ProfileRow } from "./profile-rows";
 import { RelatedSettings } from "./related-settings.js";
+import { SettingsSection } from "./settings-layout";
 import { connectedAgentCount as countConnectedAgents } from "./sidebar-counts.js";
 import { WorkspaceGuidance } from "./workspace-guidance.js";
 
@@ -328,7 +330,7 @@ function AgentAccessSettings({
   const capability = domainCapability(
     selectedDomain,
     selectedSupport,
-    guide.data?.skill.invocation ?? "$ilo-setup",
+    guide.data?.skill.invocation ?? "$nohmi-setup",
   );
   const readiness = selectedDomainEnabled
     ? domainReadiness({
@@ -468,6 +470,9 @@ function AgentAccessSettings({
         <div className="settings-stack">
           {selectedDomain === "mail" ? (
             <>
+              <SettingsSection layout="rows" title="Mail assistant">
+                <ProfileRow label="Profile and managed lists" to="/mail?managed=setup" />
+              </SettingsSection>
               <DataViewRecovery
                 query={mailSetup}
                 title="Couldn’t load Mail accounts."

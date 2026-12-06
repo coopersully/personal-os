@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   applyFinanceDecision,
   applyMailDecision,
@@ -5,12 +6,16 @@ import {
   type FinanceDecision,
   type FinanceDecisionReply,
   readFinanceDecisions,
-  readMailDecisions,
 } from "@personal-os/api-client/decisions";
-import type { MailRule, ScheduleProposal, WorkspaceDecisionRef } from "@personal-os/domain";
+import type {
+  MailRule,
+  ManagedMailDecision,
+  ScheduleProposal,
+  WorkspaceDecisionRef,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, Text, View } from "react-native";
+import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
@@ -19,8 +24,14 @@ import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { formatMoney } from "../finances/presentation";
 import { ReadState } from "../finances/ui";
+import { managedMailKey } from "../mail/data";
+import { MailLoading } from "../mail/loading";
 import { FinanceChoiceEditor } from "./finance-choice-editor";
+import { InboxReview } from "./inbox-review";
+import { refId, useMailQueue } from "./mail-queue";
+import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
+import { decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 export {
   answerFinanceDecisionReply,
@@ -29,6 +40,7 @@ export {
 
 type Decision = WorkspaceDecisionRef &
   (
+    | { workspace: "mail"; managed: ManagedMailDecision }
     | { workspace: "mail"; rule: MailRule }
     | { workspace: "finances"; review: FinanceDecision }
     | { workspace: "tasks" | "calendar"; schedule: ScheduleProposal }
@@ -37,14 +49,13 @@ export type DecisionContext = { key: string; label: string; color: string; count
 type Props = {
   onEmptyChange?: (empty: boolean) => void;
   onDecision?: (value: DecisionContext | null) => void;
+  bounded?: boolean;
   joined?: boolean;
   replyRef?: Ref<FinanceDecisionReply>;
   list?: boolean;
+  preferredMailThread?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
-function refId(card: WorkspaceDecisionRef) {
-  return [card.workspace, card.id, card.revision].join(":");
-}
 function timeLabel(value: string, zone: string) {
   return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
@@ -57,6 +68,7 @@ function timeLabel(value: string, zone: string) {
   }).format(new Date(value));
 }
 function title(card: Decision) {
+  if ("managed" in card) return card.managed.title;
   if ("schedule" in card)
     return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
@@ -70,8 +82,14 @@ export function FinanceDecisions(props: Props) {
   );
 }
 
-export function WorkspaceDecisions({
+export function WorkspaceDecisions(props: Props) {
+  const { owner } = useFinance();
+  return <DecisionQueue key={owner} {...props} />;
+}
+function DecisionQueue({
   replyRef,
+  preferredMailThread,
+  bounded = false,
   list = false,
   workspace,
   onEmptyChange,
@@ -93,12 +111,30 @@ export function WorkspaceDecisions({
     queryKey: ["decisions", owner, "finances"],
     queryFn: () => readFinanceDecisions(api),
   });
-  const mail = useQuery({
-    ...settings,
-    enabled: !!owner && show("mail"),
-    queryKey: ["decisions", owner, "mail"],
-    queryFn: () => readMailDecisions(api),
-  });
+  const {
+    mail,
+    managed,
+    deferrals,
+    deferred,
+    rows: mailRows,
+  } = useMailQueue({ api, owner }, show("mail"));
+  const [legacyHost, setLegacyHost] = useState(false);
+  const missingRoute =
+    managed.error instanceof ApiClientError &&
+    managed.error.status === 404 &&
+    managed.error.code === "not_found" &&
+    managed.error.message === "The requested endpoint does not exist.";
+  useEffect(() => {
+    if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
+  }, [managed.isSuccess, managed.isError, missingRoute]);
+  const unavailable = missingRoute || (managed.isPending && legacyHost);
+  useEffect(() => {
+    if (managed.isError && !unavailable)
+      toast.error("Couldn’t load Mail decisions.", {
+        id: `managed-mail-load-${owner}`,
+        action: { label: "Retry", onClick: () => void managed.refetch() },
+      });
+  }, [managed.isError, managed.refetch, owner, unavailable]);
   const calendar = useQuery({
     ...settings,
     enabled: !!owner && show("calendar"),
@@ -111,18 +147,47 @@ export function WorkspaceDecisions({
     queryKey: ["decisions", owner, "tasks"],
     queryFn: () => api.listScheduleProposals("tasks"),
   });
-  const deferrals = useQuery({
-    ...settings,
-    queryKey: ["decisions", owner, "deferred"],
-    queryFn: () => api.listDecisionDeferrals(),
-  });
+  const sources = [
+    ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
+    ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
+    ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
+  ];
+  const sourceFailure = decisionSourceFailure(
+    sources.map(({ workspace, query }) => ({ workspace, ...query })),
+  );
+  const retrySources = useRef<() => void>(() => {});
+  retrySources.current = () => {
+    for (const { workspace, query } of sources)
+      if (sourceFailure.retryable.includes(workspace)) void query.refetch();
+  };
+  useEffect(() => {
+    if (!sourceFailure.signature) {
+      toast.dismiss(`decisions-sources-${owner}`);
+      return;
+    }
+    toast.error(sourceFailure.message, {
+      id: `decisions-sources-${owner}`,
+      ...(sourceFailure.retryable.length
+        ? { action: { label: "Retry", onClick: () => retrySources.current() } }
+        : {}),
+    });
+  }, [owner, sourceFailure.signature, sourceFailure.message, sourceFailure.retryable.length]);
+  const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
+  const [replyPending, setReplyPending] = useState(false);
+  const mailDeck = workspace === "mail" && !list;
   const [selected, setSelected] = useState("");
+  useEffect(() => {
+    if (preferredMailThread) setSelected(preferredMailThread);
+  }, [preferredMailThread]);
   const [deferring, setDeferring] = useState(false);
   useEffect(() => {
     if (!owner || typeof BroadcastChannel !== "function") return;
     const channel = new BroadcastChannel("nohmi.decisions");
     channel.onmessage = ({ data }) => {
-      if (data === owner) void client.invalidateQueries({ queryKey: ["decisions", owner] });
+      if (data === owner) {
+        void client.invalidateQueries({ queryKey: ["decisions", owner] });
+        void client.invalidateQueries({ queryKey: managedMailKey(owner) });
+      }
     };
     return () => channel.close();
   }, [client, owner]);
@@ -134,25 +199,21 @@ export function WorkspaceDecisions({
     }
     await Promise.all([
       client.invalidateQueries({ queryKey: ["decisions", owner] }),
+      client.invalidateQueries({ queryKey: ["mail", owner] }),
       client.invalidateQueries({ queryKey: ["finances", owner] }),
       client.invalidateQueries({ queryKey: ["calendar", owner] }),
       client.invalidateQueries({ queryKey: ["tasks"] }),
     ]);
   }
-  const deferred = new Set(deferrals.data?.deferred.map(refId));
   const rows: Decision[] = [
+    ...mailRows.filter((card) => "managed" in card),
     ...(!show("finances") ? [] : (finance.data ?? [])).map((review) => ({
       workspace: "finances" as const,
       id: review.id,
       revision: review.revision,
       review,
     })),
-    ...(!show("mail") ? [] : (mail.data ?? [])).map((rule) => ({
-      workspace: "mail" as const,
-      id: rule.id,
-      revision: String(rule.version),
-      rule,
-    })),
+    ...mailRows.filter((card) => "rule" in card),
     ...[
       ...(show("calendar") ? (calendar.data ?? []) : []),
       ...(show("tasks") ? (tasks.data ?? []) : []),
@@ -190,10 +251,10 @@ export function WorkspaceDecisions({
   const empty =
     !rows.length &&
     deferrals.isSuccess &&
-    (!show("finances") || finance.isSuccess) &&
-    (!show("tasks") || tasks.isSuccess) &&
-    (!show("calendar") || calendar.isSuccess) &&
-    (!show("mail") || mail.isSuccess);
+    (!show("finances") || sourceSettled(finance)) &&
+    (!show("tasks") || sourceSettled(tasks)) &&
+    (!show("calendar") || sourceSettled(calendar)) &&
+    (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
     onEmptyChange?.(empty);
   }, [onEmptyChange, empty]);
@@ -217,53 +278,152 @@ export function WorkspaceDecisions({
       setDeferring(false);
     }
   }
+  const CardArea = bounded ? ScrollView : View;
+  function pageButton(direction: -1 | 1) {
+    const label = direction === 1 ? "Next decision" : "Previous decision";
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        disabled={!next || replyPending}
+        onPress={() => {
+          const target = rows[(index + direction + rows.length) % rows.length];
+          if (target) setSelected(target.id);
+        }}
+        style={{
+          width: 44,
+          height: 44,
+          alignItems: "center",
+          justifyContent: "center",
+          opacity: next && !replyPending ? 1 : 0.35,
+          transform: [{ rotate: direction === 1 ? "0deg" : "180deg" }],
+        }}
+      >
+        <Icon name="chevron" size={16} color={t.secondary} />
+      </Pressable>
+    );
+  }
+  if (empty && bounded && mailDeck) {
+    if (unavailable) return <InboxReview />;
+    const checked = managed.data?.lastCheckInAt ?? managed.data?.latestStatus?.writtenAt;
+    return (
+      <View style={{ gap: 4, paddingVertical: 12 }}>
+        <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>No action required</Text>
+        <Text style={{ color: t.secondary }}>
+          {checked
+            ? `Last check-in ${new Date(checked).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+            : "No check-in yet"}
+        </Text>
+      </View>
+    );
+  }
+  if (
+    bounded &&
+    mailDeck &&
+    !rows.length &&
+    [mail, managed, deferrals].some((q) => q.isPending) &&
+    ![mail, managed, deferrals].some((q) => q.isError)
+  ) {
+    return <MailLoading kind="decision" label="Loading decisions" />;
+  }
   return (
     <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>
-      {show("calendar") && <ReadState query={calendar}>{null}</ReadState>}
-      {show("tasks") && <ReadState query={tasks}>{null}</ReadState>}
-      {show("finances") && (
-        <ReadState query={{ ...finance, feedbackKey: `decisions-finance-${owner}` }}>
-          {null}
-        </ReadState>
-      )}
       {show("mail") && (
         <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
       )}
-      <View style={{ gap: 8 }}>
-        {(!list && top ? [top] : rows).map((card) => (
-          <View key={refId(card)} style={{ gap: 4 }}>
-            <DecisionCard
-              card={card}
-              joined={!!joined}
-              replyRef={replyRef}
-              refresh={refresh}
-              moreActions={
-                <CardActionsDropdown
-                  label="More decision actions"
-                  actions={[
-                    {
-                      id: "tomorrow",
-                      label: "Remind me tomorrow",
-                      icon: "clock",
-                      disabled: deferring,
-                      onPress: () => void defer(card),
-                    },
-                    ...(!list && next
-                      ? [
-                          {
-                            id: "next",
-                            label: `Next · ${index + 1} of ${rows.length}`,
-                            icon: "chevron" as const,
-                            onPress: () => setSelected(next.id),
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
+      <View style={{ gap: 8, ...(bounded ? { flexShrink: 1, minHeight: 0 } : {}) }}>
+        <CardArea
+          key={bounded ? top?.id : "cards"}
+          style={bounded ? { flexGrow: 0, flexShrink: 1 } : undefined}
+          {...(bounded
+            ? {
+                bounces: false,
+                keyboardShouldPersistTaps: "handled" as const,
+                contentContainerStyle: { paddingBottom: 6 },
               }
-            />
+            : {})}
+        >
+          {(!list && top ? [top] : rows).map((card) => (
+            <View key={"managed" in card ? `managed:${card.id}` : refId(card)} style={{ gap: 4 }}>
+              {mailDeck && next && (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    left: 10,
+                    right: 10,
+                    top: 10,
+                    bottom: -5,
+                    borderRadius: 18,
+                    backgroundColor: t.surface,
+                    borderColor: t.line,
+                    borderWidth: 1,
+                  }}
+                />
+              )}
+              {"managed" in card ? (
+                <MailReplyCard
+                  decision={card.managed}
+                  refresh={refresh}
+                  replyRef={replyRef}
+                  configurations={drafts}
+                  onPending={setReplyPending}
+                />
+              ) : (
+                <DecisionCard
+                  card={card}
+                  joined={!!joined}
+                  replyRef={replyRef}
+                  refresh={refresh}
+                  moreActions={
+                    <CardActionsDropdown
+                      label="More decision actions"
+                      actions={[
+                        {
+                          id: "tomorrow",
+                          label: "Remind me tomorrow",
+                          icon: "clock",
+                          disabled: deferring,
+                          onPress: () => void defer(card),
+                        },
+                        ...(!list && !mailDeck && next
+                          ? [
+                              {
+                                id: "next",
+                                label: `Next · ${index + 1} of ${rows.length}`,
+                                icon: "chevron" as const,
+                                onPress: () => setSelected(next.id),
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  }
+                />
+              )}
+            </View>
+          ))}
+        </CardArea>
+        {!list && top && (mailDeck || "managed" in top) && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 12,
+              marginTop: 4,
+            }}
+          >
+            {pageButton(-1)}
+            <Text
+              accessibilityLabel={`Decision ${index + 1} of ${rows.length}`}
+              style={{ color: t.secondary, fontVariant: ["tabular-nums"] }}
+            >
+              {index + 1} of {rows.length}
+            </Text>
+            {pageButton(1)}
           </View>
-        ))}
+        )}
         {empty && !replyRef && (
           <Text style={{ color: t.secondary, padding: 8 }}>No decisions waiting.</Text>
         )}
@@ -279,7 +439,7 @@ function DecisionCard({
   moreActions,
   refresh,
 }: {
-  card: Decision;
+  card: Exclude<Decision, { managed: ManagedMailDecision }>;
   joined: boolean;
   moreActions: React.ReactNode;
   replyRef: Ref<FinanceDecisionReply> | undefined;

@@ -16,6 +16,40 @@
         "path": "apps/web/src/components/ui/button.tsx",
         "label": "view Button source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Primary",
+        "useWhen": "Commit the main action.",
+        "args": {
+          "value": "default",
+          "label": "save changes"
+        }
+      },
+      {
+        "label": "Secondary",
+        "useWhen": "Offer an alternative beside the primary action.",
+        "args": {
+          "value": "secondary",
+          "label": "keep editing"
+        }
+      },
+      {
+        "label": "Quiet",
+        "useWhen": "Offer a low-priority action in a row.",
+        "args": {
+          "value": "ghost",
+          "label": "view details"
+        }
+      },
+      {
+        "label": "Destructive",
+        "useWhen": "Remove a record after the person chooses to delete it.",
+        "args": {
+          "value": "destructive",
+          "label": "delete list"
+        }
+      }
     ]
   },
   {
@@ -31,6 +65,22 @@
         "path": "apps/web/src/components/ui/switch.tsx",
         "label": "view Switch source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Off",
+        "useWhen": "The setting is available and currently off.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "On",
+        "useWhen": "The setting has taken effect.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -45,6 +95,29 @@
       {
         "path": "apps/web/src/components/ui/checkbox.tsx",
         "label": "view Checkbox source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Unchecked",
+        "useWhen": "The record is outside the selection.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Checked",
+        "useWhen": "The record is included.",
+        "args": {
+          "value": true
+        }
+      },
+      {
+        "label": "Mixed",
+        "useWhen": "Only some child records are selected.",
+        "args": {
+          "value": "indeterminate"
+        }
       }
     ]
   },
@@ -76,6 +149,22 @@
         "path": "apps/web/src/components/ui/toggle.tsx",
         "label": "view Toggle source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Released",
+        "useWhen": "The formatting option is available.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Pressed",
+        "useWhen": "The formatting option applies to the selection.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -94,6 +183,22 @@
       {
         "path": "apps/web/src/components/ui/toggle-group.tsx",
         "label": "view ToggleGroup source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Single choice",
+        "useWhen": "Choose one calendar view.",
+        "args": {
+          "value": "single"
+        }
+      },
+      {
+        "label": "Multiple choices",
+        "useWhen": "Apply any combination of text styles.",
+        "args": {
+          "value": "multiple"
+        }
       }
     ]
   },
@@ -178,6 +283,22 @@
         "path": "apps/web/src/components/ui/field.tsx",
         "label": "view Field source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Valid",
+        "useWhen": "Keep a short constraint beside the field.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Needs correction",
+        "useWhen": "Explain the missing value beside the affected field.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -208,6 +329,22 @@
         "path": "apps/web/src/components/ui/input.tsx",
         "label": "view Input source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Editable",
+        "useWhen": "Enter or revise a short value.",
+        "args": {
+          "value": "editable"
+        }
+      },
+      {
+        "label": "Read only",
+        "useWhen": "Let someone inspect and copy an assigned value.",
+        "args": {
+          "value": "readonly"
+        }
+      }
     ]
   },
   {
@@ -222,6 +359,22 @@
       {
         "path": "apps/web/src/components/ui/textarea.tsx",
         "label": "view Textarea source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Empty",
+        "useWhen": "Invite a note when more context would help.",
+        "args": {
+          "value": "empty"
+        }
+      },
+      {
+        "label": "Populated",
+        "useWhen": "Review or edit an existing note.",
+        "args": {
+          "value": "filled"
+        }
       }
     ]
   },
@@ -260,6 +413,22 @@
       {
         "path": "apps/web/src/components/ui/input-otp.tsx",
         "label": "view InputOTP source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Partial",
+        "useWhen": "Show which positions still need a digit.",
+        "args": {
+          "value": "72"
+        }
+      },
+      {
+        "label": "Filled",
+        "useWhen": "Let the person check all four digits.",
+        "args": {
+          "value": "7214"
+        }
       }
     ]
   },
@@ -362,6 +531,32 @@
       {
         "path": "apps/web/src/components/ui/badge.tsx",
         "label": "view Badge source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Secondary",
+        "useWhen": "Describe a neutral workflow state.",
+        "args": {
+          "value": "secondary",
+          "label": "draft"
+        }
+      },
+      {
+        "label": "Outline",
+        "useWhen": "Identify an attribute alongside the record.",
+        "args": {
+          "value": "outline",
+          "label": "read only"
+        }
+      },
+      {
+        "label": "Destructive",
+        "useWhen": "Flag a problem that needs attention.",
+        "args": {
+          "value": "destructive",
+          "label": "disconnected"
+        }
       }
     ]
   },
@@ -483,6 +678,22 @@
         "path": "apps/web/src/components/ui/tabs.tsx",
         "label": "view Tabs source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Open tasks",
+        "useWhen": "Show work that still needs attention.",
+        "args": {
+          "value": "open"
+        }
+      },
+      {
+        "label": "Completed tasks",
+        "useWhen": "Review the finished items in the same list.",
+        "args": {
+          "value": "done"
+        }
+      }
     ]
   },
   {
@@ -517,6 +728,22 @@
         "path": "apps/web/src/components/ui/collapsible.tsx",
         "label": "view Collapsible source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Scan peer headings in a reference list.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Read the selected item and stay in the list.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -531,6 +758,22 @@
       {
         "path": "apps/web/src/components/ui/dropdown-menu.tsx",
         "label": "view DropdownMenu source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Keep occasional commands in a list menu.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Choose a command for the current list.",
+        "args": {
+          "value": true
+        }
       }
     ]
   },
@@ -562,6 +805,22 @@
         "path": "apps/web/src/components/ui/popover.tsx",
         "label": "view Popover source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Show the current due-date action in context.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Choose a date beside the control that opened the picker.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -576,6 +835,22 @@
       {
         "path": "apps/web/src/components/ui/hover-card.tsx",
         "label": "view HoverCard source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Identify the calendar owner by name.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Inspect the owner’s role without leaving the calendar.",
+        "args": {
+          "value": true
+        }
       }
     ]
   },
@@ -596,6 +871,22 @@
         "path": "apps/web/src/components/ui/tooltip.tsx",
         "label": "view Tooltip source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Keep the toolbar compact.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Explain the archive action on hover or keyboard focus.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -615,6 +906,22 @@
         "path": "apps/web/src/components/ui/dialog.tsx",
         "label": "view Dialog source"
       }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Offer archive from the list.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Ask whether to archive and explain how to restore the list.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -629,6 +936,22 @@
       {
         "path": "apps/web/src/components/ui/sheet.tsx",
         "label": "view Sheet source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Keep the record visible while browsing.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Inspect task details alongside the surrounding workspace.",
+        "args": {
+          "value": true
+        }
       }
     ]
   },
@@ -648,6 +971,22 @@
       {
         "path": "apps/web/src/components/ui/drawer.tsx",
         "label": "view Drawer source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "Closed",
+        "useWhen": "Keep sort options behind one action.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Open",
+        "useWhen": "Let the person inspect sort choices on a small screen.",
+        "args": {
+          "value": true
+        }
       }
     ]
   },
@@ -697,6 +1036,22 @@
       {
         "path": "apps/web/src/components/ui/progress.tsx",
         "label": "view Progress source"
+      }
+    ],
+    "examples": [
+      {
+        "label": "In progress",
+        "useWhen": "Show known progress while records are importing.",
+        "args": {
+          "value": 60
+        }
+      },
+      {
+        "label": "Complete",
+        "useWhen": "Show the result when every record has imported.",
+        "args": {
+          "value": 100
+        }
       }
     ]
   },
@@ -783,7 +1138,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Thread", "UnreadThread"]
+    "variants": [
+      "Thread",
+      "UnreadThread"
+    ],
+    "examples": [
+      {
+        "story": "Thread",
+        "label": "Thread",
+        "useWhen": "Scan a conversation already read."
+      },
+      {
+        "story": "UnreadThread",
+        "label": "Unread Thread",
+        "useWhen": "Surface new mail in the same conversation list."
+      }
+    ]
   },
   {
     "id": "workspace-mail-reader",
@@ -800,7 +1170,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Conversation", "SingleMessage"]
+    "variants": [
+      "Conversation",
+      "SingleMessage"
+    ],
+    "examples": [
+      {
+        "story": "Conversation",
+        "label": "Conversation",
+        "useWhen": "Read replies together when several messages share a thread."
+      },
+      {
+        "story": "SingleMessage",
+        "label": "Single Message",
+        "useWhen": "Read a message before anyone replies."
+      }
+    ]
   },
   {
     "id": "workspace-mail-composer",
@@ -817,7 +1202,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Compose"]
+    "variants": [
+      "Compose"
+    ]
   },
   {
     "id": "workspace-mail-drafts",
@@ -838,7 +1225,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Drafts", "EmptyDrafts"]
+    "variants": [
+      "Drafts",
+      "EmptyDrafts"
+    ],
+    "examples": [
+      {
+        "story": "Drafts",
+        "label": "Drafts",
+        "useWhen": "Resume a saved reply."
+      },
+      {
+        "story": "EmptyDrafts",
+        "label": "Empty Drafts",
+        "useWhen": "Show that there are no drafts to finish."
+      }
+    ]
   },
   {
     "id": "workspace-mail-attachment",
@@ -859,7 +1261,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Attachments"]
+    "variants": [
+      "Attachments"
+    ]
   },
   {
     "id": "workspace-mail-stewardship",
@@ -880,7 +1284,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Stewardship"]
+    "variants": [
+      "Stewardship"
+    ]
   },
   {
     "id": "workspace-mail-scopes",
@@ -909,7 +1315,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Scopes"]
+    "variants": [
+      "Scopes"
+    ]
   },
   {
     "id": "workspace-mail-layout",
@@ -926,7 +1334,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Layout"]
+    "variants": [
+      "Layout"
+    ]
   },
   {
     "id": "workspace-mail-preferences",
@@ -943,7 +1353,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["PreferencesForm"]
+    "variants": [
+      "PreferencesForm"
+    ]
   },
   {
     "id": "workspace-tasks-preview",
@@ -1014,6 +1426,22 @@
       {
         "path": "apps/web/src/features/tasks/task-dialog.tsx",
         "label": "TaskDialog"
+      }
+    ],
+    "examples": [
+      {
+        "label": "New task",
+        "useWhen": "Capture a task before it has an owner or due date.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Edit task",
+        "useWhen": "Revise a task already on the list.",
+        "args": {
+          "value": true
+        }
       }
     ]
   },
@@ -1157,6 +1585,22 @@
         "path": "apps/web/src/features/tasks/task-list-dialog.tsx",
         "label": "TaskListDialog"
       }
+    ],
+    "examples": [
+      {
+        "label": "New list",
+        "useWhen": "Group work that will be managed together.",
+        "args": {
+          "value": false
+        }
+      },
+      {
+        "label": "Edit list",
+        "useWhen": "Rename a list while keeping its tasks together.",
+        "args": {
+          "value": true
+        }
+      }
     ]
   },
   {
@@ -1193,7 +1637,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["Event"]
+    "variants": [
+      "Event"
+    ]
   },
   {
     "id": "workspace-calendar-timeline",
@@ -1214,7 +1660,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["Timeline"]
+    "variants": [
+      "Timeline"
+    ]
   },
   {
     "id": "workspace-calendar-navigate",
@@ -1243,7 +1691,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["DateJump"]
+    "variants": [
+      "DateJump"
+    ]
   },
   {
     "id": "workspace-calendar-event-editor",
@@ -1264,7 +1714,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["Composer"]
+    "variants": [
+      "Composer"
+    ]
   },
   {
     "id": "workspace-calendar-finding",
@@ -1285,7 +1737,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["Finding", "NoFindings"]
+    "variants": [
+      "Finding",
+      "NoFindings"
+    ],
+    "examples": [
+      {
+        "story": "Finding",
+        "label": "Finding",
+        "useWhen": "Review a scheduling issue that needs attention."
+      },
+      {
+        "story": "NoFindings",
+        "label": "No Findings",
+        "useWhen": "Confirm the schedule has no outstanding findings."
+      }
+    ]
   },
   {
     "id": "workspace-calendar-preferences",
@@ -1302,7 +1769,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["PreferencesForm"]
+    "variants": [
+      "PreferencesForm"
+    ]
   },
   {
     "id": "workspace-calendar-location",
@@ -1323,7 +1792,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/calendar.stories.jsx",
-    "variants": ["Location"]
+    "variants": [
+      "Location"
+    ]
   },
   {
     "id": "workspace-finances-preview",
@@ -1375,7 +1846,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Account", "CreditAccount"]
+    "variants": [
+      "Account",
+      "CreditAccount"
+    ],
+    "examples": [
+      {
+        "story": "Account",
+        "label": "Account",
+        "useWhen": "Inspect money held in an account."
+      },
+      {
+        "story": "CreditAccount",
+        "label": "Credit Account",
+        "useWhen": "Inspect an outstanding credit balance."
+      }
+    ]
   },
   {
     "id": "workspace-finances-transaction",
@@ -1412,7 +1898,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Transaction", "PendingTransaction"]
+    "variants": [
+      "Transaction",
+      "PendingTransaction"
+    ],
+    "examples": [
+      {
+        "story": "Transaction",
+        "label": "Transaction",
+        "useWhen": "Review a posted amount."
+      },
+      {
+        "story": "PendingTransaction",
+        "label": "Pending Transaction",
+        "useWhen": "Identify a transaction still awaiting settlement."
+      }
+    ]
   },
   {
     "id": "workspace-finances-breakdown",
@@ -1429,7 +1930,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Breakdown"]
+    "variants": [
+      "Breakdown"
+    ]
   },
   {
     "id": "workspace-finances-pace",
@@ -1462,7 +1965,22 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Pace", "NoBudget"]
+    "variants": [
+      "Pace",
+      "NoBudget"
+    ],
+    "examples": [
+      {
+        "story": "Pace",
+        "label": "Pace",
+        "useWhen": "Compare spending against an active budget."
+      },
+      {
+        "story": "NoBudget",
+        "label": "No Budget",
+        "useWhen": "Show why a spending pace is unavailable."
+      }
+    ]
   },
   {
     "id": "workspace-finances-spending",
@@ -1495,7 +2013,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Summary"]
+    "variants": [
+      "Summary"
+    ]
   },
   {
     "id": "workspace-finances-trend",
@@ -1512,7 +2032,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Trends"]
+    "variants": [
+      "Trends"
+    ]
   },
   {
     "id": "workspace-finances-cashflow",
@@ -1553,7 +2075,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Agenda"]
+    "variants": [
+      "Agenda"
+    ]
   },
   {
     "id": "workspace-finances-recurring",
@@ -1586,7 +2110,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Recurring"]
+    "variants": [
+      "Recurring"
+    ]
   },
   {
     "id": "workspace-finances-reimbursement",
@@ -1611,7 +2137,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Reimbursement"]
+    "variants": [
+      "Reimbursement"
+    ]
   },
   {
     "id": "workspace-finances-scenario",
@@ -1632,7 +2160,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Scenario"]
+    "variants": [
+      "Scenario"
+    ]
   },
   {
     "id": "workspace-finances-review",
@@ -1685,7 +2215,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Review"]
+    "variants": [
+      "Review"
+    ]
   },
   {
     "id": "workspace-finances-activity",
@@ -1706,7 +2238,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Activity"]
+    "variants": [
+      "Activity"
+    ]
   },
   {
     "id": "workspace-finances-position",
@@ -1755,7 +2289,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Position"]
+    "variants": [
+      "Position"
+    ]
   },
   {
     "id": "workspace-finances-scope",
@@ -1776,7 +2312,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Scope"]
+    "variants": [
+      "Scope"
+    ]
   },
   {
     "id": "workspace-finances-duplicate",
@@ -1793,7 +2331,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Duplicate"]
+    "variants": [
+      "Duplicate"
+    ]
   },
   {
     "id": "workspace-finances-basis",
@@ -1814,7 +2354,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Basis"]
+    "variants": [
+      "Basis"
+    ]
   },
   {
     "id": "workspace-finances-bucket",
@@ -1835,7 +2377,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Buckets"]
+    "variants": [
+      "Buckets"
+    ]
   },
   {
     "id": "workspace-finances-payday",
@@ -1852,7 +2396,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Payday"]
+    "variants": [
+      "Payday"
+    ]
   },
   {
     "id": "workspace-finances-match",
@@ -1869,7 +2415,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Match"]
+    "variants": [
+      "Match"
+    ]
   },
   {
     "id": "workspace-finances-bulk",
@@ -1886,7 +2434,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Bulk"]
+    "variants": [
+      "Bulk"
+    ]
   },
   {
     "id": "workspace-finances-goals",
@@ -1903,7 +2453,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Goals"]
+    "variants": [
+      "Goals"
+    ]
   },
   {
     "id": "workspace-finances-chat",
@@ -1932,7 +2484,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Conversation"]
+    "variants": [
+      "Conversation"
+    ]
   },
   {
     "id": "workspace-finances-automation",
@@ -1985,7 +2539,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Automation"]
+    "variants": [
+      "Automation"
+    ]
   },
   {
     "id": "workspace-finances-setup",
@@ -2030,7 +2586,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Setup"]
+    "variants": [
+      "Setup"
+    ]
   },
   {
     "id": "workspace-finances-plan",
@@ -2075,7 +2633,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Plan"]
+    "variants": [
+      "Plan"
+    ]
   },
   {
     "id": "workspace-finances-rhythm",
@@ -2092,7 +2652,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Rhythm"]
+    "variants": [
+      "Rhythm"
+    ]
   },
   {
     "id": "workspace-finances-bubbles",
@@ -2109,7 +2671,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Bubbles"]
+    "variants": [
+      "Bubbles"
+    ]
   },
   {
     "id": "workspace-finances-period",
@@ -2126,7 +2690,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Period"]
+    "variants": [
+      "Period"
+    ]
   },
   {
     "id": "workspace-finances-category",
@@ -2159,7 +2725,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Category"]
+    "variants": [
+      "Category"
+    ]
   },
   {
     "id": "workspace-finances-connect",
@@ -2176,7 +2744,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Connect"]
+    "variants": [
+      "Connect"
+    ]
   },
   {
     "id": "workspace-finances-navigation",
@@ -2213,7 +2783,9 @@
       }
     ],
     "storyFile": "docs/design/library/stories/finances.stories.jsx",
-    "variants": ["Navigation"]
+    "variants": [
+      "Navigation"
+    ]
   },
   {
     "id": "workspace-today-commitment",

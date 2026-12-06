@@ -1,6 +1,6 @@
 // Compile the same screens as Expo web, replacing only device services and the account boundary.
 
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,13 @@ await build({
   minify: true,
   jsx: "automatic",
   format: "iife",
-  define: { __DEV__: "false", "process.env.NODE_ENV": '"production"' },
+  define: {
+    __DEV__: "false",
+    "process.env.NODE_ENV": '"production"',
+    // Shared account modules read the API origin; the offline preview keeps their defaults.
+    "process.env.EXPO_PUBLIC_API_URL": "undefined",
+    "process.env.EXPO_PUBLIC_APP_URL": "undefined",
+  },
   loader: { ".png": "dataurl" },
   resolveExtensions: [".web.tsx", ".web.ts", ".web.js", ".tsx", ".ts", ".js", ".jsx", ".json"],
   alias: {
@@ -34,9 +40,13 @@ await build({
     {
       name: "preview-account",
       setup(builder) {
-        builder.onResolve({ filter: /\/auth\/context$/ }, () => ({
-          path: resolve(root, "preview/account.ts"),
-        }));
+        // Every route to the account context, including the auth feature's own "./context".
+        builder.onResolve({ filter: /\/context$/ }, (args) =>
+          args.path.endsWith("/auth/context") ||
+          (args.path === "./context" && /[\\/]features[\\/]auth[\\/]/.test(args.importer))
+            ? { path: resolve(root, "preview/account.ts") }
+            : undefined,
+        );
         builder.onResolve({ filter: /\/notifications\/events$/ }, () => ({
           path: "notifications",
           namespace: "preview",
@@ -51,13 +61,9 @@ await build({
     },
   ],
 });
-await copyFile(
-  resolve(root, "../../docs/design/brand-assets/shadcn-themes.css"),
-  resolve(output, "screen.css"),
-);
 await writeFile(
   resolve(output, "index.html"),
   `<!doctype html>
-<html lang="en" data-nohmi-theme="light"><head><link rel="stylesheet" href="./screen.css"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'"><title>Premiere night · Tasks preview</title>
-<style>html,body,#root{margin:0;height:100%;font-family:system-ui,sans-serif}#root{display:flex;flex-direction:column}body{background:var(--background)}</style></head><body><div id="root"></div><script src="./screen.js"></script></body></html>`,
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'"><title>Premiere night · Tasks preview</title>
+<style>html,body,#root{margin:0;height:100%;font-family:system-ui,sans-serif}#root{display:flex;flex-direction:column}body{background:#faf9f7}</style></head><body><div id="root"></div><script src="./screen.js"></script></body></html>`,
 );

@@ -75,6 +75,21 @@ export function connectorRetryAt(input: {
   return new Date(input.now.getTime() + Math.max(policyDelayMs, providerDelayMs));
 }
 
+// Older releases persisted complete application-authored messages. Normalize only those
+// templates so provider names and unrelated stored diagnostics are preserved.
+function currentHealth(health: ConnectedAccountHealth): ConnectedAccountHealth {
+  const message = health.message
+    ?.replace(
+      /^((?:This connection|Synchronization) was interrupted\.|(?:Google|iCloud|Plaid) (?:is temporarily unavailable|is not configured correctly|could not find a connected resource|returned an unexpected response)\.) [a-z]+ ((?:will retry automatically|is resolving this)\.)$/i,
+      "$1 nohmi $2",
+    )
+    .replace(
+      /^(Google|iCloud|Plaid) is temporarily rate-limiting ([a-z]+)\. \2 will retry automatically\.$/i,
+      "$1 is temporarily rate-limiting nohmi. nohmi will retry automatically.",
+    );
+  return message === health.message || message === undefined ? health : { ...health, message };
+}
+
 export function connectionHealthForAccount(
   account: {
     syncCapabilities?: ConnectorCapabilities | null;
@@ -88,7 +103,7 @@ export function connectionHealthForAccount(
   capability?: "calendar" | "mail",
 ): ConnectedAccountHealth {
   const scoped = capability ? account.syncCapabilities?.[capability] : null;
-  if (scoped && account.syncStatus !== "syncing") return scoped.health;
+  if (scoped && account.syncStatus !== "syncing") return currentHealth(scoped.health);
   const escalated = Object.values(account.syncCapabilities ?? {}).find(
     (value) => value.health.state === "service_attention" && value.health.recovery === "automatic",
   );
@@ -98,7 +113,10 @@ export function connectionHealthForAccount(
     account.syncRecovery === "automatic" &&
     escalated
   ) {
-    return { ...escalated.health, nextSyncAt: account.nextSyncAt?.toISOString() ?? null };
+    return currentHealth({
+      ...escalated.health,
+      nextSyncAt: account.nextSyncAt?.toISOString() ?? null,
+    });
   }
   if (!capability && account.syncStatus !== "syncing" && account.syncRecovery === null) {
     const enabled = Object.entries(account.syncCapabilities ?? {})
@@ -110,9 +128,9 @@ export function connectionHealthForAccount(
       enabled.find((value) => value.health.state === "reconnect") ??
       enabled.find((value) => value.health.state === "service_attention") ??
       enabled.find((value) => value.health.state === "retrying");
-    if (unavailable) return unavailable.health;
+    if (unavailable) return currentHealth(unavailable.health);
     const pending = enabled.find((value) => value.health.state === "syncing");
-    if (pending) return pending.health;
+    if (pending) return currentHealth(pending.health);
   }
   const state =
     account.syncStatus === "syncing"
@@ -124,15 +142,12 @@ export function connectionHealthForAccount(
           : account.syncRecovery === "automatic"
             ? "retrying"
             : "ready";
-  return {
-    message:
-      state === "ready" || state === "syncing"
-        ? null
-        : (account.syncError?.replace(/\b(?:ilo|nohmi)\b/gi, "nohmi") ?? null),
+  return currentHealth({
+    message: state === "ready" || state === "syncing" ? null : account.syncError,
     nextSyncAt: account.nextSyncAt?.toISOString() ?? null,
     recovery: account.syncRecovery,
     state,
-  };
+  });
 }
 
 export function connectorSyncAppError(

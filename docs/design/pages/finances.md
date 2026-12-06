@@ -1,7 +1,7 @@
 # Finances specification
 
-> October 18 Finance experience revision: the consolidated [design](../../superpowers/specs/2026-10-18-finance-experience-design.md)
-> and [implementation plan](../../superpowers/plans/2026-10-18-finance-experience.md) define the target for setup,
+> October 18 Finance experience revision: the consolidated [design](../../implementation/specs/2026-10-18-finance-experience-design.md)
+> and [implementation plan](../../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting
 > earlier setup targets below. The review-bypass policy below supersedes their budget approval exception. This is not a
 > declaration that the redesigned experience has shipped.

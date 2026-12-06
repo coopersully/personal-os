@@ -1,0 +1,22 @@
+{
+  "name": "@personal-os/client-features",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./calendar": "./src/calendar/index.ts",
+    "./capabilities": "./src/capabilities/index.ts",
+    "./navigation": "./src/navigation/index.ts",
+    "./query": "./src/query/index.ts",
+    "./session": "./src/session/index.ts",
+    "./session/testing": "./src/session/testing.ts",
+    "./tasks": "./src/tasks/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@personal-os/api-client": "workspace:*",
+    "@personal-os/domain": "workspace:*"
+  }
+}

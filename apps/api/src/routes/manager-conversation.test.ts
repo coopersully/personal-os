@@ -21,10 +21,22 @@ it("opens only a ready owner transcript and never accepts an alternate owner or 
     status = vi.fn().mockResolvedValue({ chatReady: false, runs: [], pendingCount: 0 }),
     postMessage = vi.fn().mockResolvedValue({ id: userId });
   registerManagerConversationRoutes(app, {
+    mail: { chatHistory: vi.fn(), sendChat: vi.fn() },
     texting: { conversation },
     agent: { status, postMessage },
   });
   const path = "/v1/manager/conversation";
+  const attached = await app.request(path + "/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: userId,
+      workspace: "mail",
+      text: `Mail conversation: Friday [mail-thread:${userId}]`,
+    }),
+  });
+  expect(attached.status).toBe(403);
+  expect(postMessage).not.toHaveBeenCalled();
   const locked = await app.request(path);
   expect(await locked.json()).toMatchObject({ ready: false, local: false, messages: [] });
   expect(locked.headers.get("Cache-Control")).toBe("no-store");
@@ -70,7 +82,7 @@ it("pages only the local owner's visible transcript while counting durable host 
     userId,
     actorId: userId,
     actorType: "user",
-    scopes: new Set(["texting:read", "texting:write"]),
+    scopes: new Set(["texting:read", "texting:write", "mail:read"]),
   };
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
@@ -100,7 +112,11 @@ it("pages only the local owner's visible transcript while counting durable host 
     status: vi.fn().mockResolvedValue({ chatReady: false, runs: [], pendingCount: 0 }),
     postMessage: vi.fn().mockResolvedValue({ id: userId }),
   };
-  registerManagerConversationRoutes(app, { texting: { conversation }, agent, local });
+  const mail = {
+    chatHistory: vi.fn().mockResolvedValue({ messages: [] }),
+    sendChat: vi.fn().mockResolvedValue({ id: userId }),
+  };
+  registerManagerConversationRoutes(app, { texting: { conversation }, agent, local, mail });
   const path = "/v1/manager/conversation";
   expect(await (await app.request(path + "?before=" + before)).json()).toEqual({
     ready: true,
@@ -121,7 +137,11 @@ it("pages only the local owner's visible transcript while counting durable host 
       body: JSON.stringify(body),
     });
   await post(path + "/messages", { id: userId, text: "Yes", recordOnly: true });
-  expect(local.post).toHaveBeenCalledWith(userId, userId, "Yes", true);
+  expect(local.post).toHaveBeenCalledWith(userId, userId, "Yes", true, undefined);
+  await post(path + "/messages", { id: userId, text: "Mail question", workspace: "mail" });
+  expect(mail.sendChat).toHaveBeenCalledWith(userId, userId, "Mail question");
+  await app.request(path + "?workspace=mail");
+  expect(mail.chatHistory).toHaveBeenCalledWith(userId, undefined);
   const host = "/v1/manager/local-host";
   expect(await (await post(host + "/claim", {})).json()).toEqual({ claim: null });
   const lease = "2026-11-22T12:00:00Z";

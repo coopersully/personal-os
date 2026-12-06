@@ -1,0 +1,29 @@
+# NOH-147 installed task journey, part 2: Today -> task -> complete -> return.
+# Runs on the signed-in app left by sign-in.yaml; never clears state or relaunches.
+appId: app.personal-os.mobile
+name: Installed task journey - complete from Today
+---
+# The Tasks & reminders card sits below the fold on an iPhone-sized Today.
+- scrollUntilVisible:
+    element: "Open task: ${TASK_TITLE}"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Open task: ${TASK_TITLE}"
+- extendedWaitUntil:
+    visible: "Record actions"
+    timeout: 30000
+- assertVisible: "${TASK_TITLE}"
+- takeScreenshot: 04-task-editor
+- tapOn: "Record actions"
+- takeScreenshot: 05-record-actions
+- tapOn: "Complete"
+- extendedWaitUntil:
+    visible: "Task completed"
+    timeout: 30000
+- takeScreenshot: 06-completed-toast
+# Returned to Today: the completed task no longer has an open row.
+- extendedWaitUntil:
+    notVisible: "Record actions"
+    timeout: 15000
+- assertNotVisible: "Open task: ${TASK_TITLE}"
+- takeScreenshot: 07-today-after

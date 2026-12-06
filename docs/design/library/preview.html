@@ -30,7 +30,7 @@ applyTheme(new URLSearchParams(location.search).get("theme"));
 window.addEventListener("message", event => {
   if (event.source === parent) applyTheme(event.data?.nohmiPreviewTheme);
 });
-if (location.hash.startsWith("#workspace-")) {
+if (parent !== window) {
   const root = document.getElementById("root");
   let lastHeight;
   const reportHeight = () => {

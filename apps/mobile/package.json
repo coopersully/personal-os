@@ -7,9 +7,12 @@
     "@expo/metro-runtime": "~58.0.17",
     "@expo/ui": "~58.0.27",
     "@personal-os/api-client": "workspace:*",
+    "@personal-os/client-features": "workspace:*",
+    "@personal-os/design-tokens": "workspace:*",
     "@personal-os/domain": "workspace:*",
     "@personal-os/web": "workspace:*",
     "@tanstack/react-query": "^5.101.2",
+    "entities": "6.0.1",
     "expo": "~58.0.23",
     "expo-asset": "~58.0.20",
     "expo-constants": "~58.0.15",
@@ -25,6 +28,7 @@
     "expo-router": "~58.0.30",
     "expo-secure-store": "~58.0.2",
     "expo-status-bar": "~58.0.4",
+    "htmlparser2": "10.1.0",
     "mdast-util-from-markdown": "2.0.3",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
@@ -39,7 +43,8 @@
     "react-native-svg": "15.16.0",
     "react-native-web": "^0.21.4",
     "react-native-worklets": "0.13.0",
-    "sonner-native": "^0.27.0"
+    "sonner-native": "^0.27.0",
+    "tldts": "6.1.86"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -57,6 +62,7 @@
     "typecheck": "tsc --noEmit",
     "export": "node scripts/export-app.mjs --platform ios --platform web",
     "build:simulator": "node scripts/ios-build.mjs simulator",
+    "e2e:installed-task": "cd ../.. && tsx e2e/installed-task-journey-ios.ts",
     "archive": "node scripts/ios-build.mjs archive",
     "build": "node scripts/export-app.mjs --platform ios --platform web",
     "icon": "node scripts/generate-icon.mjs",

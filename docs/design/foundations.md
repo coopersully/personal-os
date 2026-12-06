@@ -165,8 +165,10 @@ unrelated tools.
 
 ### Typography
 
-- Plus Jakarta Sans is the interface voice. Its approachable geometry should
-  remain readable and quiet at application density.
+- The platform system face is the interface voice on native screens, and Geist is
+  the interface voice on the web. Both remain readable and quiet at application
+  density. Serif display type belongs to the website and campaigns only; see the
+  [brand kit](brand-kit.md).
 - DM Mono is functional notation for compact time, date, count, identifier, or
   source metadata. It is not a decorative display face.
 - Hierarchy comes from role, size, weight, line height, and space together. Do

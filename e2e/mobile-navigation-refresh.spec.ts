@@ -1,4 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { fixtureWeather } from "./weather-fixtures.js";
+
+test.beforeEach(async ({ page }) => {
+  await fixtureWeather(page);
+});
 
 for (const width of [320, 390, 1100]) {
   test(`Today and Settings navigation at ${width}px`, async ({ page }) => {

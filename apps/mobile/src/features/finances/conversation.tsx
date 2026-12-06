@@ -1,8 +1,12 @@
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiClientError } from "@personal-os/api-client";
+import type { FinanceConversationMessage } from "@personal-os/domain";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
+import { toast } from "sonner-native";
 import { agentMessageText } from "../../components/agent-message-text";
+import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme } from "../../theme";
 import { ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
@@ -18,13 +22,38 @@ const referenceLabels = {
   contextual_question: "View question",
 } as const;
 
-/** The transcript scrolls independently; composer and page controls never join its content. */
-export function Conversation() {
+const bySequence = (a: FinanceConversationMessage, b: FinanceConversationMessage) => {
+  const left = BigInt(a.sequence);
+  const right = BigInt(b.sequence);
+  return left < right ? -1 : left > right ? 1 : 0;
+};
+
+/**
+ * Adds a referenced source message and its neighbours to the loaded transcript, in sequence
+ * order. Messages that cannot be placed keep the loaded order and the source is left out.
+ */
+export function withSourceMessages(
+  loaded: readonly FinanceConversationMessage[],
+  source: readonly FinanceConversationMessage[] | undefined,
+): FinanceConversationMessage[] {
+  if (!source?.length) return [...loaded];
+  const all = [...loaded, ...source];
+  if (!all.every((message) => /^\d+$/.test(String(message.sequence)))) return [...loaded];
+  return [...new Map(all.map((message) => [message.id, message])).values()].sort(bySequence);
+}
+
+/**
+ * The transcript scrolls independently; composer and page controls never join its content.
+ * `target` is a referenced source message (`/finances/chat?message=<id>`): it is loaded with its
+ * neighbours, marked, and scrolled into view instead of the latest message.
+ */
+export function Conversation({ target }: { target?: string } = {}) {
   const { api, owner } = useFinance();
   const t = useTheme();
   const frame = useRef<ComponentRef<typeof View>>(null);
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
-  const nearBottom = useRef(true);
+  const nearBottom = useRef(!target);
+  const targetShown = useRef(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
   const client = useQueryClient();
   const unread = useConversationUnread();
@@ -42,6 +71,41 @@ export function Conversation() {
       ),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
+  const source = useQuery({
+    meta: { scopedReadFeedback: true },
+    queryKey: ["finances", owner, "conversation-message", target],
+    enabled: !!owner && !!target,
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => {
+      const feedback = toast.loading("Loading source message…");
+      try {
+        const context = await api.getFinanceConversationMessageContext(target ?? "");
+        if (
+          context.targetMessageId !== target ||
+          !context.messages.some((message) => message.id === target)
+        )
+          throw new Error("Source message unavailable");
+        toast.success("Source message loaded", { id: feedback });
+        return context;
+      } catch (error) {
+        toast.error("Couldn’t load source message", {
+          id: feedback,
+          description:
+            error instanceof ApiClientError && error.status === 404
+              ? "It was not found. The latest messages are shown instead."
+              : "Check access and try again. The latest messages are shown instead.",
+        });
+        throw error;
+      }
+    },
+  });
+  // Without a loadable source, the transcript follows the latest message as usual.
+  useEffect(() => {
+    if (source.isError) {
+      nearBottom.current = true;
+      transcript.current?.scrollToEnd({ animated: false });
+    }
+  }, [source.isError]);
   // Replies arrive after the send receipt. Refresh only while this transcript is visible.
   const refresh = query.refetch;
   useFocusEffect(
@@ -65,11 +129,13 @@ export function Conversation() {
       };
     }, [owner, refresh]),
   );
-  const messages =
+  const messages = withSourceMessages(
     query.data?.pages
       .slice()
       .reverse()
-      .flatMap((page) => page.messages) ?? [];
+      .flatMap((page) => page.messages) ?? [],
+    source.data?.messages,
+  );
   // A message without a usable sequence cannot be placed, so nothing is marked read around it.
   const sequences = messages.map((message) =>
     /^\d+$/.test(String(message.sequence)) ? BigInt(message.sequence) : null,
@@ -154,9 +220,23 @@ export function Conversation() {
               </View>
               {messages.map((message) => {
                 const mine = message.authorKind === "user";
+                const referenced = !!target && message.id === target && !!source.data;
                 return (
                   <View
                     key={message.id}
+                    accessibilityLabel={referenced ? "Referenced message" : undefined}
+                    onLayout={
+                      referenced
+                        ? ({ nativeEvent }) => {
+                            if (targetShown.current) return;
+                            targetShown.current = true;
+                            transcript.current?.scrollTo({
+                              y: Math.max(0, nativeEvent.layout.y - spacing.md),
+                              animated: false,
+                            });
+                          }
+                        : undefined
+                    }
                     style={{
                       alignSelf: mine ? "flex-end" : "flex-start",
                       maxWidth: "88%",
@@ -183,6 +263,7 @@ export function Conversation() {
                         padding: spacing.md,
                         borderRadius: radius.panel,
                         backgroundColor: mine ? (t.dark ? "#173b2a" : "#e4f1e8") : t.surface,
+                        ...(referenced ? { borderWidth: 2, borderColor: t.ink } : {}),
                       }}
                     >
                       <Text selectable style={{ color: t.ink, fontSize: 16, lineHeight: 23 }}>
@@ -230,6 +311,9 @@ export function Conversation() {
               })}
               {!messages.length && (
                 <Copy secondary>Your Finance conversation will appear here.</Copy>
+              )}
+              {messages.at(-1)?.authorKind === "user" && (
+                <WorkspaceChatQueue workspace="Finances" />
               )}
             </ScrollView>
           </ReadState>

@@ -321,7 +321,7 @@ export const assistantSetupStepSchema = z.object({
   id: assistantSetupStepIdSchema,
   instructions: z.array(z.string().min(1)).max(20),
   order: z.int().positive(),
-  owner: z.enum(["agent", "ilo", "person"]),
+  owner: z.enum(["agent", "nohmi", "person"]),
   requiredTools: z.array(z.string().min(1)).max(20),
   state: z.enum(["blocked", "current", "complete"]),
   title: z.string().min(1),

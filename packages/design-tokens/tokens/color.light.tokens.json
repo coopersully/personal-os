@@ -1,0 +1,69 @@
+{
+  "role": {
+    "$type": "color",
+    "$description": "Semantic color roles shared by the web, iPhone and Mac renderers. Values are the iPhone values; when renderers disagree, iPhone wins.",
+    "canvas": {
+      "$value": "{palette.warm.50}",
+      "$description": "Page background behind every workspace."
+    },
+    "surface": {
+      "$value": "{palette.warm.100}",
+      "$description": "Grouped content and card fields on the canvas."
+    },
+    "foreground": {
+      "$value": "{palette.zinc.900}",
+      "$description": "Primary text and icons."
+    },
+    "foreground-secondary": {
+      "$value": "{palette.zinc.600}",
+      "$description": "Supporting text needed to act: metadata, captions and secondary labels."
+    },
+    "separator": {
+      "$value": "{palette.warm.200}",
+      "$description": "Hairline separators and resting input edges. Decorative; never the only boundary of a control."
+    },
+    "primary": {
+      "$value": "{palette.zinc.900}",
+      "$description": "Primary action fill. Monochrome ink, never a workspace color."
+    },
+    "on-primary": {
+      "$value": "{palette.warm.50}",
+      "$description": "Text and icons on a primary action fill."
+    },
+    "focus-ring": {
+      "$value": "{palette.zinc.900}",
+      "$description": "Keyboard focus indicator."
+    },
+    "destructive": {
+      "$value": "{palette.red.700}",
+      "$description": "Destructive actions, errors and overdue work."
+    },
+    "warning": {
+      "$value": "{palette.amber.800}",
+      "$description": "Warnings that need attention but are not failures."
+    },
+    "success": {
+      "$value": "{palette.green.700}",
+      "$description": "Confirmed success states."
+    },
+    "information": {
+      "$value": "{palette.blue.700}",
+      "$description": "Neutral informational status."
+    },
+    "workspace": {
+      "$description": "Workspace identity tint for navigation, icons and accents.",
+      "today": { "$value": "{palette.zinc.900}" },
+      "tasks": { "$value": "{palette.violet.600}" },
+      "mail": { "$value": "{palette.pink.700}" },
+      "calendar": { "$value": "{palette.blue.600}" },
+      "finances": { "$value": "{palette.emerald.700}" }
+    },
+    "workspace-fill": {
+      "$description": "Solid workspace icon tiles. The same in both themes.",
+      "tasks": { "$value": "{palette.violet.600}" },
+      "mail": { "$value": "{palette.pink.700}" },
+      "calendar": { "$value": "{palette.blue.600}" },
+      "finances": { "$value": "{palette.emerald.700}" }
+    }
+  }
+}

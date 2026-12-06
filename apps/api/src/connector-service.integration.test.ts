@@ -2505,6 +2505,7 @@ describe.sequential("connector service", () => {
                   size: 64,
                 },
               ],
+              bodyHtml: "<p><b>Body</b></p>",
               bodyText: "Body",
               cc: [],
               from: { address: "sender@example.com", name: "Sender" },
@@ -2594,7 +2595,11 @@ describe.sequential("connector service", () => {
     await expect(database.db.select().from(mailMessages)).resolves.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ remoteMessageId: "removed-message" }),
-        expect.objectContaining({ remoteMessageId: "ruled-message" }),
+        expect.objectContaining({
+          remoteMessageId: "ruled-message",
+          bodyText: "Body",
+          bodyHtml: "<p><b>Body</b></p>",
+        }),
       ]),
     );
     await expect(database.db.select().from(mailCalendarCommitmentIntakes)).resolves.toEqual(
@@ -4845,7 +4850,7 @@ describe.sequential("connector service", () => {
     expect(google.exchangeCode).toHaveBeenCalledWith(
       "code-1",
       expect.stringMatching(/^pkce_/),
-      "https://api.ilo.invalid/v1/connectors/google/callback",
+      "https://api.nohmi.invalid/v1/connectors/google/callback",
     );
     await expect(service.completeGoogleAuthorization(String(state), "code-again")).resolves.toEqual(
       connected,

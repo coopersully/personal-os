@@ -61,7 +61,7 @@ describe("Mail attachment projection bounds", () => {
 
   it("uses one explicit non-executable projection issue", () => {
     expect(calendarAttachmentProjectionOverflow("provider-native:overflow")).toMatchObject({
-      contentType: "application/x-ilo-calendar-projection-overflow",
+      contentType: "application/x-personal-os-calendar-projection-overflow",
       projectionIssue: MAIL_CALENDAR_PROJECTION_OVERFLOW,
       providerPartId: "provider-native:overflow",
       size: 0,

@@ -38,7 +38,7 @@ try {
     assert.equal(await selected.inputValue(), workspace);
     assert.equal(await page.locator(".family:visible").count(), 1);
     await page
-      .frameLocator(kit.hash + " iframe")
+      .frameLocator(kit.hash + " iframe").first()
       .locator(workspace === "tasks" ? '[role="dialog"]' : "#root > *")
       .first()
       .waitFor();
@@ -116,9 +116,9 @@ try {
     }
   }
   await page.goto(kit.href.split("#")[0] + "?theme=mid#workspace-mail-drafts");
-  await page.locator("#workspace-mail-drafts .variant-picker select").selectOption("EmptyDrafts");
+  await expect(page.locator("#workspace-mail-drafts iframe")).toHaveCount(2);
   await page
-    .frameLocator("#workspace-mail-drafts iframe")
+    .frameLocator("#workspace-mail-drafts iframe").nth(1)
     .getByText("No drafts", { exact: true })
     .waitFor();
   // Exercise both top-level guidance and a source inspector inside a catalog entry.
@@ -143,7 +143,7 @@ try {
         assert.equal(await source.evaluate(node => getComputedStyle(node).textDecorationLine), "none");
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
-        assert.ok(await trigger.evaluate(node => document.activeElement === node));
+        await expect(trigger).toBeFocused();
       }
     }
   }

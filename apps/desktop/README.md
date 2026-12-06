@@ -4,7 +4,7 @@ The desktop app bundles the React interface with a resident Tauri/Rust process a
 
 ## Connection and daily use
 
-Release builds start with the hosted API at `https://nohmi-api.coopersully.me`. Settings → Desktop presents hosted nohmi as the recommended default and keeps custom HTTPS API origins under Advanced server settings; HTTP is permitted only for loopback development. Existing installations using the retired hosted origin migrate to the current origin. The same controls are available before sign-in and when the selected API is unavailable. Test connection checks the actual nohmi authentication response.
+Release builds start with the hosted API at `https://nohmi-api.coopersully.me`. Settings → Desktop presents hosted nohmi as the recommended default and keeps custom HTTPS API origins under Advanced server settings; HTTP is permitted only for loopback development. Direct upgrades recognize the discontinued hosted origin by its verified fingerprint and migrate the saved connection. Custom origins stay as configured. The same controls are available before sign-in and when the selected API is unavailable. Test connection checks the actual nohmi authentication response.
 
 Requests use the selected origin through native HTTP. Session credentials stay in Keychain; redirects never forward them. Switching servers requires a fresh sign-in and clears the previous account's ambient data. Pet, widget and notification preferences are saved per installation, server and account. Login registration is an installation preference.
 
@@ -48,6 +48,12 @@ pnpm --filter @personal-os/desktop exec tauri build --debug --bundles app --ci
 ```
 
 `pnpm verify` covers the shared web/API/domain/client product, coverage gates and desktop/mobile browser acceptance. The native checks separately compile Rust/Swift and the WidgetKit extension. CI runs these native checks on macOS and preserves Windows compilation.
+
+## Expo renderer candidate
+
+`pnpm --filter @personal-os/desktop build:expo-demo` packages the unchanged Tauri/Rust host and Swift companion with the Expo web export (`apps/mobile/dist`) instead of the Vite bundle. `src-tauri/tauri.expo-demo.conf.json` overrides only the product name, bundle identifier (`app.personal-os.desktop.expo-demo`), deep-link scheme (`personal-os-demo`) and frontend build; CSP, windows, private API use and the updater key come from the release configuration, which still embeds `apps/web/dist`. The build is an unsigned debug app with no notarization, updater archive or release upload. It needs a local API on the worktree's `LOCAL_WEB_PORT`, which seeds the debug host's first-run server.
+
+The export runs with `PERSONAL_OS_EXPO_DESKTOP=1`, so it contains no browser service worker, registration script or install manifest; the build fails if any appear. The renderer's Expo features use the `desktop-bridge` transport: requests cross Tauri IPC, the native host selects the server and attaches the Keychain session, and account caches are scoped by the server the host selected. `node --test apps/desktop/scripts/*.test.mjs` guards these invariants.
 
 ## Signed releases
 

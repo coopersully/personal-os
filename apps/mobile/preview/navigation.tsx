@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
-import { useTheme } from "../src/theme";
 
 type Params = { id?: string; kind?: string; listId?: string };
 let current: Params | null = null;
@@ -29,7 +28,6 @@ function Screen({
 }: {
   options: { title: string; headerLeft?: () => ReactNode; headerRight?: () => ReactNode };
 }) {
-  const theme = useTheme();
   return (
     <View
       style={{
@@ -40,7 +38,7 @@ function Screen({
       }}
     >
       {options.headerLeft?.()}
-      <Text accessibilityRole="header" style={{ color: theme.ink, fontWeight: "600" }}>{options.title}</Text>
+      <Text style={{ fontWeight: "600" }}>{options.title}</Text>
       {options.headerRight?.()}
     </View>
   );

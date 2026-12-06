@@ -5,6 +5,7 @@ import { api } from "@/api";
 import { ArrowUpIcon, ChevronDownIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { decisionTagPrefix, useMailDecisionTag } from "@/features/mail/decision-chat";
 import { type ChatDecision, decisionReply } from "@/features/reviews/decision-reply";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { AgentWaitStatus, ConversationView } from "./conversation-view";
@@ -24,6 +25,8 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
   const attempt = useRef<{ id: string; text: string; recordOnly?: boolean } | null>(null);
   const visibleDecision = useRef<ChatDecision>(null);
   const draftDecision = useRef<ChatDecision>(null);
+  const { tag, clearTag } = useMailDecisionTag();
+  const prefix = decisionTagPrefix(tag);
   const [draft, setDraft] = useState("");
   const [online, setOnline] = useState(false);
   const [domain, setDomain] = useState<AgentAccessDomain | null>(null);
@@ -67,10 +70,10 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
   async function submit() {
     if (!online || sending || !draft.trim()) return;
     const message = draft.trim();
-    const target = draftDecision.current;
+    const target = tag ? null : draftDecision.current;
     const payload = target
       ? `Decision: ${target.title.slice(0, 180)} [${target.id}]\n\n${message}`
-      : message;
+      : prefix + message;
     if (payload.length > 1600 && !attempt.current) {
       toast.info("Shorten your reply or unlink the decision.");
       return;
@@ -100,6 +103,7 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
         };
       await api.postManagerMessage(attempt.current);
       attempt.current = null;
+      clearTag();
       setDraft("");
       draftDecision.current = null;
     } catch {
@@ -168,10 +172,21 @@ export function DemoConversation({ userId, timeZone }: { userId: string; timeZon
             submit();
           }}
         >
+          {tag && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={clearTag}
+              aria-label={`Unlink ${tag.title}`}
+            >
+              {tag.title} ×
+            </Button>
+          )}
           <InputGroup className="chat-composer">
             <InputGroupTextarea
               aria-label="Reply to your agent"
-              maxLength={1600}
+              maxLength={1600 - prefix.length}
               placeholder="Reply to your agent…"
               value={draft}
               disabled={sending}

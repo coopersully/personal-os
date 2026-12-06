@@ -23,7 +23,7 @@ import {
 } from "@/features/tasks/workspace-controls";
 import { useSearchParams } from "react-router-dom";
 import { Reopen } from "./stories/host";
-import { taskLists, taskUser } from "./stories/task-fixtures";
+import { readTasks, taskLists, taskUser } from "./stories/task-fixtures";
 import { TaskListPreview } from "./task-list";
 
 function ConflictExample() {
@@ -76,8 +76,8 @@ export const workspaceSpecimens = {
       </ReminderItem>
     </ItemGroup>
   ),
-  "workspace-tasks-editor": () => (
-    <Reopen label="New task">{(close) => <TaskDialog user={taskUser} close={close} />}</Reopen>
+  "workspace-tasks-editor": ({ value: editing }) => (
+    <Reopen label={editing ? "Edit task" : "New task"}>{(close) => <TaskDialog task={editing ? readTasks()[0] : undefined} user={taskUser} close={close} />}</Reopen>
   ),
   "workspace-tasks-container": () => <TaskContainersPage kind="lists" />,
   "workspace-tasks-filters": FilterExample,
@@ -85,9 +85,9 @@ export const workspaceSpecimens = {
   "workspace-tasks-navigation": () => (
     <TaskNavigation lists={taskLists} projects={[]} onNavigate={() => {}} />
   ),
-  "workspace-tasks-list-editor": () => (
-    <Reopen label="New list">
-      {(close) => <TaskListDialog lists={taskLists} close={close} />}
+  "workspace-tasks-list-editor": ({ value: editing }) => (
+    <Reopen label={editing ? "Edit list" : "New list"}>
+      {(close) => <TaskListDialog list={editing ? taskLists[1] : undefined} lists={taskLists} close={close} />}
     </Reopen>
   ),
   "workspace-today-commitment": () => <TaskListPreview single today />,

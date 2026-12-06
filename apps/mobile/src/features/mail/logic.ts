@@ -29,7 +29,23 @@ export type MailScope =
   | { kind: "snoozed" }
   | { kind: "unread" | "starred" | "sent" | "spam" | "trash" | "archive" | "drafts" }
   | { kind: "scheduled"; mailboxIds: string[] }
-  | { kind: "mailbox"; mailboxId: string; title: string; account: string };
+  | {
+      kind: "mailbox";
+      mailboxId: string;
+      title: string;
+      account: string;
+      /** A list scope narrowing the mailbox, as the web reader combines `mailbox` with a view. */
+      filter?: MailboxFilter;
+    };
+
+/** The list scopes a provider mailbox can be narrowed by. */
+export type MailboxFilter = "unread" | "starred" | "snoozed" | "sent";
+
+/** The web reader's reading of a mailbox combined with a list scope (`mailListScopeQuery`). */
+export function mailboxFilterQuery(filter: MailboxFilter | undefined) {
+  if (!filter) return {};
+  return filter === "sent" ? { mailboxRole: "sent" as const } : { [filter]: true };
+}
 
 export const inboxScope: MailScope = { kind: "inbox" };
 export const snoozedScope: MailScope = { kind: "snoozed" };

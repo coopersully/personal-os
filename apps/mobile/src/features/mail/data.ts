@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { MAIL_MESSAGE_RESOURCE, resourceQueryMeta } from "@personal-os/client-features/query";
 import { type MailThreadSummary, mailThreadSummarySchema } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
@@ -6,10 +7,22 @@ import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
-import { MAIL_PAGE_SIZE, type MailScope, nextMailPage, planningZone, scopeTarget } from "./logic";
+import {
+  MAIL_PAGE_SIZE,
+  type MailScope,
+  mailboxFilterQuery,
+  nextMailPage,
+  planningZone,
+  scopeTarget,
+} from "./logic";
 
 /** Mail reads own their feedback, so the shared read-error toast stays out of the way. */
 const meta = { scopedReadFeedback: true };
+/**
+ * Message bodies, recipients and findings that quote them declare the shared memory-only
+ * policy, so no persister writes them and nothing keeps them once the reader closes.
+ */
+export const messageMeta = { ...meta, ...resourceQueryMeta(MAIL_MESSAGE_RESOURCE) };
 
 /** One read settles and throws when it failed, so pull-to-refresh can report it once. */
 export async function confirmMailRead(read: Promise<{ isError: boolean }>) {
@@ -81,6 +94,7 @@ export function useMailThreads(
       ...(accountIds.length || !enabled ? [accountIds] : []),
       ...(listId ? [{ listId }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
+      ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
     meta,
     enabled: !!owner && enabled,
@@ -105,7 +119,7 @@ export function useMailThreads(
       }
       return api.listMailThreadSummaries({
         ...(scope.kind === "mailbox"
-          ? { mailboxId: scope.mailboxId }
+          ? { mailboxId: scope.mailboxId, ...mailboxFilterQuery(scope.filter) }
           : scope.kind !== "starred" && scope.kind !== "snoozed" && scope.kind !== "unread"
             ? { mailboxRole: scope.kind }
             : { [scope.kind]: true }),
@@ -140,11 +154,11 @@ export function useMailMessages(threadId: string) {
   const { api, owner } = useMail();
   return useQuery({
     queryKey: ["mail", owner, "messages", threadId],
-    meta,
+    meta: messageMeta,
     enabled: !!owner,
     queryFn: () => api.listMailMessages(threadId, "rich"),
-    gcTime: 0,
-    staleTime: 0,
+    gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
+    staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
   });
 }
 
@@ -168,7 +182,7 @@ export function useMailStewardship(threadId: string) {
   const queryKey = ["mail", owner, "stewardship", threadId];
   const query = useQuery({
     queryKey,
-    meta,
+    meta: messageMeta,
     enabled: !!owner,
     queryFn: () => api.getMailThreadStewardship(threadId),
     gcTime: 0,

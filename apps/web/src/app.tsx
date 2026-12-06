@@ -392,6 +392,7 @@ import {
   WorkspaceSettings,
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
+import { ImapConnectDialog } from "./features/settings/imap-connect-dialog.js";
 import { ProfileChoice } from "./features/settings/profile-choice.js";
 import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
 import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
@@ -6537,6 +6538,7 @@ function ConnectorsSettings() {
     queryKey: ["x-bookmarks", "folders"],
   });
   const [showICloud, setShowICloud] = useState(false);
+  const [showImap, setShowImap] = useState(false);
   const [icloudStep, setICloudStep] = useState<1 | 2>(1);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [icloudReconnectAccount, setICloudReconnectAccount] = useState<CalendarAccount | null>(
@@ -6671,6 +6673,10 @@ function ConnectorsSettings() {
                 <CalendarProviderEmblem provider="icloud" />
                 iCloud
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowImap(true)}>
+                <MailIcon aria-hidden="true" />
+                Other mailbox (IMAP)
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={xConnect.isPending} onSelect={() => xConnect.mutate()}>
                 <ExternalLinkIcon aria-hidden="true" />X bookmarks
               </DropdownMenuItem>
@@ -6712,6 +6718,17 @@ function ConnectorsSettings() {
         query={xFolders}
         title="Couldn’t load bookmark folders."
         unavailableLabel="Bookmark folders unavailable"
+      />
+      <ImapConnectDialog
+        onConnected={() =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["connectors"] }),
+            queryClient.invalidateQueries({ queryKey: ["mailboxes"] }),
+            queryClient.invalidateQueries({ queryKey: ["mail-threads"] }),
+          ])
+        }
+        onOpenChange={setShowImap}
+        open={showImap}
       />
       <Dialog
         open={showICloud}

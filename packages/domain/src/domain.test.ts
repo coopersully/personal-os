@@ -2581,6 +2581,7 @@ describe("connector notification contracts", () => {
       "google_calendar_list",
       "google_calendar_events",
       "icloud_mail_idle",
+      "imap_mail_idle",
     ]);
     expect(connectorSubscriptionStatusSchema.options).toEqual([
       "pending",

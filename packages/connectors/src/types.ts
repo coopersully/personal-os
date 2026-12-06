@@ -4,6 +4,7 @@ import type {
   MailAddress,
   MailAttachment,
   MailboxRole,
+  MailServerEndpoint,
   UpdateEventInput,
 } from "@personal-os/domain";
 
@@ -51,7 +52,31 @@ export type GoogleCredentials = {
 export type ICloudCredentials = {
   appSpecificPassword: string;
   email: string;
+  /** Generic IMAP only: login name when it differs from the address. */
+  username?: string;
+  /** Generic IMAP only: the person's servers; iCloud uses Apple's fixed hosts. */
+  imap?: MailServerEndpoint & { address?: string };
+  smtp?: MailServerEndpoint & { address?: string };
 };
+
+/** A generic IMAP/SMTP mailbox: the iCloud mail paths with person-supplied servers. */
+export type ImapCredentials = ICloudCredentials & {
+  imap: MailServerEndpoint;
+  smtp: MailServerEndpoint;
+};
+
+export type ImapConnector = Required<
+  Pick<
+    ICloudConnector,
+    | "downloadMailAttachment"
+    | "listenForMailChanges"
+    | "readMailHtml"
+    | "sendMail"
+    | "updateMailThread"
+    | "verifyMail"
+  >
+> &
+  Pick<ICloudConnector, "syncMail">;
 
 export type XCredentials = {
   accessToken: string;
@@ -372,6 +397,8 @@ export type ICloudConnector = {
     operation?: ProviderOperationOptions,
   ) => Promise<void>;
   sendMail?: (credentials: ICloudCredentials, input: SendRemoteMailInput) => Promise<void>;
+  /** Signs in to IMAP and SMTP and disconnects, so a connection test reports a real login. */
+  verifyMail?: (credentials: ICloudCredentials) => Promise<void>;
   updateMailThread?: (
     credentials: ICloudCredentials,
     remoteThreadId: string,

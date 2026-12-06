@@ -12,6 +12,7 @@ import {
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
+  connectImapInputSchema,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
@@ -329,6 +330,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maxRequests: dependencies.config.authRateLimitMaxRequests ?? 20,
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
+  // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
+  const mailServerRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 10,
+    now: () => now().getTime(),
+    windowMs: 5 * 60_000,
   });
   const auth = createAuthService({
     db: dependencies.db,
@@ -1399,6 +1406,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.use("/v1/connectors/google/start", requireVerifiedEmail);
   app.use("/v1/connectors/icloud", requireVerifiedEmail);
+  const rateLimitMailServer: MiddlewareHandler<AppEnv> = async (context, next) => {
+    const result = mailServerRateLimiter.check(context.get("principal").userId);
+    if (!result.allowed) {
+      context.header("retry-after", String(result.retryAfterSeconds));
+      throw new AppError(
+        "rate_limited",
+        "Too many mail server checks. Try again in a few minutes.",
+      );
+    }
+    await next();
+  };
+  for (const path of ["/v1/connectors/imap", "/v1/connectors/imap/test"]) {
+    app.use(path, requireVerifiedEmail);
+    app.use(path, rateLimitMailServer);
+  }
   app.use("/v1/x-bookmarks", authenticate);
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
@@ -1558,6 +1580,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       context.get("principal").userId,
       await parseBody(context, connectICloudInputSchema),
       context.get("requestId"),
+    );
+    return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
+  });
+  app.post("/v1/connectors/imap/test", async (context) => {
+    await connectors.testImap(await parseBody(context, connectImapInputSchema));
+    return context.json({ ok: true });
+  });
+  app.post("/v1/connectors/imap", async (context) => {
+    const result = await connectors.connectImap(
+      context.get("principal").userId,
+      await parseBody(context, connectImapInputSchema),
     );
     return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
   });

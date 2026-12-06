@@ -10,7 +10,12 @@ import { spacing, useTheme } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
-import { appliedTransaction } from "./mutations";
+import {
+  appliedTransaction,
+  financeWriteFailure,
+  rejectionReason,
+  revokedAccess,
+} from "./mutations";
 import { activeAllocations } from "./splits";
 import { FinanceRow, ReadState } from "./ui";
 
@@ -92,14 +97,28 @@ export function TransactionCategory({
         });
       } else toast.info("This transaction still needs review", { id: toastId });
       void client.invalidateQueries({ queryKey: ["finances", owner] });
-    } catch {
-      if (active.current === owner) {
-        toast.error(
-          "Couldn’t confirm the category. Refreshing the transaction before you try again.",
-          { id: toastId },
-        );
-        void client.invalidateQueries({ queryKey: ["finances", owner] });
-      } else toast.dismiss(toastId);
+    } catch (error) {
+      if (active.current !== owner) return void toast.dismiss(toastId);
+      const failure = financeWriteFailure(error);
+      toast.error(
+        failure === "unknown"
+          ? "Couldn’t confirm the category. Refreshing the transaction before you try again."
+          : failure === "revoked"
+            ? revokedAccess
+            : failure === "stale"
+              ? "This transaction changed since it was shown. Nothing was changed; showing the latest version."
+              : failure === "gone"
+                ? review
+                  ? "This review was already resolved or is no longer open. Nothing was changed."
+                  : "This transaction is no longer available. Nothing was changed."
+                : `Couldn’t save the category. Nothing was changed.${rejectionReason(error as Error)}`,
+        { id: toastId },
+      );
+      // Whatever the cause, what is on screen may be out of date. After an unknown outcome the
+      // control stays locked until the transaction is read again, so a second tap cannot send a
+      // duplicate decision for a review that may already be resolved.
+      const reread = client.invalidateQueries({ queryKey: ["finances", owner] });
+      if (failure === "unknown") await reread.catch(() => undefined);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

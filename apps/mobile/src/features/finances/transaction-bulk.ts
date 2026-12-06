@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { categoryLabel } from "./category-presentation";
 import { useFinance } from "./data";
-import { confirmedRejection, describeTally, tallyCategorizations } from "./mutations";
+import {
+  confirmedRejection,
+  describeTally,
+  financeWriteFailure,
+  revokedAccess,
+  tallyCategorizations,
+} from "./mutations";
 
 /** The server accepts at most this many decisions in one categorization. */
 export const selectionLimit = 100;
@@ -68,10 +74,15 @@ export function useBulkCategorize(onSettled: () => void) {
       }
     } catch (error) {
       if (active.current !== owner) return void toast.dismiss(id);
+      const failure = financeWriteFailure(error);
       toast.error(
-        confirmedRejection(error)
-          ? "Couldn’t categorize these transactions. Nothing was changed."
-          : "Couldn’t confirm the categories were saved. Check the reloaded transactions before trying again.",
+        failure === "revoked"
+          ? revokedAccess
+          : failure === "stale"
+            ? "Some of these transactions changed since they were shown. Nothing was changed; check the reloaded transactions."
+            : confirmedRejection(error)
+              ? "Couldn’t categorize these transactions. Nothing was changed."
+              : "Couldn’t confirm the categories were saved. Check the reloaded transactions before trying again.",
         { id },
       );
     } finally {

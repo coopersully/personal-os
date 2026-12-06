@@ -4,6 +4,7 @@ import {
   appliedTransaction,
   confirmedRejection,
   describeTally,
+  financeWriteFailure,
   localToday,
   matchesAttempt,
   parseAmount,
@@ -117,4 +118,24 @@ it("appends the server's reason for a refusal only when it gave one", () => {
   expect(rejectionReason({ message: " Profile is incomplete. " })).toBe(" Profile is incomplete.");
   expect(rejectionReason({ message: "  " })).toBe("");
   expect(rejectionReason({})).toBe("");
+});
+
+it("classifies a failed Finance write by what it proves about the record", () => {
+  const error = (status: number) => new ApiClientError({ code: "x", message: "", status });
+  for (const [status, failure] of [
+    [401, "revoked"],
+    [403, "revoked"],
+    [409, "stale"],
+    [404, "gone"],
+    [410, "gone"],
+    [400, "rejected"],
+    [422, "rejected"],
+    [429, "rejected"],
+    [408, "unknown"],
+    [500, "unknown"],
+    [503, "unknown"],
+  ] as const)
+    expect(financeWriteFailure(error(status)), String(status)).toBe(failure);
+  expect(financeWriteFailure(new Error("offline"))).toBe("unknown");
+  expect(financeWriteFailure(new DOMException("aborted", "AbortError"))).toBe("unknown");
 });

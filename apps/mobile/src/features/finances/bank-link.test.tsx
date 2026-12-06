@@ -624,3 +624,19 @@ it("sends only names the server accepts, so a linked bank is not refused for its
   expect(input.metadata.accounts[0]).toEqual({ name: "N".repeat(240), mask: "9".repeat(32) });
   expect(input.metadata.accounts[1]).toEqual({ name: "A0", mask: null });
 });
+
+it("says access ended when the server refuses the connection for permission", async () => {
+  h.api.exchangePlaidToken.mockRejectedValue(rejection(403, "Agent tokens cannot connect banks."));
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press(/Connect a bank/);
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "You no longer have permission to change finances. Nothing was changed.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});

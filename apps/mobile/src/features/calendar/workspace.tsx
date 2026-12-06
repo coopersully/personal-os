@@ -73,6 +73,7 @@ export function CalendarScreen({
   const weekStart = useWeekStart();
   const week = useMemo(() => (day && weekStart ? weekDays(day, weekStart) : []), [day, weekStart]);
   // Next reads its own answer; the events behind Day and Agenda are read only when shown.
+  // Next always answers for today, so it has no date of its own to move through.
   const next = view === "Next";
   const events = useCalendarEvents(
     view === "Day" ? (week[0] ?? null) : day,
@@ -100,7 +101,6 @@ export function CalendarScreen({
   const shown = calendars.data?.filter((calendar) => calendar.isSelected) ?? [];
   const stale = shown.filter((calendar) => calendarFreshness(calendar, timeZone).attention);
   const isToday = sameLocalDate(day, today);
-  // Next always answers for today, so it has no date of its own to move through.
   // Until calendars are known the button stays; the editor explains when none can be written to.
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
   return (

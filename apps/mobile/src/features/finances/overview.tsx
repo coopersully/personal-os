@@ -69,6 +69,7 @@ export function FinanceOverviewScreen() {
         {spending.data && (
           <OverviewMetric
             label="Spent this month"
+            basis="Your share · includes pending · refunds subtracted"
             accent
             value={formatMoney(spending.data.snapshot.netCents / 100, "USD")}
             status={

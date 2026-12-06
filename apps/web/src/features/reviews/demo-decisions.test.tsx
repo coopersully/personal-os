@@ -1,426 +1,292 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { composeWorkspaceDecisions } from "@personal-os/api-client/decisions";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { DemoConversation } from "../texting/demo-conversation";
 import { decisionMutationKey } from "./decision-mutation";
 import { DemoDecisions } from "./demo-decisions";
 
-const {
-  postManagerMessage,
-  listAgentAccessWorkItems,
-  listAttentionItems,
-  updateAttentionItem,
-  mailApi,
-  getManagerConversation,
-} = vi.hoisted(() => ({
-  postManagerMessage: vi.fn().mockResolvedValue({}),
-  listAgentAccessWorkItems: vi
-    .fn()
-    .mockResolvedValue({ items: [], nextCursor: null, unavailableDomains: [] }),
-  mailApi: {
-    listMailRules: vi.fn(),
-    getAssistantSetupStatus: vi.fn(),
-    previewSavedMailRule: vi.fn(),
-    getMailSetupContext: vi.fn(),
-    activateMailRule: vi.fn(),
+// The same four decisions the demo-full fixture gives the Expo and iPhone queue.
+const finance = {
+  id: "review-figma",
+  status: "open",
+  revision: "1",
+  proposedResolution: {
+    type: "confirm_classification",
+    categoryId: "f1000000-0000-4000-8000-0000000001a8",
   },
-  getManagerConversation: vi
-    .fn()
-    .mockResolvedValue({ ready: true, messages: [], thinking: false, queued: 0 }),
-  listAttentionItems: vi.fn(),
-  updateAttentionItem: vi.fn(),
-}));
-vi.mock("@/api", () => ({
-  api: {
-    postManagerMessage,
-    ...mailApi,
-    getManagerConversation,
-    listAgentAccessWorkItems,
-    listAttentionItems,
-    updateAttentionItem,
+  resolution: null,
+  context: {
+    revision: "1",
+    accountName: "Travel card",
+    merchant: "FIGMA",
+    date: "2026-12-02",
+    amount: 19.99,
+    currencyCode: null,
   },
+};
+const rule = {
+  id: "rule-news",
+  name: "Fixture newsletters",
+  description: "Sort newsletters",
+  enabled: false,
+  declinedVersion: null,
+  version: 1,
+  sourceIds: ["inbox"],
+  condition: { field: "sender", operator: "contains", value: "weekly" },
+  actions: [{ type: "add_label", mailboxId: "news" }],
+};
+const schedule = (workspace: "calendar" | "tasks", id: string, title: string) => ({
+  id,
+  workspace,
+  title,
+  reason: "Keeps the afternoon clear.",
+  status: "pending",
+  sourceId: "source",
+  timezone: "UTC",
+  previousAt: null,
+  endsAt: null,
+  scheduledAt: "2026-12-06T20:30:00.000Z",
+  expectedSourceRevision: "1",
+});
+const calendar = schedule("calendar", "move-roadmap", "Roadmap check-in");
+const task = schedule("tasks", "plan-update", "Draft weekly product update");
+
+const h = vi.hoisted(() => ({
+  postManagerMessage: vi.fn(),
+  getManagerConversation: vi.fn(),
+  listDecisionDeferrals: vi.fn(),
+  deferWorkspaceDecision: vi.fn(),
+  getManagedMailState: vi.fn(),
+  getFinanceInbox: vi.fn(),
+  getFinanceCategories: vi.fn(),
+  listMailRules: vi.fn(),
+  declineMailRule: vi.fn(),
+  activateMailRule: vi.fn(),
+  previewSavedMailRule: vi.fn(),
+  getAssistantSetupStatus: vi.fn(),
+  getMailSetupContext: vi.fn(),
+  listScheduleProposals: vi.fn(),
+  answerScheduleProposal: vi.fn(),
+  getScheduleProposal: vi.fn(),
 }));
-it("browses without writing, snoozes through local midnight and keeps answers across views", () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-11-26T05:59:59Z"));
-  const key = "personal-os:demo:decisions:demo-test";
-  const client = new QueryClient();
-  const view = (stack: boolean) => (
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <DemoDecisions userId="demo-test" timeZone="America/Chicago" stack={stack} />
-      </MemoryRouter>
-    </QueryClientProvider>
+vi.mock("@/api", () => ({ api: h }));
+
+const user = "decision-user";
+beforeEach(() => {
+  for (const mock of Object.values(h)) mock.mockReset();
+  h.postManagerMessage.mockResolvedValue({});
+  h.getManagerConversation.mockResolvedValue({
+    ready: true,
+    messages: [],
+    thinking: false,
+    queued: 0,
+  });
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-12-06", deferred: [] });
+  h.deferWorkspaceDecision.mockResolvedValue({ date: "2026-12-06" });
+  h.getManagedMailState.mockResolvedValue({ decisions: [] });
+  h.getFinanceInbox.mockResolvedValue({ outcome: "user_input_required", data: [finance] });
+  h.getFinanceCategories.mockResolvedValue([
+    { id: "f1000000-0000-4000-8000-0000000001a8", name: "Subscriptions" },
+  ]);
+  h.listMailRules.mockResolvedValue([rule]);
+  h.previewSavedMailRule.mockResolvedValue({
+    ruleId: rule.id,
+    ruleVersion: 1,
+    matchedCount: 0,
+    scannedCount: 0,
+    window: { limit: 4, truncated: false },
+    candidates: [],
+    previewedAt: "2026-12-06T12:00:00Z",
+    fingerprint: "checked",
+  });
+  h.getAssistantSetupStatus.mockResolvedValue({
+    domains: [{ domain: "mail", profileStatus: "active" }],
+  });
+  h.getMailSetupContext.mockResolvedValue({ accounts: [] });
+  h.listScheduleProposals.mockImplementation(async (workspace: string) =>
+    workspace === "calendar" ? [calendar] : [task],
   );
-  const ui = render(view(true));
-  try {
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(localStorage.getItem(key)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Remind me tomorrow" }));
-    ui.rerender(view(false));
-    expect(screen.queryByRole("button", { name: "Highlight" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    act(() => vi.advanceTimersByTime(1100));
-    expect(screen.getByRole("button", { name: "Highlight" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
-  } finally {
-    ui.unmount();
-    localStorage.removeItem(key);
-    client.clear();
-    vi.useRealTimers();
-  }
 });
 
-it("clears a chat answer from mounted Today and workspace views immediately", async () => {
-  const userId = "demo-chat-sync";
-  postManagerMessage.mockClear();
-  const client = new QueryClient();
-  const props = { userId, timeZone: "UTC" };
-  const ui = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <DemoConversation {...props} />
-        <DemoDecisions {...props} stack />
-        <DemoDecisions {...props} workspace="calendar" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  try {
-    const regions = ["Manager decision request", "Decision stack", "Decision list"].map((name) =>
-      within(screen.getByRole("region", { name })),
-    );
-    for (const region of regions)
-      expect(region.getByRole("button", { name: "Move" })).toBeVisible();
-    await screen.findByText("Local demo · Claude");
-    const composer = screen.getByRole("textbox", { name: "Reply to your agent" });
-    fireEvent.change(composer, { target: { value: "Could you move it to 4 instead?" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(composer).toHaveValue(""));
-    expect(regions[0]!.getByRole("button", { name: "Move" })).toBeVisible();
-    expect(postManagerMessage).toHaveBeenLastCalledWith({
-      id: expect.any(String),
-      text: "Decision: Move your focus block to 3:30? [sample-focus]\n\nCould you move it to 4 instead?",
-    });
-    fireEvent.change(composer, { target: { value: "yes" } });
-    fireEvent.click(
-      screen.getByRole("button", { name: /items need your decision/, expanded: true }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(composer).toHaveValue(""));
-    expect(postManagerMessage).toHaveBeenLastCalledWith({ id: expect.any(String), text: "yes" });
-    expect(regions[0]!.queryByRole("button", { name: "Move" })).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: /items need your decision/, expanded: false }),
-    );
-    fireEvent.change(composer, { target: { value: "yeah, move it" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(postManagerMessage).toHaveBeenLastCalledWith({
-      id: expect.any(String),
-      text: "Decision: Move your focus block to 3:30? [sample-focus]\n\nyeah, move it",
-      recordOnly: true,
-    });
-    await waitFor(() => {
-      for (const region of regions)
-        expect(region.queryByRole("button", { name: "Move" })).toBeNull();
-    });
-  } finally {
-    ui.unmount();
-    client.clear();
-    localStorage.removeItem("personal-os:demo:decisions:" + userId);
-  }
-});
-
-const decisionUser = "decision-actions";
-const marksKey = "personal-os:demo:decisions:" + decisionUser;
-function decisionView(workspace: "finances" | "calendar" | "mail", stack = false) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(
+  ui: ReactNode,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <DemoDecisions userId={decisionUser} timeZone="UTC" workspace={workspace} stack={stack} />
-      </MemoryRouter>
+      <MemoryRouter>{ui}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
-afterEach(() => localStorage.removeItem(marksKey));
-it.each([
-  ["Accept", "Supplies"],
-  ["Decline", "Decline"],
-  ["Choose category", "Education"],
-])("persists the sample finance answer chosen with %s", async (choice, answer) => {
-  decisionView("finances");
-  fireEvent.click(screen.getByRole("button", { name: choice }));
-  if (choice === "Choose category") {
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.keyDown(dialog, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: choice }));
-    fireEvent.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: answer }),
-    );
+
+it("composes the shared queue: Mail replies, Finance, Mail rules, Calendar, Tasks, minus deferrals", () => {
+  const rows = composeWorkspaceDecisions({
+    finance: [{ id: "f", revision: "2" } as never],
+    rules: [{ id: "r", version: 3 } as never],
+    calendar: [calendar as never],
+    tasks: [task as never],
+    managed: [
+      { threadId: "open", version: 1, state: "open" } as never,
+      { threadId: "done", version: 1, state: "resolved" } as never,
+    ],
+    deferred: [{ workspace: "mail", id: "r", revision: "3" }],
+  });
+  expect(rows.map((row) => `${row.workspace}:${row.id}`)).toEqual([
+    "mail:open",
+    "finances:f",
+    "calendar:move-roadmap",
+    "tasks:plan-update",
+  ]);
+});
+
+it("shows the same decisions and count as the Expo queue, without sample cards", async () => {
+  mount(
+    <>
+      <DemoConversation userId={user} timeZone="UTC" />
+      <DemoDecisions userId={user} timeZone="UTC" stack />
+    </>,
+  );
+  expect(await screen.findByRole("button", { name: "4 items need your decision" })).toBeVisible();
+  const stack = within(screen.getByRole("region", { name: "Decision stack" }));
+  expect(stack.getByText("1 of 4")).toBeVisible();
+  expect(stack.getByRole("heading", { name: "Use Subscriptions?" })).toBeVisible();
+  expect(stack.getByText("FIGMA · $19.99")).toBeVisible();
+  expect(screen.queryByText("Demo example")).toBeNull();
+  expect(screen.queryByText(/Move your focus block/)).toBeNull();
+  fireEvent.click(stack.getByRole("button", { name: "Next" }));
+  expect(await stack.findByRole("heading", { name: "Turn on Fixture newsletters?" })).toBeVisible();
+});
+
+it("hides server-deferred decisions and defers through the shared server endpoint", async () => {
+  h.listDecisionDeferrals.mockResolvedValue({
+    date: "2026-12-06",
+    deferred: [{ workspace: "tasks", id: task.id, revision: "1" }],
+  });
+  const success = vi.spyOn(toast, "success");
+  try {
+    mount(<DemoDecisions userId={user} timeZone="UTC" stack />);
+    expect(await screen.findByText("1 of 3")).toBeVisible();
+    mount(<DemoDecisions userId={user} timeZone="UTC" workspace="calendar" stack />);
+    const calendarStack = within(screen.getAllByRole("region", { name: "Decision stack" })[1]!);
+    await calendarStack.findByText("1 of 1");
+    h.listDecisionDeferrals.mockResolvedValue({
+      date: "2026-12-06",
+      deferred: [
+        { workspace: "tasks", id: task.id, revision: "1" },
+        { workspace: "calendar", id: calendar.id, revision: "1" },
+      ],
+    });
+    fireEvent.click(calendarStack.getByRole("button", { name: "Remind me tomorrow" }));
+    await calendarStack.findByText("0 pending");
+    expect(h.deferWorkspaceDecision).toHaveBeenCalledWith({
+      workspace: "calendar",
+      id: calendar.id,
+      revision: "1",
+      date: "2026-12-06",
+    });
+    expect(success).toHaveBeenCalledWith("Hidden until tomorrow", expect.anything());
+  } finally {
+    success.mockRestore();
   }
-  expect(JSON.parse(localStorage.getItem(marksKey) ?? "{}")).toEqual({
-    "sample-money": { answer },
-  });
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Accept" })).toBeNull());
-});
-it("preserves the secondary choice for a calendar card", () => {
-  localStorage.setItem(marksKey, "bad json");
-  decisionView("calendar");
-  fireEvent.click(screen.getByRole("button", { name: "Keep as is" }));
-  expect(JSON.parse(localStorage.getItem(marksKey) ?? "{}")).toEqual({
-    "sample-focus": { answer: "Keep as is" },
-  });
-});
-it("searches paged workspace decisions and opens evidence separately from the review", async () => {
-  const record = {
-    id: "external:item",
-    domain: "mail",
-    title: "Check workshop invitation",
-    summary: "Confirm the host",
-    preview: [{ label: "Host", value: "Riley" }],
-    action: { to: "/mail", label: "Open mail" },
-  };
-  listAgentAccessWorkItems
-    .mockResolvedValueOnce({
-      items: [{ ...record, domain: null }],
-      nextCursor: "page-2",
-      unavailableDomains: [],
-    })
-    .mockResolvedValueOnce({ items: [record], nextCursor: null, unavailableDomains: ["mail"] });
-  decisionView("mail");
-  await screen.findByRole("button", { name: "Context" });
-  expect(listAgentAccessWorkItems).toHaveBeenCalledWith({ limit: 10, cursor: "page-2" });
-  expect(screen.getByText("Some workspace decisions are unavailable.")).toBeVisible();
-  const search = screen.getByRole("searchbox", { name: "Search decisions" });
-  fireEvent.change(search, { target: { value: "not found" } });
-  expect(screen.getByText("No matching decisions.")).toBeVisible();
-  fireEvent.change(search, { target: { value: "confirm the host" } });
-  const contextButton = screen.getByRole("button", { name: "Context" });
-  fireEvent.click(contextButton);
-  const context = await screen.findByRole("dialog");
-  expect(within(context).getByText("Riley")).toBeVisible();
-  fireEvent.keyDown(context, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "Review" }));
-  expect(
-    within(await screen.findByRole("dialog")).getByRole("link", { name: "Open mail" }),
-  ).toHaveAttribute("href", "/mail");
-});
-it.each([
-  "Resolve",
-  "Dismiss",
-])("removes a completed attention card after the server confirms %s", async (choice) => {
-  localStorage.setItem(marksKey, JSON.stringify({ "sample-mail": { answer: "Highlight" } }));
-  const record = {
-    id: "attention:note",
-    domain: "mail",
-    title: "Reply to Taylor?",
-    summary: "Due today",
-  };
-  listAgentAccessWorkItems.mockResolvedValueOnce({
-    items: [record],
-    nextCursor: null,
-    unavailableDomains: [],
-  });
-  listAttentionItems.mockResolvedValue([{ id: "note", version: 2 }]);
-  updateAttentionItem.mockResolvedValue({});
-  decisionView("mail", true);
-  const button = await screen.findByRole("button", { name: choice });
-  await waitFor(() => expect(button).toBeEnabled());
-  fireEvent.click(button);
-  await waitFor(() => expect(screen.getByText("0 pending")).toBeVisible());
-  expect(updateAttentionItem).toHaveBeenCalledWith("mail", "note", {
-    expectedVersion: 2,
-    status: choice === "Resolve" ? "resolved" : "dismissed",
-  });
 });
 
 it.each([
   "Accept",
   "Decline",
-])("records %s against the visible version of a mail rule", async (choice) => {
-  const record = {
-    id: "mail-rule:offer",
-    domain: "mail",
-    title: "Review newsletters",
-    summary: "Sort newsletter mail",
-    updatedAt: "revision-2",
-  };
-  listAgentAccessWorkItems.mockResolvedValueOnce({
-    items: [record],
-    nextCursor: null,
-    unavailableDomains: [],
+] as const)("applies %s to a schedule proposal and confirms the durable outcome", async (choice) => {
+  const side = choice === "Accept" ? "accept" : "decline";
+  h.answerScheduleProposal.mockResolvedValue({});
+  h.getScheduleProposal.mockResolvedValue({
+    ...calendar,
+    status: side === "accept" ? "accepted" : "declined",
   });
-  const rule = {
-    id: "offer",
-    name: "Newsletters",
-    version: 2,
-    sourceIds: ["inbox"],
-    condition: { field: "sender", operator: "contains", value: "weekly" },
-    actions: [{ type: "add_label", mailboxId: "news" }],
-  };
-  mailApi.listMailRules.mockResolvedValue([rule]);
-  mailApi.getAssistantSetupStatus.mockResolvedValue({
-    domains: [{ domain: "mail", profileStatus: "active" }],
-  });
-  mailApi.getMailSetupContext.mockResolvedValue({
-    accounts: [
-      { accountId: "inbox", label: "Personal", mailboxes: [{ id: "news", name: "News" }] },
-    ],
-  });
-  mailApi.previewSavedMailRule.mockResolvedValue({
-    ruleVersion: 2,
-    matchedCount: 1,
-    scannedCount: 4,
-    window: { limit: 4, truncated: true },
-    candidates: [
-      {
-        id: "match",
-        accountId: "inbox",
-        subject: "Weekly newsletter",
-        from: { address: "weekly@example.com" },
-        actions: [{ type: "add_label", mailboxId: "news", due: true }],
-      },
-    ],
-    previewedAt: "2026-11-25T12:00:00Z",
-    fingerprint: "checked",
-  });
-  localStorage.setItem(
-    marksKey,
-    JSON.stringify({
-      "sample-mail": { answer: "Highlight" },
-      "mail-rule:offer@revision-1": { answer: "Decline" },
-    }),
-  );
-  decisionView("mail", true);
-  expect(await screen.findByText("Turn on Newsletters?")).toBeVisible();
-  fireEvent.click(screen.getByText("See matches (1)"));
-  expect(screen.getByText("Weekly newsletter")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: choice }));
-  await waitFor(() => expect(screen.getByText("0 pending")).toBeVisible());
-  if (choice === "Accept")
-    expect(mailApi.activateMailRule).toHaveBeenCalledWith("offer", {
-      expectedCandidateIds: ["match"],
-      expectedPreviewFingerprint: "checked",
-      expectedPreviewedAt: "2026-11-25T12:00:00Z",
-      expectedVersion: 2,
-    });
-  else
-    expect(
-      JSON.parse(localStorage.getItem(marksKey) ?? "{}")["mail-rule:offer@revision-2"],
-    ).toEqual({ answer: "Decline" });
+  const success = vi.spyOn(toast, "success");
+  try {
+    mount(<DemoDecisions userId={user} timeZone="UTC" workspace="calendar" stack />);
+    await screen.findByText("Roadmap check-in · Keeps the afternoon clear.");
+    h.listScheduleProposals.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: choice }));
+    await screen.findByText("0 pending");
+    expect(h.answerScheduleProposal).toHaveBeenCalledWith("calendar", calendar.id, side);
+    expect(success).toHaveBeenCalledWith(
+      side === "accept" ? "Schedule updated" : "Proposal declined",
+      expect.anything(),
+    );
+  } finally {
+    success.mockRestore();
+  }
 });
 
-it("retains an interrupted demo send for retry and keeps a pending answer attached to its original card", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  getManagerConversation.mockResolvedValueOnce({
-    ready: true,
-    messages: [],
-    queued: 1,
-    thinking: false,
-  });
-  postManagerMessage
-    .mockClear()
-    .mockRejectedValueOnce(new Error("Disconnected"))
-    .mockResolvedValue({});
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <DemoConversation userId={decisionUser} timeZone="UTC" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  await screen.findByText("Waiting for your agent…");
-  const draft = screen.getByRole("textbox", { name: "Reply to your agent" });
-  fireEvent.change(draft, { target: { value: "Is tomorrow clear?" } });
-  fireEvent.keyDown(draft, { key: "Enter", shiftKey: true });
-  expect(postManagerMessage).not.toHaveBeenCalled();
-  fireEvent.keyDown(draft, { key: "Enter" });
-  await waitFor(() => expect(draft).toBeEnabled());
-  expect(draft).toHaveValue("Is tomorrow clear?");
-  fireEvent.keyDown(draft, { key: "Enter" });
-  await waitFor(() => expect(draft).toHaveValue(""));
-  expect(postManagerMessage.mock.calls[1]?.[0]).toEqual(postManagerMessage.mock.calls[0]?.[0]);
-  fireEvent.change(draft, { target: { value: "yeah, move it" } });
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
-  fireEvent.keyDown(draft, { key: "Enter" });
-  expect(postManagerMessage).toHaveBeenCalledTimes(2);
-  expect(draft).toHaveValue("yeah, move it");
-  expect(localStorage.getItem(marksKey)).toBeNull();
+it("declines a mail rule on the server rather than hiding it locally", async () => {
+  h.declineMailRule.mockResolvedValue({});
+  mount(<DemoDecisions userId={user} timeZone="UTC" workspace="mail" stack />);
+  const decline = await screen.findByRole("button", { name: "Decline" });
+  await waitFor(() => expect(decline).toBeEnabled());
+  h.listMailRules.mockResolvedValue([{ ...rule, version: 2, declinedVersion: 2 }]);
+  fireEvent.click(decline);
+  await screen.findByText("0 pending");
+  expect(h.declineMailRule).toHaveBeenCalledWith(rule.id, rule.version);
 });
 
-function mountDemoChat(
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-) {
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <DemoConversation userId={decisionUser} timeZone="UTC" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
+it("qualifies an unavailable source and keeps healthy sources visible", async () => {
+  h.listScheduleProposals.mockImplementation(async (workspace: string) => {
+    if (workspace === "calendar") throw Error("down");
+    return [task];
+  });
+  mount(<DemoDecisions userId={user} timeZone="UTC" />);
+  expect(await screen.findByText("Some workspace decisions are unavailable.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Use Subscriptions?" })).toBeVisible();
+  expect(screen.queryByText(/Roadmap check-in/)).toBeNull();
+  expect(screen.getByText(/Draft weekly product update/)).toBeVisible();
+});
+
 const draftInput = () => screen.getByRole("textbox", { name: "Reply to your agent" });
 const typeReply = (value: string) => fireEvent.change(draftInput(), { target: { value } });
 const pressEnter = () => fireEvent.keyDown(draftInput(), { key: "Enter" });
 
-it("handles the last pending decision and retries a lost chat receipt without applying the answer twice", async () => {
-  const marks = {
-    "sample-mail": { answer: "Highlight" },
-    "sample-task": { answer: "Prioritize" },
-    "sample-money": { answer: "Supplies" },
-  };
-  localStorage.setItem(marksKey, JSON.stringify(marks));
-  postManagerMessage.mockClear().mockRejectedValueOnce(Error("lost response"));
-  const errors = vi.spyOn(toast, "error");
-  try {
-    mountDemoChat();
-    await screen.findByText("Local demo · Claude");
-    expect(await screen.findByRole("button", { name: "1 item needs your decision" })).toBeVisible();
-    typeReply("yeah, move it");
-    pressEnter();
-    await waitFor(() =>
-      expect(errors).toHaveBeenCalledWith("Couldn’t add your choice to the chat history."),
-    );
-    expect(screen.queryByRole("region", { name: "Manager decision request" })).toBeNull();
-    expect(JSON.parse(localStorage.getItem(marksKey) ?? "{}")).toEqual({
-      ...marks,
-      "sample-focus": { answer: "Move" },
-    });
-    expect(draftInput()).toHaveValue("yeah, move it");
-    pressEnter();
-    await waitFor(() => expect(draftInput()).toHaveValue(""));
-    expect(postManagerMessage).toHaveBeenCalledTimes(2);
-    expect(postManagerMessage.mock.calls[1]).toEqual(postManagerMessage.mock.calls[0]);
-    expect(postManagerMessage.mock.calls[1]?.[0]).toMatchObject({ recordOnly: true });
-  } finally {
-    errors.mockRestore();
-  }
+it("links a chat reply to the visible real decision and can unlink it", async () => {
+  mount(<DemoConversation userId={user} timeZone="UTC" />);
+  await screen.findByText("Local demo · Claude");
+  await screen.findByRole("button", { name: "4 items need your decision" });
+  typeReply("Which category did last month use?");
+  pressEnter();
+  await waitFor(() => expect(draftInput()).toHaveValue(""));
+  expect(h.postManagerMessage).toHaveBeenLastCalledWith({
+    id: expect.any(String),
+    text: expect.stringMatching(/^Decision: Use Subscriptions\? \[finances:review-figma:1\]\n\n/),
+  });
+  fireEvent.click(screen.getByRole("button", { name: /items need your decision/, expanded: true }));
+  typeReply("Thanks");
+  pressEnter();
+  await waitFor(() => expect(draftInput()).toHaveValue(""));
+  expect(h.postManagerMessage).toHaveBeenLastCalledWith({
+    id: expect.any(String),
+    text: "Thanks",
+  });
 });
 
 it("keeps an oversized decision reference editable, allows unlinking it and ignores IME submission", async () => {
   const info = vi.spyOn(toast, "info");
-  postManagerMessage.mockClear();
   try {
-    mountDemoChat();
-    await screen.findByText("Local demo · Claude");
-    pressEnter();
+    mount(<DemoConversation userId={user} timeZone="UTC" />);
+    await screen.findByRole("button", { name: "4 items need your decision" });
     typeReply("a".repeat(1600));
     pressEnter();
     expect(info).toHaveBeenCalledWith("Shorten your reply or unlink the decision.");
-    expect(postManagerMessage).not.toHaveBeenCalled();
+    expect(h.postManagerMessage).not.toHaveBeenCalled();
     fireEvent.click(
       screen.getByRole("button", { name: /items need your decision/, expanded: true }),
     );
     fireEvent.keyDown(draftInput(), { key: "Enter", isComposing: true });
-    expect(postManagerMessage).not.toHaveBeenCalled();
+    expect(h.postManagerMessage).not.toHaveBeenCalled();
     pressEnter();
     await waitFor(() => expect(draftInput()).toHaveValue(""));
-    expect(postManagerMessage).toHaveBeenCalledWith({
+    expect(h.postManagerMessage).toHaveBeenCalledWith({
       id: expect.any(String),
       text: "a".repeat(1600),
     });
@@ -430,7 +296,6 @@ it("keeps an oversized decision reference editable, allows unlinking it and igno
 });
 
 it("gates offline sends and shows the scheduled check and a later thinking update while polling", async () => {
-  postManagerMessage.mockClear();
   const message = {
     id: "reply",
     text: "Here is the plan",
@@ -438,7 +303,7 @@ it("gates offline sends and shows the scheduled check and a later thinking updat
     direction: "outbound",
     occurredAt: "2026-11-30T10:30:00Z",
   };
-  getManagerConversation
+  h.getManagerConversation
     .mockRejectedValueOnce(Error("offline"))
     .mockResolvedValueOnce({
       ready: true,
@@ -450,12 +315,12 @@ it("gates offline sends and shows the scheduled check and a later thinking updat
     .mockResolvedValueOnce({ ready: true, messages: [message], queued: 0, thinking: true });
   vi.useFakeTimers();
   try {
-    const mounted = mountDemoChat();
+    const mounted = mount(<DemoConversation userId={user} timeZone="UTC" />);
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByText("Local demo · Claude disconnected")).toBeVisible();
     typeReply("Is my week on track?");
     pressEnter();
-    expect(postManagerMessage).not.toHaveBeenCalled();
+    expect(h.postManagerMessage).not.toHaveBeenCalled();
     await act(() => vi.advanceTimersByTimeAsync(1500));
     expect(screen.getByText("Here is the plan")).toBeVisible();
     expect(screen.getByText("Waiting for your agent…")).toBeVisible();
@@ -469,142 +334,33 @@ it("gates offline sends and shows the scheduled check and a later thinking updat
   }
 });
 
-it("keeps a card available if local storage fails and recovers once writing is possible", async () => {
-  localStorage.setItem(marksKey, "null");
-  const errors = vi.spyOn(toast, "error");
-  const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
-    throw Error("quota");
-  });
-  try {
-    decisionView("calendar", true);
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    expect(errors).toHaveBeenCalledWith("Couldn’t save this decision.");
-    expect(screen.getByRole("heading", { name: /Move your focus/ })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await screen.findByText("0 pending");
-    expect(JSON.parse(localStorage.getItem(marksKey) ?? "{}")).toEqual({
-      "sample-focus": { answer: "Move" },
-    });
-  } finally {
-    errors.mockRestore();
-    storage.mockRestore();
-  }
-});
-
-it("keeps the linked reply pending while a write is pending for that same decision", async () => {
-  const client = new QueryClient();
-  const errors = vi.spyOn(toast, "error");
-  postManagerMessage.mockClear();
+it("locks the matching card across views while its write is pending", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const release = Promise.withResolvers<void>();
-  const mutation = client.getMutationCache().build(client, {
-    mutationKey: decisionMutationKey(decisionUser, "calendar", "sample-focus"),
+  const write = client.getMutationCache().build(client, {
+    mutationKey: decisionMutationKey(user, "calendar", calendar.id),
     mutationFn: () => release.promise,
   });
-  let writing: Promise<void> | undefined;
-  try {
-    mountDemoChat(client);
-    await screen.findByText("Local demo · Claude");
-    typeReply("yeah");
-    typeReply("yeah, move it");
-    act(() => {
-      writing = mutation.execute(undefined);
-      pressEnter();
-    });
-    expect(errors).toHaveBeenCalledWith("This decision is busy. Try again in a moment.");
-    expect(postManagerMessage).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Move" })).toBeDisabled());
-    await act(async () => {
-      release.resolve();
-      await writing;
-    });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Move" })).toBeEnabled());
-    pressEnter();
-    await waitFor(() => expect(draftInput()).toHaveValue(""));
-    expect(postManagerMessage).toHaveBeenCalledTimes(1);
-  } finally {
-    release.resolve();
-    errors.mockRestore();
-  }
-});
-
-it("applies the chat decision while unrelated settings and other owners’ decisions are saving", async () => {
-  const client = new QueryClient();
-  const release = Promise.withResolvers<void>();
-  const writes = [
-    ["save-settings"],
-    decisionMutationKey("different-owner", "calendar", "sample-focus"),
-    decisionMutationKey(decisionUser, "calendar", "different-event"),
-  ].map((mutationKey) =>
-    client
-      .getMutationCache()
-      .build(client, { mutationKey, mutationFn: () => release.promise })
-      .execute(undefined),
+  mount(
+    <>
+      <DemoDecisions userId={user} timeZone="UTC" workspace="calendar" />
+      <DemoDecisions userId={user} timeZone="UTC" workspace="tasks" />
+    </>,
+    client,
   );
-  try {
-    mountDemoChat(client);
-    await screen.findByText("Local demo · Claude");
-    typeReply("yeah, move it");
-    pressEnter();
-    await waitFor(() => expect(draftInput()).toHaveValue(""));
-    expect(postManagerMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ recordOnly: true }),
-    );
-    expect(client.isMutating()).toBe(3);
-  } finally {
-    release.resolve();
-    await act(() => Promise.all(writes).then(() => undefined));
-  }
-});
-
-it("locks matching cards across views while writing and leaves other cards actionable", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const userId = "attention-card-lock";
-  const record = {
-    id: "attention:note",
-    domain: "mail",
-    title: "Archive Monday’s reminder?",
-    summary: "Already handled",
-  };
-  listAgentAccessWorkItems.mockResolvedValueOnce({
-    items: [record],
-    nextCursor: null,
-    unavailableDomains: [],
+  const [calendarList, taskList] = screen
+    .getAllByRole("region", { name: "Decision list" })
+    .map((region) => within(region));
+  const accept = await calendarList!.findByRole("button", { name: "Accept" });
+  let pending: Promise<unknown> | undefined;
+  act(() => {
+    pending = write.execute(undefined);
   });
-  listAttentionItems.mockResolvedValue([{ id: "note", version: 1 }]);
-  const answer = Promise.withResolvers<void>();
-  updateAttentionItem.mockReset().mockReturnValue(answer.promise);
-  const ui = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <DemoDecisions userId={userId} timeZone="UTC" workspace="mail" />
-        <DemoDecisions userId={userId} timeZone="UTC" workspace="mail" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  try {
-    const lists = screen
-      .getAllByRole("region", { name: "Decision list" })
-      .map((region) => within(region));
-    const resolve = await lists[0]!.findByRole("button", { name: "Resolve" });
-    const dismiss = await lists[1]!.findByRole("button", { name: "Dismiss" });
-    await waitFor(() => expect(resolve).toBeEnabled());
-    act(() => {
-      fireEvent.click(resolve);
-      fireEvent.click(dismiss);
-    });
-    await waitFor(() => expect(dismiss).toBeDisabled());
-    expect(updateAttentionItem).toHaveBeenCalledTimes(1);
-    expect(
-      client.isMutating({
-        mutationKey: decisionMutationKey(userId, "mail", record.id),
-        exact: true,
-      }),
-    ).toBe(1);
-    expect(lists[1]!.getByRole("button", { name: "Highlight" })).toBeEnabled();
-  } finally {
-    answer.resolve();
-    await waitFor(() => expect(client.isMutating()).toBe(0));
-    ui.unmount();
-    client.clear();
-  }
+  await waitFor(() => expect(accept).toBeDisabled());
+  expect(await taskList!.findByRole("button", { name: "Accept" })).toBeEnabled();
+  await act(async () => {
+    release.resolve();
+    await pending;
+  });
+  await waitFor(() => expect(accept).toBeEnabled());
 });

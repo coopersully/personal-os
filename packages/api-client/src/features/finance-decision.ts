@@ -141,6 +141,12 @@ export async function answerFinanceDecisionReply(
   return current.run(match);
 }
 export { applyMailDecision, readMailDecisions } from "./mail-decision.js";
+export {
+  composeWorkspaceDecisions,
+  type WorkspaceDecision,
+  type WorkspaceDecisionSources,
+  workspaceDecisionKey,
+} from "./workspace-decisions.js";
 export async function applyScheduleDecision(
   api: Pick<PersonalOsApiClient, "answerScheduleProposal" | "getScheduleProposal">,
   card: { workspace: "tasks" | "calendar"; id: string },

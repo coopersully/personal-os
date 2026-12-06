@@ -53,7 +53,7 @@ describe.sequential("schema baseline migration", () => {
             "select count(*)::int AS count from pg_tables where schemaname='public'",
           )
         ).rows,
-      ).toEqual([{ count: 203 }]);
+      ).toEqual([{ count: 204 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

@@ -98,6 +98,10 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../finances/ui", () => ({ ReadState: ({ children }: PropsWithChildren) => children }));
 const h = vi.hoisted(() => ({
   listScheduleProposals: vi.fn().mockResolvedValue([]),
+  listTaskSuggestions: vi.fn().mockResolvedValue([]),
+  answerTaskSuggestion: vi.fn(),
+  getTaskSuggestion: vi.fn(),
+  undoTaskSuggestion: vi.fn(),
   updateManagedMailDecision: vi.fn(),
   sendManagedMailDecision: vi.fn(),
   getManagedMailState: vi.fn().mockResolvedValue({ decisions: [] }),
@@ -378,6 +382,73 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
     }),
   );
   expect(screen.queryByText("Undone")).toBeNull();
+});
+it("asks yes or no on a task found in Mail and on a stale task, each with a ten-second Undo", async () => {
+  h.listTaskSuggestions.mockResolvedValue([
+    {
+      kind: "create",
+      id: "found",
+      title: "Return the signed lease",
+      notes: null,
+      dueAt: null,
+      reason: "The landlord asked for it by Friday.",
+      source: { messageId: "m", threadId: "t", subject: "Lease renewal", sender: "Dana" },
+      createdTaskId: null,
+      status: "pending",
+    },
+    {
+      kind: "stale",
+      id: "stale",
+      taskId: "00000000-0000-4000-8000-000000000184",
+      title: "Learn the cello",
+      expectedSourceRevision: "3",
+      reason: "Untouched since September.",
+      previousListId: null,
+      previousProjectId: null,
+      status: "pending",
+    },
+  ]);
+  h.listScheduleProposals.mockResolvedValue([]);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <FinanceDecisions workspace="tasks" list />
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Return the signed lease");
+  expect(screen.getByText("Add this task from Mail?")).toBeVisible();
+  expect(screen.getByText("From Dana · Lease renewal")).toBeVisible();
+  expect(screen.getByText("Still want to do this?")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open task Learn the cello" })).toBeVisible();
+  // Nothing is added until the person says yes.
+  expect(h.answerTaskSuggestion).not.toHaveBeenCalled();
+  h.getTaskSuggestion.mockResolvedValue({ status: "accepted" });
+  fireEvent.click(btn("Add task"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Task added", {
+      id: "toast",
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
+  expect(h.answerTaskSuggestion).toHaveBeenLastCalledWith("found", "accept");
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick(): void } }];
+  h.undoTaskSuggestion.mockResolvedValueOnce({ status: "pending" });
+  options.action.onClick();
+  await waitFor(() => expect(h.success).toHaveBeenLastCalledWith("Undone", { id: "toast" }));
+  expect(h.undoTaskSuggestion).toHaveBeenCalledWith("found");
+  // A no to a stale task moves it to Someday, never Trash.
+  h.getTaskSuggestion.mockResolvedValue({ status: "declined" });
+  fireEvent.click(btn("Someday"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith(
+      "Moved to Someday",
+      expect.objectContaining({ duration: 10_000 }),
+    ),
+  );
+  expect(h.answerTaskSuggestion).toHaveBeenLastCalledWith("stale", "decline");
+  expect(screen.queryByText(/Moved to Someday|Task added/)).toBeNull();
 });
 it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
   const rule = {

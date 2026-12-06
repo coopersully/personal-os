@@ -5,18 +5,25 @@ import {
   auditEvents,
   createDatabaseClient,
   type DatabaseClient,
+  mailMessages,
+  mailThreads,
+  managedMailProfiles,
   migrateDatabase,
+  reminders,
+  taskLists,
   users,
 } from "@personal-os/database";
-import type { AccessScope, ScheduleProposal } from "@personal-os/domain";
+import type { AccessScope, ScheduleProposal, TaskSuggestion } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { createCalendarService } from "./calendar-service.js";
 import { errorResponse } from "./errors.js";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import { registerTaskSuggestions } from "./routes/task-suggestions.js";
 import { hashToken } from "./security.js";
+import { createTaskListService } from "./task-list-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTasksHostService } from "./tasks-host-service.js";
 import type { AppEnv, Principal } from "./types.js";
@@ -214,5 +221,187 @@ describe.sequential("Tasks upkeep", () => {
     expect((await request(`calendar/${seeded.id}/undo`, {})).status).toBe(400);
     principal.scopes.delete("tasks:write");
     expect((await request(`tasks/${seeded.id}/undo`, {})).status).toBe(403);
+  });
+
+  it("turns Mail-found and stale task cards into a yes or no, with Undo and the Mail interrupt budget", async () => {
+    const accounts = qaFixtureAccounts.filter((account) => account.key === "demo-full");
+    await loadQaFixtures(database.db, { accounts });
+    const owner = accounts[0]?.id;
+    if (!owner) throw Error("Missing demo account");
+    const principal = {
+      actorType: "user" as const,
+      userId: owner,
+      actorId: owner,
+      scopes: new Set<AccessScope>(["tasks:read", "tasks:write", "today:publish", "mail:read"]),
+    };
+    const app = new Hono<AppEnv>();
+    app.use("*", async (c, next) => {
+      c.set("principal", principal);
+      c.set("requestId", "suggestions");
+      await next();
+    });
+    app.onError(errorResponse);
+    const tasks = createTaskService({
+      db: database.db,
+      now: () => new Date(),
+      movePreviewSecret: "x",
+    });
+    const lists = createTaskListService({ db: database.db, now: () => new Date() });
+    registerTaskSuggestions(app, { db: database.db, tasks, lists, now: () => new Date() });
+    const send = (path: string, body?: unknown) =>
+      app.request(`/v1/decisions/task-suggestions${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers: { "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const [message] = await database.db
+      .select({ id: mailMessages.id, subject: mailThreads.subject })
+      .from(mailMessages)
+      .innerJoin(mailThreads, eq(mailThreads.id, mailMessages.threadId))
+      .where(eq(mailThreads.userId, owner))
+      .limit(2);
+    if (!message) throw Error("Missing Mail message");
+
+    // A task found in Mail arrives as a card; nothing exists until the person says yes.
+    const found = {
+      kind: "create",
+      id: randomUUID(),
+      sourceMessageId: message.id,
+      title: "Return the signed lease",
+      reason: "The landlord asked for it by Friday.",
+    };
+    // Echoing a Mail sender and subject needs Mail read access.
+    principal.scopes.delete("mail:read");
+    expect((await send("", found)).status).toBe(403);
+    principal.scopes.add("mail:read");
+    const created = await send("", found);
+    expect(created.status).toBe(200);
+    expect(await created.json()).toMatchObject({
+      status: "pending",
+      source: { messageId: message.id, subject: message.subject },
+    });
+    expect((await send("", found)).status).toBe(200);
+    // One Mail message is proposed once, whatever the card ID.
+    expect((await send("", { ...found, id: randomUUID() })).status).toBe(409);
+    const titled = () =>
+      database.db
+        .select({ id: reminders.id, deletedAt: reminders.deletedAt })
+        .from(reminders)
+        .where(and(eq(reminders.userId, owner), eq(reminders.title, found.title)));
+    expect(await titled()).toEqual([]);
+
+    // Yes creates the task; Undo trashes the untouched task and returns the card.
+    const yes = await send(`/${found.id}/answer`, { choice: "accept" });
+    expect(yes.status).toBe(200);
+    const accepted = (await yes.json()) as Extract<TaskSuggestion, { kind: "create" }>;
+    expect(accepted).toMatchObject({ status: "accepted" });
+    expect((await tasks.get(accepted.createdTaskId as string, owner)).title).toBe(found.title);
+    const undone = await send(`/${found.id}/undo`, {});
+    expect(await undone.json()).toMatchObject({ status: "pending", createdTaskId: null });
+    expect((await titled()).every((row) => row.deletedAt)).toBe(true);
+    expect((await send(`/${found.id}/answer`, { choice: "decline" })).status).toBe(200);
+    expect((await titled()).filter((row) => !row.deletedAt)).toEqual([]);
+
+    // A stale task: a no moves it to Someday, never Trash, and Undo puts it back.
+    const [stale] = await database.db
+      .select({ id: reminders.id, listId: reminders.taskListId, revision: reminders.taskRevision })
+      .from(reminders)
+      .where(
+        and(
+          eq(reminders.userId, owner),
+          eq(reminders.kind, "task"),
+          eq(reminders.taskLifecycle, "open"),
+          isNull(reminders.deletedAt),
+          isNull(reminders.taskProjectId),
+        ),
+      )
+      .limit(1);
+    if (!stale) throw Error("Missing open task");
+    const ask = {
+      kind: "stale",
+      id: randomUUID(),
+      taskId: stale.id,
+      expectedSourceRevision: String(stale.revision),
+      reason: "Untouched since September.",
+    };
+    expect((await send("", ask)).status).toBe(200);
+    // The same task is not asked about twice.
+    expect((await send("", { ...ask, id: randomUUID() })).status).toBe(409);
+    expect((await send(`/${ask.id}/answer`, { choice: "decline" })).status).toBe(200);
+    const moved = await tasks.get(stale.id, owner);
+    expect(moved).toMatchObject({ lifecycle: "open", deletedAt: null });
+    const [someday] = await database.db
+      .select({ name: taskLists.name })
+      .from(taskLists)
+      .where(eq(taskLists.id, moved.listId));
+    expect(someday?.name).toBe("Someday");
+    expect(await (await send(`/${ask.id}/undo`, {})).json()).toMatchObject({ status: "pending" });
+    expect((await tasks.get(stale.id, owner)).listId).toBe(stale.listId);
+    // A changed task makes the card stale instead of moving anything.
+    const before = await tasks.get(stale.id, owner);
+    await tasks.update(
+      stale.id,
+      { title: "Renamed elsewhere", expectedRevision: before.revision },
+      { principal, requestId: "elsewhere" },
+    );
+    expect(((await (await send("")).json()) as TaskSuggestion[]).map((s) => s.id)).not.toContain(
+      ask.id,
+    );
+    expect((await send(`/${ask.id}/answer`, { choice: "decline" })).status).toBe(409);
+    expect((await tasks.get(stale.id, owner)).listId).toBe(stale.listId);
+
+    // Tasks reuses Mail's interrupt setting: quiet allows one waiting card.
+    await database.db
+      .insert(managedMailProfiles)
+      .values({
+        userId: owner,
+        profile: {
+          preset: "quiet",
+          flag: "quiet",
+          alerts: "quiet",
+          followUp: "quiet",
+          goal: "",
+          instructions: "",
+          setupComplete: true,
+        },
+      })
+      .onConflictDoUpdate({
+        target: managedMailProfiles.userId,
+        set: {
+          profile: {
+            preset: "quiet",
+            flag: "quiet",
+            alerts: "quiet",
+            followUp: "quiet",
+            goal: "",
+            instructions: "",
+            setupComplete: true,
+          },
+        },
+      });
+    const open = await database.db
+      .select({ id: reminders.id, revision: reminders.taskRevision })
+      .from(reminders)
+      .where(
+        and(
+          eq(reminders.userId, owner),
+          eq(reminders.kind, "task"),
+          eq(reminders.taskLifecycle, "open"),
+          isNull(reminders.deletedAt),
+        ),
+      );
+    const candidates = open.filter((row) => row.id !== stale.id);
+    expect(candidates.length).toBeGreaterThan(1);
+    const card = (row: { id: string; revision: number | null }) => ({
+      kind: "stale",
+      id: randomUUID(),
+      taskId: row.id,
+      expectedSourceRevision: String(row.revision),
+      reason: "Untouched for weeks.",
+    });
+    expect((await send("", card(candidates[0] as never))).status).toBe(200);
+    const full = await send("", card(candidates[1] as never));
+    expect(full.status).toBe(409);
+    expect(JSON.stringify(await full.json())).toContain("already waiting");
   });
 });

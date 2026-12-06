@@ -1,4 +1,4 @@
-import type { AutomationHostSchedule } from "@personal-os/domain";
+import { type AutomationHostSchedule, taskSuggestionLimit } from "@personal-os/domain";
 import { router } from "expo-router";
 import { type PropsWithChildren, useState } from "react";
 import { ActivityIndicator, Share, Text, View } from "react-native";
@@ -52,9 +52,18 @@ function TasksSetupPage({
   );
 }
 
+/** The words Mail's own setup uses for each interrupt level. */
+const alertLabels = {
+  quiet: "Immediate deadlines",
+  balanced: "Time-sensitive consequences",
+  proactive: "Early opportunities",
+} as const;
 const expectations = [
   ["tasks", "Tasks keeps working the same way with or without an agent."],
-  ["hand", "Your agent suggests a time for a task. Nothing changes until you say yes."],
+  [
+    "hand",
+    "Your agent suggests a time, a task from Mail or a stale task. Nothing changes until you answer.",
+  ],
   ["check", "Each suggestion is a card. Swipe right to accept or left to skip, then undo."],
 ] as const;
 
@@ -210,6 +219,14 @@ export function TasksUpkeepScreen() {
                   />
                 )}
               </Section>
+              {upkeep.data?.interrupt && (
+                <Section title="Interruptions">
+                  <SectionNote>
+                    {`Tasks uses Mail’s “When to alert me” setting: ${alertLabels[upkeep.data.interrupt]}. Up to ${taskSuggestionLimit[upkeep.data.interrupt]} Tasks ${taskSuggestionLimit[upkeep.data.interrupt] === 1 ? "card waits" : "cards wait"} at once.`}
+                  </SectionNote>
+                  <Action label="Change in Mail" onPress={() => router.push("/mail/managed")} />
+                </Section>
+              )}
             </TasksSetupPage>
           )}
         </View>

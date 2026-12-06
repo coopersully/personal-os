@@ -24,6 +24,8 @@ import type {
   SpecialistRequest,
   SpecialistWorkspace,
   StartGoogleAuthorizationInput,
+  TaskSuggestion,
+  TaskSuggestionInput,
   TodayDashboard,
   TodayPreference,
   TodayPublication,
@@ -541,7 +543,36 @@ export function createApiClient(options: ClientOptions) {
         method: "POST",
       });
     },
-    getTasksHostSetup(): Promise<{ bootstrap: string; schedules: AutomationHostSchedule[] }> {
+    listTaskSuggestions(): Promise<TaskSuggestion[]> {
+      return request("/v1/decisions/task-suggestions");
+    },
+    getTaskSuggestion(id: string): Promise<TaskSuggestion> {
+      return request(`/v1/decisions/task-suggestions/${encodeURIComponent(id)}`);
+    },
+    createTaskSuggestion(input: TaskSuggestionInput): Promise<TaskSuggestion> {
+      return request("/v1/decisions/task-suggestions", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+    answerTaskSuggestion(id: string, choice: "accept" | "decline"): Promise<TaskSuggestion> {
+      return request(`/v1/decisions/task-suggestions/${encodeURIComponent(id)}/answer`, {
+        method: "POST",
+        body: JSON.stringify({ choice }),
+      });
+    },
+    /** The ten-second Undo of a Tasks suggestion answer; see the API route for its guards. */
+    undoTaskSuggestion(id: string): Promise<TaskSuggestion> {
+      return request(`/v1/decisions/task-suggestions/${encodeURIComponent(id)}/undo`, {
+        method: "POST",
+      });
+    },
+    getTasksHostSetup(): Promise<{
+      bootstrap: string;
+      schedules: AutomationHostSchedule[];
+      /** Mail's single interrupt level, which Tasks reuses. Absent for an agent without a grant. */
+      interrupt?: "quiet" | "balanced" | "proactive";
+    }> {
       return request("/v1/task-upkeep/hosts");
     },
     registerTasksHost(

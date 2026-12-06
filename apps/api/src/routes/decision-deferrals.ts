@@ -2,6 +2,7 @@ import {
   type Database,
   financeReviewCases,
   mailRules,
+  taskSuggestions,
   users,
   workspaceDecisionDeferrals,
   workspaceScheduleProposals,
@@ -91,10 +92,24 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
                   )
                   .for("share")
               )[0];
-      if (!row) throw new AppError("not_found", "Decision unavailable.");
+      // A Tasks card may also be a yes/no task suggestion rather than a schedule proposal.
+      const decision =
+        row ??
+        (input.workspace === "tasks"
+          ? (
+              await tx
+                .select({ status: taskSuggestions.status })
+                .from(taskSuggestions)
+                .where(and(eq(taskSuggestions.userId, userId), eq(taskSuggestions.id, input.id)))
+                .for("share")
+            ).map((p) => ({ revision: "1", status: p.status === "pending" ? "open" : "closed" }))[0]
+          : undefined);
+      if (!decision) throw new AppError("not_found", "Decision unavailable.");
       if (
-        String(row.revision) !== input.revision ||
-        ("enabled" in row ? row.enabled || row.declined === row.revision : row.status !== "open")
+        String(decision.revision) !== input.revision ||
+        ("enabled" in decision
+          ? decision.enabled || decision.declined === decision.revision
+          : decision.status !== "open")
       )
         throw new AppError("conflict", "The decision changed.");
       await tx

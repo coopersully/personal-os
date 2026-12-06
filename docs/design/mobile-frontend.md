@@ -785,9 +785,25 @@ uses only synced accounts and asks yes/no questions with nohmi's answer filled i
 found value and never creates one from nothing. The steps, each skipped when there is nothing to
 ask, are:
 
-1. Your accounts, only while the server's source state is awaiting ownership: Yes, mine records
-   the account as individually owned; Shared opens the account to set a share.
-2. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
+1. Connect your accounts, only when nothing is synced. Two plain promises lead: nohmi never sees
+   the bank login (the person signs in on Plaid's screen) and nohmi can't move money (it has no
+   way to pay, transfer or withdraw). A quiet link opens the Finances chapter of the web guide
+   (`/docs/finances/`). Connect accounts runs Plaid Link.
+2. Your accounts: every synced account with its bank logo (Plaid branding, else initials), name,
+   plain kind ("Bank account · checking", "Credit card", "Vault") and balance. Vaults sit indented
+   under the account they live in. Check each one walks every account whose role isn't confirmed
+   or whose ownership is unknown, fixed for the visit so confirming one doesn't move the list.
+3. One account at a time, nohmi's guess preselected: a single "What is it?" (Checking, Savings,
+   Credit card, Retirement, Investing, Loan, or A vault inside another account). A vault reveals
+   "Inside which account?", guessed as the only checking on the same bank connection. A card asks
+   "What's this card for?" with one category or A mix. "This money is yours" includes the account
+   in planning and net worth, and records individual ownership when it was unknown; Shared with
+   someone? opens the account to set a share. Notes for nohmi take tap-to-add suggestions or free
+   text. Going on saves through `PATCH /v1/finances/accounts/:id` (`role`, `parentAccountId`,
+   `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
+   field it touched. A confirmed role sets the account's kind and overrides the provider subtype
+   in the draft.
+4. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
    synced checking balance less bills expected before the next regular payday. Only checking counts
    as spending money. Savings, money market, CD, HSA and bank vaults (Plaid "cash management" on a
    connection that also has checking) are reserves. A cash management account with no checking on
@@ -796,19 +812,18 @@ ask, are:
    no checking balance, no account nohmi can tell is spent from, or more than one currency, it says
    "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
-   right, skip saves nohmi's answers as they are and goes to the plan. With nothing synced the
-   page asks to link a bank instead.
-3. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
+   right, skip saves nohmi's answers as they are and goes to the plan.
+5. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
    Yes, my pay or Not pay, and Fix amount or day.
-4. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
-5. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
+6. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+7. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
-6. Your plan: Period Monthly (the only period plans support), flexible spending from the average
+8. Your plan: Period Monthly (the only period plans support), flexible spending from the average
    of up to three full months (fixable), and the Balanced style: bills first, then flexible
    spending, the rest as a buffer. Approve creates and approves that monthly plan. Without steady
    pay or a full month of spending, or when bills and spending exceed pay, Approve stays disabled
    and the page says why. An existing plan is kept as it is.
-7. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
+9. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
    iOS asks for permission.
 
 Finishing records any unanswered setup question as not known, marks display preferences reviewed

@@ -38,7 +38,7 @@ const h = vi.hoisted(() => ({
   loading: vi.fn(() => "toast"),
   dismiss: vi.fn(),
 }));
-vi.mock("@personal-os/web/expo-host", () => ({
+vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => h.location,
   useRendererNavigate: () => h.navigate,
 }));

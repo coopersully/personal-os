@@ -558,34 +558,59 @@ and the CI desktop matrix still compiles the Windows shell against Vite.
 `pnpm test:pwa-upgrade` (`e2e/check-pwa-upgrade.mjs`) arrives with the NOH-160 worker
 retirement (merged alongside).
 
-### Expo-native browser shell (flagged, NOH-140 steps 1–2)
+### Expo-native browser shell (NOH-140)
 
-Expo-owned routes still render inside the web shell from `apps/web/src/app.tsx`, which costs every
-Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The replacement
-shell lives in `apps/mobile/src/features/shell` behind `EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`, off by
-default, so production keeps the web host until the fallback loader lands.
+Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx`, which cost
+every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The browser
+now opens every document in the Expo-native shell in `apps/mobile/src/features/shell`.
+`EXPO_PUBLIC_NOHMI_EXPO_SHELL=0` at export time is the kill switch: it restores the compatibility
+web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app always keeps the
+compatibility host.
 
-- **Entry.** `_layout.web.tsx` decides once per document: with the flag on, outside the Mac app,
-  and when `shellOwns` the dispatched entry (an `owns` route, `/login`, `/forgot-password`, or a
-  `verifyEmail`/`resetPassword` link), it renders `ExpoBrowserShell`; otherwise the web host.
+- **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
+  canonical, invalid links carry their notice) and renders `ExpoBrowserShell` around the routed
+  `Slot`. Expo Router is the only history owner.
 - **Session gates** (`gate.ts`, `browser-shell.tsx`): a cookie session with the iPhone session's
-  surface (`browser-session.ts`), so features read `useAuth()` unchanged. Sign-in return goes
-  through `signInHref` and `navigationReturnTarget`. Also: verify-email and reset-password
-  screens, account recovery for an unreachable account (and after a failed revalidation on
-  focus), the themed `AppToaster`, the document theme, and the signed-out reset (manager draft,
-  account cache).
+  surface (`browser-session.ts`), so features read `useAuth()` unchanged. Public web pages (`/`,
+  `/signup`, `/downloads`, `/dev/errors`) open without waiting for the account. Signed out, every
+  other location goes to `/login?next=…` through `signInHref`; a signed-in visit to a sign-in
+  screen returns to `navigationReturnTarget(next)` (an Expo route or a web page) or Today. An
+  unfinished account goes to `/setup`. Also: verify-email and reset-password screens, account
+  recovery for an unreachable account (and after a failed revalidation on focus), the themed
+  `AppToaster`, the document theme, and the signed-out reset (manager draft, recovery state and
+  web cache).
 - **Frame** (`shell-frame.tsx`): at 768 px and wider, a rail in iPhone workspace order with
   Messages and Settings, the workspace's page sidebar (the iPhone dock's pages, the Finance
   unread count, Mail Decisions once a steward is active), and the iPhone workspace header as the
-  app bar (switching, search, account). Narrower: the iPhone header and page dock.
-- **Renderer context.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or
-  web components with tooltips, get `RendererContext` from `@personal-os/web/expo-host`: a
-  controlled router over Expo's location whose navigations go through Expo Router.
-- **Handoff.** Registration, setup, unfinished accounts and every location `owns` rejects load a
-  new document in the web host (`handoff.ts`). The step 4 loader replaces this.
+  app bar (switching, search, account). Narrower: the iPhone header and page dock. Every shell
+  navigation goes through `shellNavigate`, which applies the central dispatch before
+  `router.push`/`replace`.
+- **Docked manager** (`manager-pane.tsx`): at 1024 px and wider, the Expo manager conversation is
+  docked beside the routed screen, outside the `Slot`, so its draft and scroll position survive
+  workspace changes. The app-bar toggle hides or shows it and remembers the choice under the web
+  shell's `agent-chat-hidden` key; narrower, the toggle opens `/messages`. The conversation
+  screens themselves (`/messages`, `*/messages`) show no pane. While it is open,
+  `ManagerPaneVisibility` lets Today leave its decision preview to the pane.
+- **Web fallback.** A location `owns` rejects renders `@personal-os/web/expo-host` loaded with
+  `import()` on first use, so its code stays out of the Expo route bundles. The web host gets a
+  controlled location (`router` prop: Expo's location in, every navigation out through
+  `shellNavigate`), so back/forward, reloads and sign-in return work across the boundary. It
+  keeps one web query client per account (cleared when the account ends or changes), reports its
+  own sign-out back to the shell's session, and shows the same Expo conversation in its manager
+  pane.
+- **Entry preload** (`route-preload.tsx`, `web-host-loader.ts`): while the session check runs,
+  the shell starts loading the entry's route modules (the navigator's focused path) or, for a web
+  entry, the web host. Otherwise the route module would start loading only once the account
+  opens, and React's 300 ms Suspense fallback throttle would hold the screen back after it
+  arrives. Every caller reaches the web host through `loadWebHost()`, never a static import, so
+  Metro keeps it out of `__common`.
+- **Renderer entry.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or web
+  components with tooltips, get `RendererContext` from the light `@personal-os/web/renderer`
+  entry (controlled router, `TooltipProvider` and the web CSS). It never imports `web-root`.
 
-Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
-and for the flagged shell `PERSONAL_OS_E2E_RENDERER=expo-export EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`.
+Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`
+and `PERSONAL_OS_E2E_RENDERER=expo-export`. `e2e/release-host-journey.spec.ts` covers sign-in
+return, the Settings fallback (direct entry, reload, back to an Expo route) and sign-out.
 
 ## Remaining phases
 

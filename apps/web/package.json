@@ -8,6 +8,10 @@
       "types": "./types/expo-host.d.ts",
       "default": "./src/expo-host.tsx"
     },
+    "./renderer": {
+      "types": "./types/renderer.d.ts",
+      "default": "./src/renderer.tsx"
+    },
     "./dashboard-ui": {
       "types": "./types/dashboard-ui.d.ts",
       "default": "./src/components/dashboard-ui.tsx"

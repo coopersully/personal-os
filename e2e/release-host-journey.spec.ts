@@ -4,8 +4,9 @@ import { immutableCacheControl } from "./export-host.js";
 import { renderer } from "./renderer.js";
 
 // Runs under every renderer: PERSONAL_OS_E2E_RENDERER=vite (default) or expo-export.
-const account = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
-if (!account) throw new Error("The demo-full QA fixture is required.");
+const fixture = qaFixtureAccounts.find((candidate) => candidate.key === "demo-full");
+if (!fixture) throw new Error("The demo-full QA fixture is required.");
+const account = fixture;
 const directLink = "/settings?page=security";
 
 async function signedIn(page: Page): Promise<boolean> {
@@ -18,17 +19,22 @@ async function expectToday(page: Page) {
   await expect(
     renderer === "vite"
       ? page.getByRole("heading", { name: "up next" })
-      : page.locator(".expo-workspace-content").getByRole("button", { name: "Cards", exact: true }),
+      : page.getByRole("button", { name: "Cards", exact: true }).first(),
   ).toBeVisible({ timeout: 30_000 });
+}
+
+async function signIn(page: Page) {
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await page.getByLabel("Email", { exact: true }).fill(account.email);
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  // The web sign-in says "Log in"; the Expo-native shell uses the iPhone's "Sign in".
+  await page.getByRole("button", { name: /^(Log in|Sign in)$/ }).click();
 }
 
 test("signs in, opens Today, reloads a direct link and signs out", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/login");
-  await expect(page.getByLabel("Email", { exact: true })).toBeVisible({ timeout: 60_000 });
-  await page.getByLabel("Email", { exact: true }).fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await signIn(page);
   await expectToday(page);
   expect(await signedIn(page)).toBe(true);
 
@@ -40,6 +46,21 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
   await expect(page).toHaveURL(/\/settings\?page=security$/);
   await expect(logOut).toBeVisible();
 
+  // The Settings web page hands back to an Expo route in the same document, and history moves
+  // between the two (the Expo-native shell's web fallback shares Expo Router's history).
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("link", { name: /^today/i })
+    .click();
+  await expectToday(page);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings\?page=security$/);
+  await expect(logOut).toBeVisible({ timeout: 30_000 });
+  await page.goForward();
+  await expectToday(page);
+  await page.goBack();
+  await expect(logOut).toBeVisible({ timeout: 30_000 });
+
   await logOut.click();
   await page
     .getByRole("dialog", { name: "Log out?" })
@@ -49,6 +70,20 @@ test("signs in, opens Today, reloads a direct link and signs out", async ({ page
   await expect.poll(() => signedIn(page)).toBe(false);
   await page.goto(directLink);
   await expect(page).toHaveURL(/\/login\?next=/);
+});
+
+test("returns to the requested page after signing in", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/tasks?view=all");
+  await expect(page).toHaveURL(/\/login\?next=%2Ftasks%3Fview%3Dall$/, { timeout: 60_000 });
+  await signIn(page);
+  await expect(page).toHaveURL(/\/tasks\?view=all$/, { timeout: 30_000 });
+  expect(await signedIn(page)).toBe(true);
+  // A signed-in visit to a web-only page opens it directly, and a reload keeps it.
+  await page.goto("/settings?page=profile");
+  await expect(page).toHaveURL(/\/settings\?page=profile$/);
+  await page.reload();
+  await expect(page).toHaveURL(/\/settings\?page=profile$/);
 });
 
 test("export host applies production caching, MIME and missing-asset rules", async ({

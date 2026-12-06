@@ -1,7 +1,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { MailDestination } from "@personal-os/client-features/navigation";
 import { mailThreadSummarySchema } from "@personal-os/domain";
-import { RendererLink, useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
+import { RendererLink, useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { ActivityIndicator, Text, View } from "react-native";

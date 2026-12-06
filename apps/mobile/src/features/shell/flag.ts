@@ -1,7 +1,7 @@
 /**
- * The Expo-native browser shell (NOH-140 steps 1–2), off by default. With it on, a document
- * whose entry location the shell owns renders the session gates, rail, app bar and dock in
- * React Native Web instead of the web shell from `apps/web/src/app.tsx`. Step 4 (the fallback
- * loader) turns it on once web fallbacks load lazily.
+ * The Expo-native browser shell (NOH-140), on by default. It renders the session gates, rail,
+ * app bar, dock and docked manager in React Native Web, and loads the web host on demand only
+ * for locations Expo does not own. Kill switch: build with `EXPO_PUBLIC_NOHMI_EXPO_SHELL=0` to
+ * return every document to the compatibility web host (the web shell around Expo routes).
  */
-export const expoNativeShell = process.env.EXPO_PUBLIC_NOHMI_EXPO_SHELL === "1";
+export const expoNativeShell = process.env.EXPO_PUBLIC_NOHMI_EXPO_SHELL !== "0";

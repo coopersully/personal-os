@@ -15,7 +15,7 @@ import { toast } from "sonner-native";
 import { useTheme } from "../../theme";
 import { SignIn } from "../auth/sign-in";
 import type { BrowserSession } from "./browser-session";
-import { handOff } from "./handoff";
+import { shellNavigate } from "./navigate";
 
 /** The full-screen frame of every session screen: the nohmi wordmark over one short form. */
 function SessionFrame({
@@ -138,7 +138,7 @@ export function ShellSignIn() {
       <Pressable
         accessibilityRole="link"
         accessibilityLabel="Have an invite? Create an account"
-        onPress={() => handOff(`/signup${window.location.search}`, { push: true })}
+        onPress={() => shellNavigate(`/signup${window.location.search}`)}
         style={styles.footer}
       >
         <Text style={{ color: t.secondary }}>Have an invite? Create an account</Text>

@@ -44,6 +44,9 @@ vi.mock("expo-router", () => ({
   Slot: () => <main>routed workspace</main>,
   router: { replace: h.replace },
 }));
+vi.mock("../features/shell/route-preload", () => ({
+  RoutePreload: () => <span data-testid="route preload" />,
+}));
 vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
@@ -86,9 +89,11 @@ vi.mock("../features/manager/conversation", () => ({
   ManagerConversation: ({ embedded }: { embedded: boolean }) =>
     embedded ? <aside>account manager</aside> : null,
 }));
+vi.mock("@personal-os/web/renderer", () => ({
+  useRendererLocation: () => h.location,
+}));
 vi.mock("@personal-os/web/expo-host", () => ({
   expoRendererTransport: () => ({ origin: "http://localhost", fetch: vi.fn() }),
-  useRendererLocation: () => h.location,
   ExpoWebHost: ({ workspace }: { workspace: ExpoWorkspace }) => {
     h.host = workspace;
     return (
@@ -105,6 +110,14 @@ vi.mock("@personal-os/web/expo-host", () => ({
     );
   },
 }));
+/** The kill-switched layout: the compatibility web host, loaded on demand. */
+const Compat = () => <WebRootLayout nativeShell={false} />;
+async function renderCompat() {
+  const view = render(<Compat />);
+  await screen.findByText("shared web ui");
+  return view;
+}
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
@@ -115,8 +128,8 @@ afterEach(() => {
   h.path = "/tasks";
 });
 
-it("keeps the shared web shell inside the Expo navigator", () => {
-  render(<WebRootLayout />);
+it("keeps the shared web shell inside the Expo navigator", async () => {
+  await renderCompat();
   expect(within(screen.getByTestId("expo-navigator")).getByText("shared web ui")).toHaveTextContent(
     "shared web ui",
   );
@@ -131,8 +144,8 @@ it("keeps Expo Router's unmatched screen on native", () => {
   expect(NativeNotFound).toBe(Unmatched);
 });
 
-it("routes supported bookmarks into Expo and leaves unsupported query views with their original renderer", () => {
-  render(<WebRootLayout />);
+it("routes supported bookmarks into Expo and leaves unsupported query views with their original renderer", async () => {
+  await renderCompat();
   for (const [path, search] of [
     ["/today", ""],
     ["/calendar", "?view=agenda"],
@@ -152,8 +165,8 @@ it("routes supported bookmarks into Expo and leaves unsupported query views with
   h.host?.enter("/tasks?view=all#next");
   expect(h.replace).toHaveBeenCalledWith("/tasks?view=all#next");
 });
-it("opens an aliased web address on its Expo screen, from another path or the same one (NOH-163)", () => {
-  const view = render(<WebRootLayout />);
+it("opens an aliased web address on its Expo screen, from another path or the same one (NOH-163)", async () => {
+  const view = await renderCompat();
   const id = "10000000-0000-4000-8000-000000000001";
   expect(h.host?.owns("/finances/activity", "")).toBe(true);
   expect(h.host?.owns("/finances", `?review=finance-contextual:${id}`)).toBe(true);
@@ -168,85 +181,85 @@ it("opens an aliased web address on its Expo screen, from another path or the sa
   // with the fragment of the same window entry.
   window.history.replaceState(null, "", "/tasks?review=open#top");
   h.location = { pathname: "/tasks", search: "?review=open" };
-  view.rerender(<WebRootLayout />);
+  view.rerender(<Compat />);
   expect(h.replace).toHaveBeenCalledExactlyOnceWith("/tasks/decisions#top");
   h.replace.mockClear();
   // Once Expo shows the screen, nothing repeats.
   h.path = "/tasks/decisions";
-  view.rerender(<WebRootLayout />);
+  view.rerender(<Compat />);
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("never replaces a window entry newer than the aliased location (NOH-163)", () => {
+it("never replaces a window entry newer than the aliased location (NOH-163)", async () => {
   // The window has moved on to a newer entry before the renderer location caught up.
   window.history.replaceState(null, "", "/tasks?view=all#later");
   h.location = { pathname: "/mail", search: "?review=open" };
-  const view = render(<WebRootLayout />);
+  const view = await renderCompat();
   expect(h.replace).not.toHaveBeenCalled();
   // Once the renderer reaches the newer entry, it has no alias and nothing is replaced.
   h.location = { pathname: "/tasks", search: "?view=all" };
-  view.rerender(<WebRootLayout />);
+  view.rerender(<Compat />);
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("unmounts an inactive leaf without dropping the shared manager, preserves nested navigators, and clears the old account cache", () => {
-  const rendered = render(<WebRootLayout />);
+it("unmounts an inactive leaf without dropping the shared manager, preserves nested navigators, and clears the old account cache", async () => {
+  const rendered = await renderCompat();
   expect(screen.getByText("routed workspace")).toBeVisible();
   expect(screen.getByText("account manager")).toBeVisible();
   h.active = false;
-  rendered.rerender(<WebRootLayout />);
+  rendered.rerender(<Compat />);
   expect(screen.queryByText("routed workspace")).toBeNull();
   expect(screen.getByText("account manager")).toBeVisible();
   h.name = "(workspaces)";
-  rendered.rerender(<WebRootLayout />);
+  rendered.rerender(<Compat />);
   expect(screen.getByText("routed workspace")).toBeVisible();
   h.owner = "next";
-  rendered.rerender(<WebRootLayout />);
+  rendered.rerender(<Compat />);
   expect(h.clear).toHaveBeenCalled();
   h.active = true;
   h.owner = "demo";
   h.name = "tasks";
 });
 
-it("normalizes the entry link through the central dispatch and keeps the notice for the signed-in toaster", () => {
+it("normalizes the entry link through the central dispatch and keeps the notice for the signed-in toaster", async () => {
   window.history.replaceState(null, "", "/settings?section=security#sessions");
-  const legacy = render(<WebRootLayout />);
+  const legacy = await renderCompat();
   expect(h.replace).toHaveBeenCalledWith("/settings?page=security#sessions");
   expect(h.toast).not.toHaveBeenCalled();
   legacy.unmount();
   h.replace.mockClear();
 
   window.history.replaceState(null, "", "/tasks?task=not-an-id");
-  const invalid = render(<WebRootLayout />);
+  const invalid = await renderCompat();
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(h.toast).toHaveBeenCalledTimes(1);
   expect(h.toast).toHaveBeenCalledWith("Open link", "This link can’t be opened in nohmi.");
   // A later account in the same document does not repeat the entry notice.
   h.owner = "next";
-  invalid.rerender(<WebRootLayout />);
+  invalid.rerender(<Compat />);
   expect(h.toast).toHaveBeenCalledTimes(1);
   h.owner = "demo";
   invalid.unmount();
   h.replace.mockClear();
 
   window.history.replaceState(null, "", "/today");
-  render(<WebRootLayout />);
+  await renderCompat();
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("keeps Expo screen addresses this host serves", () => {
+it("keeps Expo screen addresses this host serves", async () => {
   const route = taskEditorRoute({
     kind: "task",
     id: "10000000-0000-4000-8000-000000000001",
     origin: { view: "today" },
   });
   window.history.replaceState(null, "", `${route.pathname}?${new URLSearchParams(route.params)}`);
-  render(<WebRootLayout />);
+  await renderCompat();
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("binds the browser account's cache to the shared client session", () => {
-  const view = render(<WebRootLayout />);
+it("binds the browser account's cache to the shared client session", async () => {
+  const view = await renderCompat();
   const session = queryClientSession(h.clients[0] as QueryClient);
   expect(session?.state()).toMatchObject({
     status: "active",
@@ -256,48 +269,53 @@ it("binds the browser account's cache to the shared client session", () => {
   expect(session?.state()).toMatchObject({ status: "ended", reason: "signed_out" });
 });
 
-it("keeps the web host while the Expo-native shell flag is off (default)", () => {
+it("keeps the web host behind the kill switch", async () => {
   window.history.replaceState(null, "", "/tasks");
-  render(<WebRootLayout />);
-  expect(screen.getByText("shared web ui")).toBeInTheDocument();
+  await renderCompat();
   expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
 });
 
-it("renders the Expo-native shell for a document it owns once the flag is on", () => {
-  for (const entry of ["/tasks?view=all", "/today", "/login?next=%2Ftasks", "/?verifyEmail=x"]) {
+it("opens every document in the Expo-native shell by default, Expo route or web page", () => {
+  for (const entry of [
+    "/tasks?view=all",
+    "/today",
+    "/login?next=%2Ftasks",
+    "/?verifyEmail=x",
+    "/settings?page=security",
+    "/",
+    "/signup",
+    "/setup",
+  ]) {
     window.history.replaceState(null, "", entry);
-    const view = render(<WebRootLayout nativeShell />);
+    const view = render(<WebRootLayout />);
     const shell = screen.getByRole("region", { name: "expo shell" });
     expect(shell).toHaveAttribute("data-href", entry);
     expect(within(shell).getByText("routed workspace")).toBeInTheDocument();
+    // An Expo entry preloads its route modules; a web entry preloads the web host instead.
+    expect(screen.queryByTestId("route preload") !== null).toBe(
+      entry === "/tasks?view=all" || entry === "/today",
+    );
     expect(screen.queryByText("shared web ui")).toBeNull();
     view.unmount();
   }
 });
 
-it("normalizes a legacy entry before the shell decides, and keeps web-only documents in the web host", () => {
+it("normalizes a legacy entry before the shell decides", () => {
   window.history.replaceState(null, "", "/tasks?review=open");
-  const view = render(<WebRootLayout nativeShell />);
+  render(<WebRootLayout />);
   expect(screen.getByRole("region", { name: "expo shell" })).toHaveAttribute(
     "data-replace",
     "true",
   );
-  view.unmount();
-  for (const entry of ["/settings", "/", "/signup", "/setup", "/goals"]) {
-    window.history.replaceState(null, "", entry);
-    const web = render(<WebRootLayout nativeShell />);
-    expect(screen.getByText("shared web ui")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
-    web.unmount();
-  }
 });
 
-it("keeps the Mac app on the web host even with the shell flag on", () => {
+it("keeps the Mac app on the compatibility web host", async () => {
   window.history.replaceState(null, "", "/tasks");
   Object.assign(window, { __TAURI_INTERNALS__: {} });
   try {
-    render(<WebRootLayout nativeShell />);
-    expect(screen.getByText("shared web ui")).toBeInTheDocument();
+    render(<WebRootLayout />);
+    expect(await screen.findByText("shared web ui")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
   } finally {
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   }

@@ -61,7 +61,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../../theme", () => ({ spacing: { page: 16, xs: 4 }, useTheme: () => ({}) }));
-vi.mock("@personal-os/web/expo-host", () => ({
+vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => ({ pathname: "/mail", search: h.search }),
   useRendererNavigate: () => h.navigate,
   RendererLink: ({ to, children }: PropsWithChildren<{ to: string }>) => (

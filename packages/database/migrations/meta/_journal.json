@@ -29,6 +29,13 @@
       "when": 1796598617857,
       "tag": "0171_mail_rule_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796599718309,
+      "tag": "0172_mail_sender_screens",
+      "breakpoints": true
     }
   ]
 }

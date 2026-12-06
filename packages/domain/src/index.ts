@@ -40,6 +40,7 @@ export * from "./mail.js";
 export * from "./mail-managed.js";
 export { managedReplyText } from "./mail-reply-text.js";
 export * from "./mail-rules.js";
+export * from "./mail-screening.js";
 export * from "./mail-stewardship.js";
 export * from "./maintenance.js";
 export * from "./native-push.js";

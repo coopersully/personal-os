@@ -7,6 +7,7 @@ import {
   isoDateTimeSchema,
   mailboxRoleSchema,
   mailRuleSchema,
+  mailSenderDecisionSchema,
   updateMailThreadInputSchema,
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
@@ -198,6 +199,57 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "Keep mail in inbox",
     },
     async ({ id: threadId, kept }) => apiResult(() => api.keepMailInInbox(threadId, kept)),
+  );
+  server.registerTool(
+    "get_mail_sender_screening",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.",
+      inputSchema: z.object({}),
+      title: "Get mail sender screening",
+    },
+    async () => apiResult(() => api.getMailSenderScreening()),
+  );
+  server.registerTool(
+    "list_screened_mail_senders",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox; their mail is not deleted.",
+      inputSchema: z.object({}),
+      title: "List screened mail senders",
+    },
+    async () => apiResult(() => api.listScreenedMailSenders()),
+  );
+  server.registerTool(
+    "screen_mail_sender",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Answer the new-sender card for an address: allowed lets them into the inbox, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Record only what the user decided.",
+      inputSchema: z.object({
+        address: z.email(),
+        decision: mailSenderDecisionSchema.nullable(),
+      }),
+      title: "Screen mail sender",
+    },
+    async ({ address, decision }) => apiResult(() => api.screenMailSender(address, decision)),
   );
   server.registerTool(
     "snooze_mail",

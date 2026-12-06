@@ -12,6 +12,7 @@ import {
   mailRuleOverrides,
   mailRules,
   mailRuleWorkItems,
+  mailSenderScreens,
   mailSnoozes,
   mailThreads,
   managedMailDecisions,
@@ -31,10 +32,13 @@ import type {
   MailRule,
   MailRulePreview,
   MailRuleSummary,
+  MailScreenedSender,
+  MailSenderScreening,
   MailSetupContext,
   MailSummaryCursor,
   MailThread,
   PreviewMailRuleInput,
+  ScreenMailSenderInput,
   SendMailDraftInput,
   UpdateMailDraftInput,
   UpdateMailRuleInput,
@@ -47,6 +51,7 @@ import {
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
   MAIL_RULE_RETURN_AFTER_DAYS,
   MAIL_RULE_WAITING_WINDOW_DAYS,
+  MAIL_SCREENING_WINDOW_DAYS,
   mailProfilePreferencesSchema,
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
@@ -613,6 +618,14 @@ export function createMailService({
     // provider, and a conversation the person kept in the inbox is never filed again.
     const filed = sql`(${ruleFiledSql(userId)})`;
     if (query.rules === "filed") conditions.push(filed);
+    // A sender the person screened out stays out of both rule views; their mail is not deleted.
+    if (query.rules && !query.query)
+      conditions.push(sql`not exists (
+        select 1 from ${mailSenderScreens}
+        where ${mailSenderScreens.userId} = ${userId}
+          and ${mailSenderScreens.address} = lower(${mailThreads.from}->>'address')
+          and ${mailSenderScreens.decision} = 'blocked'
+      )`);
     if (query.rules === "sorted" && !query.query && !query.listId)
       conditions.push(sql`not ${filed}`);
     if (query.mailboxRole) {
@@ -687,6 +700,112 @@ export function createMailService({
         ]),
       ]);
       return { filedToday, needReply, waiting };
+    },
+    /**
+     * New senders waiting for the yes/no card: inbox mail from a person (not a machine address)
+     * whose first message arrived within the screening window, whom the person has never
+     * written to and has not answered yet. Newest first.
+     */
+    async senderScreening(userId: string): Promise<MailSenderScreening> {
+      const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
+      const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
+      const sender = sql`lower(${mailThreads.from}->>'address')`;
+      const rows = await db
+        .select({
+          from: mailThreads.from,
+          id: mailThreads.id,
+          receivedAt: mailThreads.receivedAt,
+          snippet: mailThreads.snippet,
+          subject: mailThreads.subject,
+        })
+        .from(mailThreads)
+        .where(
+          and(
+            ...inbox,
+            gte(mailThreads.receivedAt, since),
+            sql`${sender} <> ''`,
+            sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
+            sql`not exists (
+              select 1 from ${calendarAccounts} own
+              where own.user_id = ${userId} and lower(own.email) = ${sender}
+            )`,
+            sql`not exists (
+              select 1 from ${mailSenderScreens}
+              where ${mailSenderScreens.userId} = ${userId}
+                and ${mailSenderScreens.address} = ${sender}
+            )`,
+            sql`not exists (
+              select 1 from mail_threads earlier
+              where earlier.user_id = ${userId}
+                and lower(earlier.from_address->>'address') = ${sender}
+                and earlier.received_at < ${since}
+            )`,
+            // Anyone the person has written to, from any connected account, is never screened.
+            sql`not exists (
+              select 1 from mail_messages sent
+              join mail_threads sent_thread on sent_thread.id = sent.thread_id
+              join calendar_accounts own on own.id = sent_thread.account_id
+              where sent_thread.user_id = ${userId}
+                and lower(sent.from_address->>'address') = lower(own.email)
+                and exists (
+                  select 1 from jsonb_array_elements(sent.to_addresses || sent.cc_addresses) recipient
+                  where lower(recipient->>'address') = ${sender}
+                )
+            )`,
+          ),
+        )
+        .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
+        .limit(500);
+      const newest = new Map<string, (typeof rows)[number]>();
+      for (const row of rows) {
+        const address = row.from.address.trim().toLowerCase();
+        if (!newest.has(address)) newest.set(address, row);
+      }
+      const [first] = newest.entries();
+      return {
+        next: first
+          ? {
+              address: first[0],
+              name: first[1].from.name?.trim() || null,
+              receivedAt: first[1].receivedAt.toISOString(),
+              snippet: first[1].snippet,
+              subject: first[1].subject,
+              threadId: first[1].id,
+            }
+          : null,
+        pending: newest.size,
+      };
+    },
+    /** Records the card's answer, or clears it so the sender is treated as new again. */
+    async screenSender(userId: string, input: ScreenMailSenderInput) {
+      if (input.decision === null)
+        await db
+          .delete(mailSenderScreens)
+          .where(
+            and(eq(mailSenderScreens.userId, userId), eq(mailSenderScreens.address, input.address)),
+          );
+      else
+        await db
+          .insert(mailSenderScreens)
+          .values({ address: input.address, decidedAt: now(), decision: input.decision, userId })
+          .onConflictDoUpdate({
+            set: { decidedAt: now(), decision: input.decision },
+            target: [mailSenderScreens.userId, mailSenderScreens.address],
+          });
+      return { address: input.address, decision: input.decision };
+    },
+    /** Every answered sender, newest answer first, so settings can reverse one. */
+    async screenedSenders(userId: string): Promise<MailScreenedSender[]> {
+      const rows = await db
+        .select()
+        .from(mailSenderScreens)
+        .where(eq(mailSenderScreens.userId, userId))
+        .orderBy(desc(mailSenderScreens.decidedAt), asc(mailSenderScreens.address));
+      return rows.map((row) => ({
+        address: row.address,
+        decidedAt: row.decidedAt.toISOString(),
+        decision: row.decision,
+      }));
     },
     /** Keeps a conversation out of the rules' reach, or lets the rules file it again. */
     async keepInInbox(userId: string, threadId: string, input: KeepMailInInboxInput) {

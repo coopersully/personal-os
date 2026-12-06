@@ -11,6 +11,7 @@ import {
   mailThreadSummarySchema,
   previewMailRuleInputSchema,
   reconcileMailDraftInputSchema,
+  screenMailSenderInputSchema,
   sendMailDraftInputSchema,
   updateMailDraftInputSchema,
   updateMailRuleInputSchema,
@@ -255,6 +256,21 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
     context.header("Cache-Control", "no-store");
     return context.json({ summary: await mail.ruleSummary(context.get("principal").userId) });
   });
+  app.get("/v1/mail/senders/screening", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ screening: await mail.senderScreening(context.get("principal").userId) });
+  });
+  app.get("/v1/mail/senders/screened", requireScope("mail:read"), async (context) =>
+    context.json({ senders: await mail.screenedSenders(context.get("principal").userId) }),
+  );
+  app.put("/v1/mail/senders/screen", async (context) =>
+    context.json({
+      result: await mail.screenSender(
+        context.get("principal").userId,
+        await parseBody(context, screenMailSenderInputSchema),
+      ),
+    }),
+  );
   app.post("/v1/mail/threads/:id/keep-in-inbox", async (context) =>
     context.json({
       result: await mail.keepInInbox(

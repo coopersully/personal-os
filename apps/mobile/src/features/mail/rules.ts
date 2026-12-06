@@ -1,7 +1,8 @@
-import type { MailThreadSummary } from "@personal-os/domain";
+import type { MailSenderDecision, MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner-native";
 import { actionToast } from "../../components/action-toast";
+import { useAuth } from "../auth/context";
 import { useMail } from "./data";
 
 /** The chip that lists what the plain rules filed out of the inbox. */
@@ -61,4 +62,95 @@ export function useKeepInInbox() {
     await refresh();
   }
   return (thread: MailThreadSummary) => change(thread, true);
+}
+
+export const mailSenderScreeningKey = (owner?: string) =>
+  ["mail", owner, "sender-screening"] as const;
+
+/** The newest new sender waiting for the yes/no card. Works with no agent connected. */
+export function useMailSenderScreening(enabled: boolean) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: mailSenderScreeningKey(owner),
+    queryFn: () => api.getMailSenderScreening(),
+    enabled: !!owner && enabled,
+    meta: { scopedReadFeedback: true },
+  });
+}
+
+/**
+ * Answers the new-sender card with one Sonner toast and a ten-second Undo that clears the answer,
+ * so the card comes back. `onSettled` lets a settings list refresh after a change.
+ */
+export function useScreenSender() {
+  const { session, state } = useAuth();
+  const owner = state.user?.id;
+  const epoch = session.epoch();
+  const cache = useQueryClient();
+  // Settings lists answered senders under its own key; refresh both views of the same record.
+  const refresh = () =>
+    Promise.all([
+      cache.invalidateQueries({ queryKey: ["mail", owner] }),
+      cache.invalidateQueries({ queryKey: ["settings", owner] }),
+    ]);
+  async function answer(
+    address: string,
+    decision: MailSenderDecision | null,
+    previous: MailSenderDecision | null,
+    undoable: boolean,
+  ) {
+    const copy = {
+      allowed: {
+        pending: "Letting them in",
+        done: "Sender let in",
+        failed: "Couldn’t let them in",
+      },
+      blocked: {
+        pending: "Screening out",
+        done: "Sender screened out",
+        failed: "Couldn’t screen them out",
+      },
+      none: { pending: "Undoing", done: "Answer undone", failed: "Couldn’t undo" },
+    }[decision ?? "none"];
+    // A change started in one signed-in session never reports into, or undoes in, another.
+    if (!owner || epoch !== session.epoch()) return;
+    const id = toast.loading(copy.pending);
+    try {
+      await session.api().screenMailSender(address, decision);
+      if (epoch !== session.epoch()) {
+        toast.dismiss(id);
+        return;
+      }
+    } catch {
+      toast.dismiss(id);
+      if (epoch !== session.epoch()) return;
+      actionToast(copy.failed).error("Nothing changed. Try again.");
+      return;
+    }
+    let undone = false;
+    toast.success(copy.done, {
+      id,
+      description:
+        decision === "blocked" ? `Mail from ${address} stays out of your inbox.` : undefined,
+      ...(undoable
+        ? {
+            duration: 10_000,
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone) return;
+                undone = true;
+                void answer(address, previous, decision, false);
+              },
+            },
+          }
+        : {}),
+    });
+    await refresh();
+  }
+  return (
+    address: string,
+    decision: MailSenderDecision | null,
+    previous: MailSenderDecision | null = null,
+  ) => answer(address, decision, previous, true);
 }

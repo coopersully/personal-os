@@ -1509,6 +1509,24 @@ export const mailRuleOverrides = pgTable(
   (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
 );
 
+/** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */
+export const mailSenderScreens = pgTable(
+  "mail_sender_screens",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    decision: text("decision").$type<"allowed" | "blocked">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.address] }),
+    check("mail_sender_screens_decision_check", sql`${table.decision} in ('allowed', 'blocked')`),
+  ],
+);
+
 export const mailRules = pgTable(
   "mail_rules",
   {

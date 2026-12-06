@@ -2147,6 +2147,23 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/mail/senders/screening": {
+        get: {
+          security,
+          responses: { 200: { description: "Newest new sender waiting for a yes/no answer" } },
+        },
+      },
+      "/v1/mail/senders/screened": {
+        get: { security, responses: { 200: { description: "Answered senders, newest first" } } },
+      },
+      "/v1/mail/senders/screen": {
+        put: {
+          security,
+          responses: {
+            200: { description: "Sender let in, screened out, or returned to unanswered" },
+          },
+        },
+      },
       "/v1/mail/threads/{id}/keep-in-inbox": {
         post: {
           security,

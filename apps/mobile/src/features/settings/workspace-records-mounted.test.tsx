@@ -242,6 +242,7 @@ beforeEach(() => {
   });
   const api = {
     listMailRules: h.listRules,
+    listScreenedMailSenders: async () => [],
     listCalendars: h.listCalendars,
     updateMailRule: h.updateRule,
     setCalendarSelected: h.selectCalendar,
@@ -561,4 +562,38 @@ it("shows a read-only provider calendar without fabricated source details or loc
   expect(screen.getByText(/Source.*google/i)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
   expect(h.deleteCalendar).not.toHaveBeenCalled();
+});
+
+it("reverses a screened-out sender from Mail settings with one toast and Undo", async () => {
+  h.route = "mail";
+  const screenSender = vi.fn(async (address: string, decision: string | null) => ({
+    address,
+    decision,
+  }));
+  const base = h.apis["owner-a"] as Record<string, unknown>;
+  h.apis = {
+    "owner-a": {
+      ...base,
+      listScreenedMailSenders: async () => [
+        { address: "pat@new.example", decision: "blocked", decidedAt: "2026-12-01T12:00:00.000Z" },
+      ],
+      screenMailSender: screenSender,
+    },
+  };
+  render(app());
+  fireEvent.click(await screen.findByRole("button", { name: "Let in pat@new.example" }));
+  await waitFor(() => expect(screenSender).toHaveBeenCalledWith("pat@new.example", "allowed"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Sender let in",
+      expect.objectContaining({
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    ),
+  );
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick: () => void } }];
+  options.action.onClick();
+  await waitFor(() => expect(screenSender).toHaveBeenLastCalledWith("pat@new.example", "blocked"));
+  expect(screen.queryByText("Sender let in")).not.toBeInTheDocument();
 });

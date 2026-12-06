@@ -2,6 +2,7 @@ import {
   auditEvents,
   type Database,
   financeAccounts,
+  financeCategories,
   financeIncomeStreams,
   financeProfileVersions,
   financeRecurringObligations,
@@ -75,6 +76,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             accountId: financeTransactions.accountId,
             amount: financeTransactions.amount,
             category: financeTransactions.category,
+            categoryId: financeTransactions.categoryId,
             categorySource: financeTransactions.categorySource,
             direction: financeTransactions.direction,
             merchant: financeTransactions.merchant,
@@ -137,6 +139,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         date: row.transactionDate,
       });
     }
+    const categoryNames = new Map(
+      (
+        await tx
+          .select({ id: financeCategories.id, name: financeCategories.name })
+          .from(financeCategories)
+          .where(eq(financeCategories.userId, userId))
+      ).map((row) => [row.id, row.name]),
+    );
     return projectFinanceSetupDraft({
       asOf,
       incomeStreams: streams.map((row) => ({
@@ -180,6 +190,8 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           amountCents: row.amount,
           merchant: row.merchant,
           merchantId: row.merchantId,
+          categoryId: row.categoryId,
+          categoryName: row.categoryId ? (categoryNames.get(row.categoryId) ?? null) : null,
           notSpending: cardPayments.has(row.id),
         })),
       notSpending,

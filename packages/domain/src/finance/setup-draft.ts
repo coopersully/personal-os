@@ -113,6 +113,23 @@ export const financeSetupDraftSchema = z
         /** Average monthly spending outside bills over `basisMonths` full months. */
         flexibleMonthlyCents: centsSchema.nullable(),
         basisMonths: z.number().int().nonnegative(),
+        /**
+         * Average monthly spending per category over the same months, split into bill payments
+         * and everything else. A budget allocation needs a category, so these weights decide how
+         * the confirmed totals are spread. Uncategorized spending has no row here.
+         */
+        categories: z
+          .array(
+            z
+              .object({
+                categoryId: idSchema,
+                name: z.string().min(1).max(240),
+                billsMonthlyCents: centsSchema,
+                flexibleMonthlyCents: centsSchema,
+              })
+              .strict(),
+          )
+          .max(200),
       })
       .strict(),
   })
@@ -216,6 +233,8 @@ export interface FinanceSetupDraftInput {
     amountCents: number;
     merchant: string;
     merchantId: string | null;
+    categoryId?: string | null;
+    categoryName?: string | null;
     notSpending: boolean;
   }[];
   notSpending: readonly z.infer<typeof financeSetupNotSpendingSchema>[];
@@ -377,15 +396,44 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       if (start < earliest) break;
       fullMonths.push(start);
     }
-  const flexibleTotal = input.expenses
-    .filter(
-      (row) =>
-        !row.notSpending &&
-        fullMonths.includes(monthStart(row.date)) &&
-        !(row.merchantId && billMerchantIds.has(row.merchantId)) &&
-        !billMerchants.has(row.merchant.toLowerCase()),
-    )
+  const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
+    Boolean(row.merchantId && billMerchantIds.has(row.merchantId)) ||
+    billMerchants.has(row.merchant.toLowerCase());
+  const basis = input.expenses.filter(
+    (row) => !row.notSpending && fullMonths.includes(monthStart(row.date)),
+  );
+  const flexibleTotal = basis
+    .filter((row) => !isBill(row))
     .reduce((sum, row) => sum + row.amountCents, 0);
+  const byCategory = new Map<string, { name: string; bills: number; flexible: number }>();
+  for (const row of basis) {
+    if (!row.categoryId || !row.categoryName) continue;
+    const entry = byCategory.get(row.categoryId) ?? {
+      name: row.categoryName,
+      bills: 0,
+      flexible: 0,
+    };
+    if (isBill(row)) entry.bills += row.amountCents;
+    else entry.flexible += row.amountCents;
+    byCategory.set(row.categoryId, entry);
+  }
+  const categories = fullMonths.length
+    ? [...byCategory.entries()]
+        .map(([categoryId, entry]) => ({
+          categoryId,
+          name: entry.name,
+          billsMonthlyCents: Math.round(entry.bills / fullMonths.length),
+          flexibleMonthlyCents: Math.round(entry.flexible / fullMonths.length),
+        }))
+        .filter((row) => row.billsMonthlyCents + row.flexibleMonthlyCents > 0)
+        .sort(
+          (a, b) =>
+            b.billsMonthlyCents +
+              b.flexibleMonthlyCents -
+              (a.billsMonthlyCents + a.flexibleMonthlyCents) || a.name.localeCompare(b.name),
+        )
+        .slice(0, 200)
+    : [];
 
   const notSpending = [...input.notSpending].sort(
     (a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id),
@@ -415,6 +463,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         ? Math.round(flexibleTotal / fullMonths.length)
         : null,
       basisMonths: fullMonths.length,
+      categories,
     },
   };
 }

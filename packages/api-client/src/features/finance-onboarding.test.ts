@@ -63,6 +63,7 @@ it("reads and confirms the guided setup draft through validated owner-free endpo
       billsMonthlyCents: 0,
       flexibleMonthlyCents: null,
       basisMonths: 0,
+      categories: [],
     },
   };
   const request = vi.fn().mockResolvedValueOnce({ draft });

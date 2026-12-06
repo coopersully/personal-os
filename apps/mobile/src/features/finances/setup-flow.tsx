@@ -37,6 +37,13 @@ const blockerCopy: Partial<Record<FinanceOnboardingBlocker, string>> = {
   source_unavailable: "Your bank connection needs attention before setup can finish.",
 };
 
+/** One line for money moves left out of spending, or nothing when none were found. */
+function notSpendingLine(moves: FinanceSetupDraft["notSpending"]) {
+  const count = moves.transferCount + moves.cardPaymentCount + moves.refundCount;
+  if (!count) return null;
+  return `${count} ${count === 1 ? "move" : "moves"} between accounts, card payments or refunds left out of spending`;
+}
+
 const cadenceCopy: Record<string, string> = {
   weekly: "every week",
   biweekly: "every 2 weeks",
@@ -457,7 +464,8 @@ export function FinanceSetupFlow() {
 
   async function approvePlan(source: FinanceSetupDraft, flexibleCents: number | null) {
     const plan = planNumbers(source, flexibleCents);
-    if (!plan) return false;
+    const split = plan ? planAllocations(source, plan) : null;
+    if (!plan || !split) return false;
     const month = source.asOf.slice(0, 7);
     const input = {
       effectiveFrom: month,
@@ -472,19 +480,15 @@ export function FinanceSetupFlow() {
       ],
       resources: [{ key: "Pay", kind: "income" as const, amount: plan.income / 100 }],
       allocations: [
-        {
-          key: "Bills",
+        ...split.map((row) => ({
+          key: row.name,
           kind: "spending" as const,
-          legacyCategory: "Bills",
-          amount: plan.bills / 100,
-        },
-        {
-          key: "Flexible spending",
-          kind: "spending" as const,
-          legacyCategory: "Flexible spending",
-          amount: plan.flexible / 100,
-        },
-        { key: "Buffer", kind: "buffer" as const, amount: plan.buffer / 100 },
+          categoryId: row.categoryId,
+          amount: row.cents / 100,
+        })),
+        ...(plan.buffer > 0
+          ? [{ key: "Buffer", kind: "buffer" as const, amount: plan.buffer / 100 }]
+          : []),
       ],
     };
     const slot = `${owner}:plan:${JSON.stringify(input)}`;
@@ -547,6 +551,53 @@ export function planNumbers(draft: FinanceSetupDraft, flexibleCents: number | nu
   return { income, bills: draft.plan.billsMonthlyCents, flexible: flexibleCents, buffer };
 }
 
+/** Splits `total` cents by `weights` so the parts are whole cents that add up exactly. */
+function spread(total: number, weights: readonly number[]) {
+  const sum = weights.reduce((acc, value) => acc + value, 0);
+  if (total <= 0) return weights.map(() => 0);
+  if (sum <= 0) return null;
+  const exact = weights.map((weight) => (total * weight) / sum);
+  const parts = exact.map(Math.floor);
+  let left = total - parts.reduce((acc, value) => acc + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, rest: value - Math.floor(value) }))
+    .sort((a, b) => b.rest - a.rest || a.index - b.index);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    parts[index] = (parts[index] ?? 0) + 1;
+    left -= 1;
+  }
+  return parts;
+}
+
+/**
+ * One spending allocation per category, splitting the confirmed bills and flexible totals by how
+ * the person actually spent in each category. Null when a non-zero total has no categorized
+ * spending to split it by, because a budget allocation must name a category.
+ */
+export function planAllocations(
+  draft: FinanceSetupDraft,
+  numbers: NonNullable<ReturnType<typeof planNumbers>>,
+) {
+  const rows = draft.plan.categories;
+  const bills = spread(
+    numbers.bills,
+    rows.map((row) => row.billsMonthlyCents),
+  );
+  const flexible = spread(
+    numbers.flexible,
+    rows.map((row) => row.flexibleMonthlyCents),
+  );
+  if (!bills || !flexible) return null;
+  return rows
+    .map((row, index) => ({
+      categoryId: row.categoryId,
+      name: row.name,
+      cents: (bills[index] ?? 0) + (flexible[index] ?? 0),
+    }))
+    .filter((row) => row.cents > 0);
+}
+
 function PlanStep({
   common,
   draft,
@@ -567,6 +618,7 @@ function PlanStep({
   const t = useTheme();
   const currency = draft.currencyCode;
   const numbers = planNumbers(draft, flexible);
+  const allocations = numbers ? planAllocations(draft, numbers) : null;
   const income = draft.plan.incomeMonthlyCents;
   if (existing)
     return (
@@ -589,7 +641,7 @@ function PlanStep({
       secondaryLabel="Skip for now"
       next={approve}
       nextLabel="Approve"
-      disabled={common.disabled || !numbers}
+      disabled={common.disabled || !allocations}
     >
       <Stack>
         <Line title="Period" detail="Starts on the 1st of each month" value="Monthly" />
@@ -612,10 +664,15 @@ function PlanStep({
           value="Balanced"
         />
       </Stack>
-      {numbers ? (
+      {numbers && allocations ? (
         <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
-          {`Pay ${money(numbers.income, currency)} · bills ${money(numbers.bills, currency)} · buffer ${money(numbers.buffer, currency)} a month.`}
+          {`Pay ${money(numbers.income, currency)} · bills ${money(numbers.bills, currency)} · buffer ${money(numbers.buffer, currency)} a month. Split across ${allocations.length} ${allocations.length === 1 ? "category" : "categories"} the way you spend now.`}
         </Text>
+      ) : numbers ? (
+        <Hint>
+          Can’t tell yet: nohmi needs categorized spending to split your plan. Skip for now; you can
+          make a plan later.
+        </Hint>
       ) : (
         <Hint>
           {income === null
@@ -651,8 +708,8 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
     verdict.state === "estimate"
       ? `${verdict.billsBeforePaydayCount} ${verdict.billsBeforePaydayCount === 1 ? "bill" : "bills"} before payday, ${money(verdict.billsBeforePaydayCents, currency)}`
       : `${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found`,
-    `${draft.notSpending.transferCount + draft.notSpending.cardPaymentCount + draft.notSpending.refundCount} transfers and card payments ignored`,
-  ];
+    notSpendingLine(draft.notSpending),
+  ].filter((line): line is string => line !== null);
   return (
     <View style={{ gap: spacing.lg }}>
       <View style={{ gap: spacing.sm }}>

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FinanceSetupFlow, planNumbers } from "./setup-flow";
+import { FinanceSetupFlow, planAllocations, planNumbers } from "./setup-flow";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -157,6 +157,21 @@ const draft: FinanceSetupDraft = {
     billsMonthlyCents: 124_000,
     flexibleMonthlyCents: 150_000,
     basisMonths: 3,
+    categories: [
+      { categoryId: id(20), name: "Housing", billsMonthlyCents: 120_000, flexibleMonthlyCents: 0 },
+      {
+        categoryId: id(21),
+        name: "Groceries",
+        billsMonthlyCents: 0,
+        flexibleMonthlyCents: 100_000,
+      },
+      {
+        categoryId: id(22),
+        name: "Fitness",
+        billsMonthlyCents: 4_000,
+        flexibleMonthlyCents: 50_000,
+      },
+    ],
   },
 };
 const snapshot: FinanceOnboardingSnapshot = {
@@ -249,7 +264,9 @@ it("opens on a marked draft verdict with what nohmi found", async () => {
   expect(screen.getByText("Draft")).toBeTruthy();
   expect(screen.getByText("Pay: Harbor payroll, $2,000.00 every 2 weeks")).toBeTruthy();
   expect(screen.getByText("1 bill before payday, $1,200.00")).toBeTruthy();
-  expect(screen.getByText("1 transfers and card payments ignored")).toBeTruthy();
+  expect(
+    screen.getByText("1 move between accounts, card payments or refunds left out of spending"),
+  ).toBeTruthy();
   expect(button("Check these")).toBeTruthy();
   expect(button("Looks right, skip")).toBeTruthy();
 });
@@ -315,13 +332,9 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
       status: "proposed",
       resources: [{ key: "Pay", kind: "income", amount: 4333.33 }],
       allocations: [
-        { key: "Bills", kind: "spending", legacyCategory: "Bills", amount: 1240 },
-        {
-          key: "Flexible spending",
-          kind: "spending",
-          legacyCategory: "Flexible spending",
-          amount: 1500,
-        },
+        { key: "Housing", kind: "spending", categoryId: id(20), amount: 1200 },
+        { key: "Groceries", kind: "spending", categoryId: id(21), amount: 1000 },
+        { key: "Fitness", kind: "spending", categoryId: id(22), amount: 540 },
         { key: "Buffer", kind: "buffer", amount: 1593.33 },
       ],
     }),
@@ -524,4 +537,30 @@ it("balances the plan to the cent or refuses when pay doesn't cover it", () => {
   });
   expect(planNumbers(draft, 400_000)).toBeNull();
   expect(planNumbers(draft, null)).toBeNull();
+});
+
+it("splits the plan across spending categories to the cent", () => {
+  const numbers = { income: 433_333, bills: 124_000, flexible: 100_001, buffer: 209_332 };
+  const rows = planAllocations(draft, numbers);
+  expect(rows).toEqual([
+    { categoryId: id(20), name: "Housing", cents: 120_000 },
+    { categoryId: id(21), name: "Groceries", cents: 66_667 },
+    { categoryId: id(22), name: "Fitness", cents: 4_000 + 33_334 },
+  ]);
+  expect(rows?.reduce((sum, row) => sum + row.cents, 0)).toBe(224_001);
+  const uncategorized = { ...draft, plan: { ...draft.plan, categories: [] } };
+  expect(planAllocations(uncategorized, numbers)).toBeNull();
+});
+
+it("won't approve a plan it can't split into categories", async () => {
+  const uncategorized = { ...draft, plan: { ...draft.plan, categories: [] } };
+  h.api.getFinanceSetupDraft.mockResolvedValue(uncategorized);
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: uncategorized, profileVersion: 1 });
+  mount();
+  await screen.findByText("Draft");
+  press("Looks right, skip");
+  await screen.findByText("Monthly");
+  expect(button("Approve").disabled).toBe(true);
+  expect(screen.getByText(/Can’t tell yet: nohmi needs categorized spending/)).toBeTruthy();
+  expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
 });

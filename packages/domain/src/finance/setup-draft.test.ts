@@ -73,6 +73,7 @@ describe("projectFinanceSetupDraft", () => {
       billsMonthlyCents: 120_000,
       flexibleMonthlyCents: null,
       basisMonths: 0,
+      categories: [],
     });
   });
 
@@ -149,14 +150,16 @@ describe("projectFinanceSetupDraft", () => {
       notSpending: false,
       ...extra,
     });
+    const food = { categoryId: id(80), categoryName: "Groceries" };
+    const home = { categoryId: id(81), categoryName: "Housing" };
     const draft = projectFinanceSetupDraft(
       base({
         expenses: [
-          expense(1, "2026-09-01", 10_000),
-          expense(2, "2026-10-04", 30_000),
+          expense(1, "2026-09-01", 10_000, food),
+          expense(2, "2026-10-04", 30_000, food),
           expense(3, "2026-11-05", 50_000),
-          expense(4, "2026-11-01", 120_000, { merchantId: id(90), merchant: "Other" }),
-          expense(5, "2026-11-02", 9_000, { merchant: "landlord" }),
+          expense(4, "2026-11-01", 120_000, { merchantId: id(90), merchant: "Other", ...home }),
+          expense(5, "2026-11-02", 9_000, { merchant: "landlord", ...home }),
           expense(6, "2026-11-03", 70_000, { notSpending: true }),
           expense(7, "2026-12-02", 99_000),
         ],
@@ -164,6 +167,11 @@ describe("projectFinanceSetupDraft", () => {
     );
     expect(draft.plan.basisMonths).toBe(3);
     expect(draft.plan.flexibleMonthlyCents).toBe(30_000);
+    // Uncategorized spending counts toward the total but has no category to budget against.
+    expect(draft.plan.categories).toEqual([
+      { categoryId: id(81), name: "Housing", billsMonthlyCents: 43_000, flexibleMonthlyCents: 0 },
+      { categoryId: id(80), name: "Groceries", billsMonthlyCents: 0, flexibleMonthlyCents: 13_333 },
+    ]);
   });
 
   it("only counts months that history fully covers", () => {

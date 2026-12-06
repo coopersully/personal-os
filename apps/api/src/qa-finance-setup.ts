@@ -80,17 +80,20 @@ export function addFinanceSetupFixture(
       new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), dayOfMonth))
         .toISOString()
         .slice(0, 10);
-    const spend: Array<[number, string, number]> = [
-      [1, "RENT", 165_000],
-      [3, "Whole Foods", 11_240 + offset * 310],
-      [8, "Joe's Pizza", 3_150],
-      [11, "Trader Joe's", 8_760 - offset * 120],
-      [15, "MTA", 13_200],
-      [19, "Whole Foods", 9_980],
-      [23, "Hudson Table", 6_400 + offset * 250],
-      [27, "Trader Joe's", 7_430],
+    // Category records come from the shared fixture: 420 Dining, 421 Groceries, 422 Housing,
+    // 424 Subscriptions. Transit stays uncategorized on purpose.
+    const spend: Array<[number, string, number, [number, string] | null]> = [
+      [1, "RENT", 165_000, [422, "Housing"]],
+      [3, "Whole Foods", 11_240 + offset * 310, [421, "Groceries"]],
+      [8, "Joe's Pizza", 3_150, [420, "Dining"]],
+      [11, "Trader Joe's", 8_760 - offset * 120, [421, "Groceries"]],
+      [15, "MTA", 13_200, null],
+      [17, "VERIZON", 6_500, [424, "Subscriptions"]],
+      [19, "Whole Foods", 9_980, [421, "Groceries"]],
+      [23, "Hudson Table", 6_400 + offset * 250, [420, "Dining"]],
+      [27, "Trader Joe's", 7_430, [421, "Groceries"]],
     ];
-    for (const [dayOfMonth, merchant, amount] of spend) {
+    for (const [dayOfMonth, merchant, amount, category] of spend) {
       const transactionDate = date(dayOfMonth);
       data.financeTransactions.push({
         id: id(record),
@@ -98,6 +101,7 @@ export function addFinanceSetupFixture(
         accountId: checkingId,
         merchant,
         amount,
+        ...(category ? { categoryId: id(category[0]), category: category[1] } : {}),
         direction: "expense",
         transactionDate,
         pending: false,

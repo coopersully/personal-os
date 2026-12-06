@@ -48,6 +48,16 @@ vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../components/app-toaster", () => ({ AppToaster: () => null }));
+vi.mock("../features/shell/browser-shell", () => ({
+  ExpoBrowserShell: ({
+    entry,
+    children,
+  }: PropsWithChildren<{ entry: { href: string; replace: boolean } }>) => (
+    <section aria-label="expo shell" data-href={entry.href} data-replace={String(entry.replace)}>
+      {children}
+    </section>
+  ),
+}));
 vi.mock("../components/action-toast", () => ({
   actionToast: (title: string) => ({ error: (description: string) => h.toast(title, description) }),
 }));
@@ -244,4 +254,51 @@ it("binds the browser account's cache to the shared client session", () => {
   });
   view.unmount();
   expect(session?.state()).toMatchObject({ status: "ended", reason: "signed_out" });
+});
+
+it("keeps the web host while the Expo-native shell flag is off (default)", () => {
+  window.history.replaceState(null, "", "/tasks");
+  render(<WebRootLayout />);
+  expect(screen.getByText("shared web ui")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
+});
+
+it("renders the Expo-native shell for a document it owns once the flag is on", () => {
+  for (const entry of ["/tasks?view=all", "/today", "/login?next=%2Ftasks", "/?verifyEmail=x"]) {
+    window.history.replaceState(null, "", entry);
+    const view = render(<WebRootLayout nativeShell />);
+    const shell = screen.getByRole("region", { name: "expo shell" });
+    expect(shell).toHaveAttribute("data-href", entry);
+    expect(within(shell).getByText("routed workspace")).toBeInTheDocument();
+    expect(screen.queryByText("shared web ui")).toBeNull();
+    view.unmount();
+  }
+});
+
+it("normalizes a legacy entry before the shell decides, and keeps web-only documents in the web host", () => {
+  window.history.replaceState(null, "", "/tasks?review=open");
+  const view = render(<WebRootLayout nativeShell />);
+  expect(screen.getByRole("region", { name: "expo shell" })).toHaveAttribute(
+    "data-replace",
+    "true",
+  );
+  view.unmount();
+  for (const entry of ["/settings", "/", "/signup", "/setup", "/goals"]) {
+    window.history.replaceState(null, "", entry);
+    const web = render(<WebRootLayout nativeShell />);
+    expect(screen.getByText("shared web ui")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "expo shell" })).toBeNull();
+    web.unmount();
+  }
+});
+
+it("keeps the Mac app on the web host even with the shell flag on", () => {
+  window.history.replaceState(null, "", "/tasks");
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  try {
+    render(<WebRootLayout nativeShell />);
+    expect(screen.getByText("shared web ui")).toBeInTheDocument();
+  } finally {
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  }
 });

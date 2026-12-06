@@ -5,7 +5,7 @@ import { Pressable, View } from "react-native";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
 import { useSettingsAccent } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
-import { spacing, useTheme } from "../../theme";
+import { spacing } from "../../theme";
 import { useAuth } from "../auth/context";
 import type { DateFieldProps } from "./date-field";
 import { isPastDue, relativeDueDate } from "./due-date";
@@ -16,7 +16,6 @@ export function DateField({
   dateOnly = false,
   due = false,
 }: DateFieldProps) {
-  const t = useTheme();
   const accent = useSettingsAccent();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -31,17 +30,18 @@ export function DateField({
     return `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
   };
   if (!timezone) return null;
-  const overdue = due && isPastDue(value, now);
+  // A missed deadline reads as late in plain text, never a red overdue state.
+  const late = due && isPastDue(value, now);
   if (value && !editing)
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}${overdue ? ", overdue" : ""}, ${value}`}
+        accessibilityLabel={`${label}${late ? ", late" : ""}, ${value}`}
         onPress={() => setEditing(true)}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
         <SettingLabel>{label}</SettingLabel>
-        <SettingValue numberOfLines={1} style={overdue ? { color: t.destructive } : undefined}>
+        <SettingValue numberOfLines={1}>
           {dateOnly
             ? new Intl.DateTimeFormat(undefined, {
                 timeZone: timezone,
@@ -86,9 +86,9 @@ export function DateField({
   return (
     <View>
       <View style={formRow}>
-        <SettingLabel style={overdue ? { color: t.destructive } : undefined}>
+        <SettingLabel>
           {label}
-          {overdue ? " · Overdue" : ""}
+          {late ? " · Late" : ""}
         </SettingLabel>
       </View>
       {due && (
@@ -137,7 +137,7 @@ export function DateField({
                 : new Date(value)
           }
           timeZoneName={timezone}
-          accentColor={overdue ? t.destructive : accent}
+          accentColor={accent}
           mode="date"
           display="inline"
           onChange={(_event, date) => {
@@ -148,7 +148,7 @@ export function DateField({
           <DateTimePicker
             value={new Date(value ?? now)}
             timeZoneName={timezone}
-            accentColor={overdue ? t.destructive : accent}
+            accentColor={accent}
             mode="time"
             display="spinner"
             onChange={(_event, date) => {

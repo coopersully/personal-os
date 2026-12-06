@@ -240,7 +240,7 @@ it("requests today's automatic view, paginates, opens records and keeps add cont
   expect(h.listTaskWorkspace).toHaveBeenCalledWith(
     expect.objectContaining({ due: "today", sort: "auto", listId: "inbox", limit: 30 }),
   );
-  expect(screen.getByText(/Overdue/)).toBeVisible();
+  expect(screen.getByText(/^Late · due /)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));
   await screen.findByText("Task two");
   expect(h.listTaskWorkspace).toHaveBeenCalledWith(expect.objectContaining({ cursor: "page-two" }));

@@ -130,11 +130,13 @@ export function createTaskWorkspaceService({
 
           let relevantAt: SQL<Date | null> = sql`LEAST(${reminders.dueAt}, ${scheduled})`;
           if (query.view === "today") {
+            // Unfinished work reserved for an earlier day rolls onto today quietly: it is
+            // listed as today's, not as a pile from the past.
             conditions.push(
-              sql`(${reminders.dueAt} < ${day.to}::timestamptz OR (${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz))`,
+              sql`(${reminders.dueAt} < ${day.to}::timestamptz OR ${scheduled} < ${day.to}::timestamptz)`,
             );
             relevantAt = sql`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN ${reminders.dueAt}
-            WHEN ${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz THEN ${scheduled} ELSE ${reminders.dueAt} END`;
+            WHEN ${scheduled} < ${day.to}::timestamptz THEN GREATEST(${scheduled}, ${day.from}::timestamptz) ELSE ${reminders.dueAt} END`;
           } else if (query.view === "upcoming") {
             conditions.push(
               sql`(${reminders.dueAt} >= ${day.to}::timestamptz OR ${scheduled} >= ${day.to}::timestamptz)`,
@@ -190,7 +192,7 @@ export function createTaskWorkspaceService({
                 AND ${reminders.dueAt} <= ${asOf}::timestamptz + interval '10 minutes' THEN 0 ELSE 1 END`
               : query.view === "today" && query.sort === "default"
                 ? sql<number>`CASE WHEN ${reminders.dueAt} < ${day.from}::timestamptz THEN 0
-                WHEN ${scheduled} >= ${day.from}::timestamptz AND ${scheduled} < ${day.to}::timestamptz THEN 1
+                WHEN ${scheduled} < ${day.to}::timestamptz THEN 1
                 ELSE 2 END`
                 : sql<number>`CAST(0 AS integer)`;
           const value =

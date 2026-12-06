@@ -589,9 +589,10 @@ it.each([
   mount(true, "mail");
   await ready();
   if (upkeepConnected) {
-    expect(screen.getByText(/Queued for Mail · Next upkeep/)).toBeTruthy();
+    expect(screen.getByText(/Queued for Mail · Your agent answers at its next check/)).toBeTruthy();
   } else {
-    expect(screen.getByText("Set up inbox upkeep")).toBeTruthy();
+    expect(screen.getByText("Add an agent")).toBeTruthy();
+    expect(screen.queryByText(/upkeep/i)).toBeNull();
   }
 });
 

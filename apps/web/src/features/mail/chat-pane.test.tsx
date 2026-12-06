@@ -34,7 +34,7 @@ it("queues an attached decision only in Mail and displays the saved delivery sta
       text: "Mail decision: Receipt [mail-decision:thread@2]",
     }),
   );
-  expect(await screen.findByText(/Queued for the next upkeep/)).toBeTruthy();
+  expect(await screen.findByText(/Queued for your Mail agent’s next check/)).toBeTruthy();
   expect(h.history).toHaveBeenCalledWith("UTC", undefined, "mail");
 });
 
@@ -61,7 +61,7 @@ it("retries history, pages to an older reply and reuses the message ID after unc
     </QueryClientProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Retry conversation" }));
-  expect(await screen.findByText(/Connect Mail upkeep to receive replies/)).toBeVisible();
+  expect(await screen.findByText(/Add an agent to get replies/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Earlier messages" }));
   expect(await screen.findByText("First review")).toBeVisible();
   const input = screen.getByRole("textbox", { name: "Message Mail" });

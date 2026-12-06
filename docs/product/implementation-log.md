@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Mail says “add an agent” (NOH-246)
+
+[NOH-246](https://linear.app/nohmi/issue/NOH-246) replaces person-facing “inbox upkeep”, “host”
+and “Manage Mail” copy in the Expo and web Mail screens, the shared chat-queue notice and the
+owner-facing Mail agent errors with “agent” wording. The entry point reads “Add an agent”. New
+registrations are labeled “Mail agent”; existing ones keep their stored label. Internal
+identifiers, routes, MCP tool names and agent instructions are unchanged. A source scan test
+keeps the retired words out of Mail screen text.
+
 ## 2026-12-06 — Mail agent setup: connect, check, one question (NOH-243)
 
 [NOH-243](https://linear.app/nohmi/issue/NOH-243) reorders Mail agent setup on the Expo app.

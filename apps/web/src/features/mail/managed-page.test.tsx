@@ -266,7 +266,7 @@ it("disconnects the selected registration at its observed version and confirms w
   const schedule = {
     id: "host",
     tenantAuthorizationConnectionId: "connection",
-    label: "Manage Mail",
+    label: "Mail agent",
     hostAutomationId: "routine",
     hostSurface: "codex_desktop",
     trigger: {
@@ -291,13 +291,14 @@ it("disconnects the selected registration at its observed version and confirms w
   const success = vi.spyOn(toast, "success");
   mount("setup");
   const user = userEvent.setup();
-  await user.click(await screen.findByText("Disconnect host"));
+  await user.click(await screen.findByText("Disconnect agent"));
   await user.click(screen.getByRole("button", { name: "Disconnect from nohmi" }));
   await waitFor(() => expect(disconnect).toHaveBeenCalledWith("host", 3));
   await waitFor(() =>
-    expect(success).toHaveBeenCalledWith("Mail host disconnected.", expect.any(Object)),
+    expect(success).toHaveBeenCalledWith("Mail agent disconnected.", expect.any(Object)),
   );
-  expect(screen.queryByText("Mail host disconnected.")).toBeNull();
+  expect(screen.queryByText("Mail agent disconnected.")).toBeNull();
+  expect(screen.queryByText(/\bhost\b/i)).toBeNull();
 });
 
 it("creates a permanent owner-managed list and saves edits without changing its message links", async () => {

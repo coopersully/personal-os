@@ -363,7 +363,7 @@ function ManagedWorkspace() {
                 />
               )}
               <NavigationRow
-                label="Manage Mail settings"
+                label="Mail settings"
                 icon="settings"
                 onPress={() => setSettings(true)}
               />
@@ -650,7 +650,7 @@ function HostSetup() {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   return (
-    <Section title="Automation">
+    <Section title="Your agent">
       {q.data ? (
         <>
           {q.data.schedules.map((s) => (
@@ -664,17 +664,17 @@ function HostSetup() {
               </SectionNote>
               {s.state === "active" && (
                 <Action
-                  label="Disconnect this host"
+                  label="Disconnect this agent"
                   onPress={() => {
-                    const id = toast.loading("Disconnecting Mail host…");
+                    const id = toast.loading("Disconnecting Mail agent…");
                     void api
                       .cancelManagedMailHost(s.id, s.version)
                       .then(async () => {
                         await q.refetch();
-                        toast.success("Mail host disconnected", { id });
+                        toast.success("Mail agent disconnected", { id });
                       })
                       .catch(() =>
-                        toast.error("Couldn’t disconnect this host. Refresh and try again.", {
+                        toast.error("Couldn’t disconnect this agent. Refresh and try again.", {
                           id,
                         }),
                       );
@@ -685,8 +685,8 @@ function HostSetup() {
           ))}
           <SectionNote>
             {q.data.schedules.some((s) => s.state === "active")
-              ? "Mail upkeep is connected. Your agent will review the inbox on its schedule."
-              : "Start a dedicated Mail chat in your subscription host and give it these instructions. Once it registers the schedule, Decisions and Inbox summary appear here."}
+              ? "Your Mail agent is connected. It reviews the inbox on its schedule."
+              : "Start a dedicated Mail chat with your agent and give it these instructions. Once it registers, Decisions and Inbox summary appear here."}
           </SectionNote>
           <Action
             label="Share Mail setup instructions"
@@ -717,12 +717,9 @@ function HostSetup() {
           )}
         </>
       ) : q.isPending ? (
-        <ActivityIndicator accessibilityLabel="Loading automation setup" />
+        <ActivityIndicator accessibilityLabel="Loading agent setup" />
       ) : (
-        <Action
-          label="Retry automation setup"
-          onPress={() => void retryMailRead(() => q.refetch())}
-        />
+        <Action label="Retry agent setup" onPress={() => void retryMailRead(() => q.refetch())} />
       )}
     </Section>
   );

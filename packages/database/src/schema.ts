@@ -5834,6 +5834,8 @@ export const calendarWorkspaceSettings = pgTable(
       .notNull()
       .default("auto"),
     showWeekends: boolean("show_weekends").notNull().default(true),
+    // Null until the person chooses; the domain default applies (NOH-190).
+    showTasksAndReminders: boolean("show_tasks_and_reminders"),
     autoFollowToday: boolean("auto_follow_today").notNull().default(true),
     snapToFollow: boolean("snap_to_follow").notNull().default(true),
     followSnapSensitivity: text("follow_snap_sensitivity")

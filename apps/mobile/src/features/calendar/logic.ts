@@ -331,3 +331,23 @@ export function attendeeLabel(attendee: NonNullable<CalendarEvent["attendees"]>[
       .join(" · "),
   };
 }
+
+/** Dated tasks and reminders due on one local day, earliest first. */
+export function itemsDueOnDay<T extends { record: { dueAt: string | null; title: string } }>(
+  items: readonly T[],
+  day: LocalDate,
+  timeZone: string,
+): T[] {
+  return items
+    .filter(
+      (item) =>
+        item.record.dueAt !== null &&
+        sameLocalDate(localDateAt(new Date(item.record.dueAt), timeZone), day),
+    )
+    .sort(
+      (left, right) =>
+        new Date(left.record.dueAt as string).getTime() -
+          new Date(right.record.dueAt as string).getTime() ||
+        left.record.title.localeCompare(right.record.title),
+    );
+}

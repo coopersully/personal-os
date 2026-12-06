@@ -625,7 +625,18 @@ describe.sequential("workspace discovery and account preferences", () => {
       autoFollowToday: false,
       snapToFollow: false,
       followSnapSensitivity: "generous",
+      showTasksAndReminders: false,
     });
+    const shown = await settings.update(
+      "calendar",
+      updateWorkspaceSettingsSchema.parse({
+        expectedRevision: 3,
+        preferences: { showTasksAndReminders: true },
+      }),
+      { principal, requestId: "calendar-tasks" },
+    );
+    expect(shown.preferences).toMatchObject({ calendarView: "month", showTasksAndReminders: true });
+    expect((await settings.get(userId, "calendar")).preferences.showTasksAndReminders).toBe(true);
   });
   it("persists owner-scoped task pins and rejects stale or foreign writes", async () => {
     const [list, foreign] = await database.db

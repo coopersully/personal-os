@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Tasks and reminders in Calendar (draft candidate)
+
+NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on
+their day. One header control turns them on or off in a single tap; the choice is saved as the
+calendar workspace setting `showTasksAndReminders`, so it follows the account across devices.
+
+- Rows reuse the Tasks row. Completing one calls the same Tasks or reminder mutation with its
+  revision, with a ten-second Undo; opening one goes to the Tasks editor. Calendar keeps no copy.
+- Until a person chooses, the column stays null and `calendarShowsTasksAndRemindersByDefault`
+  (currently off) decides. The default is Cooper's call and changes in that one constant.
+- A failed save puts the control back and shows one Sonner error. A saved choice is silent.
+- The Next view is unchanged; it already lists Tasks due later in the week.
+
 ## 2026-12-06 — Calendar today answer and free time (draft candidate)
 
 NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in

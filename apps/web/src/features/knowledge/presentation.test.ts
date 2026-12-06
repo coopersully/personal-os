@@ -109,7 +109,7 @@ describe("memory presentation", () => {
       { ...identity, action: "raise_sensitivity" },
       { ...identity, action: "set_sensitivity", sensitivity: "standard" },
       { ...identity, action: "set_access", agentAccess: "allowed" },
-      { ...identity, action: "resolve_conflict", keep: "proposed" },
+      { ...identity, action: "resolve_conflict", keep: "proposed", expectedTargetRevision: 1 },
       { ...identity, action: "trash" },
       { ...identity, action: "restore" },
       { ...identity, action: "delete_now", expectedTrashVersion: 1 },

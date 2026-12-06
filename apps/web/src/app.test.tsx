@@ -1992,6 +1992,29 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Log in" }));
     await waitFor(() => expect(view.location.value).toBe("/settings?page=security"));
   });
+  it("normalizes a signed-out legacy deep link into the sign-in return target", async () => {
+    // NOH-156: the gate writes `/login?next=` through the shared contract, so a legacy Settings
+    // key returns to its canonical page instead of the written form.
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/settings?section=security#sessions");
+    await screen.findByRole("heading", { name: "Login" });
+    expect(view.location.value).toBe("/login?next=%2Fsettings%3Fpage%3Dsecurity%23sessions");
+  });
+
+  it("drops an external sign-in return target and returns to Today", async () => {
+    mocks.login.mockResolvedValue(user);
+    const view = setup(`/login?${new URLSearchParams({ next: "//evil.example/today" })}`);
+    await waitFor(() => expect(view.location.value).toBe("/today"));
+  });
+
+  it("recovers an invalid signed-in link to its family with one Sonner notice", async () => {
+    const view = setup("/tasks?task=not-an-id");
+    await waitFor(() => expect(view.location.value).toBe("/tasks"));
+    const notice = await screen.findByText("This link can’t be opened in nohmi.");
+    expect(notice.closest("[data-sonner-toast]")).not.toBeNull();
+    expect(screen.getAllByText("This link can’t be opened in nohmi.")).toHaveLength(1);
+  });
+
   it("shows link-opening failures on the standalone downloads route", async () => {
     mocks.getDesktopRelease.mockResolvedValue({
       status: "available",
@@ -4554,7 +4577,7 @@ describe("Personal OS web app", () => {
     const taskView = setup("/tasks");
     await screen.findByText("Draft brief");
     await browser.click(screen.getByRole("checkbox", { name: "Complete Draft brief" }));
-    expect(await screen.findByText(/Draft brief: Couldn’t confirm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn’t confirm this completion/)).toBeInTheDocument();
     expect(screen.getByText("Draft brief")).toBeInTheDocument();
     taskView.unmount();
   });

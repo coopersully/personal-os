@@ -10,6 +10,11 @@ describe("owns", () => {
   it.each([
     ["/today", ""],
     ["/messages", "?workspace=mail"],
+    ["/agent-chat", ""],
+    ["/reviews", ""],
+    // Legacy conversation bookmarks redirect inside Expo (NOH-157, inventory W-15).
+    ["/calendar/messages", ""],
+    ["/finances/messages", "?preview=agent"],
     ["/task-editor", `?id=${id}&kind=task`],
     ["/finance-transaction", `?id=${id}`],
     ["/mail/decisions", ""],
@@ -17,10 +22,19 @@ describe("owns", () => {
     ["/tasks/lists", ""],
     ["/reminders", "?view=completed"],
     ["/mail", `?thread=${id}&account=${list}`],
+    ["/mail", `?view=all&thread=${id}`],
+    ["/mail", `?layout=desktop&thread=${id}`],
+    ["/mail", `?mailbox=${list}&view=snoozed&q=receipt`],
     ["/calendar", "?view=agenda&date=2026-12-05"],
     ["/calendar", `?event=${id}`],
+    ["/calendar", `?follow=0&event=${id}`],
+    ["/calendar", "?view=day&date=2026-11-17&follow=1&weekends=0"],
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
+    ["/finances/transactions", `?transactionId=${id}`],
+    ["/finances/chat", `?message=${id}`],
+    ["/tasks", `?list=${list}&archive=list`],
+    ["/tasks", `?archive=project&project=${list}`],
   ])("Expo owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(true);
   });
@@ -28,14 +42,15 @@ describe("owns", () => {
   it.each([
     ["/settings", "?page=security"],
     ["/tasks", "?review=open"],
-    ["/tasks", `?list=${list}&archive=list`],
+    ["/tasks", `?archive=list&list=${list}&view=all`],
     ["/tasks/lists", "?sort=name"],
     ["/calendar", ""],
     ["/calendar", "?view=week"],
-    ["/calendar", `?follow=0&event=${id}`],
-    ["/mail", `?view=all&thread=${id}`],
-    ["/mail", "?layout=desktop"],
-    ["/finances/transactions", `?transactionId=${id}`],
+    ["/calendar", "?view=week&date=2026-11-17&follow=1"],
+    ["/calendar", "?view=day&layout=desktop"],
+    ["/mail", "?compose=reply"],
+    ["/mail", "?view=questions"],
+    ["/finances/transactions", ""],
     ["/finances/accounts", "?unsupported=1"],
     ["/downloads", ""],
   ])("the compatibility renderer owns %s%s", (path, search) => {
@@ -65,19 +80,23 @@ describe("dispatch", () => {
     [`/mail?view=all&thread=${id}`, { owner: "expo", href: `/mail?thread=${id}`, replace: true }],
     [
       `/calendar?follow=0&date=2026-11-17&event=${id}`,
-      { owner: "web", href: `/calendar?date=2026-11-17&event=${id}&follow=0`, replace: true },
+      { owner: "expo", href: `/calendar?date=2026-11-17&event=${id}&follow=0`, replace: true },
     ],
     [
       `/finances/transactions?transactionId=${id}`,
-      { owner: "web", href: `/finances/transactions?transactionId=${id}`, replace: false },
+      { owner: "expo", href: `/finances/transactions?transactionId=${id}`, replace: false },
     ],
     [
       `/tasks?list=${list}&archive=list`,
-      { owner: "web", href: `/tasks?archive=list&list=${list}`, replace: true },
+      { owner: "expo", href: `/tasks?archive=list&list=${list}`, replace: true },
     ],
     // Legacy aliases.
     [`/reminders?reminder=${id}`, { owner: "expo", href: `/tasks?reminder=${id}`, replace: true }],
     ["/agent-chat", { owner: "expo", href: "/messages", replace: true }],
+    [
+      "/tasks/messages?workspace=mail",
+      { owner: "expo", href: "/messages?workspace=tasks", replace: true },
+    ],
     ["/finances/budgets", { owner: "expo", href: "/finances/plan", replace: true }],
     ["/settings?section=mail", { owner: "web", href: "/settings?page=mail", replace: true }],
     ["/calendar/", { owner: "web", href: "/calendar", replace: true }],

@@ -17,6 +17,7 @@ export function ThreadRow({
   actions,
   selecting = false,
   marked = false,
+  active = false,
   onOpen,
   onSelect,
 }: {
@@ -26,6 +27,8 @@ export function ThreadRow({
   actions: readonly RowAction[];
   selecting?: boolean;
   marked?: boolean;
+  /** The conversation the split view's reader is showing. */
+  active?: boolean;
   onOpen: () => void;
   onSelect?: () => void;
 }) {
@@ -40,7 +43,7 @@ export function ThreadRow({
   return (
     <View
       style={{
-        backgroundColor: t.canvas,
+        backgroundColor: active ? t.surface : t.canvas,
         flexDirection: "row",
         paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,
@@ -68,7 +71,9 @@ export function ThreadRow({
               ? "Selects or deselects the conversation."
               : "Opens the conversation. Touch and hold to select it."
           }
-          accessibilityState={selecting ? { selected: marked } : undefined}
+          accessibilityState={
+            selecting ? { selected: marked } : active ? { selected: true } : undefined
+          }
           onPress={selecting && onSelect ? onSelect : onOpen}
           onLongPress={onSelect}
           style={{ minHeight: 60, minWidth: 0, flexDirection: "row", gap: spacing.md }}

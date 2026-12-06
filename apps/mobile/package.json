@@ -62,6 +62,7 @@
     "typecheck": "tsc --noEmit",
     "export": "node scripts/export-app.mjs --platform ios --platform web",
     "build:simulator": "node scripts/ios-build.mjs simulator",
+    "e2e:installed-task": "cd ../.. && tsx e2e/installed-task-journey-ios.ts",
     "archive": "node scripts/ios-build.mjs archive",
     "build": "node scripts/export-app.mjs --platform ios --platform web",
     "icon": "node scripts/generate-icon.mjs",

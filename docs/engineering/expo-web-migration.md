@@ -65,8 +65,8 @@ dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigati
 
 | Family | Canonical (parse → serialize is identical) | Legacy → canonical | Invalid → recovery | Server link and Expo dispatch |
 | --- | --- | --- | --- | --- |
-| Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **kept on web** because Expo has no archived-container view |
-| Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **kept on web** because the guard rejects `follow`. Calendar can switch it in `owns` |
+| Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **Expo owns** the read-only archived container (NOH-148) |
+| Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **Expo owns** it (NOH-149) |
 | Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
 | Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): canonical, **kept on web** in the browser; iPhone opens `/finance-transaction` |
 | Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
@@ -89,12 +89,83 @@ the scoped read and completion command with reread reconciliation (`completeTask
 `useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`,
 `apps/web/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
 guards against a replaced account and remembers an unknown result so the next attempt rereads
-first; the outcome-to-copy mapping is duplicated and is the next candidate to lift. Platform-specific:
+first. The outcome-to-copy mapping is shared too (`taskCompletionNotice`), and the Tasks
+workspace on both clients completes one listed task through the same hook with its List or
+Project origin (NOH-148); reminders, reopening and multi-select keep the revision-guarded batch.
+Platform-specific:
 the Expo ten-second Undo and Today query keys, Expo Router's back-or-replace exit
 (`editor-return.ts`), the Expo editor's load-failure recovery, keyboard focus return (row refs and
 `useFocusEffect` on Expo web; `focus-return.ts` with the dialog's `onCloseAutoFocus` on Vite web),
 and the Vite dialog, which edits an in-memory record and therefore meets a deleted task at
 completion (`missing`) rather than at load.
+
+## Installed task journey
+
+NOH-147 automates the pilot end to end on an installed iPhone simulator build and in the browser.
+Both halves sign in to the disposable e2e API (Docker PostgreSQL with the QA fixtures, see
+[QA fixtures](qa-fixtures.md)), open the seeded task **Draft weekly product update** (fixture
+record 201, open, revision 1, due today) from Today, complete it, return to Today and then assert
+the same final record over HTTP with `assertSingleCompletion` in `e2e/installed-task-journey.ts`:
+the same task id, `lifecycle: "completed"`, `completedAt` set, `cancelledAt` and `deletedAt` null,
+`revision` exactly one above the revision read before the journey, and exactly one
+`task.completed` event for that id in `GET /v1/audit`.
+
+**iPhone (Maestro).** Build once with the API origin baked into the bundle, then run the journey:
+
+```sh
+EXPO_NO_DOTENV=1 EXPO_PUBLIC_API_URL=http://127.0.0.1:8827 EXPO_PUBLIC_APP_URL=http://127.0.0.1:8827 \
+  PERSONAL_OS_IOS_JOBS=8 pnpm --filter @personal-os/mobile build:simulator
+pnpm --filter @personal-os/mobile e2e:installed-task
+```
+
+`build:simulator` now pins a UTF-8 locale for `pod install` itself. `PERSONAL_OS_IOS_JOBS`
+(default 2) and `PERSONAL_OS_IOS_CONFIGURATION` (`Release` by default, or `Debug` for a Metro-served
+build) apply to simulator builds only; archives stay Release with two jobs. The runner
+(`e2e/installed-task-journey-ios.ts`) fails closed unless the build's `main.jsbundle` contains the
+loopback test origin, so a production-bound build can never run it. It starts `e2e/serve.ts` in
+API-only mode (`PERSONAL_OS_E2E_API_ONLY=1`, API port 8827, no web host), creates or reuses a
+dedicated simulator named `nohmi QA installed journey`, erases it, installs the build, and runs
+`apps/mobile/e2e/maestro/installed-task-journey/sign-in.yaml` (cleared state and Keychain,
+permissions denied, tour skipped, `qa-loaded` fixture sign-in, iOS Save Password declined). Before
+any mutation it checks that the account gained exactly one session on the test API. It then runs
+`complete-task.yaml` (scroll Today to the task row → task details → Record actions → Complete →
+`Task completed` toast → back on Today with no open row) and the HTTP assertion. The flows declare
+no `env:` defaults because Maestro 2.13 lets a flow's defaults override `-e` values. Requirements:
+Docker, Xcode with an iOS simulator runtime and Maestro CLI (`~/.maestro/bin/maestro`, or
+`MAESTRO_BIN`). Screenshots, Maestro output and JUnit, `harness.log`, `task-before.json`,
+`origin-check.json` and `final-api-record.json` are kept in the
+git-ignored `apps/mobile/build/installed-task-journey/<timestamp>/`.
+
+**Browser (Playwright).** `e2e/installed-task-journey.spec.ts` runs on both renderers:
+
+```sh
+pnpm exec playwright test e2e/installed-task-journey.spec.ts                                    # Vite
+PERSONAL_OS_E2E_RENDERER=expo-export pnpm exec playwright test e2e/installed-task-journey.spec.ts
+```
+
+Desktop signs in as `qa-recovery` (its connection-check dialog is snoozed when it appears) and the
+mobile project as `qa-loaded`; each completes its own copy of the seeded task, so the two projects
+never share a record. `demo-full` is not used because its Today lists that task as **Draft weekly
+program update** behind a "Show more" disclosure. On Expo web the task editor has no header
+**Record actions** menu, so the spec opens the task from Today, checks the editor, goes back and
+completes it with the Today row checkbox; it records this as the `expo-web-editor-gap` annotation.
+After the return to Today a second browser context signs in, rereads the same record through
+`assertSingleCompletion` and checks that Today has no open row.
+The final record is attached to the Playwright report as `final-api-record.json`. When the export
+host times out while compiling, prebuild the export with the environment from `e2e/serve.ts` and
+pass `PERSONAL_OS_E2E_EXPORT_DIR=apps/mobile/dist`.
+
+**Recorded run (2026-12-05).** A Release simulator build bound to `http://127.0.0.1:8827` (about
+80 minutes with eight jobs on the shared host) passed the Maestro journey on an iPhone 18 Pro
+simulator (iOS 27.0): sign-in 45 s, completion 17 s, sessions 2 → 3 on the test API, then
+`f2000000-0000-4000-8000-0000000000c9` completed at revision 1 → 2 with one `task.completed` event.
+Playwright passed both projects on `vite` and on `expo-export`; on `expo-export` both projects
+recorded the `expo-web-editor-gap` annotation. The Vite run needed `currentApiOrigin` to resolve the
+harness's relative `VITE_API_BASE_URL=/` against the page origin; before that fix every Today row
+crashed with `Failed to construct 'URL'`.
+
+**Pending.** VoiceOver and the interactive back gesture on a physical iPhone are not automated and
+remain pending owner evidence (physical device deferred).
 
 ## Browser route and release matrix
 
@@ -110,8 +181,8 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | `/today` | Expo Today | Web Today | Compare commitments, card actions and navigation after direct entry and reload on the Expo export. |
 | `/messages`, `/agent-chat` | Expo manager conversation. The shell also supplies its docked presentation. | Web Messages (demo or account conversation) at `/messages`. The workspace wildcard sends `/agent-chat` to Today. | Verify both URLs, back navigation, draft continuity across docked/full-screen chat, and sign-out cleanup. |
 | `/reviews`, `/{calendar,mail,tasks,finances}/decisions` | Expo queues | Demo accounts see demo decisions. Other accounts go to profile settings from `/reviews`, or the workspace with `?review=open` from its queue. | Verify account-specific entry, deep-linked decisions and return after an action. Resolve which release redirects remain supported. |
-| `/calendar` | Expo for day, agenda, or a valid event ID with no view. Only `view`, `date` (real YYYY-MM-DD) and `event` are accepted. Bare Calendar, week and other layouts use Web. | Web Calendar | Implement the default and remaining browser layouts, then verify bookmarked dates, event selection, and invalid-link recovery. |
-| `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Web takes other shapes, e.g. `?review=open` or `?archive=list`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
+| `/calendar` | Expo for day, agenda, or a valid event ID with no view, parsed by the shared Calendar destination: `follow` and `weekends` are kept so the DOM grid and the Expo agenda round-trip the same date, view and event. Bare Calendar, week, month, `review` and unmodeled keys use Web. A recurring occurrence opens in the week grid. | Web Calendar | Compose the DOM grid in Expo (it lives inside `apps/web/src/app.tsx`), then verify the default layout, keyboard navigation and occurrence selection. |
+| `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Archived List and Project links (`?archive=list|project`) open read-only. Web takes other shapes, e.g. `?review=open`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` | Expo with no query. A query returns control to Web. | Workspace wildcard redirects to Today for these paths. | Verify direct entry, directory selection and query-bearing links, with an explicit destination for unsupported variants. |
 | `/mail` | Expo supports account(s), mailbox, thread, search up to 200 characters, new compose, unread, and snoozed/sent/starred/drafts views in the combinations accepted by the guard. Desktop layout, reply-compose links and mixed filters such as unread + starred use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |
 | `/finances`, `/finances/chat`, `/finances/accounts` | Expo for bare overview and chat, and accounts with optional `accountSearch`. Extra/repeated keys, chat message references and review links use Web. | Web Finance | Verify account search, referenced conversations, and review/recovery links with their original account and item selected. |

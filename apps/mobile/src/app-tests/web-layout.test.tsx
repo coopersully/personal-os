@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { taskEditorRoute } from "@personal-os/client-features/tasks";
 import type { User } from "@personal-os/domain";
 import type { ExpoWebHost } from "@personal-os/web/expo-host";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -9,9 +10,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 type ExpoWorkspace = NonNullable<Parameters<typeof ExpoWebHost>[0]["workspace"]>;
 
+import type { QueryClient } from "@tanstack/react-query";
 import WebRootLayout from "../app/_layout.web";
 import NativeNotFound from "../app/+not-found";
 import WebNotFound from "../app/+not-found.web";
+import { queryClientSession } from "../features/auth/query-session";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -24,6 +27,8 @@ const h = vi.hoisted(() => ({
   active: true,
   replace: vi.fn(),
   clear: vi.fn(),
+  toast: vi.fn(),
+  clients: [] as import("@tanstack/react-query").QueryClient[],
   host: undefined as ExpoWorkspace | undefined,
 }));
 vi.mock("expo-router", () => ({
@@ -42,6 +47,9 @@ vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../components/app-toaster", () => ({ AppToaster: () => null }));
+vi.mock("../components/action-toast", () => ({
+  actionToast: (title: string) => ({ error: (description: string) => h.toast(title, description) }),
+}));
 vi.mock("../features/auth/context", async () => {
   const { createContext } = await import("react");
   return { SessionContext: createContext(null) };
@@ -52,10 +60,13 @@ vi.mock("@tanstack/react-query", async () => {
 });
 vi.mock("../features/tasks/data", async () => {
   const { QueryClient } = await import("@tanstack/react-query");
+  const { bindQueryClientSession } = await import("../features/auth/query-session");
   return {
     createMobileQueryClient: () => {
       const client = new QueryClient();
       vi.spyOn(client, "clear").mockImplementation(h.clear);
+      bindQueryClientSession(client);
+      h.clients.push(client);
       return client;
     },
   };
@@ -82,7 +93,13 @@ vi.mock("@personal-os/web/expo-host", () => ({
     );
   },
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  h.replace.mockClear();
+  h.toast.mockClear();
+  h.clients.length = 0;
+});
 
 it("keeps the shared web shell inside the Expo navigator", () => {
   render(<WebRootLayout />);
@@ -135,4 +152,52 @@ it("unmounts an inactive leaf without dropping the shared manager, preserves nes
   h.active = true;
   h.owner = "demo";
   h.name = "tasks";
+});
+
+it("normalizes the entry link through the central dispatch and keeps the notice for the signed-in toaster", () => {
+  window.history.replaceState(null, "", "/settings?section=security#sessions");
+  const legacy = render(<WebRootLayout />);
+  expect(h.replace).toHaveBeenCalledWith("/settings?page=security#sessions");
+  expect(h.toast).not.toHaveBeenCalled();
+  legacy.unmount();
+  h.replace.mockClear();
+
+  window.history.replaceState(null, "", "/tasks?task=not-an-id");
+  const invalid = render(<WebRootLayout />);
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
+  expect(h.toast).toHaveBeenCalledTimes(1);
+  expect(h.toast).toHaveBeenCalledWith("Open link", "This link can’t be opened in nohmi.");
+  // A later account in the same document does not repeat the entry notice.
+  h.owner = "next";
+  invalid.rerender(<WebRootLayout />);
+  expect(h.toast).toHaveBeenCalledTimes(1);
+  h.owner = "demo";
+  invalid.unmount();
+  h.replace.mockClear();
+
+  window.history.replaceState(null, "", "/today");
+  render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("keeps Expo screen addresses this host serves", () => {
+  const route = taskEditorRoute({
+    kind: "task",
+    id: "10000000-0000-4000-8000-000000000001",
+    origin: { view: "today" },
+  });
+  window.history.replaceState(null, "", `${route.pathname}?${new URLSearchParams(route.params)}`);
+  render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("binds the browser account's cache to the shared client session", () => {
+  const view = render(<WebRootLayout />);
+  const session = queryClientSession(h.clients[0] as QueryClient);
+  expect(session?.state()).toMatchObject({
+    status: "active",
+    scope: { accountId: "demo", origin: "http://localhost" },
+  });
+  view.unmount();
+  expect(session?.state()).toMatchObject({ status: "ended", reason: "signed_out" });
 });

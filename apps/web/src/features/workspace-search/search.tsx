@@ -1,7 +1,9 @@
+import { resolveNavigation } from "@personal-os/client-features/navigation";
 import { localDateToIso, type SearchableWorkspace } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { api } from "@/api";
 import { ActionButton as Button } from "@/components/action-button";
 import { FilterTrigger } from "@/components/data-view-controls";
@@ -32,6 +34,18 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { parseCalendarDateQuery } from "../calendar/search-date";
 import { useWorkspacePreferences } from "../workspace-settings/preferences";
 import { type SearchAction, type SearchOption, workspaceCatalog } from "./catalog";
+
+/**
+ * A result opens through the shared navigation contract, so a server link in a legacy shape
+ * (for example `/mail?view=all&thread=<id>`) reaches the same canonical location, and the same
+ * renderer, as any other link to that record. An invalid link opens its recovery with a notice.
+ */
+export function openSearchResult(href: string, navigate: (href: string) => void) {
+  const resolution = resolveNavigation(href, { keepScreens: false });
+  if (resolution.action !== "redirect") return navigate(href);
+  navigate(resolution.href);
+  if (resolution.notice) toast.error(resolution.notice);
+}
 
 /** Workspace discovery is separate from the current page's URL filters. */
 export function WorkspaceFinder({
@@ -169,7 +183,7 @@ function FinderInput({
     setOpen(false);
     setQuery("");
     if (option.action) onAction?.(option.action);
-    else navigate(option.href);
+    else openSearchResult(option.href, navigate);
   };
   const results = (
     <>

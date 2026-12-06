@@ -175,6 +175,48 @@ results file is rewritten after every cell, so an interrupted run keeps what it 
 re-derive budgets after an agreed new baseline:
 `pnpm exec tsx e2e/perf/derive-budgets.ts <results.json> e2e/perf/budgets.json`.
 
+## After the first bundle and precache cut (NOH-140)
+
+Raw results: `e2e/perf/results/noh-140-after-split.json` (desktop, Today and Mail, cold and warm,
+plus service-worker install; five samples). `baseline.json` is unchanged.
+
+What changed:
+
+- **Tree shaking for web-only exports.** `apps/mobile/scripts/export-app.mjs` sets
+  `EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1` and `EXPO_UNSTABLE_TREE_SHAKING=1` when every
+  `--platform` is `web` (an explicitly set variable wins; iOS exports keep the default graph).
+  Metro had kept every export of package barrels: `simple-icons` alone was 5.6 MiB of the
+  14.7 MiB `__common` chunk and `date-fns` 1.1 MiB. `__common` is now 6.2 MiB decoded.
+- **Minimal service-worker precache.** The worker installs only the scripts and styles the
+  exported HTML loads, the offline page, manifest, icons and the Latin Geist faces (18 files,
+  about 7.9 MiB decoded). Every other export file (route chunks, images, other fonts) is cached
+  on first use. The worker still stores nothing outside the export's own file list: no API
+  responses, OAuth callbacks, documents or query-string variants
+  (`apps/mobile/web-host/service-worker.test.mjs`).
+
+Expo Router async routes were already on for web (the plugin default), so Expo-owned screens were
+already separate chunks. The remaining entry cost is the shared web host (`ExpoWebHost` renders
+the complete web UI and is the shell for every route) and modules Expo hoists into `__common`.
+
+| Cell | Baseline Expo/Vite | After Expo/Vite | Expo JS KiB gz / raw, before → after |
+| --- | --- | --- | --- |
+| desktop today cold | 3.58× | 1.81× | 4531 / 15788 → 1893 / 7456 |
+| desktop today warm | 2.30× | 0.99× | — |
+| desktop mail cold | 4.48× | 2.30× | 4530 / 15780 → 1896 / 7461 |
+| desktop mail warm | 2.28× | 1.25× | — |
+
+| Service-worker install | Requests | Transfer KiB |
+| --- | --- | --- |
+| Expo before | 576 | 20457 |
+| Expo after | 29 | 2181 |
+| Vite (same run) | 41 | 911 |
+
+The run happened on a heavily loaded host (load average above 400 from parallel builds), so
+absolute times are roughly 2× the baseline for both artifacts; compare ratios only. With
+`--gate regression` every enforced budget passes. `--gate promotion` still fails cold JS
+transfer (about 2.3× Vite), desktop cold Mail usable parity and the service-worker install
+transfer (2.2 MiB against a 1.75 MiB cap).
+
 ## Known gaps
 
 - **Not the Cloudflare edge.** No TLS, HTTP/2/3 multiplexing, brotli, edge caching or real

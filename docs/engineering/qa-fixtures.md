@@ -54,7 +54,7 @@ for a real account.
 | Google onboarding | `qa+onboarding-google@nohmi.test` | `Testing12345!` | Verified, `in_progress` account at Google setup with Calendar and Mail selected |
 | Apple onboarding | `qa+onboarding-apple@nohmi.test` | `Testing12345!` | Verified, `in_progress` account at Apple setup with Calendar and Mail selected |
 | Finance onboarding | `qa+onboarding-finances@nohmi.test` | `Testing12345!` | Verified, `in_progress` account at Finance setup with Tasks and Finances selected |
-| Finances setup | `qa+finance-setup@nohmi.test` | `Testing12345!` | Linked bank with Finances setup not started: inferred pay, four bills to confirm, a transfer pair and three months of spending for the guided iPhone setup |
+| Finances setup | `qa+finance-setup@nohmi.test` | `Testing12345!` | Linked bank with Finances setup not started: checking with two bank vaults (Plaid "cash management", kept out of spending money), inferred pay, four bills to confirm, a transfer pair and three months of spending for the guided iPhone setup |
 | Ready onboarding | `qa+onboarding-ready@nohmi.test` | `Testing12345!` | Verified, `in_progress` account at the final Tasks-only summary |
 | Empty workspace | `qa+empty@nohmi.test` | `Testing12345!` | Completed setup with no material beyond the local calendar |
 | Recovery states | `qa+recovery@nohmi.test` | `Testing12345!` | Populated account with expired Google authorization and a finance account requiring reauthentication |

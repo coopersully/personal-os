@@ -693,9 +693,12 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
   const reasons: Record<string, string> = {
     no_payday: "nohmi hasn’t found a regular payday yet.",
     no_balance: "Your checking balance isn’t available yet.",
+    no_spending_account: "nohmi can’t tell which account you spend from yet.",
     mixed_currency: "Your accounts use more than one currency.",
   };
   const steady = draft.pay.filter((row) => row.steady);
+  const assumptions = verdict.state === "estimate" ? verdict.assumptions : [];
+  const counted = assumptions.filter((row) => row.assumption === "counted_as_spending");
   const found = [
     draft.pay.length
       ? `Pay: ${draft.pay
@@ -741,7 +744,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           {verdict.state === "estimate"
             ? verdict.amountCents < 0
               ? `Bills before payday are ${money(-verdict.amountCents, currency)} more than your checking balance.`
-              : `Your checking balance, ${money(verdict.balanceCents, currency)}, less bills due before payday.`
+              : `${counted.length ? "Your spending balance" : "Your checking balance"}, ${money(verdict.balanceCents, currency)}, less bills due before payday.`
             : reasons[verdict.reason]}
         </Text>
       </View>
@@ -759,6 +762,29 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.
         </Hint>
       )}
+      {assumptions.map((row) => (
+        <View
+          key={row.accountId}
+          testID={`setup-assumption-${row.accountId}`}
+          style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}
+        >
+          <View style={{ flex: 1 }}>
+            <Hint>
+              {row.assumption === "counted_as_spending"
+                ? `Counting ${row.name} as spending money because there’s no checking account with it.`
+                : `Left out ${row.name}: nohmi can’t tell what kind of account it is.`}
+            </Hint>
+          </View>
+          <Choice
+            label="Change"
+            role="button"
+            selected={false}
+            onPress={() =>
+              router.push({ pathname: "/finance-account", params: { id: row.accountId } })
+            }
+          />
+        </View>
+      ))}
       {draft.source === "syncing" && <Hint>Your bank is still syncing, so this may change.</Hint>}
       {!steady.length && draft.pay.length > 0 && (
         <Hint>Your pay looks irregular, so the plan can’t be filled in from it yet.</Hint>

@@ -108,6 +108,7 @@ const draft: FinanceSetupDraft = {
     billsBeforePaydayCents: 120_000,
     billsBeforePaydayCount: 1,
     cardBalancesExcluded: false,
+    assumptions: [],
   },
   pay: [
     {
@@ -269,6 +270,44 @@ it("opens on a marked draft verdict with what nohmi found", async () => {
   ).toBeTruthy();
   expect(button("Check these")).toBeTruthy();
   expect(button("Looks right, skip")).toBeTruthy();
+});
+
+it("shows which accounts it guessed about and lets the person change them", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    verdict: {
+      ...draft.verdict,
+      assumptions: [
+        { accountId: id(60), name: "Brokerage cash", assumption: "counted_as_spending" },
+        { accountId: id(61), name: "Mystery account", assumption: "left_out_unknown_type" },
+      ],
+    },
+  });
+  mount();
+  await screen.findByText("About $1,300.00 left until Dec 11");
+  expect(
+    screen.getByText("Your spending balance, $2,500.00, less bills due before payday."),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Counting Brokerage cash as spending money because there’s no checking account with it.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText("Left out Mystery account: nohmi can’t tell what kind of account it is."),
+  ).toBeTruthy();
+  fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0] as HTMLElement);
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/finance-account", params: { id: id(60) } });
+});
+
+it("says it can't tell which account is spent from rather than guessing", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    verdict: { state: "unknown", reason: "no_spending_account" },
+  });
+  mount();
+  await screen.findByText("Can’t tell yet");
+  expect(screen.getByText("nohmi can’t tell which account you spend from yet.")).toBeTruthy();
 });
 
 it("accepts nohmi's draft as is and goes straight to the plan", async () => {

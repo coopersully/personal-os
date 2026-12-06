@@ -62,6 +62,8 @@ describe.sequential("Finance setup draft", () => {
           institution: "Synthetic Bank",
           kind: "cash",
           providerType: "depository",
+          providerSubtype: "checking",
+          providerItemId: "item-synthetic",
           balance: 250_000,
           currencyCode: "USD",
           ownershipType: "individual",
@@ -72,6 +74,13 @@ describe.sequential("Finance setup draft", () => {
         .returning()
         .then((rows) => required(rows[0]));
     const checking = await account({});
+    // A bank vault on the same connection is a reserve and must not raise the number.
+    await account({
+      name: "Travel vault",
+      providerSubtype: "cash management",
+      providerAccountId: "vault-1",
+      balance: 600_000,
+    });
     const manual = await account({
       provider: "manual",
       status: "manual",
@@ -173,6 +182,7 @@ describe.sequential("Finance setup draft", () => {
       billsBeforePaydayCents: 120_000,
       amountCents: 130_000,
       untilDate: "2026-12-11",
+      assumptions: [],
     });
     expect(draft.pay).toEqual([
       expect.objectContaining({ id: f.stream.id, steady: true, status: "needs_review" }),

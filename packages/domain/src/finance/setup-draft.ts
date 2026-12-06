@@ -65,6 +65,20 @@ export const financeSetupNotSpendingSchema = z
   .strict();
 export type FinanceSetupNotSpending = z.infer<typeof financeSetupNotSpendingSchema>;
 
+/**
+ * An account nohmi had to guess about, shown in the draft so the person can correct it:
+ * a cash management account counted as spending money because its connection has no checking
+ * account, or a cash account of unknown type left out of the number.
+ */
+export const financeSetupAccountAssumptionSchema = z
+  .object({
+    accountId: idSchema,
+    name: z.string(),
+    assumption: z.enum(["counted_as_spending", "left_out_unknown_type"]),
+  })
+  .strict();
+export type FinanceSetupAccountAssumption = z.infer<typeof financeSetupAccountAssumptionSchema>;
+
 export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
   z
     .object({
@@ -77,12 +91,14 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
       billsBeforePaydayCount: z.number().int().nonnegative(),
       /** Connected credit cards whose balances this estimate does not subtract. */
       cardBalancesExcluded: z.boolean(),
+      assumptions: z.array(financeSetupAccountAssumptionSchema).max(50),
     })
     .strict(),
   z
     .object({
       state: z.literal("unknown"),
-      reason: z.enum(["no_payday", "no_balance", "mixed_currency"]),
+      /** `no_spending_account`: no cash account nohmi can tell is spent from. */
+      reason: z.enum(["no_payday", "no_balance", "no_spending_account", "mixed_currency"]),
     })
     .strict(),
 ]);
@@ -218,8 +234,11 @@ export interface FinanceSetupDraftInput {
     id: string;
     kind: "cash" | "investment" | "debt" | "other";
     providerType: string | null;
-    /** Savings-like subtypes are reserves, not money to spend before payday. */
+    /** Provider subtype as synced, e.g. Plaid's "checking" or "cash management". */
     providerSubtype?: string | null;
+    /** The bank connection the account arrived through; vaults share their checking's. */
+    connectionId?: string | null;
+    name?: string;
     connected: boolean;
     syncCurrent: boolean;
     includeInPlanning: boolean;
@@ -241,7 +260,20 @@ export interface FinanceSetupDraftInput {
 }
 
 const steadyConfidence = 9_000;
-const reserveSubtypes = new Set(["savings", "money market", "cd", "hsa"]);
+const normalizedSubtype = (value: string | null | undefined) =>
+  value?.trim().toLowerCase().replaceAll("_", " ") || null;
+
+type SpendingRole = "spending" | "reserve" | "cash_management" | "unknown";
+/**
+ * Only checking is spending money by default. Savings-like accounts and bank sub-accounts such
+ * as vaults (Plaid "cash management") are reserves. Anything else is unknown, never assumed.
+ */
+function spendingRole(subtype: string | null): SpendingRole {
+  if (subtype === "checking") return "spending";
+  if (subtype === "cash management") return "cash_management";
+  if (subtype === null) return "unknown";
+  return ["savings", "money market", "cd", "hsa"].includes(subtype) ? "reserve" : "unknown";
+}
 const monthlyFactor: Record<string, number | null> = {
   weekly: 52 / 12,
   biweekly: 26 / 12,
@@ -334,13 +366,45 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     }))
     .sort((a, b) => (a.nextDate ?? "9999").localeCompare(b.nextDate ?? "9999"));
 
-  // Spendable cash: deposit accounts (or cash with no provider type) that are not savings-like.
-  const cash = synced.filter(
-    (account) =>
-      account.kind === "cash" &&
-      (account.providerType === "depository" || account.providerType === null) &&
-      !reserveSubtypes.has(account.providerSubtype ?? ""),
+  // Spendable cash is checking. A cash management account (a bank vault, or a brokerage cash
+  // account) is a reserve when its connection also has checking; alone, it is counted and shown
+  // as an assumption. Cash of unknown type is left out and shown, never silently counted.
+  const deposits = synced
+    .filter(
+      (account) =>
+        account.kind === "cash" &&
+        (account.providerType === "depository" || account.providerType === null),
+    )
+    .map((account) => ({
+      account,
+      role: spendingRole(normalizedSubtype(account.providerSubtype)),
+    }));
+  const checkingConnections = new Set(
+    deposits
+      .filter((row) => row.role === "spending" && row.account.connectionId)
+      .map((row) => row.account.connectionId),
   );
+  const assumptions: FinanceSetupAccountAssumption[] = [];
+  const cash = deposits
+    .filter((row) => {
+      if (row.role === "spending") return true;
+      if (row.role === "cash_management" && !checkingConnections.has(row.account.connectionId)) {
+        assumptions.push({
+          accountId: row.account.id,
+          name: row.account.name ?? "Cash management",
+          assumption: "counted_as_spending",
+        });
+        return true;
+      }
+      if (row.role === "unknown")
+        assumptions.push({
+          accountId: row.account.id,
+          name: row.account.name ?? "Cash account",
+          assumption: "left_out_unknown_type",
+        });
+      return false;
+    })
+    .map((row) => row.account);
   const currencies = new Set(
     [...cash, ...synced].map((account) => account.currencyCode).filter(Boolean),
   );
@@ -352,7 +416,12 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
   let verdict: FinanceSetupVerdict;
   if (currencies.size > 1) verdict = { state: "unknown", reason: "mixed_currency" };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
-  else if (!cash.length || cash.some((account) => account.balanceCents === null))
+  else if (!cash.length)
+    verdict = {
+      state: "unknown",
+      reason: deposits.length ? "no_spending_account" : "no_balance",
+    };
+  else if (cash.some((account) => account.balanceCents === null))
     verdict = { state: "unknown", reason: "no_balance" };
   else {
     const balanceCents = cash.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
@@ -373,6 +442,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       cardBalancesExcluded: synced.some(
         (account) => account.kind === "debt" && account.providerType === "credit",
       ),
+      assumptions,
     };
   }
 

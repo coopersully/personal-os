@@ -36,6 +36,24 @@ export function addFinanceSetupFixture(
     if (account.kind === "cash")
       account.providerSubtype = account.id === checkingId ? "checking" : "savings";
   }
+  // Two bank vaults on the checking connection, as Plaid reports them ("cash management"):
+  // reserves, so the draft's spending number stays the checking balance less bills.
+  const checking = data.financeAccounts.find((row) => row.id === checkingId);
+  if (checking)
+    for (const [record, name, balance] of [
+      [9050, "Emergency fund vault", 600_000],
+      [9051, "Travel vault", 125_000],
+    ] as const)
+      data.financeAccounts.push({
+        ...checking,
+        id: id(record),
+        name,
+        balance,
+        providerSubtype: "cash management",
+        providerAccountId: `fixture-account-${id(record)}`,
+        providerAccountMask: String(record),
+        providerPersistentAccountId: null,
+      });
   for (const stream of data.financeIncomeStreams.filter((row) => row.userId === userId)) {
     stream.source = "inferred";
     stream.status = "needs_review";

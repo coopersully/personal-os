@@ -788,8 +788,13 @@ ask, are:
 1. Your accounts, only while the server's source state is awaiting ownership: Yes, mine records
    the account as individually owned; Shared opens the account to set a share.
 2. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
-   synced checking balance less bills expected before the next regular payday. When there is no
-   regular payday, no checking balance or more than one currency it says "Can't tell yet" and why.
+   synced checking balance less bills expected before the next regular payday. Only checking counts
+   as spending money. Savings, money market, CD, HSA and bank vaults (Plaid "cash management" on a
+   connection that also has checking) are reserves. A cash management account with no checking on
+   its connection is counted and shown as an assumption; a cash account of unknown type is left out
+   and shown. Each assumption has Change, which opens the account. When there is no regular payday,
+   no checking balance, no account nohmi can tell is spent from, or more than one currency, it says
+   "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
    right, skip saves nohmi's answers as they are and goes to the plan. With nothing synced the
    page asks to link a bank instead.

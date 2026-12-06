@@ -13,6 +13,9 @@ const checking = {
   id: id(1),
   kind: "cash" as const,
   providerType: "depository",
+  providerSubtype: "checking",
+  connectionId: "item-bank",
+  name: "Checking",
   connected: true,
   syncCurrent: true,
   includeInPlanning: true,
@@ -65,6 +68,7 @@ describe("projectFinanceSetupDraft", () => {
       billsBeforePaydayCents: 120_000,
       billsBeforePaydayCount: 1,
       cardBalancesExcluded: true,
+      assumptions: [],
     });
     expect(draft.pay[0]).toMatchObject({ steady: true, status: "needs_review" });
     expect(draft.plan).toEqual({
@@ -106,7 +110,7 @@ describe("projectFinanceSetupDraft", () => {
     expect(draft.verdict).toEqual({ state: "unknown", reason: "no_balance" });
   });
 
-  it("counts cash accounts without a provider type but not other provider types", () => {
+  it("counts only checking as spending money by default", () => {
     expect(
       projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerType: null }] })).verdict,
     ).toMatchObject({ state: "estimate", balanceCents: 250_000 });
@@ -114,16 +118,84 @@ describe("projectFinanceSetupDraft", () => {
       projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerType: "investment" }] }))
         .verdict,
     ).toEqual({ state: "unknown", reason: "no_balance" });
+    for (const providerSubtype of ["savings", "money market", "cd", "hsa"])
+      expect(
+        projectFinanceSetupDraft(
+          base({
+            accounts: [
+              checking,
+              { ...checking, id: id(3), providerSubtype, balanceCents: 900_000 },
+            ],
+          }),
+        ).verdict,
+      ).toMatchObject({ balanceCents: 250_000, assumptions: [] });
+  });
+
+  it("treats vaults on a checking connection as reserves, not spending money", () => {
+    const vault = (n: number, balanceCents: number) => ({
+      ...checking,
+      id: id(n),
+      name: `Vault ${n}`,
+      providerSubtype: "cash management",
+      balanceCents,
+    });
+    const verdict = projectFinanceSetupDraft(
+      base({
+        accounts: [
+          checking,
+          vault(31, 600_000),
+          vault(32, 125_000),
+          { ...vault(33, 40_000), providerSubtype: "CASH_MANAGEMENT" },
+        ],
+      }),
+    ).verdict;
+    expect(verdict).toMatchObject({ state: "estimate", balanceCents: 250_000, assumptions: [] });
+  });
+
+  it("counts a lone cash management account as spending and says so", () => {
+    const brokerageCash = {
+      ...checking,
+      id: id(40),
+      name: "Brokerage cash",
+      providerSubtype: "cash management",
+      connectionId: "item-broker",
+      balanceCents: 75_000,
+    };
     expect(
-      projectFinanceSetupDraft(
-        base({
-          accounts: [
-            checking,
-            { ...checking, id: id(3), providerSubtype: "savings", balanceCents: 900_000 },
-          ],
-        }),
-      ).verdict,
-    ).toMatchObject({ balanceCents: 250_000 });
+      projectFinanceSetupDraft(base({ accounts: [checking, brokerageCash] })).verdict,
+    ).toMatchObject({
+      state: "estimate",
+      balanceCents: 325_000,
+      assumptions: [
+        { accountId: id(40), name: "Brokerage cash", assumption: "counted_as_spending" },
+      ],
+    });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...brokerageCash, connectionId: null }] }))
+        .verdict,
+    ).toMatchObject({
+      balanceCents: 75_000,
+      assumptions: [{ accountId: id(40), assumption: "counted_as_spending" }],
+    });
+  });
+
+  it("leaves cash of unknown type out of the number and shows it", () => {
+    const mystery = { ...checking, id: id(50), name: "Mystery", balanceCents: 500_000 };
+    for (const providerSubtype of [null, "", "prepaid", "paypal"])
+      expect(
+        projectFinanceSetupDraft(base({ accounts: [checking, { ...mystery, providerSubtype }] }))
+          .verdict,
+      ).toMatchObject({
+        balanceCents: 250_000,
+        assumptions: [{ accountId: id(50), name: "Mystery", assumption: "left_out_unknown_type" }],
+      });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...mystery, providerSubtype: null }] })).verdict,
+    ).toEqual({ state: "unknown", reason: "no_spending_account" });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerSubtype: "savings" }] }))
+        .verdict,
+    ).toEqual({ state: "unknown", reason: "no_spending_account" });
   });
 
   it("reports syncing when no synced source is current yet", () => {

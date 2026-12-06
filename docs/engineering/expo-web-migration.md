@@ -434,8 +434,15 @@ The handoff does not depend on old page code: the browser's own update check aft
 navigation installs the retiring worker even if the Vite bundle never runs. A tab with an
 interrupted download keeps the complete Vite shell and retries on its next navigation or load.
 Offline tabs keep the Vite shell and upgrade on the first navigation after reconnecting.
-Registering `/expo-sw.js` at scope `/` also replaces a `/sw.js` registration in place, and the
-Expo worker deletes `workbox-*` caches on activation, so cleanup holds on either path.
+An Expo page can load beside an open Vite tab (for example through a public document the Vite
+worker does not answer). Registering `/expo-sw.js` there would leave the Expo worker waiting
+behind the Vite worker and point later update checks at `/expo-sw.js`, so the Vite tab would
+never fetch the retiring worker. `apps/mobile/web-host/register-pwa.js` therefore first checks
+the origin's registration: when its active script is `/sw.js`, it registers `/sw.js` (the
+retiring worker, which also replaces a waiting Expo worker), waits for it to activate, which
+reloads every tab it controls, and only then registers `/expo-sw.js`. If that update fails, it
+registers nothing, so the next load retries. The Expo worker also deletes `workbox-*` caches on
+activation, so cleanup holds on every path.
 
 **Domain state survives.** Neither worker touches Web Storage (queued mail sends in
 `send-storage.web.ts`, edit recovery in `app-recovery.tsx`), IndexedDB or any Cache Storage
@@ -470,7 +477,7 @@ NOH-159 export in Chromium, served with ETags:
 | `/icon.svg` | 1,585 | 777 |
 | `/offline.html` | 705 | 477 |
 | `/manifest.webmanifest` | 681 | 319 |
-| `/register-pwa.js` | 279 | 230 |
+| `/register-pwa.js` | 1,837 | 901 |
 
 | Worker install | Files installed | Network bytes the install fetched |
 | --- | ---: | --- |
@@ -513,7 +520,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   (19.2) under Vite until the cutover aligns them.
 - A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
-- Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation and an interrupted Expo install.
+- Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.
 
 ### Local manager host
 

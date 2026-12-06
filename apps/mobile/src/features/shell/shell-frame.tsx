@@ -10,7 +10,7 @@ import {
   workspaceOrder,
 } from "../../navigation/workspace-motion";
 import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
-import { useTheme, workspaceColor, workspaces } from "../../theme";
+import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailUpkeep } from "../mail/data";
 import { ManagerPane, ManagerPaneToggle } from "./manager-pane";
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
   railLink: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: radius.menu,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
   sidebarTitle: { fontSize: 22, fontWeight: "700", paddingHorizontal: 10, paddingVertical: 12 },
   page: {
     minHeight: 40,
-    borderRadius: 12,
+    borderRadius: radius.menu,
     paddingHorizontal: 10,
     flexDirection: "row",
     alignItems: "center",
@@ -275,7 +275,8 @@ const styles = StyleSheet.create({
   count: {
     minWidth: 22,
     paddingHorizontal: 6,
-    borderRadius: 11,
+    // Clamped to half the 22-point badge, so it stays a capsule.
+    borderRadius: radius.menu,
     overflow: "hidden",
     textAlign: "center",
     fontSize: 12,

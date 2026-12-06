@@ -2,10 +2,12 @@ import {
   completeTaskCommand,
   reconcileTaskCompletion,
   sameTaskQueryScope,
-  staleTaskDestinationRecovery,
-  type TaskCompletionOutcome,
+  type TaskCompletionResult,
+  type TaskDestinationOrigin,
   type TaskQueryScope,
   taskCompletionCachePlan,
+  taskCompletionLoadingTitle,
+  taskCompletionNotice,
 } from "@personal-os/client-features/tasks";
 import type { Task } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,11 +18,7 @@ import { classifyMutationError } from "../../lib/feedback.js";
 import { invalidateMaterial } from "../../lib/material-queries.js";
 import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 
-/** The shared outcome, a definitive rejection, or a result that arrived for a replaced account. */
-export type TaskCompletionResult =
-  | TaskCompletionOutcome
-  | { kind: "rejected"; error: unknown }
-  | { kind: "abandoned" };
+export type { TaskCompletionResult };
 
 type Target = Pick<Task, "id" | "revision">;
 type CompletionTransport = Pick<typeof api, "completeTask" | "getTask">;
@@ -32,7 +30,14 @@ const persistent = { duration: Number.POSITIVE_INFINITY };
  * with one Sonner toast from loading to the reconciled outcome. A completion whose result is
  * unknown is remembered, and the next attempt for that Task rereads before writing again.
  */
-export function useTaskCompletion(transport: CompletionTransport = api) {
+export function useTaskCompletion({
+  origin = { view: "today" },
+  transport = api,
+}: {
+  /** Where the completion started; a stale record's notice names that destination. */
+  origin?: TaskDestinationOrigin;
+  transport?: CompletionTransport;
+} = {}) {
   const queryClient = useQueryClient();
   const { scope, currentScope } = useTaskQueryScope();
   useDiscardReplacedTaskScope(scope);
@@ -47,7 +52,7 @@ export function useTaskCompletion(transport: CompletionTransport = api) {
     lock.current = true;
     setPending(true);
     const prior = unresolved.current.get(target.id);
-    const id = toast.loading(prior ? "Checking this task…" : "Completing task…");
+    const id = toast.loading(taskCompletionLoadingTitle(!!prior));
     let result: TaskCompletionResult;
     try {
       result = prior
@@ -78,60 +83,33 @@ export function useTaskCompletion(transport: CompletionTransport = api) {
   }
 
   function present(result: TaskCompletionResult, id: string | number, target: Target) {
-    switch (result.kind) {
-      case "completed":
-        toast.success("Task completed.", {
-          id,
-          ...(result.confirmation === "reconciled"
-            ? { description: "Confirmed after reconnecting." }
-            : {}),
-        });
-        return;
-      case "conflict":
-        toast.error("This task changed elsewhere.", {
-          id,
-          ...persistent,
-          description:
-            result.task.lifecycle === "open"
-              ? "It was edited somewhere else. Review the current version before completing it."
-              : `It is already ${result.task.lifecycle}.`,
-        });
-        return;
-      case "not_applied":
-        toast.error("Couldn’t complete this task.", {
-          id,
-          ...persistent,
-          description: "Nothing changed. Try again.",
-          action: { label: "Retry", onClick: () => void complete(result.task) },
-        });
-        return;
-      case "missing":
-        toast.error(
-          staleTaskDestinationRecovery(
-            { kind: "task", id: target.id, origin: { view: "today" } },
-            404,
-          )?.notice ?? "This task is no longer available.",
-          { id, ...persistent },
-        );
-        return;
-      case "unknown":
-        toast.error("Couldn’t confirm this completion.", {
-          id,
-          ...persistent,
-          description: "Check again before trying another action.",
-          action: { label: "Check again", onClick: () => void complete(target) },
-        });
-        return;
-      case "rejected":
-        toast.error(
-          classifyMutationError(result.error, { action: "complete this task", safeToRetry: false })
-            .message,
-          { id, ...persistent },
-        );
-        return;
-      default:
-        toast.dismiss(id);
-    }
+    const notice = taskCompletionNotice(result, {
+      taskId: target.id,
+      origin,
+      sentence: true,
+      rejection: (error) => ({
+        title: classifyMutationError(error, { action: "complete this task", safeToRetry: false })
+          .message,
+      }),
+    });
+    if (notice.tone === "dismiss") return void toast.dismiss(id);
+    const action = notice.action;
+    toast[notice.tone](notice.title, {
+      id,
+      ...(notice.persistent ? persistent : {}),
+      ...(notice.description ? { description: notice.description } : {}),
+      ...(action
+        ? {
+            action: {
+              label: action.label,
+              onClick: () =>
+                void complete(
+                  action.kind === "retry" && result.kind === "not_applied" ? result.task : target,
+                ),
+            },
+          }
+        : {}),
+    });
   }
 
   return { complete, pending };

@@ -2,11 +2,13 @@ import {
   completeTaskCommand,
   reconcileTaskCompletion,
   sameTaskQueryScope,
-  staleTaskDestinationRecovery,
-  type TaskCompletionOutcome,
+  type TaskCachePlan,
+  type TaskCompletionResult,
   type TaskDestinationOrigin,
   type TaskQueryScope,
   taskCompletionCachePlan,
+  taskCompletionLoadingTitle,
+  taskCompletionNotice,
   taskQueryKeys,
 } from "@personal-os/client-features/tasks";
 import type { Task } from "@personal-os/domain";
@@ -14,14 +16,24 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { refreshDueAlerts } from "../notifications/events";
-import { errorMessage, useTaskApi } from "./data";
+import { errorMessage, refreshTaskReads, useTaskApi } from "./data";
 import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 
-/** The shared outcome, a definitive rejection, or a result that arrived for a replaced account. */
-export type TaskCompletionResult =
-  | TaskCompletionOutcome
-  | { kind: "rejected"; error: unknown }
-  | { kind: "abandoned" };
+/**
+ * Applies a shared cache plan; the task root is reread the way every other Tasks action
+ * rereads it, so a slow navigation count never holds the completion toast open.
+ */
+async function applyCompletionPlan(client: QueryClient, plan: TaskCachePlan) {
+  const isRoot = (key: readonly unknown[]) => key.length === 1 && key[0] === taskQueryKeys.root[0];
+  const root = plan.invalidate.some(isRoot);
+  await applyTaskCachePlan(client, {
+    ...plan,
+    invalidate: plan.invalidate.filter((key) => !isRoot(key)),
+  });
+  if (root) await refreshTaskReads(client);
+}
+
+export type { TaskCompletionResult };
 
 type Target = Pick<Task, "id" | "revision">;
 
@@ -64,7 +76,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
     try {
       const reopened = await api.reopenTask(task.id, { expectedRevision: task.revision });
       if (!live(started)) return void toast.dismiss(id);
-      await applyTaskCachePlan(client, {
+      await applyCompletionPlan(client, {
         set: { queryKey: taskQueryKeys.detail(started, task.id), task: reopened },
         remove: [],
         invalidate: [taskQueryKeys.root],
@@ -84,7 +96,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
     lock.current = true;
     setPending(true);
     const prior = unresolved.current.get(target.id);
-    const id = toast.loading(prior ? "Checking this task…" : "Completing task…");
+    const id = toast.loading(taskCompletionLoadingTitle(!!prior));
     let result: TaskCompletionResult;
     try {
       result = prior
@@ -103,7 +115,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
         unresolved.current.set(target.id, { target: prior?.target ?? target, cause: result.error });
       else unresolved.current.delete(target.id);
       if (result.kind !== "rejected")
-        await applyTaskCachePlan(client, taskCompletionCachePlan(started, target.id, result));
+        await applyCompletionPlan(client, taskCompletionCachePlan(started, target.id, result));
       await refreshProjections(client, started);
       present(result, id, started, target);
       return result;
@@ -119,66 +131,33 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
     started: TaskQueryScope,
     target: Target,
   ) {
-    switch (result.kind) {
-      case "completed": {
-        // A reread cannot say which session applied the completion, so only this client's
-        // acknowledged write offers Undo. Undo reopens that exact revision; a newer change
-        // makes the reopen a conflict instead of overwriting it.
-        if (result.confirmation === "reconciled") {
-          toast.success("Task completed", { id, description: "Confirmed after reconnecting." });
-          return;
-        }
-        let used = false;
-        toast.success("Task completed", {
-          id,
-          duration: TASK_COMPLETION_UNDO_MS,
-          action: {
-            label: "Undo",
-            onClick: () => {
-              if (used) return;
-              used = true;
-              void undo(started, result.task);
-            },
-          },
-        });
-        return;
-      }
-      case "conflict":
-        toast.error("This task changed elsewhere", {
-          id,
-          description:
-            result.task.lifecycle === "open"
-              ? "It was edited on another device. Review the current version before completing it."
-              : `It is already ${result.task.lifecycle}.`,
-        });
-        return;
-      case "not_applied":
-        toast.error("Couldn’t complete this task", {
-          id,
-          description: "Nothing changed. Try again.",
-          action: { label: "Retry", onClick: () => void complete(result.task) },
-        });
-        return;
-      case "missing":
-        toast.error(
-          staleTaskDestinationRecovery({ kind: "task", id: target.id, origin }, 404)?.notice ??
-            "This task is no longer available.",
-          { id },
-        );
-        return;
-      case "unknown":
-        toast.error("Couldn’t confirm this completion", {
-          id,
-          description: "Check again before trying another action.",
-          action: { label: "Check again", onClick: () => void complete(target) },
-        });
-        return;
-      case "rejected":
-        toast.error("Couldn’t complete this task", { id, description: errorMessage(result.error) });
-        return;
-      default:
-        toast.dismiss(id);
-    }
+    const notice = taskCompletionNotice(result, {
+      taskId: target.id,
+      origin,
+      offerUndo: true,
+      rejection: (error) => ({
+        title: "Couldn’t complete this task",
+        description: errorMessage(error),
+      }),
+    });
+    if (notice.tone === "dismiss") return void toast.dismiss(id);
+    let used = false;
+    const run = () => {
+      if (notice.action?.kind === "undo" && result.kind === "completed") {
+        // Undo reopens that exact revision; a newer change makes the reopen a conflict.
+        if (used) return;
+        used = true;
+        void undo(started, result.task);
+      } else if (notice.action?.kind === "retry" && result.kind === "not_applied")
+        void complete(result.task);
+      else void complete(target);
+    };
+    toast[notice.tone](notice.title, {
+      id,
+      ...(notice.description ? { description: notice.description } : {}),
+      ...(notice.action?.kind === "undo" ? { duration: TASK_COMPLETION_UNDO_MS } : {}),
+      ...(notice.action ? { action: { label: notice.action.label, onClick: run } } : {}),
+    });
   }
 
   return { complete, pending };

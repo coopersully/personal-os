@@ -53,11 +53,12 @@ UI renders it. "Vite release" is the behavior on the shipping artifact for the s
 | A-T3 | `?task=<id>`, `?reminder=<id>`, `?list=<id>`, `?project=<id>`, `?list=<id>&task=<id>` with valid ids | Expo | Web Tasks | TASKS | `tasks/web-route.test.ts` (list plus task, project); bare `?reminder=` only through `detailScope` |
 | A-T4 | `?view=lists`, `?view=projects`, `?archive=all` with `containerStatus` in all/active/archived/completed/cancelled and `containerSort` in updated/newest/name/target | Expo | Web Tasks | TASKS | `tasks/web-route.test.ts` |
 | A-T5 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` with no query | Expo | Workspace wildcard to `/today` (`apps/web/src/app.tsx:1900`) | TASKS | gap: no guard case; native screens in `app-tests/task-routes.test.tsx` |
-| A-T6 | `?archive=list`, `?archive=project` (any archive value other than `all`) | Web | Web Tasks (`apps/web/src/features/tasks/page.tsx:246-252` writes these) | TASKS | `tasks/web-route.test.ts` (fallback) |
+| A-T6 | `?archive=list&list=<id>`, `?archive=project&project=<id>[&list=<id>]`, with container filters, `q` and a selected `task` (NOH-148) | Expo: the archived container, read-only, every lifecycle; a container that is not archived recovers to `?archive=all` | Web Tasks (`apps/web/src/features/tasks/page.tsx:246-252` writes these) | TASKS | `tasks/web-route.test.ts`; `tasks/browser-workspace.test.tsx` |
+| A-T6b | Any other `archive` value, or an archive link without its container id, with a view, reminder, `from`, directory key or repeated key | Web | Web Tasks | TASKS | `tasks/web-route.test.ts` (fallback) |
 | A-T7 | `?review=open` or any key outside the allowlist | Web | Web Tasks review overlay (`features/reviews/flow.tsx:78`) | TASKS | `tasks/web-route.test.ts` (`?review=open`) |
 | A-T8 | Unrecognized `view`, malformed `project`/`list`/`task`/`reminder` id, unknown `sort` | Web | Web Tasks | TASKS | `tasks/web-route.test.ts` |
-| A-T9 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` with any query | Web | Wildcard to `/today`; destination must be explicit | TASKS | gap: query-bearing directory links untested |
-| A-T10 | Invalid `containerStatus`, `containerSort` or `details` value on a directory or filtered shape | Web | Web Tasks | TASKS | gap: only the sort/view/id cases are exercised |
+| A-T9 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` with any query | Web | Wildcard to `/today`; destination must be explicit | TASKS | `tasks/web-route.test.ts` (`/tasks/lists?containerSort=`) |
+| A-T10 | Invalid `containerStatus`, `containerSort` or `details` value on a directory or filtered shape | Web | Web Tasks | TASKS | `tasks/web-route.test.ts` |
 | A-T11 | Legacy queries: reminders `?view=completed`, tasks `?view=scheduled` | Expo after `canonicalWorkspaceParams` | Web normalizes the same keys | TASKS | `tasks/web-route.test.ts` (`detailScope` case) |
 | A-T12 | `/tasks/`, `/reminders/` (trailing slash) | Slash stripped, then as above | Same | TASKS | gap |
 | A-T13 | Any fragment, for example `#next` | Ignored by the guard, preserved by `enter` | Preserved by React Router | SHELL | `app-tests/web-layout.test.tsx` (`enter` keeps `#next`) |
@@ -154,7 +155,7 @@ the shipping Vite artifact serves.
 | ID | Producer (file:line) | URL shape | Local result | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
 | D-1 | Workspace search (`apps/api/src/workspace-search/sources.ts:51`) | `/tasks?task=<id>`, `/reminders?reminder=<id>` | Expo (A-T3) | TASKS | `tasks/web-route.test.ts` |
-| D-2 | Workspace search (`sources.ts:63`, `:73`) | `/tasks?list=<id>[&archive=list]`, `/tasks?project=<id>[&archive=project]` | Expo without `archive`; Web with it (A-T6) | TASKS | `tasks/web-route.test.ts` |
+| D-2 | Workspace search (`sources.ts:63`, `:73`) | `/tasks?list=<id>[&archive=list]`, `/tasks?project=<id>[&archive=project]` | Expo, with or without `archive` (A-T6) | TASKS | `tasks/web-route.test.ts`; `navigation/dispatch.test.ts` |
 | D-3 | Workspace search (`sources.ts:27`) | `/calendar?follow=0&date=<d>&event=<id>` | Expo (A-C7) | CAL | `navigation/dispatch.test.ts` |
 | D-4 | Workspace search (`sources.ts:96`, `:108`) | `/mail?view=all&thread=<id>`, `/mail?mailbox=<id>` | `view=all` Web; mailbox Expo (A-M5, A-M2) | MAIL | gap for `view=all` |
 | D-5 | Workspace search (`sources.ts:121`, `:131`, `:37`, `:86`) | `/finances/transactions?transactionId=<id>`, `/finances/accounts`, `/settings?section=calendar`, `/settings?section=mail&reviewRule=<id>` | Transaction link Web (A-F8); accounts Expo; settings Web | FIN | gap for the transaction link |
@@ -251,7 +252,7 @@ macOS release, that needs `apps/web/dist` and the Vite builder.
 1. **Task detail return drops the task on Vite.** `/task-editor` is Expo-only, so the sign-in return from Today through `/task-editor?…` reaches the wildcard and lands on Today on any Vite-served build. The Expo host returns correctly. See the trace in [expo-web-migration.md](expo-web-migration.md#today-to-task-detail-and-sign-in-return-trace). Owner: TASKS with SHELL.
 2. **No test sends an Expo detail path through sign-in.** Only `/settings?page=security` is covered (`app.test.tsx:1975`). Owner: SHELL.
 3. **`/finances/assistant` is Expo-owned but has no Vite destination** (A-F5). Owner: FIN.
-4. **Server-emitted links hit fallbacks.** `calendar?follow=0&…` (D-3), `mail?view=all&thread=…` (D-4), `finances/transactions?transactionId=…` (D-5) and `tasks?…&archive=…` (D-2) always render the web UI. Each needs an explicit Expo destination or a recorded keep-on-web decision. Owners: CAL, MAIL, FIN, TASKS.
+4. **Server-emitted links hit fallbacks.** `calendar?follow=0&…` (D-3), `mail?view=all&thread=…` (D-4) and `finances/transactions?transactionId=…` (D-5) always render the web UI. Each needs an explicit Expo destination or a recorded keep-on-web decision. Owners: CAL, MAIL, FIN. Tasks archive links (D-2) are Expo-owned since NOH-148.
 5. **Public outputs have no Expo source** (F-6 to F-8): documents, landing prerender and agent skill files exist only in the Vite build. Owner: PUB.
 6. **Cache headers differ** between Vite `/assets/` and Expo `/_expo/static/` (F-12). Owner: REL.
 7. **The Expo worker's exclusion list omits `/previews/`** that the Vite worker denies (F-1, F-2). Navigation falls through to the network, but the contract differs. Owner: PWA.

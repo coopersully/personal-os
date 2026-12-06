@@ -7148,6 +7148,10 @@ describe("Personal OS web app", () => {
     await browser.type(screen.getByLabelText("Event"), "Refined focus");
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(mocks.updateEvent).toHaveBeenCalled());
+    // The confirmed edit returns to the occurrence's date in the same view, with it selected.
+    await waitFor(() => expect(view.location.value).toMatch(/date=\d{4}-\d{2}-\d{2}/));
+    expect(view.location.value).toContain("view=week");
+    expect(await screen.findByRole("heading", { name: "Focus block" })).toBeInTheDocument();
 
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false });
     fireEvent(window, new Event("offline"));
@@ -8059,6 +8063,9 @@ describe("Personal OS web app", () => {
       expect(mocks.updateEvent).toHaveBeenCalledWith(id, {
         endsAt: "2026-07-13T11:00:00.000Z",
         startsAt: "2026-07-13T10:00:00.000Z",
+        // The move is conditioned on the revision it was dropped from (NOH-150).
+        expectedUpdatedAt: event.updatedAt,
+        expectedBlockUpdatedAtById: {},
       }),
     );
     fireEvent.dragEnd(focusBlock, { dataTransfer: successfulTransfer });
@@ -8163,6 +8170,8 @@ describe("Personal OS web app", () => {
       expect(mocks.updateEvent).toHaveBeenCalledWith(secondId, {
         endsAt: "2026-07-15T00:00:00.000Z",
         startsAt: "2026-07-14T00:00:00.000Z",
+        expectedUpdatedAt: allDayEvent.updatedAt,
+        expectedBlockUpdatedAtById: {},
       }),
     );
     fireEvent.dragEnd(allDay, { dataTransfer: monthTransfer });
@@ -9007,6 +9016,15 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("radio", { name: "Light" }));
     expect(await screen.findByText(/Couldn’t save your appearance/)).toBeInTheDocument();
     await browser.click(settingsNavigation.getByRole("link", { name: "Security & Access" }));
+    // Related rows write the canonical page, never a legacy `?section=` link (NOH-158).
+    expect(screen.getByRole("link", { name: "Open Signed-In Devices" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=sessions",
+    );
+    expect(screen.getByRole("link", { name: "Open Workspace Access" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=workspace-access",
+    );
     await browser.click(screen.getByRole("link", { name: "Open Signed-In Devices" }));
     await browser.click(
       screen.getAllByRole("button", { name: "Revoke session" })[0] as HTMLElement,
@@ -10171,8 +10189,10 @@ describe("Personal OS web app", () => {
     remindersView.unmount();
 
     mocks.listActivity.mockRejectedValueOnce(new Error("activity unavailable"));
-    const activityView = setup("/activity");
+    const activityView = setup("/activity?q=agent#log");
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
+    // The legacy path goes straight to the canonical page, keeping its query and fragment.
+    expect(activityView.location.value).toBe("/settings?page=activity&q=agent#log");
     activityView.unmount();
 
     mocks.listActivity.mockResolvedValue([]);

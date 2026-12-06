@@ -1,4 +1,10 @@
 import { ApiClientError } from "@personal-os/api-client";
+import {
+  type CalendarOccurrenceUpdateOutcome,
+  calendarOccurrenceSavingTitle,
+  calendarOccurrenceUpdateNotice,
+  classifyCalendarWriteError,
+} from "@personal-os/client-features/calendar";
 import type {
   Calendar,
   CalendarEvent,
@@ -254,27 +260,30 @@ export type EventWriteFailure =
   | "gone"
   | "uncertain"
   | "unchecked"
-  | "landed";
+  | "landed"
+  | "partial";
 export type EventWriteResult<T> = { ok: true; value: T } | { ok: false; reason: EventWriteFailure };
 
 /**
- * Whether a failed write is known not to have happened. A refusal from the API is certain; a
- * lost connection or a server or provider failure may have changed the calendar anyway.
+ * Whether a failed write is known not to have happened, through the shared Calendar contract. A
+ * refusal from the API is certain; a lost connection or a server or provider failure may have
+ * changed the calendar anyway. Only an event update reports "landed" (every provider effect
+ * done) or "partial" (some still pending); other writes keep reporting both as unconfirmed.
  */
-export function eventWriteFailure(error: unknown): EventWriteFailure {
-  if (error instanceof Error && error.name === "ZodError") return "rejected";
-  if (!(error instanceof ApiClientError) || error.status >= 500) return "uncertain";
-  // A write that touches several calendars can be refused after part of it reached a provider.
-  const details = (error.details ?? {}) as Record<string, unknown>;
-  const reached = (key: string) => Array.isArray(details[key]) && details[key].length > 0;
-  if (
-    reached("completedEffects") ||
-    reached("indeterminateEffects") ||
-    typeof details.partialEffect === "string"
-  )
-    return "uncertain";
-  if (error.status === 409) return "conflict";
-  return error.status === 404 ? "gone" : "rejected";
+export function eventWriteFailure(error: unknown, action?: "update"): EventWriteFailure {
+  const failure = classifyCalendarWriteError(error, action ?? "update");
+  return !action && (failure === "landed" || failure === "partial") ? "uncertain" : failure;
+}
+
+/**
+ * The shared occurrence notice as one Expo toast line. Where the draft is locked for a reload,
+ * the line keeps only the title: the editor's Recovery row carries the reload choice that the
+ * web toast offers as an action.
+ */
+function occurrenceNotice(outcome: CalendarOccurrenceUpdateOutcome) {
+  const notice = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "" }) });
+  if (notice.action) return `${notice.title}. Your changes are still here.`;
+  return [notice.title, notice.description].filter(Boolean).join(". ");
 }
 
 /** A failed create whose event the provider did accept; a second create would duplicate it. */
@@ -302,6 +311,8 @@ type WriteCopy = {
   landed?: string;
   /** The record changed elsewhere; for writes that have no draft to keep. */
   conflict?: string;
+  /** Some provider effects completed and others did not. */
+  partial?: string;
 };
 
 /**
@@ -364,12 +375,15 @@ export function useEventWrites() {
       retry,
       // Undo stays inside the session that made the change it reverses.
       captured = scope,
+      action,
     }: {
       undo?: (value: T, captured: Scope) => Promise<unknown>;
       /** Offered on the error toast after a plain refusal; never after a conflict, a missing
        * record or an unconfirmed result. */
       retry?: (captured: Scope) => Promise<unknown>;
       captured?: Scope;
+      /** An event update may report a change the provider applied but nohmi has not recorded. */
+      action?: "update";
     } = {},
   ): Promise<EventWriteResult<T>> {
     if (busy.current || !captured.owner || !current(captured))
@@ -409,7 +423,7 @@ export function useEventWrites() {
         toast.error(error.message, { id });
         return { ok: false, reason: "unchecked" };
       }
-      const reason = eventWriteFailure(error);
+      const reason = eventWriteFailure(error, action);
       if (reason !== "rejected") refresh(captured);
       if (createdAtProvider(error)) {
         toast.error(
@@ -418,6 +432,12 @@ export function useEventWrites() {
           { id },
         );
         return { ok: false, reason: "landed" };
+      }
+      if (reason === "landed" || reason === "partial") {
+        toast.error((reason === "partial" ? copy.partial : copy.landed) ?? copy.unconfirmed, {
+          id,
+        });
+        return { ok: false, reason };
       }
       let used = false;
       const message =
@@ -679,15 +699,20 @@ export function useEventWrites() {
           ),
         keepAndReread,
       ),
+    /** Saves on the revision the form opened with; the shared contract names each outcome. */
     update: (event: CalendarEvent, input: UpdateEventInput) =>
       run(
         {
-          pending: "Saving event…",
+          pending: calendarOccurrenceSavingTitle,
           done: "Event saved",
-          unconfirmed: "Couldn’t confirm the event was saved. Check your calendar.",
+          unconfirmed: occurrenceNotice({ kind: "uncertain", error: null }),
+          landed: occurrenceNotice({ kind: "landed", error: null }),
+          partial: occurrenceNotice({ kind: "partial", error: null }),
+          conflict: occurrenceNotice({ kind: "conflict", current: null }),
         },
         (api) => api.updateEvent(event.id, input),
         keep,
+        { action: "update" },
       ),
     /**
      * Deleting is recoverable: the confirmed result offers Undo, which restores the event,

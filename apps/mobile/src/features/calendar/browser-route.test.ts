@@ -43,7 +43,7 @@ describe("browser Calendar round trip", () => {
 
   it("keeps the date and view around a linked event and returns to them on close", () => {
     const agenda = browserCalendarDestination("?view=agenda&date=2026-11-17");
-    const opened = browserCalendarEventHref(agenda, { id, recurrence: [] });
+    const opened = browserCalendarEventHref(agenda, { id });
     expect(opened).toBe(`/calendar?view=agenda&date=2026-11-17&event=${id}`);
     expect(owner(opened)).toBe("expo");
     const closed = browserCalendarHref(browserCalendarDestination(search(opened)), {
@@ -52,11 +52,12 @@ describe("browser Calendar round trip", () => {
     expect(closed).toBe("/calendar?view=agenda&date=2026-11-17");
   });
 
-  it("sends a recurring occurrence to the week grid with the same date and event", () => {
+  it("keeps a repeating event's occurrence in Expo at the same date, view and options", () => {
+    // NOH-150 retired the week-grid handoff: a repeating event is one record in both renderers.
     const day = browserCalendarDestination("?view=day&date=2026-11-17&follow=1");
-    const href = browserCalendarEventHref(day, { id, recurrence: ["RRULE:FREQ=WEEKLY"] });
-    expect(href).toBe(`/calendar?view=week&date=2026-11-17&event=${id}&follow=1`);
-    expect(owner(href)).toBe("web");
+    const href = browserCalendarEventHref(day, { id });
+    expect(href).toBe(`/calendar?view=day&date=2026-11-17&event=${id}&follow=1`);
+    expect(owner(href)).toBe("expo");
   });
 
   it("opens the workspace search link in Expo and closes it into the grid at that date", () => {

@@ -83,6 +83,15 @@ test("export host applies production caching, MIME and missing-asset rules", asy
     expect(response.status(), missing).toBe(404);
     expect(await response.text()).not.toContain('<div id="root">');
   }
+  expect(shell.headers()["permissions-policy"]).toBe("camera=(), microphone=(), geolocation=()");
+  const missingImage = await request.get("/brand/missing.0000.webp");
+  expect(missingImage.status()).toBe(404);
+  const privacy = await request.get("/privacy", { maxRedirects: 0 });
+  expect(privacy.status()).toBe(301);
+  expect(privacy.headers().location).toBe("/privacy/");
+  const skill = await request.get("/skills/nohmi-setup/v0.3.0/SKILL.md");
+  expect(skill.status()).toBe(200);
+  expect(skill.headers()["cache-control"]).toBe(immutableCacheControl);
   const worker = await request.get("/expo-sw.js");
   expect(worker.headers()["cache-control"]).toBe("no-cache");
   const association = await request.get("/.well-known/apple-app-site-association");

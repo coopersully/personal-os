@@ -69,6 +69,9 @@ export function MailThreadList({
     open: (id: string | null) => void;
     writing: boolean;
     compose: (open: boolean) => void;
+    /** A reply the address asks for (`compose=reply`) in the open conversation. */
+    replying?: boolean;
+    reply?: (open: boolean) => void;
     sender?: string | undefined;
     /** The desktop split view: the list stays beside the reader. */
     split?: boolean;
@@ -666,6 +669,9 @@ export function MailThreadList({
           }}
           actions={actions(open, () => setOpen(null))}
           compose
+          {...(browser?.reply
+            ? { replying: { open: !!browser.replying, set: browser.reply } }
+            : {})}
           inline={!!browser}
           sheet={sheet}
           close={() => setOpen(null)}

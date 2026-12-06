@@ -63,6 +63,30 @@ export async function addExportPwa(output) {
 }
 
 /**
+ * Runs the public site generator (apps/web/scripts/generate-public-documents.tsx) on a web
+ * export: `--export` adds the documents, landing and agent skill files before the service worker
+ * is built; `--describe` checks the finished output and writes /static-output.json.
+ */
+export function runPublicSite(mode, output) {
+  const web = resolve(appRoot, "../web");
+  const tsx = createRequire(resolve(appRoot, "../../package.json")).resolve("tsx/cli");
+  const result = spawnSync(
+    process.execPath,
+    [
+      tsx,
+      "--tsconfig",
+      "tsconfig.json",
+      "scripts/generate-public-documents.tsx",
+      mode,
+      resolve(output),
+    ],
+    { cwd: web, stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`The public site generator failed (${mode}).`);
+}
+
+/**
  * A web-only export tree-shakes the production graph. Metro otherwise keeps every export of a
  * package barrel, which shipped all of `simple-icons` (5.6 MiB) and `date-fns` to every web route.
  * Exports that include iOS keep the default graph; either variable set explicitly wins.
@@ -88,6 +112,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (args.includes("web") && process.env.PERSONAL_OS_EXPO_DESKTOP !== "1") {
     const index = args.indexOf("--output-dir");
     const output = index === -1 ? "dist" : args[index + 1];
+    runPublicSite("--export", resolve(appRoot, output));
     await addExportPwa(resolve(appRoot, output));
+    runPublicSite("--describe", resolve(appRoot, output));
   }
 }

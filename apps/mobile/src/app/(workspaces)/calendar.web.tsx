@@ -1,5 +1,4 @@
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
-import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   browserCalendarDay,
@@ -8,7 +7,6 @@ import {
   browserCalendarHref,
   browserCalendarView,
 } from "../../features/calendar/browser-route";
-import { useCalendarEvent } from "../../features/calendar/data";
 import { CalendarEventRecord } from "../../features/calendar/event-detail";
 import { CalendarEventNavigation } from "../../features/calendar/ui";
 import { CalendarScreen } from "../../features/calendar/workspace";
@@ -20,12 +18,6 @@ export default function BrowserCalendar() {
   const theme = useTheme();
   const destination = browserCalendarDestination(search);
   const eventId = destination.event;
-  const event = useCalendarEvent(eventId);
-  const recurring = !!event.data?.recurrence.length;
-  const weekUrl = browserCalendarHref(destination, { view: "week" });
-  useEffect(() => {
-    if (eventId && recurring) navigate(weekUrl, { replace: true });
-  }, [eventId, recurring, navigate, weekUrl]);
   const close = () => navigate(browserCalendarHref(destination, { event: null }));
   return (
     <CalendarEventNavigation.Provider
@@ -41,7 +33,7 @@ export default function BrowserCalendar() {
           >
             <Text style={{ color: theme.ink }}>Close event</Text>
           </Pressable>
-          {!recurring && <CalendarEventRecord key={eventId} id={eventId} close={close} />}
+          <CalendarEventRecord key={eventId} id={eventId} close={close} />
         </View>
       ) : (
         <CalendarScreen

@@ -6,7 +6,12 @@ import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
-import { confirmedRejection, trackingStopped } from "./mutations";
+import {
+  confirmedRejection,
+  financeWriteFailure,
+  revokedAccess,
+  trackingStopped,
+} from "./mutations";
 import { canLinkBank, type LinkedBank, openBankLink } from "./plaid-link";
 import { FinanceRow } from "./ui";
 
@@ -62,9 +67,11 @@ export function useBankLink() {
     } catch (error) {
       if (stale()) return void toast.dismiss(id);
       toast.error(
-        confirmedRejection(error)
-          ? `Nothing was connected.${reason(error)}`
-          : "Couldn’t confirm the connection. Check Accounts before connecting again.",
+        financeWriteFailure(error) === "revoked"
+          ? revokedAccess
+          : confirmedRejection(error)
+            ? `Nothing was connected.${reason(error)}`
+            : "Couldn’t confirm the connection. Check Accounts before connecting again.",
         { id },
       );
     }
@@ -83,9 +90,12 @@ export function useBankLink() {
       if (confirmedRejection(error)) reconnectKeys.delete(slot);
       if (stale()) return void toast.dismiss(id);
       toast.error(
-        confirmedRejection(error)
-          ? `Couldn’t verify this bank sign-in.${reason(error)}`
-          : "Couldn’t confirm the bank sign-in was verified. Check the account’s status before trying again.",
+        // Link already finished the sign-in at the bank; only nohmi's record of it was refused.
+        financeWriteFailure(error) === "revoked"
+          ? "Bank sign-in finished, but nohmi couldn’t record it: you no longer have permission to change finances. Check the account’s status."
+          : confirmedRejection(error)
+            ? `Couldn’t verify this bank sign-in.${reason(error)}`
+            : "Couldn’t confirm the bank sign-in was verified. Check the account’s status before trying again.",
         { id },
       );
     }

@@ -48,7 +48,8 @@ const page = (href: Href): SearchDestination => ({ kind: "screen", href, open: "
 /**
  * Where a search result opens. The server link is read through the shared navigation contract
  * first, so search opens a record exactly as a pasted or notified link to it would. A link the
- * contract has no native screen for falls back to the nearest screen for the result's kind.
+ * contract has no native screen for, or a Settings page link, falls back to the nearest screen for
+ * the result's kind.
  * Search never mutates and never invents a screen.
  */
 export function searchDestination(
@@ -56,7 +57,9 @@ export function searchDestination(
   result: WorkspaceSearchResult,
 ): SearchDestination {
   const parsed = parseDestination(result.href);
-  if (parsed.status === "valid") {
+  // A Settings link names the page that holds a record (a calendar's page, say), not the record,
+  // so a Settings result keeps its own record screen.
+  if (parsed.status === "valid" && parsed.destination.family !== "settings") {
     const link = nativeDestination(parsed.destination);
     if (link.kind === "conversation") return link;
     if (link.kind === "screen") return detail(link.href);

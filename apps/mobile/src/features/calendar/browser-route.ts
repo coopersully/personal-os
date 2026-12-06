@@ -48,15 +48,13 @@ export function browserCalendarHref(
 }
 
 /**
- * Where a selected event opens. Expo shows a single event; a recurring occurrence opens in the
- * week grid, which owns occurrence selection until occurrence edits move (NOH-150).
+ * Where a selected event opens: Expo shows it in place, keeping date, view and options. A
+ * repeating event is one record, so it opens like any other; its editor says a change applies
+ * to every occurrence (NOH-150).
  */
 export function browserCalendarEventHref(
   current: CalendarDestination,
-  event: { id: string; recurrence: readonly unknown[] },
+  event: { id: string },
 ): string {
-  return browserCalendarHref(current, {
-    event: event.id,
-    ...(event.recurrence.length ? { view: "week" as const } : {}),
-  });
+  return browserCalendarHref(current, { event: event.id });
 }

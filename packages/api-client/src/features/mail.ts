@@ -12,6 +12,7 @@ import type {
   MailNavigationCounts,
   MailRule,
   MailRulePreview,
+  MailRuleSummary,
   MailSetupContext,
   MailSummaryQuery,
   MailThread,
@@ -34,6 +35,10 @@ export type MailAttachmentContent = {
 
 export type MailApiClient = {
   getMailNavigationCounts(accountIds?: string[]): Promise<MailNavigationCounts>;
+  /** Counts behind the inbox status line, computed by plain rules. */
+  getMailRuleSummary(): Promise<MailRuleSummary>;
+  /** Keeps a conversation out of the plain rules, or lets them file it again. */
+  keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
   downloadMailAttachment(
     messageId: string,
     attachmentId: string,
@@ -183,6 +188,17 @@ export function createMailApiClient(
         body: JSON.stringify(input),
         method: "POST",
       });
+    },
+    async getMailRuleSummary() {
+      const response = await request<{ summary: MailRuleSummary }>("/v1/mail/inbox-summary");
+      return response.summary;
+    },
+    async keepMailInInbox(id, kept) {
+      const response = await request<{ result: { kept: boolean } }>(
+        `/v1/mail/threads/${encodeURIComponent(id)}/keep-in-inbox`,
+        { body: JSON.stringify({ kept }), method: "POST" },
+      );
+      return response.result;
     },
     async listMailThreadSummaries(query = {}) {
       const response = await request<{ threads: MailThreadSummary[] }>(

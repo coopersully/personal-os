@@ -249,6 +249,12 @@ export const mailListQuerySchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  /**
+   * Applies the plain Mail rules to the inbox: `sorted` hides receipts and newsletters and brings
+   * back unanswered threads; `filed` lists only what the rules filed. Clients that omit both see
+   * the provider inbox unchanged.
+   */
+  rules: z.enum(["sorted", "filed"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type MailListQuery = z.infer<typeof mailListQuerySchema>;

@@ -8113,6 +8113,23 @@ Read an immutable maintenance review and its evidence. Requires mail:read.
 }
 ```
 
+## get_mail_rule_summary
+
+Read the counts behind the inbox status line, all from plain rules with no model: conversations that need a reply, conversations waiting on someone else, and receipts or newsletters filed since local midnight.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailRuleSummary`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_mail_settings
 
 Read mail workspace preferences and their current revision.
@@ -8645,6 +8662,37 @@ Persist the current server-issued prompt for an existing schedule with its origi
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## keep_mail_in_inbox
+
+Keep a conversation the plain rules filed in the sorted inbox (kept: true), or let the rules file it again (kept: false). Only nohmi's local view changes; provider mail is untouched. Use only when the user asks.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `keepMailInInbox`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "kept": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "kept"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 
@@ -9609,6 +9657,14 @@ List or search cached conversations across connected accounts. Preserve each con
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "rules": {
+      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+      "type": "string",
+      "enum": [
+        "sorted",
+        "filed"
+      ]
     },
     "unread": {
       "type": "boolean"

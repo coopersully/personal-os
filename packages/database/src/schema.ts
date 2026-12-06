@@ -1494,6 +1494,21 @@ export const mailSnoozes = pgTable(
   ],
 );
 
+/** A conversation the person kept in the inbox although the plain Mail rules would file it. */
+export const mailRuleOverrides = pgTable(
+  "mail_rule_overrides",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    keptAt: timestamp("kept_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
+);
+
 export const mailRules = pgTable(
   "mail_rules",
   {

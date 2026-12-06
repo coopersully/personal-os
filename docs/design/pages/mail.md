@@ -146,6 +146,23 @@ Mail settings keep the interrupt question, inbox goal, instructions, list switch
 preferences. The calibration read is owner-only (`GET /v1/mail/managed/calibration`); agents
 read the saved answers in `get_managed_mail_state` and cannot answer on the person's behalf.
 
+### Plain inbox rules
+
+The main inbox is sorted by rules that need no agent, so a new account is already calmer:
+
+- **Filed.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
+  main list. The Filed chip, beside All and the person's lists, shows only what was filed.
+- **Returned.** A conversation the person answered last comes back to the inbox three days after
+  their message if nobody replied, until fourteen days have passed.
+- **Status line.** One secondary line under the inbox heading: “3 need a reply, 2 waiting, 41 filed
+  today”, leaving out zero parts. With nothing outstanding it reads “Nothing needs you right now”.
+  It is hidden in a list, the Filed view and search results.
+- **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
+  Sonner toast with a ten-second Undo; the rules never file that conversation again.
+
+Rules change only nohmi's view. The provider's labels and folders, search, other mailboxes and
+clients that do not ask for rules see the provider inbox unchanged.
+
 ### Recurring Manage Mail
 
 The owner shares setup instructions with their external agent. Codex registers its actual routine ID,

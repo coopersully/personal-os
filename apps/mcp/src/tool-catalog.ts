@@ -470,6 +470,8 @@ export const personalOsToolCatalog = {
   review_mail_rule: read("mail", ["mail:read"], "verify"),
   update_mail: write("mail", ["mail:write"], { openWorld: true }),
   bulk_update_mail: write("mail", ["mail:write"], { openWorld: true }),
+  get_mail_rule_summary: read("mail", ["mail:read"]),
+  keep_mail_in_inbox: write("mail", ["mail:write"]),
   snooze_mail: write("mail", ["mail:write"]),
   unsnooze_mail: write("mail", ["mail:write"]),
   create_mail_attention_item: write("mail", ["mail:write"]),

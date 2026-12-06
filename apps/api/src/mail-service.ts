@@ -9,6 +9,7 @@ import {
   mailCalendarCommitmentIntakes,
   mailDrafts,
   mailMessages,
+  mailRuleOverrides,
   mailRules,
   mailRuleWorkItems,
   mailSnoozes,
@@ -22,12 +23,14 @@ import type {
   BulkUpdateMailResult,
   CreateMailDraftInput,
   CreateMailRuleInput,
+  KeepMailInInboxInput,
   Mailbox,
   MailDraft,
   MailListQuery,
   MailMessage,
   MailRule,
   MailRulePreview,
+  MailRuleSummary,
   MailSetupContext,
   MailSummaryCursor,
   MailThread,
@@ -39,7 +42,11 @@ import type {
   UpsertMailAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  AUTOMATED_LOCAL_PART_PATTERN,
+  FILED_PROVIDER_CATEGORIES,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
+  MAIL_RULE_RETURN_AFTER_DAYS,
+  MAIL_RULE_WAITING_WINDOW_DAYS,
   mailProfilePreferencesSchema,
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
@@ -58,6 +65,7 @@ import {
   isNull,
   lte,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -498,7 +506,42 @@ export function createMailService({
     if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
   }
 
-  async function threadConditions(userId: string, query: MailListQuery) {
+  /** A filed receipt or newsletter the person has not kept in the inbox. */
+  function ruleFiledSql(userId: string) {
+    return sql`(
+      lower(split_part(${mailThreads.from}->>'address', '@', 1)) ~* ${AUTOMATED_LOCAL_PART_PATTERN}
+      or ${mailThreads.remoteMailboxIds} ?| ${sql.raw(`array[${FILED_PROVIDER_CATEGORIES.map((c) => `'${c}'`).join(",")}]`)}
+    ) and not exists (
+      select 1 from ${mailRuleOverrides}
+      where ${mailRuleOverrides.threadId} = ${mailThreads.id}
+        and ${mailRuleOverrides.userId} = ${userId}
+    )`;
+  }
+  /** The person wrote last, between `from` and `to` ago, in this thread's own account. */
+  function ruleAwaitingSql(from: Date, to: Date) {
+    return sql`exists (
+      select 1 from (
+        select m.from_address->>'address' as address, m.received_at
+        from mail_messages m where m.thread_id = ${mailThreads.id}
+        order by m.received_at desc, m.id desc limit 1
+      ) latest
+      join calendar_accounts account on account.id = ${mailThreads.accountId}
+      where lower(latest.address) = lower(account.email)
+        and latest.received_at > ${from} and latest.received_at <= ${to}
+    )`;
+  }
+  /** Unanswered long enough to come back to the inbox, but not so long ago that it is stale. */
+  function ruleReturnedSql(at: Date) {
+    return ruleAwaitingSql(
+      new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
+      new Date(at.getTime() - MAIL_RULE_RETURN_AFTER_DAYS * 86_400_000),
+    );
+  }
+
+  async function threadConditions(userId: string, input: MailListQuery) {
+    // The filed view is always a view of the inbox.
+    const query: MailListQuery =
+      input.rules === "filed" ? { ...input, mailboxRole: "inbox" } : input;
     const conditions = [eq(mailThreads.userId, userId), isNull(mailThreads.deletedAt)];
     const activeSnooze = sql`exists (
         select 1 from ${mailSnoozes}
@@ -565,6 +608,13 @@ export function createMailService({
           )
       )`);
     }
+    // Plain rules: receipts and newsletters leave the sorted inbox, and threads the person
+    // answered last come back once nobody has replied for a few days. Nothing changes at the
+    // provider, and a conversation the person kept in the inbox is never filed again.
+    const filed = sql`(${ruleFiledSql(userId)})`;
+    if (query.rules === "filed") conditions.push(filed);
+    if (query.rules === "sorted" && !query.query && !query.listId)
+      conditions.push(sql`not ${filed}`);
     if (query.mailboxRole) {
       const folderMatch = sql`exists (
           select 1 from ${mailboxes}
@@ -578,6 +628,10 @@ export function createMailService({
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
         )`;
       // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
+      if (query.mailboxRole === "inbox" && query.rules === "sorted") {
+        conditions.push(sql`(${folderMatch} or ${ruleReturnedSql(now())})`);
+        return conditions;
+      }
       conditions.push(
         query.mailboxRole === "archive"
           ? sql`(
@@ -590,8 +644,77 @@ export function createMailService({
     return conditions;
   }
 
+  async function countThreads(conditions: SQL[]) {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(mailThreads)
+      .where(and(...conditions));
+    return row?.count ?? 0;
+  }
+
   return {
     managed: createManagedMailService(db, now),
+    /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
+    async ruleSummary(userId: string): Promise<MailRuleSummary> {
+      const at = now();
+      const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
+      const filed = ruleFiledSql(userId);
+      const ownLast = ruleAwaitingSql(new Date(0), new Date(at.getTime() + 1));
+      const [needReply, waiting, filedToday] = await Promise.all([
+        countThreads([
+          ...inbox,
+          sql`not (${filed})`,
+          sql`not ${ownLast}`,
+          sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
+        ]),
+        countThreads([
+          eq(mailThreads.userId, userId),
+          isNull(mailThreads.deletedAt),
+          ruleAwaitingSql(
+            new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
+            new Date(at.getTime() + 1),
+          ),
+        ]),
+        countThreads([
+          ...inbox,
+          filed,
+          // Midnight in the person's planning time zone, not the server's.
+          sql`${mailThreads.receivedAt} >= (
+            select date_trunc('day', ${at}::timestamptz at time zone u.planning_timezone)
+              at time zone u.planning_timezone
+            from users u where u.id = ${userId}
+          )`,
+        ]),
+      ]);
+      return { filedToday, needReply, waiting };
+    },
+    /** Keeps a conversation out of the rules' reach, or lets the rules file it again. */
+    async keepInInbox(userId: string, threadId: string, input: KeepMailInInboxInput) {
+      const [thread] = await db
+        .select({ id: mailThreads.id })
+        .from(mailThreads)
+        .where(
+          and(
+            eq(mailThreads.id, threadId),
+            eq(mailThreads.userId, userId),
+            isNull(mailThreads.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!thread) throw new AppError("not_found", "The conversation was not found.");
+      if (input.kept)
+        await db
+          .insert(mailRuleOverrides)
+          .values({ keptAt: now(), threadId, userId })
+          .onConflictDoNothing();
+      else
+        await db
+          .delete(mailRuleOverrides)
+          .where(
+            and(eq(mailRuleOverrides.threadId, threadId), eq(mailRuleOverrides.userId, userId)),
+          );
+      return { kept: input.kept };
+    },
     async searchReceiptCandidates(
       userId: string,
       input: { amount: number; from: string; merchant: string; to: string },

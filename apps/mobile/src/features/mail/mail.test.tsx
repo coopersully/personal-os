@@ -70,6 +70,8 @@ const h = vi.hoisted(() => ({
   snooze: vi.fn(),
   unsnooze: vi.fn(),
   drafts: vi.fn(),
+  ruleSummary: vi.fn(),
+  keep: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("../../components/setup-avatar", () => ({
@@ -156,6 +158,8 @@ vi.mock("../auth/context", () => ({
         snoozeMailThread: h.snooze,
         unsnoozeMailThread: h.unsnooze,
         listMailDrafts: h.drafts,
+        getMailRuleSummary: h.ruleSummary,
+        keepMailInInbox: h.keep,
         listAttentionItems: async () => [],
         getMailThreadStewardship: async () => ({
           agentSeenAt: h.agentSeenAt,
@@ -266,6 +270,8 @@ beforeEach(() => {
   ]);
   h.accounts.mockResolvedValue({ accounts });
   h.drafts.mockResolvedValue([]);
+  h.ruleSummary.mockResolvedValue({ needReply: 0, waiting: 0, filedToday: 0 });
+  h.keep.mockReset();
   h.messages.mockResolvedValue([message("m1")]);
 });
 afterEach(() => {
@@ -2094,6 +2100,7 @@ it("filters the iPhone inbox by checked account and keeps an empty selection emp
     expect(h.summaries).toHaveBeenCalledWith({
       mailboxRole: "inbox",
       limit: MAIL_PAGE_SIZE,
+      rules: "sorted",
       accountIds: ["work"],
     }),
   );
@@ -2101,6 +2108,78 @@ it("filters the iPhone inbox by checked account and keeps an empty selection emp
   expect(screen.getByText("Select an inbox to see its conversations.")).toBeTruthy();
   expect(screen.queryByText("Board packet · 2")).toBeNull();
   expect(h.summaries).toHaveBeenCalledTimes(2);
+});
+
+it("sorts the iPhone inbox by plain rules and moves a filed conversation back with Undo", async () => {
+  h.ruleSummary.mockResolvedValue({ needReply: 3, waiting: 1, filedToday: 41 });
+  h.keep.mockResolvedValue({ kept: true });
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByText("3 need a reply, 1 waiting, 41 filed today")).toBeTruthy();
+  expect(h.summaries).toHaveBeenCalledWith(
+    expect.objectContaining({ mailboxRole: "inbox", rules: "sorted" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Filed" }));
+  await waitFor(() =>
+    expect(h.summaries).toHaveBeenCalledWith(
+      expect.objectContaining({ mailboxRole: "inbox", rules: "filed" }),
+    ),
+  );
+  // The status line belongs to the sorted inbox, not the Filed view.
+  expect(screen.queryByText("3 need a reply, 1 waiting, 41 filed today")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for Board packet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to inbox" }));
+  await waitFor(() => expect(h.keep).toHaveBeenCalledWith("one", true));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "Moved to inbox",
+      expect.objectContaining({
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
+    ),
+  );
+  const [, options] = h.toast.success.mock.calls.at(-1) as [
+    string,
+    { action: { onClick: () => void } },
+  ];
+  h.keep.mockResolvedValue({ kept: false });
+  options.action.onClick();
+  await waitFor(() => expect(h.keep).toHaveBeenCalledWith("one", false));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Filed again", expect.anything()),
+  );
+  expect(screen.queryByText("Moved to inbox")).toBeNull();
+});
+
+it("reports a failed move to the inbox with one Sonner error and nothing inline", async () => {
+  h.keep.mockRejectedValue(new Error("offline"));
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Filed" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for Board packet" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to inbox" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t move to inbox", {
+      description: "Nothing changed. Try again.",
+    }),
+  );
+  expect(h.toast.success).not.toHaveBeenCalledWith("Moved to inbox", expect.anything());
+  expect(screen.queryByText("Couldn’t move to inbox")).toBeNull();
 });
 
 it("merges scheduled folders by received date without duplicating conversations", async () => {

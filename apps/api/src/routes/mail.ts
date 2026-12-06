@@ -4,6 +4,7 @@ import {
   bulkUpdateMailInputSchema,
   createMailDraftInputSchema,
   createMailRuleInputSchema,
+  keepMailInInboxSchema,
   mailListQuerySchema,
   mailSnoozeInputSchema,
   mailSummaryQuerySchema,
@@ -250,6 +251,19 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
     );
     return context.body(null, 204);
   });
+  app.get("/v1/mail/inbox-summary", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ summary: await mail.ruleSummary(context.get("principal").userId) });
+  });
+  app.post("/v1/mail/threads/:id/keep-in-inbox", async (context) =>
+    context.json({
+      result: await mail.keepInInbox(
+        context.get("principal").userId,
+        context.req.param("id"),
+        await parseBody(context, keepMailInInboxSchema),
+      ),
+    }),
+  );
   app.delete("/v1/mail/threads/:id/snooze", async (context) => {
     await mail.unsnoozeThread(context.get("principal").userId, context.req.param("id"));
     return context.body(null, 204);

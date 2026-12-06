@@ -304,6 +304,55 @@ Next levers, by expected size:
 4. Preload the root layout chunk to remove one round trip from the entry waterfall. This is worth
    roughly 150–300 ms on the mobile profile.
 
+### Lazy page bodies behind an eager shell
+
+Raw results: `e2e/perf/results/noh-144-cold-load-lazy-pages.json` (same host, same profiles, five
+samples).
+
+Lever 1 cannot simply defer `WebRoot` until dispatch picks a web fallback. On Expo-owned routes,
+the Expo screen renders inside the web shell from `app.tsx`, and the shell supplies:
+
+- the session gates (sign-in, setup, recovery and verification)
+- the rail, app bar and mobile dock
+- the docked manager chat
+- the browser ritual
+
+Deferring `WebRoot` would remove all of that from Today, Mail and Tasks. What changed instead:
+
+- **Lazy page bodies.** `app.tsx` now lazy-loads the page bodies that are imported modules:
+  - Tasks/Reminders workspace page
+  - managed Mail page
+  - Mail and Finance chat panes
+  - Finance, Ritual and Texting settings
+  - the texting agent settings
+  - the demo card dashboard
+  - desktop downloads
+  - the Tauri-only desktop settings panel
+- **Pet window.** `web-root.tsx` lazy-loads the Tauri pet window.
+- **Loading state.** A compatibility route shows its workspace skeleton (`PageLoading`) while its
+  chunk loads. That is the same skeleton the Finance workspace already used.
+
+The pages defined inline in `app.tsx` remain in the entry graph: Today, Calendar, Settings and
+their helpers (about 195 KiB raw). So do the modules the shell's sidebars also import.
+
+| Cell | Expo/Vite base | Expo/Vite lazy pages | Expo JS KiB gz base → lazy pages (Vite base → lazy) |
+| --- | --- | --- | --- |
+| desktop today cold | 2.40× | 1.95× | 1917 → 1827 (840 → 824) |
+| desktop mail cold | 2.44× | 2.32× | 1916 → 1828 (840 → 824) |
+| desktop calendar cold | 2.40× | 2.24× | 1913 → 1823 (840 → 822) |
+| desktop finance cold | never usable | 1.91× | crash → 2090 (1065 → 1062) |
+| mobile today cold | 1.64× | 1.16× | 1917 → 1823 |
+| mobile mail cold | 1.76× | 1.43× | 1916 → 1826 |
+| mobile calendar cold | 1.31× | 1.11× | 1913 → 1823 |
+| mobile finance cold | never usable | 1.14× | crash → 2090 |
+
+Expo's cold JS dropped about 90 KiB gzip (5%) from the base. Its usable times did not move beyond
+noise (desktop about 940–970 ms, mobile cold 4.3–5.2 s). The better mobile ratios come mostly from
+a slower Vite median in this run, so compare the bytes first. Both gates still fail as before:
+
+- **Promotion:** all 24 enforced cells.
+- **Regression:** only mobile warm Finance, at its 1.31 cap.
+
 ## Known gaps
 
 - **Not the Cloudflare edge.** No TLS, HTTP/2/3 multiplexing, brotli, edge caching or real

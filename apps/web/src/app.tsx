@@ -3,7 +3,6 @@ import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
 import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
-import { DemoCardDashboard } from "@/features/today/demo-card-dashboard";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
   DayTimeline,
@@ -22,7 +21,6 @@ import { LoginDestination } from "./features/public-site/login-destination";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
 import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
-import { TextingAgentSettings } from "./features/texting/agent-settings.js";
 import { TextConversation } from "./features/texting/conversation.js";
 
 export {
@@ -325,9 +323,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AgentChatPane } from "@/features/agent-chat/agent-chat-pane";
 import { ConnectionAuthorizationOutcome } from "@/features/connections/authorization-outcome";
-import { FinanceConversationPage } from "@/features/finances/conversation-page";
-import { MailChatPane } from "@/features/mail/chat-pane";
-import { ManagedMailPage } from "@/features/mail/managed-page";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
 import { api, isUnauthorized } from "./api.js";
 import { minuteToTimelinePixels, scrollTimelineToMinute } from "./calendar-timeline.js";
@@ -354,6 +349,7 @@ import {
   WorkspaceSecondaryAppBar,
   WorkspaceSecondaryAppBarContent,
 } from "./components/workspace-secondary-app-bar.js";
+import type { WorkspaceSkeletonKind } from "./components/workspace-skeleton.js";
 import { ActivityPage, ActivityTopbarControls } from "./features/activity/page.js";
 import { CalendarFloatingNav } from "./features/calendar/floating-nav.js";
 import {
@@ -375,16 +371,13 @@ import {
   connectionHealth,
   visibleConnectorRefreshInterval,
 } from "./features/connections/health.js";
-import { DesktopDownloads } from "./features/desktop/downloads.js";
 import { useDesktopActions } from "./features/desktop/events.js";
 import { resetDesktopSession } from "./features/desktop/session.js";
-import { DesktopSettingsPanel } from "./features/desktop/settings.js";
 import { FinanceRecoveryReturn } from "./features/finances/finance-recovery-return.js";
 import {
   FinanceSidebarNavigation,
   financeSectionFromPath,
 } from "./features/finances/navigation.js";
-import { FinanceSettings } from "./features/finances/settings.js";
 import {
   MailPage as MailFeaturePage,
   MailSidebar as MailFeatureSidebar,
@@ -417,9 +410,7 @@ import { TasksCreateButton, TasksSidebar } from "./features/tasks/page.js";
 import { TaskDialog } from "./features/tasks/task-dialog.js";
 import { TodayCommitmentRow } from "./features/tasks/today-row";
 import { TasksAppBarControls } from "./features/tasks/workspace-header.js";
-import { TasksWorkspacePage } from "./features/tasks/workspace-page.js";
 import { textingSettingsNavigationItem } from "./features/texting/manifest.js";
-import { TextingSettings } from "./features/texting/page.js";
 import { CommitmentControls } from "./features/today/commitment-controls";
 import {
   allCommitmentPages,
@@ -429,7 +420,6 @@ import {
   scopedCommitments,
 } from "./features/today/commitment-scope";
 import { BrowserRitual } from "./features/tracking/browser-ritual.js";
-import { RitualSettings } from "./features/tracking/ritual-settings.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
@@ -489,6 +479,63 @@ type CalendarMap = Map<string, Calendar>;
 type ContextSidebarMode = "finances" | "mail" | "settings" | "tasks" | null;
 
 const RichEventNotes = lazy(() => import("./rich-event-notes.js"));
+// Page bodies load with the route that renders them. The shell (gates, rail, app bar, docked
+// chat) stays in the entry, so an Expo-owned route in the Expo host never fetches them (NOH-144).
+const DemoCardDashboard = lazy(() =>
+  import("@/features/today/demo-card-dashboard").then((module) => ({
+    default: module.DemoCardDashboard,
+  })),
+);
+const TextingAgentSettings = lazy(() =>
+  import("./features/texting/agent-settings.js").then((module) => ({
+    default: module.TextingAgentSettings,
+  })),
+);
+const FinanceConversationPage = lazy(() =>
+  import("@/features/finances/conversation-page").then((module) => ({
+    default: module.FinanceConversationPage,
+  })),
+);
+const MailChatPane = lazy(() =>
+  import("@/features/mail/chat-pane").then((module) => ({ default: module.MailChatPane })),
+);
+const ManagedMailPage = lazy(() =>
+  import("@/features/mail/managed-page").then((module) => ({ default: module.ManagedMailPage })),
+);
+const DesktopDownloads = lazy(() =>
+  import("./features/desktop/downloads.js").then((module) => ({
+    default: module.DesktopDownloads,
+  })),
+);
+const FinanceSettings = lazy(() =>
+  import("./features/finances/settings.js").then((module) => ({ default: module.FinanceSettings })),
+);
+const TasksWorkspacePage = lazy(() =>
+  import("./features/tasks/workspace-page.js").then((module) => ({
+    default: module.TasksWorkspacePage,
+  })),
+);
+const TextingSettings = lazy(() =>
+  import("./features/texting/page.js").then((module) => ({ default: module.TextingSettings })),
+);
+const RitualSettings = lazy(() =>
+  import("./features/tracking/ritual-settings.js").then((module) => ({
+    default: module.RitualSettings,
+  })),
+);
+// Desktop settings only render inside the Tauri shell (every caller checks `isTauri()`).
+const DesktopSettingsPanelBody = lazy(() =>
+  import("./features/desktop/settings.js").then((module) => ({
+    default: module.DesktopSettingsPanel,
+  })),
+);
+function DesktopSettingsPanel(props: ComponentProps<typeof DesktopSettingsPanelBody>) {
+  return (
+    <Suspense fallback={null}>
+      <DesktopSettingsPanelBody {...props} />
+    </Suspense>
+  );
+}
 const FinanceWorkspacePage = lazy(() =>
   import("./features/finances/workspace-page.js").then((module) => ({
     default: module.FinanceWorkspacePage,
@@ -571,7 +618,15 @@ export function App() {
   if (location.pathname === "/downloads") {
     return (
       <>
-        <DesktopDownloads standalone />
+        <Suspense
+          fallback={
+            <main className="center-screen">
+              <Spinner label="Opening downloads" />
+            </main>
+          }
+        >
+          <DesktopDownloads standalone />
+        </Suspense>
         <Toaster position="bottom-right" theme="system" />
       </>
     );
@@ -1727,10 +1782,14 @@ function AuthenticatedApp({ user }: { user: User }) {
             triggerTarget={chatTriggerTarget}
             content={
               sectionOwner === "mail" ? (
-                <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+                <Suspense fallback={<PageLoading workspace="mail" />}>
+                  <MailChatPane key={user.id} ownerId={user.id} timeZone={user.planningTimezone} />
+                </Suspense>
               ) : sectionOwner === "finances" ? (
                 <div className="min-h-0 flex-1 overflow-y-auto px-4">
-                  <FinanceConversationPage key={user.id} ownerId={user.id} />
+                  <Suspense fallback={<PageLoading workspace="finances" />}>
+                    <FinanceConversationPage key={user.id} ownerId={user.id} />
+                  </Suspense>
                 </div>
               ) : (
                 expoWorkspace?.manager()
@@ -1828,7 +1887,8 @@ function WorkspaceRoutes({
   };
 }) {
   const expo = useExpoWorkspace();
-  const compatibility = (
+  const location = useLocation();
+  const routes = (
     <Routes>
       {(["calendar", "mail", "tasks", "finances"] as const).map((workspace) => (
         <Route
@@ -1959,6 +2019,11 @@ function WorkspaceRoutes({
       <Route path="*" element={<Navigate replace to="/today" />} />
     </Routes>
   );
+  const compatibility = (
+    <Suspense fallback={<PageLoading workspace={compatibilitySkeleton(location.pathname)} />}>
+      {routes}
+    </Suspense>
+  );
   if (!expo) return compatibility;
   return (
     <>
@@ -1968,6 +2033,16 @@ function WorkspaceRoutes({
       {!expo.owned && compatibility}
     </>
   );
+}
+
+/** The skeleton shown while a compatibility page's chunk loads. */
+function compatibilitySkeleton(pathname: string): WorkspaceSkeletonKind {
+  const workspace = pathname.split("/")[1];
+  return workspace === "reminders"
+    ? "tasks"
+    : ((["calendar", "finances", "mail", "tasks", "today"] as const).find(
+        (kind) => kind === workspace,
+      ) ?? "generic");
 }
 
 function LegacyMessagesRedirect({ workspace }: { workspace: string }) {

@@ -182,7 +182,7 @@ function DecisionQueue({
   const [deferring, setDeferring] = useState(false);
   useEffect(() => {
     if (!owner || typeof BroadcastChannel !== "function") return;
-    const channel = new BroadcastChannel("nohmi.decisions");
+    const channel = new BroadcastChannel("personal-os.decisions");
     channel.onmessage = ({ data }) => {
       if (data === owner) {
         void client.invalidateQueries({ queryKey: ["decisions", owner] });
@@ -193,7 +193,7 @@ function DecisionQueue({
   }, [client, owner]);
   async function refresh() {
     if (typeof BroadcastChannel === "function") {
-      const c = new BroadcastChannel("nohmi.decisions");
+      const c = new BroadcastChannel("personal-os.decisions");
       c.postMessage(owner);
       c.close();
     }

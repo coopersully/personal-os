@@ -7777,7 +7777,7 @@ describe("Personal OS web app", () => {
       /\.quote-card \{\s*background: transparent;\s*border: 1px dashed var\(--border\);/u,
     );
     expect(stylesheet).toMatch(
-      /\.empty-state,\s*\[data-slot="empty"\] \{[^}]*background: transparent;[^}]*border: 0;/u,
+      /(?:^|\n)\[data-slot="empty"\] \{[^}]*background: transparent;[^}]*border: 0;/u,
     );
   });
 

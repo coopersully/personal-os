@@ -111,14 +111,16 @@ export function useTasksInCalendar() {
     client.getWorkspaceSettings("calendar"),
   );
   const key = ["settings", owner, epoch, "workspace-calendar"];
+  // Nothing shows until the saved choice is known, so an account that turned them off sees no flash.
   const shown =
-    settings.data?.preferences.showTasksAndReminders ?? calendarShowsTasksAndRemindersByDefault;
+    !!settings.data &&
+    (settings.data.preferences.showTasksAndReminders ?? calendarShowsTasksAndRemindersByDefault);
   const busy = useRef(false);
   const toggle = async () => {
     const current = settings.data;
     if (!current || busy.current) return;
     busy.current = true;
-    const next = !current.preferences.showTasksAndReminders;
+    const next = !shown;
     cache.setQueryData(key, {
       ...current,
       preferences: { ...current.preferences, showTasksAndReminders: next },

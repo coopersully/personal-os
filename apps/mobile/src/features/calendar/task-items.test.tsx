@@ -177,7 +177,11 @@ const settings = (showTasksAndReminders: boolean, revision = 3) => ({
 let client: QueryClient;
 function mount(node: ReactNode) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  // Calendar opens on Next; tasks and reminders sit beside events in Day and Agenda.
+  const day = view.queryAllByRole("button", { name: "Day" })[0];
+  if (day) fireEvent.click(day);
+  return view;
 }
 const toggle = () => screen.getByRole("switch", { name: "Show tasks and reminders" });
 
@@ -205,7 +209,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("keeps tasks and reminders hidden until turned on, then shows the day's beside its events", async () => {
+it("keeps tasks and reminders hidden while the saved choice is off, then shows the day's beside its events", async () => {
   mount(<CalendarRoute />);
   expect(await screen.findByText("Standup")).toBeVisible();
   await waitFor(() => expect(toggle()).not.toBeDisabled());
@@ -276,5 +280,23 @@ it("completes and opens the same Tasks records", async () => {
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/task-editor",
     params: { id: "task-1", kind: "task", readOnly: "0", deleted: "0" },
+  });
+});
+
+it("shows them by default when the account has never chosen", async () => {
+  // An older server or cache without the field falls back to the same product default.
+  h.api.getWorkspaceSettings.mockResolvedValue({
+    workspace: "calendar",
+    revision: 0,
+    preferences: { weekStartsOn: "sunday" },
+  });
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Send the report")).toBeVisible();
+  expect(toggle()).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(toggle());
+  await waitFor(() => expect(screen.queryByText("Send the report")).toBeNull());
+  expect(h.api.updateWorkspaceSettings).toHaveBeenCalledWith("calendar", {
+    expectedRevision: 0,
+    preferences: { showTasksAndReminders: false },
   });
 });

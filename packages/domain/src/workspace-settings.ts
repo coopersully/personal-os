@@ -38,10 +38,11 @@ const common = { includeArchivedInSearch: z.boolean().default(true) };
 
 /**
  * Whether Calendar shows dated tasks and reminders beside events until the person chooses
- * (NOH-190). The product default is not decided yet; this is its one source. An account that
- * has not chosen stores nothing, so changing this constant changes what it sees.
+ * (NOH-190). Cooper decided on Dec 6, 2026 that they show by default, with a one-tap off switch.
+ * This is the default's one source: an account that has not chosen stores nothing, so changing
+ * this constant changes what it sees.
  */
-export const calendarShowsTasksAndRemindersByDefault = false;
+export const calendarShowsTasksAndRemindersByDefault = true;
 export const workspacePreferenceSchemas = {
   calendar: z
     .object({

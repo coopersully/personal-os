@@ -9,7 +9,7 @@ calendar workspace setting `showTasksAndReminders`, so it follows the account ac
 - Rows reuse the Tasks row. Completing one calls the same Tasks or reminder mutation with its
   revision, with a ten-second Undo; opening one goes to the Tasks editor. Calendar keeps no copy.
 - Until a person chooses, the column stays null and `calendarShowsTasksAndRemindersByDefault`
-  (currently off) decides. The default is Cooper's call and changes in that one constant.
+  decides. Cooper decided on Dec 6 that they show by default; the default lives in that constant.
 - A failed save puts the control back and shows one Sonner error. A saved choice is silent.
 - The Next view is unchanged; it already lists Tasks due later in the week.
 

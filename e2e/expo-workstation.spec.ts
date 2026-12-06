@@ -201,7 +201,11 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
   await page.getByRole("button", { name: "Close event" }).click();
   await expect(page).toHaveURL(/\/calendar\?view=week$/);
 
-  // Alt+ArrowDown moves it fifteen minutes through one Sonner toast with Undo.
+  // Alt+ArrowDown moves it fifteen minutes through one Sonner toast with Undo. sonner-native
+  // announces its toasts in a polite live region outside the workspace; the grid itself never
+  // shows an action result.
+  const toasts = page.locator('[aria-live="polite"]:not(:has([data-calendar-grid]))');
+  const actionCopy = /Moving event|Event moved|moved back|Couldn’t confirm|changed elsewhere/;
   const before = await focus.getAttribute("aria-label");
   const moved = page.waitForResponse(
     (r) => /\/v1\/events\/[^/]+$/.test(r.url()) && r.request().method() === "PATCH",
@@ -209,14 +213,16 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
   await focus.focus();
   await page.keyboard.press("Alt+ArrowDown");
   expect((await moved).ok()).toBe(true);
-  await expect(page.getByText("Event moved", { exact: true })).toHaveCount(1);
+  await expect(toasts.getByText("Event moved", { exact: true })).toHaveCount(1);
+  await expect(grid.getByText(actionCopy)).toHaveCount(0);
   await expect(focus).not.toHaveAttribute("aria-label", before ?? "");
   const undone = page.waitForResponse(
     (r) => /\/v1\/events\/[^/]+$/.test(r.url()) && r.request().method() === "PATCH",
   );
   // sonner-native draws its action as a focusable view without a button role.
-  await page.getByText("Undo", { exact: true }).click();
+  await toasts.getByText("Undo", { exact: true }).click();
   expect((await undone).ok()).toBe(true);
-  await expect(page.getByText("Event moved back", { exact: true })).toBeVisible();
+  await expect(toasts.getByText("Event moved back", { exact: true })).toBeVisible();
+  await expect(grid.getByText(actionCopy)).toHaveCount(0);
   await expect(focus).toHaveAttribute("aria-label", before ?? "");
 });

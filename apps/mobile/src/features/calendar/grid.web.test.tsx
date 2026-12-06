@@ -47,6 +47,7 @@ const h = vi.hoisted(() => ({
   refetch: vi.fn(),
   eventsFrom: undefined as unknown,
   eventsDays: 0,
+  autoFollowToday: true,
 }));
 
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
@@ -62,7 +63,14 @@ vi.mock("../../theme", () => ({
   workspaceColor: () => "#ff3b30",
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => <span /> }));
-vi.mock("./calendar-picker", () => ({ CalendarPicker: () => <p>calendar picker</p> }));
+vi.mock("./calendar-picker", () => ({
+  CalendarPicker: () => (
+    <div role="dialog" aria-modal="true">
+      <p>calendar picker</p>
+      <button type="button">Work</button>
+    </div>
+  ),
+}));
 vi.mock("./ui", async () => {
   const { createContext } = await import("react");
   return {
@@ -74,6 +82,12 @@ vi.mock("./data", () => ({
   useCalendarScope: () => ({ timeZone: "America/Chicago" }),
   useToday: () => ({ year: 2026, month: 11, day: 17 }),
   useWeekStart: () => "sunday",
+  useCalendarLayoutPreferences: () => ({
+    ready: true,
+    calendarView: "auto",
+    showWeekends: true,
+    autoFollowToday: h.autoFollowToday,
+  }),
   useCalendars: () => ({ data: h.calendars }),
   useCalendarEvents: (from: unknown, days: number) => {
     h.eventsFrom = from;
@@ -117,6 +131,7 @@ if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPoint
 
 beforeEach(() => {
   h.pending = false;
+  h.autoFollowToday = true;
   h.calendars = [calendar(work, "Work", true), calendar(shared, "Shared", false)];
   h.events = [
     event(meeting, { title: "Planning" }),
@@ -231,10 +246,14 @@ describe("week grid", () => {
     await act(async () => {
       fireEvent.keyDown(planning, { key: "ArrowDown", altKey: true });
     });
-    expect(h.move).toHaveBeenLastCalledWith(expect.objectContaining({ id: meeting }), {
-      startsAt: "2026-11-17T15:15:00.000Z",
-      endsAt: "2026-11-17T16:15:00.000Z",
-    });
+    expect(h.move).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: meeting }),
+      {
+        startsAt: "2026-11-17T15:15:00.000Z",
+        endsAt: "2026-11-17T16:15:00.000Z",
+      },
+      expect.any(Function),
+    );
     await act(async () => {
       fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowRight", altKey: true });
     });
@@ -270,10 +289,14 @@ describe("week grid", () => {
     await act(async () => {
       fireEvent.pointerUp(planning, { pointerId: 1, clientX: 550, clientY: 648 });
     });
-    expect(h.move).toHaveBeenCalledWith(expect.objectContaining({ id: meeting }), {
-      startsAt: "2026-11-19T19:00:00.000Z",
-      endsAt: "2026-11-19T20:00:00.000Z",
-    });
+    expect(h.move).toHaveBeenCalledWith(
+      expect.objectContaining({ id: meeting }),
+      {
+        startsAt: "2026-11-19T19:00:00.000Z",
+        endsAt: "2026-11-19T20:00:00.000Z",
+      },
+      expect.any(Function),
+    );
     // The click that ends a drag does not also open the event.
     fireEvent.click(screen.getByLabelText(/^Planning/));
     expect(open).not.toHaveBeenCalled();
@@ -287,6 +310,169 @@ describe("week grid", () => {
     fireEvent.click(screen.getByLabelText(/^Planning/));
     expect(open).toHaveBeenCalledTimes(1);
     expect(h.move).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a cancelled drag leave the next click to open the event", () => {
+    grid("Week", "view=week&date=2026-11-17");
+    const planning = screen.getByLabelText(/^Planning/);
+    fireEvent.pointerDown(planning, { button: 0, pointerId: 1, clientX: 350, clientY: 456 });
+    fireEvent.pointerMove(planning, { pointerId: 1, clientX: 550, clientY: 648 });
+    fireEvent.pointerCancel(planning, { pointerId: 1 });
+    expect(h.move).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText(/^Planning/));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: meeting }));
+  });
+
+  describe("an event that continues past midnight", () => {
+    // 11 PM Monday to 1 AM Tuesday in Chicago (UTC-6).
+    const lateId = "f1000000-0000-4000-8000-0000000000d1";
+    beforeEach(() => {
+      h.events = [
+        event(lateId, {
+          title: "Late",
+          startsAt: "2026-11-17T05:00:00.000Z",
+          endsAt: "2026-11-17T07:00:00.000Z",
+        }),
+      ];
+    });
+    const tuesdayPart = () =>
+      within(screen.getByLabelText("Tuesday, November 17 timeline")).getByTestId(
+        "calendar-timeline-event",
+      );
+
+    it("moves the whole event from its real start when its next-day part is moved by key", async () => {
+      grid("Week", "view=week&date=2026-11-17");
+      await act(async () => {
+        fireEvent.keyDown(tuesdayPart(), { key: "ArrowDown", altKey: true });
+      });
+      expect(h.move).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: lateId }),
+        {
+          startsAt: "2026-11-17T05:15:00.000Z",
+          endsAt: "2026-11-17T07:15:00.000Z",
+        },
+        expect.any(Function),
+      );
+    });
+
+    it("moves the whole event by as much as its next-day part was dragged", async () => {
+      const view = grid("Week", "view=week&date=2026-11-17");
+      const columns = Array.from(
+        view.container.querySelectorAll("section[aria-label$='timeline']"),
+      );
+      columns.forEach((column, index) => {
+        column.getBoundingClientRect = () =>
+          ({ left: 100 + index * 100, right: 200 + index * 100, top: 0 }) as DOMRect;
+      });
+      const part = tuesdayPart();
+      // Picked up at 12:30 AM Tuesday, dropped so the part starts at 2 AM Wednesday: a day and
+      // two hours later.
+      fireEvent.pointerDown(part, { button: 0, pointerId: 1, clientX: 350, clientY: 24 });
+      fireEvent.pointerMove(part, { pointerId: 1, clientX: 450, clientY: 120 });
+      await act(async () => {
+        fireEvent.pointerUp(part, { pointerId: 1, clientX: 450, clientY: 120 });
+      });
+      expect(h.move).toHaveBeenCalledWith(
+        expect.objectContaining({ id: lateId }),
+        {
+          startsAt: "2026-11-18T07:00:00.000Z",
+          endsAt: "2026-11-18T09:00:00.000Z",
+        },
+        expect.any(Function),
+      );
+    });
+  });
+
+  it("draws a confirmed Undo at the first time even when the calendar cannot be read again", async () => {
+    let undone: (result: unknown) => void = () => {};
+    h.move.mockImplementation(async (_event, _times, onUndone) => {
+      undone = onUndone;
+      return { ok: true, value: {} };
+    });
+    grid("Week", "view=week&date=2026-11-17");
+    await act(async () => {
+      fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowRight", altKey: true });
+    });
+    const wednesday = screen.getByLabelText("Wednesday, November 18 timeline");
+    expect(within(wednesday).getByLabelText(/^Planning/)).toBeTruthy();
+    // The re-reads after the move and its Undo both fail, so the list never changes.
+    act(() => undone({ ok: true, value: {} }));
+    const tuesday = screen.getByLabelText("Tuesday, November 17 timeline");
+    expect(within(tuesday).getByLabelText(/^Planning/)).toBeTruthy();
+    expect(within(wednesday).queryByLabelText(/^Planning/)).toBeNull();
+  });
+
+  it("leaves keys pressed inside the Calendars picker to the picker", () => {
+    grid("Week", "view=week&date=2026-11-17");
+    fireEvent.click(screen.getByRole("button", { name: "Choose calendars" }));
+    const picker = screen.getByRole("dialog");
+    fireEvent.keyDown(within(picker).getByRole("button", { name: "Work" }), { key: "ArrowRight" });
+    fireEvent.keyDown(within(picker).getByRole("button", { name: "Work" }), { key: "m" });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  describe("opening scroll", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // 2 PM in Chicago.
+      vi.setSystemTime(new Date("2026-11-17T20:00:00.000Z"));
+    });
+    afterEach(() => vi.useRealTimers());
+    const scrollTop = (view: ReturnType<typeof grid>) =>
+      (view.container.querySelector("[data-workspace-scroll]") as HTMLElement).scrollTop;
+
+    it("follows today when the address is silent and the account follows today", () => {
+      // 90 minutes before now: 12:30 PM.
+      expect(scrollTop(grid("Week", "view=week"))).toBe(12.5 * 48);
+    });
+
+    it("opens at 8 AM when the address is silent and the account does not follow today", () => {
+      h.autoFollowToday = false;
+      expect(scrollTop(grid("Week", "view=week"))).toBe(8 * 48);
+    });
+
+    it("lets the address override the account either way", () => {
+      h.autoFollowToday = false;
+      const view = grid("Week", "view=week&follow=1");
+      expect(scrollTop(view)).toBe(12.5 * 48);
+      view.unmount();
+      h.autoFollowToday = true;
+      expect(scrollTop(grid("Week", "view=week&follow=0"))).toBe(8 * 48);
+    });
+  });
+
+  it("measures the current week's first column after paging", () => {
+    const observed: Element[] = [];
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe(element: Element) {
+        observed.push(element);
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const parsed = (search: string) => {
+        const result = parseCalendarDestination("/calendar", new URLSearchParams(search));
+        if (result?.status !== "valid") throw new Error(search);
+        return result.destination;
+      };
+      const view = grid("Week", "view=week&date=2026-11-17");
+      view.rerender(
+        <CalendarEventNavigation.Provider value={open}>
+          <BrowserCalendarGrid
+            view="Week"
+            destination={parsed("view=week&date=2026-11-24")}
+            includeWeekends
+            navigate={navigate}
+          />
+        </CalendarEventNavigation.Provider>,
+      );
+      const first = screen.getByLabelText("Sunday, November 22 timeline");
+      expect(observed.at(-1)).toBe(first);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 
   it("puts a refused move back where the calendar has it", async () => {

@@ -30,3 +30,8 @@ export {
   scopedQueryKey,
   scopedQueryOptions,
 } from "./scoped.js";
+export {
+  isWorkspaceSettingsChangedDetail,
+  type WorkspaceSettingsChangedDetail,
+  workspaceSettingsChangedEvent,
+} from "./settings-signal.js";

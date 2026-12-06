@@ -1,10 +1,6 @@
-import {
-  calendarDropMinute,
-  calendarMovedTimes,
-  calendarSnapMinutes,
-} from "@personal-os/client-features/calendar";
+import { calendarDropMinute, calendarSnapMinutes } from "@personal-os/client-features/calendar";
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
-import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
+import { localDateToIso, sameLocalDate } from "@personal-os/domain";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -14,7 +10,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { canMoveOnGrid, gridDayLabel, placeTimelineEvents } from "./grid-logic";
+import {
+  canMoveOnGrid,
+  gridDayLabel,
+  localDaysBetween,
+  placeTimelineEvents,
+  shiftedEventTimes,
+} from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
 import { dayEvents, eventTimeLabel, formatDay, formatHour } from "./logic";
 import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
@@ -27,6 +29,9 @@ const hours = Array.from({ length: 24 }, (_, hour) => hour);
 type Move = (event: CalendarEvent, times: Pick<CalendarEvent, "startsAt" | "endsAt">) => void;
 type Drag = {
   event: CalendarEvent;
+  /** The day and drawn start of the segment that was picked up. */
+  day: LocalDate;
+  start: number;
   pointerId: number;
   x: number;
   y: number;
@@ -98,6 +103,16 @@ export function WeekGrid({
   // The drawn width of one day column; lanes narrower than minLaneWidth are capped.
   const [columnWidth, setColumnWidth] = useState(96);
   const [openChip, setOpenChip] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const todayIndex = days.findIndex((day) => sameLocalDate(day, today));
+  const nowMinute = minuteNow(timeZone, now);
+  const firstDay = days[0] ? localDateToIso(days[0]) : "";
+  // Paging replaces the day columns, so the observer follows the week's current first column.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the drawn columns change
   useEffect(() => {
     const first = columns.current[0];
     if (!first) return;
@@ -109,15 +124,7 @@ export function WeekGrid({
     const observer = new ResizeObserver(measure);
     observer.observe(first);
     return () => observer.disconnect();
-  }, []);
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-  const todayIndex = days.findIndex((day) => sameLocalDate(day, today));
-  const nowMinute = minuteNow(timeZone, now);
-  const firstDay = days[0] ? localDateToIso(days[0]) : "";
+  }, [firstDay, days.length]);
   // Opens on the current time when this week has today and following is on, else at 8 AM. Only
   // when the week changes: the clock ticking never scrolls the page under the reader.
   const openingMinute = useRef(0);
@@ -147,7 +154,12 @@ export function WeekGrid({
       minute: calendarDropMinute(clientY - top - (grab / 60) * hourHeight, hourHeight),
     };
   };
-  const startDrag = (event: CalendarEvent, start: number, e: PointerEvent<HTMLButtonElement>) => {
+  const startDrag = (
+    event: CalendarEvent,
+    day: LocalDate,
+    start: number,
+    e: PointerEvent<HTMLButtonElement>,
+  ) => {
     if (e.button !== 0 || !canMoveOnGrid(event, calendars.get(event.calendarId))) return;
     const column = e.currentTarget.parentElement;
     const top = column?.getBoundingClientRect().top ?? 0;
@@ -155,6 +167,8 @@ export function WeekGrid({
     e.currentTarget.setPointerCapture?.(e.pointerId);
     dragging.current = {
       event,
+      day,
+      start,
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
@@ -176,13 +190,26 @@ export function WeekGrid({
     if (!drag || drag.pointerId !== e.pointerId) return;
     dragging.current = null;
     setPreview(null);
-    if (!drag.moved) return;
+    // A cancelled pointer is followed by no click, so nothing is left to swallow the next one.
+    if (cancelled || !drag.moved) {
+      suppressClick.current = false;
+      return;
+    }
     suppressClick.current = true;
     const day = drag.target && days[drag.target.dayIndex];
-    if (cancelled || !drag.target || !day) return;
-    move(drag.event, calendarMovedTimes(drag.event, day, drag.target.minute, timeZone));
+    if (!drag.target || !day) return;
+    // The segment moved by this much; the event moves by the same from its real start.
+    move(
+      drag.event,
+      shiftedEventTimes(
+        drag.event,
+        timeZone,
+        localDaysBetween(drag.day, day),
+        drag.target.minute - drag.start,
+      ),
+    );
   };
-  const keyMove = (event: CalendarEvent, start: number, day: LocalDate, e: KeyboardEvent) => {
+  const keyMove = (event: CalendarEvent, e: KeyboardEvent) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     const shift = {
       ArrowUp: [0, -calendarSnapMinutes],
@@ -194,8 +221,7 @@ export function WeekGrid({
     e.preventDefault();
     e.stopPropagation();
     const [days, minutes] = shift as [number, number];
-    const minute = Math.min(1440 - calendarSnapMinutes, Math.max(0, start + minutes));
-    move(event, calendarMovedTimes(event, addLocalDays(day, days), minute, timeZone));
+    move(event, shiftedEventTimes(event, timeZone, days, minutes));
   };
 
   return (
@@ -388,8 +414,8 @@ export function WeekGrid({
                         }
                         openEvent(event);
                       }}
-                      onKeyDown={(e) => keyMove(event, startMinute, day, e)}
-                      onPointerDown={(e) => startDrag(event, startMinute, e)}
+                      onKeyDown={(e) => keyMove(event, e)}
+                      onPointerDown={(e) => startDrag(event, day, startMinute, e)}
                       onPointerMove={continueDrag}
                       onPointerUp={(e) => endDrag(e)}
                       onPointerCancel={(e) => endDrag(e, true)}

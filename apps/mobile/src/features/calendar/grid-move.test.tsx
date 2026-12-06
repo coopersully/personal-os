@@ -134,3 +134,60 @@ it("does not claim an unconfirmed move happened", async () => {
     { id: "toast-1" },
   );
 });
+
+it("queues an Undo pressed while another move is in flight instead of dropping it", async () => {
+  const review = { ...planning, id: "review", title: "Review" } as CalendarEvent;
+  h.api.updateEvent.mockResolvedValueOnce({
+    ...planning,
+    ...moved,
+    updatedAt: "2026-11-17T12:00:00.000Z",
+  });
+  await act(async () => {
+    await writes.move(planning, moved);
+  });
+  const undoA = h.success.mock.calls[0]?.[1].action.onClick as () => void;
+  let finishB: (value: CalendarEvent) => void = () => {};
+  h.api.updateEvent.mockImplementationOnce(
+    () =>
+      new Promise<CalendarEvent>((resolve) => {
+        finishB = resolve;
+      }),
+  );
+  h.api.updateEvent.mockResolvedValueOnce(planning);
+  const undone = vi.fn();
+  let moveB: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    moveB = writes.move(review, moved, undone);
+    undoA();
+  });
+  // B is still in flight, so A's Undo waits rather than being refused as busy.
+  expect(h.api.updateEvent).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    finishB({ ...review, ...moved });
+    await moveB;
+  });
+  await vi.waitFor(() => expect(h.api.updateEvent).toHaveBeenCalledTimes(3));
+  expect(h.api.updateEvent).toHaveBeenLastCalledWith("planning", {
+    startsAt: planning.startsAt,
+    endsAt: planning.endsAt,
+    expectedUpdatedAt: "2026-11-17T12:00:00.000Z",
+    expectedBlockUpdatedAtById: {},
+  });
+  await vi.waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith("Event moved back", { id: "toast-1" }),
+  );
+});
+
+it("tells the caller how the move's Undo settled", async () => {
+  h.api.updateEvent.mockResolvedValueOnce({ ...planning, ...moved });
+  const undone = vi.fn();
+  await act(async () => {
+    await writes.move(planning, moved, undone);
+  });
+  h.api.updateEvent.mockResolvedValueOnce(planning);
+  const undo = h.success.mock.calls[0]?.[1].action.onClick as () => void;
+  await act(async () => {
+    undo();
+  });
+  await vi.waitFor(() => expect(undone).toHaveBeenCalledWith({ ok: true, value: planning }));
+});

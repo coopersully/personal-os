@@ -49,7 +49,7 @@ import { calendarSourceLabel, timeZoneName } from "./logic";
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
-  const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();
+  const { id, day, time } = useLocalSearchParams<{ id?: string; day?: string; time?: string }>();
   const { timeZone } = useCalendarScope();
   const calendars = useCalendars();
   const editing = typeof id === "string" && !!id;
@@ -68,7 +68,7 @@ export function CalendarEventEditScreen() {
   return editing ? (
     <ExistingEvent id={id} calendars={calendars.data} timeZone={timeZone} />
   ) : (
-    <NewEvent day={day} calendars={calendars.data} timeZone={timeZone} />
+    <NewEvent day={day} time={time} calendars={calendars.data} timeZone={timeZone} />
   );
 }
 
@@ -118,7 +118,7 @@ function Unavailable({
 
 type FormScope = { calendars: Calendar[]; timeZone: string };
 
-function NewEvent({ day, calendars, timeZone }: FormScope & { day?: string }) {
+function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string; time?: string }) {
   const defaults = useEventDefaults();
   const writable = calendars.filter((calendar) => calendar.isWritable);
   if (!defaults.ready) return <Unavailable editing={false} loading />;
@@ -141,7 +141,7 @@ function NewEvent({ day, calendars, timeZone }: FormScope & { day?: string }) {
       calendars={writable}
       timeZone={timeZone}
       initial={() => ({
-        ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes),
+        ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
         calendarId: calendar?.id ?? "",
       })}
     />

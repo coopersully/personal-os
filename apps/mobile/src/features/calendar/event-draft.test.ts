@@ -69,6 +69,20 @@ it("starts a new event at the next whole hour today and at 9 AM on another day",
   expect(newEventDraft("tomorrow", now, zone, 60)).toMatchObject({ startDate: "2026-11-13" });
 });
 
+it("starts at the slot picked on the browser grid and ignores a malformed time", () => {
+  const now = new Date("2026-11-13T15:20:00.000Z");
+  expect(newEventDraft("2026-11-20", now, zone, 30, "14:15")).toMatchObject({
+    startDate: "2026-11-20",
+    startTime: "14:15",
+    endTime: "14:45",
+  });
+  expect(newEventDraft("2026-11-20", now, zone, 60, "23:30")).toMatchObject({
+    endDate: "2026-11-21",
+    endTime: "00:30",
+  });
+  expect(newEventDraft("2026-11-20", now, zone, 60, "25:00")).toMatchObject({ startTime: "09:00" });
+});
+
 it("rolls a late-evening start into the next day", () => {
   const late = new Date("2026-11-14T04:30:00.000Z"); // 11:30 PM on the 13th in New York
   expect(newEventDraft(undefined, late, zone, 90)).toMatchObject({

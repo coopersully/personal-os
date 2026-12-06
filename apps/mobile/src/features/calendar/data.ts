@@ -77,6 +77,26 @@ export function useWeekStart(): WeekStart | null {
   return settings.data?.preferences.weekStartsOn ?? "sunday";
 }
 
+/**
+ * The account's grid choices, shared with Settings: the layout bare Calendar opens (`auto`
+ * follows the viewport), whether weeks show weekends and whether a week with today opens on
+ * the current time when the address does not say. Not ready until known, so the browser
+ * grid does not open one layout and then switch; a failed read uses the product defaults.
+ */
+export function useCalendarLayoutPreferences() {
+  const settings = useSettingsResource("workspace-calendar", (api) =>
+    api.getWorkspaceSettings("calendar"),
+  );
+  const defaults = getDefaultWorkspacePreferences("calendar");
+  const preferences = settings.data?.preferences;
+  return {
+    ready: !settings.isPending,
+    calendarView: preferences?.calendarView ?? defaults.calendarView,
+    showWeekends: preferences?.showWeekends ?? defaults.showWeekends,
+    autoFollowToday: preferences?.autoFollowToday ?? defaults.autoFollowToday,
+  };
+}
+
 /** What a new event starts from: the account's event length and approved default calendar. */
 export function useEventDefaults() {
   const settings = useSettingsResource("workspace-calendar", (api) =>
@@ -341,7 +361,17 @@ export function useEventWrites() {
   const live = useRef(scope);
   live.current = scope;
   const busy = useRef(false);
+  /** Settles when the write in flight does. */
+  const idle = useRef<Promise<void>>(Promise.resolve());
   const [pending, setPending] = useState(false);
+  /**
+   * An Undo or Try again pressed while another write is in flight waits for it instead of being
+   * dropped: its toast is already gone, so the press is the person's only chance to ask.
+   */
+  const whenIdle = async <R>(task: () => Promise<R>) => {
+    while (busy.current) await idle.current;
+    return task();
+  };
   type Scope = typeof scope;
   const current = (captured: Scope) =>
     captured.owner === live.current.owner && captured.epoch === session.epoch();
@@ -389,6 +419,10 @@ export function useEventWrites() {
     if (busy.current || !captured.owner || !current(captured))
       return { ok: false, reason: "rejected" };
     busy.current = true;
+    let markIdle = () => {};
+    idle.current = new Promise<void>((resolve) => {
+      markIdle = resolve;
+    });
     setPending(true);
     const id = toast.loading(copy.pending);
     try {
@@ -408,7 +442,7 @@ export function useEventWrites() {
             onClick: () => {
               if (used) return;
               used = true;
-              void undo(value, captured);
+              void whenIdle(() => undo(value, captured));
             },
           },
         }),
@@ -453,7 +487,7 @@ export function useEventWrites() {
               onClick: () => {
                 if (used) return;
                 used = true;
-                void retry(captured);
+                void whenIdle(() => retry(captured));
               },
             },
           }),
@@ -462,6 +496,7 @@ export function useEventWrites() {
     } finally {
       busy.current = false;
       setPending(false);
+      markIdle();
     }
   }
   const keep = (event: CalendarEvent, { owner, epoch }: Scope) => {
@@ -714,6 +749,51 @@ export function useEventWrites() {
         keep,
         { action: "update" },
       ),
+    /**
+     * Moves a timed event from the grid, conditioned on the revision it was dragged from, so a
+     * change saved elsewhere refuses the move instead of being overwritten. The confirmed result
+     * offers Undo, which moves it back on the revision the move produced.
+     */
+    /** `onUndone` hears how the Undo of this move settled, so a drawn move can follow it. */
+    move: (
+      event: CalendarEvent,
+      times: Pick<CalendarEvent, "startsAt" | "endsAt">,
+      onUndone?: (result: EventWriteResult<CalendarEvent>) => void,
+    ) => {
+      const copy = (pending: string, done: string) => ({
+        pending,
+        done,
+        unconfirmed:
+          "Couldn’t confirm the event moved. Check your calendar before moving it again.",
+        landed: occurrenceNotice({ kind: "landed", error: null }),
+        partial:
+          "Only part of this move reached your calendars. Open the event to see what each calendar has.",
+        conflict: "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+      });
+      return run(
+        copy("Moving event…", "Event moved"),
+        (api) => api.updateEvent(event.id, { ...times, ...eventRevision(event) }),
+        keepAndReread,
+        {
+          action: "update",
+          undo: async (moved, captured) => {
+            const result = await run(
+              copy("Moving event back…", "Event moved back"),
+              (api) =>
+                api.updateEvent(moved.id, {
+                  startsAt: event.startsAt,
+                  endsAt: event.endsAt,
+                  ...eventRevision(moved),
+                }),
+              keepAndReread,
+              { action: "update", captured },
+            );
+            onUndone?.(result);
+            return result;
+          },
+        },
+      );
+    },
     /**
      * Deleting is recoverable: the confirmed result offers Undo, which restores the event,
      * unless restoring would bring back something different from what was deleted.

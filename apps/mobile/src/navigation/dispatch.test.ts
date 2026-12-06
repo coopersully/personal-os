@@ -34,6 +34,13 @@ describe("owns", () => {
     ["/calendar", `?event=${id}`],
     ["/calendar", `?follow=0&event=${id}`],
     ["/calendar", "?view=day&date=2026-11-17&follow=1&weekends=0"],
+    // Week and month grids and the default layout (inventory I-4).
+    ["/calendar", ""],
+    ["/calendar", "?follow=1"],
+    ["/calendar", "?date=2026-11-17&weekends=0"],
+    ["/calendar", "?view=week"],
+    ["/calendar", "?view=week&date=2026-11-17&follow=1"],
+    ["/calendar", "?view=month&date=2026-11-01"],
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
     ["/finances/transactions", `?transactionId=${id}`],
@@ -50,10 +57,8 @@ describe("owns", () => {
     ["/settings", "?page=security"],
     ["/tasks", `?archive=list&list=${list}&view=all`],
     ["/tasks/lists", "?sort=name"],
-    ["/calendar", ""],
-    ["/calendar", "?view=week"],
-    ["/calendar", "?view=week&date=2026-11-17&follow=1"],
     ["/calendar", "?view=day&layout=desktop"],
+    ["/calendar", "?view=week&layout=desktop"],
     ["/mail", "?compose=reply"],
     ["/mail", "?view=questions"],
     ["/finances/transactions", ""],
@@ -112,7 +117,7 @@ describe("dispatch", () => {
     ],
     ["/finances/budgets", { owner: "expo", href: "/finances/plan", replace: true }],
     ["/settings?section=mail", { owner: "web", href: "/settings?page=mail", replace: true }],
-    ["/calendar/", { owner: "web", href: "/calendar", replace: true }],
+    ["/calendar/", { owner: "expo", href: "/calendar", replace: true }],
     // Expo aliases (NOH-163): push, SMS and review-projection links open their iPhone screens.
     [
       `/finances/review?contextualQuestion=${id}`,
@@ -160,8 +165,9 @@ describe("dispatch", () => {
   });
 
   it("sends invalid input to its recovery with a notice", () => {
+    // Recovery lands on the default layout, which Expo now renders (inventory A-C6).
     expect(dispatch("/calendar?event=nope")).toEqual({
-      owner: "web",
+      owner: "expo",
       href: "/calendar",
       replace: true,
       notice,

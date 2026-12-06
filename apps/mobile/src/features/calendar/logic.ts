@@ -42,7 +42,7 @@ function formattersFor(timeZone: string) {
   }
   return formatters;
 }
-function localMinuteAt(instant: Date, timeZone: string) {
+export function localMinuteAt(instant: Date, timeZone: string) {
   const values = Object.fromEntries(
     formattersFor(timeZone)
       .parts.formatToParts(instant)

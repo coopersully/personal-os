@@ -55,12 +55,16 @@ function wallClock(instant: Date, timeZone: string) {
   };
 }
 
-/** A new event starts at the next whole hour today, or at 9 AM on another chosen day. */
+/**
+ * A new event starts at the next whole hour today, or at 9 AM on another chosen day. A slot
+ * picked on the browser grid also names its start `time` ("HH:MM"), which then wins.
+ */
 export function newEventDraft(
   day: string | undefined,
   now: Date,
   timeZone: string,
   durationMinutes: number,
+  time?: string,
 ): EventDraft {
   const current = wallClock(now, timeZone);
   // Only a real calendar date is taken from the link; "2026-02-31" is not one.
@@ -70,8 +74,10 @@ export function newEventDraft(
     localDateToIso(addLocalDays(parseLocalDate(day), 0)) === day;
   const date = real ? (day as string) : current.date;
   const nextHour = (Math.floor(minuteOf(current.time) / 60) + 1) * 60;
-  const start =
-    date !== current.date
+  const picked = !!time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const start = picked
+    ? instantOf(date, time, timeZone)
+    : date !== current.date
       ? instantOf(date, "09:00", timeZone)
       : localDateTimeToUtc(
           addLocalDays(parseLocalDate(date), nextHour >= 1440 ? 1 : 0),

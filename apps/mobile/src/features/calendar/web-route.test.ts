@@ -19,17 +19,28 @@ it.each([
   "view=day&date=2026-03-08",
   "view=day&date=2026-11-01",
   "view=day&date=2028-02-29",
-])("owns %s", (s) => expect(isExpoCalendarRoute("/calendar", s)).toBe(true));
-
-it.each([
+  // The default layout (inventory A-C3): bare, and the shapes the desktop grid writes on load.
   "",
   "follow=0",
   "weekends=1&follow=1",
   "date=2026-11-17",
+  "date=2026-11-17&follow=1&weekends=0",
+  // Week and month grids (inventory A-C4), with their options and an event open over them.
   "view=week",
   "view=month",
+  "view=week&date=2026-11-17&follow=1",
+  "weekends=0&view=week&date=2026-11-17",
+  "view=month&date=2026-02-01&weekends=1",
   `view=week&event=${id}`,
+])("owns %s", (s) => expect(isExpoCalendarRoute("/calendar", s)).toBe(true));
+
+it.each([
   "view=year",
+  "view=week&view=month",
+  "view=month&date=2026-02-30",
+  "view=week&layout=desktop",
+  "view=month&review=open",
+  "review=calendar-question:abc",
   "view=day&view=agenda",
   "view=day&date=2026-02-30",
   "view=day&date=2027-02-29",

@@ -1,0 +1,505 @@
+import {
+  calendarDropMinute,
+  calendarMovedTimes,
+  calendarSnapMinutes,
+} from "@personal-os/client-features/calendar";
+import type { CalendarEvent, LocalDate } from "@personal-os/domain";
+import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { canMoveOnGrid, gridDayLabel } from "./grid-logic";
+import { type GridTheme, reset } from "./grid-style.web";
+import { dayEvents, eventTimeLabel, formatDay, formatHour } from "./logic";
+import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
+
+export const hourHeight = 48;
+const gutter = 56;
+const dragThreshold = 4;
+const hours = Array.from({ length: 24 }, (_, hour) => hour);
+
+type Move = (event: CalendarEvent, times: Pick<CalendarEvent, "startsAt" | "endsAt">) => void;
+type Drag = {
+  event: CalendarEvent;
+  pointerId: number;
+  x: number;
+  y: number;
+  /** Minutes between the pointer and the event's start when it was picked up. */
+  grab: number;
+  moved: boolean;
+  target: { dayIndex: number; minute: number } | null;
+};
+
+function minuteNow(timeZone: string, now: Date) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      hour: "numeric",
+      hourCycle: "h23",
+      minute: "numeric",
+      timeZone,
+    })
+      .formatToParts(now)
+      .map((part) => [part.type, part.value]),
+  );
+  return Number(parts.hour) * 60 + Number(parts.minute);
+}
+
+/**
+ * The week timeline: a day header row, an all-day row and a scrolling 24-hour timeline. A
+ * writable timed event moves by dragging it to another time or day, or with Alt and the arrow
+ * keys (15 minutes up or down, a day left or right). An empty slot opens the new-event editor
+ * at that time.
+ */
+export function WeekGrid({
+  t,
+  days,
+  today,
+  events,
+  loading,
+  timeZone,
+  calendars,
+  follow,
+  showDay,
+  create,
+  move,
+}: {
+  t: GridTheme;
+  days: LocalDate[];
+  today: LocalDate;
+  anchor: LocalDate;
+  events: CalendarEvent[];
+  loading: boolean;
+  timeZone: string;
+  calendars: CalendarsById;
+  follow: boolean;
+  showDay: (day: LocalDate) => void;
+  create: (day: LocalDate, minute?: number) => void;
+  move: Move;
+}) {
+  const openEvent = useContext(CalendarEventNavigation);
+  const scroller = useRef<HTMLDivElement>(null);
+  const columns = useRef<(HTMLElement | null)[]>([]);
+  const dragging = useRef<Drag | null>(null);
+  const suppressClick = useRef(false);
+  const [preview, setPreview] = useState<Drag | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const todayIndex = days.findIndex((day) => sameLocalDate(day, today));
+  const nowMinute = minuteNow(timeZone, now);
+  const firstDay = days[0] ? localDateToIso(days[0]) : "";
+  // Opens on the current time when this week has today and following is on, else at 8 AM. Only
+  // when the week changes: the clock ticking never scrolls the page under the reader.
+  const openingMinute = useRef(0);
+  openingMinute.current = todayIndex >= 0 && follow ? Math.max(0, nowMinute - 90) : 8 * 60;
+  useEffect(() => {
+    const container = scroller.current;
+    if (!container || !firstDay) return;
+    container.scrollTop = (openingMinute.current / 60) * hourHeight;
+  }, [firstDay]);
+  const perDay = useMemo(
+    () => days.map((day) => dayEvents(events, day, timeZone)),
+    [days, events, timeZone],
+  );
+  const template = `${gutter}px repeat(${days.length}, minmax(96px, 1fr))`;
+
+  const target = (clientX: number, clientY: number, grab: number) => {
+    const dayIndex = columns.current.findIndex((column) => {
+      if (!column) return false;
+      const rect = column.getBoundingClientRect();
+      return clientX >= rect.left && clientX < rect.right;
+    });
+    const column = columns.current[dayIndex];
+    if (dayIndex < 0 || !column) return null;
+    const top = column.getBoundingClientRect().top;
+    return {
+      dayIndex,
+      minute: calendarDropMinute(clientY - top - (grab / 60) * hourHeight, hourHeight),
+    };
+  };
+  const startDrag = (event: CalendarEvent, start: number, e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || !canMoveOnGrid(event, calendars.get(event.calendarId))) return;
+    const column = e.currentTarget.parentElement;
+    const top = column?.getBoundingClientRect().top ?? 0;
+    const pointerMinute = ((e.clientY - top) / hourHeight) * 60;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    dragging.current = {
+      event,
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      grab: pointerMinute - start,
+      moved: false,
+      target: null,
+    };
+  };
+  const continueDrag = (e: PointerEvent<HTMLButtonElement>) => {
+    const drag = dragging.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < dragThreshold) return;
+    drag.moved = true;
+    drag.target = target(e.clientX, e.clientY, drag.grab);
+    setPreview({ ...drag });
+  };
+  const endDrag = (e: PointerEvent<HTMLButtonElement>, cancelled = false) => {
+    const drag = dragging.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragging.current = null;
+    setPreview(null);
+    if (!drag.moved) return;
+    suppressClick.current = true;
+    const day = drag.target && days[drag.target.dayIndex];
+    if (cancelled || !drag.target || !day) return;
+    move(drag.event, calendarMovedTimes(drag.event, day, drag.target.minute, timeZone));
+  };
+  const keyMove = (event: CalendarEvent, start: number, day: LocalDate, e: KeyboardEvent) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    const shift = {
+      ArrowUp: [0, -calendarSnapMinutes],
+      ArrowDown: [0, calendarSnapMinutes],
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+    }[e.key];
+    if (!shift || !canMoveOnGrid(event, calendars.get(event.calendarId))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [days, minutes] = shift as [number, number];
+    const minute = Math.min(1440 - calendarSnapMinutes, Math.max(0, start + minutes));
+    move(event, calendarMovedTimes(event, addLocalDays(day, days), minute, timeZone));
+  };
+
+  return (
+    <div
+      ref={scroller}
+      data-workspace-scroll=""
+      aria-busy={loading || undefined}
+      style={{
+        flex: 1,
+        minHeight: 360,
+        maxHeight: "calc(100vh - 200px)",
+        overflow: "auto",
+        borderRadius: 12,
+        backgroundColor: t.canvas,
+      }}
+    >
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: template,
+          minWidth: gutter + days.length * 96,
+        }}
+      >
+        <div
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 3,
+            gridColumn: "1 / -1",
+            display: "grid",
+            gridTemplateColumns: template,
+            backgroundColor: t.canvas,
+            borderBottom: `1px solid ${t.line}`,
+          }}
+        >
+          <div aria-hidden="true" />
+          {days.map((day, index) => {
+            const isToday = index === todayIndex;
+            return (
+              <div
+                key={`head-${localDateToIso(day)}`}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: 2,
+                  padding: "6px 0",
+                }}
+              >
+                <span style={{ color: t.secondary, fontSize: 12 }}>
+                  {formatDay(day, "weekday")}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`View ${gridDayLabel(day)}`}
+                  aria-current={isToday ? "date" : undefined}
+                  onClick={() => showDay(day)}
+                  style={{
+                    ...reset,
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    textAlign: "center",
+                    fontSize: 16,
+                    fontWeight: isToday ? 700 : 400,
+                    color: isToday ? t.canvas : t.ink,
+                    backgroundColor: isToday ? t.tint : "transparent",
+                  }}
+                >
+                  {day.day}
+                </button>
+              </div>
+            );
+          })}
+          <div style={{ color: t.secondary, fontSize: 11, padding: "4px 6px" }}>All day</div>
+          {days.map((day, index) => (
+            <ul
+              key={`all-${localDateToIso(day)}`}
+              aria-label={`${formatDay(day)} all-day events`}
+              style={{
+                listStyle: "none",
+                margin: 0,
+                padding: "2px 2px 6px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+              }}
+            >
+              {perDay[index]?.allDay.map((event) => (
+                <li key={event.id}>
+                  <EventChip
+                    t={t}
+                    event={event}
+                    day={day}
+                    timeZone={timeZone}
+                    calendars={calendars}
+                    open={() => openEvent(event)}
+                  />
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
+        <div aria-hidden="true" style={{ position: "relative", height: 24 * hourHeight }}>
+          {hours.map((hour) =>
+            hour === 0 ? null : (
+              <span
+                key={hour}
+                style={{
+                  position: "absolute",
+                  top: hour * hourHeight - 7,
+                  right: 8,
+                  color: t.secondary,
+                  fontSize: 11,
+                }}
+              >
+                {formatHour(hour)}
+              </span>
+            ),
+          )}
+        </div>
+        {days.map((day, dayIndex) => {
+          const layouts = perDay[dayIndex]?.timed ?? [];
+          const isToday = dayIndex === todayIndex;
+          const dropping = preview?.target?.dayIndex === dayIndex ? preview : null;
+          return (
+            <section
+              key={`time-${localDateToIso(day)}`}
+              ref={(node) => {
+                columns.current[dayIndex] = node;
+              }}
+              aria-label={`${formatDay(day)} timeline`}
+              style={{
+                position: "relative",
+                height: 24 * hourHeight,
+                borderLeft: `1px solid ${t.line}`,
+                backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${hourHeight - 1}px, ${t.line} ${hourHeight - 1}px, ${t.line} ${hourHeight}px)`,
+              }}
+            >
+              {hours.map((hour) => (
+                <button
+                  key={hour}
+                  type="button"
+                  aria-label={`New event ${formatDay(day)} at ${formatHour(hour)}`}
+                  onClick={(e) => {
+                    const half = e.nativeEvent.offsetY >= hourHeight / 2 ? 30 : 0;
+                    create(day, hour * 60 + half);
+                  }}
+                  style={{
+                    ...reset,
+                    position: "absolute",
+                    left: 0,
+                    right: 0,
+                    top: hour * hourHeight,
+                    height: hourHeight,
+                    cursor: "cell",
+                  }}
+                />
+              ))}
+              {layouts.map(({ event, startMinute, endMinute, column, columns: across }) => {
+                const color = eventColor(event, calendars);
+                const height = Math.max(20, ((endMinute - startMinute) / 60) * hourHeight - 2);
+                const time = eventTimeLabel(event, day, timeZone);
+                const movable = canMoveOnGrid(event, calendars.get(event.calendarId));
+                const lifted = preview?.event.id === event.id;
+                return (
+                  <button
+                    key={event.id}
+                    type="button"
+                    aria-label={[
+                      event.title,
+                      time,
+                      calendars.get(event.calendarId)?.name,
+                      across > 1 ? "overlaps another event" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    aria-keyshortcuts={
+                      movable ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined
+                    }
+                    title={movable ? "Drag, or use Alt and the arrow keys, to move" : undefined}
+                    onClick={() => {
+                      if (suppressClick.current) {
+                        suppressClick.current = false;
+                        return;
+                      }
+                      openEvent(event);
+                    }}
+                    onKeyDown={(e) => keyMove(event, startMinute, day, e)}
+                    onPointerDown={(e) => startDrag(event, startMinute, e)}
+                    onPointerMove={continueDrag}
+                    onPointerUp={(e) => endDrag(e)}
+                    onPointerCancel={(e) => endDrag(e, true)}
+                    style={{
+                      ...reset,
+                      position: "absolute",
+                      zIndex: 1,
+                      top: (startMinute / 60) * hourHeight,
+                      left: `calc(${(column / across) * 100}% + 1px)`,
+                      width: `calc(${100 / across}% - 3px)`,
+                      height,
+                      overflow: "hidden",
+                      borderRadius: 6,
+                      borderLeft: `3px solid ${color}`,
+                      backgroundColor: `${color}26`,
+                      padding: "2px 6px",
+                      color: t.ink,
+                      fontSize: 12,
+                      lineHeight: "16px",
+                      opacity: lifted ? 0.4 : event.status === "cancelled" ? 0.6 : 1,
+                      cursor: movable ? "grab" : "pointer",
+                      touchAction: movable ? "none" : undefined,
+                    }}
+                  >
+                    <strong style={{ display: "block", fontWeight: 600 }}>{event.title}</strong>
+                    {height >= 36 && <span style={{ color: t.secondary }}>{time}</span>}
+                  </button>
+                );
+              })}
+              {dropping?.target && (
+                <div
+                  aria-hidden="true"
+                  data-calendar-drop=""
+                  style={{
+                    position: "absolute",
+                    zIndex: 2,
+                    left: 2,
+                    right: 2,
+                    top: (dropping.target.minute / 60) * hourHeight,
+                    height: Math.max(
+                      20,
+                      ((new Date(dropping.event.endsAt).getTime() -
+                        new Date(dropping.event.startsAt).getTime()) /
+                        3_600_000) *
+                        hourHeight,
+                    ),
+                    borderRadius: 6,
+                    border: `2px dashed ${t.tint}`,
+                    pointerEvents: "none",
+                  }}
+                />
+              )}
+              {isToday && (
+                <div
+                  data-calendar-now=""
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    zIndex: 2,
+                    left: 0,
+                    right: 0,
+                    top: (nowMinute / 60) * hourHeight,
+                    height: 2,
+                    backgroundColor: t.tint,
+                    pointerEvents: "none",
+                  }}
+                />
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+export function EventChip({
+  t,
+  event,
+  day,
+  timeZone,
+  calendars,
+  open,
+}: {
+  t: GridTheme;
+  event: CalendarEvent;
+  day: LocalDate;
+  timeZone: string;
+  calendars: CalendarsById;
+  open: () => void;
+}) {
+  const color = eventColor(event, calendars);
+  const time = event.allDay ? null : eventTimeLabel(event, day, timeZone);
+  return (
+    <button
+      type="button"
+      aria-label={[
+        event.title,
+        eventTimeLabel(event, day, timeZone),
+        calendars.get(event.calendarId)?.name,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      onClick={open}
+      style={{
+        ...reset,
+        display: "block",
+        width: "100%",
+        overflow: "hidden",
+        whiteSpace: "nowrap",
+        textOverflow: "ellipsis",
+        borderRadius: 6,
+        padding: "1px 6px",
+        fontSize: 12,
+        lineHeight: "18px",
+        color: t.ink,
+        backgroundColor: event.allDay ? `${color}33` : "transparent",
+        borderLeft: event.allDay ? `3px solid ${color}` : undefined,
+        opacity: event.status === "cancelled" ? 0.6 : 1,
+      }}
+    >
+      {!event.allDay && (
+        <span
+          aria-hidden="true"
+          style={{
+            display: "inline-block",
+            width: 6,
+            height: 6,
+            marginRight: 4,
+            borderRadius: 3,
+            backgroundColor: color,
+          }}
+        />
+      )}
+      {time && <span style={{ color: t.secondary, marginRight: 4 }}>{time.split(" – ")[0]}</span>}
+      {event.title}
+    </button>
+  );
+}

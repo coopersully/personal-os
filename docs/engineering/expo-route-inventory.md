@@ -69,10 +69,10 @@ UI renders it. "Vite release" is the behavior on the shipping artifact for the s
 | --- | --- | --- | --- | --- | --- |
 | A-C1 | `/calendar?view=day`, `?view=agenda&date=YYYY-MM-DD` (real date), in any key order, with optional `follow` and `weekends` (`0` or `1`) | Expo; `follow` and `weekends` are kept on every change so the grid gets them back (NOH-149) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
 | A-C2 | `/calendar?event=<id>` with no `view`; `?view=day\|agenda&event=<id>` | Expo; closing keeps date, view and options. A repeating event opens in Expo like any other record (NOH-150 retired the week-grid handoff) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
-| A-C3 | Bare `/calendar`, or only `date`/`follow`/`weekends` | Web: the default layout follows the account's view preference and viewport, and the DOM grid is not yet composed in Expo | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts` |
-| A-C4 | `?view=week`, `?view=month` | Web (DOM grid with keyboard navigation) | Web Calendar | CAL | `calendar/web-route.test.ts`; round trip in `calendar/browser-route.test.ts` |
+| A-C3 | Bare `/calendar`, or only `date`/`follow`/`weekends` | Expo (I-4): the default layout follows the account's view preference, else week on a wide viewport and day at 560 px or narrower; the address is not rewritten | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
+| A-C4 | `?view=week`, `?view=month` | Expo (I-4): DOM week and month grids with page keys, drag and Alt+arrow moves | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/grid.web.test.tsx`; round trip in `calendar/browser-route.test.ts` |
 | A-C5 | Unmodeled keys (`series`, `layout`, …) and `review` | Web | Web Calendar | CAL | `calendar/web-route.test.ts` |
-| A-C6 | Impossible date (`2026-02-30`, `2027-02-29`), unknown `view`, malformed event id, `follow`/`weekends` other than `0`/`1`, repeated keys | Recovery to `/calendar` with a notice (shared contract), then Web | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
+| A-C6 | Impossible date (`2026-02-30`, `2027-02-29`), unknown `view`, malformed event id, `follow`/`weekends` other than `0`/`1`, repeated keys | Recovery to `/calendar` with a notice (shared contract), then Expo's default layout | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
 | A-C7 | Server search link `/calendar?follow=0&date=<d>&event=<id>` (`apps/api/src/workspace-search/sources.ts:27`) | Reordered to canonical, then Expo; closing opens the grid at `<d>` without following now | Web Calendar | CAL | `navigation/dispatch.test.ts`; `calendar/browser-route.test.ts` |
 
 ### A-M. Mail guard (`mail/web-route.ts`)
@@ -260,10 +260,10 @@ keeps it; listed in I-3 with its exit).
 | A-T7 `?review=open` alone | alias → `/tasks/decisions` | The web host already treats `/tasks/decisions` and `/tasks?review=open` as one page (B-4, W-14); the iPhone decision stack wins |
 | A-T7 `?review=<item>` or `review` beside other keys | web | Item-level review cards exist only in the web review overlay (`features/reviews/flow.tsx`) |
 | A-C1, A-C2, A-C7 | Expo | Day, agenda and linked-event shapes (NOH-149, NOH-150) |
-| A-C3, A-C4 | web | Week and month grids and the preference-driven default layout; plan in I-4 |
+| A-C3, A-C4 | Expo | Week and month grids and the preference-driven default layout (I-4) |
 | A-C5 `review=open` alone (also `/calendar/review`) | alias → `/calendar/decisions` | Same equivalence as A-T7 |
 | A-C5 other keys, item reviews | web | Unmodeled keys; item review overlay |
-| A-C6 | web after recovery to `/calendar` with a notice | Recovery lands on the bare layout (A-C3) |
+| A-C6 | Expo after recovery to `/calendar` with a notice | Recovery lands on the bare layout (A-C3) |
 | A-M1, A-M2, A-M4 drafts | Expo | Mail guard; draft conversations moved in NOH-163 |
 | A-M3 | Expo except `compose=reply` with no `thread` (web) | `layout=desktop`, legacy spellings and repeated `account` are read by the shared Mail destination (NOH-151) |
 | A-M4 long search | web | The Mail API rejects searches over 200 characters |
@@ -328,27 +328,48 @@ reader stays with the notice and **Return to mailbox**.
 | Family | Fallback shapes | Disposition and exit |
 | --- | --- | --- |
 | Tasks | `?review=<item>`; `review` with other keys; `archive` with extra or unknown keys; unknown `view`, `sort`, `containerStatus`, `containerSort`, `details`; directory paths with a query | Keep until item review cards move (package 19); the invalid-value shapes have no Expo reading and retire with the Vite host (package 32) |
-| Calendar | Bare `/calendar` and `date`/`follow`/`weekends`-only; `view=week\|month`; unmodeled keys; `?review=<item>` | Grid plan in I-4; item reviews with package 19 |
+| Calendar | Unmodeled keys (for example `layout`); `?review=<item>` | Item reviews with package 19; unmodeled keys retire with the Vite host (package 32). The grids and default layout moved in I-4 |
 | Mail | `view=lists\|decisions\|setup\|questions`; `?review=mail-question:<id>`; `compose=reply` without `thread`; `q` over 200 characters | Managed pages and question review move with packages 14 and 19; reply without a conversation has no defined target (keep, recover in package 32); long search is an API limit (keep) |
 | Finance | `/finances/transactions` ledger and its filters, imports and checks; `layout=expanded` on overview, accounts, spending and plan; `period=year`; `financeTask`; `/cashflow`, `/subscriptions`, `/wealth`, `/automations`, `/setup`, `/imports`, `/health`, `/profile`, `/review/legacy`; `?review=` tokens other than the four above | Ledger and expanded views move with package 17 (NOH-155); setup and profile with package 20; the rest retire with the Vite host |
 | Settings | `/settings` and every redirect into it (W-18 to W-23), `/settings/*`, `/profile`, `/monitoring` | Package 20 (NOH-158) |
 | Shell and public | `/`, `/login`, `/signup`, `/forgot-password`, token links, `/setup`, `/downloads`, `/dev/errors`, the W-24 wildcard | Packages 18 and 21; the wildcard retires with the Vite host |
 
-### I-4. Calendar week and month grid: plan
+### I-4. Calendar week and month grid
 
-The grid is about 1,500 lines inside `apps/web/src/app.tsx` (`DayCalendarView` at 3691,
-`WeekCalendarView` at 3869, `TimeAxis`, `TimelineNow`, `CalendarDropPreview`,
-`CalendarCreateSelection`, `TimelineEvent*`, both context menus, `CalendarAllDayEvents`,
-`MonthCalendarView` at 5058), with drag, resize, range selection and keyboard navigation. It did not
-fit this pass. Steps, each separately reviewable:
+The web grid is about 1,500 lines inside `apps/web/src/app.tsx` (`DayCalendarView`,
+`WeekCalendarView`, `TimeAxis`, `TimelineNow`, `CalendarDropPreview`, `CalendarCreateSelection`,
+`TimelineEvent*`, both context menus, `CalendarAllDayEvents`, `MonthCalendarView`). Expo now owns
+every Calendar view in the browser; the Vite release keeps shipping the web grid until package 32.
 
-1. Move the grid components out of `app.tsx` into `apps/web/src/features/calendar/grid/` with no behavior change, so Vite keeps shipping them and their tests travel with them.
-2. Lift the pure layout math (column packing, drop preview, range snapping, week and month ranges) into `@personal-os/client-features` (calendar), reusing `useWeekStart` and the day math in `apps/mobile/src/features/calendar/logic.ts`.
-3. Build `week-grid.web.tsx` and `month-grid.web.tsx` under `apps/mobile/src/features/calendar/`, DOM-rendered like the Mail browser workspace, on the mobile data hooks and the NOH-150 mutation and undo path (`event-draft.ts`), with Sonner feedback and the existing keyboard map.
-4. Extend `CalendarScreen`'s `browser.view` to Week and Month and `browserCalendarView` in `browser-route.ts`.
-5. Own the default layout: read the account's `calendarView` preference and the viewport in the Expo screen (compact means day), then let the guard accept bare `/calendar` and the `date`/`follow`/`weekends`-only shapes.
-6. Widen `expoCalendarDestination` to every view; keep `review` item tokens and unmodeled keys on web. Tests: guard and `dispatch.test.ts` positives, a grid screen test, and one week-keyboard case in `e2e/expo-workstation.spec.ts`.
-7. Delete `CalendarPage`'s grid only at package 32, while the Vite artifact still serves `/calendar`.
+Done (NOH-149 grid follow-up):
+
+- Step 2: `@personal-os/client-features/calendar` `grid.ts` holds the period math
+  (`calendarGridDays`, `calendarGridStep`), the default layout (`calendarDefaultView`,
+  `compactCalendarWidth`), drop snapping (`calendarDropMinute`) and `calendarMovedTimes`. The web
+  `calendarPeriodDays` delegates to it.
+- Step 3: `apps/mobile/src/features/calendar/grid.web.tsx` (toolbar, page keys, data, moves),
+  `week-grid.web.tsx` and `month-grid.web.tsx`, DOM-rendered on the mobile data hooks. A writable,
+  non-repeating timed event moves by drag (15-minute snap, any shown day) or Alt+arrow keys
+  (15 minutes, one day) through `useEventWrites().move`: conditioned on the dragged revision, one
+  Sonner toast, ten-second Undo that moves it back on the new revision. An empty hour slot opens
+  `/calendar-event-edit?day&time`. Page keys: Left/Right page, `t` today, `d`/`a`/`w`/`m` views.
+- Steps 4 to 6: `calendar.web.tsx` resolves the layout (written `view`, else the account
+  preference, else viewport) without rewriting the address; the guard accepts every valid
+  destination except `review`. Tests: guard and `dispatch.test.ts` positives,
+  `browser-route-screen.test.tsx`, `grid.web.test.tsx`, `grid-move.test.tsx`.
+
+Remaining:
+
+1. Step 1, moving the web grid out of `app.tsx` into `apps/web/src/features/calendar/grid/`, is
+   not needed for Expo and can wait for package 32, which deletes it with the Vite host.
+2. Parity gaps in the Expo grid: range selection to create (a click opens a one-hour slot),
+   resizing an event's end, dragging all-day events and month-cell moves, the web context menus,
+   follow-scroll snapping (`snapToFollow`, `followSnapSensitivity`) and the reconnect-account
+   toast. A repeating event is moved only from its editor.
+3. One week-keyboard case in `e2e/expo-workstation.spec.ts` on the export host (not run in this
+   pass), and updating `e2e/product.spec.ts`'s web-grid selectors if it is run with
+   `PERSONAL_OS_E2E_RENDERER=expo-export`.
+4. Step 7: delete `CalendarPage`'s grid at package 32.
 
 ### I-5. React Router imports and web-host bridge callers
 
@@ -370,7 +391,7 @@ it), **keep** (with reason).
 | `features/connections/authorization-outcome.tsx` | Delete after connector callbacks return to the Expo host (D-12, package 18) |
 | `features/desktop/downloads.tsx` | Delete after package 21 (NOH-159) |
 | `features/desktop/events.ts` | Delete after package 23 (NOH-161): `nohmi://open` navigates the compatibility router |
-| `features/calendar/stewardship-page.tsx`, `features/calendar/workspace-header.tsx` | Delete after I-4 and package 32 |
+| `features/calendar/stewardship-page.tsx`, `features/calendar/workspace-header.tsx` | Delete after package 32 (I-4 is done for the Expo host) |
 | `features/mail/{floating-compose,mail,managed-deck,managed-lists,managed-page,stewardship-page,workspace-header}.tsx` | Delete after the Mail managed pages and question review move (packages 14 and 19), then package 32 |
 | `features/finances/workspace-access.tsx` | Keep: exported to Expo (`FinanceWorkspaceAccess`) through the bridge; delete after the Finance access gate is ported (package 17) |
 | The other 40 `features/finances/*` modules (`accounts-page`, `accounts-view`, `activity-entry`, `automation-verification`, `automations-page`, `budget-approval`, `budget-pace-graph`, `cashflow-page`, `cashflow-planning-views`, `cashflow-planning`, `cashflow-timeline`, `contextual-question`, `conversation-host-summary`, `conversation-page`, `conversation-review-batch`, `conversation-thread`, `finance-recovery-return`, `host-settings`, `navigation`, `overview-page`, `overview-settings`, `page`, `period-review-page`, `plan-page`, `position-material`, `prerequisite-screen`, `presentation-preferences`, `recurring-cost-ladder`, `reimbursement-journey`, `review-backlog`, `review-page`, `setup-maintenance`, `setup-page`, `spending-detail`, `spending-page`, `spending-transactions-link`, `transaction-checks`, `transaction-controls`, `workspace-header`, `workspace-page`) | Delete after package 17 (ledger, expanded views, setup sections) and package 32 |

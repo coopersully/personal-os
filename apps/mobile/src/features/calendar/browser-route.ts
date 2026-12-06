@@ -7,15 +7,16 @@ import { type LocalDate, localDateToIso, parseLocalDate } from "@personal-os/dom
 import { expoCalendarDestination } from "./web-route";
 
 /**
- * Browser Calendar URL state shared by the Expo day/agenda screen and the DOM week grid. Every
- * change keeps the keys it does not touch (`weekends`, `follow`), so moving between the native
- * agenda and the desktop grid returns to the same date, view and event.
+ * Browser Calendar URL state shared by the Expo day/agenda screen and the week and month grids.
+ * Every change keeps the keys it does not touch (`weekends`, `follow`), so moving between the
+ * agenda and the grids returns to the same date, view and event.
  */
 export type BrowserCalendarChange = {
   view?: CalendarView;
   /** `null` returns to today: the date is dropped and the grid reapplies the follow preference. */
   day?: LocalDate | null;
   event?: string | null;
+  weekends?: boolean;
 };
 
 /** The written location as a destination; anything Expo does not render reads as bare Calendar. */
@@ -28,8 +29,24 @@ export function browserCalendarDay(destination: CalendarDestination): LocalDate 
   return destination.date ? parseLocalDate(destination.date) : null;
 }
 
-export function browserCalendarView(destination: CalendarDestination): "Day" | "Agenda" {
-  return destination.view === "agenda" ? "Agenda" : "Day";
+export type BrowserCalendarLayout = "Day" | "Agenda" | "Week" | "Month";
+
+/**
+ * The layout on screen: the written view, else `fallback`, the account's default layout
+ * (`calendarDefaultView`) that bare `/calendar` opens.
+ */
+export function browserCalendarView(
+  destination: CalendarDestination,
+  fallback: "day" | "week" | "month" = "day",
+): BrowserCalendarLayout {
+  const view = destination.view ?? fallback;
+  return view === "agenda"
+    ? "Agenda"
+    : view === "week"
+      ? "Week"
+      : view === "month"
+        ? "Month"
+        : "Day";
 }
 
 export function browserCalendarHref(
@@ -42,6 +59,7 @@ export function browserCalendarHref(
     delete next.date;
     delete next.follow;
   } else if (change.day !== undefined) next.date = localDateToIso(change.day);
+  if (change.weekends !== undefined) next.weekends = change.weekends;
   if (change.event === null) delete next.event;
   else if (change.event !== undefined) next.event = change.event;
   return calendarDestinationHref(next);

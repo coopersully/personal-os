@@ -35,10 +35,13 @@ describe("browser Calendar round trip", () => {
 
     const week = browserCalendarHref(browserCalendarDestination(search(agenda)), { view: "week" });
     expect(week).toBe("/calendar?view=week&date=2026-11-17&follow=0&weekends=0");
-    expect(dispatch(week)).toEqual({ owner: "web", href: week, replace: false });
+    // The grids moved to Expo (inventory I-4): every view stays in one renderer.
+    expect(dispatch(week)).toEqual({ owner: "expo", href: week, replace: false });
+    expect(browserCalendarView(browserCalendarDestination(search(week)))).toBe("Week");
 
     const month = browserCalendarHref(day, { view: "month" });
-    expect(owner(month)).toBe("web");
+    expect(owner(month)).toBe("expo");
+    expect(browserCalendarView(browserCalendarDestination(search(month)))).toBe("Month");
   });
 
   it("keeps the date and view around a linked event and returns to them on close", () => {
@@ -72,7 +75,20 @@ describe("browser Calendar round trip", () => {
     const closed = browserCalendarHref(destination, { event: null });
     // No view: the grid opens at the searched date without jumping back to now.
     expect(closed).toBe("/calendar?date=2026-11-17&follow=0");
-    expect(owner(closed)).toBe("web");
+    expect(owner(closed)).toBe("expo");
+  });
+
+  it("opens bare Calendar on the account's default layout and keeps it while paging", () => {
+    const bare = browserCalendarDestination("");
+    expect(browserCalendarView(bare)).toBe("Day");
+    expect(browserCalendarView(bare, "week")).toBe("Week");
+    expect(browserCalendarView(bare, "month")).toBe("Month");
+    // A written view wins over the default.
+    expect(browserCalendarView(browserCalendarDestination("?view=agenda"), "month")).toBe("Agenda");
+    const paged = browserCalendarHref(bare, { day: { year: 2026, month: 11, day: 24 } });
+    expect(paged).toBe("/calendar?date=2026-11-24");
+    expect(owner(paged)).toBe("expo");
+    expect(browserCalendarHref(bare, { weekends: false })).toBe("/calendar?weekends=0");
   });
 
   it("returns to today by dropping the date and the follow override", () => {
@@ -90,7 +106,8 @@ describe("browser Calendar round trip", () => {
       "/calendar?view=day&event=nope",
       "/calendar?view=day&follow=maybe",
     ]) {
-      expect(dispatch(bad)).toMatchObject({ owner: "web", href: "/calendar", replace: true });
+      // Recovery lands on the default layout, which Expo renders.
+      expect(dispatch(bad)).toMatchObject({ owner: "expo", href: "/calendar", replace: true });
       expect(dispatch(bad).notice).toBeTruthy();
     }
     // A location no screen renders reads as bare Calendar rather than a half-parsed date.

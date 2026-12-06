@@ -126,6 +126,8 @@ it("routes supported bookmarks into Expo and leaves unsupported query views with
   for (const [path, search] of [
     ["/today", ""],
     ["/calendar", "?view=agenda"],
+    ["/calendar", ""],
+    ["/calendar", "?view=month&date=2026-11-01"],
     ["/finances/accounts", "?accountSearch=travel"],
     ["/mail", "?compose=new"],
     ["/tasks", "?view=all"],
@@ -134,7 +136,8 @@ it("routes supported bookmarks into Expo and leaves unsupported query views with
   ] as const) {
     expect(h.host?.owns(path, search)).toBe(true);
   }
-  expect(h.host?.owns("/calendar", "?view=week")).toBe(false);
+  expect(h.host?.owns("/calendar", "?view=week")).toBe(true);
+  expect(h.host?.owns("/calendar", "?view=week&layout=desktop")).toBe(false);
   expect(h.host?.owns("/finances/accounts", "?unsupported=1")).toBe(false);
   h.host?.enter("/tasks?view=all#next");
   expect(h.replace).toHaveBeenCalledWith("/tasks?view=all#next");

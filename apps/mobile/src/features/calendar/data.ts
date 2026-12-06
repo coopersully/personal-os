@@ -77,6 +77,24 @@ export function useWeekStart(): WeekStart | null {
   return settings.data?.preferences.weekStartsOn ?? "sunday";
 }
 
+/**
+ * The account's grid choices, shared with Settings: the layout bare Calendar opens (`auto`
+ * follows the viewport) and whether weeks show weekends. Not ready until known, so the browser
+ * grid does not open one layout and then switch; a failed read uses the product defaults.
+ */
+export function useCalendarLayoutPreferences() {
+  const settings = useSettingsResource("workspace-calendar", (api) =>
+    api.getWorkspaceSettings("calendar"),
+  );
+  const defaults = getDefaultWorkspacePreferences("calendar");
+  const preferences = settings.data?.preferences;
+  return {
+    ready: !settings.isPending,
+    calendarView: preferences?.calendarView ?? defaults.calendarView,
+    showWeekends: preferences?.showWeekends ?? defaults.showWeekends,
+  };
+}
+
 /** What a new event starts from: the account's event length and approved default calendar. */
 export function useEventDefaults() {
   const settings = useSettingsResource("workspace-calendar", (api) =>
@@ -714,6 +732,43 @@ export function useEventWrites() {
         keep,
         { action: "update" },
       ),
+    /**
+     * Moves a timed event from the grid, conditioned on the revision it was dragged from, so a
+     * change saved elsewhere refuses the move instead of being overwritten. The confirmed result
+     * offers Undo, which moves it back on the revision the move produced.
+     */
+    move: (event: CalendarEvent, times: Pick<CalendarEvent, "startsAt" | "endsAt">) => {
+      const copy = (pending: string, done: string) => ({
+        pending,
+        done,
+        unconfirmed:
+          "Couldn’t confirm the event moved. Check your calendar before moving it again.",
+        landed: occurrenceNotice({ kind: "landed", error: null }),
+        partial:
+          "Only part of this move reached your calendars. Open the event to see what each calendar has.",
+        conflict: "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+      });
+      return run(
+        copy("Moving event…", "Event moved"),
+        (api) => api.updateEvent(event.id, { ...times, ...eventRevision(event) }),
+        keepAndReread,
+        {
+          action: "update",
+          undo: (moved, captured) =>
+            run(
+              copy("Moving event back…", "Event moved back"),
+              (api) =>
+                api.updateEvent(moved.id, {
+                  startsAt: event.startsAt,
+                  endsAt: event.endsAt,
+                  ...eventRevision(moved),
+                }),
+              keepAndReread,
+              { action: "update", captured },
+            ),
+        },
+      );
+    },
     /**
      * Deleting is recoverable: the confirmed result offers Undo, which restores the event,
      * unless restoring would bring back something different from what was deleted.

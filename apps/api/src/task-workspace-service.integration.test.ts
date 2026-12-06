@@ -183,7 +183,7 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     expect((await list({ kind: "task", listId: inboxId })).total).toBe(1);
   });
 
-  it("uses the planning day, includes overdue Today and ignores stale reserved dates for Upcoming", async () => {
+  it("uses the planning day, includes overdue Today, rolls unfinished reserved work onto today and ignores stale reserved dates for Upcoming", async () => {
     await insert("Overdue", { dueAt: new Date("2026-09-01T12:00:00Z") });
     await insert("Tonight", { kind: "task", scheduledAt: new Date("2026-09-03T03:00:00Z") });
     await insert("Tomorrow", {
@@ -191,10 +191,17 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
       scheduledAt: new Date("2026-09-01T12:00:00Z"),
       dueAt: new Date("2026-09-03T04:00:00Z"),
     });
-    expect((await list({ view: "today" })).items.map((item) => item.record.title)).toEqual([
+    // "Tomorrow" was reserved for an earlier day and is unfinished, so it rolls onto today and
+    // is listed as today's, not dated in the past.
+    const today = await list({ view: "today", group: "date" });
+    expect(today.items.map((item) => item.record.title)).toEqual([
       "Overdue",
+      "Tomorrow",
       "Tonight",
     ]);
+    expect(today.items.find((item) => item.record.title === "Tomorrow")).toMatchObject({
+      groupKey: "2026-09-02",
+    });
     const upcoming = await list({ view: "upcoming", group: "date" });
     expect(upcoming.items).toHaveLength(1);
     expect(upcoming.items[0]).toMatchObject({

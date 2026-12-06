@@ -64,7 +64,10 @@ export function taskRowDetails(
     tags: task && details.includes("tags") ? task.tags : [],
   };
 }
-/** Everything a row shows besides its title, in reading order, for assistive technology. */
+/**
+ * Everything a row shows besides its title, in reading order, for assistive technology. A missed
+ * deadline reads as late; nothing about it is alarming.
+ */
 export function taskRowSummary(
   metadata: string[],
   { context, container, notes, tags }: ReturnType<typeof taskRowDetails>,
@@ -72,7 +75,7 @@ export function taskRowSummary(
 ) {
   return [
     ...metadata.map((part) =>
-      overdue && part.startsWith("Due ") ? part.replace("Due ", "Overdue ") : part,
+      overdue && part.startsWith("Due ") ? part.replace("Due ", "Late, due ") : part,
     ),
     ...context,
     container,

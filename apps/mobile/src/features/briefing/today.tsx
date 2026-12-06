@@ -371,12 +371,12 @@ export default function TodayHome() {
     ...(data.overdue.data?.total
       ? [
           {
-            icon: "attention" as const,
-            label: `${data.overdue.data.total} overdue`,
-            tone: "incorrect" as const,
+            // Missed deadlines read as late, in the same quiet chip as everything else.
+            icon: "clock" as const,
+            label: `${data.overdue.data.total} late`,
             href: {
               pathname: "/task-browser" as const,
-              params: { view: "today", due: "overdue", title: "Overdue", status: "open" },
+              params: { view: "today", due: "overdue", title: "Late", status: "open" },
             },
           },
         ]

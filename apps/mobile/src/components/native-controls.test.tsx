@@ -295,12 +295,12 @@ it("opens an unset native picker without dirtying the form and supports date/tim
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   expect(h.change).not.toHaveBeenCalled();
 });
-it("marks an overdue date in its collapsed and expanded controls and reschedules relative to today", () => {
+it("marks a late date in its collapsed and expanded controls and reschedules relative to today", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-06T17:00:00Z"));
   render(<DateForm initial="2026-11-01T12:00:00Z" />);
-  fireEvent.click(screen.getByRole("button", { name: /Due date, overdue/ }));
-  expect(screen.getByText("Due date · Overdue")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Due date, late/ }));
+  expect(screen.getByText("Due date · Late")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Tomorrow, 9 AM" }));
   expect(h.change).toHaveBeenLastCalledWith("2026-11-07T14:00:00.000Z");
   fireEvent.click(screen.getByRole("button", { name: /Due date, / }));
@@ -310,7 +310,7 @@ it("marks an overdue date in its collapsed and expanded controls and reschedules
   fireEvent.click(screen.getByRole("button", { name: "In 1 hour" }));
   expect(h.change).toHaveBeenLastCalledWith("2026-11-06T18:00:00.000Z");
   act(() => vi.advanceTimersByTime(3700000));
-  expect(screen.getByRole("button", { name: /Due date, overdue/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Due date, late/ })).toBeVisible();
 });
 it("keeps date-only values in the user timezone with no time control", () => {
   render(<DateForm initial="2026-11-06" dateOnly due={false} />);

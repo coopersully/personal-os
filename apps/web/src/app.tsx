@@ -4612,6 +4612,7 @@ function TimelineEvent({
     >
       <button
         aria-label={`${formatTime(event.startsAt, timeZone)} ${event.title}`}
+        data-testid="calendar-timeline-event"
         className={`calendar-timeline-event${compact ? " calendar-timeline-event--compact" : ""}${blockColors.length > 0 ? " has-blocks" : ""}${writable && allowDrag ? " is-draggable" : " is-readonly"}${isDragging ? " is-dragging" : ""}${moveBlocked ? " is-move-blocked" : ""}`}
         draggable={writable && allowDrag}
         onDragEnd={onDragEnd}

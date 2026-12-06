@@ -366,9 +366,11 @@ Remaining:
    resizing an event's end, dragging all-day events and month-cell moves, the web context menus,
    follow-scroll snapping (`snapToFollow`, `followSnapSensitivity`) and the reconnect-account
    toast. A repeating event is moved only from its editor.
-3. One week-keyboard case in `e2e/expo-workstation.spec.ts` on the export host (not run in this
-   pass), and updating `e2e/product.spec.ts`'s web-grid selectors if it is run with
-   `PERSONAL_OS_E2E_RENDERER=expo-export`.
+3. Browser acceptance: `e2e/expo-workstation.spec.ts` ("Expo Calendar week grid …") covers page
+   keys, opening and closing an event, and an Alt+ArrowDown move with one toast and Undo on the
+   export host. `e2e/product.spec.ts` finds timeline events by `data-testid="calendar-timeline-event"`
+   on both renderers; the rest of that spec (Today's "up next" login wait and the desktop shell
+   geometry test's web view picker and grid classes) is still Vite-only.
 4. Step 7: delete `CalendarPage`'s grid at package 32.
 
 ### I-5. React Router imports and web-host bridge callers

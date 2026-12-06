@@ -343,6 +343,7 @@ export function WeekGrid({
                   <button
                     key={event.id}
                     type="button"
+                    data-testid="calendar-timeline-event"
                     aria-label={[
                       event.title,
                       time,

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { renderer } from "./renderer.js";
 import { setSettingTime } from "./settings-controls.js";
 import { fixtureWeather } from "./weather-fixtures.js";
 
@@ -37,7 +38,8 @@ test("the repository QA fixture login exposes representative workspace data", as
   await page.goto(`/calendar?follow=0&view=${test.info().project.use.isMobile ? "day" : "week"}`);
   await expect(page.getByText("Product strategy review", { exact: true })).toBeVisible();
   // Overlaps retain separate, directly accessible lanes in both Calendar layouts.
-  const overlappingCards = page.locator(".calendar-timeline-event").filter({
+  // The test id names a timeline event on the web grid and on Expo's day and week layouts.
+  const overlappingCards = page.getByTestId("calendar-timeline-event").filter({
     hasText:
       /^(Design critique|Customer research debrief|Roadmap check-in|Partner launch sync|Hiring calibration)/,
   });
@@ -71,9 +73,18 @@ test("the repository QA fixture login exposes representative workspace data", as
   await eventAction.focus();
   await expect(eventAction).toBeFocused();
   await eventAction.press("Enter");
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  if (renderer === "vite") {
+    // The web grid inspects the event in a dialog.
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } else {
+    // Expo opens the event in place, in the address, and closes back to the same layout.
+    await expect(page).toHaveURL(/[?&]event=/);
+    await page.getByRole("button", { name: "Close event", exact: true }).click();
+    await expect(page).not.toHaveURL(/[?&]event=/);
+    await expect(overlappingCards).toHaveCount(5);
+  }
 
   await page.goto("/tasks");
   await page.getByRole("button", { name: /^Tasks view:/ }).click();

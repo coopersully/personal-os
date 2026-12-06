@@ -58,9 +58,6 @@ vi.mock("react-native", () => ({
   ),
   useWindowDimensions: () => ({ width: h.width, height: 900 }),
 }));
-vi.mock("../../components/screen", () => ({
-  Screen: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
-}));
 vi.mock("./data", () => ({ useCalendarLayoutPreferences: () => h.preferences }));
 vi.mock("./grid.web", () => ({
   BrowserCalendarGrid: (props: NonNullable<typeof h.grid>) => {

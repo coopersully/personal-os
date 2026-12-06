@@ -1,7 +1,6 @@
 import { calendarDefaultView, compactCalendarWidth } from "@personal-os/client-features/calendar";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
-import { Screen } from "../../components/screen";
 import {
   browserCalendarDay,
   browserCalendarDestination,
@@ -65,14 +64,15 @@ export default function BrowserCalendar() {
           style={{ padding: 24 }}
         />
       ) : grid ? (
-        <Screen chrome scroll={false}>
+        // Full width: the grids are the desktop layout, not the 620 px reading column of Screen.
+        <View style={{ flex: 1, minHeight: 0 }}>
           <BrowserCalendarGrid
             view={grid}
             destination={destination}
             includeWeekends={destination.weekends ?? preferences.showWeekends}
             navigate={navigate}
           />
-        </Screen>
+        </View>
       ) : (
         <CalendarScreen
           browser={{

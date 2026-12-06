@@ -73,6 +73,7 @@ vi.mock("../tasks/data", () => ({
 }));
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
 vi.mock("../mail/data", () => ({ useMailUpkeep: () => ({ data: h.mailHosts }) }));
+vi.mock("../tasks/upkeep", () => ({ useTasksUpkeep: () => ({ installed: false }) }));
 vi.mock("../manager/conversation-draft", () => ({ resetManagerDraft: h.resetDraft }));
 vi.mock("../auth/sign-in", async () => {
   const { useAuth } = await import("../auth/context");

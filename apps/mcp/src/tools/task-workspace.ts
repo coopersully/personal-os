@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
-import { taskWorkspaceQuerySchema } from "@personal-os/domain";
+import { registerTasksHostSchema, taskWorkspaceQuerySchema } from "@personal-os/domain";
 import { apiResult } from "../tool-result.js";
 
 /** Read-only adapter. The API owns planning time, filtering, sorting and authorization. */
@@ -20,5 +20,30 @@ export function registerTaskWorkspaceTools(server: McpServer, api: PersonalOsApi
       inputSchema: taskWorkspaceQuerySchema,
     },
     async (query) => apiResult(() => api.listTaskWorkspace(query)),
+  );
+  server.registerTool(
+    "get_tasks_host_setup",
+    {
+      title: "Read Tasks upkeep setup",
+      description:
+        "Read the install instructions for Tasks upkeep and the calling connection's registered Tasks hosts.",
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+    },
+    async () => apiResult(() => api.getTasksHostSetup()),
+  );
+  server.registerTool(
+    "register_tasks_host",
+    {
+      title: "Register Tasks upkeep host",
+      description:
+        "Register the calling connection's actual external automation ID and existing cadence as the owner's Tasks agent. Returns the server-issued bootstrap. Registration grants no authority to change Tasks: schedule suggestions go through propose_schedule_decision and change nothing until the owner accepts.",
+      inputSchema: registerTasksHostSchema,
+    },
+    async (input) => apiResult(() => api.registerTasksHost(input)),
   );
 }

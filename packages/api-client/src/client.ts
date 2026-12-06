@@ -1,5 +1,6 @@
 import type {
   AccessScope,
+  AutomationHostSchedule,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectorAuthorizationOutcome,
@@ -14,6 +15,7 @@ import type {
   PinterestPin,
   PinterestWallpaperSettings,
   RegisterInput,
+  RegisterTasksHostInput,
   RequestPasswordResetInput,
   ResetPasswordInput,
   ScheduleProposal,
@@ -531,6 +533,29 @@ export function createApiClient(options: ClientOptions) {
       return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/answer`, {
         method: "POST",
         body: JSON.stringify({ choice }),
+      });
+    },
+    /** The ten-second Undo of a Tasks decision answer; see the API route for its guards. */
+    undoScheduleProposal(workspace: "tasks", id: string): Promise<ScheduleProposal> {
+      return request(`/v1/decisions/schedule/${workspace}/${encodeURIComponent(id)}/undo`, {
+        method: "POST",
+      });
+    },
+    getTasksHostSetup(): Promise<{ bootstrap: string; schedules: AutomationHostSchedule[] }> {
+      return request("/v1/task-upkeep/hosts");
+    },
+    registerTasksHost(
+      input: RegisterTasksHostInput,
+    ): Promise<{ schedule: AutomationHostSchedule; bootstrap: string }> {
+      return request("/v1/task-upkeep/hosts", { method: "POST", body: JSON.stringify(input) });
+    },
+    cancelTasksHost(
+      scheduleId: string,
+      expectedVersion: number,
+    ): Promise<{ schedule: AutomationHostSchedule }> {
+      return request(`/v1/task-upkeep/hosts/${encodeURIComponent(scheduleId)}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ expectedVersion }),
       });
     },
     listDecisionDeferrals(): Promise<DecisionDeferrals> {

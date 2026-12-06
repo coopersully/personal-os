@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef, type PropsWithChildren } from "react";
@@ -110,6 +111,7 @@ const h = vi.hoisted(() => ({
   deferWorkspaceDecision: vi.fn(),
   answerScheduleProposal: vi.fn(),
   getScheduleProposal: vi.fn(),
+  undoScheduleProposal: vi.fn(),
   spring: vi.fn(),
   getFinanceCategories: vi.fn(),
   answerFinanceReview: vi.fn(),
@@ -327,10 +329,55 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   await waitFor(() =>
     expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", "task", "accept"),
   );
-  await waitFor(() => expect(btn("Keep")).toBeEnabled());
+  await waitFor(() => expect(btn("Skip")).toBeEnabled());
   fireEvent.click(btn("Swipe left"));
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Proposal declined", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Skipped", expect.objectContaining({ id: "toast" })),
+  );
   expect(h.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "task", "decline");
+});
+
+it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the same toast", async () => {
+  h.listScheduleProposals.mockResolvedValue([
+    {
+      id: "task",
+      workspace: "tasks",
+      sourceId: "00000000-0000-4000-8000-000000000185",
+      title: "Plan weekend",
+      timezone: "UTC",
+      scheduledAt: "2026-11-25T13:00:00Z",
+      previousAt: null,
+      reason: "Saturday morning is free",
+    },
+  ]);
+  mountWorkspace("tasks");
+  await screen.findByText("Plan weekend");
+  expect(screen.getByText("Saturday morning is free")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open task Plan weekend" })).toBeVisible();
+  h.getScheduleProposal.mockResolvedValue({ status: "accepted" });
+  fireEvent.click(btn("Schedule"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Task scheduled", {
+      id: "toast",
+      duration: 10_000,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
+  );
+  const [, options] = h.success.mock.calls.at(-1) as [string, { action: { onClick(): void } }];
+  h.undoScheduleProposal.mockResolvedValueOnce({ status: "pending" });
+  options.action.onClick();
+  await waitFor(() => expect(h.success).toHaveBeenLastCalledWith("Undone", { id: "toast" }));
+  expect(h.undoScheduleProposal).toHaveBeenCalledWith("tasks", "task");
+  h.undoScheduleProposal.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, code: "conflict", message: "This task changed." }),
+  );
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("The task changed since, so nothing was undone.", {
+      id: "toast",
+    }),
+  );
+  expect(screen.queryByText("Undone")).toBeNull();
 });
 it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
   const rule = {

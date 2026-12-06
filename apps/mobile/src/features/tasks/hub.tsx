@@ -22,6 +22,7 @@ import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./n
 import { itemCount, partitionPinned } from "./presentation";
 import { TaskListScreen } from "./task-list";
 import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui";
+import { useTasksUpkeep } from "./upkeep";
 export function TasksHub({
   mode,
   browser,
@@ -34,6 +35,7 @@ export function TasksHub({
   };
 }) {
   const t = useTheme();
+  const upkeep = useTasksUpkeep();
   const headerInset = useWorkspaceHeaderInset();
   const api = useTaskApi();
   const resources = useTaskResources();
@@ -276,6 +278,11 @@ export function TasksHub({
                     label="Task preferences"
                     icon="settings"
                     onPress={() => router.push("/task-preferences")}
+                  />
+                  <NavigationRow
+                    label={upkeep.installed ? "Tasks upkeep" : "Set up Tasks upkeep"}
+                    icon="agent"
+                    onPress={() => router.push("/tasks/upkeep")}
                   />
                 </Group>
               </>

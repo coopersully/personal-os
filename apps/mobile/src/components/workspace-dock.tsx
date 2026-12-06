@@ -3,6 +3,7 @@ import { router, usePathname } from "expo-router";
 import { type ComponentRef, useRef, useState } from "react";
 import { Animated, Platform, Pressable, StyleSheet, View } from "react-native";
 import { useMailUpkeep } from "../features/mail/data";
+import { useTasksUpkeep } from "../features/tasks/upkeep";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { workspacePages } from "../navigation/workspace-pages";
@@ -12,7 +13,12 @@ import { Icon } from "./icons";
 
 /** Persistent material boundary; only the controls inside it move. */
 export function WorkspaceDock() {
-  return usePathname().split("/")[1] === "mail" ? <MailDock /> : <Dock />;
+  const owner = usePathname().split("/")[1];
+  return owner === "mail" ? <MailDock /> : owner === "tasks" ? <TasksDock /> : <Dock />;
+}
+/** Tasks follows Mail: Decisions appears once a Tasks agent is registered. */
+function TasksDock() {
+  return <Dock hideDecisions={!useTasksUpkeep().installed} />;
 }
 function MailDock() {
   const hosts = useMailUpkeep();

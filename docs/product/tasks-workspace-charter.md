@@ -190,6 +190,23 @@ infrastructure, the migration journal, and eventual physical Task extraction. Tr
 repeated observations, habits, check-ins, and related goals. Reminders owns current standalone
 Reminder lifecycle until Prompt persistence and a reviewed migration exist.
 
+## 9a. Tasks upkeep agent
+
+Tasks follows the Mail pattern: it is complete with no agent, and its agent surfaces stay hidden
+until the person registers one. The Tasks browse page offers a guided upkeep setup in the Mail
+tour layout. It ends when the person's agent calls `register_tasks_host` on its own connection,
+which records an automation host with exactly `tasks:read` and `today:publish`. nohmi never
+registers a host for the agent, and only the owner can disconnect one.
+
+While an active host exists, Tasks shows a Decisions page and a one-line upkeep status under
+to-do. Without one, the Decisions page, its legacy `/tasks/decisions` bookmark and the
+`/tasks/messages` chat bookmark redirect to Tasks. The agent's only way to suggest a time is
+`propose_schedule_decision`; its bootstrap forbids reprioritizing or rescheduling directly. Each
+suggestion is a yes/no card with its reason and a link to the task. Accept and skip each offer a
+ten-second Undo: a skip returns the card, and an accept restores the previous reserved time while
+the task still holds the accepted one. Accepting and skipping stay human-only, so an agent cannot
+answer its own proposal.
+
 ## 10. Acceptance evidence
 
 The implemented slice is covered by domain, PostgreSQL migration and service integration, typed

@@ -14,6 +14,10 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({ params: {} as Record<string, string | string[]> }));
+const tasksUpkeep = vi.hoisted(() => ({ installed: true }));
+vi.mock("../features/tasks/upkeep", () => ({
+  useTasksUpkeep: () => ({ isPending: false, installed: tasksUpkeep.installed }),
+}));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
   Redirect: ({ href }: { href: unknown }) => <output>{JSON.stringify(href)}</output>,
@@ -38,6 +42,13 @@ it.each([
     pathname: "/messages",
     params: { preview: "agent", workspace },
   });
+});
+
+it("opens Tasks instead of a Tasks chat until a Tasks agent is registered", () => {
+  tasksUpkeep.installed = false;
+  render(<TasksMessages />);
+  expect(redirected()).toBe("/tasks");
+  tasksUpkeep.installed = true;
 });
 
 it("replaces the browser /agent-chat bookmark with /messages, keeping its query", () => {

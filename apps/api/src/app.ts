@@ -162,6 +162,7 @@ import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
 import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerTasksHostRoutes } from "./routes/tasks-hosts.js";
 import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
@@ -172,6 +173,7 @@ import { createTaskListService } from "./task-list-service.js";
 import { createTaskProjectService } from "./task-project-service.js";
 import { createTaskService } from "./task-service.js";
 import { createTaskWorkspaceService } from "./task-workspace-service.js";
+import { createTasksHostService } from "./tasks-host-service.js";
 import { createTextingAgentDispatcher } from "./texting-agent-dispatcher.js";
 import { createTextingAgentNotices } from "./texting-agent-notices.js";
 import { createTextingAgentService } from "./texting-agent-service.js";
@@ -1325,6 +1327,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/tasks/*", authenticate);
   app.use("/v1/tasks", authenticate);
   app.use("/v1/task-workspace", authenticate);
+  app.use("/v1/task-upkeep/*", authenticate);
   app.use("/v1/workspaces/*", authenticate);
   // A client cache must never serve another session's private dashboard, decisions or chat.
   for (const prefix of ["/v1/manager/*", "/v1/today/*", "/v1/decisions/*"]) {
@@ -1690,6 +1693,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerTasksHostRoutes(app, createTasksHostService(dependencies.db, now));
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,

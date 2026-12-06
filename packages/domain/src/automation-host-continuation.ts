@@ -9,6 +9,18 @@ export function isManagedMailHostScopeSet(scopes: readonly string[]) {
     managedMailHostScopes.every((scope) => scopes.includes(scope))
   );
 }
+/**
+ * What a Tasks upkeep agent must hold to register. It reads Tasks and proposes schedule
+ * decisions; it needs no Tasks write authority, because a proposal changes nothing until the
+ * person accepts it.
+ */
+export const tasksHostScopes = ["tasks:read", "today:publish"] as const;
+export function isTasksHostScopeSet(scopes: readonly string[]) {
+  return (
+    scopes.length === tasksHostScopes.length &&
+    tasksHostScopes.every((scope) => scopes.includes(scope))
+  );
+}
 export const textingAgentScopes = ["texting:read", "texting:write", "texting:execute"] as const;
 
 export function isTextingRoutineScopeSet(scopes: readonly string[]) {
@@ -104,6 +116,9 @@ export const registerManagedMailHostSchema = z.discriminatedUnion("hostSurface",
     .strict(),
 ]);
 export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHostSchema>;
+/** A Tasks upkeep agent registers its host the same way a Mail host does. */
+export const registerTasksHostSchema = registerManagedMailHostSchema;
+export type RegisterTasksHostInput = RegisterManagedMailHostInput;
 export const loadManagedMailHostSchema = z
   .object({
     scheduleId: idSchema,
@@ -299,6 +314,7 @@ export const automationHostScheduleSchema = z
     if (
       !input.effectiveScopes.includes("finances:maintain") &&
       !(isManagedMailHostScopeSet(input.effectiveScopes) && input.trigger.type !== "event") &&
+      !(isTasksHostScopeSet(input.effectiveScopes) && input.trigger.type !== "event") &&
       !(
         input.hostSurface === "claude_code_routine" &&
         input.trigger.type === "event" &&
@@ -308,7 +324,7 @@ export const automationHostScheduleSchema = z
       context.addIssue({
         code: "custom",
         message:
-          "Use Finance maintenance authority for a Finance schedule or the designated Mail or Texting routine scopes.",
+          "Use Finance maintenance authority for a Finance schedule or the designated Mail, Tasks or Texting routine scopes.",
         path: ["effectiveScopes"],
       });
     }

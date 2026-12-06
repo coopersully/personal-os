@@ -1225,6 +1225,7 @@ describe("Personal OS MCP server", () => {
     const taskTools = tools.filter((tool) => tool._meta?.["nohmi/domain"] === "tasks");
     const expectedNames = [
       "get_task_settings",
+      "get_tasks_host_setup",
       "list_task_lists",
       "get_task_list",
       "create_task_list",
@@ -1256,6 +1257,7 @@ describe("Personal OS MCP server", () => {
 
     const readNames = new Set([
       "get_task_settings",
+      "get_tasks_host_setup",
       "list_task_lists",
       "get_task_list",
       "list_task_projects",

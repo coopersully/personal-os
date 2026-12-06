@@ -23,6 +23,10 @@ const upkeep = vi.hoisted(() => ({ schedules: [{ state: "active" }] }));
 vi.mock("../features/mail/data", () => ({
   useMailUpkeep: () => ({ data: upkeep, isPending: false }),
 }));
+const tasksUpkeep = vi.hoisted(() => ({ installed: true }));
+vi.mock("../features/tasks/upkeep", () => ({
+  useTasksUpkeep: () => ({ isPending: false, installed: tasksUpkeep.installed }),
+}));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({}),
   Redirect: ({ href }: { href: string }) => <a href={href}>Continue</a>,
@@ -65,6 +69,13 @@ it.each([
 ] as const)("opens workspace-specific review lists and the cross-workspace stack", (Route, scope) => {
   render(<Route />);
   expect(screen.getByText(scope)).toBeVisible();
+});
+it("opens Tasks instead of Tasks decisions until a Tasks agent is registered", () => {
+  tasksUpkeep.installed = false;
+  render(<Tasks />);
+  expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/tasks");
+  expect(screen.queryByText("tasks list")).toBeNull();
+  tasksUpkeep.installed = true;
 });
 it("keeps both manager bookmarks distinct from the Finance specialist and shows the Today sky on a cold link", () => {
   const view = render(<Chat />);

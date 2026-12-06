@@ -238,4 +238,60 @@ export function registerScheduleProposals(
       }
     return c.json(await latest(principal.userId, w, id));
   });
+  /**
+   * The ten-second Undo of a Tasks answer. A skip returns the proposal to the queue. An accept
+   * puts the Task's reserved time back and returns the proposal too, but only while the Task
+   * still holds the accepted time; anything newer is a conflict and nothing changes.
+   */
+  app.post(root + "/:id/undo", requireHuman, async (c) => {
+    const principal = c.get("principal"),
+      w = workspaces.parse(c.req.param("workspace")),
+      id = idSchema.parse(c.req.param("id"));
+    if (w !== "tasks") throw new AppError("invalid_request", "Only Tasks decisions can be undone.");
+    if (!principal.scopes.has("tasks:write"))
+      throw new AppError("forbidden", "Workspace write access required.");
+    const row = await latest(principal.userId, w, id);
+    if (row.status === "pending") return c.json(row);
+    if (row.status === "declined") {
+      const [record] = await db
+        .select({ sourceCurrent: sourceCurrent(w) })
+        .from(proposals)
+        .where(scope(principal.userId, w, id));
+      if (!record?.sourceCurrent) throw new AppError("conflict", "This task changed.");
+      const reopened = await db
+        .update(proposals)
+        .set({ status: "pending", answeredAt: null })
+        .where(and(scope(principal.userId, w, id), eq(proposals.status, "declined")))
+        .returning({ id: proposals.id });
+      if (!reopened.length) throw new AppError("conflict", "This decision changed.");
+      return c.json(await latest(principal.userId, w, id));
+    }
+    if (row.status !== "accepted") throw new AppError("conflict", "This decision changed.");
+    const task = await tasks.get(row.sourceId, principal.userId);
+    if (
+      task.lifecycle !== "open" ||
+      task.deletedAt ||
+      !task.scheduledAt ||
+      Date.parse(task.scheduledAt) !== Date.parse(row.scheduledAt)
+    )
+      throw new AppError("conflict", "This task changed.");
+    await tasks.update(
+      row.sourceId,
+      { scheduledAt: row.previousAt, expectedRevision: task.revision },
+      { principal, requestId: c.get("requestId") },
+      async (tx) => {
+        const result = await tx
+          .update(proposals)
+          .set({
+            status: "pending",
+            answeredAt: null,
+            proposal: sql`jsonb_set(${proposals.proposal}, '{expectedSourceRevision}', to_jsonb(${String(task.revision + 1)}::text))`,
+          })
+          .where(and(scope(principal.userId, w, id), eq(proposals.status, "accepted")))
+          .returning({ id: proposals.id });
+        if (!result.length) throw new AppError("conflict", "This decision changed.");
+      },
+    );
+    return c.json(await latest(principal.userId, w, id));
+  });
 }

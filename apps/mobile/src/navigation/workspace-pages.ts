@@ -4,6 +4,8 @@ import type { IconName } from "../components/icons";
 export type WorkspacePageDefinition = { name: string; label: string; icon: IconName };
 export const workspacePages = {
   tasks: [
+    // Shown only while a Tasks agent is registered; see hiddenWorkspacePages.
+    { name: "review", label: "decisions", icon: "hand" },
     { name: "index", label: "to-do", icon: "calendar" },
     { name: "projects", label: "projects", icon: "project" },
     { name: "lists", label: "lists", icon: "views" },

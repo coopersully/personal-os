@@ -7,6 +7,7 @@ import {
   type FinanceDecisionReply,
   readFinanceDecisions,
 } from "@personal-os/api-client/decisions";
+import { taskEditorRoute } from "@personal-os/client-features/tasks";
 import type {
   MailRule,
   ManagedMailDecision,
@@ -14,6 +15,7 @@ import type {
   WorkspaceDecisionRef,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
@@ -56,6 +58,8 @@ type Props = {
   preferredMailThread?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
+/** Undo stays available for ten seconds, per the Expo feedback rules. */
+export const DECISION_UNDO_MS = 10_000;
 function timeLabel(value: string, zone: string) {
   return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
@@ -504,7 +508,15 @@ function DecisionCard({
         toast.dismiss(id);
         return outcome;
       }
-      if (outcome === "applied")
+      if (outcome === "applied" && card.workspace === "tasks")
+        // A Tasks answer has a faithful inverse: a skip returns the card and an accept puts
+        // the task's time back, so both offer the ten-second Undo.
+        toast.success(side === "decline" ? "Skipped" : "Task scheduled", {
+          id,
+          duration: DECISION_UNDO_MS,
+          action: { label: "Undo", onClick: () => void undo(card.id) },
+        });
+      else if (outcome === "applied")
         toast.success(
           side === "decline"
             ? "Proposal declined"
@@ -525,6 +537,24 @@ function DecisionCard({
       busy.current = false;
       setPending(false);
     }
+  }
+  async function undo(proposalId: string) {
+    const started = owner;
+    const id = toast.loading("Undoing…");
+    try {
+      await api.undoScheduleProposal("tasks", proposalId);
+      if (scope.current !== started) return void toast.dismiss(id);
+      toast.success("Undone", { id });
+    } catch (error) {
+      if (scope.current !== started) return void toast.dismiss(id);
+      toast.error(
+        error instanceof ApiClientError && error.status === 409
+          ? "The task changed since, so nothing was undone."
+          : "Couldn’t confirm the undo. Refresh and check the task.",
+        { id },
+      );
+    }
+    await refresh();
   }
   // A reviewed candidate's evidence is part of a typed answer's target. Refreshing an
   // unchanged preview only renews its signed timestamp and does not invalidate a draft.
@@ -646,6 +676,24 @@ function DecisionCard({
                 </Text>
               )}
               <Text style={{ color: t.secondary }}>{card.schedule.reason}</Text>
+              {card.workspace === "tasks" && (
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel={`Open task ${card.schedule.title}`}
+                  onPress={() =>
+                    router.push(
+                      taskEditorRoute({
+                        kind: "task",
+                        id: card.schedule.sourceId,
+                        origin: { view: "today" },
+                      }),
+                    )
+                  }
+                  style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+                >
+                  <Text style={{ color: color, fontWeight: "600" }}>Open task</Text>
+                </Pressable>
+              )}
             </>
           ) : (
             <>
@@ -686,9 +734,11 @@ function DecisionCard({
                       : card.workspace === "calendar"
                         ? "Move"
                         : "Accept"
-                    : "schedule" in card
-                      ? "Keep"
-                      : "Decline"}
+                    : card.workspace === "tasks"
+                      ? "Skip"
+                      : "schedule" in card
+                        ? "Keep"
+                        : "Decline"}
                 </Text>
               </Pressable>
             ))}
@@ -723,9 +773,11 @@ function DecisionCard({
                     : card.workspace === "calendar"
                       ? "Move"
                       : "Accept"
-                  : "schedule" in card
-                    ? "Keep"
-                    : "Decline"}
+                  : card.workspace === "tasks"
+                    ? "Skip"
+                    : "schedule" in card
+                      ? "Keep"
+                      : "Decline"}
               </Text>
             </Animated.View>
           ))}

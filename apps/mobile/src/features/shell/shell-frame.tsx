@@ -13,6 +13,7 @@ import { type WorkspaceWithPages, workspacePages } from "../../navigation/worksp
 import { useTheme, workspaceColor, workspaces } from "../../theme";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailUpkeep } from "../mail/data";
+import { useTasksUpkeep } from "../tasks/upkeep";
 import { shellOwns } from "./gate";
 import { handOff } from "./handoff";
 
@@ -171,6 +172,16 @@ function MailSidebarPages({ selected }: { selected: string }) {
     ));
 }
 
+function TasksSidebarPages({ selected }: { selected: string }) {
+  // As on iPhone, Decisions appears once a Tasks agent is registered.
+  const decisions = useTasksUpkeep().installed;
+  return workspacePages.tasks
+    .filter((page) => decisions || page.name !== "review")
+    .map((page) => (
+      <SidebarPage key={page.name} owner="tasks" page={page} selected={selected === page.name} />
+    ));
+}
+
 /** The per-workspace sidebar: the same pages as the iPhone dock, with their counts. */
 export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
   const t = useTheme();
@@ -194,14 +205,7 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
           ) : owner === "mail" ? (
             <MailSidebarPages selected={selected} />
           ) : (
-            workspacePages[owner].map((page) => (
-              <SidebarPage
-                key={page.name}
-                owner={owner}
-                page={page}
-                selected={selected === page.name}
-              />
-            ))
+            <TasksSidebarPages selected={selected} />
           )}
         </View>
       </ScrollView>

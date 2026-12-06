@@ -5,7 +5,7 @@ import type {
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
@@ -63,8 +63,11 @@ export function TaskListScreen({
   standalone = false,
   initialFilters = {},
   browser,
+  status,
 }: {
   title: string;
+  /** A line of state under the heading, such as the Tasks upkeep status. */
+  status?: ReactNode;
   scope: Partial<TaskWorkspaceQuery>;
   standalone?: boolean;
   initialFilters?: Partial<TaskWorkspaceQuery>;
@@ -466,6 +469,7 @@ export function TaskListScreen({
                 />
               </View>
             </View>
+            {status}
             {scopedProject && (scopedProject.why || scopedProject.targetDate) && (
               <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
                 {!!scopedProject.why && (

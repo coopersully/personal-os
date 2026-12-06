@@ -10,5 +10,7 @@ export function currentApiOrigin() {
   // The Mac host may select another server than the bundled default; scope by the one in use.
   const desktop = isDesktop();
   const selected = desktop ? desktopServerOrigin() : null;
-  return selected ?? new URL(apiBaseUrl(import.meta.env.VITE_API_BASE_URL, desktop)).origin;
+  // A relative base (the e2e Vite proxy uses "/") resolves against the page's own origin.
+  const base = apiBaseUrl(import.meta.env.VITE_API_BASE_URL, desktop);
+  return selected ?? new URL(base, window.location.origin).origin;
 }

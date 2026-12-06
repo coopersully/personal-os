@@ -96,6 +96,74 @@ the Expo ten-second Undo and Today query keys, Expo Router's back-or-replace exi
 and the Vite dialog, which edits an in-memory record and therefore meets a deleted task at
 completion (`missing`) rather than at load.
 
+## Installed task journey
+
+NOH-147 automates the pilot end to end on an installed iPhone simulator build and in the browser.
+Both halves sign in to the disposable e2e API (Docker PostgreSQL with the QA fixtures, see
+[QA fixtures](qa-fixtures.md)), open the seeded task **Draft weekly product update** (fixture
+record 201, open, revision 1, due today) from Today, complete it, return to Today and then assert
+the same final record over HTTP with `assertSingleCompletion` in `e2e/installed-task-journey.ts`:
+the same task id, `lifecycle: "completed"`, `completedAt` set, `cancelledAt` and `deletedAt` null,
+`revision` exactly one above the revision read before the journey, and exactly one
+`task.completed` event for that id in `GET /v1/audit`.
+
+**iPhone (Maestro).** Build once with the API origin baked into the bundle, then run the journey:
+
+```sh
+EXPO_NO_DOTENV=1 EXPO_PUBLIC_API_URL=http://127.0.0.1:8827 EXPO_PUBLIC_APP_URL=http://127.0.0.1:8827 \
+  PERSONAL_OS_IOS_JOBS=8 pnpm --filter @personal-os/mobile build:simulator
+pnpm --filter @personal-os/mobile e2e:installed-task
+```
+
+`build:simulator` now pins a UTF-8 locale for `pod install` itself. `PERSONAL_OS_IOS_JOBS`
+(default 2) and `PERSONAL_OS_IOS_CONFIGURATION` (`Release` by default, or `Debug` for a Metro-served
+build) apply to simulator builds only; archives stay Release with two jobs. The runner
+(`e2e/installed-task-journey-ios.ts`) fails closed unless the build's `main.jsbundle` contains the
+loopback test origin, so a production-bound build can never run it. It starts `e2e/serve.ts` in
+API-only mode (`PERSONAL_OS_E2E_API_ONLY=1`, API port 8827, no web host), creates or reuses a
+dedicated simulator named `nohmi QA installed journey`, erases it, installs the build, and runs
+`apps/mobile/e2e/maestro/installed-task-journey/sign-in.yaml` (cleared state and Keychain,
+permissions denied, tour skipped, `qa-loaded` fixture sign-in, iOS Save Password declined). Before
+any mutation it checks that the account gained exactly one session on the test API. It then runs
+`complete-task.yaml` (scroll Today to the task row → task details → Record actions → Complete →
+`Task completed` toast → back on Today with no open row) and the HTTP assertion. The flows declare
+no `env:` defaults because Maestro 2.13 lets a flow's defaults override `-e` values. Requirements:
+Docker, Xcode with an iOS simulator runtime and Maestro CLI (`~/.maestro/bin/maestro`, or
+`MAESTRO_BIN`). Screenshots, Maestro output and JUnit, `harness.log`, `task-before.json`,
+`origin-check.json` and `final-api-record.json` are kept in the
+git-ignored `apps/mobile/build/installed-task-journey/<timestamp>/`.
+
+**Browser (Playwright).** `e2e/installed-task-journey.spec.ts` runs on both renderers:
+
+```sh
+pnpm exec playwright test e2e/installed-task-journey.spec.ts                                    # Vite
+PERSONAL_OS_E2E_RENDERER=expo-export pnpm exec playwright test e2e/installed-task-journey.spec.ts
+```
+
+Desktop signs in as `qa-recovery` (its connection-check dialog is snoozed when it appears) and the
+mobile project as `qa-loaded`; each completes its own copy of the seeded task, so the two projects
+never share a record. `demo-full` is not used because its Today lists that task as **Draft weekly
+program update** behind a "Show more" disclosure. On Expo web the task editor has no header
+**Record actions** menu, so the spec opens the task from Today, checks the editor, goes back and
+completes it with the Today row checkbox; it records this as the `expo-web-editor-gap` annotation.
+After the return to Today a second browser context signs in, rereads the same record through
+`assertSingleCompletion` and checks that Today has no open row.
+The final record is attached to the Playwright report as `final-api-record.json`. When the export
+host times out while compiling, prebuild the export with the environment from `e2e/serve.ts` and
+pass `PERSONAL_OS_E2E_EXPORT_DIR=apps/mobile/dist`.
+
+**Recorded run (2026-12-05).** A Release simulator build bound to `http://127.0.0.1:8827` (about
+80 minutes with eight jobs on the shared host) passed the Maestro journey on an iPhone 18 Pro
+simulator (iOS 27.0): sign-in 45 s, completion 17 s, sessions 2 → 3 on the test API, then
+`f2000000-0000-4000-8000-0000000000c9` completed at revision 1 → 2 with one `task.completed` event.
+Playwright passed both projects on `vite` and on `expo-export`; on `expo-export` both projects
+recorded the `expo-web-editor-gap` annotation. The Vite run needed `currentApiOrigin` to resolve the
+harness's relative `VITE_API_BASE_URL=/` against the page origin; before that fix every Today row
+crashed with `Failed to construct 'URL'`.
+
+**Pending.** VoiceOver and the interactive back gesture on a physical iPhone are not automated and
+remain pending owner evidence (physical device deferred).
+
 ## Browser route and release matrix
 
 Use this table when choosing which screen to edit. **Local** means the browser opened from

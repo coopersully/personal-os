@@ -1950,9 +1950,12 @@ function LegacyMessagesRedirect({ workspace }: { workspace: string }) {
 
 function LegacySettingsRedirect({ section }: { section: SettingsSectionId }) {
   const location = useLocation();
-  const search = new URLSearchParams(location.search);
-  search.set("section", section);
-  return <Navigate replace to={`/settings?${search.toString()}`} />;
+  // Go straight to the canonical page, keeping the remaining query and the fragment.
+  const search = new URLSearchParams(settingsPath(section).split("?")[1]);
+  const rest = new URLSearchParams(location.search);
+  for (const key of ["section", "page", "subpage"]) rest.delete(key);
+  for (const [key, value] of rest) search.append(key, value);
+  return <Navigate replace to={`/settings?${search}${location.hash}`} />;
 }
 
 function SidebarNavigationItem({

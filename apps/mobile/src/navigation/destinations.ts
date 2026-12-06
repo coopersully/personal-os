@@ -2,6 +2,7 @@ import {
   type Destination,
   destinationHref,
   parseDestination,
+  type SettingsDestination,
 } from "@personal-os/client-features/navigation";
 import { taskEditorRoute } from "@personal-os/client-features/tasks";
 import type { Href } from "expo-router";
@@ -50,6 +51,49 @@ const screen = (pathname: string, params: Record<string, string> = {}): NativeLi
   href: { pathname, params } as Href,
 });
 
+/**
+ * Native Settings screens for each canonical Settings section (NOH-158). A child page opens its
+ * own native screen where one exists, otherwise the screen that holds it: signed-in devices live
+ * on Security, and setup on Profile. The Mac-only pages (wallpaper, desktop, pet) have no iPhone
+ * screen.
+ */
+const settingsScreens: Readonly<Record<SettingsDestination["section"], string | null>> = {
+  profile: "/settings/profile",
+  setup: "/settings/profile",
+  connections: "/settings/connections",
+  "agent-connections": "/settings/agents/connected",
+  security: "/settings/security",
+  sessions: "/settings/security",
+  "workspace-access": "/settings/agents/access",
+  invitations: "/settings/security/invitations",
+  activity: "/settings/activity",
+  goals: "/settings/goals",
+  "completed-outcomes": "/settings/goals",
+  rituals: "/settings/rituals",
+  "ritual-morning": "/settings/rituals/edit",
+  "ritual-evening": "/settings/rituals/edit",
+  "ritual-history": "/settings/rituals/history",
+  calendar: "/settings/calendar",
+  tasks: "/settings/tasks",
+  mail: "/settings/mail",
+  finances: "/settings/finances",
+  appearance: "/settings/appearance",
+  notifications: "/settings/notifications",
+  texting: "/settings/texting",
+  wallpaper: null,
+  desktop: null,
+  pet: null,
+};
+
+function nativeSettings({ section, review }: SettingsDestination): NativeLink {
+  const mailRule = section === "mail" && review?.startsWith("mail-rule:") && review.slice(10);
+  if (mailRule) return screen("/settings/mail/rule", { id: mailRule });
+  if (section === "ritual-morning") return screen("/settings/rituals/edit", { kind: "morning" });
+  if (section === "ritual-evening") return screen("/settings/rituals/edit", { kind: "night" });
+  const pathname = settingsScreens[section];
+  return pathname ? screen(pathname) : { kind: "unsupported" };
+}
+
 /** Where a destination opens in the iPhone app; `unsupported` when it has no native screen. */
 export function nativeDestination(destination: Destination): NativeLink {
   switch (destination.family) {
@@ -69,6 +113,8 @@ export function nativeDestination(destination: Destination): NativeLink {
       // Mail has no conversation route; the shell reads the conversation and shows the reader.
       if (destination.thread) return { kind: "conversation", id: destination.thread };
       break;
+    case "settings":
+      return nativeSettings(destination);
     case "today":
       if (destination.screen === "today") return screen("/today");
       if (destination.screen === "messages") return screen("/messages");

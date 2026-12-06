@@ -139,6 +139,12 @@ it("falls back to the kind's nearest screen when the contract has no native scre
     href: { pathname: "/settings/mail/rule", params: { id } },
     open: "push",
   });
+  // Settings links name the page that holds the record, so the record's own screen wins.
+  expect(searchDestination("calendar", linked("Calendar", "/settings?section=calendar"))).toEqual({
+    kind: "screen",
+    href: { pathname: "/settings/calendar/source", params: { id } },
+    open: "push",
+  });
   expect(searchDestination("finances", linked("Account", "/finances/accounts"))).toEqual({
     kind: "screen",
     href: { pathname: "/finance-account", params: { id } },

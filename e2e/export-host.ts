@@ -1,6 +1,8 @@
-// Static host for the Expo web export in browser acceptance (PERSONAL_OS_E2E_RENDERER=expo-export).
-// It reproduces the response rules of the production web container (deploy/nginx.conf behind
-// deploy/mac-mini/gateway.conf) and adds the same-origin API proxy the Vite suite uses.
+// Static host for the web export in browser acceptance (PERSONAL_OS_E2E_RENDERER=expo-export).
+// It answers requests by the static delivery contract in
+// apps/web/src/features/public-site/static-output.ts, which models deploy/nginx.conf behind
+// deploy/mac-mini/gateway.conf plus the fixes listed there as `productionGaps`, and adds the
+// same-origin API proxy the Vite suite uses.
 //
 // Deliberate differences from production are listed in docs/engineering/expo-web-migration.md
 // ("Export host for browser acceptance"). Update both together.
@@ -13,43 +15,15 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { extname, join, resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
+import {
+  immutableCacheControl,
+  resolveStaticResponse,
+  type StaticEntry,
+  securityHeaders,
+} from "../apps/web/src/features/public-site/static-output.js";
 
-// Subset of /etc/nginx/mime.types in nginxinc/nginx-unprivileged:1.29-alpine. Anything else is
-// nginx's default_type, application/octet-stream (including .webmanifest, .ttf and .map).
-const nginxMimeTypes: Record<string, string> = {
-  ".css": "text/css",
-  ".gif": "image/gif",
-  ".htm": "text/html",
-  ".html": "text/html",
-  ".ico": "image/x-icon",
-  ".jpeg": "image/jpeg",
-  ".jpg": "image/jpeg",
-  ".js": "application/javascript",
-  ".json": "application/json",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".txt": "text/plain",
-  ".wasm": "application/wasm",
-  ".webp": "image/webp",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-  ".xml": "text/xml",
-};
-
-export const immutableCacheControl = "public, max-age=31536000, immutable";
-
-// nginx's `add_header` in a location replaces the server-level list, so the web container's own
-// security headers never reach the browser. The gateway adds these two to every response.
-const gatewayHeaders = {
-  "Referrer-Policy": "no-referrer",
-  "X-Content-Type-Options": "nosniff",
-};
-
-// /assets/ and /skills/ are the production immutable locations. /_expo/ holds Metro's
-// content-hashed bundles; production nginx has no such location yet, so it must be added
-// before the export ships (it would otherwise fall back to index.html).
-const immutablePrefixes = ["/_expo/", "/assets/", "/skills/"];
+export { immutableCacheControl };
 
 function apiPath(pathname: string): boolean {
   return (
@@ -81,44 +55,22 @@ function proxy(request: IncomingMessage, response: ServerResponse, apiTarget: UR
   request.pipe(upstream);
 }
 
-async function file(root: string, pathname: string): Promise<string | null> {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(pathname);
-  } catch {
-    return null;
-  }
+async function lookup(root: string, decoded: string): Promise<StaticEntry> {
   const candidate = resolve(root, `.${decoded}`);
   if (candidate !== root && !candidate.startsWith(root + sep)) return null;
   const found = await stat(candidate).catch(() => null);
-  if (found?.isFile()) return candidate;
+  if (found?.isFile()) return "file";
   // nginx `try_files $uri $uri/` serves a directory's index file.
-  if (found?.isDirectory()) {
-    const index = join(candidate, "index.html");
-    if ((await stat(index).catch(() => null))?.isFile()) return index;
-  }
+  if (
+    found?.isDirectory() &&
+    (await stat(join(candidate, "index.html")).catch(() => null))?.isFile()
+  )
+    return "directory";
   return null;
 }
 
-function send(
-  request: IncomingMessage,
-  response: ServerResponse,
-  path: string,
-  headers: Record<string, string>,
-  contentType = nginxMimeTypes[extname(path)] ?? "application/octet-stream",
-): void {
-  response.writeHead(200, { ...gatewayHeaders, ...headers, "Content-Type": contentType });
-  if (request.method === "HEAD") {
-    response.end();
-    return;
-  }
-  createReadStream(path)
-    .on("error", () => response.destroy())
-    .pipe(response);
-}
-
 function notFound(response: ServerResponse): void {
-  response.writeHead(404, { ...gatewayHeaders, "Content-Type": "text/html" });
+  response.writeHead(404, { ...securityHeaders, "Content-Type": "text/html" });
   response.end("<html><body><h1>404 Not Found</h1></body></html>\n");
 }
 
@@ -130,7 +82,7 @@ async function handle(
 ): Promise<void> {
   const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
   if (pathname === "/health/live") {
-    response.writeHead(200, { ...gatewayHeaders, "Content-Type": "text/plain" });
+    response.writeHead(200, { ...securityHeaders, "Content-Type": "text/plain" });
     response.end("ok\n");
     return;
   }
@@ -140,23 +92,39 @@ async function handle(
     return;
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
-    response.writeHead(405, { ...gatewayHeaders, Allow: "GET, HEAD" });
+    response.writeHead(405, { ...securityHeaders, Allow: "GET, HEAD" });
     response.end();
     return;
   }
-  if (pathname === "/.well-known/apple-app-site-association") {
-    const found = await file(root, pathname);
-    if (!found) return notFound(response);
-    return send(request, response, found, { "Cache-Control": "no-cache" }, "application/json");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return notFound(response);
   }
-  if (immutablePrefixes.some((prefix) => pathname.startsWith(prefix))) {
-    const found = await file(root, pathname);
-    if (!found) return notFound(response);
-    return send(request, response, found, { "Cache-Control": immutableCacheControl });
+  const entries = new Map<string, StaticEntry>();
+  for (const path of [decoded, decoded.endsWith("/") ? decoded : `${decoded}/`]) {
+    entries.set(path, await lookup(root, path));
   }
-  // `try_files $uri $uri/ /index.html`: unknown paths, including extensioned ones, get the shell.
-  const found = (await file(root, pathname)) ?? join(root, "index.html");
-  send(request, response, found, { "Cache-Control": "no-cache" });
+  const answer = resolveStaticResponse(decoded, (path) => entries.get(path) ?? null);
+  if (answer.status === 404) return notFound(response);
+  if (answer.status === 301) {
+    response.writeHead(301, { ...securityHeaders, Location: answer.location });
+    response.end();
+    return;
+  }
+  response.writeHead(200, {
+    ...securityHeaders,
+    "Cache-Control": answer.cacheControl,
+    "Content-Type": answer.contentType,
+  });
+  if (request.method === "HEAD") {
+    response.end();
+    return;
+  }
+  createReadStream(join(root, `.${answer.file}`))
+    .on("error", () => response.destroy())
+    .pipe(response);
 }
 
 export async function startExportHost(options: {

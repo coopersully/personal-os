@@ -16,9 +16,12 @@ agent; `get_calendar_today` returns the same checks to agents.
   estimate against the rest of today's workday free time; items with no estimate are counted.
 - The checks only point things out: nothing is offered to apply, nothing is written to Google or
   iCloud, and there is nothing to dismiss, so nothing nags.
-- Not built: proactive suggestions that use goals from memory (for example a place to eat out).
-  Which checks run without an agent, how meal times are learned and whether held time is written
-  to providers are still undecided.
+- Cooper decided on Dec 6 that these flags work with no agent, that meal times, day start and end
+  and work hours come from the "shape of your day" step in Calendar setup (NOH-193, not built),
+  that memory-based suggestions appear only with an agent, and that held time stays in nohmi until
+  pushed. Until NOH-193 exists the meal windows are the constants above and free time uses the
+  account's workday hours.
+- Not built: memory-based suggestions (for example a place to eat out) and held time.
 
 ## 2026-12-06 — Tasks and reminders in Calendar (draft candidate)
 

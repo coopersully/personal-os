@@ -326,7 +326,6 @@ it("points out a day with no room for a meal or no break, and sets must-dos agai
     }),
   );
   mount(<CalendarRoute />);
-  press("Next");
   expect(await screen.findByText("No room for lunch, 11:30 AM – 2:00 PM.")).toBeVisible();
   expect(screen.queryByText(/No room for breakfast/)).toBeNull();
   expect(screen.queryByText(/No room for dinner/)).toBeNull();
@@ -345,7 +344,6 @@ it("points out a day with no room for a meal or no break, and sets must-dos agai
 
 it("shows no checks or must-dos section when the day has room and nothing is due", async () => {
   mount(<CalendarRoute />);
-  press("Next");
   await screen.findByText("Weekly 1:1");
   expect(screen.queryByText(/No room for/)).toBeNull();
   expect(screen.queryByText(/with no break/)).toBeNull();

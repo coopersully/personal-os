@@ -46,5 +46,16 @@ it("scopes desktop caches by the server the native host selected, not the bundle
 it("uses the browser cookie transport outside the Mac host", () => {
   const transport = expoRendererTransport();
   expect(transport.kind).toBe("browser-cookie");
-  expect(transport.origin).toBe(apiBaseUrl(import.meta.env.VITE_API_BASE_URL, false));
+  expect(transport.origin).toBe(
+    new URL(apiBaseUrl(import.meta.env.VITE_API_BASE_URL, false), window.location.origin).origin,
+  );
+});
+
+it("resolves a relative proxied API base to an absolute scope origin", () => {
+  vi.stubEnv("VITE_API_BASE_URL", "/");
+  try {
+    expect(expoRendererTransport().origin).toBe(window.location.origin);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

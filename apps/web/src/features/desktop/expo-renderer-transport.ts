@@ -1,5 +1,5 @@
 import type { ClientTransport } from "@personal-os/client-features/session";
-import { apiBaseUrl, currentApiOrigin } from "../../api-origin.js";
+import { currentApiOrigin } from "../../api-origin.js";
 import { desktopFetch, isDesktop } from "./bridge.js";
 
 /**
@@ -21,7 +21,8 @@ export function expoRendererTransport(): ClientTransport {
     };
   return {
     kind: "browser-cookie",
-    origin: apiBaseUrl(import.meta.env.VITE_API_BASE_URL, false),
+    // Resolved against the page, so a proxied relative base such as "/" is a valid scope origin.
+    origin: currentApiOrigin(),
     fetch: window.fetch.bind(window),
   };
 }

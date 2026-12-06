@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
 import { createPlaidConnector } from "@personal-os/connectors";
 import {
   accessTokens,
@@ -644,6 +645,8 @@ describe.sequential("finance service", () => {
       throw new Error("Legacy manual transaction fixture was not created.");
     }
     await migrateDatabase(database.db, migrationsFolder);
+    // Adopt the schema baseline and apply the active migrations after it.
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
     await expect(
       database.pool.query<{
         name: string;

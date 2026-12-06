@@ -2589,10 +2589,22 @@ export const financeAccounts = pgTable(
     syncRecovery: text("sync_recovery").$type<ConnectorSyncRecovery>(),
     syncFailureCount: integer("sync_failure_count").notNull().default(0),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    /** A stale copy whose history was folded into the connected account; the row is retained. */
+    mergedIntoAccountId: uuid("merged_into_account_id").references(
+      (): AnyPgColumn => financeAccounts.id,
+      { onDelete: "set null" },
+    ),
     ...timestamps,
   },
   (table) => [
     uniqueIndex("finance_accounts_contextual_owner_unique").on(table.userId, table.id),
+    index("finance_accounts_merged_into_idx")
+      .on(table.mergedIntoAccountId)
+      .where(sql`${table.mergedIntoAccountId} IS NOT NULL`),
+    check(
+      "finance_accounts_merged_into_check",
+      sql`${table.mergedIntoAccountId} IS NULL OR ${table.mergedIntoAccountId} <> ${table.id}`,
+    ),
     check("finance_accounts_contextual_revision_check", sql`${table.contextualRevision} > 0`),
     index("finance_accounts_user_idx").on(table.userId),
     index("finance_accounts_provider_item_record_id_idx").on(table.providerItemRecordId),

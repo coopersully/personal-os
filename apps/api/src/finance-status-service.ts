@@ -33,7 +33,7 @@ import {
   type MaintenanceScope,
   projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
@@ -257,7 +257,9 @@ export function createFinanceStatusService({ db, now }: Options) {
         const accounts = await tx
           .select()
           .from(financeAccounts)
-          .where(eq(financeAccounts.userId, userId))
+          .where(
+            and(eq(financeAccounts.userId, userId), isNull(financeAccounts.mergedIntoAccountId)),
+          )
           .orderBy(financeAccounts.id);
         const providerItems = await tx
           .select()

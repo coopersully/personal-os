@@ -15,7 +15,7 @@ import type {
   ResolveFinanceAccountDuplicateInput,
 } from "@personal-os/domain";
 import { financeAccountBalances, projectFinanceInstitutionBranding } from "@personal-os/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
   financeProviderDuplicateGroups,
@@ -407,7 +407,10 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           financeProviderItems,
           eq(financeAccounts.providerItemRecordId, financeProviderItems.id),
         )
-        .where(eq(financeAccounts.userId, userId));
+        // A merged copy's history lives on its live account; the retained row is not listed.
+        .where(
+          and(eq(financeAccounts.userId, userId), isNull(financeAccounts.mergedIntoAccountId)),
+        );
       const matching = serializeAccountPairs(pairs, includeArtwork).filter((item) =>
         accountMatchesQuery(item, query),
       );

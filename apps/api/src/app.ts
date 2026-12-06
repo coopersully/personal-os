@@ -195,6 +195,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     linked: number;
     replayDue: number;
   }>;
+  resolveFinanceAccountCopies: () => Promise<{ merged: number; owners: number; skipped: number }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
@@ -1880,6 +1881,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     },
     async backfillFinanceProviderItems() {
       return financeProviderItems.backfillLegacyItems();
+    },
+    async resolveFinanceAccountCopies() {
+      return financeProviderItems.resolveStaleAccountCopies();
     },
     async backfillFinanceCashflowInsights() {
       return finances.backfillCashflowInsights();

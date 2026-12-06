@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   accessTokens,
   auditEvents,
@@ -187,6 +188,8 @@ describe.sequential("Finance maintenance service", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, historicalMigrations());
+    // Adopt the schema baseline and apply the active migrations after it.
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
     const [user] = await database.db
       .insert(users)
       .values({

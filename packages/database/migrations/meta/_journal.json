@@ -15,6 +15,13 @@
       "when": 1796507891986,
       "tag": "0169_mail_draft_recovery_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796589569779,
+      "tag": "0170_finance_account_copy_merge",
+      "breakpoints": true
     }
   ]
 }

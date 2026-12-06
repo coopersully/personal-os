@@ -1,5 +1,21 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Stale account copies fold into the live connection (PR candidate)
+
+[NOH-227](https://linear.app/nohmi/issue/NOH-227/the-same-bank-account-can-be-linked-more-than-once)
+tracks this candidate. Cooper's Discover card was listed four times: three rows created before the
+October 29 link-time guard, or skipped by it because they were legacy or disconnected. On Dec 6
+Cooper replaced NOH-47's never-auto-merge rule for this case.
+
+- A stale Plaid row no longer blocks linking; only a healthy connected account does.
+- After scheduled sync, and at startup, a resolver folds each stale copy into the one connected,
+  synced account it matches. Posted charges dated before the live ledger begins move; later and
+  pending charges stay on the retired copy, which keeps its history, is excluded from planning and is no
+  longer listed. Recurring bills and income streams follow the account. Confirmed ownership and
+  kind carry over. Unsure matches stay in the existing duplicate review.
+- The live account is the one kept, not the oldest row: a new Plaid link carries new transaction
+  IDs, so reusing an old row before its first sync would count every charge twice.
+
 ## 2026-11-27 — Local Expo workstation candidate
 
 [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)

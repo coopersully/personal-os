@@ -9686,7 +9686,12 @@ export function createFinanceService({
       const trailingStart = new Date(nowDate);
       trailingStart.setUTCFullYear(trailingStart.getUTCFullYear() - 1);
       const [accounts, budgets, income, matches, profile] = await Promise.all([
-        db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+        db
+          .select()
+          .from(financeAccounts)
+          .where(
+            and(eq(financeAccounts.userId, userId), isNull(financeAccounts.mergedIntoAccountId)),
+          ),
         db
           .select()
           .from(financeBudgets)

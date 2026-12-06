@@ -558,6 +558,35 @@ and the CI desktop matrix still compiles the Windows shell against Vite.
 `pnpm test:pwa-upgrade` (`e2e/check-pwa-upgrade.mjs`) arrives with the NOH-160 worker
 retirement (merged alongside).
 
+### Expo-native browser shell (flagged, NOH-140 steps 1–2)
+
+Expo-owned routes still render inside the web shell from `apps/web/src/app.tsx`, which costs every
+Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The replacement
+shell lives in `apps/mobile/src/features/shell` behind `EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`, off by
+default, so production keeps the web host until the fallback loader lands.
+
+- **Entry.** `_layout.web.tsx` decides once per document: with the flag on, outside the Mac app,
+  and when `shellOwns` the dispatched entry (an `owns` route, `/login`, `/forgot-password`, or a
+  `verifyEmail`/`resetPassword` link), it renders `ExpoBrowserShell`; otherwise the web host.
+- **Session gates** (`gate.ts`, `browser-shell.tsx`): a cookie session with the iPhone session's
+  surface (`browser-session.ts`), so features read `useAuth()` unchanged. Sign-in return goes
+  through `signInHref` and `navigationReturnTarget`. Also: verify-email and reset-password
+  screens, account recovery for an unreachable account (and after a failed revalidation on
+  focus), the themed `AppToaster`, the document theme, and the signed-out reset (manager draft,
+  account cache).
+- **Frame** (`shell-frame.tsx`): at 768 px and wider, a rail in iPhone workspace order with
+  Messages and Settings, the workspace's page sidebar (the iPhone dock's pages, the Finance
+  unread count, Mail Decisions once a steward is active), and the iPhone workspace header as the
+  app bar (switching, search, account). Narrower: the iPhone header and page dock.
+- **Renderer context.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or
+  web components with tooltips, get `RendererContext` from `@personal-os/web/expo-host`: a
+  controlled router over Expo's location whose navigations go through Expo Router.
+- **Handoff.** Registration, setup, unfinished accounts and every location `owns` rejects load a
+  new document in the web host (`handoff.ts`). The step 4 loader replaces this.
+
+Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
+and for the flagged shell `PERSONAL_OS_E2E_RENDERER=expo-export EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`.
+
 ## Remaining phases
 
 Each phase is its own PR and keeps Vite working until the cutover phase.

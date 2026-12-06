@@ -64,6 +64,7 @@ const record: KnowledgeRecord = {
   acceptance: { kind: "owner", actorId: owner, acceptedAt: now, evidenceIds: [] },
   claimKey: '[null,"preference","owner","communication_style"]',
   conflictRecordIds: [],
+  proposalTargetId: null,
   evidenceAvailable: true,
   ownerHeld: true,
   agentAccess: "allowed",
@@ -277,6 +278,7 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
     revision: 1,
     status: "proposed",
     content: preference("detailed"),
+    proposalTargetId: id,
     author: { actorId: agentId, actorType: "agent" },
     ownerHeld: false,
     acceptance: null,
@@ -313,6 +315,7 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
       recordId: proposalId,
       expectedRevision: 1,
       keep: "current",
+      expectedTargetRevision: 3,
       mutationKey: uuid,
     }),
   );
@@ -330,6 +333,7 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
       recordId: proposalId,
       expectedRevision: 1,
       keep: "proposed",
+      expectedTargetRevision: 3,
       mutationKey: uuid,
     }),
   );
@@ -346,6 +350,7 @@ it("edit_and_keep_mine_resolves_then_edits_from_the_agents_proposal", async () =
     revision: 1,
     status: "proposed",
     content: preference("detailed"),
+    proposalTargetId: id,
     conflictRecordIds: [id],
   };
   vi.mocked(api.searchKnowledge).mockResolvedValue(page([proposal]));
@@ -378,6 +383,7 @@ it("edit_and_keep_mine_resolves_then_edits_from_the_agents_proposal", async () =
       recordId: proposalId,
       expectedRevision: 1,
       keep: "current",
+      expectedTargetRevision: 3,
       mutationKey: uuid,
     }),
   );
@@ -396,6 +402,114 @@ it("edit_and_keep_mine_resolves_then_edits_from_the_agents_proposal", async () =
     ),
   );
   await expectToastOnly("Memory saved.");
+});
+
+it("offers a resolution only against the record a proposal changes", async () => {
+  // P proposes to change `mine`; `rival` only makes the same claim with another value.
+  const mine: KnowledgeRecord = { ...record, conflictRecordIds: [proposalId, linkedId] };
+  const rival: KnowledgeRecord = {
+    ...record,
+    id: linkedId,
+    content: preference("brief"),
+    conflictRecordIds: [id, proposalId],
+  };
+  const proposal: KnowledgeRecord = {
+    ...record,
+    id: proposalId,
+    revision: 1,
+    status: "proposed",
+    content: preference("detailed"),
+    ownerHeld: false,
+    conflictRecordIds: [id, linkedId],
+    proposalTargetId: id,
+  };
+  const byId = new Map([
+    [id, mine],
+    [linkedId, rival],
+    [proposalId, proposal],
+  ]);
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([proposal, rival]));
+  vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) => {
+    const found = byId.get(requested);
+    if (!found) throw new Error(`Unexpected read of ${requested}`);
+    return found;
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Communication style.*detailed/ }));
+  const detail = await screen.findByRole("dialog", { name: "Communication style" });
+  const panel = await within(detail).findByRole("region", { name: "Conflict" });
+  expect(await within(panel).findByText("brief")).toBeVisible();
+  expect(await within(panel).findByText("concise")).toBeVisible();
+  // One set of controls, for the target; the rival is compared, never labelled "Your version".
+  expect(within(panel).getAllByRole("button", { name: "Take the agent's" })).toHaveLength(1);
+  expect(within(panel).getAllByText("Your version")).toHaveLength(1);
+  expect(
+    within(within(panel).getByText("Your version").parentElement as HTMLElement).getByText(
+      "concise",
+    ),
+  ).toBeVisible();
+  fireEvent.click(within(detail).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  // From the rival, the proposal changes a different record, so nothing is offered.
+  fireEvent.click(await screen.findByRole("button", { name: /Communication style.*brief/ }));
+  const rivalDetail = await screen.findByRole("dialog", { name: "Communication style" });
+  const rivalPanel = await within(rivalDetail).findByRole("region", { name: "Conflict" });
+  expect(await within(rivalPanel).findByText("detailed")).toBeVisible();
+  expect(await within(rivalPanel).findByText("concise")).toBeVisible();
+  for (const name of ["Keep mine", "Take the agent's", "Edit and keep mine"])
+    expect(within(rivalPanel).queryByRole("button", { name })).not.toBeInTheDocument();
+  expect(within(rivalPanel).queryByText("Your version")).not.toBeInTheDocument();
+});
+
+it("asks for a new decision when the original changed after the person compared it", async () => {
+  const mine: KnowledgeRecord = { ...record, conflictRecordIds: [proposalId] };
+  const moved: KnowledgeRecord = { ...mine, revision: 4, content: preference("terse") };
+  const proposal: KnowledgeRecord = {
+    ...record,
+    id: proposalId,
+    revision: 1,
+    status: "proposed",
+    content: preference("detailed"),
+    ownerHeld: false,
+    conflictRecordIds: [id],
+    proposalTargetId: id,
+  };
+  let original = mine;
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([proposal]));
+  vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) =>
+    requested === proposalId ? proposal : original,
+  );
+  vi.mocked(api.updateKnowledge)
+    .mockImplementationOnce(async () => {
+      original = moved;
+      throw conflict();
+    })
+    .mockResolvedValueOnce(readable({ ...proposal, status: "active", revision: 2 }));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Agent proposal/ }));
+  const detail = await screen.findByRole("dialog", { name: "Communication style" });
+  const panel = await within(detail).findByRole("region", { name: "Conflict" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Take the agent's" }));
+  await waitFor(() =>
+    expect(api.updateKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "resolve_conflict", expectedTargetRevision: 3 }),
+    ),
+  );
+  await expectToastOnly("This memory changed. Review the latest version.");
+  // The refreshed comparison shows the original's new revision before anything else applies.
+  const refreshed = await within(await screen.findByRole("dialog")).findByRole("region", {
+    name: "Conflict",
+  });
+  expect(await within(refreshed).findByText("terse")).toBeVisible();
+  expect(api.updateKnowledge).toHaveBeenCalledOnce();
+  fireEvent.click(await within(refreshed).findByRole("button", { name: "Take the agent's" }));
+  await waitFor(() =>
+    expect(api.updateKnowledge).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "resolve_conflict", expectedTargetRevision: 4 }),
+    ),
+  );
+  await expectToastOnly("Took the agent's version.");
 });
 
 it("compares two plain conflicting claims without offering a resolution", async () => {
@@ -1713,6 +1827,7 @@ it("offers no resolution on a trashed proposal", async () => {
     revision: 1,
     status: "proposed",
     content: preference("detailed"),
+    proposalTargetId: id,
     conflictRecordIds: [id],
     trashedAt: now,
     trashGroupId: proposalId,
@@ -1740,6 +1855,7 @@ it("offers no resolution from a live memory whose proposal is in Trash", async (
     id: proposalId,
     status: "proposed",
     content: preference("detailed"),
+    proposalTargetId: id,
     trashedAt: now,
   };
   vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) =>

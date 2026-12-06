@@ -126,6 +126,7 @@ it("revises a routine and keeps unchanged tags out of the revision", () => {
     acceptance: null,
     claimKey: null,
     conflictRecordIds: [],
+    proposalTargetId: null,
     evidenceAvailable: true,
     ownerHeld: true,
     agentAccess: "allowed",

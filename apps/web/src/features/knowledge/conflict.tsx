@@ -31,10 +31,19 @@ function resolvable(proposal: KnowledgeRecord, mine: KnowledgeRecord) {
   return proposal.status === "proposed" && !proposal.trashedAt && !mine.trashedAt;
 }
 
+/** True when `proposal` is a pending proposal to change `target`, not merely a rival claim. */
+function proposes(proposal: KnowledgeRecord, target: KnowledgeRecord) {
+  return (
+    proposal.status === "proposed" &&
+    proposal.proposalTargetId?.toLowerCase() === target.id.toLowerCase()
+  );
+}
+
 /**
  * A pending agent proposal is settled on the proposal itself: keep the person's memory, take the
- * agent's, or keep the person's and edit it starting from the agent's content. A trashed or
- * superseded record (`live` false), and two plain claims, are only compared and opened.
+ * agent's, or keep the person's and edit it starting from the agent's content. Only the record a
+ * proposal changes is offered for resolution: a trashed or superseded record (`live` false), two
+ * plain claims, and a proposal that changes a different record are only compared and opened.
  */
 export function ConflictPanel({
   record,
@@ -50,7 +59,7 @@ export function ConflictPanel({
   queryKey: readonly unknown[];
   actions: MemoryActions;
   openRecord: OpenMemory;
-  resolve: (proposal: KnowledgeRecord, keep: "current" | "proposed") => void;
+  resolve: (proposal: KnowledgeRecord, mine: KnowledgeRecord, keep: "current" | "proposed") => void;
   editMine: (proposal: KnowledgeRecord, mine: KnowledgeRecord) => void;
 }) {
   const others = useQueries({
@@ -70,9 +79,16 @@ export function ConflictPanel({
       {record.conflictRecordIds.map((id, index) => {
         const query = others[index];
         const other = query?.data;
-        const proposal =
-          record.status === "proposed" ? record : other?.status === "proposed" ? other : null;
+        const proposal = !other
+          ? null
+          : proposes(record, other)
+            ? record
+            : proposes(other, record)
+              ? other
+              : null;
         const mine = proposal === record ? other : record;
+        // A comparison still showing the previous read waits for the refreshed one.
+        const settled = !query?.isPlaceholderData;
         return (
           <div key={id} className="flex flex-col gap-2">
             {query ? <QueryFeedback query={query} title="Couldn’t load the other memory." /> : null}
@@ -83,12 +99,12 @@ export function ConflictPanel({
                   <ConflictValue label="Your version" record={mine} />
                   <ConflictValue label="Agent's proposal" record={proposal} />
                 </div>
-                {live && resolvable(proposal, mine) ? (
+                {live && settled && resolvable(proposal, mine) ? (
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       disabled={actions.busy}
-                      onClick={() => resolve(proposal, "current")}
+                      onClick={() => resolve(proposal, mine, "current")}
                     >
                       Keep mine
                     </Button>
@@ -96,7 +112,7 @@ export function ConflictPanel({
                       size="sm"
                       variant="secondary"
                       disabled={actions.busy}
-                      onClick={() => resolve(proposal, "proposed")}
+                      onClick={() => resolve(proposal, mine, "proposed")}
                     >
                       Take the agent's
                     </Button>

@@ -565,7 +565,12 @@ export function MemoryRecordDetail({
   function editKeepingMine(proposal: KnowledgeRecord, mine: KnowledgeRecord) {
     void updateMemory(
       actions,
-      { ...identity(proposal), action: "resolve_conflict", keep: "current" },
+      {
+        ...identity(proposal),
+        action: "resolve_conflict",
+        keep: "current",
+        expectedTargetRevision: mine.revision,
+      },
       {
         success: "Kept your version. Edit it with the agent's proposal.",
         done: () => {
@@ -658,12 +663,19 @@ export function MemoryRecordDetail({
                 {record.conflictRecordIds.length ? (
                   <ConflictPanel
                     record={record}
-                    live={Boolean(live)}
+                    live={Boolean(live) && !detail.isPlaceholderData}
                     queryKey={queryKey}
                     actions={actions}
                     openRecord={openRecord}
-                    resolve={(proposal, keep) =>
-                      act({ ...identity(proposal), action: "resolve_conflict", keep })
+                    // The original's revision the person compared; a later one is refused (409),
+                    // and the refresh shows the new comparison for a fresh decision.
+                    resolve={(proposal, mine, keep) =>
+                      act({
+                        ...identity(proposal),
+                        action: "resolve_conflict",
+                        keep,
+                        expectedTargetRevision: mine.revision,
+                      })
                     }
                     editMine={editKeepingMine}
                   />

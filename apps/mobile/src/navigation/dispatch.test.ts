@@ -31,6 +31,8 @@ describe("owns", () => {
     ["/calendar", "?view=day&date=2026-11-17&follow=1&weekends=0"],
     ["/finances/accounts", "?accountSearch=Chase"],
     ["/finances/assistant", "?view=For+you"],
+    ["/finances/transactions", `?transactionId=${id}`],
+    ["/finances/chat", `?message=${id}`],
   ])("Expo owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(true);
   });
@@ -46,7 +48,7 @@ describe("owns", () => {
     ["/calendar", "?view=day&layout=desktop"],
     ["/mail", "?compose=reply"],
     ["/mail", "?view=questions"],
-    ["/finances/transactions", `?transactionId=${id}`],
+    ["/finances/transactions", ""],
     ["/finances/accounts", "?unsupported=1"],
     ["/downloads", ""],
   ])("the compatibility renderer owns %s%s", (path, search) => {
@@ -80,7 +82,7 @@ describe("dispatch", () => {
     ],
     [
       `/finances/transactions?transactionId=${id}`,
-      { owner: "web", href: `/finances/transactions?transactionId=${id}`, replace: false },
+      { owner: "expo", href: `/finances/transactions?transactionId=${id}`, replace: false },
     ],
     [
       `/tasks?list=${list}&archive=list`,

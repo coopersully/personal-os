@@ -23,6 +23,8 @@ function FinanceContent() {
     "/finances/accounts",
     "/finances/spending",
     "/finances/plan",
+    // A linked transaction opens the full ledger at that transaction.
+    "/finances/transactions",
   ].includes(location.pathname);
   const params = new URLSearchParams(location.search);
   params.set("layout", "expanded");

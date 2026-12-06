@@ -112,8 +112,16 @@ export function FinanceAccountScreen() {
   );
 }
 export function FinanceTransactionScreen() {
-  const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <FinanceTransactionDetail id={id} />;
+}
+/**
+ * One transaction: amount in its own currency, posting state, source account, category and
+ * splits. Opened from the native screen (`/finance-transaction?id=`) and from the canonical
+ * browser link (`/finances/transactions?transactionId=`).
+ */
+export function FinanceTransactionDetail({ id }: { id: string }) {
+  const t = useTheme();
   const query = useFinanceRead(["transaction", id], (api) => api.getFinanceTransaction(id), !!id);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const reviews = useFinanceRead(["reviews"], (api) => api.getFinanceReviewQueue());

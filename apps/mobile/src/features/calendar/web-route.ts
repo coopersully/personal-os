@@ -1,18 +1,29 @@
-import { idSchema } from "@personal-os/domain";
+import type { CalendarDestination } from "@personal-os/client-features/navigation";
+import { parseCalendarDestination } from "@personal-os/client-features/navigation";
+
+/**
+ * The Calendar destination Expo renders in the browser, or null when the compatibility renderer
+ * keeps it. Built on the shared destination contract, so key order does not matter and `follow`
+ * and `weekends` round-trip to the desktop grid unchanged. Expo renders the day and agenda views
+ * and a linked event with no view; the week and month grids, the default layout (bare
+ * `/calendar`, which follows the account's view preference) and the review overlay stay DOM.
+ */
+export function expoCalendarDestination(
+  pathname: string,
+  search: string | URLSearchParams = "",
+): CalendarDestination | null {
+  if (pathname !== "/calendar") return null;
+  const parsed = parseCalendarDestination(pathname, new URLSearchParams(search));
+  if (parsed?.status !== "valid") return null;
+  const destination = parsed.destination;
+  if (destination.review !== undefined) return null;
+  const owned =
+    destination.view === "day" ||
+    destination.view === "agenda" ||
+    (destination.view === undefined && destination.event !== undefined);
+  return owned ? destination : null;
+}
 
 export function isExpoCalendarRoute(pathname: string, search: string | URLSearchParams = "") {
-  if (pathname !== "/calendar") return false;
-  const params = new URLSearchParams(search);
-  const view = params.get("view");
-  const event = params.get("event");
-  if ([...params.keys()].some((key) => !["view", "date", "event"].includes(key))) return false;
-  if (params.has("date")) {
-    const date = params.get("date") ?? "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
-    const parsed = new Date(`${date}T12:00:00Z`);
-    if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date)
-      return false;
-  }
-  if (params.has("event") && !idSchema.safeParse(event).success) return false;
-  return view === "day" || view === "agenda" || (view === null && !!event);
+  return expoCalendarDestination(pathname, search) !== null;
 }

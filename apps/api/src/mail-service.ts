@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   attentionItems,
   auditEvents,
@@ -88,6 +88,12 @@ type MailRuleUpdateRequest = Omit<UpdateMailRuleInput, "enabled" | "policy"> & {
   policy?: MailRule["policy"] | undefined;
 };
 const MAIL_DRAFT_SEND_CLAIM_TIMEOUT_MS = 2 * 60 * 1_000;
+/**
+ * How long a send claim that a person reconciled as not sent may still reach
+ * the provider. It exceeds the bounded provider request timeouts (Google fetch
+ * and iCloud SMTP phases), so a resend inside it could race the original call.
+ */
+const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
 
 export function createMailService({
   db,
@@ -675,15 +681,48 @@ export function createMailService({
             );
           }
         }
-        return requireDatabaseRecord(
-          (
-            await transaction
-              .insert(mailDrafts)
-              .values({ ...input, threadId: input.threadId ?? null, userId })
-              .returning()
-          )[0],
-          "The Mail draft could not be created.",
-        );
+        const { clientRequestId, ...fields } = input;
+        const values = { ...fields, threadId: fields.threadId ?? null, userId };
+        if (!clientRequestId) {
+          return requireDatabaseRecord(
+            (await transaction.insert(mailDrafts).values(values).returning())[0],
+            "The Mail draft could not be created.",
+          );
+        }
+        // A retried create carries the same identity. The partial unique index
+        // makes a concurrent duplicate wait for, then defer to, the first insert.
+        const fingerprint = draftCreateFingerprint(values);
+        const [inserted] = await transaction
+          .insert(mailDrafts)
+          .values({
+            ...values,
+            createRequestFingerprint: fingerprint,
+            createRequestId: clientRequestId,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (inserted) return inserted;
+        const [original] = await transaction
+          .select()
+          .from(mailDrafts)
+          .where(
+            and(
+              eq(mailDrafts.userId, userId),
+              eq(mailDrafts.accountId, input.accountId),
+              eq(mailDrafts.createRequestId, clientRequestId),
+            ),
+          )
+          .limit(1);
+        // Only a concurrent delete of the original draft leaves no row here.
+        const settled = requireDatabaseRecord(original, "The Mail draft create was not settled.");
+        if (settled.createRequestFingerprint !== fingerprint) {
+          throw new AppError(
+            "conflict",
+            "This draft create identity was already used for a different draft. Use a new identity for new content.",
+            { clientRequestId, draftId: settled.id, reason: "create_identity_reused" },
+          );
+        }
+        return settled;
       });
       return serializeMailDraft(created, now());
     },
@@ -839,6 +878,17 @@ export function createMailService({
       if (draft.updatedAt.toISOString() !== input.confirmedUpdatedAt) {
         throw new AppError("conflict", "This draft changed after confirmation. Review it again.");
       }
+      if (
+        draft.sendReleasedClaimedAt &&
+        draft.sendReleasedClaimedAt.getTime() >
+          now().getTime() - MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS
+      ) {
+        throw draftEarlierSendMayStillComplete(
+          draft.accountId,
+          draft.id,
+          draft.sendReleasedClaimedAt,
+        );
+      }
       if (draft.to.length === 0 || (!draft.subject.trim() && !draft.body.trim())) {
         throw new AppError(
           "invalid_request",
@@ -982,15 +1032,18 @@ export function createMailService({
       }
       try {
         await db.transaction(async (transaction) => {
+          const sentValues = {
+            sendClaimedAt: null,
+            sendClaimId: null,
+            sendReleasedClaimedAt: null,
+            sendReleasedClaimId: null,
+            sendStatus: "sent" as const,
+            sentAt: now(),
+            updatedAt: now(),
+          };
           const [sent] = await transaction
             .update(mailDrafts)
-            .set({
-              sendClaimedAt: null,
-              sendClaimId: null,
-              sendStatus: "sent",
-              sentAt: now(),
-              updatedAt: now(),
-            })
+            .set(sentValues)
             .where(
               and(
                 eq(mailDrafts.id, draft.id),
@@ -1001,7 +1054,26 @@ export function createMailService({
               ),
             )
             .returning({ id: mailDrafts.id });
-          if (!sent) {
+          // The provider accepted after a person reconciled this claim as not
+          // sent. Record the delivery so no device can send it a second time.
+          const lateAcceptance =
+            !sent &&
+            (
+              await transaction
+                .update(mailDrafts)
+                .set(sentValues)
+                .where(
+                  and(
+                    eq(mailDrafts.id, draft.id),
+                    eq(mailDrafts.userId, userId),
+                    eq(mailDrafts.sendReleasedClaimId, claimId),
+                    eq(mailDrafts.sendStatus, "draft"),
+                    isNull(mailDrafts.sentAt),
+                  ),
+                )
+                .returning({ id: mailDrafts.id })
+            ).length === 1;
+          if (!sent && !lateAcceptance) {
             throw new AppError(
               "not_found",
               "The Mail draft was not found after the provider send.",
@@ -1015,6 +1087,7 @@ export function createMailService({
                 ccCount: draft.cc.length,
                 draftId: draft.id,
                 hasThread: draft.threadId !== null,
+                ...(lateAcceptance ? { lateAcceptance: true } : {}),
                 recipientCount: draft.to.length,
                 threadId: draft.threadId,
               },
@@ -1083,6 +1156,10 @@ export function createMailService({
           .set({
             sendClaimedAt: null,
             sendClaimId: null,
+            // A claim recorded as not sent stays remembered: its provider call
+            // may still finish, and a late acceptance then records the send.
+            sendReleasedClaimedAt: outcome === "sent" ? null : draft.sendClaimedAt,
+            sendReleasedClaimId: outcome === "sent" ? null : draft.sendClaimId,
             sendStatus: outcome === "sent" ? "sent" : "draft",
             sentAt: outcome === "sent" ? reconciledAt : null,
             updatedAt: reconciledAt,
@@ -2297,6 +2374,31 @@ function draftNeedsSentMailReconciliation(
   );
 }
 
+function draftEarlierSendMayStillComplete(
+  accountId: string,
+  draftId: string,
+  releasedClaimedAt: Date,
+): AppError {
+  const retryAfter = new Date(
+    releasedClaimedAt.getTime() + MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS,
+  ).toISOString();
+  return new AppError(
+    "conflict",
+    "An earlier send of this draft was recorded as not sent, but it may still reach the provider. Nothing was sent. Check Sent Mail again after the earlier send can no longer complete.",
+    {
+      accountId,
+      draftId,
+      partialEffect: false,
+      reason: "earlier_send_may_still_complete",
+      retryAfter,
+      retrySafe: false,
+      userAction: "Check the provider's Sent Mail again before sending this draft.",
+      userActionDestination: "Provider Sent Mail; then nohmi Mail",
+      userActionRequired: true,
+    },
+  );
+}
+
 function draftSendClaimOwnershipLost(
   accountId: string,
   draftId: string,
@@ -2382,6 +2484,29 @@ function draftProviderPartialEffectError({
     userActionDestination: "Provider Sent Mail; then nohmi Mail",
     userActionRequired: true,
   });
+}
+
+/** Digest of the create request's content, without the identity itself. */
+function draftCreateFingerprint(values: {
+  accountId: string;
+  body: string;
+  cc: MailDraft["cc"];
+  subject: string;
+  threadId: string | null;
+  to: MailDraft["to"];
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        values.accountId,
+        values.threadId,
+        values.subject,
+        values.body,
+        values.to.map((address) => [address.address, address.name ?? null]),
+        values.cc.map((address) => [address.address, address.name ?? null]),
+      ]),
+    )
+    .digest("base64url");
 }
 
 async function transitionOwnedDraftClaim(

@@ -13,6 +13,7 @@ import { RowActions } from "../../components/row-actions";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
+import { adjacentThread } from "./browser-state";
 import { MailComposer } from "./composer";
 import {
   confirmMailRead,
@@ -28,6 +29,7 @@ import {
 import { newStart } from "./draft-logic";
 import { InboxControls } from "./inbox-controls";
 import { InboxStatus, StatusHistory } from "./inbox-status";
+import { useMailKeyboard } from "./keyboard";
 import { MailListFilters } from "./list-controls";
 import { MailLoading } from "./loading";
 import {
@@ -68,6 +70,10 @@ export function MailThreadList({
     writing: boolean;
     compose: (open: boolean) => void;
     sender?: string | undefined;
+    /** The desktop split view: the list stays beside the reader. */
+    split?: boolean;
+    /** Moves the reader to another listed conversation without leaving the list. */
+    step?: (id: string) => void;
   };
 }) {
   const t = useTheme();
@@ -144,17 +150,33 @@ export function MailThreadList({
   const setWriting = browser?.compose ?? setNativeWriting;
   const setOpen = (thread: MailThreadSummary | null) =>
     browser ? browser.open(thread?.id ?? null) : setNativeOpen(thread);
-  const snoozed = scope.kind === "snoozed";
+  const snoozed =
+    scope.kind === "snoozed" || (scope.kind === "mailbox" && scope.filter === "snoozed");
   const rows = emptyFilter
     ? []
     : withMailChanges(mergeMailPages(threads.data?.pages), triage.changes, scopeTarget(scope));
   // The reader follows the listed conversation, so its actions act on the current state.
   const open = opened && (rows.find((thread) => thread.id === opened.id) ?? opened);
   const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
+  const split = !!browser?.split;
   // The selection is what is still listed: a conversation that left the list left it too.
   const picked = rows.filter((thread) => selected.includes(thread.id));
   const [selectMode, setSelectMode] = useState(false);
   const selecting = selectMode || picked.length > 0;
+  useMailKeyboard(!!browser, (command) => {
+    if (!browser || writing || snoozing || selecting) return false;
+    if (command === "close") {
+      if (!open) return false;
+      setOpen(null);
+      return true;
+    }
+    const ids = rows.map((thread) => thread.id);
+    const next = adjacentThread(ids, open?.id, command === "next" ? 1 : -1);
+    if (!next || next === open?.id) return false;
+    if (open && browser.step) browser.step(next);
+    else browser.open(next);
+    return true;
+  });
   const [dismissed, setDismissed] = useState<string>();
   const latestStatus = managed.data?.latestStatus;
   const statusAvailable = showLists && !selecting && !opened;
@@ -344,7 +366,7 @@ export function MailThreadList({
     </View>
   );
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
       {showLists && (
         <View
           pointerEvents={statusOpen ? "none" : "auto"}
@@ -389,9 +411,15 @@ export function MailThreadList({
           )}
         </View>
       )}
-      <View style={{ flex: 1 }}>
+      <View
+        style={
+          split
+            ? { width: "38%", minWidth: 280, borderRightWidth: 1, borderColor: t.line }
+            : { flex: 1 }
+        }
+      >
         <FlatList
-          style={browser && open ? { display: "none" } : undefined}
+          style={browser && open && !split ? { display: "none" } : undefined}
           data={rows}
           keyExtractor={(thread) => thread.id}
           contentInsetAdjustmentBehavior="never"
@@ -511,6 +539,7 @@ export function MailThreadList({
                   actions={rowActions}
                   selecting={selecting}
                   marked={selected.includes(item.id)}
+                  active={split && open?.id === item.id}
                   onSelect={() => toggle(item.id)}
                   onOpen={() => setOpen(item)}
                 />
@@ -611,6 +640,19 @@ export function MailThreadList({
             setWaitingOpen(false);
           }}
         />
+      )}
+      {split && !open && (
+        <View
+          accessibilityLabel="Message reader"
+          style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.page }}
+        >
+          <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
+            Select a conversation
+          </Text>
+          <Text style={{ color: t.secondary, marginTop: spacing.xs, textAlign: "center" }}>
+            Use j and k to move between conversations.
+          </Text>
+        </View>
       )}
       {open && (
         <MailReader

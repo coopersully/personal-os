@@ -3895,6 +3895,36 @@ describe.sequential("Personal OS API", () => {
       });
     });
 
+    it("a completion retried after a lost acknowledgement applies once and rereads as completed", async () => {
+      // NOH-146: the client contract completes at the revision the person saw, treats a lost
+      // response as unknown, retries with the same revision and reconciles by rereading.
+      const task = await createTask("Lost acknowledgement Task");
+      const first = await taskRequest(`/v1/tasks/${task.id}/complete`, {
+        body: { expectedRevision: task.revision },
+      });
+      // The response is lost in transit; the client never reads it.
+      expect(first.status).toBe(200);
+      const retry = await taskRequest(`/v1/tasks/${task.id}/complete`, {
+        body: { expectedRevision: task.revision },
+      });
+      expect(retry.status).toBe(409);
+      expect((await payload(retry)).error).toMatchObject({
+        code: "conflict",
+        details: { currentRevision: task.revision + 1 },
+      });
+      const reread = await taskRequest(`/v1/tasks/${task.id}`);
+      expect(reread.status).toBe(200);
+      expect((await payload(reread)).task).toMatchObject({
+        lifecycle: "completed",
+        revision: task.revision + 1,
+      });
+      const audits = await database.db
+        .select({ action: auditEvents.action })
+        .from(auditEvents)
+        .where(and(eq(auditEvents.entityId, task.id), eq(auditEvents.action, "task.completed")));
+      expect(audits).toHaveLength(1);
+    });
+
     it("task audit snapshots do not disclose Task intent or container names to audit-only tokens", async () => {
       const secretListName = "Private Client Planning";
       const secretProjectName = "Sensitive Acquisition Outcome";

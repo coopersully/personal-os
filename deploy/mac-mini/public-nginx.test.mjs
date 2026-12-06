@@ -15,6 +15,7 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const paths = [
     "about",
+    "manifesto",
     "docs",
     "privacy",
     "terms",

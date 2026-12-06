@@ -620,7 +620,11 @@ Mail write/execute grants and enabled bypass. Reconciliation records the observe
 resends. Inspecting Sent Mail is a caller prerequisite, not a server-enforced evidence check:
 the API accepts the caller's `sent` or `not_sent` outcome and does not query the provider to
 verify it. `not_sent` makes the draft sendable again, so an incorrect conclusion can cause a
-duplicate message on a later send. Keep an uncertain outcome unresolved until reliable provider
+duplicate message on a later send. The API remembers the released claim: if that earlier provider
+call is accepted afterwards, the draft is recorded as sent, and for ten minutes from the earlier
+claim a new send is refused with `earlier_send_may_still_complete` and `retryAfter`.
+`create_mail_draft` accepts an optional `clientRequestId`; retrying with the same identity, account
+and content returns the original draft, and reusing it for other content is a conflict. Keep an uncertain outcome unresolved until reliable provider
 evidence supports reconciliation; a successful reconciliation response alone is not that evidence.
 First-party/API sends without
 a draft have no durable recovery object: `verify_sent_mail_never_retry` means inspect Sent Mail and

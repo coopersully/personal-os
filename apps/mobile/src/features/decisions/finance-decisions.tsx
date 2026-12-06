@@ -31,6 +31,7 @@ import { InboxReview } from "./inbox-review";
 import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
+import { decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 export {
   answerFinanceDecisionReply,
@@ -146,6 +147,31 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "tasks"],
     queryFn: () => api.listScheduleProposals("tasks"),
   });
+  const sources = [
+    ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
+    ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
+    ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
+  ];
+  const sourceFailure = decisionSourceFailure(
+    sources.map(({ workspace, query }) => ({ workspace, ...query })),
+  );
+  const retrySources = useRef<() => void>(() => {});
+  retrySources.current = () => {
+    for (const { workspace, query } of sources)
+      if (sourceFailure.retryable.includes(workspace)) void query.refetch();
+  };
+  useEffect(() => {
+    if (!sourceFailure.signature) {
+      toast.dismiss(`decisions-sources-${owner}`);
+      return;
+    }
+    toast.error(sourceFailure.message, {
+      id: `decisions-sources-${owner}`,
+      ...(sourceFailure.retryable.length
+        ? { action: { label: "Retry", onClick: () => retrySources.current() } }
+        : {}),
+    });
+  }, [owner, sourceFailure.signature, sourceFailure.message, sourceFailure.retryable.length]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
   const mailDeck = workspace === "mail" && !list;
@@ -225,9 +251,9 @@ function DecisionQueue({
   const empty =
     !rows.length &&
     deferrals.isSuccess &&
-    (!show("finances") || finance.isSuccess) &&
-    (!show("tasks") || tasks.isSuccess) &&
-    (!show("calendar") || calendar.isSuccess) &&
+    (!show("finances") || sourceSettled(finance)) &&
+    (!show("tasks") || sourceSettled(tasks)) &&
+    (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
     onEmptyChange?.(empty);
@@ -302,13 +328,6 @@ function DecisionQueue({
   }
   return (
     <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>
-      {show("calendar") && <ReadState query={calendar}>{null}</ReadState>}
-      {show("tasks") && <ReadState query={tasks}>{null}</ReadState>}
-      {show("finances") && (
-        <ReadState query={{ ...finance, feedbackKey: `decisions-finance-${owner}` }}>
-          {null}
-        </ReadState>
-      )}
       {show("mail") && (
         <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
       )}

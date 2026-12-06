@@ -1,5 +1,5 @@
 {
-  "id": "0806afc0-8073-4579-a416-899b259dac97",
+  "id": "45fb1803-0e3b-4970-a776-e3890ec07a2e",
   "prevId": "6b8f29eb-4da6-4235-96b8-e17fa1ad0df5",
   "version": "7",
   "dialect": "postgresql",
@@ -22119,6 +22119,30 @@
           "notNull": true,
           "default": "'draft'"
         },
+        "create_request_id": {
+          "name": "create_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "create_request_fingerprint": {
+          "name": "create_request_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "send_released_claim_id": {
+          "name": "send_released_claim_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "send_released_claimed_at": {
+          "name": "send_released_claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -22152,6 +22176,34 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "mail_drafts_create_request_idx": {
+          "name": "mail_drafts_create_request_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "create_request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"mail_drafts\".\"create_request_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -22202,254 +22254,17 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "mail_drafts_create_request_check": {
+          "name": "mail_drafts_create_request_check",
+          "value": "(\"mail_drafts\".\"create_request_id\" IS NULL) = (\"mail_drafts\".\"create_request_fingerprint\" IS NULL)"
+        },
+        "mail_drafts_send_release_check": {
+          "name": "mail_drafts_send_release_check",
+          "value": "\n        (\"mail_drafts\".\"send_released_claim_id\" IS NULL) = (\"mail_drafts\".\"send_released_claimed_at\" IS NULL)\n        AND (\"mail_drafts\".\"send_released_claim_id\" IS NULL OR \"mail_drafts\".\"sent_at\" IS NULL)\n      "
+        },
         "mail_drafts_send_state_check": {
           "name": "mail_drafts_send_state_check",
           "value": "\n        (\n          \"mail_drafts\".\"send_status\" = 'draft'\n          AND \"mail_drafts\".\"sent_at\" IS NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NULL\n        )\n        OR (\n          \"mail_drafts\".\"send_status\" = 'sending'\n          AND \"mail_drafts\".\"sent_at\" IS NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NOT NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NOT NULL\n        )\n        OR (\n          \"mail_drafts\".\"send_status\" = 'reconcile'\n          AND \"mail_drafts\".\"sent_at\" IS NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NOT NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NOT NULL\n        )\n        OR (\n          \"mail_drafts\".\"send_status\" = 'sent'\n          AND \"mail_drafts\".\"sent_at\" IS NOT NULL\n          AND \"mail_drafts\".\"send_claim_id\" IS NULL\n          AND \"mail_drafts\".\"send_claimed_at\" IS NULL\n        )\n      "
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.mail_ingest_outbox": {
-      "name": "mail_ingest_outbox",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "account_id": {
-          "name": "account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "message_id": {
-          "name": "message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dedupe_key": {
-          "name": "dedupe_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "schema_version": {
-          "name": "schema_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempt_count": {
-          "name": "attempt_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "available_at": {
-          "name": "available_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "claim_id": {
-          "name": "claim_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "claim_expires_at": {
-          "name": "claim_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_code": {
-          "name": "last_error_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivered_at": {
-          "name": "delivered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mail_ingest_outbox_dedupe_idx": {
-          "name": "mail_ingest_outbox_dedupe_idx",
-          "columns": [
-            {
-              "expression": "account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dedupe_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mail_ingest_outbox_message_idx": {
-          "name": "mail_ingest_outbox_message_idx",
-          "columns": [
-            {
-              "expression": "message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mail_ingest_outbox_due_idx": {
-          "name": "mail_ingest_outbox_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "available_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mail_ingest_outbox_created_idx": {
-          "name": "mail_ingest_outbox_created_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mail_ingest_outbox_user_id_users_id_fk": {
-          "name": "mail_ingest_outbox_user_id_users_id_fk",
-          "tableFrom": "mail_ingest_outbox",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mail_ingest_outbox_account_id_calendar_accounts_id_fk": {
-          "name": "mail_ingest_outbox_account_id_calendar_accounts_id_fk",
-          "tableFrom": "mail_ingest_outbox",
-          "tableTo": "calendar_accounts",
-          "columnsFrom": [
-            "account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mail_ingest_outbox_message_id_mail_messages_id_fk": {
-          "name": "mail_ingest_outbox_message_id_mail_messages_id_fk",
-          "tableFrom": "mail_ingest_outbox",
-          "tableTo": "mail_messages",
-          "columnsFrom": [
-            "message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mail_ingest_outbox_status_check": {
-          "name": "mail_ingest_outbox_status_check",
-          "value": "\"mail_ingest_outbox\".\"status\" IN ('pending', 'delivered', 'failed')"
-        },
-        "mail_ingest_outbox_attempt_count_check": {
-          "name": "mail_ingest_outbox_attempt_count_check",
-          "value": "\"mail_ingest_outbox\".\"attempt_count\" >= 0"
-        },
-        "mail_ingest_outbox_claim_check": {
-          "name": "mail_ingest_outbox_claim_check",
-          "value": "(\"mail_ingest_outbox\".\"claim_id\" IS NULL) = (\"mail_ingest_outbox\".\"claim_expires_at\" IS NULL)"
-        },
-        "mail_ingest_outbox_delivered_check": {
-          "name": "mail_ingest_outbox_delivered_check",
-          "value": "(\"mail_ingest_outbox\".\"status\" = 'delivered') = (\"mail_ingest_outbox\".\"delivered_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

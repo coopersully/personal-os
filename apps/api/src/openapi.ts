@@ -2096,7 +2096,12 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Owned Mail drafts and send state" } } },
         post: {
           security,
-          responses: { 201: { description: "Durable Mail draft created" } },
+          responses: {
+            201: {
+              description:
+                "Durable Mail draft created. An optional clientRequestId makes the create retryable: the same identity, account and content returns the original draft; other content is a 409 conflict.",
+            },
+          },
         },
       },
       "/v1/mail/drafts/{id}": {

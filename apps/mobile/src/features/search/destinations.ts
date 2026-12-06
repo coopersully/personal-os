@@ -1,6 +1,8 @@
+import { parseDestination } from "@personal-os/client-features/navigation";
 import type { SearchableWorkspace, WorkspaceSearchResult } from "@personal-os/domain";
 import type { Href } from "expo-router";
 import type { IconName } from "../../components/icons";
+import { nativeDestination } from "../../navigation/destinations";
 import { workspaceSettingsPath } from "../settings/navigation";
 
 const icons: Record<string, IconName> = {
@@ -31,19 +33,38 @@ export function searchResultPreview(preview: string) {
     .join(" · ");
 }
 
-export type SearchDestination = {
-  href: Href;
-  /** Tab pages are switched to; details and settings open above the tabs. */
-  open: "push" | "navigate";
-};
-const detail = (href: Href): SearchDestination => ({ href, open: "push" });
-const page = (href: Href): SearchDestination => ({ href, open: "navigate" });
+export type SearchDestination =
+  | {
+      kind: "screen";
+      href: Href;
+      /** Tab pages are switched to; details and settings open above the tabs. */
+      open: "push" | "navigate";
+    }
+  /** Mail has no conversation route; the shared link opener reads it and shows the reader. */
+  | { kind: "conversation"; id: string };
+const detail = (href: Href): SearchDestination => ({ kind: "screen", href, open: "push" });
+const page = (href: Href): SearchDestination => ({ kind: "screen", href, open: "navigate" });
 
 /**
- * The existing native screen for a search result. Search never mutates and never invents a
- * screen: a kind without its own record route opens the nearest screen that shows the record.
+ * Where a search result opens. The server link is read through the shared navigation contract
+ * first, so search opens a record exactly as a pasted or notified link to it would. A link the
+ * contract has no native screen for falls back to the nearest screen for the result's kind.
+ * Search never mutates and never invents a screen.
  */
 export function searchDestination(
+  workspace: SearchableWorkspace,
+  result: WorkspaceSearchResult,
+): SearchDestination {
+  const parsed = parseDestination(result.href);
+  if (parsed.status === "valid") {
+    const link = nativeDestination(parsed.destination);
+    if (link.kind === "conversation") return link;
+    if (link.kind === "screen") return detail(link.href);
+  }
+  return nearestScreen(workspace, result);
+}
+
+function nearestScreen(
   workspace: SearchableWorkspace,
   result: WorkspaceSearchResult,
 ): SearchDestination {

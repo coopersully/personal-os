@@ -498,10 +498,13 @@ jobs:
           config=$(node -e 'console.log(JSON.stringify({build:{beforeBuildCommand:"",frontendDist:process.argv[1]}}))' "$CANDIDATE")
           pnpm exec tauri build --bundles app --no-sign --ci --config "$config"
           test -d src-tauri/target/release/bundle/macos/nohmi.app
+          # An artifact upload drops executable bits and symlinks; ditto keeps the bundle intact.
+          ditto -c -k --keepParent src-tauri/target/release/bundle/macos/nohmi.app \
+            "$RUNNER_TEMP/nohmi-x86_64.app.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: macos-package-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
-          path: apps/desktop/src-tauri/target/release/bundle/macos/
+          path: ${{ runner.temp }}/nohmi-x86_64.app.zip
           if-no-files-found: error
           retention-days: 3
 

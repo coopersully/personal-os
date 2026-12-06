@@ -26,6 +26,7 @@ import { followWorkspaceSettingsChanges } from "../features/settings/settings-ch
 import { createMobileQueryClient } from "../features/tasks/data";
 import { dispatch, expoAlias, expoHref, owns } from "./dispatch";
 import type { WebHostModule } from "./web-host-loader";
+import { WebShellOwnsCapture } from "./web-shell-capture";
 import { WebWorkspaceActive, WebWorkspaceSlot } from "./web-workspace-slot";
 
 const FeatureCache = createContext<QueryClient | null>(null);
@@ -171,9 +172,11 @@ export default function CompatWebHost({ host }: { host: WebHostModule }) {
         render: (active) => (
           <UniversalView>
             <AliasFollower />
-            <WebWorkspaceActive.Provider value={active}>
-              <WebWorkspaceSlot groups={["(workspaces)", "settings"]} />
-            </WebWorkspaceActive.Provider>
+            <WebShellOwnsCapture.Provider value={true}>
+              <WebWorkspaceActive.Provider value={active}>
+                <WebWorkspaceSlot groups={["(workspaces)", "settings"]} />
+              </WebWorkspaceActive.Provider>
+            </WebShellOwnsCapture.Provider>
           </UniversalView>
         ),
         manager: () => (

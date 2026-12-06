@@ -3333,15 +3333,16 @@ p {
   padding-bottom: 10px;
   scrollbar-width: thin;
 }
+/* All seven weekday columns share the width, down to a 390px phone; cells clip their chips. */
 .month-weekdays {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: repeat(7, 1fr);
-  min-width: 760px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   width: 100%;
 }
 .calendar-secondary-app-bar--month {
-  min-width: 760px;
+  min-width: 0;
   position: sticky;
   top: 0;
   z-index: 4;
@@ -3359,8 +3360,8 @@ p {
   border-radius: 0;
   display: grid;
   gap: 1px;
-  grid-template-columns: repeat(7, 1fr);
-  min-width: 760px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   overflow: hidden;
 }
 .month-day {

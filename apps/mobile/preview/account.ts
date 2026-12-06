@@ -172,7 +172,11 @@ const api = {
   restoreTask: (id: string) => update(id, { deletedAt: null }),
 };
 const account = {
-  state: { user: { planningTimezone: "UTC", theme: "light" } },
+  // Signed in so account-scoped reads and completion run against the disposable records.
+  state: {
+    status: "signedIn",
+    user: { id: "00000000-0000-4000-8000-000000000001", planningTimezone: "UTC", theme: "light" },
+  },
   session: { api: () => api },
 };
 export const useAuth = () => account;

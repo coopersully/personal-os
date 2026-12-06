@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { ApiClientError } from "@personal-os/api-client";
 import {
   defaultTodayComposition,
   localDateAt,
@@ -17,12 +19,15 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import FinanceChatRoute from "../../app/(workspaces)/finances/chat";
+import FinanceTransactionLinkRoute from "../../app/(workspaces)/finances/transactions.web";
 import BudgetCategoryRoute from "../../app/finance-budget-category";
 import BudgetEditRoute from "../../app/finance-budget-edit";
 import TodayHome from "../briefing/today";
 import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAssistantScreen } from "./assistant";
 import { FinanceBudgetCategoryScreen, FinanceBudgetEditor } from "./budget-category";
+import { withSourceMessages } from "./conversation";
 import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { InstitutionLogo } from "./institution-logo";
@@ -117,6 +122,7 @@ const h = vi.hoisted(() => ({
     updateFinanceAccount: vi.fn(),
     resolveFinanceReview: vi.fn().mockResolvedValue({ applied: true }),
     getFinanceConversationHistory: vi.fn(),
+    getFinanceConversationMessageContext: vi.fn(),
     getFinanceTransaction: vi.fn(),
     getFinanceCategories: vi.fn(),
     updateFinanceTransaction: vi.fn(),
@@ -2752,7 +2758,7 @@ it("builds Today from owner-scoped live reads and opens canonical details", asyn
   fireEvent.click(screen.getByRole("button", { name: "Open task: Send the proposal" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/task-editor",
-    params: { id: "live-task", kind: "task", readOnly: "0" },
+    params: { from: "today", id: "live-task", kind: "task", readOnly: "0" },
   });
   expect(screen.queryByText("sample day")).toBeNull();
 });
@@ -3935,4 +3941,95 @@ it.each([
   );
   expect(screen.queryByText(transaction.merchant)).toBeNull();
   expect(screen.getByLabelText("Loading finance data")).toBeTruthy();
+});
+
+const sourceId = "10000000-0000-4000-8000-000000000001";
+const chatMessage = (id: string, sequence: string, text: string) => ({
+  id,
+  sequence,
+  authorKind: "agent",
+  text,
+  createdAt: "2026-11-07T12:00:00Z",
+});
+
+it("opens the canonical transaction link with its amount, currency and source account", async () => {
+  h.params = { transactionId: "transaction-1" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: { ...transaction, currencyCode: "EUR" } });
+  mount(<FinanceTransactionLinkRoute />);
+  expect(await screen.findByText("Everyday checking")).toBeInTheDocument();
+  expect(h.api.getFinanceTransaction).toHaveBeenCalledWith("transaction-1");
+  // Money keeps its own currency; it is never shown in the account's or a default currency.
+  // The amount metric names the currency code beside the figure.
+  expect(screen.getByText("EUR")).toBeInTheDocument();
+  expect(screen.getByText("42.00")).toBeInTheDocument();
+  expect(screen.queryByText("$42.00")).toBeNull();
+});
+
+it("opens a referenced chat at its source message without marking the transcript read", async () => {
+  h.params = { message: sourceId };
+  h.api.getFinanceConversationHistory.mockResolvedValue({
+    messages: [chatMessage("latest", "40", "Latest reply")],
+    nextCursor: "39",
+  });
+  h.api.getFinanceConversationMessageContext.mockResolvedValue({
+    targetMessageId: sourceId,
+    messages: [
+      chatMessage("before", "11", "Before the source"),
+      chatMessage(sourceId, "12", "The source message"),
+    ],
+  });
+  mount(<FinanceChatRoute />);
+  expect(await screen.findByText("The source message")).toBeInTheDocument();
+  expect(screen.getByText("Latest reply")).toBeInTheDocument();
+  expect(h.api.getFinanceConversationMessageContext).toHaveBeenCalledWith(sourceId);
+  expect(h.loading).toHaveBeenCalledWith("Loading source message…");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Source message loaded", { id: "save" }),
+  );
+  // The transcript stays at the source instead of jumping to the latest reply.
+  h.chatScroll.onLayout();
+  h.chatScroll.onContentSizeChange();
+  expect(h.scrollToEnd).not.toHaveBeenCalled();
+  const text = document.body.textContent ?? "";
+  expect(text.indexOf("Before the source")).toBeLessThan(text.indexOf("The source message"));
+  expect(text.indexOf("The source message")).toBeLessThan(text.indexOf("Latest reply"));
+});
+
+it("reports a missing source message through one Sonner outcome and shows the latest", async () => {
+  h.params = { message: sourceId };
+  h.api.getFinanceConversationHistory.mockResolvedValue({
+    messages: [chatMessage("latest", "40", "Latest reply")],
+    nextCursor: null,
+  });
+  h.api.getFinanceConversationMessageContext.mockRejectedValue(
+    new ApiClientError({ status: 404, code: "not_found", message: "Not found" }),
+  );
+  mount(<FinanceChatRoute />);
+  expect(await screen.findByText("Latest reply")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t load source message", {
+      id: "save",
+      description: "It was not found. The latest messages are shown instead.",
+    }),
+  );
+  expect(h.scrollToEnd).toHaveBeenCalled();
+  expect(screen.queryByText(/not found/i)).toBeNull();
+});
+
+it("places source messages among loaded history by sequence, once each", () => {
+  const loaded = [chatMessage("b", "20", "B"), chatMessage("c", "30", "C")];
+  const merged = withSourceMessages(
+    loaded as never,
+    [chatMessage("a", "10", "A"), chatMessage("b", "20", "B")] as never,
+  );
+  expect(merged.map((message) => message.id)).toEqual(["a", "b", "c"]);
+  expect(withSourceMessages(loaded as never, undefined).map((message) => message.id)).toEqual([
+    "b",
+    "c",
+  ]);
+  expect(
+    withSourceMessages(loaded as never, [chatMessage("x", "oops", "X")] as never).map(
+      (message) => message.id,
+    ),
+  ).toEqual(["b", "c"]);
 });

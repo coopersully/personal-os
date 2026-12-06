@@ -16,13 +16,6 @@ import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import "./preview.css";
 
-import {
-  TaskItem,
-  TaskItemCompletion,
-  TaskItemContent,
-  TaskItemDue,
-  TaskItemTitle,
-} from "@/components/task-item";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +27,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { mountDisclosures, mountKitInspectors, mountSelect } from "./kit-controls";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -103,7 +97,7 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
+import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import {
@@ -167,26 +161,6 @@ import { TaskListPreview } from "./task-list";
 import { LibraryToolbar } from "./toolbar";
 import { workspaceSpecimens } from "./workspace-specimens";
 
-function TaskExample() {
-  const [done, setDone] = React.useState(false);
-  return (
-    <ItemGroup>
-      <TaskItem data-completed={done}>
-        <TaskItemCompletion>
-          <Checkbox
-            aria-label="complete return library books"
-            checked={done}
-            onCheckedChange={(value) => setDone(value === true)}
-          />
-        </TaskItemCompletion>
-        <TaskItemContent>
-          <TaskItemTitle>return library books</TaskItemTitle>
-          <TaskItemDue>Saturday · personal</TaskItemDue>
-        </TaskItemContent>
-      </TaskItem>
-    </ItemGroup>
-  );
-}
 function CalendarExample() {
   const [day, setDay] = React.useState(new Date(2026, 11, 3));
   return (
@@ -241,7 +215,7 @@ function PaginationExample() {
 const specimens = {
   ...workspaceSpecimens,
   "workspace-tasks-preview": TaskListPreview,
-  "workspace-tasks-item": TaskExample,
+  "workspace-tasks-item": () => <TaskListPreview single />,
   "workspace-tasks-creation": () => <TaskCreationProgress step={2} total={3} />,
   alert: () => (
     <Alert>
@@ -629,7 +603,14 @@ const specimens = {
 };
 
 const toolbar = document.getElementById("library-tools");
-if (toolbar) {
+if (document.body.hasAttribute("data-brand-kit")) {
+  mountKitInspectors();
+  window.kitPickers = [...document.querySelectorAll("select")].map(mountSelect);
+  mountDisclosures();
+} else if (toolbar) {
+  mountKitInspectors();
+  window.mountKitSelect = mountSelect;
+  mountDisclosures();
   // Keep the primitive stylesheet and its reset inside the documentation controls.
   const shadow = toolbar.attachShadow({ mode: "open" });
   const styles = document.createElement("link");
@@ -675,7 +656,16 @@ if (toolbar) {
       return;
     }
     const Preview = specimens[id];
-    if (Preview) root.render(<Preview key={id} />);
+    if (Preview)
+      root.render(
+        workspace && id.startsWith("workspace-") ? (
+          <StoryHost key={id} workspace={workspace}>
+            <Preview />
+          </StoryHost>
+        ) : (
+          <Preview key={id} />
+        ),
+      );
   }
   renderExample();
   window.addEventListener("hashchange", renderExample);

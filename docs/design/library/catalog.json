@@ -509,9 +509,9 @@
     "workspace": "shared",
     "name": "Collapsible",
     "definition": "Reveals optional information in place.",
-    "how": "Use a labelled trigger immediately before its content. Keep focus on the trigger when collapsing.",
-    "useWhen": "History, provenance or advanced fields would distract from the first decision.",
-    "chooseInstead": "Keep blocking errors and irreversible consequences visible before action.",
+    "how": "Group peer headings and place each detail immediately after its labelled trigger. Keep focus on the trigger when collapsing.",
+    "useWhen": "People are browsing peer sections and expect later headings to move.",
+    "chooseInstead": "Keep blocking errors and irreversible consequences visible. Use a select for one choice or a sheet for an editor that would push unrelated controls down.",
     "sources": [
       {
         "path": "apps/web/src/components/ui/collapsible.tsx",
@@ -759,8 +759,8 @@
     "chooseInstead": "Use the composer to write a reply or start a message.",
     "sources": [
       {
-        "path": "docs/design/library/stories/workspace-preview.jsx",
-        "label": "WorkspacePreview"
+        "path": "apps/web/src/features/mail/mail.tsx",
+        "label": "MailPage"
       }
     ]
   },
@@ -944,6 +944,25 @@
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
     "variants": ["PreferencesForm"]
+  },
+  {
+    "id": "workspace-tasks-preview",
+    "workspace": "tasks",
+    "name": "Task list preview",
+    "definition": "Shows open and completed tasks in one list.",
+    "how": "Open a task to edit its details, mark it complete, or add another task.",
+    "useWhen": "Checking the flow from capture to completion.",
+    "chooseInstead": "Use the task editor alone to inspect its fields.",
+    "sources": [
+      {
+        "path": "apps/web/src/features/tasks/workspace-row.tsx",
+        "label": "WorkspaceRow"
+      },
+      {
+        "path": "apps/web/src/features/tasks/task-dialog.tsx",
+        "label": "TaskDialog"
+      }
+    ]
   },
   {
     "id": "workspace-tasks-item",
@@ -1145,13 +1164,13 @@
     "workspace": "calendar",
     "name": "Day preview",
     "definition": "Shows scheduled events and opens the event editor.",
-    "how": "Scan the timeline and choose New event to enter a time and calendar.",
+    "how": "Scan the timeline and choose Create event to enter a time and calendar.",
     "useWhen": "Checking how event creation fits into the day view.",
     "chooseInstead": "Use Date jump to review a different date.",
     "sources": [
       {
-        "path": "docs/design/library/stories/workspace-preview.jsx",
-        "label": "WorkspacePreview"
+        "path": "apps/web/src/app.tsx",
+        "label": "CalendarPage"
       }
     ]
   },
@@ -1316,8 +1335,8 @@
     "chooseInstead": "Use a transaction summary for the status and amount of one purchase.",
     "sources": [
       {
-        "path": "docs/design/library/stories/workspace-preview.jsx",
-        "label": "WorkspacePreview"
+        "path": "apps/web/src/features/finances/spending-page.tsx",
+        "label": "FinanceSpendingPage"
       }
     ]
   },

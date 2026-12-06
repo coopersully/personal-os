@@ -7,6 +7,10 @@
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
   --accent-foreground: var(--foreground);
+  --input-surface: var(--secondary);
+  --input-surface-hover: var(--accent);
+  --input-placeholder: var(--muted-foreground);
+  --border-strong: var(--ring);
   --ui-muted: var(--muted);
   --control-hover-background: var(--accent);
   --selection: var(--accent);

@@ -1,17 +1,34 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-nohmi-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>nohmi brand kit</title>
+<style>@import url("library/components.css") layer(kit);.brand-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin-bottom:1rem}
+.brand-pair figure {margin:0}
+.brand-pair figcaption {display:block;font-size:.875rem;padding:.5rem 0;color:var(--foreground)}
+.pose-example,.crop-example {background:var(--muted);height:8rem;border-radius:.5rem;overflow:hidden;display:grid;place-items:center}
+.pose-example img {height:100%;max-height:8rem;width:100%;object-fit:contain}
+.pose-example .round-portrait {border-radius:50%;width:4rem;height:4rem;background:var(--card)}
+.crop-example img {width:100%;height:100%;object-fit:cover;min-height:0}
+.crop-example.detail img {transform:scale(1.85);transform-origin:55% 45%}
+.copy-comparison {display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:.5rem 1rem;margin:0 0 1rem}
+.copy-comparison dt {color:var(--muted-foreground)}
+.copy-comparison dd {margin:0}
+</style>
 <link rel="stylesheet" href="brand-assets/shadcn-themes.css">
+<link rel="stylesheet" href="library/kit-controls.css">
 <style>
 @font-face { font-family: Geist; src: url("../../apps/web/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"); font-weight: 100 900; font-display: swap }
-:root { --ink: #18181b; --paper: #fafafa; --line: #d9d9d9; --quiet: #57575b; --wash: #efefed; color-scheme: light }
+:root { --ink: var(--foreground); --paper: var(--background); --line: var(--border); --quiet: var(--muted-foreground); --wash: var(--secondary) }
+html:not([data-nohmi-theme="light"]) header img, html:not([data-nohmi-theme="light"]) .identity :is(.word,.word-alone) { filter: brightness(0) invert(1) }
+.launcher .stage,.product .app-bar,.layers a:not(.reverse) { color: #202020 }
 * { box-sizing: border-box }
-body { margin: auto; max-width: 76rem; padding: 0 clamp(1rem,5vw,4rem) 5rem; background: var(--paper); color: var(--ink); font: 1rem/1.5 Geist,system-ui,sans-serif }
+.kit-document { margin: auto; max-width: 76rem; padding: 0 clamp(1rem,5vw,4rem) 5rem }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 Geist,system-ui,sans-serif }
 h1,h2,h3,p,figure,fieldset,blockquote { margin: 0 }
 a { color: inherit; text-underline-offset: .2em }
+a:is([href^="https://"], [href^="http://"]) { text-decoration: underline }
 header,nav,.row,.signature,.asset-links { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap }
 header { min-height: 4.5rem; justify-content: space-between; border-bottom: 1px solid var(--line) }
 header img { display: block; width: 4rem }
@@ -44,7 +61,6 @@ figcaption { display: flex; gap: .5rem; justify-content: space-between; padding-
 .layers img { height:2rem; max-width:100% }
 .layers .reverse { background:#252527; color:white }
 .photo-controls { margin:1rem 0; display:flex; align-items:center; flex-wrap:wrap; gap:.6rem }
-.photo-controls select { font:inherit; color:inherit; background:var(--paper); padding:.45rem; min-height:44px; border:1px solid var(--line); border-radius:.4rem }
 @media(max-width:40rem) { .photo-grid,.applications { grid-template-columns:1fr } .layers { grid-template-columns:1fr 1fr } }
 .product .stage { padding: 1.25rem; flex-direction: column; justify-content: center }
 .app-bar { padding: .9rem 1rem; background: white; display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-bottom: 1px solid var(--line) }
@@ -54,7 +70,7 @@ figcaption { display: flex; gap: .5rem; justify-content: space-between; padding-
 .launcher .app { text-align: center; font-size: .85rem; font-weight: 550 }
 .launcher .icon { margin: 0 auto .35rem; height: 3.5rem }
 .info { border-top: 1px solid var(--line); padding-top: 1.5rem }
-details { padding: .75rem 0; border-bottom: 1px solid var(--line) }
+details, [data-slot="collapsible"] { padding: .75rem 0; border-bottom: 1px solid var(--line) }
 summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 .copy-list { margin: 0 0 1rem; padding: 0; list-style: none }
 .copy-list li { margin: .55rem 0 }
@@ -67,7 +83,7 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 .palette { background:var(--background);color:var(--foreground);padding:clamp(.85rem,2vw,1.5rem);border-radius:.65rem }
 .palette h3 { font-size:1.25rem;letter-spacing:-.035em }
 .palette small,.preview-meta { color:var(--muted-foreground) }
-.palette details { border:0;padding:0 }
+.palette details, .palette [data-slot="collapsible"] { border:0;padding:0 }
 .tasks-frame { width:100%;height:19rem;display:block;border:0;margin:1rem 0;background:var(--background); }
 .product .tasks-frame { margin:0 }
 .product .app-bar { background:#f6f5f1;border:0;padding:1rem 1rem 0 }
@@ -80,9 +96,6 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 .palette :focus-visible { outline:2px solid var(--ring) }
 .swatches { display:flex;overflow:hidden;border:1px solid var(--border);border-radius:4px }
 .swatches i { flex:1;height:1rem }
-.colors { margin-top:.45rem }
-.colors dl { font-size:.8rem;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem;margin:0 }
-.colors dd { margin:0;font-variant-numeric:tabular-nums }
 @media(max-width:50rem) { .palette-grid { grid-template-columns:1fr } }
 .agent-controls > div {display:flex;align-items:center;gap:.5rem}
 .agent-gallery {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem}
@@ -100,14 +113,16 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 @media(max-width:42rem){.agent-gallery{gap:.45rem}.agent-stage{height:9rem}.agent-gallery figcaption a{display:block}.agent-material{align-items:flex-start}#agent-examples{height:48rem}}
 </style>
 </head>
-<body>
+<body data-brand-kit>
+<div class="kit-document">
 <header><img src="brand-assets/wordmark-baskervville.svg" alt="nohmi"><nav aria-label="brand resources"><a href="#applications">applications</a><a href="#agents">agents</a><a href="#photography">photography</a><a href="#themes">themes</a><a href="#copy">voice</a><a href="design-kit.html">design kit</a></nav></header>
 <main>
 <h1>Brand kit</h1>
+<label>Kit theme <select id="kit-theme"><option value="light">Paper</option><option value="mid">Stone</option><option value="dark">Graphite</option></select></label>
 <div class="identity">
-<figure><div class="frame tone"><span class="signature"><img class="icon " src="../../apps/web/public/icon.svg" alt=""><img class="word" src="brand-assets/wordmark-baskervville.svg" alt="nohmi"></span></div><figcaption>horizontal lockup <a href="brand-assets/lockup.svg" download aria-label="download horizontal lockup as SVG">SVG</a></figcaption></figure>
-<figure><div class="frame tone"><img class="word-alone" src="brand-assets/wordmark-baskervville.svg" alt="nohmi wordmark"></div><figcaption>wordmark <a href="brand-assets/wordmark-baskervville.svg" download aria-label="download wordmark as SVG">SVG</a></figcaption></figure>
-<figure><div class="frame tone"><img class="icon-alone " src="../../apps/web/public/icon.svg" alt="nohmi app icon"></div><figcaption>app icon <a href="../../apps/web/public/icon.svg" download aria-label="download app icon as SVG">SVG</a></figcaption></figure>
+<figure><div class="frame tone"><span class="signature"><img class="icon " src="../../apps/web/public/icon.svg" alt=""><img class="word" src="brand-assets/wordmark-baskervville.svg" alt="nohmi"></span></div><figcaption>Entry point · lockup <a href="brand-assets/lockup.svg" download aria-label="download horizontal lockup as SVG">SVG</a></figcaption></figure>
+<figure><div class="frame tone"><img class="word-alone" src="brand-assets/wordmark-baskervville.svg" alt="nohmi wordmark"></div><figcaption>Masthead · wordmark <a href="brand-assets/wordmark-baskervville.svg" download aria-label="download wordmark as SVG">SVG</a></figcaption></figure>
+<figure><div class="frame tone"><img class="icon-alone " src="../../apps/web/public/icon.svg" alt="nohmi app icon"></div><figcaption>Launcher · app icon <a href="../../apps/web/public/icon.svg" download aria-label="download app icon as SVG">SVG</a></figcaption></figure>
 </div>
 
 <section id="agents" aria-labelledby="agent-heading"><div class="section-heading"><h2 id="agent-heading">Agent figures</h2><p>For agents people create or connect.</p></div>
@@ -125,7 +140,7 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 </div><iframe id="agent-examples" title="Interactive agent profile, connection picker and activity" src="library/preview.html?theme=light#workspace-agents-portraits"></iframe></div>
 <details><summary>Material and assets</summary><div class="agent-material"><img src="brand-assets/agents/walnut-tile.png" width="80" height="80" alt="Seamless walnut grain"><div><strong>Walnut</strong><p>Repeat along the length of each piece. Use the same finish in every theme.</p><div class="asset-links"><a href="brand-assets/agents/walnut-tile.png" download>Texture tile</a><a href="brand-assets/agents/lay-figure.blend" download>Blender model</a></div></div></div>
 <div class="agent-material"><img src="brand-assets/agents/lay-figure-flat.svg" width="48" height="76" alt=""><div><strong>Small sizes</strong><p>Use the flat figure in diagrams. Use a monochrome portrait below 32 px.</p><div class="asset-links"><a href="brand-assets/agents/lay-figure-flat.svg" download>Flat SVG</a><a href="brand-assets/agents/portrait-outline.svg" download>Outline SVG</a><a href="brand-assets/agents/portrait-solid.svg" download>Solid SVG</a></div></div></div></details>
-<details><summary>Placement and posing</summary><p class="copy-entry">Keep one pose per agent across its profile, picker and activity. Use the square portrait beside a name and the full figure when there is room for the gesture. An agent’s permanent avatar seed assigns its portrait automatically. Use text for access and activity.</p><a href="brand-kit.md#agent-figures">Full usage standards</a></details></section>
+<details><summary>Placement and posing</summary><div class="brand-pair"><figure><div class="pose-example"><img class="round-portrait" src="../../apps/web/public/brand/agents/portrait-greet.png" alt="Rowan waving"></div><figcaption>Profile, picker and activity</figcaption></figure><figure><div class="pose-example"><img src="brand-assets/agents/lay-figure-greet.png" alt="The same waving pose, shown in full"></div><figcaption>Large illustration</figcaption></figure></div><p class="copy-entry">Keep one pose per agent across its profile, picker and activity. Use the square portrait beside a name and the full figure when there is room for the gesture. An agent’s permanent avatar seed assigns its portrait automatically. Use text for access and activity.</p><a href="brand-kit.md#agent-figures">Full usage standards</a></details></section>
 <section id="applications"><div class="section-heading"><h2>Applications</h2><p>one mark across three surfaces</p></div>
 <div class="photo-controls"><label for="scene">cover photograph</label>
 <select id="scene"><option value="bicycle">The ride home</option><option value="pottery">At the wheel</option><option value="reading">Another chapter</option></select></div>
@@ -138,6 +153,11 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 <details><summary>artwork and placement</summary><p class="copy-entry">Use the wordmark where the name should lead. Pair it with the tile at an entry point, or use the tile alone in a launcher. Align their centers and leave a quarter tile between them. Baskervville Italic is the production lettering. Keep the n centered on its 512-unit canvas when stacking the letter and tile. Use the reverse wordmark on dark material.</p><div class="asset-links"><a href="../../apps/web/public/icon-maskable.svg" download>production full-bleed app icon</a><a href="brand-kit.md">production guidance</a></div></details>
 </section>
 
+<section class="info" id="workspace-composition"><div class="section-heading"><h2>Workspace stories</h2></div>
+<dl class="copy-comparison"><dt>Workspace</dt><dd>Place the colored workspace tile and title at the top left. Match the tile to the first line. Put the guide at the bottom right.</dd>
+<dt>Agent</dt><dd>Center the agent and message together. Refer to a detail visible in the preview.</dd>
+<dt>Preview</dt><dd>Center the working screen in its device. On mobile, finish one workspace before the next.</dd></dl>
+<p>Use secondary surfaces, narrow page-colored gutters and rounded outer corners. <a href="design-kit.html#workspace-rows">Layout and review checks</a></p></section>
 <section id="layers"><div class="section-heading"><h2>Artwork layers</h2></div>
 <p class="section-intro">The tile and white n share a canvas. Stack them at the same size. For editorial work, place the wordmark in the margin and keep the photograph and headline independently editable.</p>
 <div class="layers">
@@ -151,48 +171,50 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 <figure><img loading="lazy" src="brand-assets/photos/bicycle.webp" style="object-position:50% 78%" alt="A bicycle beside a sunlit wall, with a person’s shadow on the plaster."><figcaption><h3>The ride home</h3><p>Use the long shadow and worn brick for a story about having time to take the long way.</p><a href="https://www.pexels.com/photo/bicycle-leaning-against-the-wall-15522419/">Annaëlle Quionquion · Pexels</a></figcaption></figure>
 <figure><img loading="lazy" src="brand-assets/photos/pottery.webp" alt="Clay-covered hands working the rim of a pot."><figcaption><h3>At the wheel</h3><p>For a story about practice, stay close enough to see the pressure of fingers on the rim.</p><a href="https://www.pexels.com/photo/person-molding-pot-2156063/">Quang Nguyen Vinh · Pexels</a></figcaption></figure>
 <figure><img loading="lazy" src="brand-assets/photos/reading.webp" alt="A glass of tea in front of an open book by a window."><figcaption><h3>Another chapter</h3><p>For a quieter opening, leave the foreground uncluttered. The glass and the open page carry the story.</p><a href="https://www.pexels.com/photo/a-book-and-a-glass-of-tea-on-a-wooden-table-7649786/">Biferyal · Pexels</a></figcaption></figure>
-</div><details><summary>shooting and cropping</summary><p class="copy-entry">Shoot at the height of the activity. Use available light, keep color close to the scene, and frame one recognizable gesture. Crop around the wheel, the fingertips or the page edge. If a headline would cover that detail, give it a paper panel. Keep each photograph’s credit with its source. <a href="https://www.pexels.com/license/">Pexels license</a></p></details></section>
+</div><details><summary>shooting and cropping</summary><div class="brand-pair"><figure><div class="crop-example"><img src="brand-assets/photos/pottery.webp" alt="Hands working clay at the wheel"></div><figcaption>Keep the setting</figcaption></figure><figure><div class="crop-example detail"><img src="brand-assets/photos/pottery.webp" alt="Closer view of fingers shaping the rim"></div><figcaption>Keep the gesture</figcaption></figure></div><p class="copy-entry">Shoot at the height of the activity. Use available light, keep color close to the scene, and frame one recognizable gesture. Crop around the wheel, the fingertips or the page edge. If a headline would cover that detail, give it a paper panel. Keep each photograph’s credit with its source. <a href="https://www.pexels.com/license/">Pexels license</a></p></details></section>
 <section id="themes"><div class="section-heading"><h2>Theme palettes</h2><a href="brand-assets/shadcn-themes.css" download>download shadcn CSS</a></div>
 <p class="section-intro">Paper keeps long views bright. Stone layers neutral gray surfaces with soft white text. Graphite uses pale text on a charcoal surface. Reserve color for focus, state, and data.</p>
 
 <div class="photo-controls"><label>Workspace <select data-workspace-picker><option value="tasks-preview">Tasks</option><option value="mail-preview">Mail</option><option value="calendar-preview">Calendar</option><option value="finances-preview">Finances</option></select></label></div>
 <div class="palette-grid"><article data-nohmi-theme="light" class="palette"><h3>Paper</h3><small>light · #F6F5F1</small>
 <iframe class="tasks-frame" src="library/preview.html?theme=light#workspace-tasks-preview" title="Tasks in Paper"></iframe>
-<div class="swatches" aria-hidden="true"><i style="background:var(--background)"></i><i style="background:var(--card)"></i><i style="background:var(--muted)"></i><i style="background:var(--accent)"></i><i style="background:var(--primary)"></i><i style="background:var(--ring)"></i><i style="background:var(--destructive)"></i></div>
-<details class="colors"><summary>color values</summary><dl></dl></details><a class="theme-library" href="design-kit.html?theme=light#components">explore components</a></article><article data-nohmi-theme="mid" class="palette"><h3>Stone</h3><small>mid · #3F3F3F</small>
+<div class="palette-strip"><div class="swatches" aria-hidden="true"><i style="background:var(--background)"></i><i style="background:var(--card)"></i><i style="background:var(--muted)"></i><i style="background:var(--accent)"></i><i style="background:var(--primary)"></i><i style="background:var(--ring)"></i><i style="background:var(--destructive)"></i></div>
+<div data-color-values></div></div><a class="theme-library" href="design-kit.html?theme=light#components">Explore components</a></article><article data-nohmi-theme="mid" class="palette"><h3>Stone</h3><small>mid · #3F3F3F</small>
 <iframe class="tasks-frame" src="library/preview.html?theme=mid#workspace-tasks-preview" title="Tasks in Stone"></iframe>
-<div class="swatches" aria-hidden="true"><i style="background:var(--background)"></i><i style="background:var(--card)"></i><i style="background:var(--muted)"></i><i style="background:var(--accent)"></i><i style="background:var(--primary)"></i><i style="background:var(--ring)"></i><i style="background:var(--destructive)"></i></div>
-<details class="colors"><summary>color values</summary><dl></dl></details><a class="theme-library" href="design-kit.html?theme=mid#components">explore components</a></article><article data-nohmi-theme="dark" class="palette"><h3>Graphite</h3><small>dark · #20211F</small>
+<div class="palette-strip"><div class="swatches" aria-hidden="true"><i style="background:var(--background)"></i><i style="background:var(--card)"></i><i style="background:var(--muted)"></i><i style="background:var(--accent)"></i><i style="background:var(--primary)"></i><i style="background:var(--ring)"></i><i style="background:var(--destructive)"></i></div>
+<div data-color-values></div></div><a class="theme-library" href="design-kit.html?theme=mid#components">Explore components</a></article><article data-nohmi-theme="dark" class="palette"><h3>Graphite</h3><small>dark · #20211F</small>
 <iframe class="tasks-frame" src="library/preview.html?theme=dark#workspace-tasks-preview" title="Tasks in Graphite"></iframe>
-<div class="swatches" aria-hidden="true"><i style="background:var(--background)"></i><i style="background:var(--card)"></i><i style="background:var(--muted)"></i><i style="background:var(--accent)"></i><i style="background:var(--primary)"></i><i style="background:var(--ring)"></i><i style="background:var(--destructive)"></i></div>
-<details class="colors"><summary>color values</summary><dl></dl></details><a class="theme-library" href="design-kit.html?theme=dark#components">explore components</a></article></div><details><summary>using the tokens</summary><p class="copy-entry">Import the stylesheet after your shadcn base colors. Set <code>data-nohmi-theme</code> to <code>light</code>, <code>mid</code>, or <code>dark</code> on the root that owns the controls and their overlays. Apply the shadcn <code>dark</code> class for Stone and Graphite. Use foreground pairs for text, input for control boundaries, and border for quiet dividers. Chart colors distinguish series; keep a label or symbol for each.</p></details>
+<div class="palette-strip"><div class="swatches" aria-hidden="true"><i style="background:var(--background)"></i><i style="background:var(--card)"></i><i style="background:var(--muted)"></i><i style="background:var(--accent)"></i><i style="background:var(--primary)"></i><i style="background:var(--ring)"></i><i style="background:var(--destructive)"></i></div>
+<div data-color-values></div></div><a class="theme-library" href="design-kit.html?theme=dark#components">Explore components</a></article></div><details data-inspect><summary>Using the tokens</summary><p class="copy-entry">Import the stylesheet after your shadcn base colors. Set <code>data-nohmi-theme</code> to <code>light</code>, <code>mid</code>, or <code>dark</code> on the root that owns the controls and their overlays. Apply the shadcn <code>dark</code> class for Stone and Graphite. Use foreground pairs for text, input for control boundaries, and border for quiet dividers. Chart colors distinguish series; keep a label or symbol for each.</p></details>
 <div class="standards" id="component-standards">
-<div class="section-heading"><h3>Component standards</h3><a href="design-kit.html#components">full component library</a></div>
+<div class="section-heading"><h3>Component standards</h3><a class="theme-library" href="design-kit.html#components">Component library</a></div>
 <dl>
 <div><dt>group related work</dt><dd>Use a <a href="design-kit.html#workspace-tasks-item">task row</a> for each task. Wrap a list in one <a href="design-kit.html#component-card">card</a> when it has its own heading and action. Use a <a href="design-kit.html#component-table">table</a> when people compare the same fields across records.</dd></div>
 <div><dt>choose an action</dt><dd>Give the next step one primary <a href="design-kit.html#component-button">button</a>. Give alternatives like “cancel” a quieter button. Use a link to go somewhere.</dd></div>
 <div><dt>make a choice</dt><dd>Use a <a href="design-kit.html#component-checkbox">checkbox</a> for independent selections or task completion. Use a <a href="design-kit.html#component-switch">switch</a> for a setting that takes effect immediately. Use <a href="design-kit.html#component-radio-group">radio buttons</a> when seeing the choices together helps, or a <a href="design-kit.html#component-native-select">select</a> for a familiar list.</dd></div>
 <div><dt>collect a value</dt><dd>Keep a visible label above each <a href="design-kit.html#component-input">input</a>. Use a <a href="design-kit.html#component-textarea">text area</a> for several lines. Put the correction beside the field.</dd></div>
-<div><dt>reveal more</dt><dd>Expand a <a href="design-kit.html#component-collapsible">section</a> for optional details. Use a <a href="design-kit.html#component-popover">popover</a> for a small anchored choice, a <a href="design-kit.html#component-sheet">sheet</a> for a longer edit, and a <a href="design-kit.html#component-dialog">dialog</a> for a decision that must be resolved before continuing.</dd></div>
+<div><dt>reveal more</dt><dd>Keep the decision and its consequences visible. Open optional detail in a dialog or mobile drawer. Give a collection its own page. Use an accordion only when browsing a list of peer headings is the task.</dd></div>
+<div><dt>inspect a property</dt><dd>Put reference beside its subject. Show the real swatch, crop or wording. Keep comparable examples together with their labels and exact values. <a href="design-kit.html#disclosure-placement">Disclosure rules</a></dd></div>
 <div><dt>show state</dt><dd>Use a <a href="design-kit.html#component-badge">badge</a> for a compact count or status. Keep due dates as plain text. Use an <a href="design-kit.html#component-empty">empty state</a> when a list has no records. In the app, report discrete action outcomes with <a href="design-kit.html#component-sonner">Sonner</a> and keep successful background saves silent.</dd></div>
 </dl></div></section>
+<section class="info" id="product-explanation"><div class="section-heading"><h2>Product introductions</h2></div><p>Name the product’s job, show a familiar workflow, then explain what the person decides. Place access requirements beside the invitation. Group footer destinations under quiet headings with aligned labels and a full clickable row.</p><a href="design-kit.html#interaction-states">Control states and review checks</a></section>
 <section class="info" id="copy"><div class="section-heading"><h2>Brand voice</h2></div>
 <p class="section-intro">Say what happened or what to do next. Keep the detail that changes the decision.</p>
-<details open id="casing"><summary>when to capitalize</summary>
+<div class="voice-guidance" id="casing"><h3>when to capitalize</h3>
 <div class="copy-entry"><h3>identity</h3><p>Always write <strong>nohmi</strong> and <strong>a little less to keep in your head.</strong> exactly as shown, including at the start of a sentence.</p></div>
 <div class="copy-entry"><h3>everyday interface</h3><p>Default to lowercase for navigation, short buttons, field labels, metadata, and captions: “photography”, “review draft”, “end date”.</p></div>
 <div class="copy-entry"><h3>titles and sentences</h3><p>Use sentence case for a document title, a major editorial section, or a named photo: “Brand kit”, “Brand voice”, “The ride home”. Write full instructions, questions, and errors as sentences: “Send this draft to Maya?”</p></div>
 <div class="copy-entry"><h3>names and terms</h3><p>Use Tasks, Mail, Calendar and Finances for workspace names. Use lowercase for ordinary nouns, as in “two tasks due.” Keep the supplied spelling in every context: “connect Google Calendar”, “download SVG”, “Baskervville Italic”. Preserve user-entered names. Write casing into the label so its accessible name matches.</p></div>
-</details>
-<details open><summary>writing by surface</summary>
+</div>
+<div class="voice-guidance"><h3>writing by surface</h3>
 <div class="copy-entry"><h3>buttons and links</h3><p>“review draft” opens it. “send email” sends it. A link names its destination, such as “account settings.”</p></div>
 <div class="copy-entry"><h3>forms</h3><p>Label the value: “end date.” Add a hint only for a real constraint. If the dates conflict, say “Choose an end date after March 8.”</p></div>
 <div class="copy-entry"><h3>confirmations</h3><p>“Send this draft to Maya?” Give the choices “send email” and “keep editing.” Name the recipient before the decision.</p></div>
 <div class="copy-entry"><h3>errors</h3><p>“Changes couldn’t be saved.” Offer “try again” when retry is available. If the cause is known, give the fix: “Reconnect your calendar to see new events.”</p></div>
 <div class="copy-entry"><h3>status and empty states</h3><p>“Draft ready” means there’s something to review. Use “Email sent” after delivery is confirmed. For a filtered list, “No matching tasks” pairs with “clear filters.”</p></div>
 <div class="copy-entry"><h3>campaigns</h3><p>“a little less to keep in your head.” Use the line once. Follow it with what the product does.</p></div>
-</details>
-<details><summary>editing test</summary><p class="copy-entry">Read the heading and button together. Can you predict what one click will do? Delete the helper sentence. Bring it back only if someone loses a choice, consequence, constraint, or recovery step.</p></details>
+</div>
+<details><summary>editing test</summary><dl class="copy-comparison"><dt>Before</dt><dd>Proceed to review your draft</dd><dt>After</dt><dd>review draft</dd></dl><p class="copy-entry">Read the heading and button together. Can you predict what one click will do? Delete the helper sentence. Bring it back only if someone loses a choice, consequence, constraint, or recovery step.</p></details>
 <details><summary>writing references</summary><p class="copy-entry">Apple adapts tone to the stakes. GOV.UK labels buttons by their actual effect and gives a specific correction for each field error.</p><div class="asset-links"><a href="https://developer.apple.com/design/human-interface-guidelines/writing">Apple · Writing</a><a href="https://design-system.service.gov.uk/components/button/">GOV.UK · Buttons</a><a href="https://design-system.service.gov.uk/components/error-message/">GOV.UK · Errors</a></div></details>
 <details><summary>brand lines</summary>
 <div class="copy-entry"><h3>category</h3><p>a personal harness.</p></div>
@@ -200,15 +222,16 @@ summary { cursor: pointer; padding: .55rem 0; font-weight: 550 }
 <div class="copy-entry"><h3>campaign line</h3><p>a little less to keep in your head.</p></div>
 <div class="copy-entry"><h3>other lines</h3><ul class="copy-list"><li>make room for what’s next.</li><li>from inbox to next step.</li></ul></div>
 </details>
-<details open><summary>short descriptions</summary>
+<div class="voice-guidance"><h3>short descriptions</h3>
 <div class="copy-entry"><h3>profile or directory</h3><p>Mail, tasks, events, and finances in one place.</p></div>
 <div class="copy-entry"><h3>agent introduction</h3><p>A personal workspace for you and the agents you authorize.</p></div>
-</details>
-<details open><summary>long descriptions</summary>
+</div>
+<div class="voice-guidance"><h3>long descriptions</h3>
 <div class="copy-entry"><h3>about page</h3><p>nohmi brings your mail, tasks, calendar, and finances together. When an email changes your plans, check your schedule and add a task.</p></div>
 <div class="copy-entry"><h3>explaining the personal harness</h3><p>nohmi gives you and your agents a shared workspace. You choose which accounts to connect, what an agent can access, and what to handle yourself.</p></div>
-</details></section>
-</main>
+</div></section>
+</main></div>
+<script src="library/specimens.js"></script>
 <script>
 window.addEventListener("message", event => {
   const height = event.data?.nohmiPreviewHeight;
@@ -216,18 +239,18 @@ window.addEventListener("message", event => {
   const frame = [...document.querySelectorAll(".tasks-frame")].find(frame => frame.contentWindow === event.source);
   if (frame) frame.style.height = Math.max(160,height) + "px";
 });
-for (const panel of document.querySelectorAll(".palette")) {
-  const values = panel.querySelector("dl");
-  const style = getComputedStyle(panel);
-  for (const token of ["background", "foreground", "card", "primary", "primary-foreground", "muted", "muted-foreground", "accent", "border", "input", "ring", "destructive", "destructive-foreground", "chart-1", "chart-2", "chart-3", "chart-4", "chart-5"]) {
-    const term = document.createElement("dt");
-    term.textContent = token;
-    const color = document.createElement("dd");
-    color.textContent = style.getPropertyValue("--" + token).trim().toUpperCase();
-    values.append(term, color);
-  }
+const pickerById = id => window.kitPickers.find(picker => picker.id === id);
+const kitTheme = pickerById("kit-theme");
+function applyKitTheme(value) {
+  document.documentElement.dataset.nohmiTheme = value;
+  document.documentElement.classList.toggle("dark", value !== "light");
+  kitTheme.value = value;
 }
-const scene = document.querySelector("#scene");
+const initialTheme = new URLSearchParams(location.search).get("theme");
+applyKitTheme(["mid", "dark"].includes(initialTheme) ? initialTheme : "light");
+kitTheme.addEventListener("change", () => applyKitTheme(kitTheme.value));
+const workspaces = window.kitPickers.filter(picker => picker.hasAttribute("data-workspace-picker"));
+const scene = pickerById("scene");
 const descriptions = {
   bicycle: "A bicycle rests against a sunlit wall.",
   pottery: "A potter shapes the rim of a clay vessel.",
@@ -242,11 +265,11 @@ function showCover() {
 }
 scene.addEventListener("change", showCover);
 window.addEventListener("pageshow", showCover);
-for (const picker of document.querySelectorAll("[data-workspace-picker]")) {
+for (const picker of workspaces) {
   picker.addEventListener("change", () => {
     const name = picker.selectedOptions[0].text;
     document.querySelector("#workspace-caption").textContent = name + " workspace";
-    for (const other of document.querySelectorAll("[data-workspace-picker]")) other.value = picker.value;
+    for (const other of workspaces) other.value = picker.value;
     for (const frame of document.querySelectorAll(".tasks-frame")) {
       const url = new URL(frame.src);
       url.hash = "workspace-" + picker.value;
@@ -256,13 +279,13 @@ for (const picker of document.querySelectorAll("[data-workspace-picker]")) {
     }
   });
 }
-document.querySelector("#agent-surface").addEventListener("change", event => {
+pickerById("agent-surface").addEventListener("change", event => {
   document.querySelector("#agent-art").dataset.nohmiTheme = event.target.value;
   document.querySelector("#agent-examples").contentWindow.postMessage({nohmiPreviewTheme:event.target.value},"*");
 });
-document.querySelector("#agent-crop").addEventListener("change",event=>{document.querySelector("#agent-art").dataset.crop=event.target.value});
+pickerById("agent-crop").addEventListener("change",event=>{document.querySelector("#agent-art").dataset.crop=event.target.value});
 const agentFrame = document.querySelector("#agent-examples");
-agentFrame.addEventListener("load",()=>agentFrame.contentWindow.postMessage({nohmiPreviewTheme:document.querySelector("#agent-surface").value},"*"));
+agentFrame.addEventListener("load",()=>agentFrame.contentWindow.postMessage({nohmiPreviewTheme:pickerById("agent-surface").value},"*"));
 window.addEventListener("message", event=>{
   if(event.source===agentFrame.contentWindow && Number.isFinite(event.data?.nohmiPreviewHeight))
     agentFrame.style.height=Math.max(320,event.data.nohmiPreviewHeight+2)+"px";

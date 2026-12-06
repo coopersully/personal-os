@@ -40,6 +40,13 @@ their viewport; independently verify card/footer bounds after entrance animation
 - Treat implementation and automated tests as behavior evidence, not as proof
   of comprehension, visual quality, or user validation.
 
+For contextual reference, apply [the inspection and comparison checks](../../../docs/design/system.md#contextual-references). Verify the trigger, sample, exact value and return path in each theme.
+
+For progressive disclosure, use “Choosing a disclosure surface” in
+`docs/design/system.md`. State what the user needs to decide before choosing a
+component. Check the longest detail on desktop and mobile, the stability of the
+originating view, and keyboard focus or Back on return.
+
 ## Structure feature work
 
 For a browser change, match the exact URL and query string to the local and release columns

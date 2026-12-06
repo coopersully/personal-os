@@ -151,8 +151,8 @@
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line);
-  --input-surface: color-mix(in oklab, var(--input) 60%, var(--background));
-  --input-surface-hover: color-mix(in oklab, var(--input) 80%, var(--background));
+  --input-surface: var(--surface-subtle);
+  --input-surface-hover: var(--control-hover-background);
   --input-placeholder: #646464;
   --ring: var(--primary);
   --chart-1: var(--content-primary);
@@ -196,12 +196,13 @@ textarea {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: none;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  border-color: var(--border-strong);
+  border-color: var(--ring);
   outline: none;
 }
 /* Browser autofill forces its own background. Repaint it with the same flat
@@ -218,7 +219,7 @@ input:is(:autofill, :-webkit-autofill) {
   }
 }
 input:is(:autofill, :-webkit-autofill):focus-visible {
-  --autofill-surface: var(--selection);
+  --autofill-surface: var(--input-surface);
 }
 /* In an InputGroup, the parent owns the entire fill, including the addon. */
 input[data-slot="input-group-control"]:is(:autofill, :-webkit-autofill) {
@@ -239,6 +240,18 @@ p {
   position: absolute;
   white-space: nowrap;
   width: 1px;
+}
+.title-with-icon {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35em;
+}
+.title-with-icon > svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  margin-block-start: calc((1lh - 1em) / 2);
+  font: inherit;
 }
 .skip-link {
   background: var(--night);
@@ -312,8 +325,11 @@ p {
   cursor: pointer;
   font-size: 13px;
   padding: 6px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  border-radius: var(--radius);
+}
+.text-button:is(:hover, :focus-visible) {
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 .badge {
   align-items: center;
@@ -378,7 +394,7 @@ p {
   color: var(--inverse-content);
 }
 .eyebrow {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-family: "DM Mono", monospace;
   font-size: 10px;
   letter-spacing: 0.13em;
@@ -500,27 +516,34 @@ p {
   border-color: var(--border-strong);
 }
 .field > span {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 600;
 }
 .field input,
 .field select,
 .field textarea {
-  background: var(--surface-muted);
+  background: var(--input-surface);
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
-  color: var(--ink);
+  color: var(--foreground);
   min-height: 44px;
   padding: 10px 12px;
   width: 100%;
+}
+.field :is(input, select, textarea):enabled:hover {
+  background: var(--input-surface-hover);
+}
+.field :is(input, select, textarea):focus-visible {
+  background: var(--input-surface);
+  border-color: var(--ring);
 }
 .field textarea {
   resize: vertical;
 }
 .field-help {
-  color: var(--muted);
-  font-size: 9px;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 .field input[type="color"] {
@@ -858,6 +881,15 @@ p {
 .workspace-navigation-item[data-workspace="finances"] {
   --workspace-icon-accent: var(--workspace-finances-accent);
   --workspace-icon-fill: var(--workspace-finances-fill);
+}
+.workspace-icon[data-size="title"] {
+  width: 1em;
+  height: 1em;
+  margin-block-start: calc((1lh - 1em) / 2);
+}
+.workspace-icon[data-size="title"] > svg {
+  width: 50%;
+  height: 50%;
 }
 .workspace-icon[data-size="sm"] {
   border-radius: var(--radius-md);
@@ -2088,7 +2120,7 @@ p {
   align-items: center;
   align-self: stretch;
 }
-.task-workspace-row[data-priority="high"] {
+.task-workspace-row[data-priority="high"]:not([data-selected="true"]) {
   background: color-mix(in srgb, var(--card) 80%, var(--status-warning-surface));
 }
 .today-commitments__pagination {
@@ -2272,7 +2304,7 @@ p {
 }
 .today-now-section > .eyebrow,
 .today-next > .eyebrow {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-family: "DM Mono", monospace;
   font-size: 9px;
   letter-spacing: 0.1em;
@@ -3390,6 +3422,12 @@ p {
   line-height: 1;
   z-index: 2;
 }
+.week-all-day-event:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--calendar-color) 48%, var(--surface-raised));
+}
+:is(.week-all-day-event, .calendar-timeline-event):focus-visible {
+  outline-offset: -2px;
+}
 .week-all-day-event > span {
   min-width: 0;
   overflow: hidden;
@@ -3839,15 +3877,21 @@ p {
   text-align: left;
   width: 100%;
 }
-.mail-thread-row:hover {
-  background: var(--card);
+.mail-thread-row:is(:hover, :focus-visible),
+.mail-thread-row.is-active {
+  background: var(--selection);
+  color: var(--selection-foreground);
+}
+.mail-thread-row:focus-visible {
+  outline-offset: -2px;
 }
 .mail-thread-row.is-active {
-  background: var(--card);
+  border-inline-start: 3px solid var(--ring);
+  padding-inline-start: 13px;
 }
 .mail-thread-row__sender,
 .mail-thread-row time {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 11px;
 }
 .mail-thread-row__sender {
@@ -3885,7 +3929,7 @@ p {
   font-size: 13px;
 }
 .mail-thread-row__snippet {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 11px;
 }
 .mail-thread-row__meta {
@@ -4149,9 +4193,8 @@ p {
 .mail-reader__contact-trigger:hover,
 .mail-reader__contact-trigger:focus-visible {
   color: var(--content-primary);
-  outline: none;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+  background: var(--accent);
+  border-radius: var(--radius);
 }
 .mail-reader__contact-card {
   align-items: center;
@@ -4279,7 +4322,7 @@ p {
   padding: 1rem;
 }
 .mail-floating-compose__footer > span {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.75rem;
 }
 .mail-floating-compose__footer [data-responsive-slot="actions"] {
@@ -4299,7 +4342,7 @@ p {
   min-width: 0;
 }
 .mail-floating-compose__confirmation span {
-  color: var(--muted);
+  color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5991,8 +6034,8 @@ p {
   --destructive: var(--danger);
   --border: var(--line);
   --input: var(--line);
-  --input-surface: color-mix(in oklab, var(--input) 60%, var(--background));
-  --input-surface-hover: color-mix(in oklab, var(--input) 80%, var(--background));
+  --input-surface: var(--surface-subtle);
+  --input-surface-hover: var(--control-hover-background);
   --input-placeholder: #b4b4b4;
   --ring: var(--primary);
   --chart-1: var(--content-primary);
@@ -6593,7 +6636,7 @@ p {
 
 .auth-form > .text-button:hover,
 .auth-form > .text-button:focus-visible {
-  text-decoration: underline;
+  background: var(--accent);
 }
 
 .sidebar,
@@ -8089,6 +8132,7 @@ html.pet-window #root {
   --secondary-foreground: var(--primary-foreground);
   --sidebar-foreground: var(--primary-foreground);
   --sidebar-accent: var(--secondary);
+  --accent-foreground: var(--primary-foreground);
   --sidebar-accent-foreground: var(--primary-foreground);
   --muted-foreground: color-mix(in oklab, var(--primary-foreground) 65%, var(--primary));
   --control-hover-background: var(--secondary);
@@ -8118,6 +8162,47 @@ html.pet-window #root {
 .workspace-dock-menu [data-slot="item"] { background: transparent; }
 .workspace-dock-menu [data-slot="item"]:hover,
 .workspace-dock-menu [data-slot="item"]:focus-visible { background: var(--secondary); }
+
+/* Task and reminder groups share one surface. Keep each secondary action independent. */
+[data-slot="item-group"]:has(> [data-component="commitment-item"]) {
+  gap: 0;
+}
+[data-slot="item-group"] > [data-component="commitment-item"] {
+  border-radius: 0;
+}
+[data-slot="item-group"] > :is([data-component="commitment-item"]:first-child, h2 + [data-component="commitment-item"]) {
+  border-start-start-radius: var(--radius);
+  border-start-end-radius: var(--radius);
+}
+[data-slot="item-group"] > [data-component="commitment-item"]:not(:has(+ [data-component="commitment-item"])) {
+  border-end-start-radius: var(--radius);
+  border-end-end-radius: var(--radius);
+}
+[data-slot="item-group"] > [data-component="commitment-item"] + [data-component="commitment-item"] {
+  border-block-start: 1px solid var(--border);
+}
+[data-component="commitment-item"]:has([data-slot$="primary-action"]:is(:hover, :focus-visible, :active)) {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+[data-component="commitment-item"]:has([data-slot$="primary-action"]:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+[data-component="commitment-item"] [data-slot$="primary-action"]:focus-visible {
+  outline: none;
+}
+[data-component="commitment-item"] [data-slot$="primary-action"]:active {
+  translate: none;
+}
+[data-component="commitment-item"] [data-slot$="primary-action"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+[data-component="commitment-item"] :is([data-slot$="completion"], [data-slot$="metadata"], [data-slot$="actions"], button:not([data-slot$="primary-action"])) {
+  z-index: 1;
+}
 
 /* Underlines identify prose links, never control interaction states. */
 :is(p, .prose, [data-slot$="description"]) a[href]:not([data-slot="button"]):not([role="button"]) {
@@ -8530,7 +8615,7 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
     color: var(--navigation-accent, var(--foreground));
     background: transparent;
   }
-  .workspace-app-tabs > a:focus-visible { text-decoration: underline; text-underline-offset: .2em; }
+  .workspace-app-tabs > a:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 }
 
 /* Floating actions inherit their owning workspace, including open/pressed states. */
@@ -9004,7 +9089,7 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
 [data-slot="table-head"][data-column-kind="actions"] { z-index: 2; text-align: end; }
 [data-has-actions="true"] [data-slot="table-body"] [data-slot="table-row"] { --data-table-row-background: var(--card); }
 [data-has-actions="true"] [data-slot="table-body"] [data-slot="table-row"]:is(:hover, :has([aria-expanded="true"])) { --data-table-row-background: var(--control-hover-background); }
-[data-has-actions="true"] [data-slot="table-body"] [data-slot="table-row"][data-state="selected"] { --data-table-row-background: var(--surface-subtle); }
+[data-has-actions="true"] [data-slot="table-body"] [data-slot="table-row"][data-state="selected"] { --data-table-row-background: var(--selection); }
 [data-has-actions="true"] [data-slot="table-body"] [data-slot="table-cell"] { background: var(--data-table-row-background); }
 
 /* Institution artwork preserves the provider's colors on a neutral image canvas. */

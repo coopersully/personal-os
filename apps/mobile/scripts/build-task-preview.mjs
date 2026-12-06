@@ -1,6 +1,6 @@
 // Compile the same screens as Expo web, replacing only device services and the account boundary.
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,9 +51,13 @@ await build({
     },
   ],
 });
+await copyFile(
+  resolve(root, "../../docs/design/brand-assets/shadcn-themes.css"),
+  resolve(output, "screen.css"),
+);
 await writeFile(
   resolve(output, "index.html"),
   `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'"><title>Premiere night · Tasks preview</title>
-<style>html,body,#root{margin:0;height:100%;font-family:system-ui,sans-serif}#root{display:flex;flex-direction:column}body{background:#faf9f7}</style></head><body><div id="root"></div><script src="./screen.js"></script></body></html>`,
+<html lang="en" data-nohmi-theme="light"><head><link rel="stylesheet" href="./screen.css"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; object-src 'none'"><title>Premiere night · Tasks preview</title>
+<style>html,body,#root{margin:0;height:100%;font-family:system-ui,sans-serif}#root{display:flex;flex-direction:column}body{background:var(--background)}</style></head><body><div id="root"></div><script src="./screen.js"></script></body></html>`,
 );

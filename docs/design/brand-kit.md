@@ -13,6 +13,10 @@
 | Home screen or launcher | Use the [full-bleed master](../../apps/web/public/icon-maskable.svg) for platform masking. Preserve the glyph’s built-in inset and let the platform shape the tile. |
 | Product walkthrough | Use a real screen capture for the task being explained. Keep the tile for the point where someone needs to identify the app. |
 
+## Showing a standard
+
+Place optional reference beside its subject. Show the property being judged with the real asset or token, then pair it with a precise label or value. Group examples by use and keep comparisons visible together. Apply the [contextual reference review](system.md#contextual-references) across all three themes.
+
 ## Palette and type
 
 The white Baskervville n sits on a graphite gradient from **#303034** to **#171719**. The rounded web artwork adds a fine upper-edge reflection. The opaque full-bleed asset leaves the edge to the platform mask. Apple supports simple gradient backgrounds and recommends system-rendered lighting for layered icons. [Apple app icons](https://developer.apple.com/design/human-interface-guidelines/app-icons)

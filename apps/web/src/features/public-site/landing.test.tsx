@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
@@ -14,7 +14,7 @@ it("renders four working guide links before JavaScript loads", () => {
     </MemoryRouter>,
   );
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const links = doc.querySelectorAll('nav[aria-label="Workspace guides"] a');
+  const links = doc.querySelectorAll("#workspaces .campaign-preview a");
   expect(Array.from(links, (a) => a.getAttribute("href"))).toEqual([
     "/docs/tasks/",
     "/docs/mail/",
@@ -23,18 +23,24 @@ it("renders four working guide links before JavaScript loads", () => {
   ]);
 });
 
-it("switches the visible screen, guide link and named example with the keyboard", async () => {
+it("shows all workspace stories and allows editing a reply in place", async () => {
   const user = userEvent.setup();
   render(
     <MemoryRouter>
       <ProductLanding />
     </MemoryRouter>,
   );
-  act(() => screen.getByRole("tab", { name: "tasks" }).focus());
-  await user.keyboard("{ArrowRight}");
-  const panel = within(screen.getByRole("tabpanel", { name: "mail" }));
+  expect(screen.queryByRole("tablist")).toBeNull();
+  for (const name of ["Tasks", "Mail", "Calendar", "Finances"])
+    expect(screen.getByRole("link", { name: `${name} guide` })).toBeVisible();
+  const panel = within(screen.getByRole("region", { name: "Mail" }));
+  await user.click(panel.getByRole("button", { name: "Draft reply" }));
+  expect(panel.getByRole("textbox", { name: "Reply draft" })).toBeVisible();
   expect(panel.getByText("Rowan")).toBeVisible();
-  expect(panel.getByRole("link", { name: "mail guide" })).toHaveAttribute("href", "/docs/mail/");
+  expect(panel.getByRole("link", { name: "Mail guide" })).toHaveAttribute(
+    "href",
+    "/docs/mail/",
+  );
 });
 
 it("opens the native workspace and sends or defers a sample cinema reply", async () => {
@@ -46,9 +52,9 @@ it("opens the native workspace and sends or defers a sample cinema reply", async
   );
   expect(screen.getByTitle("Premiere night task workspace")).toHaveAttribute(
     "src",
-    "/previews/tasks/index.html",
+    "/previews/tasks/index.html?story=premiere",
   );
-  const card = within(screen.getByRole("region", { name: "You set the access." }));
+  const card = within(screen.getByRole("region", { name: "Review agent suggestions" }));
   await user.click(card.getByRole("button", { name: "Write my own" }));
   expect(card.getByRole("button", { name: "Send reply" })).toBeDisabled();
   await user.type(card.getByRole("textbox", { name: "Your reply" }), "Friday works.");

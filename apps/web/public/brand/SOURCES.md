@@ -24,3 +24,5 @@ These assets belonged to the earlier animated landing hero.
 ## Landing photograph
 
 `pottery.webp` is the brand kit’s “At the wheel” photograph by Quang Nguyen Vinh. [Original photograph on Pexels](https://www.pexels.com/photo/person-molding-pot-2156063/).
+
+The alternate landing stories use the brand kit’s [bicycle photograph by Annaëlle Quionquion](https://www.pexels.com/photo/bicycle-leaning-against-the-wall-15522419/) and [reading photograph by Biferyal](https://www.pexels.com/photo/a-book-and-a-glass-of-tea-on-a-wooden-table-7649786/).

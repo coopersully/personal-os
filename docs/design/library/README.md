@@ -6,6 +6,8 @@ Open [the design kit](../design-kit.html#components) to select a workspace and t
 
 Search [catalog.json](catalog.json) by component ID, workspace or intent. Each record defines what the component does, how to use it, when to choose it and when another component fits better. Follow its source paths for supported props and accessibility behavior. Mail, Calendar and Finances also list their executable story file and named variations in default-first order.
 
+Use the app’s shared shadcn component wherever it supports the interaction, including controls in the kits themselves. For an independently expandable section, use `Collapsible` with its trigger and content.
+
 ## Change a component
 
 1. Edit the production component in its owning feature or shared UI package.

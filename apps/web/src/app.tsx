@@ -3065,7 +3065,7 @@ function CalendarContextFeedback({ children }: { children: ReactNode }) {
   return region ? createPortal(children, region) : null;
 }
 
-function CalendarPage({
+export function CalendarPage({
   setEditor,
   todaySnap,
   user,

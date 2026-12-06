@@ -1,84 +1,60 @@
 import React, { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { CalendarPage, EventDialog } from "@/app";
 import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
-import { Reader, ThreadRow } from "@/features/mail/mail";
-import * as calendar from "./calendar.stories";
-import * as finances from "./finances.stories";
-import f from "./mail-fixtures.json";
-import { previewEvents } from "./offline-api";
+import { FinanceSpendingPage } from "@/features/finances/spending-page";
+import {
+  CalendarAppBarIdentity,
+  CalendarAppBarControls,
+} from "@/features/calendar/workspace-header";
+import { MailAppBarTitle } from "@/features/mail/workspace-header";
+import { MailPage } from "@/features/mail/mail";
+import { studioCalendar } from "./offline-api";
 
-const threads = [
-  f.thread,
-  {
-    ...f.thread,
-    id: "paper",
-    subject: "Paper order",
-    snippet: "Your order arrives on Friday.",
-    bodyText: "Your order arrives on Friday.",
-    messageCount: 1,
-  },
-];
-function Inbox() {
-  const [selected, select] = useState(null);
-  return selected ? (
-    <div className="mail-workspace--reader">
-      <Button variant="ghost" size="sm" onClick={() => select(null)}>
-        Back to inbox
-      </Button>
-      <div className="mail-reader">
-        <Reader
-          thread={selected}
-          messages={selected === f.thread ? f.messages : []}
-          timeZone="UTC"
-        />
-      </div>
-    </div>
-  ) : (
-    <div className="mail-workspace--list">
-      <div className="mail-thread-list">
-        {threads.map((thread) => (
-          <ThreadRow
-            key={thread.id}
-            thread={thread}
-            active={false}
-            density="comfortable"
-            select={() => select(thread)}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
+const user = { email: "me@example.com", timezone: "UTC", planningTimezone: "UTC" };
 function Schedule() {
-  const [editing, set] = useState(false);
-  const Timeline = calendar.Timeline.render;
-  const Editor = calendar.EventEditor;
+  const [editor, setEditor] = useState(null);
+  const [todaySnap, setTodaySnap] = useState(0);
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => set(true)}>
-        New event
-      </Button>
-      <Timeline
-        events={previewEvents().filter((event) => event.startsAt.startsWith("2026-12-05"))}
-      />
-      {editing && <Editor close={() => set(false)} />}
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <CalendarAppBarIdentity user={user} workspaceSwitcher={null} />
+        <CalendarAppBarControls
+          user={user}
+          accounts={null}
+          onToday={() => setTodaySnap((n) => n + 1)}
+        />
+      </div>
+      <CalendarPage user={user} todaySnap={todaySnap} setEditor={setEditor} />
+      {editor?.kind === "event" && (
+        <EventDialog
+          user={user}
+          calendars={[studioCalendar]}
+          event={editor.event}
+          draft={editor.draft}
+          close={() => setEditor(null)}
+        />
+      )}
     </>
   );
 }
-function Spending() {
-  const Summary = finances.Summary.render;
-  return <Summary />;
-}
-const workspaces = { mail: Inbox, calendar: Schedule, finances: Spending };
+const pages = { mail: MailPage, calendar: Schedule, finances: FinanceSpendingPage };
 export function WorkspacePreview({ workspace }) {
-  const View = workspaces[workspace];
+  const Page = pages[workspace];
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="workspace-story">
       <header className="flex items-center gap-2">
         <WorkspaceIcon workspace={workspace} size="sm" />
-        <strong>{workspaceIdentities[workspace].label}</strong>
+        {workspace === "mail" ? (
+          <MailAppBarTitle />
+        ) : (
+          <strong>
+            {workspace === "finances" ? "Spending" : workspaceIdentities[workspace].label}
+          </strong>
+        )}
       </header>
-      <View />
+      <div className="workspace-story-page">
+        <Page user={user} />
+      </div>
     </div>
   );
 }

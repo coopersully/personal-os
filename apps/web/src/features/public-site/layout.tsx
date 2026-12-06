@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { ChevronRightIcon } from "@/components/icons";
 import { BRAND_PROMISE } from "../../brand.js";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
 import { Button } from "../../components/ui/button.js";
@@ -110,16 +111,14 @@ export function PublicSiteLayout({
               className="grid grid-cols-2 gap-8 text-sm sm:grid-cols-3"
             >
               {footerGroups.map(({ title, links }) => (
-                <section key={title} className="flex flex-col items-start gap-4">
-                  <h2 className="text-sm font-medium">{title}</h2>
-                  <ul className="flex flex-col gap-3">
+                <section key={title} className="public-footer-group">
+                  <h2 className="text-xs font-medium">{title}</h2>
+                  <ul className="grid">
                     {links.map(({ href, label }) => (
                       <li key={href}>
-                        <a
-                          className="text-muted-foreground underline-offset-4 hover:underline focus-visible:underline"
-                          href={href}
-                        >
+                        <a className="public-footer-link" href={href}>
                           {label}
+                          <ChevronRightIcon className="size-4" aria-hidden="true" />
                         </a>
                       </li>
                     ))}

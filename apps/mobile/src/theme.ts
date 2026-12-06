@@ -1,3 +1,4 @@
+import { createContext, useContext } from "react";
 import { useColorScheme } from "react-native";
 import { useOptionalAuth } from "./features/auth/context";
 import { workspacePalette } from "./navigation/workspace-palette";
@@ -14,10 +15,7 @@ const common = {
   finances: "#007f3d",
   white: "#ffffff",
 };
-export function useTheme() {
-  const system = useColorScheme();
-  const choice = useOptionalAuth()?.state.user?.theme ?? "system";
-  const dark = choice === "system" ? system === "dark" : choice === "dark";
+function nativeColors(dark: boolean) {
   return {
     ...common,
     dark,
@@ -31,6 +29,16 @@ export function useTheme() {
     success: dark ? "#71d5a0" : "#23784f",
     information: dark ? "#78aaff" : "#235ec5",
   };
+}
+/** Scoped appearance for embedded native surfaces. Account appearance owns the app default. */
+export const ThemeOverride = createContext<Partial<ReturnType<typeof nativeColors>> | null>(null);
+
+export function useTheme() {
+  const system = useColorScheme();
+  const choice = useOptionalAuth()?.state.user?.theme ?? "system";
+  const override = useContext(ThemeOverride);
+  const dark = override?.dark ?? (choice === "system" ? system === "dark" : choice === "dark");
+  return { ...nativeColors(dark), ...override };
 }
 export const workspaces = [
   { id: "index", label: "today", icon: "today" },

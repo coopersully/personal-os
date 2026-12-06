@@ -2,13 +2,23 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 
 const kit = new URL("../design-kit.html", import.meta.url);
 const brand = new URL("../brand-kit.html", import.meta.url);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  async function assertCenteredIndicator(select) {
+    const offset = await select.evaluate((node) => {
+      const glyph = node.parentElement
+        .querySelector('[data-slot="native-select-icon"]')
+        .getBoundingClientRect();
+      const field = node.getBoundingClientRect();
+      return Math.abs(glyph.y + glyph.height / 2 - field.y - field.height / 2);
+    });
+    assert.ok(offset <= 1, "Select chevron is off center by " + offset + "px");
+  }
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
@@ -24,20 +34,32 @@ try {
         value,
       workspace,
     );
+    await assertCenteredIndicator(selected);
     assert.equal(await selected.inputValue(), workspace);
     assert.equal(await page.locator(".family:visible").count(), 1);
     await page
       .frameLocator(kit.hash + " iframe")
-      .locator("#root > *")
+      .locator(workspace === "tasks" ? '[role="dialog"]' : "#root > *")
       .first()
       .waitFor();
   }
   await page.goto(brand.href + "#applications");
   const tasks = page.frameLocator('iframe[title="Tasks workspace preview"]');
   await tasks.locator('.workspace-icon[data-workspace="tasks"]').waitFor();
-  await tasks.getByRole("button", { name: "add task" }).click();
-  await tasks.getByLabel("task name").fill("Pack sketchbook");
-  await tasks.getByRole("button", { name: "save task" }).click();
+  const firstRow = tasks.locator(".task-workspace-row").first();
+  const secondRow = tasks.locator(".task-workspace-row").nth(1);
+  const bounds = await firstRow.boundingBox();
+  assert.equal(Math.round((await secondRow.boundingBox()).y - bounds.y - bounds.height), 0);
+  assert.equal(await secondRow.evaluate((row) => getComputedStyle(row).borderTopWidth), "1px");
+  await firstRow.getByRole("button", {name: "Return library books options"}).click();
+  await tasks.getByRole("menuitem", {name:"Open task"}).waitFor();
+  await page.keyboard.press("Escape");
+  await firstRow.click({ position: { x: 2, y: bounds.height - 3 } });
+  await tasks.getByRole("dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await tasks.getByRole("button", { name: "Add task" }).click();
+  await tasks.getByLabel("Task", { exact: true }).fill("Pack sketchbook");
+  await tasks.getByRole("button", { name: "Create task" }).click();
   await tasks.getByRole("checkbox", { name: "Complete Pack sketchbook" }).check();
   const preview = new URL("preview.html", import.meta.url);
   await page.goto(preview.href + "#workspace-tasks-item");
@@ -46,7 +68,30 @@ try {
   await page.locator('[data-slot="reminder-item"]').waitFor();
   assert.equal(await page.locator('[data-slot="task-item"]').count(), 0);
   await page.goto(brand.href + "#themes");
+  for (const width of [390, 958]) {
+    await page.setViewportSize({ width, height: 881 });
+    for (const card of await page.locator(".palette").all()) {
+      const name = await card.locator("h3").textContent();
+      const trigger = card.getByRole("button", { name: "View " + name + " color values" });
+      const actionOffset = () => card.evaluate((node) =>
+        node.querySelector(".theme-library").offsetTop - node.querySelector(".swatches").offsetTop
+      );
+      const originalOffset = await actionOffset();
+      await trigger.click();
+      const dialog = page.getByRole("dialog");
+      await dialog.waitFor();
+      assert.equal(await dialog.getAttribute("data-presentation"), width < 768 ? "drawer" : "dialog");
+      assert.equal(await dialog.locator("dt i").count(), 18);
+      assert.equal(await dialog.locator(".kit-token-group h3").count(), 4);
+      assert.equal(await actionOffset(), originalOffset);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      await expect(trigger).toBeFocused();
+    }
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
   const workspacePicker = page.locator("#themes [data-workspace-picker]");
+  await assertCenteredIndicator(workspacePicker);
   for (const workspace of ["mail", "calendar", "finances"]) {
     await workspacePicker.selectOption(workspace + "-preview");
     for (const theme of ["light", "mid", "dark"]) {
@@ -54,12 +99,15 @@ try {
       await frame.locator('.workspace-icon[data-workspace="' + workspace + '"]').waitFor();
       if (workspace === "mail") {
         await frame.getByRole("button", { name: /Maya Chen: Saturday/ }).click();
-        await frame.getByRole("button", { name: "Back to inbox" }).click();
+        await frame.getByRole("button", { name: "Back to conversations" }).click();
       } else if (workspace === "calendar") {
-        await frame.getByRole("button", { name: "New event" }).click();
+        await frame.getByRole("button", { name: "Create event", exact: true }).click();
         await frame.getByRole("dialog").waitFor();
         await frame.getByPlaceholder("Event title").fill("Afternoon walk");
-        await frame.getByRole("button", { name: "Create event", exact: true }).click();
+        await frame
+          .getByRole("dialog")
+          .getByRole("button", { name: "Create event", exact: true })
+          .click();
         await frame.getByText("Afternoon walk", { exact: true }).waitFor();
       } else {
         await frame.getByRole("button", { name: "Spending breakdown", exact: true }).click();
@@ -73,11 +121,37 @@ try {
     .frameLocator("#workspace-mail-drafts iframe")
     .getByText("No drafts", { exact: true })
     .waitFor();
+  // Exercise both top-level guidance and a source inspector inside a catalog entry.
+  for (const width of [390, 1100]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const theme of ["light", "mid", "dark"]) {
+      for (const [documentUrl, hash, triggerSelector] of [
+        [brand, "agents", "#agents [data-kit-inspector] button"],
+        [kit, "workspace-mail-reader", "#workspace-mail-reader [data-kit-inspector] button"],
+      ]) {
+        const url = new URL(documentUrl);
+        url.hash = hash;
+        url.search = new URLSearchParams({ theme });
+        await page.goto(url.href);
+        const trigger = page.locator(triggerSelector).first();
+        await trigger.click();
+        const dialog = page.getByRole("dialog");
+        await dialog.waitFor();
+        assert.equal(await dialog.getAttribute("data-presentation"), width < 768 ? "drawer" : "dialog");
+        assert.equal(await page.locator("html").getAttribute("data-nohmi-theme"), theme);
+        const source = dialog.locator("a[href]").first();
+        assert.equal(await source.evaluate(node => getComputedStyle(node).textDecorationLine), "none");
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        assert.ok(await trigger.evaluate(node => document.activeElement === node));
+      }
+    }
+  }
   const catalog = JSON.parse(await readFile(new URL("catalog.json", import.meta.url), "utf8"));
   const jobs = catalog
-    .filter((e) => e.variants)
+    .filter((e) => e.id.startsWith("workspace-"))
     .flatMap((e) =>
-      e.variants.flatMap((variant) =>
+      (e.variants ?? ["default"]).flatMap((variant) =>
         ["light", "mid", "dark"].map((theme) => ({ id: e.id, variant, theme })),
       ),
     );

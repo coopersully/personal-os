@@ -187,8 +187,11 @@ not only `innerWidth`, which mobile browsers may expand with overflowing content
 
 Control selection, hover, focus, expansion and highlighting never underline text,
 including buttons styled as links and navigation links. Use the shared semantic
-foreground/background and focus treatments. Underlines are reserved for actual links
-inside paragraphs or prose descriptions.
+foreground/background and focus treatments. Use a semantic link and a quiet row or button treatment for internal destinations.
+Reserve underlined prose links for external references. Highlight the entire actionable surface. For a
+record with secondary controls, let the primary action cover the row’s remaining space
+and keep completion and menu buttons independently focusable. Stack adjacent tasks
+in a single rounded group with a divider between rows.
 
 Date-range popovers use `DateRangeControls`: one compact preset row, a single shared
 shadcn Calendar, and direct date fields only for Custom. Keep the popover 18rem wide
@@ -218,6 +221,29 @@ of visual options:
   the outcome without duplicating instructional copy.
 - Use the same control family for choices of the same kind. Do not mix pills,
   radios, and cards for equivalent preference decisions on one surface.
+
+### Choosing a disclosure surface
+
+Start with the decision a person came here to make. Keep the record, current state, next action and anything that could change that action visible together. Move supporting material to the smallest surface that lets the person finish their next task.
+
+| What the person needs | Surface | Example |
+| --- | --- | --- |
+| Compare information while deciding | Keep the relevant values together in the current view | Show the palette swatches beside the preview. |
+| Choose one of a few values | Select, radio group or anchored picker | Switch the workspace used in the preview. |
+| Inspect optional detail or finish one bounded edit, then return | A named trigger opens a responsive dialog or mobile drawer | “Color values” opens the selected palette’s tokens. |
+| Complete a sequence with dependencies | Steps within one surface, with Back and preserved input | Select an account before choosing what to import. |
+| Browse, revisit, share or work independently | A destination with a URL and normal Back navigation | “Explore components” opens the library in the same theme. |
+
+Reserve inline accordions for a list of peer sections when browsing their headings is the task and pushing the next heading down is expected. Keep ordinary cards and forms stable. Name the trigger after its contents or action. A chevron supports the label. Put steps inside one flow and close or replace a surface before opening another.
+
+Review with the longest content and a narrow viewport. Can someone decide from the summary? Can they predict what the trigger opens? Does the overlay keep sibling controls in place, scroll internally, support keyboard dismissal, and return focus to its opener? Does Back restore the list context after navigation? See the [GOV.UK accordion guidance](https://design-system.service.gov.uk/components/accordion/) and the [WAI-ARIA modal dialog pattern](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/) for content grouping and keyboard behavior.
+
+### Contextual references
+
+- Keep the record, decision, consequence and next action visible. Place optional reference beside the object it explains. A familiar info button can inspect a palette. Give it a subject-specific accessible name, a 44 px hit area and visible keyboard focus. Keep navigation labeled.
+- Show the property someone needs to judge. Pair a color swatch with its role and selectable value, a crop with its source image, or a copy edit with its original wording. Use the actual asset or theme token.
+- Group details by the question they answer. Put values people compare together. Start with the most common use and reveal rare detail only when it would interrupt that comparison.
+- Review the entire path. Identify the subject, open its reference with a keyboard or touch, compare two examples, read their exact values and close back to the trigger. Check mobile and desktop in Paper, Stone and Graphite.
 
 ### Responsive modal disclosure
 
@@ -575,6 +601,12 @@ maps to this same quiet treatment, including raw CSS `--accent`. Legacy primary
 action consumers use `primary` explicitly. Browser text selection also uses the
 quiet pair.
 
+Measure row padding from the highlighted surface. Give the label and trailing
+chevron equal inline insets and align the group heading with the label. Use the
+theme ring for keyboard focus. In a choice group, keep the selected border or
+indicator visible when a different control takes hover or focus. Check those two
+controls together in Paper, Stone, and Graphite.
+
 Radius is a length in rem, not a percentage of an element. With the 0.75rem base,
 small details use 4px (`sm`), compact controls/menu items 6px (`md`), regular
 controls 8px (`lg`), floating menus 12px (base), and cards/dialogs 16px (`xl`).
@@ -884,6 +916,10 @@ Explicit URL choices remain temporary overrides. Device-specific shell geometry 
 Tasks can save a default capture list and whether completed tasks appear in container views; explicit
 placement, lifecycle views, and URL filters take precedence.
 
+### Title icons
+
+Use the semantic identity glyph beside a workspace title. Size a leading title icon to the title font size and center it within the first line box. Wrapped lines align with the title text. The web pattern is `.title-with-icon`. On native, give the icon a first-line-height wrapper. Decorative glyphs share the title’s accessible name through the text alone.
+
 ### Card surfaces and action hierarchy
 
 Nested shadcn Items use the secondary surface, visibly distinct from their containing Card
@@ -1185,7 +1221,7 @@ and extra toolbar rows. The common header makes scope and actions predictable.
   4px action gaps, shared pill geometry, and 12px labeled-action horizontal padding.
   Controls in the mobile View options popover retain the same mobile geometry.
 - Mobile titles share 17px type, 600 weight, 1.5 line height, and start alignment.
-  Scope selectors inherit the title typography and use a quiet underline. Long
+  Scope selectors inherit the title typography and highlight the full trigger. Long
   phrases wrap rather than requiring an undisclosed horizontal scroll.
 - Tasks places its view selector in the title; Calendar completes its date with
   the selected view; Mail exposes its current mailbox view in the title. Finance

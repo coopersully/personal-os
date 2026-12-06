@@ -4,18 +4,13 @@ import {
   type Task,
   type TaskWorkspaceQuery,
 } from "@personal-os/domain";
+import lists from "../../../design-assets/campaign/task-lists.json";
 
 export const listId = crypto.randomUUID();
-const titles = [
-  "Send the guest list",
-  "Check the projection",
-  "Deliver the final cut",
-  "Print the programs",
-  "Book the cinema",
-  "Confirm the crew",
-  "Approve the poster",
-  "Finish the edit",
-];
+const story = new URLSearchParams(location.search).get("story");
+export const list =
+  story && Object.hasOwn(lists, story) ? lists[story as keyof typeof lists] : lists.premiere;
+const titles = [...list.open, ...list.done];
 function createTask(input: Partial<CreateTaskInput> & { title: string }): Task {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
@@ -45,7 +40,7 @@ function createTask(input: Partial<CreateTaskInput> & { title: string }): Task {
 }
 const tasks = new Map(
   titles.map((title, i) => {
-    const task = createTask({ title, lifecycle: i < 4 ? "open" : "completed" });
+    const task = createTask({ title, lifecycle: i < list.open.length ? "open" : "completed" });
     return [task.id, task];
   }),
 );
@@ -142,9 +137,7 @@ let preferences = getDefaultWorkspacePreferences("tasks");
 const api = {
   listTaskWorkspace,
   listTaskLists: () => ({
-    items: [
-      { id: listId, name: "Premiere night", icon: "list", availability: "active", kind: "inbox" },
-    ],
+    items: [{ id: listId, name: list.title, icon: "list", availability: "active", kind: "inbox" }],
     nextCursor: null,
   }),
   listTaskProjects: () => ({ items: [], nextCursor: null }),

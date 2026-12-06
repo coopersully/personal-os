@@ -406,7 +406,7 @@ function OwnerUpcomingMoney({
                         <TableCell className="px-4 py-2 whitespace-normal break-words">
                           <Link
                             to={destination}
-                            className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/50"
+                            className="rounded-sm hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/50"
                           >
                             {row.displayName}
                           </Link>

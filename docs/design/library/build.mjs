@@ -23,8 +23,9 @@ const result = await build({
         if (
           importer &&
           (id === "@/api" ||
-            (id.endsWith("/api.js") &&
-              resolve(dirname(importer), id) === resolve(web, "src/api.js")))
+            (id.startsWith(".") &&
+              resolve(dirname(importer), id.replace(/\.js$/, "") + ".js") ===
+                resolve(web, "src/api.js")))
         )
           return resolve(here, "stories/offline-api.js");
       },

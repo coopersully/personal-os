@@ -1,26 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { SwipeDecisionCard } from "../reviews/swipe-decision-card.js";
 import { MessageBubble } from "../texting/message-bubble.js";
 import { ExamplePortrait, exampleAgents } from "./example-agents.js";
+import type { LandingStory } from "./landing-stories";
 
-const replies = [
-  { label: "Ask for dates", body: "We’d love a second screening. Which dates work for you?" },
-  {
-    label: "Decline",
-    body: "Thanks for thinking of us. We can only make opening night this time.",
-  },
-  { label: "Write my own", body: "" },
-];
-
-export function CinemaDecision() {
+export function StoryDecision({ decision }: { decision: LandingStory["decision"] }) {
+  const replies = [...decision.replies, { label: "Write my own", body: "" }];
   const [active, setActive] = useState(0);
   const [drafts, setDrafts] = useState(replies.map((reply) => reply.body));
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<"sent" | "deferred" | null>(null);
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    editor.current?.focus();
+  }, [editing, active]);
   const body = drafts[active] ?? "";
   return (
     <div>
@@ -53,8 +50,8 @@ export function CinemaDecision() {
       ) : (
         <SwipeDecisionCard
           domain="mail"
-          title="A second screening?"
-          summary="The cinema would like to show the film again."
+          title={decision.title}
+          summary={decision.summary}
           disabled={!ready}
           primary={{ label: "Send reply", disabled: !body.trim(), run: () => setResult("sent") }}
           secondary={{ label: "Tomorrow", run: () => setResult("deferred") }}
@@ -62,10 +59,11 @@ export function CinemaDecision() {
           <fieldset disabled={!ready} className="grid min-w-0 gap-3 text-sm">
             <div>
               <strong>Why this needs you</strong>
-              <p>The cinema needs your availability.</p>
+              <p>{decision.reason}</p>
             </div>
             <p>
-              <strong>Reply to </strong>The Cinema
+              <strong>Reply to </strong>
+              {decision.to}
             </p>
             <fieldset aria-label="Reply choices" className="flex flex-wrap gap-2">
               {replies.map((reply, index) => (
@@ -74,7 +72,6 @@ export function CinemaDecision() {
                   size="sm"
                   variant={active === index ? "secondary" : "outline"}
                   aria-pressed={active === index}
-                  className="aria-pressed:border-foreground"
                   onClick={() => {
                     setActive(index);
                     setEditing(false);
@@ -84,8 +81,9 @@ export function CinemaDecision() {
                 </Button>
               ))}
             </fieldset>
-            {editing || active === 2 ? (
+            {editing || active === replies.length - 1 ? (
               <Textarea
+                ref={editor}
                 aria-label="Your reply"
                 maxLength={16000}
                 value={body}

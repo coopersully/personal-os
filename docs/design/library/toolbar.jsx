@@ -9,6 +9,12 @@ import { workspaceIdentities, workspaceIds } from "@/components/workspace-identi
 const themes = { light: "Paper", mid: "Stone", dark: "Graphite" };
 const collections = ["shared", ...workspaceIds, "today"];
 
+function expand(entry) {
+  entry
+    ?.querySelector(':scope > [data-slot="collapsible"] > button[aria-expanded="false"]')
+    ?.click();
+}
+
 export function LibraryToolbar({ applyTheme, filterLibrary }) {
   const [theme, setTheme] = useState(document.documentElement.dataset.nohmiTheme);
   const [collection, setCollection] = useState("");
@@ -21,7 +27,7 @@ export function LibraryToolbar({ applyTheme, filterLibrary }) {
       setCollection(family);
       setQuery("");
       filterLibrary(family, "");
-      entry.open = true;
+      expand(entry);
       entry.scrollIntoView();
     }
     reveal();
@@ -55,7 +61,7 @@ export function LibraryToolbar({ applyTheme, filterLibrary }) {
           setCollection(value);
           filterLibrary(value, query);
           const first = document.querySelector(".family:not([hidden]) .component:not([hidden])");
-          if (first) first.open = true;
+          expand(first);
         }}
       >
         <NativeSelectOption value="">all components</NativeSelectOption>

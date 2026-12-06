@@ -50,18 +50,15 @@ for (const entry of entries) {
   if (entry.storyFile) {
     const a = html.indexOf('<details class="anatomy">', i),
       boundary = html.indexOf("</summary>", a) + 10;
-    const links =
-      '<p class="story-source"><a href="../../' +
-      escapeHtml(entry.sources[0].path) +
-      '">' +
-      escapeHtml(entry.sources[0].label) +
-      '</a> · <a href="../../' +
-      escapeHtml(entry.storyFile) +
-      '">Preview story</a></p>';
-    html =
-      html.slice(0, boundary) +
-      links +
-      html.slice(boundary).replace(/^<p class="story-source">.*?<\/p>/, "");
+    const afterSummary = html.slice(boundary).replace(/^<p class="story-source">.*?<\/p>/, "");
+    const anatomy = afterSummary.slice(0, afterSummary.indexOf("</details>"));
+    const path = "../../" + escapeHtml(entry.sources[0].path);
+    const primary = anatomy.includes('href="' + path + '"')
+      ? ""
+      : '<a href="' + path + '">' + escapeHtml(entry.sources[0].label) + '</a> · ';
+    const links = '<p class="story-source">' + primary + '<a href="../../' +
+      escapeHtml(entry.storyFile) + '">Preview story</a></p>';
+    html = html.slice(0, boundary) + links + afterSummary;
   }
 }
 if ((html.match(/<details class="component" id=/g) || []).length !== ids.size)

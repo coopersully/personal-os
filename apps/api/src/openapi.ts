@@ -1920,6 +1920,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 201: { description: "Immutable Calendar review created" } },
         },
       },
+      "/v1/calendars/today": {
+        get: {
+          security,
+          responses: {
+            200: {
+              description: "Next commitment, rest of today, this week's deadlines, free time",
+            },
+          },
+        },
+      },
       "/v1/calendars/status": {
         get: { security, responses: { 200: { description: "Calendar stewardship status" } } },
       },

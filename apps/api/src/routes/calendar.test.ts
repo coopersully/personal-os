@@ -2,6 +2,7 @@ import type { AccessScope, CalendarReview, CalendarStatus } from "@personal-os/d
 import { Hono } from "hono";
 import type { createCalendarService } from "../calendar-service.js";
 import type { createCalendarStewardshipService } from "../calendar-stewardship-service.js";
+import type { createCalendarTodayService } from "../calendar-today-service.js";
 import { AppError, errorResponse } from "../errors.js";
 import type { AppEnv } from "../types.js";
 import { registerCalendarRoutes } from "./calendar.js";
@@ -105,7 +106,39 @@ const status: CalendarStatus = {
   validNextOperations: ["assess_calendar"],
 };
 
+const unusedToday = { today: vi.fn() } as unknown as ReturnType<typeof createCalendarTodayService>;
+
 describe("Calendar routes", () => {
+  it("serves today's answer to a Calendar reader with the caller's scopes", async () => {
+    const app = new Hono<AppEnv>();
+    let scopes = new Set<AccessScope>();
+    const answer = { date: "2026-12-09" };
+    const today = { today: vi.fn(async () => answer) };
+    app.use("*", async (context, next) => {
+      context.set("principal", { actorId: id, actorType: "agent", scopes, userId: id });
+      context.set("requestId", "calendar-today-route-test");
+      await next();
+    });
+    app.onError(errorResponse);
+    registerCalendarRoutes({
+      app,
+      calendar: {} as ReturnType<typeof createCalendarService>,
+      mutationContext: (context) => ({
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+      stewardship: {} as ReturnType<typeof createCalendarStewardshipService>,
+      today: today as unknown as ReturnType<typeof createCalendarTodayService>,
+    });
+    expect((await app.request("/v1/calendars/today")).status).toBe(403);
+    expect(today.today).not.toHaveBeenCalled();
+    scopes = new Set<AccessScope>(["calendar:read"]);
+    const response = await app.request("/v1/calendars/today");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ today: answer });
+    expect(today.today).toHaveBeenCalledWith(id, scopes);
+  });
+
   it("keeps status and read-only review creation Calendar-read scoped", async () => {
     const app = new Hono<AppEnv>();
     let scopes = new Set<AccessScope>();
@@ -128,6 +161,7 @@ describe("Calendar routes", () => {
         requestId: context.get("requestId"),
       }),
       stewardship: stewardship as unknown as ReturnType<typeof createCalendarStewardshipService>,
+      today: unusedToday,
     });
     const request = (path: string, init?: RequestInit) =>
       app.request(path, { headers: { "content-type": "application/json" }, ...init });
@@ -185,6 +219,7 @@ describe("Calendar routes", () => {
         requestId: context.get("requestId"),
       }),
       stewardship: stewardship as unknown as ReturnType<typeof createCalendarStewardshipService>,
+      today: unusedToday,
     });
 
     const response = await app.request("/v1/calendars/reviews", {
@@ -245,6 +280,7 @@ describe("Calendar routes", () => {
         createReview: vi.fn(),
         getStatus: vi.fn(),
       } as unknown as ReturnType<typeof createCalendarStewardshipService>,
+      today: unusedToday,
     });
     const request = (path: string, init?: RequestInit) =>
       app.request(path, { headers: { "content-type": "application/json" }, ...init });

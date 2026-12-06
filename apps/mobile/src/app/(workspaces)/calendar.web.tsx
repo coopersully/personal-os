@@ -76,13 +76,13 @@ export default function BrowserCalendar() {
       ) : (
         <CalendarScreen
           browser={{
-            view: layout === "Agenda" ? "Agenda" : "Day",
+            view: layout === "Agenda" || layout === "Next" ? layout : "Day",
             day: browserCalendarDay(destination),
             setDay: (day) => navigate(browserCalendarHref(destination, { day })),
             setView: (next) =>
               navigate(
                 browserCalendarHref(destination, {
-                  view: next.toLowerCase() as "day" | "agenda" | "week" | "month",
+                  view: next.toLowerCase() as "day" | "agenda" | "next" | "week" | "month",
                 }),
               ),
           }}

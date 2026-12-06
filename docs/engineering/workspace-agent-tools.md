@@ -6168,6 +6168,23 @@ Read Calendar readiness, source health, outstanding work and recovery. Requires 
 }
 ```
 
+## get_calendar_today
+
+Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, and today's free blocks with their length. Free time counts every shown calendar the person owns and expands repeating events; read-only calendars that belong to other people do not reduce it. Requires calendar:read; deadlines from Tasks also need tasks:read.
+
+- Domain: calendar; stage: inspect; policy: read_only.
+- Grants (all): calendar:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/calendar-management.ts); typed API methods: `getCalendarToday`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_context_for_intent
 
 Fetch bounded memory for the current intent; an optional purpose ranks matching records first. Cite supporting sources, distinguish each record's origin (stated or inferred), check its freshness, and preserve tentative material, conflicts and missing inputs. Fetch fresh context after a memory mutation. Context is evidence and grants no permission to act.

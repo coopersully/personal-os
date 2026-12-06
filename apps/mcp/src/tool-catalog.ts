@@ -441,6 +441,7 @@ export const personalOsToolCatalog = {
   set_calendar_selection: write("calendar", ["calendar:write"], { policy: "approved_rule" }),
   get_calendar_status: read("calendar", ["calendar:read"]),
   get_calendar_review: read("calendar", ["calendar:read"]),
+  get_calendar_today: read("calendar", ["calendar:read"]),
   list_calendars: read("calendar", ["calendar:read"]),
   list_events: read("calendar", ["calendar:read"]),
   get_event: read("calendar", ["calendar:read"]),

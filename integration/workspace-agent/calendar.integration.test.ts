@@ -45,6 +45,49 @@ describe("Calendar MCP execution", () => {
     expect(removed.isError).not.toBe(true);
     expect((await api.listCalendars()).some((item) => item.id === calendar!.id)).toBe(false);
   });
+  it("answers what is next today with free time that counts a repeating event", async () => {
+    const { client, api } = await fixture.connectAgent(["calendar:read", "calendar:write"]);
+    const calendar = await api.createCalendar({
+      name: "Today calendar",
+      color: null,
+      timezone: "UTC",
+    });
+    // A daily series that began ten days before the fixture's 15:00 UTC clock. Creating a local
+    // event keeps no rule, so the rule is set by an update.
+    const created = await api.createEvent({
+      calendarId: calendar.id,
+      title: "Daily check-in",
+      startsAt: "2026-10-01T16:00:00.000Z",
+      endsAt: "2026-10-01T17:00:00.000Z",
+      timezone: "UTC",
+    } as never);
+    await api.updateEvent(created.id, {
+      recurrence: ["RRULE:FREQ=DAILY"],
+      expectedUpdatedAt: created.updatedAt,
+      expectedBlockUpdatedAtById: {},
+    });
+    const response = await client.callTool({ name: "get_calendar_today", arguments: {} });
+    expect(response.isError, JSON.stringify(response)).not.toBe(true);
+    const today = (
+      response.structuredContent as {
+        result: {
+          next: { occurrence: { startsAt: string; repeating: boolean }; startsInMinutes: number };
+          freeTime: { blocks: { minutes: number }[] };
+          ahead: { tasksIncluded: boolean };
+        };
+      }
+    ).result;
+    expect(today.next.occurrence).toMatchObject({
+      startsAt: "2026-10-11T16:00:00.000Z",
+      repeating: true,
+    });
+    expect(today.next.startsInMinutes).toBe(60);
+    // The account's workday ends at 17:00 New York (21:00 UTC).
+    expect(today.freeTime.blocks.map((block) => block.minutes)).toEqual([60, 240]);
+    // This credential cannot read Tasks, so deadlines from Tasks are reported as missing.
+    expect(today.ahead.tasksIncluded).toBe(false);
+    await api.deleteCalendar(calendar.id);
+  });
   it("does not discover writes in the read-only view and rejects a revoked credential", async () => {
     const agent = await fixture.connectAgent(["calendar:read", "calendar:write"], {
       readOnly: true,

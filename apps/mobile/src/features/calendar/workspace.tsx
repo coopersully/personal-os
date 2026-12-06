@@ -29,6 +29,7 @@ import {
   timelineHours,
   weekDays,
 } from "./logic";
+import { TodayView } from "./today-view";
 import {
   AddEventButton,
   CalendarEventNavigation,
@@ -41,7 +42,7 @@ import {
   Segments,
 } from "./ui";
 
-const views = ["Day", "Agenda"] as const;
+const views = ["Day", "Agenda", "Next"] as const;
 const hourHeight = 56;
 const gutter = 52;
 
@@ -51,9 +52,9 @@ export function CalendarScreen({
 }: {
   browser?: {
     day: LocalDate | null;
-    view: "Day" | "Agenda";
+    view: "Day" | "Agenda" | "Next";
     setDay: (day: LocalDate | null) => void;
-    setView: (view: "Day" | "Agenda" | "Week" | "Month") => void;
+    setView: (view: "Day" | "Agenda" | "Next" | "Week" | "Month") => void;
   };
 } = {}) {
   const t = useTheme();
@@ -93,6 +94,8 @@ export function CalendarScreen({
   const shown = calendars.data?.filter((calendar) => calendar.isSelected) ?? [];
   const stale = shown.filter((calendar) => calendarFreshness(calendar, timeZone).attention);
   const isToday = sameLocalDate(day, today);
+  // Next always answers for today, so it has no date of its own to move through.
+  const next = view === "Next";
   // Until calendars are known the button stays; the editor explains when none can be written to.
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
   return (
@@ -103,18 +106,22 @@ export function CalendarScreen({
             <View style={{ flex: 1 }}>
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={formatDay(day)}
+                accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
-                {formatDay(day, "short")}
+                {next ? "Today" : formatDay(day, "short")}
               </Text>
             </View>
-            <IconButton
-              label="Previous day"
-              flipped
-              onPress={() => setPicked(addLocalDays(day, -1))}
-            />
-            <IconButton label="Next day" onPress={() => setPicked(addLocalDays(day, 1))} />
+            {!next && (
+              <>
+                <IconButton
+                  label="Previous day"
+                  flipped
+                  onPress={() => setPicked(addLocalDays(day, -1))}
+                />
+                <IconButton label="Next day" onPress={() => setPicked(addLocalDays(day, 1))} />
+              </>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Choose calendars"
@@ -129,13 +136,13 @@ export function CalendarScreen({
             {browser ? (
               <Segments
                 value={view}
-                options={["Day", "Agenda", "Week", "Month"] as const}
+                options={["Day", "Agenda", "Next", "Week", "Month"] as const}
                 onChange={browser.setView}
               />
             ) : (
               <Segments value={view} options={views} onChange={setNativeView} />
             )}
-            {!isToday && (
+            {!isToday && !next && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Go to today"
@@ -237,7 +244,9 @@ export function CalendarScreen({
               </Text>
             </Pressable>
           )}
-          {events.isPending ? (
+          {next && !(calendars.data && !shown.length) ? (
+            <TodayView calendars={calendarsById} />
+          ) : events.isPending ? (
             <ActivityIndicator
               color={t.secondary}
               accessibilityLabel="Loading calendar"

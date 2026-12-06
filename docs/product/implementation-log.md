@@ -1,5 +1,26 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Calendar today answer and free time (draft candidate)
+
+NOH-187 and NOH-188 — Calendar has a Next view beside Day and Agenda (`/calendar?view=next` in
+the browser). It shows the next commitment with its start time and how long until it starts, the
+rest of today in time order with each free block and its length between the events, and open
+Tasks due and own all-day events from tomorrow through the end of the account's week. When no
+timed event is left today it says "Nothing left today." Day remains the opening view.
+
+- `GET /v1/calendars/today` computes the answer in the API from every shown calendar, so it needs
+  no agent. Agents read the same answer through the `get_calendar_today` MCP tool.
+- Free time is measured within the rest of today's workday hours and counts every shown calendar
+  the person owns. Read-only calendars are treated as someone else's and do not reduce it; the
+  stored provider access role is the only ownership signal. All-day events leave the day free
+  unless they are time off; free and cancelled events never count.
+- Repeating iCloud and nohmi series are expanded in the event's own timezone (with excluded
+  dates); a Google series is already synced as one record per occurrence. A rule nohmi cannot
+  expand is counted and reported instead of guessed. The iPhone conflict check from Nov 16 still
+  compares one-off events only.
+- Known gap: creating a nohmi (local) event ignores a repeat rule; a rule set by update is kept.
+- Focused API, integration, MCP and Expo tests cover it. It is a draft PR, not a release.
+
 ## 2026-11-27 — Local Expo workstation candidate
 
 [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)

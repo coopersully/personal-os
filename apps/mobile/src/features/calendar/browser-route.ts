@@ -29,7 +29,7 @@ export function browserCalendarDay(destination: CalendarDestination): LocalDate 
   return destination.date ? parseLocalDate(destination.date) : null;
 }
 
-export type BrowserCalendarLayout = "Day" | "Agenda" | "Week" | "Month";
+export type BrowserCalendarLayout = "Day" | "Agenda" | "Next" | "Week" | "Month";
 
 /**
  * The layout on screen: the written view, else `fallback`, the account's default layout
@@ -42,11 +42,13 @@ export function browserCalendarView(
   const view = destination.view ?? fallback;
   return view === "agenda"
     ? "Agenda"
-    : view === "week"
-      ? "Week"
-      : view === "month"
-        ? "Month"
-        : "Day";
+    : view === "next"
+      ? "Next"
+      : view === "week"
+        ? "Week"
+        : view === "month"
+          ? "Month"
+          : "Day";
 }
 
 export function browserCalendarHref(

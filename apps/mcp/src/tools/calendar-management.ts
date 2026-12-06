@@ -67,6 +67,16 @@ export function registerCalendarManagementTools(server: McpServer, api: Personal
     async () => apiResult(() => api.getCalendarStatus()),
   );
   server.registerTool(
+    "get_calendar_today",
+    {
+      title: "Get Calendar today",
+      description:
+        "Read what is next, the rest of today and what later this week affects today, as Calendar shows them: the next commitment on the person's own calendars with minutes until it starts, events in progress, today's remaining events in time order, all-day events, open Tasks due and own all-day events from tomorrow through the end of the account's week, and today's free blocks with their length. Free time counts every shown calendar the person owns and expands repeating events; read-only calendars that belong to other people do not reduce it. Requires calendar:read; deadlines from Tasks also need tasks:read.",
+      inputSchema: {},
+    },
+    async () => apiResult(() => api.getCalendarToday()),
+  );
+  server.registerTool(
     "get_calendar_review",
     {
       title: "Get Calendar review",

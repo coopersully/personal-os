@@ -98,6 +98,7 @@ function account(
     provider: row.provider,
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,
+    providerConnectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
     status:
       synchronization === row
         ? row.status

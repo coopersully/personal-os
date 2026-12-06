@@ -366,6 +366,8 @@ export const financeAccountSchema = z
     provider: financeProviderSchema,
     providerSubtype: z.string().trim().min(1).max(120).nullable(),
     providerType: financeProviderAccountTypeSchema.nullable(),
+    /** The bank connection the account arrived through; accounts on one link share it. */
+    providerConnectionId: z.string().max(200).nullable().optional(),
     status: z.enum(["connected", "needs_reauth", "manual"]),
     synchronization: financeSynchronizationSchema,
     updatedAt: isoDateTimeSchema,

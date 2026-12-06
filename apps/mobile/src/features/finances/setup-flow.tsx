@@ -1,6 +1,5 @@
 import {
   deriveFinanceOnboardingReadiness,
-  type FinanceAccount,
   type FinanceOnboardingBlocker,
   type FinanceSetupBill,
   type FinanceSetupDraft,
@@ -9,25 +8,45 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { type ReactNode, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
-import { GuidedSetupPage } from "../../components/guided-setup-page";
 import { Icon } from "../../components/icons";
-import { SetupAvatarMotion } from "../../components/setup-avatar";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { amountCents, useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
+import { AccountStep, AccountsFoundStep, ConnectAccountsStep } from "./setup-accounts";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
+import {
+  Choice,
+  card,
+  financeSetupAccent,
+  financeSetupPrimary,
+  Hint,
+  Lead,
+  Line,
+  Page,
+  type PageProps,
+  Stack,
+  TextButton,
+  YesNo,
+} from "./setup-pieces";
 
-/** Finances' setup colours: a mint field behind the Finances green. */
-export const financeSetupAccent = "#a8e3c2";
-export const financeSetupPrimary = "#007f3d";
+export { financeSetupAccent, financeSetupPrimary } from "./setup-pieces";
 
-type Step = "accounts" | "draft" | "pay" | "bills" | "moves" | "plan" | "notify";
+type Step =
+  | "connect"
+  | "found"
+  | `account:${string}`
+  | "draft"
+  | "pay"
+  | "bills"
+  | "moves"
+  | "plan"
+  | "notify";
 type Decision = { keep: boolean; amountCents?: number; nextDate?: string };
 type Decisions = Record<string, Decision>;
 
@@ -75,7 +94,21 @@ export function FinanceSetupFlow() {
   const onboarding = useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const budget = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
+  const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
   const [step, setStep] = useState<Step | null>(null);
+  /**
+   * The accounts this visit walks through, fixed once they first load so confirming one doesn't
+   * pull it out from under the person. Accounts linked later in the visit are added at the end.
+   */
+  const [walk, setWalk] = useState<string[]>([]);
+  const synced = (accounts.data?.accounts ?? []).filter((account) => account.provider !== "manual");
+  const unwalked = synced.filter((account) => !walk.includes(account.id));
+  const toWalk = unwalked.filter(
+    (account) => !account.confirmedRole || account.ownershipType === "unknown",
+  );
+  useEffect(() => {
+    if (toWalk.length) setWalk((before) => [...before, ...toWalk.map((account) => account.id)]);
+  }, [toWalk.map, toWalk.length]);
   const [pay, setPay] = useState<Decisions>({});
   const [bills, setBills] = useState<Decisions>({});
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
@@ -88,8 +121,8 @@ export function FinanceSetupFlow() {
   const draft = confirmed ?? draftQuery.data;
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
-  if (!draft || !onboarding.data) {
-    const failed = draftQuery.isError || onboarding.isError;
+  if (!draft || !onboarding.data || !accounts.data) {
+    const failed = draftQuery.isError || onboarding.isError || accounts.isError;
     return (
       <Page
         step={0}
@@ -101,6 +134,7 @@ export function FinanceSetupFlow() {
         next={() => {
           void draftQuery.refetch();
           void onboarding.refetch();
+          void accounts.refetch();
         }}
         nextLabel="Try again"
         disabled={!failed}
@@ -114,16 +148,12 @@ export function FinanceSetupFlow() {
     );
   }
 
-  const unowned = (accounts.data?.accounts ?? []).filter(
-    (account) =>
-      account.provider !== "manual" &&
-      account.includeInPlanning &&
-      account.ownershipType === "unknown",
-  );
+  const walked = walk.flatMap((id) => synced.find((account) => account.id === id) ?? []);
   const steps: Step[] = [
-    ...(onboarding.data.source.state === "ownership_required" && unowned.length
-      ? (["accounts"] as const)
-      : []),
+    // Nothing synced yet: connect first. The draft has nothing to show until a bank is linked.
+    ...(!synced.length && draft.source === "none" ? (["connect"] as const) : []),
+    ...(walked.length ? (["found"] as const) : []),
+    ...walked.map((account) => `account:${account.id}` as const),
     "draft",
     ...(draft.pay.length ? (["pay"] as const) : []),
     ...(draft.bills.length ? (["bills"] as const) : []),
@@ -300,31 +330,30 @@ export function FinanceSetupFlow() {
     disabled: pending,
   };
 
-  if (active === "accounts")
-    return (
-      <Page {...common} title="Your accounts" next={() => go(1)} nextLabel="Continue">
-        <Lead>Are these accounts yours alone?</Lead>
-        <Hint>nohmi counts only your share of each balance.</Hint>
-        {unowned.map((account) => (
-          <OwnershipCard key={account.id} account={account} />
-        ))}
-      </Page>
-    );
+  if (active === "connect") return <ConnectAccountsStep common={common} />;
+
+  if (active === "found")
+    return <AccountsFoundStep common={common} accounts={synced} next={() => go(1)} />;
+
+  if (active.startsWith("account:")) {
+    const account = walked.find((row) => `account:${row.id}` === active);
+    if (account)
+      return (
+        <AccountStep
+          key={account.id}
+          common={common}
+          account={account}
+          position={walked.indexOf(account) + 1}
+          total={walked.length}
+          accounts={synced}
+          categories={categories.data ?? []}
+          next={() => go(1)}
+        />
+      );
+  }
 
   if (active === "draft")
-    return draft.source === "none" ? (
-      <Page
-        {...common}
-        title="Finances"
-        next={() => router.push("/finances/accounts")}
-        nextLabel="Link a bank"
-      >
-        <Lead>Link a bank to start.</Lead>
-        <Hint>
-          nohmi sets up Finances from your synced accounts, so there’s nothing to check yet.
-        </Hint>
-      </Page>
-    ) : (
+    return (
       <Page
         {...common}
         title="Finances"
@@ -909,59 +938,6 @@ function BillRow({
   );
 }
 
-function OwnershipCard({ account }: { account: FinanceAccount }) {
-  const { api, owner } = useFinance();
-  const client = useQueryClient();
-  const t = useTheme();
-  const [busy, setBusy] = useState(false);
-  async function mine() {
-    setBusy(true);
-    const id = toast.loading("Saving account owner…");
-    try {
-      await api.updateFinanceAccount(account.id, {
-        ownershipType: "individual",
-        ownershipShare: 1,
-        idempotencyKey: randomUUID(),
-      });
-      toast.success(`${account.name} is yours`, { id });
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
-    } catch (error) {
-      toast.error(
-        confirmedRejection(error)
-          ? `Not saved.${rejectionReason(error)}`
-          : "Couldn’t confirm this was saved. Check the account before trying again.",
-        { id },
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <View style={[card(t), { gap: spacing.md, opacity: busy ? 0.6 : 1 }]}>
-      <View>
-        <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>{account.name}</Text>
-        <Text style={{ color: t.secondary, fontSize: 15 }}>{account.institution}</Text>
-      </View>
-      <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        <Choice
-          label="Yes, mine"
-          role="button"
-          selected={false}
-          onPress={() => void mine()}
-          disabled={busy}
-        />
-        <Choice
-          label="Shared"
-          role="button"
-          selected={false}
-          onPress={() => router.push({ pathname: "/finance-account", params: { id: account.id } })}
-          disabled={busy}
-        />
-      </View>
-    </View>
-  );
-}
-
 function Fixes({
   amountLabel,
   dateLabel,
@@ -1074,154 +1050,3 @@ function EditableAmount({
     </View>
   );
 }
-
-/* ---------- small pieces ---------- */
-
-type PageProps = {
-  step: number;
-  title: string;
-  back: () => void;
-  backLabel: string;
-  secondary: () => void;
-  secondaryLabel: string;
-  next: () => void;
-  nextLabel: string;
-  disabled?: boolean;
-  children: ReactNode;
-};
-function Page({ children, ...props }: PageProps) {
-  return (
-    <SetupAvatarMotion>
-      <GuidedSetupPage
-        {...props}
-        accent={financeSetupAccent}
-        primaryColor={financeSetupPrimary}
-        hideHeader
-      >
-        <View style={{ gap: spacing.lg }}>{children}</View>
-      </GuidedSetupPage>
-    </SetupAvatarMotion>
-  );
-}
-function Lead({ children }: { children: ReactNode }) {
-  const t = useTheme();
-  return (
-    <Text style={{ color: t.ink, fontSize: 22, fontWeight: "700", letterSpacing: -0.4 }}>
-      {children}
-    </Text>
-  );
-}
-function Hint({ children }: { children: ReactNode }) {
-  const t = useTheme();
-  return <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>{children}</Text>;
-}
-function Stack({ children }: { children: ReactNode }) {
-  const t = useTheme();
-  return <View style={[card(t), { gap: spacing.md }]}>{children}</View>;
-}
-function Line({
-  title,
-  detail,
-  value,
-  onPress,
-}: {
-  title: string;
-  detail: string;
-  value: string;
-  onPress?: () => void;
-}) {
-  const t = useTheme();
-  const body = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 44 }}>
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
-        <Text style={{ color: t.secondary, fontSize: 14, lineHeight: 19 }}>{detail}</Text>
-      </View>
-      <Text
-        style={{ color: onPress ? financeSetupPrimary : t.ink, fontSize: 16, fontWeight: "600" }}
-      >
-        {value}
-      </Text>
-    </View>
-  );
-  return onPress ? (
-    <Pressable accessibilityRole="button" accessibilityHint="Fix this amount" onPress={onPress}>
-      {body}
-    </Pressable>
-  ) : (
-    body
-  );
-}
-function YesNo({
-  yes,
-  no,
-  value,
-  change,
-}: {
-  yes: string;
-  no: string;
-  value: boolean;
-  change: (value: boolean) => void;
-}) {
-  return (
-    <View style={{ flexDirection: "row", gap: spacing.sm }}>
-      <Choice label={yes} selected={value} onPress={() => change(true)} />
-      <Choice label={no} selected={!value} onPress={() => change(false)} />
-    </View>
-  );
-}
-function Choice({
-  label,
-  selected,
-  onPress,
-  disabled = false,
-  role = "radio",
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-  disabled?: boolean;
-  role?: "radio" | "button";
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole={role}
-      accessibilityState={{ selected, disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        flex: 1,
-        minHeight: 44,
-        borderRadius: 22,
-        alignItems: "center",
-        justifyContent: "center",
-        borderWidth: 1.5,
-        borderColor: selected ? financeSetupPrimary : t.line,
-        backgroundColor: selected ? `${financeSetupAccent}55` : "transparent",
-      }}
-    >
-      <Text
-        style={{ color: selected ? financeSetupPrimary : t.ink, fontSize: 15, fontWeight: "600" }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-function TextButton({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
-    >
-      <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>{label}</Text>
-    </Pressable>
-  );
-}
-const card = (t: ReturnType<typeof useTheme>) => ({
-  backgroundColor: t.surface,
-  borderRadius: 20,
-  padding: spacing.lg,
-});

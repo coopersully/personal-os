@@ -3513,7 +3513,7 @@ it.each([
     ],
   });
   mount(<FinanceAccountScreen />);
-  await screen.findByText("••4321");
+  await screen.findByText("Bank account · ••4321");
   expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
   if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
 });

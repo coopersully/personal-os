@@ -10,7 +10,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { ArchiveIcon, HistoryIcon, TrashIcon } from "@/components/icons";
@@ -46,6 +46,8 @@ import {
   memoryUses,
   memoryWorkspace,
   type OpenMemory,
+  type TrashSnapshot,
+  trashSnapshot,
 } from "./presentation";
 import { MemoryWorkspace, memoryClaimFields, RecordEditor } from "./record-editor";
 import { MemorySwitches } from "./switches";
@@ -63,7 +65,19 @@ type Selection = {
   id: string;
   mode?: MemoryOpenMode | undefined;
   content?: KnowledgeRecord["content"] | undefined;
+  /** With mode `delete`: the Trash state the person confirms, as their Trash row showed it. */
+  trash?: TrashSnapshot | undefined;
 };
+
+/** The confirmation still describes this record: the same Trash root, revision and Trash state. */
+function confirmsTrashState(snapshot: TrashSnapshot, record: KnowledgeRecord) {
+  return (
+    snapshot.id.toLowerCase() === record.id.toLowerCase() &&
+    snapshot.revision === record.revision &&
+    snapshot.trashVersion === record.trashVersion &&
+    isTrashRoot(record)
+  );
+}
 type OpenRecord = OpenMemory;
 
 export function MemoryDialog({
@@ -485,6 +499,10 @@ export function MemoryRecordDetail({
   const [history, setHistory] = useState(false);
   const [conflict, setConflict] = useState<KnowledgeLifecycleInput | null>(null);
   const [reviewed, setReviewed] = useState<KnowledgeRecord | null>(null);
+  // Delete now is bound to the Trash state the person saw when they opened the confirmation.
+  const [deleting, setDeleting] = useState<TrashSnapshot | null>(
+    selection.mode === "delete" ? (selection.trash ?? null) : null,
+  );
   const accessLost = [401, 403, 404].includes(memoryErrorStatus(detail.error) ?? 0);
   const fetched = detail.isPlaceholderData ? undefined : detail.data;
   const record = accessLost ? undefined : (fetched ?? localRecord ?? detail.data);
@@ -585,13 +603,38 @@ export function MemoryRecordDetail({
     );
   }
 
+  // A refresh that moves the record out of the Trash state the person confirmed (restored,
+  // trashed again, revised, or no longer its group's root) withdraws the confirmation.
+  const deleteConfirmed = Boolean(deleting && fetched && confirmsTrashState(deleting, fetched));
+  const deleteWithdrawn = Boolean(mode === "delete" && deleting && fetched && !deleteConfirmed);
+  useEffect(() => {
+    if (!deleteWithdrawn) return;
+    setDeleting(null);
+    setMode("detail");
+    actions.notifyError(
+      "This memory's Trash state changed. Review it, then choose Delete now again.",
+    );
+  }, [deleteWithdrawn, actions]);
+
+  function openDeleteNow(target: KnowledgeRecord) {
+    setDeleting(trashSnapshot(target));
+    setMode("delete");
+  }
+
+  /** Sends the Trash state the person confirmed, never a later refresh. */
   function deleteNow() {
-    if (!record) return;
-    if (record.trashVersion === undefined) {
+    if (!deleting || !deleteConfirmed) return;
+    if (deleting.trashVersion === undefined) {
       actions.notifyError("Reload Trash before deleting this memory.");
       return;
     }
-    act({ ...identity(record), action: "delete_now", expectedTrashVersion: record.trashVersion });
+    act({
+      recordId: deleting.id,
+      expectedRevision: deleting.revision,
+      mutationKey: crypto.randomUUID(),
+      action: "delete_now",
+      expectedTrashVersion: deleting.trashVersion,
+    });
   }
 
   function startEditor(next: "edit" | "workspace") {
@@ -601,6 +644,7 @@ export function MemoryRecordDetail({
   }
   function goBack() {
     setDraftRecord(null);
+    setDeleting(null);
     setMode("detail");
   }
   const back = (
@@ -719,7 +763,7 @@ export function MemoryRecordDetail({
                         variant="destructive"
                         size="sm"
                         disabled={actions.busy}
-                        onClick={() => setMode("delete")}
+                        onClick={() => openDeleteNow(record)}
                       >
                         Delete now
                       </Button>
@@ -836,8 +880,8 @@ export function MemoryRecordDetail({
         ) : null}
         {mode === "delete" && !accessLost ? (
           <DeleteNowConfirmation
-            // A placeholder from before a refresh may carry a stale Trash version.
-            disabled={actions.busy || !record || detail.isPlaceholderData}
+            // Enabled only once a fresh read confirms the Trash state the person opened it on.
+            disabled={actions.busy || !deleteConfirmed}
             cancel={goBack}
             confirm={deleteNow}
           />

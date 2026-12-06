@@ -71,6 +71,12 @@ export function isTrashRoot(record: Pick<KnowledgeRecord, "id" | "trashGroupId" 
   return record.trashedAt !== null && record.trashGroupId === record.id;
 }
 
+/** The Trash state a Delete now confirmation is bound to: its root, revision and Trash version. */
+export type TrashSnapshot = Pick<KnowledgeRecord, "id" | "revision" | "trashVersion">;
+export function trashSnapshot({ id, revision, trashVersion }: KnowledgeRecord): TrashSnapshot {
+  return { id, revision, trashVersion };
+}
+
 const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
   ["year", 365 * 24 * 60 * 60],
   ["month", 30 * 24 * 60 * 60],

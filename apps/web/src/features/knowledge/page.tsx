@@ -31,6 +31,8 @@ import {
   memoryFreshness,
   memoryLabel,
   memorySummary,
+  type TrashSnapshot,
+  trashSnapshot,
 } from "./presentation";
 import { MemoryRecordDetail, NewMemory } from "./record-detail";
 import { ManageTags, TagChips, useMemoryTags } from "./tags";
@@ -43,6 +45,7 @@ type Selection = {
   id: string;
   mode?: MemoryOpenMode | undefined;
   content?: KnowledgeRecord["content"] | undefined;
+  trash?: TrashSnapshot | undefined;
   opened: number;
 };
 
@@ -162,6 +165,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       trigger?: HTMLElement;
       mode?: MemoryOpenMode | undefined;
       content?: KnowledgeRecord["content"] | undefined;
+      trash?: TrashSnapshot | undefined;
     } = {},
   ) {
     if (options.trigger) origin.current = options.trigger;
@@ -169,6 +173,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       id,
       mode: options.mode,
       content: options.content,
+      trash: options.trash,
       opened: (previous?.opened ?? 0) + 1,
     }));
   }
@@ -414,7 +419,13 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                         busy={actions.busy}
                         open={(trigger) => openRecord(record.id, { trigger })}
                         restore={() => restore(record)}
-                        deleteNow={(trigger) => openRecord(record.id, { trigger, mode: "delete" })}
+                        deleteNow={(trigger) =>
+                          openRecord(record.id, {
+                            trigger,
+                            mode: "delete",
+                            trash: trashSnapshot(record),
+                          })
+                        }
                       />
                     ) : (
                       <MemoryRow

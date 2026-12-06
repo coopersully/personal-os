@@ -638,7 +638,9 @@ it("restore_and_delete_now_from_trash", async () => {
     trashGroupId: id,
     trashVersion: 2,
   };
-  const refreshed = { ...root, trashVersion: 3 };
+  // Meanwhile it was restored and trashed again: each advanced the Trash version.
+  const retrashedAt = "2026-11-13T09:00:00.000Z";
+  const refreshed: KnowledgeRecord = { ...root, trashVersion: 4, trashedAt: retrashedAt };
   const refreshing = deferred<KnowledgeRecord>();
   vi.mocked(api.searchKnowledge).mockResolvedValue(page([root, child]));
   vi.mocked(api.getKnowledge)
@@ -647,7 +649,7 @@ it("restore_and_delete_now_from_trash", async () => {
     .mockResolvedValue(refreshed);
   vi.mocked(api.updateKnowledge)
     .mockResolvedValueOnce(readable({ ...record, trashVersion: 3 }))
-    .mockRejectedValueOnce(conflict({ trashVersion: 3, trashedAt: now }))
+    .mockRejectedValueOnce(conflict({ trashVersion: 4, trashedAt: retrashedAt }))
     .mockResolvedValueOnce({ receiptId: operationId, recordId: id, outcome: "forgotten" });
   mount();
   selectTab("Trash");
@@ -709,18 +711,53 @@ it("restore_and_delete_now_from_trash", async () => {
   fireEvent.click(await within(detail).findByRole("button", { name: "Delete now" }));
   const again = await screen.findByRole("dialog", { name: "Delete now?" });
   // The stale record stays on screen while the refresh is pending, and can't be deleted.
-  const confirmAgain = within(again).getByRole("button", { name: "Delete now" });
-  expect(confirmAgain).toBeDisabled();
+  const staleConfirm = within(again).getByRole("button", { name: "Delete now" });
+  expect(staleConfirm).toBeDisabled();
+  // The refresh shows a different Trash state than the one this confirmation opened on, so the
+  // confirmation is withdrawn: the person reviews the refreshed memory and opens it again.
   await act(async () => refreshing.resolve(refreshed));
+  await expectToastOnly(
+    "This memory's Trash state changed. Review it, then choose Delete now again.",
+  );
+  const reviewed = await screen.findByRole("dialog", { name: "Communication style" });
+  expect(screen.queryByRole("dialog", { name: "Delete now?" })).not.toBeInTheDocument();
+  expect(api.updateKnowledge).toHaveBeenCalledTimes(2);
+  fireEvent.click(await within(reviewed).findByRole("button", { name: "Delete now" }));
+  const confirmAgain = within(await screen.findByRole("dialog", { name: "Delete now?" })).getByRole(
+    "button",
+    { name: "Delete now" },
+  );
   await waitFor(() => expect(confirmAgain).toBeEnabled());
   fireEvent.click(confirmAgain);
   await waitFor(() =>
-    expect(api.updateKnowledge).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: "delete_now", expectedTrashVersion: 3 }),
-    ),
+    expect(api.updateKnowledge).toHaveBeenLastCalledWith({
+      action: "delete_now",
+      recordId: id,
+      expectedRevision: 3,
+      expectedTrashVersion: 4,
+      mutationKey: uuid,
+    }),
   );
   await expectToastOnly("Memory deleted.");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("withdraws a Trash row's Delete now when the memory's Trash state changed", async () => {
+  const root: KnowledgeRecord = { ...record, trashedAt: now, trashGroupId: id, trashVersion: 2 };
+  // By the time the detail is read, the memory moved into another memory's Trash group.
+  const regrouped: KnowledgeRecord = { ...root, trashGroupId: linkedId, trashVersion: 3 };
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([root]));
+  vi.mocked(api.getKnowledge).mockResolvedValue(regrouped);
+  mount();
+  selectTab("Trash");
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Communication style now" }));
+  await expectToastOnly(
+    "This memory's Trash state changed. Review it, then choose Delete now again.",
+  );
+  const detail = await screen.findByRole("dialog", { name: "Communication style" });
+  expect(within(detail).getByText(/moved to Trash with another memory/)).toBeVisible();
+  expect(within(detail).queryByRole("button", { name: "Delete now" })).not.toBeInTheDocument();
+  expect(api.updateKnowledge).not.toHaveBeenCalled();
 });
 
 it("opens a trashed record that moved with another and offers its group root", async () => {

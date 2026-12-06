@@ -262,21 +262,39 @@ function Workspace({ destination }: { destination: MailDestination }) {
               New message
             </button>
           )}
-          <MailboxesScreen draftsOnly accountIds={[...accountIds]} search={destination.q ?? ""} />
-          {/* The web reader keeps a conversation open beside the drafts list. */}
-          {selected.data && (
-            <MailReader
-              key={selected.data.id}
-              thread={selected.data}
-              compose
-              replying={{
-                open: destination.compose === "reply",
-                set: (replying) => go({ compose: replying ? "reply" : null }),
-              }}
-              inline
-              close={close}
-            />
-          )}
+          {/* The web reader keeps a conversation open beside the drafts list; the split view
+              puts them side by side, as the conversation list does. */}
+          <View
+            accessibilityLabel="Drafts"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              flexDirection: split && selected.data ? "row" : "column",
+            }}
+          >
+            <View style={split && selected.data ? { flex: 1, minWidth: 0 } : undefined}>
+              <MailboxesScreen
+                draftsOnly
+                accountIds={[...accountIds]}
+                search={destination.q ?? ""}
+              />
+            </View>
+            {selected.data && (
+              <View style={split ? { flex: 2, minWidth: 0 } : undefined}>
+                <MailReader
+                  key={selected.data.id}
+                  thread={selected.data}
+                  compose
+                  replying={{
+                    open: destination.compose === "reply",
+                    set: (replying) => go({ compose: replying ? "reply" : null }),
+                  }}
+                  inline
+                  close={close}
+                />
+              </View>
+            )}
+          </View>
           {sender && destination.compose === "new" && (
             <MailComposer start={newStart(sender)} close={() => go({ compose: null })} />
           )}

@@ -45,7 +45,15 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
-  View: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  View: ({
+    children,
+    style,
+    accessibilityLabel,
+  }: PropsWithChildren<{ style?: { flexDirection?: string }; accessibilityLabel?: string }>) => (
+    <div aria-label={accessibilityLabel} data-direction={style?.flexDirection}>
+      {children}
+    </div>
+  ),
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
     <span role="progressbar" aria-label={accessibilityLabel} />
@@ -334,6 +342,22 @@ describe("draft conversations (NOH-163)", () => {
     expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=drafts`, {
       replace: true,
     });
+  });
+
+  it("puts the drafts list beside the conversation in the split view only", () => {
+    h.selected = { data: { id: thread }, isPending: false, isError: false, error: null };
+    const view = show(`?thread=${thread}&view=drafts&layout=desktop`);
+    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "row");
+    expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
+    view.unmount();
+    show(`?thread=${thread}&view=drafts`);
+    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "column");
+    cleanup();
+    // With no conversation open, the split view keeps the list-only layout.
+    h.selected = { data: undefined, isPending: false, isError: false, error: null };
+    show("?view=drafts&layout=desktop");
+    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "column");
+    expect(screen.queryByText(/^reader/)).toBeNull();
   });
 
   it("lists drafts for every account when a mailbox is written beside them, as the web reader does", () => {

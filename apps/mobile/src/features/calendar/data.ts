@@ -260,27 +260,29 @@ export type EventWriteFailure =
   | "gone"
   | "uncertain"
   | "unchecked"
-  | "landed";
+  | "landed"
+  | "partial";
 export type EventWriteResult<T> = { ok: true; value: T } | { ok: false; reason: EventWriteFailure };
 
 /**
  * Whether a failed write is known not to have happened, through the shared Calendar contract. A
  * refusal from the API is certain; a lost connection or a server or provider failure may have
- * changed the calendar anyway. Only an event update reports "landed" for a change the provider
- * applied; other writes keep reporting it as unconfirmed.
+ * changed the calendar anyway. Only an event update reports "landed" (every provider effect
+ * done) or "partial" (some still pending); other writes keep reporting both as unconfirmed.
  */
 export function eventWriteFailure(error: unknown, action?: "update"): EventWriteFailure {
   const failure = classifyCalendarWriteError(error, action ?? "update");
-  return failure === "landed" && !action ? "uncertain" : failure;
+  return !action && (failure === "landed" || failure === "partial") ? "uncertain" : failure;
 }
 
 /**
- * The shared occurrence notice as one Expo toast line. A conflict keeps only its title: the
- * editor's Recovery section carries the reload choice that the web toast offers as an action.
+ * The shared occurrence notice as one Expo toast line. Where the draft is locked for a reload,
+ * the line keeps only the title: the editor's Recovery row carries the reload choice that the
+ * web toast offers as an action.
  */
 function occurrenceNotice(outcome: CalendarOccurrenceUpdateOutcome) {
   const notice = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "" }) });
-  if (outcome.kind === "conflict") return `${notice.title}. Your changes are still here.`;
+  if (notice.action) return `${notice.title}. Your changes are still here.`;
   return [notice.title, notice.description].filter(Boolean).join(". ");
 }
 
@@ -309,6 +311,8 @@ type WriteCopy = {
   landed?: string;
   /** The record changed elsewhere; for writes that have no draft to keep. */
   conflict?: string;
+  /** Some provider effects completed and others did not. */
+  partial?: string;
 };
 
 /**
@@ -429,8 +433,10 @@ export function useEventWrites() {
         );
         return { ok: false, reason: "landed" };
       }
-      if (reason === "landed") {
-        toast.error(copy.landed ?? copy.unconfirmed, { id });
+      if (reason === "landed" || reason === "partial") {
+        toast.error((reason === "partial" ? copy.partial : copy.landed) ?? copy.unconfirmed, {
+          id,
+        });
         return { ok: false, reason };
       }
       let used = false;
@@ -699,8 +705,9 @@ export function useEventWrites() {
         {
           pending: calendarOccurrenceSavingTitle,
           done: "Event saved",
-          unconfirmed: "Couldn’t confirm the event was saved. Check your calendar.",
+          unconfirmed: occurrenceNotice({ kind: "uncertain", error: null }),
           landed: occurrenceNotice({ kind: "landed", error: null }),
+          partial: occurrenceNotice({ kind: "partial", error: null }),
           conflict: occurrenceNotice({ kind: "conflict", current: null }),
         },
         (api) => api.updateEvent(event.id, input),

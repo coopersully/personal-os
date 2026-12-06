@@ -1766,6 +1766,9 @@ function AuthenticatedApp({ user }: { user: User }) {
         )}
         {editor?.kind === "event" && (!editor.event || editor.mode === "edit") && (
           <EventDialog
+            // Each editor request is its own dialog: a quick-add while an event is open must
+            // never inherit that event and save onto it.
+            key={editorInstanceKey(editor)}
             calendars={calendars.data ?? []}
             close={() => setEditor(null)}
             event={editor.event}
@@ -9496,6 +9499,18 @@ function EventVisibilityList({
   );
 }
 
+const editorInstances = new WeakMap<object, number>();
+let nextEditorInstance = 0;
+/** A stable key per editor request object, so each request mounts a fresh dialog. */
+export function editorInstanceKey(editor: object) {
+  let key = editorInstances.get(editor);
+  if (key === undefined) {
+    key = ++nextEditorInstance;
+    editorInstances.set(editor, key);
+  }
+  return key;
+}
+
 export function EventDialog({
   calendars,
   close,
@@ -9619,7 +9634,7 @@ export function EventDialog({
     >
       <FeedbackForm
         key={revision}
-        feedback={mutation.feedback}
+        feedback={event ? occurrence.feedback : mutation.feedback}
         validate={(form) => {
           const values = new FormData(form);
           return String(values.get("endsAt")) <= String(values.get("startsAt"))

@@ -4,7 +4,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { Calendar, CalendarEvent, User } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { EventDialog } from "../../app";
+import { EventDialog, editorInstanceKey } from "../../app";
 
 const h = vi.hoisted(() => ({
   api: {
@@ -180,34 +180,130 @@ it("is honest when the provider has the change but nohmi has not recorded it", a
   expectNoInlineResult();
 });
 
-it("never claims success for an unconfirmed save and keeps the revision for a safe retry", async () => {
+type ToastOptions = {
+  id: string;
+  description?: string;
+  action?: { label: string; onClick: () => void };
+};
+const lastError = () => h.toast.error.mock.calls.at(-1) as unknown as [string, ToastOptions];
+
+it("locks an unconfirmed save and rereads through Reload instead of resending the draft", async () => {
   h.api.updateEvent.mockRejectedValueOnce(new TypeError("Failed to fetch"));
   const { close } = open();
   fireEvent.change(field("Event"), { target: { value: "Planning (late)" } });
   save();
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith(
-      "Couldn’t confirm the event was saved.",
-      expect.objectContaining({ id: "toast-1" }),
-    ),
-  );
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  const [title, options] = lastError();
+  expect(title).toBe("Couldn’t confirm the event was saved.");
+  expect(options.description).toContain("could repeat the change at your provider");
+  expect(options.description).not.toMatch(/safe/i);
   expect(close).not.toHaveBeenCalled();
-  h.api.updateEvent.mockRejectedValueOnce(refused(409, "changed"));
+  // A provider write whose local commit failed would pass the same revision check again.
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  expect(field("Event").value).toBe("Planning (late)");
+
   h.api.getEvent.mockResolvedValue({
     ...opened,
     title: "Planning (late)",
     updatedAt: "2026-12-02T00:00:00.000Z",
   });
+  await act(async () => options.action?.onClick());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
+  expect(h.api.getEvent).toHaveBeenCalledWith(opened.id);
+  expect(h.api.updateEvent).toHaveBeenCalledOnce();
+  expectNoInlineResult();
+});
+
+it("keeps Reload when a conflict's reread fails, until a reread succeeds", async () => {
+  h.api.updateEvent.mockRejectedValueOnce(refused(409, "changed"));
+  h.api.getEvent.mockRejectedValueOnce(new TypeError("offline"));
+  open();
+  fireEvent.change(field("Event"), { target: { value: "Planning (phone)" } });
   save();
-  // The first attempt did land: the retry is refused as a conflict, not applied twice.
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenLastCalledWith(
-      "This event changed elsewhere.",
-      expect.anything(),
-    ),
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  let [title, options] = lastError();
+  expect(title).toBe("This event changed elsewhere.");
+  expect(options.action?.label).toBe("Reload event");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+  // Still unreadable: the draft stays locked and Reload is offered again.
+  h.api.getEvent.mockRejectedValueOnce(new TypeError("offline"));
+  await act(async () => options.action?.onClick());
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
+  [title, options] = lastError();
+  expect(title).toBe("Couldn’t reload this event.");
+  expect(options.action?.label).toBe("Reload event");
+  expect(field("Event").value).toBe("Planning (phone)");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+  h.api.getEvent.mockResolvedValueOnce(elsewhere);
+  await act(async () => options.action?.onClick());
+  await waitFor(() => expect(field("Event").value).toBe("Planning (desk)"));
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+});
+
+it("locks a multi-calendar update that stopped part way", async () => {
+  h.api.updateEvent.mockRejectedValueOnce(
+    refused(403, "Refused", {
+      partialEffect: "provider_event_updated",
+      completedEffects: [{ action: "update", role: "source" }],
+      pendingEffects: [{ action: "update", role: "block" }],
+    }),
   );
-  expect(h.api.updateEvent).toHaveBeenLastCalledWith(
-    opened.id,
-    expect.objectContaining({ expectedUpdatedAt: opened.updatedAt }),
+  open();
+  save();
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  const [title, options] = lastError();
+  expect(title).toBe("Only part of this change reached your calendars.");
+  expect(options.action?.label).toBe("Reload event");
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+});
+
+it("marks the field an edit rejection names, with the one Sonner toast", async () => {
+  h.api.updateEvent.mockRejectedValueOnce(
+    new ApiClientError({
+      code: "invalid_request",
+      message: "Invalid request",
+      status: 400,
+      details: [{ path: ["title"], code: "too_big", maximum: 500, origin: "string" }],
+    }),
   );
+  open();
+  save();
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+  expect(lastError()[0]).toBe("Couldn’t save this event. Check the entered values and try again.");
+  await waitFor(() => expect(field("Event")).toHaveAttribute("aria-invalid", "true"));
+  expect(screen.getByText("Enter no more than 500 characters.")).toBeInTheDocument();
+  expect(h.toast.error).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+});
+
+it("gives a quick-add its own dialog instead of saving onto the event being edited", async () => {
+  h.api.createEvent.mockResolvedValue({ ...opened, id: "new" });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["me"], user);
+  const editing = { kind: "event", event: opened, mode: "edit" };
+  const quickAdd = { kind: "event" };
+  const dialog = (editor: { kind: string; event?: CalendarEvent }) => (
+    <QueryClientProvider client={client}>
+      <EventDialog
+        key={editorInstanceKey(editor)}
+        calendars={[calendar]}
+        close={vi.fn()}
+        event={editor.event}
+        user={user}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(dialog(editing));
+  expect(field("Event").value).toBe("Planning");
+  rerender(dialog(quickAdd));
+  expect(editorInstanceKey(quickAdd)).not.toBe(editorInstanceKey(editing));
+  expect(editorInstanceKey(editing)).toBe(editorInstanceKey(editing));
+  expect(field("Event").value).toBe("");
+  fireEvent.change(field("Event"), { target: { value: "Quick add" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create event" }));
+  await waitFor(() => expect(h.api.createEvent).toHaveBeenCalledOnce());
+  expect(h.api.createEvent.mock.calls[0]?.[0]).toMatchObject({ title: "Quick add" });
+  expect(h.api.updateEvent).not.toHaveBeenCalled();
 });

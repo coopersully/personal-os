@@ -13,10 +13,22 @@ import type { CalendarOccurrenceTarget } from "./occurrence.js";
  * - `rejected`: the API refused it; nothing changed (includes a provider's definitive refusal).
  * - `conflict`: the event or one of its busy blocks changed since it was read.
  * - `gone`: the event no longer exists.
- * - `landed`: the provider has the change but nohmi could not record it yet.
+ * - `landed`: every provider effect completed; only nohmi's own record of it is missing.
+ * - `partial`: some provider effects completed and others were refused or never ran, so the
+ *   calendars disagree and no sync will finish the rest.
  * - `uncertain`: the connection or server failed; the calendar may or may not have changed.
+ *
+ * The server's provider-effect ledger is not an idempotency record: a repeat of a save whose
+ * provider effect landed but whose local commit failed passes the revision check and reaches
+ * the provider again. So nothing but `rejected` may be sent again from the same draft.
  */
-export type CalendarWriteFailure = "rejected" | "conflict" | "gone" | "landed" | "uncertain";
+export type CalendarWriteFailure =
+  | "rejected"
+  | "conflict"
+  | "gone"
+  | "landed"
+  | "partial"
+  | "uncertain";
 
 const detailsOf = (error: ApiClientError) =>
   (error.details && typeof error.details === "object" ? error.details : {}) as Record<
@@ -24,19 +36,36 @@ const detailsOf = (error: ApiClientError) =>
     unknown
   >;
 
-/** Whether the provider is known to have applied `action` although the request failed. */
+const listed = (details: Record<string, unknown>, key: string) =>
+  Array.isArray(details[key]) ? (details[key] as unknown[]) : [];
+
+/**
+ * Whether the provider is known to have applied `action` although the request failed. Only
+ * when no planned effect is still pending or indeterminate: a plan that stopped part way is
+ * `partial`, not applied.
+ */
 export function providerApplied(error: unknown, action: "create" | "update" | "delete") {
   if (!(error instanceof ApiClientError)) return false;
   const details = detailsOf(error);
+  if (listed(details, "pendingEffects").length || listed(details, "indeterminateEffects").length)
+    return false;
   const partial = { create: "created", update: "updated", delete: "deleted" }[action];
+  const completed = listed(details, "completedEffects");
   return (
     details.partialEffect === `provider_event_${partial}` ||
-    (Array.isArray(details.completedEffects) &&
-      details.completedEffects.length > 0 &&
-      !(Array.isArray(details.indeterminateEffects) && details.indeterminateEffects.length) &&
-      details.completedEffects.every(
-        (effect) => (effect as { action?: unknown } | null)?.action === action,
-      ))
+    (completed.length > 0 &&
+      completed.every((effect) => (effect as { action?: unknown } | null)?.action === action))
+  );
+}
+
+/** Some provider effects completed while others are still pending: the calendars disagree. */
+function providerPartlyApplied(error: unknown) {
+  if (!(error instanceof ApiClientError)) return false;
+  const details = detailsOf(error);
+  return (
+    listed(details, "completedEffects").length > 0 &&
+    listed(details, "pendingEffects").length > 0 &&
+    listed(details, "indeterminateEffects").length === 0
   );
 }
 
@@ -52,6 +81,7 @@ export function classifyCalendarWriteError(
   if (error instanceof Error && error.name === "ZodError") return "rejected";
   if (!(error instanceof ApiClientError)) return "uncertain";
   if (providerApplied(error, action)) return "landed";
+  if (providerPartlyApplied(error)) return "partial";
   if (error.status >= 500) return "uncertain";
   const details = detailsOf(error);
   const reached = (key: string) => Array.isArray(details[key]) && details[key].length > 0;
@@ -77,14 +107,14 @@ export type CalendarOccurrenceUpdateOutcome =
   | { kind: "conflict"; current: CalendarEvent | null }
   | { kind: "gone" }
   | { kind: "landed"; error: unknown }
+  | { kind: "partial"; error: unknown }
   | { kind: "uncertain"; error: unknown }
   | { kind: "rejected"; error: unknown };
 
 /**
  * Saves an occurrence on the revision it was opened from. A conflict rereads the record so the
  * renderer can offer the current version without discarding the typed draft. Nothing is retried
- * here: with the revision attached, a repeat of an applied save is refused as a conflict rather
- * than applied twice.
+ * here, and only a definitive refusal leaves the draft sendable: see `CalendarWriteFailure`.
  */
 export async function updateCalendarOccurrence(
   client: CalendarOccurrenceClient,
@@ -108,10 +138,11 @@ export async function updateCalendarOccurrence(
 }
 
 /**
- * What the form does with the typed draft after an outcome. Only a confirmed save closes it.
- * A conflict keeps the draft but stops further saves until the person reloads the event; an
- * unconfirmed or landed result keeps it and waits for the calendar to show what happened. A
- * definitive refusal leaves the draft editable for correction.
+ * What the form does with the typed draft after an outcome. Only a confirmed save closes it,
+ * and only a definitive refusal leaves it editable for correction. Every other outcome keeps the
+ * typed draft but stops saves: sending it again could repeat a provider change (no server
+ * idempotency covers that), so the person reloads the event first and saves from what the
+ * calendar now has.
  */
 export type CalendarDraftDisposition = "close" | "editable" | "locked";
 
@@ -123,10 +154,6 @@ export function calendarDraftDisposition(
       return "close";
     case "rejected":
       return "editable";
-    // With the revision attached, a repeat after an unknown result is applied once or refused
-    // as a conflict, so the draft stays editable for a deliberate retry.
-    case "uncertain":
-      return "editable";
     default:
       return "locked";
   }
@@ -136,7 +163,10 @@ export type CalendarWriteNotice = {
   tone: "success" | "error";
   title: string;
   description?: string;
-  /** `reload` replaces the draft with the current record; offered only after a conflict. */
+  /**
+   * `reload` rereads the event and replaces the draft with what the calendar now has. Offered
+   * wherever the draft is locked and the event still exists; the host performs the reread.
+   */
   action?: { kind: "reload"; label: "Reload event" };
   /** The toast stays until dismissed: the person has something to decide. */
   persistent: boolean;
@@ -157,6 +187,7 @@ export function calendarOccurrenceUpdateNotice(
   options: CalendarWriteNoticeOptions,
 ): CalendarWriteNotice {
   const title = (text: string) => (options.sentence ? `${text}.` : text);
+  const reload = { kind: "reload", label: "Reload event" } as const;
   switch (outcome.kind) {
     case "saved":
       return { tone: "success", title: title("Event saved"), persistent: false };
@@ -166,8 +197,8 @@ export function calendarOccurrenceUpdateNotice(
         title: title("This event changed elsewhere"),
         description: outcome.current
           ? "Your changes are still in the form. Reload the event to see the current version; reloading discards them."
-          : "Your changes are still in the form. nohmi couldn’t read the current version yet.",
-        ...(outcome.current && { action: { kind: "reload", label: "Reload event" } as const }),
+          : "Your changes are still in the form. nohmi couldn’t read the current version yet; reload to try again.",
+        action: reload,
         persistent: true,
       };
     case "gone":
@@ -180,12 +211,22 @@ export function calendarOccurrenceUpdateNotice(
           "Your calendar provider has this change, but nohmi hasn’t recorded it yet. It appears after the next sync.",
         persistent: true,
       };
+    case "partial":
+      return {
+        tone: "error",
+        title: title("Only part of this change reached your calendars"),
+        description:
+          "A sync won’t finish the rest. Your changes are still in the form. Reload the event to see what each calendar has, then save again; reloading discards them.",
+        action: reload,
+        persistent: true,
+      };
     case "uncertain":
       return {
         tone: "error",
         title: title("Couldn’t confirm the event was saved"),
         description:
-          "Check your calendar. Saving again is safe: a change that already landed is not applied twice.",
+          "Saving again could repeat the change at your provider. Your changes are still in the form. Reload the event to see what your calendar has; reloading discards them.",
+        action: reload,
         persistent: true,
       };
     case "rejected":

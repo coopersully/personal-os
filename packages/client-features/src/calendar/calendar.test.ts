@@ -167,6 +167,25 @@ describe("write classification", () => {
     [apiError(503, { partialEffect: "provider_event_updated" }), "landed"],
     [apiError(503, { completedEffects: [{ action: "update" }] }), "landed"],
     [
+      apiError(503, {
+        partialEffect: "provider_event_updated",
+        completedEffects: [{ action: "update" }],
+        indeterminateEffects: [],
+        pendingEffects: [],
+      }),
+      "landed",
+    ],
+    // The source event updated but the busy block was refused: no sync will finish it.
+    [
+      apiError(403, {
+        partialEffect: "provider_event_updated",
+        completedEffects: [{ action: "update", role: "source" }],
+        indeterminateEffects: [],
+        pendingEffects: [{ action: "update", role: "block" }],
+      }),
+      "partial",
+    ],
+    [
       apiError(503, { completedEffects: [{ action: "update" }], indeterminateEffects: [{}] }),
       "uncertain",
     ],
@@ -255,7 +274,7 @@ describe("two sessions edit the same occurrence", () => {
     expect(read()).toMatchObject({ title: "Phone title", location: "Cafe" });
   });
 
-  it("reports a conflict without a reload when the current version cannot be read", async () => {
+  it("keeps a Reload path for a conflict whose current version could not be read", async () => {
     const client: CalendarOccurrenceClient = {
       updateEvent: vi.fn().mockRejectedValue(apiError(409)),
       getEvent: vi.fn().mockRejectedValue(new TypeError("offline")),
@@ -264,9 +283,10 @@ describe("two sessions edit the same occurrence", () => {
       title: "x",
     });
     expect(outcome).toEqual({ kind: "conflict", current: null });
-    expect(
-      calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "x" }) }).action,
-    ).toBeUndefined();
+    expect(calendarDraftDisposition(outcome)).toBe("locked");
+    const shown = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "x" }) });
+    expect(shown.action).toEqual({ kind: "reload", label: "Reload event" });
+    expect(shown.description).toContain("reload to try again");
   });
 
   it("reports an event deleted in the other session as gone", async () => {
@@ -317,12 +337,38 @@ describe("provider results", () => {
     ).toMatchObject({ title: "Waiting for your calendar to confirm", persistent: true });
   });
 
+  it("reports a multi-calendar update that stopped part way as partial, with Reload", async () => {
+    const outcome = await notice(
+      apiError(403, {
+        partialEffect: "provider_event_updated",
+        completedEffects: [{ action: "update", role: "source" }],
+        pendingEffects: [{ action: "update", role: "block" }],
+      }),
+    );
+    expect(outcome.kind).toBe("partial");
+    expect(calendarDraftDisposition(outcome)).toBe("locked");
+    const shown = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "" }) });
+    expect(shown).toMatchObject({
+      title: "Only part of this change reached your calendars",
+      action: { kind: "reload", label: "Reload event" },
+    });
+    expect(shown.description).toContain("A sync won’t finish the rest");
+  });
+
   it("never claims success for an unconfirmed save", async () => {
     const outcome = await notice(new TypeError("Failed to fetch"));
     expect(outcome.kind).toBe("uncertain");
-    expect(calendarDraftDisposition(outcome)).toBe("editable");
+    // A provider write whose local commit failed passes the revision check again, so the same
+    // draft is never sent again before a reload.
+    expect(calendarDraftDisposition(outcome)).toBe("locked");
     const shown = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "" }) });
-    expect(shown).toMatchObject({ tone: "error", title: "Couldn’t confirm the event was saved" });
+    expect(shown).toMatchObject({
+      tone: "error",
+      title: "Couldn’t confirm the event was saved",
+      action: { kind: "reload", label: "Reload event" },
+    });
+    expect(shown.description).toContain("could repeat the change at your provider");
+    expect(shown.description).not.toMatch(/safe/i);
   });
 
   it("confirms a save only from the API's record", async () => {

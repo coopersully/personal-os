@@ -645,30 +645,94 @@ it("stops on a conflict and reloads the current event only when the person asks"
   );
 });
 
-it("keeps the draft and its original revision when an edit cannot be confirmed", async () => {
+it("locks an unconfirmed edit until the event is reloaded, never resending the draft", async () => {
   h.api.updateEvent.mockRejectedValueOnce(offline());
   await openStandup();
   type("Event title", "Standup (late)");
-  // The save did land: the re-read returns a newer revision than the form opened with.
-  h.api.getEvent.mockResolvedValue({ ...standup, updatedAt: "2026-11-13T15:00:01.000Z" });
   press("Save changes");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t confirm the event was saved. Check your calendar.",
+      "Couldn’t confirm the event was saved. Your changes are still here.",
       { id: "toast-1" },
     ),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
+  // A provider write whose local commit failed would pass the same revision check again.
   expect(field("Event title").value).toBe("Standup (late)");
+  expect(button("Save changes")).toBeDisabled();
+  expectNoInlineResult();
 
-  // Retrying is safe: it still carries the revision the person reviewed, so the API can refuse.
-  press("Save changes");
-  await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalledTimes(2));
-  expect(h.api.updateEvent).toHaveBeenLastCalledWith(
-    "Standup",
-    expect.objectContaining({ expectedUpdatedAt: "2026-11-12T10:00:00.000Z" }),
+  // The reread fails first: the draft stays locked and Reload stays offered.
+  h.api.getEvent.mockRejectedValueOnce(offline());
+  press("Reload event (discard changes)");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith(
+      "Couldn’t reload this event. Your changes are still here.",
+    ),
   );
+  expect(field("Event title").value).toBe("Standup (late)");
+  expect(button("Save changes")).toBeDisabled();
+
+  // The save did land: the reread shows it, and the form starts again from that revision.
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    title: "Standup (late)",
+    updatedAt: "2026-11-13T15:00:01.000Z",
+  });
+  press("Reload event (discard changes)");
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Reload event/ })).toBeNull());
+  expect(field("Event title").value).toBe("Standup (late)");
+  expect(h.api.updateEvent).toHaveBeenCalledOnce();
+});
+
+it("leaves a landed edit for the event's date even with no history", async () => {
+  h.history = false;
+  h.api.updateEvent.mockRejectedValue(
+    new ApiClientError({
+      code: "service_unavailable",
+      message: "A Calendar provider mutation failed.",
+      status: 503,
+      details: { partialEffect: "provider_event_updated", pendingEffects: [] },
+    }),
+  );
+  await openStandup();
+  type("Location", "Room 9");
+  press("Save changes");
+  await screen.findByRole("button", { name: "Close and review calendar" });
+  press("Close and review calendar");
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/calendar",
+    params: { date: "2026-11-13", event: "Standup" },
+  });
+});
+
+it("locks a multi-calendar edit that stopped part way and offers Reload", async () => {
+  h.api.updateEvent.mockRejectedValue(
+    new ApiClientError({
+      code: "forbidden",
+      message: "Refused",
+      status: 403,
+      details: {
+        partialEffect: "provider_event_updated",
+        completedEffects: [{ action: "update", role: "source" }],
+        pendingEffects: [{ action: "update", role: "block" }],
+      },
+    }),
+  );
+  await openStandup();
+  type("Location", "Room 9");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledExactlyOnceWith(
+      "Only part of this change reached your calendars. Your changes are still here.",
+      { id: "toast-1" },
+    ),
+  );
+  expect(button("Save changes")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Reload event (discard changes)" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Close and review calendar" })).toBeNull();
 });
 
 it("offers no form for events the person cannot change", async () => {

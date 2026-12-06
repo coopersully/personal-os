@@ -62,7 +62,8 @@ CMD ["node", "dist/http.js"]
 
 FROM dependencies AS web-export-build
 COPY . .
-# The build context carries no Git metadata: the builder passes the source revision.
+# The build context carries no Git metadata: the builder passes the source revision. A
+# production build requires a full SHA; only a non-production target may pass `local`.
 ARG PERSONAL_OS_RELEASE_SHA
 ARG PERSONAL_OS_RELEASE_TARGET=production
 ARG VITE_API_BASE_URL=http://localhost:8787

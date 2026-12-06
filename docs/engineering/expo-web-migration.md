@@ -498,16 +498,24 @@ measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
 
 ### Release wiring
 
-`pnpm build:web-release --target <e2e|production> [--output <dir>]`
+`pnpm build:web-release --target <e2e|production|local> [--output <dir>] [--env-file <path>]...`
 (`scripts/build-web-release.mjs`) builds the web release candidate from source: the Expo web
 export with only `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL`
-in the bundler environment and `.env` loading off. It writes `/release.json` (revision, target,
-renderer, public configuration and its digest), describes the output again so
-`/static-output.json` lists the stamp, and runs `scripts/check-web-release.mjs`, which fails on:
+in the bundler environment and `.env` loading off. Only the `e2e` target has defaults (the
+export test host); a production build must set all three variables in its environment, and
+the build fails if any is unset. A production build also needs a full commit SHA
+(`--revision`, `PERSONAL_OS_RELEASE_SHA` or the checkout's `HEAD`); only a non-production
+target, such as the local Compose image, may record the explicit identity `local`. The script
+writes `/release.json` (revision, target, renderer, public configuration and its digest),
+describes the output again so `/static-output.json` lists the stamp, and runs
+`scripts/check-web-release.mjs` with every `--env-file` it was given. The check fails on:
 
-- a stamp without a full revision, target or digest, or with a non-`EXPO_PUBLIC_*` key;
-- a value of any non-public key from a `--env-file` (credential-free URLs, paths, numbers and
-  short words excepted), or a recognizable credential, in any text file;
+- a stamp without a full revision (or `local` outside production), target or digest, or with
+  a non-`EXPO_PUBLIC_*` key;
+- a value of any non-public key from a `--env-file`, URLs included (a webhook URL is a
+  credential), or a recognizable credential, in any text file. Only `EXPO_PUBLIC_*`,
+  `VITE_*`, `*_ORIGIN(S)` and the listed public origins and OAuth redirect addresses are
+  exempt, along with short values and plain paths;
 - a literal native-only module load (`requireNativeModule("…")`, `requireNativeView("…")`,
   `getEnforcing("…")`, the Plaid SDK) in a script;
 - a Tauri plugin other than the IPC bridge (`app`, `event`, `image`, `resources`, `webview`,
@@ -538,7 +546,8 @@ required context: promote it by adding it to `jobIds` in `.github/scripts/ci-sco
 ship-it `FULL_SOURCE_JOBS` once it has a green history.
 
 The candidate's bytes carry its public origins, so the e2e candidate and a production build of
-the same revision differ only in those values, which `/release.json` records with their digest.
+the same revision differ in those values and in the stamp's `target` (`e2e` or `production`);
+`/release.json` records both, with the configuration digest.
 A single build for every target needs origins resolved at runtime instead.
 
 **Windows disposition: deferred.** `release-windows.yml` (manual dispatch, signed NSIS) keeps

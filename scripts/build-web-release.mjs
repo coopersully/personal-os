@@ -2,18 +2,21 @@
 // and checked for private configuration and wrong-platform modules. The Docker `web` image,
 // browser acceptance on the export host and CI all use an output from this script.
 //
-//   node scripts/build-web-release.mjs --target <e2e|production|name> [--output <dir>]
-//     [--revision <sha>] [--max-workers <n>]
+//   node scripts/build-web-release.mjs --target <e2e|production|local|name> [--output <dir>]
+//     [--revision <sha>] [--max-workers <n>] [--env-file <path>]...
 //
 // Only the public EXPO_PUBLIC_* variables below reach the bundler, from the environment; the
-// `e2e` target defaults them to the export test host. `.env` files are never loaded.
+// `e2e` target defaults them to the export test host, and every other target must set all
+// three. `.env` files are never loaded by the bundler; each --env-file is only searched for
+// leaked private values. A production build needs a full commit SHA; any other target may
+// record the explicit local identity `--revision local` (a Docker context has no Git data).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runPublicSite } from "../apps/mobile/scripts/export-app.mjs";
-import { checkWebRelease } from "./check-web-release.mjs";
+import { checkWebRelease, localRevision } from "./check-web-release.mjs";
 
 const repository = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -61,6 +64,18 @@ export function buildEnvironment(config, environment) {
   };
 }
 
+/** The revision to stamp, or an error message. Production stamping stays strict. */
+export function resolveRevision(target, revision) {
+  if (/^[0-9a-f]{40}$/.test(revision ?? "")) return { revision };
+  if (revision === localRevision && target !== "production") return { revision };
+  return {
+    error:
+      target === "production"
+        ? "A production build requires a full commit SHA (--revision or PERSONAL_OS_RELEASE_SHA)."
+        : `A full commit SHA or \`${localRevision}\` is required (--revision or PERSONAL_OS_RELEASE_SHA).`,
+  };
+}
+
 export function releaseStamp({ revision, target, config }) {
   const configDigest = createHash("sha256")
     .update(JSON.stringify(Object.entries(config).sort()))
@@ -76,13 +91,17 @@ export function releaseStamp({ revision, target, config }) {
 }
 
 function parseArguments(args) {
-  const options = { output: join(repository, "apps/mobile/dist") };
+  const options = { output: join(repository, "apps/mobile/dist"), envFiles: [] };
   for (let index = 0; index < args.length; index++) {
     const name = args[index];
     const value = args[index + 1];
-    if (!["--target", "--output", "--revision", "--max-workers"].includes(name) || !value)
+    if (
+      !["--target", "--output", "--revision", "--max-workers", "--env-file"].includes(name) ||
+      !value
+    )
       throw new Error(`Unknown or incomplete argument: ${name}`);
-    options[name.slice(2).replace(/-(\w)/g, (_, letter) => letter.toUpperCase())] = value;
+    if (name === "--env-file") options.envFiles.push(value);
+    else options[name.slice(2).replace(/-(\w)/g, (_, letter) => letter.toUpperCase())] = value;
     index++;
   }
   if (!options.target || !/^[a-z][\w-]*$/.test(options.target))
@@ -97,9 +116,11 @@ function currentRevision() {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const options = parseArguments(process.argv.slice(2));
-  const revision = options.revision ?? process.env.PERSONAL_OS_RELEASE_SHA ?? currentRevision();
-  if (!/^[0-9a-f]{40}$/.test(revision ?? ""))
-    throw new Error("A full commit SHA is required (--revision or PERSONAL_OS_RELEASE_SHA).");
+  const { revision, error } = resolveRevision(
+    options.target,
+    options.revision || process.env.PERSONAL_OS_RELEASE_SHA || currentRevision(),
+  );
+  if (error) throw new Error(error);
   const output = resolve(options.output);
   const config = publicConfig(options.target, process.env);
   const exportArgs = ["--platform", "web", "--output-dir", output, "--clear"];
@@ -119,7 +140,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   writeFileSync(join(output, "release.json"), `${JSON.stringify(stamp, null, 2)}\n`);
   // Describe again so /static-output.json lists the stamp with its owner, type and cache rule.
   runPublicSite("--describe", output);
-  const problems = checkWebRelease(output);
+  const problems = checkWebRelease(output, options.envFiles);
   if (problems.length) {
     console.error(`${problems.length} web release problem(s):\n${problems.join("\n")}`);
     process.exit(1);

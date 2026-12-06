@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import {
   checkStaticOutput,
@@ -145,7 +145,7 @@ test("production nginx serves an output exactly as its static-output.json says",
     "location ^~ /_expo/ {",
     'location ^~ /_expo/ {\n    add_header X-Debug "1";',
   );
-  const config = join(root, "..", `${root.split("/").pop()}-nginx.conf`);
+  const config = join(root, "..", `${basename(root)}-nginx.conf`);
   writeFileSync(config, broken);
   t.after(() => rmSync(config, { force: true }));
   const problems = await checkStaticOutput(root, { config });

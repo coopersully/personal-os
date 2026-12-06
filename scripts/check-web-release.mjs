@@ -12,6 +12,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** The revision a local, non-release build records when it has no commit to name. */
+export const localRevision = "local";
+
 /** Credential shapes that must never be bundled, whatever file they came from. */
 export const credentialPatterns = [
   ["private key", /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----/],
@@ -58,29 +61,53 @@ export function parseEnvFile(text) {
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(/^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/);
     if (!match) continue;
-    let value = match[2];
-    if (/^(["']).*\1$/.test(value)) value = value.slice(1, -1);
-    else value = value.replace(/\s+#.*$/, "");
-    entries[match[1]] = value;
+    // A quoted value keeps any `#` inside the quotes and drops a trailing comment after them.
+    const quoted = match[2].match(/^(["'])(.*?)\1(?:\s+#.*)?$/);
+    entries[match[1]] = quoted ? quoted[2] : match[2].replace(/(?:^|\s+)#.*$/, "");
   }
   return entries;
 }
 
 /**
- * Private values worth searching for: values of non-public keys that could identify a secret.
- * Public keys, booleans, numbers, short words and credential-free URLs are not secrets and
- * legitimately appear in a bundle.
+ * Keys whose values are public by design: the bundle's own configuration and the deployment's
+ * public origins and OAuth redirect addresses, which every browser sees.
+ */
+export const publicKeys = new Set([
+  "AGENT_SKILL_SOURCE_URL",
+  "ALLOWED_ORIGINS",
+  "API_BASE_URL",
+  "APP_BASE_URL",
+  "GOOGLE_REDIRECT_URI",
+  "MCP_ALLOWED_ORIGINS",
+  "MCP_PUBLIC_URL",
+  "MCP_RESOURCE_URL",
+  "OAUTH_AUTHORIZATION_SERVER_URL",
+  "X_REDIRECT_URI",
+]);
+
+export function isPublicKey(key) {
+  return (
+    key.startsWith("EXPO_PUBLIC_") ||
+    key.startsWith("VITE_") ||
+    /_ORIGINS?$/.test(key) ||
+    publicKeys.has(key)
+  );
+}
+
+/**
+ * Private values worth searching for: every value of a non-public key that could identify a
+ * secret, URLs included (a webhook URL is a credential). Values shared with a public key,
+ * short values and plain filesystem paths legitimately appear in a bundle.
  */
 export function privateValues(environment) {
   const publicValues = new Set(
     Object.entries(environment)
-      .filter(([key]) => key.startsWith("EXPO_PUBLIC_") || key.startsWith("VITE_"))
+      .filter(([key]) => isPublicKey(key))
       .map(([, value]) => value),
   );
   return Object.entries(environment)
-    .filter(([key]) => !key.startsWith("EXPO_PUBLIC_") && !key.startsWith("VITE_"))
+    .filter(([key]) => !isPublicKey(key))
     .filter(([, value]) => value.length >= 12 && !publicValues.has(value))
-    .filter(([, value]) => !/^https?:\/\/[^@\s]+$/.test(value))
     .filter(([, value]) => !/^(?:\/[\w.-]+)+\/?$/.test(value))
     .map(([key, value]) => ({ key, value }));
 }
@@ -111,7 +138,9 @@ export function inspectText(path, text, secrets) {
 export function inspectStamp(stamp) {
   const problems = [];
   if (!stamp || typeof stamp !== "object") return ["/release.json is missing or not JSON"];
-  if (!/^[0-9a-f]{40}$/.test(stamp.revision ?? ""))
+  // Only a non-production build may carry the explicit local identity instead of a commit.
+  const localBuild = stamp.revision === localRevision && stamp.target !== "production";
+  if (!localBuild && !/^[0-9a-f]{40}$/.test(stamp.revision ?? ""))
     problems.push("/release.json: revision is not a full commit SHA");
   if (typeof stamp.target !== "string" || !stamp.target)
     problems.push("/release.json: target is missing");

@@ -7,6 +7,7 @@ import {
   automationHostScheduleObservationInputSchema,
   type FinanceReceiptReview,
   type FinanceToolResult,
+  financeAccountRoleSchema,
   financeBudgetBaselineQualificationQuerySchema,
   financeCashflowProjectionQuerySchema,
   financeConversationAcknowledgmentInputSchema,
@@ -1170,7 +1171,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.",
+        "Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion, or record what it is: its role (a confirmed role sets the matching kind; null returns it to nohmi's guess), the account a vault lives inside, a card's purpose category, and the person's notes. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.",
       inputSchema: {
         accountId: id,
         balance: z.number().finite().nullable().optional(),
@@ -1183,6 +1184,10 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
         name: z.string().min(1).max(160).optional(),
         ownershipShare: z.number().finite().gt(0).max(1).nullable().optional(),
         ownershipType: z.enum(["individual", "joint", "unknown"]).optional(),
+        role: financeAccountRoleSchema.nullable().optional(),
+        parentAccountId: id.nullable().optional(),
+        purposeCategoryId: id.nullable().optional(),
+        notes: z.string().max(2000).nullable().optional(),
       },
       title: "Update Finance account",
     },

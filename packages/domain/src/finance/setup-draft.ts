@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
+import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
 
 /**
  * The guided Finances setup draft: what nohmi found in synced accounts, offered back to the
@@ -238,6 +239,8 @@ export interface FinanceSetupDraftInput {
     providerSubtype?: string | null;
     /** The bank connection the account arrived through; vaults share their checking's. */
     connectionId?: string | null;
+    /** What the person said the account is; it overrides the provider subtype. */
+    confirmedRole?: FinanceAccountRole | null;
     name?: string;
     connected: boolean;
     syncCurrent: boolean;
@@ -369,15 +372,21 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
   // Spendable cash is checking. A cash management account (a bank vault, or a brokerage cash
   // account) is a reserve when its connection also has checking; alone, it is counted and shown
   // as an assumption. Cash of unknown type is left out and shown, never silently counted.
+  // What the person confirmed wins: checking is spent from, savings and vaults are reserves.
   const deposits = synced
-    .filter(
-      (account) =>
-        account.kind === "cash" &&
-        (account.providerType === "depository" || account.providerType === null),
+    .filter((account) =>
+      account.confirmedRole
+        ? financeAccountRoleKind(account.confirmedRole) === "cash"
+        : account.kind === "cash" &&
+          (account.providerType === "depository" || account.providerType === null),
     )
     .map((account) => ({
       account,
-      role: spendingRole(normalizedSubtype(account.providerSubtype)),
+      role: account.confirmedRole
+        ? account.confirmedRole === "checking"
+          ? ("spending" as const)
+          : ("reserve" as const)
+        : spendingRole(normalizedSubtype(account.providerSubtype)),
     }));
   const checkingConnections = new Set(
     deposits

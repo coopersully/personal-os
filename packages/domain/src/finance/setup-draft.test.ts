@@ -198,6 +198,27 @@ describe("projectFinanceSetupDraft", () => {
     ).toEqual({ state: "unknown", reason: "no_spending_account" });
   });
 
+  it("follows what the person confirmed over the provider subtype", () => {
+    const mystery = { ...checking, id: id(60), name: "Mystery", providerSubtype: null };
+    // A confirmed checking counts with no subtype and no assumption.
+    expect(
+      projectFinanceSetupDraft(
+        base({ accounts: [{ ...mystery, confirmedRole: "checking", providerType: null }] }),
+      ).verdict,
+    ).toMatchObject({ state: "estimate", balanceCents: 250_000, assumptions: [] });
+    // A lone cash management account confirmed as a vault is set aside, not assumed spendable.
+    const lone = { ...checking, id: id(61), providerSubtype: "cash management", connectionId: "b" };
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [checking, { ...lone, confirmedRole: "vault" }] }))
+        .verdict,
+    ).toMatchObject({ balanceCents: 250_000, assumptions: [] });
+    // Checking confirmed as savings stops counting; a card confirmed as checking is never cash.
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, confirmedRole: "savings" }] }))
+        .verdict,
+    ).toEqual({ state: "unknown", reason: "no_spending_account" });
+  });
+
   it("reports syncing when no synced source is current yet", () => {
     expect(
       projectFinanceSetupDraft(base({ accounts: [{ ...checking, syncCurrent: false }] })).source,

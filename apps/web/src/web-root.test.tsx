@@ -96,11 +96,12 @@ describe("WebRoot", () => {
     expect(screen.getByText("web app")).toBeInTheDocument();
   });
 
-  it("renders the desktop overlay windows by hash", () => {
+  it("renders the desktop overlay windows by hash", async () => {
     setTauri(true);
     window.history.replaceState(null, "", "/#pet");
     const pet = render(<WebRoot />);
-    expect(screen.getByText("pet overlay")).toBeInTheDocument();
+    // The pet window's code loads on demand: browsers never fetch it.
+    expect(await screen.findByText("pet overlay")).toBeInTheDocument();
     pet.unmount();
 
     window.history.replaceState(null, "", "/#ritual");

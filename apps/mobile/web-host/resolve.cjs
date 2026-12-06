@@ -48,10 +48,55 @@ function rewriteSpecifier(originModulePath, moduleName) {
 // `.web.tsx` route files, so keep the DOM web UI out of native bundles entirely.
 const webOnlyModules = new Set(["@personal-os/web/expo-host"]);
 
+// Web exports tree-shake the production graph (scripts/export-app.mjs). Two kinds of package
+// source do not survive it, so the web bundle takes another build of the same version:
+//
+// - d3-format and d3-time-format declare `export var timeParse;` and assign it from a function.
+//   Metro drops the unused declaration but keeps the assignment, and the Finance charts threw
+//   "timeParse is not defined". Their UMD builds are CommonJS, which Metro does not shake.
+// - zod's `z` namespace re-exports every locale (270 KiB), which Metro cannot shake through a
+//   namespace object. Only English is ever configured (zod/v4/classic/schemas.js imports it
+//   directly), so `z.locales` keeps `en` alone.
+const umdBuilds = new Map([
+  ["d3-format", "dist/d3-format.js"],
+  ["d3-time-format", "dist/d3-time-format.js"],
+]);
+const zodLocales = join(__dirname, "zod-locales.js");
+const zodOrigin = join(workspaceRoot, "packages/domain/package.json");
+
+/** Returns the web replacement for a resolved package file, or null to keep it. */
+function webBuildFor(moduleName, filePath) {
+  const umd = umdBuilds.get(moduleName);
+  const sourceEntry = `/node_modules/${moduleName}/src/index.js`;
+  if (umd && filePath.endsWith(sourceEntry)) {
+    return `${filePath.slice(0, -"src/index.js".length)}${umd}`;
+  }
+  if (
+    moduleName === "../locales/index.js" &&
+    /\/node_modules\/zod\/v4\/locales\/index\.js$/.test(filePath)
+  ) {
+    return zodLocales;
+  }
+  return null;
+}
+
 function createResolveRequest() {
   const appOrigin = join(appRoot, "package.json");
+  const resolveWeb = (context, moduleName, platform) => {
+    const resolution = context.resolveRequest(context, moduleName, platform);
+    const replacement =
+      resolution.type === "sourceFile" ? webBuildFor(moduleName, resolution.filePath) : null;
+    return replacement ? { type: "sourceFile", filePath: replacement } : resolution;
+  };
   return (context, moduleName, platform) => {
     if (platform !== "web" && webOnlyModules.has(moduleName)) return { type: "empty" };
+    if (platform === "web" && context.originModulePath === zodLocales) {
+      return context.resolveRequest(
+        { ...context, originModulePath: zodOrigin },
+        moduleName,
+        platform,
+      );
+    }
     if (isSingleton(moduleName) && !context.originModulePath.startsWith(`${appRoot}/`)) {
       return context.resolveRequest(
         { ...context, originModulePath: appOrigin },
@@ -60,8 +105,15 @@ function createResolveRequest() {
       );
     }
     const rewritten = rewriteSpecifier(context.originModulePath, moduleName);
+    if (platform === "web" && !rewritten) return resolveWeb(context, moduleName, platform);
     return context.resolveRequest(context, rewritten ?? moduleName, platform);
   };
 }
 
-module.exports = { createResolveRequest, isSingleton, rewriteSpecifier, typeScriptSource };
+module.exports = {
+  createResolveRequest,
+  isSingleton,
+  rewriteSpecifier,
+  typeScriptSource,
+  webBuildFor,
+};

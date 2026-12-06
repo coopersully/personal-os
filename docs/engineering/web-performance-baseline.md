@@ -224,6 +224,135 @@ responses instead of 8.3 MB; see
 [Vite worker handoff and critical precache](expo-web-migration.md#vite-worker-handoff-and-critical-precache-noh-160).
 The install-transfer cell was not re-run through `e2e/perf/benchmark.ts`.
 
+## Cold-load pass on the wave 5 base (NOH-144 follow-up)
+
+Raw results: `e2e/perf/results/noh-144-cold-load-before.json` (base `977f1834`, Today, Mail and
+Calendar) and `e2e/perf/results/noh-144-cold-load-after.json` (all four routes). Both runs used
+both profiles, five samples per cell, and the same host, data and machine. Load was moderate (load
+average 4 to 7). `budgets.json` is unchanged.
+
+**Finance crashed in the export on the base.** `/finances/transactions` threw
+`ReferenceError: timeParse is not defined` and never became usable, so the Finance cells had no
+Expo samples. Web tree shaking drops `export var timeParse;` from d3-time-format's
+`defaultLocale.js` but keeps the assignment. d3-format has the same pattern. Recharts uses both.
+`apps/mobile/web-host/resolve.cjs` now resolves these two packages to their CommonJS UMD builds
+for web, which Metro does not shake.
+
+**zod locales.** The `z` namespace re-exports all 40+ zod locales (270 KiB raw), and Metro cannot
+shake through a namespace object. The web resolver now gives `z.locales` English only. zod already
+configures English directly in `classic/schemas.js`, and no client code reads `z.locales`. The
+`__common` chunk went from 6.26 to 5.98 MiB raw (1614 to 1573 KiB gzip).
+
+| Cell | Expo/Vite before | Expo/Vite after | Expo JS KiB gz before → after (Vite) |
+| --- | --- | --- | --- |
+| desktop today cold | 2.40× | 2.48× | 1917 → 1875 (840) |
+| desktop today warm | 2.32× | 2.47× | — |
+| desktop mail cold | 2.44× | 2.38× | 1916 → 1875 (840) |
+| desktop mail warm | 2.46× | 2.50× | — |
+| desktop calendar cold | 2.40× | 2.30× | 1913 → 1871 (840) |
+| desktop calendar warm | 2.45× | 2.66× | — |
+| desktop finance cold | never usable | 1.98× | crash → 2138 (1065) |
+| desktop finance warm | never usable | 2.18× | — |
+| mobile today cold | 1.64× | 1.57× | 1917 → 1871 (840) |
+| mobile today warm | 1.43× | 1.50× | — |
+| mobile mail cold | 1.76× | 1.75× | 1916 → 1875 (840) |
+| mobile mail warm | 1.49× | 1.66× | — |
+| mobile calendar cold | 1.31× | 1.34× | 1913 → 1871 (840) |
+| mobile calendar warm | 1.30× | 1.25× | — |
+| mobile finance cold | never usable | 1.33× | crash → 2138 (1065) |
+| mobile finance warm | never usable | 1.32× | — |
+
+A 2% byte cut does not change usable time beyond run-to-run noise. The promotion gate still fails
+all 24 enforced cells:
+
+- Every cold JS cell is about 2.2× Vite, against a limit of 1.1×.
+- Usable time is about 2.4× Vite on desktop and 1.25–1.75× on mobile.
+
+On `--gate regression`, everything passes except mobile warm Finance: 1.32 against its 1.31 cap.
+That cell was never usable on the base, and it is within the cap's noise.
+
+**Evaluated and not kept: Expo's granular chunking** (`experiments.chunking.mode: "granular"`).
+It cut Today's cold JS by about 180 KiB gzip, to 1727. But the page then loaded 64 scripts instead
+of 7. On this HTTP/1.1 host, desktop usable time rose from about 655 ms to 590–1080 ms, so the
+change was not kept. Revisit it once the benchmark host speaks HTTP/2, like the edge.
+
+**Where the bytes are.** Every route loads `__common` (5.98 MiB raw) and the entry (1.1 MiB:
+expo-router 434 KiB, react-native-web 281 KiB, react-dom 204 KiB):
+
+1. **The whole web app is the shell for every route.** `ExpoWebHost` renders `WebRoot` and
+   `app.tsx`, which statically imports every web workspace. That is about 830 KiB gzip, roughly
+   Vite's entire Today payload. On Expo-owned routes, most of it is never rendered.
+2. **The legacy chunker hoists into `__common`** any module that two async routes share. That
+   puts the Expo feature code of every workspace (Finance, Settings, Mail, Tasks, Briefing,
+   Calendar: about 680 KiB raw) on every route, along with its parsers: tldts, entities,
+   htmlparser2 and micromark (about 300 KiB raw).
+3. **Metro shakes much less than rolldown.** Raw bytes, Expo vs Vite: react-router 217 vs 39 KiB,
+   framer-motion + motion-dom 361 vs 127, @base-ui/react 170 vs 91, zod 240 vs 98 (after the
+   locale cut).
+4. **The Expo/React Native stack.** react-native-reanimated takes 625 KiB raw. Its `index.js` is
+   marked side-effectful, and sonner-native needs it. Add react-native-gesture-handler (157 KiB)
+   and expo-router.
+
+Next levers, by expected size:
+
+1. Stop mounting the full web app for Expo-owned routes. Either give Expo its own shell, or
+   lazy-load the web workspaces behind the compatibility routes. This is the only lever that can
+   reach the 1.1× byte budget.
+2. Granular chunking with route preloads, measured on an HTTP/2 benchmark host.
+3. Pre-bundled, properly shaken builds of react-router, framer-motion and @base-ui for the web
+   export.
+4. Preload the root layout chunk to remove one round trip from the entry waterfall. This is worth
+   roughly 150–300 ms on the mobile profile.
+
+### Lazy page bodies behind an eager shell
+
+Raw results: `e2e/perf/results/noh-144-cold-load-lazy-pages.json` (same host, same profiles, five
+samples).
+
+Lever 1 cannot simply defer `WebRoot` until dispatch picks a web fallback. On Expo-owned routes,
+the Expo screen renders inside the web shell from `app.tsx`, and the shell supplies:
+
+- the session gates (sign-in, setup, recovery and verification)
+- the rail, app bar and mobile dock
+- the docked manager chat
+- the browser ritual
+
+Deferring `WebRoot` would remove all of that from Today, Mail and Tasks. What changed instead:
+
+- **Lazy page bodies.** `app.tsx` now lazy-loads the page bodies that are imported modules:
+  - Tasks/Reminders workspace page
+  - managed Mail page
+  - Mail and Finance chat panes
+  - Finance, Ritual and Texting settings
+  - the texting agent settings
+  - the demo card dashboard
+  - desktop downloads
+  - the Tauri-only desktop settings panel
+- **Pet window.** `web-root.tsx` lazy-loads the Tauri pet window.
+- **Loading state.** A compatibility route shows its workspace skeleton (`PageLoading`) while its
+  chunk loads. That is the same skeleton the Finance workspace already used.
+
+The pages defined inline in `app.tsx` remain in the entry graph: Today, Calendar, Settings and
+their helpers (about 195 KiB raw). So do the modules the shell's sidebars also import.
+
+| Cell | Expo/Vite base | Expo/Vite lazy pages | Expo JS KiB gz base → lazy pages (Vite base → lazy) |
+| --- | --- | --- | --- |
+| desktop today cold | 2.40× | 1.95× | 1917 → 1827 (840 → 824) |
+| desktop mail cold | 2.44× | 2.32× | 1916 → 1828 (840 → 824) |
+| desktop calendar cold | 2.40× | 2.24× | 1913 → 1823 (840 → 822) |
+| desktop finance cold | never usable | 1.91× | crash → 2090 (1065 → 1062) |
+| mobile today cold | 1.64× | 1.16× | 1917 → 1823 |
+| mobile mail cold | 1.76× | 1.43× | 1916 → 1826 |
+| mobile calendar cold | 1.31× | 1.11× | 1913 → 1823 |
+| mobile finance cold | never usable | 1.14× | crash → 2090 |
+
+Expo's cold JS dropped about 90 KiB gzip (5%) from the base. Its usable times did not move beyond
+noise (desktop about 940–970 ms, mobile cold 4.3–5.2 s). The better mobile ratios come mostly from
+a slower Vite median in this run, so compare the bytes first. Both gates still fail as before:
+
+- **Promotion:** all 24 enforced cells.
+- **Regression:** only mobile warm Finance, at its 1.31 cap.
+
 ## Known gaps
 
 - **Not the Cloudflare edge.** No TLS, HTTP/2/3 multiplexing, brotli, edge caching or real

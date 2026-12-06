@@ -1,4 +1,5 @@
 import type {
+  CalendarDayChecks,
   CalendarEvent,
   CalendarFreeBlock,
   CalendarOccurrence,
@@ -26,7 +27,10 @@ export function occurrenceEvent(occurrence: CalendarOccurrence): CalendarEvent {
   return { ...occurrence.event, startsAt: occurrence.startsAt, endsAt: occurrence.endsAt };
 }
 
-export function freeBlockLabel(block: CalendarFreeBlock, timeZone: string) {
+export function freeBlockLabel(
+  block: Pick<CalendarFreeBlock, "startsAt" | "endsAt">,
+  timeZone: string,
+) {
   return `${formatClock(block.startsAt, timeZone)} – ${formatClock(block.endsAt, timeZone)}`;
 }
 
@@ -83,4 +87,41 @@ export function freeTimeCaveats(today: CalendarToday): string[] {
       `${unexpandedRepeatingEvents} repeating events couldn’t be read, so free time may be shorter.`,
     );
   return notes;
+}
+
+/**
+ * What today's checks point out that is still ahead: meal windows with no room and a stretch
+ * with no break. Past windows are left out; they can no longer be acted on.
+ */
+export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date) {
+  const current = now.getTime();
+  const notes: { key: string; kind: "meal" | "overload"; text: string }[] = [];
+  for (const meal of checks.meals) {
+    if (meal.hasRoom || Date.parse(meal.window.endsAt) <= current) continue;
+    notes.push({
+      key: `meal-${meal.meal}`,
+      kind: "meal",
+      text: `No room for ${meal.meal}, ${freeBlockLabel(meal.window, timeZone)}.`,
+    });
+  }
+  const { overload } = checks;
+  if (overload && Date.parse(overload.endsAt) > current)
+    notes.push({
+      key: "overload",
+      kind: "overload",
+      text: `${durationLabel(overload.minutes)} with no break, ${freeBlockLabel(overload, timeZone)}.`,
+    });
+  return notes;
+}
+
+/** "45 min of must-dos · 6 hr free", or null when nothing is due today. */
+export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"]) {
+  if (!mustDos.tasks.length) return null;
+  const free = mustDos.freeMinutes
+    ? `${durationLabel(mustDos.freeMinutes)} free`
+    : "No free time left";
+  const work = mustDos.estimatedMinutes
+    ? `${durationLabel(mustDos.estimatedMinutes)} of must-dos`
+    : `${mustDos.tasks.length} must-do${mustDos.tasks.length === 1 ? "" : "s"}`;
+  return `${work} · ${free}`;
 }

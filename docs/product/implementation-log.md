@@ -1,5 +1,25 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Calendar day checks: meals, overload and must-dos (draft candidate)
+
+NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no
+room and a stretch of commitments with no break, and sets open Tasks due today against today's
+free time. The API computes the checks in `GET /v1/calendars/today` (`checks`), so they work with no
+agent; `get_calendar_today` returns the same checks to agents.
+
+- Meal windows are documented constants, not learned: breakfast 7:00–10:00, lunch 11:30–2:00,
+  dinner 5:30–8:30 local, each needing a free 30 minutes (`calendarMealWindows`,
+  `calendarMealMinimumMinutes`). Windows that have passed are not pointed out.
+- A day is overloaded when its longest stretch of own timed commitments, joining gaps shorter
+  than 15 minutes, reaches 3 hours (`calendarOverloadMinutes`, `calendarBreakMinimumMinutes`).
+- Must-dos are open Tasks due today (overdue items from earlier days are not included), summed by
+  estimate against the rest of today's workday free time; items with no estimate are counted.
+- The checks only point things out: nothing is offered to apply, nothing is written to Google or
+  iCloud, and there is nothing to dismiss, so nothing nags.
+- Not built: proactive suggestions that use goals from memory (for example a place to eat out).
+  Which checks run without an agent, how meal times are learned and whether held time is written
+  to providers are still undecided.
+
 ## 2026-12-06 — Tasks and reminders in Calendar (draft candidate)
 
 NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on

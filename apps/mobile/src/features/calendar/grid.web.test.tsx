@@ -313,6 +313,36 @@ describe("week grid", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
     expect(h.refetch).toHaveBeenCalled();
   });
+
+  it("caps a five-way overlap and opens the hidden events from its chip", () => {
+    h.events = [
+      ["critique", 630, 690],
+      ["roadmap", 635, 680],
+      ["partner", 640, 675],
+      ["research", 645, 705],
+      ["hiring", 650, 685],
+    ].map(([title, start, end], index) =>
+      event(`f1000000-0000-4000-8000-00000000020${index}`, {
+        title: String(title),
+        // Tuesday, November 17 in Chicago (UTC-6).
+        startsAt: new Date(Date.UTC(2026, 10, 17, 6, Number(start))).toISOString(),
+        endsAt: new Date(Date.UTC(2026, 10, 17, 6, Number(end))).toISOString(),
+      }),
+    );
+    grid("Week", "view=week&date=2026-11-17");
+    const tuesday = screen.getByLabelText("Tuesday, November 17 timeline");
+    // jsdom has no layout, so the column reads as its 96 px minimum: one lane and the chip.
+    expect(within(tuesday).getAllByTestId("calendar-timeline-event")).toHaveLength(1);
+    const chip = within(tuesday).getByRole("button", { name: "4 more events at 10:30 AM" });
+    expect(chip.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(chip);
+    const more = screen.getByRole("dialog", { name: "More events at 10:30 AM" });
+    expect(within(more).getAllByRole("button")).toHaveLength(4);
+    fireEvent.click(within(more).getByText("hiring"));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ title: "hiring" }));
+    fireEvent.keyDown(more, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 });
 
 describe("month grid", () => {

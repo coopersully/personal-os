@@ -1,6 +1,6 @@
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { canChangeEvent } from "./event-draft";
-import { dayEvents } from "./logic";
+import { type DayEventLayout, dayEvents } from "./logic";
 
 /*
  * Pure pieces of the browser week and month grids (inventory I-4, step 3). The period math is
@@ -81,4 +81,81 @@ export function monthCellEvents(events: CalendarEvent[], day: LocalDate, timeZon
 export function clockParam(minute: number) {
   const hour = Math.floor(minute / 60);
   return `${String(hour).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+}
+
+/** The narrowest an event's lane may be drawn: room for about three title characters. */
+export const minLaneWidth = 44;
+/** Width of the "+N" chip that stands for an overlap group's hidden events. */
+export const overflowChipWidth = 36;
+
+export type PlacedEvent = DayEventLayout & {
+  /** Pixels from the column's left edge, and the drawn width. */
+  left: number;
+  width: number;
+};
+export type OverflowChip = {
+  startMinute: number;
+  left: number;
+  width: number;
+  events: CalendarEvent[];
+};
+
+/**
+ * Places a day's overlapping timed events in a column `columnWidth` pixels wide. Groups that fit
+ * keep the shared rule of the web grid and the iPhone day timeline: equal side-by-side lanes. A
+ * group whose lanes would be narrower than `minLaneWidth` shows only the lanes that fit, each
+ * overlapping the next with an offset so its title stays readable, and a "+N" chip at the
+ * group's start that opens the events it hides.
+ */
+export function placeTimelineEvents(
+  layouts: DayEventLayout[],
+  columnWidth: number,
+): { placed: PlacedEvent[]; chips: OverflowChip[] } {
+  const placed: PlacedEvent[] = [];
+  const chips: OverflowChip[] = [];
+  const sorted = [...layouts].sort(
+    (left, right) => left.startMinute - right.startMinute || left.column - right.column,
+  );
+  let group: DayEventLayout[] = [];
+  let groupEnd = -1;
+  const flush = () => {
+    if (!group.length) return;
+    const lanes = Math.max(...group.map((layout) => layout.column)) + 1;
+    if (lanes * minLaneWidth <= columnWidth) {
+      const width = columnWidth / lanes;
+      for (const layout of group) placed.push({ ...layout, left: layout.column * width, width });
+    } else {
+      const area = Math.max(minLaneWidth, columnWidth - overflowChipWidth);
+      const shown = Math.max(1, Math.floor(area / minLaneWidth));
+      const step = area / shown;
+      const hidden: CalendarEvent[] = [];
+      for (const layout of group) {
+        if (layout.column >= shown) {
+          hidden.push(layout.event);
+          continue;
+        }
+        const left = layout.column * step;
+        // Every lane but the last reaches under the next one by half a step.
+        const width = layout.column === shown - 1 ? area - left : Math.min(step * 1.5, area - left);
+        placed.push({ ...layout, left, width });
+      }
+      chips.push({
+        startMinute: Math.min(...group.map((layout) => layout.startMinute)),
+        left: area,
+        width: Math.max(0, Math.min(overflowChipWidth, columnWidth - area)),
+        events: hidden,
+      });
+    }
+    group = [];
+  };
+  for (const layout of sorted) {
+    if (layout.startMinute >= groupEnd) {
+      flush();
+      groupEnd = -1;
+    }
+    group.push(layout);
+    groupEnd = Math.max(groupEnd, layout.endMinute);
+  }
+  flush();
+  return { placed, chips };
 }

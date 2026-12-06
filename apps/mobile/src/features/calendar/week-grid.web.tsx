@@ -14,7 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { canMoveOnGrid, gridDayLabel } from "./grid-logic";
+import { canMoveOnGrid, gridDayLabel, placeTimelineEvents } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
 import { dayEvents, eventTimeLabel, formatDay, formatHour } from "./logic";
 import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
@@ -35,6 +35,13 @@ type Drag = {
   moved: boolean;
   target: { dayIndex: number; minute: number } | null;
 };
+
+/** "10:30 AM" for a minute of the day. */
+function formatClock(minute: number) {
+  const hour = Math.floor(minute / 60);
+  const clock = `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute % 60).padStart(2, "0")}`;
+  return `${clock} ${hour < 12 ? "AM" : "PM"}`;
+}
 
 function minuteNow(timeZone: string, now: Date) {
   const parts = Object.fromEntries(
@@ -88,6 +95,21 @@ export function WeekGrid({
   const dragging = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
   const [preview, setPreview] = useState<Drag | null>(null);
+  // The drawn width of one day column; lanes narrower than minLaneWidth are capped.
+  const [columnWidth, setColumnWidth] = useState(96);
+  const [openChip, setOpenChip] = useState<string | null>(null);
+  useEffect(() => {
+    const first = columns.current[0];
+    if (!first) return;
+    const measure = () => {
+      if (first.clientWidth > 0) setColumnWidth(first.clientWidth);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(first);
+    return () => observer.disconnect();
+  }, []);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
@@ -296,7 +318,7 @@ export function WeekGrid({
           )}
         </div>
         {days.map((day, dayIndex) => {
-          const layouts = perDay[dayIndex]?.timed ?? [];
+          const { placed, chips } = placeTimelineEvents(perDay[dayIndex]?.timed ?? [], columnWidth);
           const isToday = dayIndex === todayIndex;
           const dropping = preview?.target?.dayIndex === dayIndex ? preview : null;
           return (
@@ -333,65 +355,149 @@ export function WeekGrid({
                   }}
                 />
               ))}
-              {layouts.map(({ event, startMinute, endMinute, column, columns: across }) => {
-                const color = eventColor(event, calendars);
-                const height = Math.max(20, ((endMinute - startMinute) / 60) * hourHeight - 2);
-                const time = eventTimeLabel(event, day, timeZone);
-                const movable = canMoveOnGrid(event, calendars.get(event.calendarId));
-                const lifted = preview?.event.id === event.id;
-                return (
-                  <button
-                    key={event.id}
-                    type="button"
-                    data-testid="calendar-timeline-event"
-                    aria-label={[
-                      event.title,
-                      time,
-                      calendars.get(event.calendarId)?.name,
-                      across > 1 ? "overlaps another event" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(", ")}
-                    aria-keyshortcuts={
-                      movable ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" : undefined
-                    }
-                    title={movable ? "Drag, or use Alt and the arrow keys, to move" : undefined}
-                    onClick={() => {
-                      if (suppressClick.current) {
-                        suppressClick.current = false;
-                        return;
+              {placed.map(
+                ({ event, startMinute, endMinute, column, columns: across, left, width }) => {
+                  const color = eventColor(event, calendars);
+                  const height = Math.max(20, ((endMinute - startMinute) / 60) * hourHeight - 2);
+                  const time = eventTimeLabel(event, day, timeZone);
+                  const movable = canMoveOnGrid(event, calendars.get(event.calendarId));
+                  const lifted = preview?.event.id === event.id;
+                  return (
+                    <button
+                      key={event.id}
+                      type="button"
+                      data-testid="calendar-timeline-event"
+                      aria-label={[
+                        event.title,
+                        time,
+                        calendars.get(event.calendarId)?.name,
+                        across > 1 ? "overlaps another event" : null,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                      aria-keyshortcuts={
+                        movable
+                          ? "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+                          : undefined
                       }
-                      openEvent(event);
-                    }}
-                    onKeyDown={(e) => keyMove(event, startMinute, day, e)}
-                    onPointerDown={(e) => startDrag(event, startMinute, e)}
-                    onPointerMove={continueDrag}
-                    onPointerUp={(e) => endDrag(e)}
-                    onPointerCancel={(e) => endDrag(e, true)}
-                    style={{
-                      ...reset,
-                      position: "absolute",
-                      zIndex: 1,
-                      top: (startMinute / 60) * hourHeight,
-                      left: `calc(${(column / across) * 100}% + 1px)`,
-                      width: `calc(${100 / across}% - 3px)`,
-                      height,
-                      overflow: "hidden",
-                      borderRadius: 6,
-                      borderLeft: `3px solid ${color}`,
-                      backgroundColor: `${color}26`,
-                      padding: "2px 6px",
-                      color: t.ink,
-                      fontSize: 12,
-                      lineHeight: "16px",
-                      opacity: lifted ? 0.4 : event.status === "cancelled" ? 0.6 : 1,
-                      cursor: movable ? "grab" : "pointer",
-                      touchAction: movable ? "none" : undefined,
-                    }}
-                  >
-                    <strong style={{ display: "block", fontWeight: 600 }}>{event.title}</strong>
-                    {height >= 36 && <span style={{ color: t.secondary }}>{time}</span>}
-                  </button>
+                      title={movable ? "Drag, or use Alt and the arrow keys, to move" : undefined}
+                      onClick={() => {
+                        if (suppressClick.current) {
+                          suppressClick.current = false;
+                          return;
+                        }
+                        openEvent(event);
+                      }}
+                      onKeyDown={(e) => keyMove(event, startMinute, day, e)}
+                      onPointerDown={(e) => startDrag(event, startMinute, e)}
+                      onPointerMove={continueDrag}
+                      onPointerUp={(e) => endDrag(e)}
+                      onPointerCancel={(e) => endDrag(e, true)}
+                      style={{
+                        ...reset,
+                        position: "absolute",
+                        // A later lane is drawn over the one it overlaps.
+                        zIndex: 1 + column,
+                        top: (startMinute / 60) * hourHeight,
+                        left: left + 1,
+                        width: Math.max(0, width - 3),
+                        height,
+                        overflow: "hidden",
+                        borderRadius: 6,
+                        borderLeft: `3px solid ${color}`,
+                        // Opaque, so an overlapping lane hides what lies under it.
+                        backgroundColor: t.canvas,
+                        backgroundImage: `linear-gradient(${color}26, ${color}26)`,
+                        boxShadow: across > 1 ? `0 0 0 1px ${t.canvas}` : undefined,
+                        padding: "2px 6px",
+                        color: t.ink,
+                        fontSize: 12,
+                        lineHeight: "16px",
+                        opacity: lifted ? 0.4 : event.status === "cancelled" ? 0.6 : 1,
+                        cursor: movable ? "grab" : "pointer",
+                        touchAction: movable ? "none" : undefined,
+                      }}
+                    >
+                      <strong style={{ display: "block", fontWeight: 600 }}>{event.title}</strong>
+                      {height >= 36 && <span style={{ color: t.secondary }}>{time}</span>}
+                    </button>
+                  );
+                },
+              )}
+              {chips.map((chip) => {
+                const key = `${localDateToIso(day)}-${chip.startMinute}`;
+                const at = formatClock(chip.startMinute);
+                const open = openChip === key;
+                return (
+                  <div key={key}>
+                    <button
+                      type="button"
+                      aria-label={`${chip.events.length} more events at ${at}`}
+                      aria-expanded={open}
+                      onClick={() => setOpenChip(open ? null : key)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "Escape" || !open) return;
+                        e.stopPropagation();
+                        setOpenChip(null);
+                      }}
+                      style={{
+                        ...reset,
+                        position: "absolute",
+                        zIndex: 3,
+                        top: (chip.startMinute / 60) * hourHeight,
+                        left: chip.left + 1,
+                        width: Math.max(0, chip.width - 2),
+                        height: 20,
+                        borderRadius: 6,
+                        textAlign: "center",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: t.tint,
+                        backgroundColor: t.surface,
+                      }}
+                    >
+                      +{chip.events.length}
+                    </button>
+                    {open && (
+                      <div
+                        role="dialog"
+                        aria-label={`More events at ${at}`}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Escape") return;
+                          e.stopPropagation();
+                          setOpenChip(null);
+                        }}
+                        style={{
+                          position: "absolute",
+                          zIndex: 5,
+                          top: (chip.startMinute / 60) * hourHeight + 22,
+                          // Opens toward the middle of the week so it stays clear of the time axis.
+                          ...(dayIndex < days.length / 2 ? { left: 0 } : { right: 0 }),
+                          width: Math.max(columnWidth, 260),
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 2,
+                          padding: 6,
+                          borderRadius: 10,
+                          backgroundColor: t.canvas,
+                          border: `1px solid ${t.line}`,
+                          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.18)",
+                        }}
+                      >
+                        {chip.events.map((event) => (
+                          <EventChip
+                            key={event.id}
+                            t={t}
+                            event={event}
+                            day={day}
+                            timeZone={timeZone}
+                            calendars={calendars}
+                            open={() => openEvent(event)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
               {dropping?.target && (

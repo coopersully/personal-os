@@ -43,27 +43,46 @@ test("the repository QA fixture login exposes representative workspace data", as
     hasText:
       /^(Design critique|Customer research debrief|Roadmap check-in|Partner launch sync|Hiring calibration)/,
   });
-  await expect(overlappingCards).toHaveCount(5);
-  const lanes = await overlappingCards.evaluateAll((cards) =>
-    cards
-      .map((card) => {
-        const bounds = card.getBoundingClientRect();
-        return { left: bounds.left, right: bounds.right, width: bounds.width };
-      })
-      .sort((left, right) => left.left - right.left),
-  );
-  for (let index = 0; index < lanes.length; index += 1) {
-    const lane = lanes[index];
-    const firstLane = lanes[0];
-    if (!lane || !firstLane) throw new Error("Missing Calendar overlap lane geometry.");
-    expect(lane.width).toBeGreaterThan(0);
-    expect(Math.abs(lane.width - firstLane.width)).toBeLessThan(1);
-    if (index > 0) {
-      const previousLane = lanes[index - 1];
-      if (!previousLane) throw new Error("Missing previous Calendar overlap lane geometry.");
-      expect(lane.left).toBeGreaterThanOrEqual(previousLane.right);
+  // Expo's week grid caps lanes narrower than about three characters behind a "+N" chip; the web
+  // grid and the iPhone day timeline keep five equal lanes here.
+  const capped = renderer !== "vite" && !test.info().project.use.isMobile;
+  if (capped) {
+    const chip = page.getByRole("button", { name: /^\d+ more events at 10:30 AM$/ });
+    const hidden = Number((await chip.getAttribute("aria-label"))?.split(" ")[0]);
+    await expect(overlappingCards).toHaveCount(5 - hidden);
+    for (const width of await overlappingCards.evaluateAll((cards) =>
+      cards.map((card) => card.getBoundingClientRect().width),
+    ))
+      expect(width).toBeGreaterThanOrEqual(40);
+    await chip.click();
+    await expect(
+      page.getByRole("dialog", { name: "More events at 10:30 AM" }).getByRole("button"),
+    ).toHaveCount(hidden);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "More events at 10:30 AM" })).toHaveCount(0);
+  } else {
+    await expect(overlappingCards).toHaveCount(5);
+    const lanes = await overlappingCards.evaluateAll((cards) =>
+      cards
+        .map((card) => {
+          const bounds = card.getBoundingClientRect();
+          return { left: bounds.left, right: bounds.right, width: bounds.width };
+        })
+        .sort((left, right) => left.left - right.left),
+    );
+    for (let index = 0; index < lanes.length; index += 1) {
+      const lane = lanes[index];
+      const firstLane = lanes[0];
+      if (!lane || !firstLane) throw new Error("Missing Calendar overlap lane geometry.");
+      expect(lane.width).toBeGreaterThan(0);
+      expect(Math.abs(lane.width - firstLane.width)).toBeLessThan(1);
+      if (index > 0) {
+        const previousLane = lanes[index - 1];
+        if (!previousLane) throw new Error("Missing previous Calendar overlap lane geometry.");
+        expect(lane.left).toBeGreaterThanOrEqual(previousLane.right);
+      }
+      await expect(overlappingCards.nth(index)).toBeEnabled();
     }
-    await expect(overlappingCards.nth(index)).toBeEnabled();
   }
   await expect(
     page.getByRole("button", { name: /^(Spread|Collapse) 5 overlapping events$/ }),
@@ -83,7 +102,7 @@ test("the repository QA fixture login exposes representative workspace data", as
     await expect(page).toHaveURL(/[?&]event=/);
     await page.getByRole("button", { name: "Close event", exact: true }).click();
     await expect(page).not.toHaveURL(/[?&]event=/);
-    await expect(overlappingCards).toHaveCount(5);
+    await expect(eventAction).toBeVisible();
   }
 
   await page.goto("/tasks");

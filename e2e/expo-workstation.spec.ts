@@ -179,8 +179,9 @@ test("Expo Calendar week grid pages by keyboard, opens an event and moves it wit
   const toolbar = grid.getByRole("toolbar", { name: "Calendar week navigation" });
   await expect(toolbar).toBeVisible({ timeout: 30_000 });
   const title = await toolbar.getByRole("heading").textContent();
-  // A Personal (nohmi) event with no linked blocks, so the move touches no other calendar.
-  const focus = grid.getByRole("button", { name: /^Roadmap check-in, / });
+  // Tonight's Personal (nohmi) event: no linked blocks, so the move touches no other calendar,
+  // and no overlap, so it is never behind a "+N" chip.
+  const focus = grid.getByRole("button", { name: /^Read and plan tomorrow, / });
   await expect(focus).toBeVisible();
 
   // Page keys: next week, then back to today, through the address.

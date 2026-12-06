@@ -1,6 +1,14 @@
 import type { CalendarEvent } from "@personal-os/domain";
 import { expect, it } from "vitest";
-import { clockParam, gridTitle, withPendingMove } from "./grid-logic";
+import {
+  clockParam,
+  gridTitle,
+  minLaneWidth,
+  overflowChipWidth,
+  placeTimelineEvents,
+  withPendingMove,
+} from "./grid-logic";
+import type { DayEventLayout } from "./logic";
 
 const d = (year: number, month: number, day: number) => ({ year, month, day });
 
@@ -29,4 +37,62 @@ it("draws a pending move until the calendar is read again after it settles", () 
 it("writes the editor's start time", () => {
   expect(clockParam(0)).toBe("00:00");
   expect(clockParam(14 * 60 + 30)).toBe("14:30");
+});
+
+const lane = (id: string, column: number, columns: number, start: number, end: number) =>
+  ({
+    event: { id } as CalendarEvent,
+    column,
+    columns,
+    startMinute: start,
+    endMinute: end,
+  }) satisfies DayEventLayout;
+// The demo account's five-way overlap: 10:30 to 11:45, every event in its own lane.
+const five = [
+  lane("critique", 0, 5, 630, 690),
+  lane("roadmap", 1, 5, 635, 680),
+  lane("partner", 2, 5, 640, 675),
+  lane("research", 3, 5, 645, 705),
+  lane("hiring", 4, 5, 650, 685),
+];
+
+it("caps a five-way overlap at the lanes that fit and hides the rest behind one chip", () => {
+  const { placed, chips } = placeTimelineEvents(five, 115);
+  // 115 px leaves room for one readable lane beside the chip.
+  expect(placed.map((layout) => layout.event.id)).toEqual(["critique"]);
+  expect(placed[0]).toMatchObject({ left: 0, width: 115 - overflowChipWidth });
+  expect(chips).toEqual([
+    {
+      startMinute: 630,
+      left: 115 - overflowChipWidth,
+      width: overflowChipWidth,
+      events: ["roadmap", "partner", "research", "hiring"].map((id) => ({ id })),
+    },
+  ]);
+});
+
+it("overlaps the lanes it shows with an offset and never draws one under the minimum", () => {
+  const { placed, chips } = placeTimelineEvents(five, 200);
+  expect(placed.map((layout) => layout.event.id)).toEqual(["critique", "roadmap", "partner"]);
+  for (const layout of placed) expect(layout.width).toBeGreaterThanOrEqual(minLaneWidth);
+  const [first, second] = placed;
+  // Each lane but the last reaches under the next.
+  expect((first?.left ?? 0) + (first?.width ?? 0)).toBeGreaterThan(second?.left ?? 0);
+  expect(chips[0]?.events).toHaveLength(2);
+});
+
+it("keeps equal side-by-side lanes when every lane fits, as on the web grid and iPhone", () => {
+  const { placed, chips } = placeTimelineEvents(five, 400);
+  expect(chips).toEqual([]);
+  expect(placed.map((layout) => [layout.left, layout.width])).toEqual([
+    [0, 80],
+    [80, 80],
+    [160, 80],
+    [240, 80],
+    [320, 80],
+  ]);
+  // Separate groups are placed independently.
+  const apart = placeTimelineEvents([lane("a", 0, 1, 60, 120), ...five], 115);
+  expect(apart.placed[0]).toMatchObject({ left: 0, width: 115 });
+  expect(apart.chips).toHaveLength(1);
 });

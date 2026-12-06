@@ -4577,7 +4577,7 @@ describe("Personal OS web app", () => {
     const taskView = setup("/tasks");
     await screen.findByText("Draft brief");
     await browser.click(screen.getByRole("checkbox", { name: "Complete Draft brief" }));
-    expect(await screen.findByText(/Draft brief: Couldn’t confirm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn’t confirm this completion/)).toBeInTheDocument();
     expect(screen.getByText("Draft brief")).toBeInTheDocument();
     taskView.unmount();
   });

@@ -166,38 +166,49 @@ function Workspace({ destination }: { destination: MailDestination }) {
           toggle: () => go({ scope: value, mailbox: null, thread: null }),
         }))}
       />
-      <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: t.secondary }}>
-        {chosen.length === 1 && !every ? "in" : "across"}
-      </Text>
-      <MailFilterMenu
-        accounts
-        title={inboxTitle}
-        choices={[
-          {
-            id: "all-inboxes",
-            icon: "inbox",
-            name: "All inboxes",
-            checked: every,
-            toggle: () => chooseAccounts([]),
-          },
-          ...allAccounts.map((account) => {
-            const checked = every || accountIds.includes(account.accountId);
-            const current = every ? allAccounts.map((a) => a.accountId) : [...accountIds];
-            return {
-              id: account.accountId,
-              icon: "profile" as const,
-              name: account.label,
-              checked,
-              // The address cannot name no inbox, so the last chosen one stays.
-              toggle: () =>
-                checked
-                  ? current.length > 1 &&
-                    chooseAccounts(current.filter((id) => id !== account.accountId))
-                  : chooseAccounts([...current, account.accountId]),
-            };
-          }),
-        ]}
-      />
+      {/* "across all inboxes" is one phrase: a narrow list wraps before it, never inside it. */}
+      <View
+        style={{
+          flexShrink: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          columnGap: 4,
+        }}
+      >
+        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: t.secondary }}>
+          {chosen.length === 1 && !every ? "in" : "across"}
+        </Text>
+        <MailFilterMenu
+          accounts
+          title={inboxTitle}
+          choices={[
+            {
+              id: "all-inboxes",
+              icon: "inbox",
+              name: "All inboxes",
+              checked: every,
+              toggle: () => chooseAccounts([]),
+            },
+            ...allAccounts.map((account) => {
+              const checked = every || accountIds.includes(account.accountId);
+              const current = every ? allAccounts.map((a) => a.accountId) : [...accountIds];
+              return {
+                id: account.accountId,
+                icon: "profile" as const,
+                name: account.label,
+                checked,
+                // The address cannot name no inbox, so the last chosen one stays.
+                toggle: () =>
+                  checked
+                    ? current.length > 1 &&
+                      chooseAccounts(current.filter((id) => id !== account.accountId))
+                    : chooseAccounts([...current, account.accountId]),
+              };
+            }),
+          ]}
+        />
+      </View>
     </View>
   );
   // The shell publishes where floating actions clear its phone tab bar.

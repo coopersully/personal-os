@@ -527,14 +527,14 @@ export default function TodayHome() {
                   gap: spacing.xs,
                 }}
               >
+                {/* Refresh progress and failures belong to the one Sonner toast `refresh` owns;
+                    this line only carries the always-present source timestamp. */}
                 <Text style={{ color: t.secondary, fontSize: 12, flexShrink: 1 }}>
-                  {data.failed
-                    ? "Some data unavailable · showing available results"
-                    : data.loading
-                      ? "Loading your day…"
-                      : data.refreshing
-                        ? "Refreshing…"
-                        : `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(data.updatedAt)}`}
+                  {data.loading
+                    ? "Loading your day…"
+                    : data.updatedAt > 0
+                      ? `Updated ${new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(data.updatedAt)}`
+                      : null}
                 </Text>
                 <Pressable
                   accessibilityRole="button"

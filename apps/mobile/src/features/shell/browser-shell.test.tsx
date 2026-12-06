@@ -307,12 +307,16 @@ it("resets a password from its link, rejecting weak or mismatched input first", 
   const submit = screen.getByRole("button", { name: "Reset password" });
   fireEvent.change(password, { target: { value: "short" } });
   fireEvent.click(submit);
-  expect(h.toast.error).toHaveBeenCalledWith("Choose a stronger password", expect.anything());
+  // Correctable input is explained beside its field, never by a toast.
+  expect(screen.getByText(/^Use between \d+ and \d+ characters\.$/)).toBeVisible();
   fireEvent.change(password, { target: { value: "N3w-password!" } });
   fireEvent.change(confirmation, { target: { value: "N3w-password?" } });
   fireEvent.click(submit);
-  expect(h.toast.error).toHaveBeenLastCalledWith("Passwords must match");
+  expect(screen.getByText("Passwords must match.")).toBeVisible();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
   fireEvent.change(confirmation, { target: { value: "N3w-password!" } });
+  expect(screen.queryByText("Passwords must match.")).toBeNull();
   fireEvent.click(submit);
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/login"));
   expect(h.toast.success).toHaveBeenCalledWith("Password reset", {

@@ -61,6 +61,8 @@ export const icons = {
   archive: require("../../assets/navigation/Archive.png"),
   profile: require("../../assets/navigation/User.png"),
   disconnected: require("../../assets/navigation/LinkOff.png"),
+  showPassword: require("../../assets/navigation/Eye.png"),
+  hidePassword: require("../../assets/navigation/EyeOff.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof icons;

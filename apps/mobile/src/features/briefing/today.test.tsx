@@ -224,7 +224,9 @@ it("distinguishes pending, unavailable and cached data and hides empty activity"
   view.rerender(<TodayHome />);
   expect(screen.getByText("3 to-do · cached")).toBeVisible();
   expect(screen.getByText("0 payments · cached")).toBeVisible();
-  expect(screen.getByText("Refreshing…")).toBeVisible();
+  // Refresh progress is the Sonner toast's job; the status line keeps the source timestamp.
+  expect(screen.queryByText("Refreshing…")).toBeNull();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
   expect(screen.getByRole("button", { name: "Refresh Today" })).toBeDisabled();
   expect(screen.queryByText("Handled for you")).toBeNull();
 });
@@ -485,7 +487,8 @@ it("keeps cached events visible when refresh fails", () => {
   const view = render(<TodayHome />);
   expect(screen.getByText("Calendar is unavailable. Tap Refresh to try again.")).toBeVisible();
   expect(screen.getByText("Events unavailable")).toBeVisible();
-  expect(screen.getByText("Some data unavailable · showing available results")).toBeVisible();
+  expect(screen.queryByText("Some data unavailable · showing available results")).toBeNull();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
   h.data = { ...data(), failed: true, events: { ...events, isError: true } };
   view.rerender(<TodayHome />);
   expect(screen.getByText("1 event left · cached")).toBeVisible();

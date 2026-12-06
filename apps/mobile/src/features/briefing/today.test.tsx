@@ -156,10 +156,12 @@ it("supports explicit refresh, local weather consent, summary destinations and h
   expect(h.location).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "0 to-do" }));
   expect(h.push).toHaveBeenLastCalledWith("/tasks");
-  fireEvent.click(screen.getByRole("button", { name: "2 overdue" }));
+  // A missed deadline is a quiet "late" chip, never a red overdue pile.
+  expect(screen.queryByText(/overdue/i)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "2 late" }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-browser",
-    params: { view: "today", due: "overdue", title: "Overdue", status: "open" },
+    params: { view: "today", due: "overdue", title: "Late", status: "open" },
   });
   fireEvent.click(screen.getByRole("button", { name: "0 payments" }));
   expect(h.push).toHaveBeenLastCalledWith({

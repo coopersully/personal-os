@@ -358,9 +358,6 @@ importers:
       '@personal-os/domain':
         specifier: workspace:*
         version: link:../../packages/domain
-      '@personal-os/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
       '@tanstack/react-query':
         specifier: ^5.83.0
         version: 5.101.2(react@19.2.7)
@@ -568,16 +565,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-
-  packages/ui:
-    dependencies:
-      react:
-        specifier: ^19.1.0
-        version: 19.2.7
-    devDependencies:
-      '@types/react':
-        specifier: ^19.1.8
-        version: 19.2.17
 
 packages:
 

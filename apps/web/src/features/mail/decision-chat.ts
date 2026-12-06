@@ -1,27 +1,30 @@
+import {
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
+} from "@personal-os/client-features/navigation";
 import type { ManagedMailDecision } from "@personal-os/domain";
 import { useEffect, useState } from "react";
 export type MailDecisionTag = Pick<ManagedMailDecision, "threadId" | "version" | "title">;
-export const mailDecisionChatEvent = "nohmi:mail-decision-chat";
 declare global {
   interface Window {
-    nohmiMailDecisionChat?: MailDecisionTag;
+    [mailDecisionChatGlobal]?: MailDecisionTag;
   }
 }
 
 export function tagDecision({ threadId, version, title }: MailDecisionTag) {
   const detail = { threadId, version, title };
-  window.nohmiMailDecisionChat = detail;
+  window[mailDecisionChatGlobal] = detail;
   window.dispatchEvent(new CustomEvent(mailDecisionChatEvent, { detail }));
 }
 
 export function useMailDecisionTag() {
-  const [tag, setTag] = useState<MailDecisionTag | undefined>(() => window.nohmiMailDecisionChat);
+  const [tag, setTag] = useState<MailDecisionTag | undefined>(() => window[mailDecisionChatGlobal]);
   useEffect(() => {
     const accept = () => {
-      setTag(window.nohmiMailDecisionChat);
-      delete window.nohmiMailDecisionChat;
+      setTag(window[mailDecisionChatGlobal]);
+      delete window[mailDecisionChatGlobal];
     };
-    if (window.nohmiMailDecisionChat) accept();
+    if (window[mailDecisionChatGlobal]) accept();
     window.addEventListener(mailDecisionChatEvent, accept);
     return () => window.removeEventListener(mailDecisionChatEvent, accept);
   }, []);

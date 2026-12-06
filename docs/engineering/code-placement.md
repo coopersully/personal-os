@@ -13,7 +13,7 @@ use the [acceptance contract](acceptance-contract.md) for migration exceptions. 
 | Provider transport, pagination and normalized adapter behavior | `packages/connectors/src/<provider>` or existing provider module | Tenant authorization or workspace judgment delegated to the provider |
 | Typed HTTP adapter | `packages/api-client/src/features/<domain>.ts` | Independent business rules or duplicated domain schemas |
 | Feature UI, view models, query hooks and interaction | `apps/web/src/features/<domain>` or `apps/mobile/src/features/<domain>`, according to the route owner | Direct provider/SQL access or server authority inferred from local state |
-| Reusable presentational primitive | `apps/web/src/components/ui`, `packages/ui` when its existing public contract owns the primitive | Workspace-specific policy, network calls or a kitchen-sink component with domain switches |
+| Reusable presentational primitive | `apps/web/src/components/ui` (DOM) or `apps/mobile/src/components` (native) | Workspace-specific policy, network calls or a kitchen-sink component with domain switches |
 | Stateless tool adapter | `apps/mcp/src/tools/<domain>.ts` | Durable orchestration or copies of API authorization/business logic |
 | Platform capability | `apps/desktop` behind its established bridge | A second domain implementation |
 | Dependency wiring and registration | Existing app/API/MCP composition roots | Business decisions, feature-specific SQL or new cross-domain controllers |
@@ -43,7 +43,8 @@ Name files after their purpose and introduce directories as the feature grows.
 | Screen or shell | A screen composes a route body. The shell owns session gates, navigation and renderer selection. | The browser shell mounts the selected Finance screen inside the shared frame. |
 
 Share host-independent rules when their behavior agrees. DOM and native components each own
-their platform's focus, accessibility and interaction. The current `packages/ui` primitives render DOM.
+their platform's focus, accessibility and interaction. The web shadcn kit in
+`apps/web/src/components/ui` renders DOM.
 
 ## Dependency direction
 

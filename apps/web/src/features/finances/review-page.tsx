@@ -6,13 +6,13 @@ import {
   financeReviewResolutionSchema,
   idSchema,
 } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ContentSkeleton } from "@/components/content-skeleton";
 import { CircleCheckIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import {
   ResponsiveDialog as Dialog,
   ResponsiveDialogContent as DialogContent,
@@ -238,9 +238,9 @@ function FinanceInboxReviewPage() {
       result.data.length === 0 &&
       requestedItem === null &&
       !targetedAgentWork ? (
-        <EmptyState icon={<CircleCheckIcon />} title="No open Inbox questions">
+        <MaterialEmpty icon={<CircleCheckIcon />} title="No open Inbox questions">
           {result.communication.headline}
-        </EmptyState>
+        </MaterialEmpty>
       ) : null}
       {result &&
       !review &&

@@ -23,7 +23,25 @@ const forbiddenPacks = [
   "react-icons",
   "@radix-ui/react-icons",
   "@heroicons/react",
+  // Expo's bundled glyph sets and SF Symbols bypass the shared registry.
+  "@expo/vector-icons",
+  "expo-symbols",
 ];
+const mobileRoot = resolve(repositoryRoot, "apps", "mobile");
+// react-native-svg draws data and decoration, never interface glyphs. Each reviewed non-glyph use is
+// listed here; a new glyph belongs in the mobile icon registry instead.
+const nativeSvgAllowlist = new Set(
+  [
+    // Spending progress ring.
+    "apps/mobile/src/features/briefing/today-spending.tsx",
+    // Budget progress rings.
+    "apps/mobile/src/features/finances/budget-overview.tsx",
+    // Sky gradient behind the Today hero.
+    "apps/mobile/src/features/briefing/today-hero.tsx",
+    // Sky gradient behind the Mail status.
+    "apps/mobile/src/features/mail/status-backdrop.ios.tsx",
+  ].map((path) => resolve(repositoryRoot, path)),
+);
 
 function importPattern(packages) {
   const alternatives = packages
@@ -58,6 +76,17 @@ const rules = [
     appliesTo: (path) =>
       path !== registryPath &&
       path !== brandMarksPath &&
+      !testSuffixes.some((suffix) => path.endsWith(suffix)),
+  },
+  {
+    name: "react-native-svg outside the reviewed drawings",
+    detail:
+      "add an interface glyph to the mobile icon registry; list a reviewed non-glyph drawing in nativeSvgAllowlist",
+    pattern:
+      /<Svg[\s>/.]|(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["']react-native-svg(?:\/[^"']*)?["']/g,
+    appliesTo: (path) =>
+      path.startsWith(`${mobileRoot}/`) &&
+      !nativeSvgAllowlist.has(path) &&
       !testSuffixes.some((suffix) => path.endsWith(suffix)),
   },
   {

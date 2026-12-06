@@ -21,7 +21,6 @@ export function StoryHost({ children, workspace }) {
       [["me"], { id: mail.thread.accountId, timezone: "UTC", planningTimezone: "UTC" }],
       [["finance-period-review", finance.review.id], finance.review],
       [["domain-profile", "calendar"], { status: "draft", preferences: {} }],
-      [["mail-thread-stewardship", mail.thread.id], mail.stewardship],
       [["finance-budget-buckets", "2026-12"], { taxonomy: { buckets: [], categories: [] } }],
       [["finance-categories"], finance.categories],
       [["finance-reimbursements"], { reimbursements: [finance.claim] }],

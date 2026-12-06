@@ -90,8 +90,9 @@ export function useBankLink() {
       if (confirmedRejection(error)) reconnectKeys.delete(slot);
       if (stale()) return void toast.dismiss(id);
       toast.error(
+        // Link already finished the sign-in at the bank; only nohmi's record of it was refused.
         financeWriteFailure(error) === "revoked"
-          ? revokedAccess
+          ? "Bank sign-in finished, but nohmi couldn’t record it: you no longer have permission to change finances. Check the account’s status."
           : confirmedRejection(error)
             ? `Couldn’t verify this bank sign-in.${reason(error)}`
             : "Couldn’t confirm the bank sign-in was verified. Check the account’s status before trying again.",

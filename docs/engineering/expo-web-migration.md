@@ -236,8 +236,8 @@ from loading to that outcome:
 
 | Failure | Proof | Feedback and recovery |
 | --- | --- | --- |
-| 401/403 `revoked` | Nothing written | One shared sentence says permission to change finances has ended. The record is read again. |
-| 409 `stale` | A revision guard refused; nothing written | Names the changed record and shows the reread version. Bulk categorization reloads before selection resumes. |
+| 401/403 `revoked` | Nothing written by nohmi | One shared sentence says permission to change finances has ended, and the record is read again. After a bank reconnect, the toast instead says the bank sign-in finished but nohmi couldn't record it, because Link already changed the bank side. |
+| 409 `conflict` | A guard refused; nothing written | A revision conflict (one that reports `currentUpdatedAt`) names the changed record and shows the reread version. Any other conflict, such as reimbursement evidence on the transaction, keeps the server's reason, because a reread alone cannot resolve it. |
 | 404/410 `gone` | The review or record no longer waits | Says it was already resolved or is unavailable. |
 | Other 4xx `rejected` | Nothing written | Appends the server's reason. A retry is a new request. |
 | Timeout, network, 5xx `unknown` | The write may have landed | The control stays locked until a fresh read. Idempotent writes (imports, reconnects, cash flow forms) keep their key, so the server answers a retry once. |

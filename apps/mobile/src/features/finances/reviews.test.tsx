@@ -1732,16 +1732,33 @@ async function openReview() {
   await screen.findByRole("button", { name: "Approve category" });
 }
 
+const reimbursementGuard =
+  "This transaction has reimbursement evidence. Cancel or adjust the reimbursement before replacing its categorization or breakdown.";
 it.each([
-  [403, "You no longer have permission to change finances. Nothing was changed."],
+  ["403", rejection(403), "You no longer have permission to change finances. Nothing was changed."],
   [
-    409,
+    "a 409 revision conflict",
+    new ApiClientError({
+      code: "conflict",
+      message: "The transaction changed after the proposal was prepared.",
+      status: 409,
+      details: { currentUpdatedAt: "2026-11-12T08:00:00.000Z" },
+    }),
     "This transaction changed since it was shown. Nothing was changed; showing the latest version.",
   ],
-  [404, "This review was already resolved or is no longer open. Nothing was changed."],
-  [422, "Couldn’t save the category. Nothing was changed. no"],
-])("reports a review decision refused with %s by what it proves", async (status, message) => {
-  h.api.resolveFinanceReview.mockRejectedValue(rejection(status));
+  [
+    "a 409 reimbursement guard",
+    new ApiClientError({ code: "conflict", message: reimbursementGuard, status: 409 }),
+    `Couldn’t save the category. Nothing was changed. ${reimbursementGuard}`,
+  ],
+  [
+    "404",
+    rejection(404),
+    "This review was already resolved or is no longer open. Nothing was changed.",
+  ],
+  ["422", rejection(422), "Couldn’t save the category. Nothing was changed. no"],
+])("reports a review decision refused with %s by what it proves", async (_, error, message) => {
+  h.api.resolveFinanceReview.mockRejectedValue(error);
   await openReview();
   const reads = h.api.getFinanceTransaction.mock.calls.length;
   press("Approve category");

@@ -217,14 +217,25 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
                 tone: "error",
               };
             }
-            if (page.state === "unavailable")
-              return {
-                message: "Memory export is unavailable because its sources are unavailable.",
-                tone: "error",
-              };
-            if (!page.items.length) {
+            // A page can hold nothing to download yet still continue (its scan budget ran out
+            // or its sources are unavailable): keep its cursor so the next page moves on.
+            // Only the true end returns to the first page.
+            if (page.state === "unavailable" || !page.items.length) {
+              if (page.nextCursor) {
+                setExportPosition({ cursor: page.nextCursor, page: exportPosition.page });
+                return {
+                  message: "This page had no available memory to download.",
+                  description: "No file was saved. Download the next page to continue.",
+                  tone: "info",
+                };
+              }
               setExportPosition({ page: 1 });
-              return { message: "No available memory to download.", tone: "info" };
+              return page.state === "unavailable"
+                ? {
+                    message: "Memory export is unavailable because its sources are unavailable.",
+                    tone: "error",
+                  }
+                : { message: "No available memory to download.", tone: "info" };
             }
             const url = URL.createObjectURL(
               new Blob(

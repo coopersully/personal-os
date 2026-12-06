@@ -1578,6 +1578,63 @@ it("downloads memory a page at a time", async () => {
   }
 });
 
+it("continues a download past pages with nothing to download", async () => {
+  vi.mocked(api.exportKnowledge)
+    // The scan budget ran out before any downloadable revision, and then a page's sources
+    // were unavailable; both still continue.
+    .mockResolvedValueOnce(page([], { nextCursor: "after-empty" }))
+    .mockResolvedValueOnce({
+      ...page([], { nextCursor: "after-unavailable" }),
+      state: "unavailable",
+    })
+    .mockResolvedValueOnce(page([record]));
+  const create = vi.fn(() => "blob:memory");
+  const revoke = vi.fn();
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const createDescriptor = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
+  const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
+  Object.defineProperties(URL, {
+    createObjectURL: { configurable: true, value: create },
+    revokeObjectURL: { configurable: true, value: revoke },
+  });
+  const download = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+  };
+  const skipped = "This page had no available memory to download.";
+  try {
+    mount();
+    await download("Download memory");
+    await expectToastOnly(skipped);
+    expect(
+      screen.getByText("No file was saved. Download the next page to continue."),
+    ).toBeVisible();
+    await download("Download next page");
+    await waitFor(() => expect(screen.getAllByText(skipped)).toHaveLength(2));
+    for (const shown of screen.getAllByText(skipped))
+      expect(shown.closest("[data-sonner-toast]")).not.toBeNull();
+    expect(create).not.toHaveBeenCalled();
+    await download("Download next page");
+    await expectToastOnly("Memory download started.");
+    expect(vi.mocked(api.exportKnowledge).mock.calls).toEqual([
+      [{}],
+      [{ cursor: "after-empty" }],
+      [{ cursor: "after-unavailable" }],
+    ]);
+    expect(create).toHaveBeenCalledOnce();
+    // The first file is still the first, and the true end starts over.
+    expect(anchorClick.mock.contexts[0]).toHaveProperty("download", "nohmi-memory-1.json");
+    expect(await screen.findByRole("button", { name: "Download memory" })).toBeVisible();
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:memory"), { timeout: 1500 });
+  } finally {
+    anchorClick.mockRestore();
+    if (createDescriptor) Object.defineProperty(URL, "createObjectURL", createDescriptor);
+    else Reflect.deleteProperty(URL, "createObjectURL");
+    if (revokeDescriptor) Object.defineProperty(URL, "revokeObjectURL", revokeDescriptor);
+    else Reflect.deleteProperty(URL, "revokeObjectURL");
+  }
+});
+
 it("revalidates disclosures and resets the download after an export cursor conflict", async () => {
   vi.mocked(api.exportKnowledge)
     .mockResolvedValueOnce(page([record], { nextCursor: "old-export" }))

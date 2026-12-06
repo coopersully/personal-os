@@ -38,7 +38,16 @@ export type SaveResult =
    * is the newer revision another device saved: the typed text is kept, and the next save is
    * made against that revision, so it replaces it only when the person saves again.
    */
-  | { ok: false; unconfirmed?: UnconfirmedSave; conflict?: MailDraft };
+  | {
+      ok: false;
+      unconfirmed?: UnconfirmedSave;
+      conflict?: MailDraft;
+      /**
+       * The draft a replayed create settled to, when saving the newer text onto it failed. The
+       * composer edits that draft from then on, so a later save can never create another.
+       */
+      created?: MailDraft;
+    };
 
 /**
  * Drafts with a send this device started and has not seen settled. A draft is marked before
@@ -252,12 +261,32 @@ export function useDraftWrites() {
       failed("Couldn’t confirm the draft was saved. Try again; nohmi checks first.");
       return { ok: false, unconfirmed: { input: first, requestId } };
     }
-    if (first === input || sameDraft(made, input)) {
+    if (first === input) {
+      done("Draft saved");
+      return { ok: true, draft: made };
+    }
+    // A replay answers with the draft as it is now. If it no longer holds the text this device
+    // asked for, another device changed it after the create: that revision was never seen here,
+    // so it is a conflict, and the typed text is kept until the person saves again.
+    if (!sameDraft(made, first) || draftStage(made) !== "editable") {
+      if (sameDraft(made, input) && draftStage(made) === "editable") {
+        done("Draft saved");
+        return { ok: true, draft: made };
+      }
+      failed(
+        draftStage(made) === "editable"
+          ? "This draft changed on another device. Your text is kept; save again to replace that version."
+          : "This draft was sent or is being sent from another device.",
+      );
+      return { ok: false, conflict: made };
+    }
+    if (sameDraft(made, input)) {
       done("Draft saved");
       return { ok: true, draft: made };
     }
     // The settled create holds the earlier text; what was typed since is saved onto it.
-    return update(made, input, { done, failed });
+    const saved = await update(made, input, { done, failed });
+    return saved.ok || saved.conflict ? saved : { ...saved, created: made };
   }
 
   /** Saves `input` over the revision `target` holds; a newer revision is a conflict. */

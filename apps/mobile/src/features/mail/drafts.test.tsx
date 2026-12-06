@@ -14,6 +14,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { MailComposer } from "./composer";
+import { leaveConversation } from "./composer-guard";
 import { newStart } from "./draft-logic";
 import { forgetUnconfirmedSends, useDraftWrites } from "./drafts";
 import { MailReader } from "./reader";
@@ -1740,4 +1741,176 @@ it("writes nothing over an unconfirmed save while its draft cannot be read", asy
   );
   expect(h.update).toHaveBeenCalledTimes(1);
   expect(field("Message").value).toBe("Edited here");
+});
+
+it("keeps editing the settled create when saving newer text onto it fails, so no second draft is made", async () => {
+  const landed = draft({ id: "landed", subject: "Hello", body: "", to: [] });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(landed);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+
+  // The replay settles the draft, but saving the newer text and reading it back both fail.
+  h.update.mockRejectedValueOnce(offline());
+  h.drafts.mockRejectedValueOnce(offline());
+  type("Message", "More");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
+  expect(h.create).toHaveBeenCalledTimes(2);
+
+  // The next save continues that draft: it reads it back by id and updates it, never creates.
+  h.drafts.mockResolvedValue([landed]);
+  h.update.mockResolvedValueOnce({ ...landed, body: "More" });
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.create).toHaveBeenCalledTimes(2);
+  expect(h.update).toHaveBeenLastCalledWith(
+    "landed",
+    expect.objectContaining({ body: "More", expectedUpdatedAt: landed.updatedAt }),
+  );
+});
+
+it("treats a replayed create that another device has since changed as a conflict", async () => {
+  // The first create landed; before this device heard back, another device edited the draft.
+  const edited = draft({
+    id: "landed",
+    subject: "Hello",
+    body: "Edited on the web",
+    to: [],
+    updatedAt: "2026-11-16T10:09:00.000Z",
+  });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(edited);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+
+  type("Message", "Mine");
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      "This draft changed on another device. Your text is kept; save again to replace that version.",
+      { id: "toast-1" },
+    ),
+  );
+  // Nothing was written over a revision this device never saw, and the typed text stays.
+  expect(h.update).not.toHaveBeenCalled();
+  expect(field("Message").value).toBe("Mine");
+
+  // Saving again is the decision to replace it, against the revision just read.
+  h.update.mockResolvedValueOnce({ ...edited, body: "Mine" });
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.update).toHaveBeenCalledExactlyOnceWith(
+    "landed",
+    expect.objectContaining({ body: "Mine", expectedUpdatedAt: edited.updatedAt }),
+  );
+  expect(h.create).toHaveBeenCalledTimes(2);
+});
+
+it("shows a replayed create that was sent from another device instead of saving over it", async () => {
+  const sent = draft({ id: "landed", subject: "Hello", body: "", to: [], sendStatus: "sending" });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(sent);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      "This draft was sent or is being sent from another device.",
+      { id: "toast-1" },
+    ),
+  );
+  expect(h.update).not.toHaveBeenCalled();
+  expect(screen.getByText("This message is being sent.")).toBeTruthy();
+});
+
+const replyReader = (open: boolean, set = vi.fn()) => (
+  <MailReader
+    thread={thread}
+    compose
+    inline
+    replying={{ open, set }}
+    onViewed={vi.fn()}
+    close={vi.fn()}
+  />
+);
+
+it("asks before leaving a conversation that holds an unsaved reply", async () => {
+  h.confirm.mockImplementationOnce(() => {});
+  render(wrap(replyReader(true)));
+  await waitFor(() => expect(composer()).toBeTruthy());
+  const proceed = vi.fn();
+  // A clean reply lets the move happen at once.
+  leaveConversation(proceed);
+  expect(proceed).toHaveBeenCalledTimes(1);
+  expect(h.confirm).not.toHaveBeenCalled();
+
+  type("Message", "Half a thought");
+  leaveConversation(proceed);
+  expect(h.confirm).toHaveBeenCalledExactlyOnceWith(
+    "Discard changes?",
+    "What you typed since the last save will be lost.",
+    expect.any(Function),
+    true,
+  );
+  // Declined: nothing moves and the text stays.
+  expect(proceed).toHaveBeenCalledTimes(1);
+  expect(field("Message").value).toBe("Half a thought");
+  leaveConversation(proceed);
+  expect(proceed).toHaveBeenCalledTimes(2);
+});
+
+it("closes a reply the address opened when the address stops asking, through its guard", async () => {
+  h.confirm.mockImplementationOnce(() => {});
+  const view = render(wrap(replyReader(true)));
+  await waitFor(() => expect(composer()).toBeTruthy());
+  type("Message", "Half a thought");
+  // Browser Back drops `compose=reply`: unsaved text is confirmed first, and declining keeps it.
+  view.rerender(wrap(replyReader(false)));
+  expect(h.confirm).toHaveBeenCalledTimes(1);
+  expect(field("Message").value).toBe("Half a thought");
+
+  // Asked again, the same reply stays with its text; this time the person discards it.
+  view.rerender(wrap(replyReader(true)));
+  expect(field("Message").value).toBe("Half a thought");
+  view.rerender(wrap(replyReader(false)));
+  expect(h.confirm).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(composer()).toBeNull());
+
+  // A clean reply the address opened closes at once.
+  view.rerender(wrap(replyReader(true)));
+  await waitFor(() => expect(composer()).toBeTruthy());
+  view.rerender(wrap(replyReader(false)));
+  await waitFor(() => expect(composer()).toBeNull());
+  expect(h.confirm).toHaveBeenCalledTimes(2);
+});
+
+it("leaves a forward opened in the conversation open when the address has no reply", async () => {
+  const view = render(wrap(replyReader(false)));
+  await screen.findByText("Please review before Thursday.");
+  fireEvent.click(screen.getByRole("button", { name: "Conversation actions" }));
+  press("Forward");
+  expect(field("Subject").value).toBe("Fwd: Board packet");
+  view.rerender(wrap(replyReader(false)));
+  expect(composer()).toBeTruthy();
+});
+
+it("takes a replayed create that another device already changed to the typed text as saved", async () => {
+  const same = draft({ id: "landed", subject: "Hello", body: "Mine", to: [] });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(same);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  type("Message", "Mine");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.update).not.toHaveBeenCalled();
 });

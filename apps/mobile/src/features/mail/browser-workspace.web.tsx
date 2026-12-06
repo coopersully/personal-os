@@ -17,6 +17,7 @@ import {
   staleMailThread,
 } from "./browser-state";
 import { MailComposer } from "./composer";
+import { leaveConversation } from "./composer-guard";
 import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
 import { mailboxLabel, sortMailboxes } from "./logic";
@@ -59,8 +60,13 @@ function Workspace({ destination }: { destination: MailDestination }) {
   // Whether the open conversation was pushed over its list in this view, so closing it goes back.
   const pushed = useRef(false);
   const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
-    pushed.current = false;
-    navigate(mailLocationWith(destination, change), options);
+    const move = () => {
+      pushed.current = false;
+      navigate(mailLocationWith(destination, change), options);
+    };
+    // Leaving the open conversation would discard a reply written in it: ask that reply first.
+    if (change.thread !== undefined && change.thread !== threadId) leaveConversation(move);
+    else move();
   };
   const selected = useQuery({
     queryKey: ["mail", owner, "selected-summary", threadId],
@@ -105,12 +111,16 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const replyEnds = destination.compose === "reply" ? { compose: null } : {};
   const open = (thread: string | null) => {
     if (!thread) return close();
-    const replace = !!threadId;
-    // A reply belongs to the conversation it was opened in.
-    navigate(mailLocationWith(destination, { thread, ...replyEnds }), { replace });
-    if (!replace) pushed.current = true;
+    if (thread === threadId) return;
+    leaveConversation(() => {
+      const replace = !!threadId;
+      // A reply belongs to the conversation it was opened in.
+      navigate(mailLocationWith(destination, { thread, ...replyEnds }), { replace });
+      if (!replace) pushed.current = true;
+    });
   };
-  const close = () => {
+  const close = () => leaveConversation(closeConversation);
+  const closeConversation = () => {
     const history = (globalThis as { history?: { back(): void } }).history;
     if (pushed.current && history) {
       pushed.current = false;
@@ -259,9 +269,11 @@ function Workspace({ destination }: { destination: MailDestination }) {
             thread: selected.data ?? null,
             open,
             step: (thread) =>
-              navigate(mailLocationWith(destination, { thread, ...replyEnds }), {
-                replace: true,
-              }),
+              leaveConversation(() =>
+                navigate(mailLocationWith(destination, { thread, ...replyEnds }), {
+                  replace: true,
+                }),
+              ),
             writing: destination.compose === "new",
             compose: (writing) => go({ compose: writing ? "new" : null }),
             replying: destination.compose === "reply",

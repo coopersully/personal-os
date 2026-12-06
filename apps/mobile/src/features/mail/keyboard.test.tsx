@@ -89,3 +89,45 @@ it("releases a hold once, however often it is released", () => {
   other();
   expect(mailKeysHeld()).toBe(false);
 });
+
+it("moves focus to the first empty field on open and back to its trigger on close, trapping nothing", () => {
+  const Frame = ({ open }: { open: boolean }) => (
+    <>
+      <button type="button">Reply</button>
+      {open && (
+        <ComposerFrame title="Reply" dismissible onRequestClose={vi.fn()}>
+          <input aria-label="To" defaultValue="maya@example.test" />
+          <textarea aria-label="Message" />
+        </ComposerFrame>
+      )}
+      <button type="button">After</button>
+    </>
+  );
+  const view = render(<Frame open={false} />);
+  const trigger = view.getByRole("button", { name: "Reply" });
+  trigger.focus();
+  view.rerender(<Frame open />);
+  expect(document.activeElement).toBe(view.getByLabelText("Message"));
+  // Nothing holds focus inside: another control can take it.
+  view.getByRole("button", { name: "After" }).focus();
+  expect(document.activeElement).toBe(view.getByRole("button", { name: "After" }));
+  view.rerender(<Frame open={false} />);
+  expect(document.activeElement).toBe(trigger);
+});
+
+it("focuses the first field when every field is filled, and restores nothing that left the page", () => {
+  const view = render(
+    <>
+      <button type="button">Gone</button>
+    </>,
+  );
+  view.getByRole("button", { name: "Gone" }).focus();
+  view.rerender(
+    <ComposerFrame title="Draft" dismissible onRequestClose={vi.fn()}>
+      <input aria-label="Subject" defaultValue="Hello" />
+    </ComposerFrame>,
+  );
+  expect(document.activeElement).toBe(view.getByLabelText("Subject"));
+  view.rerender(<p>closed</p>);
+  expect(document.activeElement).toBe(document.body);
+});

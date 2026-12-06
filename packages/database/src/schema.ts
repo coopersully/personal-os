@@ -2556,7 +2556,7 @@ export const financeAccounts = pgTable(
     parentAccountId: uuid("parent_account_id").references((): AnyPgColumn => financeAccounts.id, {
       onDelete: "set null",
     }),
-    /** A card's one purpose; its charges sort to this category. */
+    /** A card's one purpose. Charges keep their own category; one that doesn't fit is asked about. */
     purposeCategoryId: uuid("purpose_category_id").references(
       (): AnyPgColumn => financeCategories.id,
       { onDelete: "set null" },

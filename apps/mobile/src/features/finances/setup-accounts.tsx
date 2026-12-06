@@ -414,7 +414,7 @@ export function AccountStep({
       )}
 
       {answer.role === "credit_card" && (
-        <Question title="What’s this card for?" detail="Its charges sort there on their own.">
+        <Question title="What’s this card for?" detail="Charges are still sorted by what they are. nohmi asks when one doesn’t fit.">
           {categories.length > 8 && (
             <TextInput
               accessibilityLabel="Search your categories"

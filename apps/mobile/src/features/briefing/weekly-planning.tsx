@@ -16,8 +16,9 @@ export function isPlanningDay(now: Date, timezone: string, weekday = PLANNING_WE
 
 /**
  * The weekly planning card. On the planning day it rests on Today and opens only when the
- * person taps it. Its proposals come from the registered Tasks agent, so without one there is
- * no card. Letting the day pass changes nothing and nothing follows up about it.
+ * person taps it. With a registered Tasks agent it opens the agent's proposals; without one it
+ * opens the same week planned by hand. Letting the day pass changes nothing and nothing follows
+ * up about it.
  */
 export function WeeklyPlanningCard({ now, timezone }: { now: Date; timezone: string }) {
   const t = useTheme();
@@ -33,16 +34,19 @@ export function WeeklyPlanningCard({ now, timezone }: { now: Date; timezone: str
     refetchInterval: 15_000,
     meta: { scopedReadFeedback: true },
   });
-  if (!upkeep.installed || !planningDay) return null;
+  if (!planningDay || upkeep.isPending) return null;
   const count = proposals.data?.length ?? 0;
   const accent = workspaceColor(t, "tasks");
-  const line = proposals.isError
-    ? "Suggestions are unavailable right now."
-    : proposals.isPending
-      ? "Loading suggestions…"
-      : count
-        ? `Your Tasks agent suggested ${count === 1 ? "a time" : `times`} for ${count} ${count === 1 ? "task" : "tasks"}.`
-        : "No suggestions right now.";
+  const manual = !upkeep.installed;
+  const line = manual
+    ? "Pick a day for anything you want to do this week."
+    : proposals.isError
+      ? "Suggestions are unavailable right now."
+      : proposals.isPending
+        ? "Loading suggestions…"
+        : count
+          ? `Your Tasks agent suggested ${count === 1 ? "a time" : `times`} for ${count} ${count === 1 ? "task" : "tasks"}.`
+          : "No suggestions right now.";
   return (
     <View
       testID="weekly-planning"
@@ -58,7 +62,7 @@ export function WeeklyPlanningCard({ now, timezone }: { now: Date; timezone: str
         Plan this week
       </Text>
       <Text style={{ color: t.secondary, fontSize: 14 }}>{line}</Text>
-      {count > 0 && (
+      {(manual || count > 0) && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Review this week’s plan"

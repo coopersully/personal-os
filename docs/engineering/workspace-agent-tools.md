@@ -13212,7 +13212,7 @@ Prepare conservative category proposals for transactions needing review. This re
 
 ## propose_schedule_decision
 
-Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. A task time must be ahead and free on every one of the owner's calendars for the task's estimate (30 minutes without one); a busy time is refused. Read the source revision first and reuse the same proposal ID on retry.
+Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. A task time must be ahead and free on every one of the owner's calendars for the task's estimate (30 minutes without one); a busy time is refused. At most 7 Tasks proposals wait at once, and those in the next seven days may use at most half of that week's free waking time. An accepted task time is also held on the owner's local nohmi tasks calendar. Read the source revision first and reuse the same proposal ID on retry.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:publish.

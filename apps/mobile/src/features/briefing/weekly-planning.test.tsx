@@ -68,10 +68,12 @@ it("rests on Today on the planning day and opens the plan only when tapped", asy
   expect(h.push).toHaveBeenCalledWith("/tasks/plan");
 });
 
-it("offers no proposals and asks nothing without a registered Tasks agent", async () => {
+it("opens planning by hand without a registered Tasks agent, and reads no proposals", async () => {
   h.installed = false;
-  const { container } = view(sunday);
-  expect(container.textContent).toBe("");
+  view(sunday);
+  expect(screen.getByText("Pick a day for anything you want to do this week.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Review this week’s plan" }));
+  expect(h.push).toHaveBeenCalledWith("/tasks/plan");
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(h.list).not.toHaveBeenCalled();
 });

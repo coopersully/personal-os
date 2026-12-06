@@ -14,9 +14,7 @@ const tasksUpkeep = vi.hoisted(() => ({ installed: true }));
 vi.mock("../features/tasks/upkeep", () => ({
   useTasksUpkeep: () => ({ isPending: false, installed: tasksUpkeep.installed }),
 }));
-vi.mock("expo-router", () => ({
-  Redirect: ({ href }: { href: string }) => <a href={href}>Continue</a>,
-}));
+vi.mock("../features/tasks/manual-plan", () => ({ ManualPlan: () => <p>Manual plan</p> }));
 vi.mock("../components/screen", () => ({
   Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
@@ -44,11 +42,11 @@ it("shows this week's Tasks proposals one card at a time, then a plain end", () 
   expect(screen.getByText("Nothing left to plan.")).toBeVisible();
 });
 
-it("opens Tasks instead of a plan until a Tasks agent is registered", () => {
+it("plans the week by hand until a Tasks agent is registered", () => {
   tasksUpkeep.installed = false;
   try {
     render(<PlanThisWeek />);
-    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/tasks");
+    expect(screen.getByText("Manual plan")).toBeVisible();
     expect(screen.queryByText(/one card at a time/)).toBeNull();
   } finally {
     tasksUpkeep.installed = true;

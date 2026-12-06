@@ -11,11 +11,19 @@ import {
   type ScheduleProposalInput,
   scheduleProposalSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { createCalendarService } from "../calendar-service.js";
 import { AppError } from "../errors.js";
+import {
+  DEFAULT_TASK_SLOT_MINUTES,
+  freeOnCalendars,
+  PLANNING_CARD_CAP,
+  placeTaskHold,
+  planningRoom,
+  removeTaskHold,
+} from "../task-planning.js";
 import type { createTaskService } from "../task-service.js";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
@@ -28,8 +36,6 @@ type Dependencies = {
   now: () => Date;
 };
 const workspaces = z.enum(["calendar", "tasks"]);
-/** A Task with no estimate is offered a half-hour slot. */
-export const DEFAULT_TASK_SLOT_MINUTES = 30;
 const choices = z.object({ choice: z.enum(["accept", "decline"]) });
 const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
   ...r.proposal,
@@ -68,36 +74,6 @@ export function registerScheduleProposals(
         record.row.status === "pending" && !record.sourceCurrent ? "stale" : record.row.status,
     });
   };
-  /**
-   * Whether [from, to) is free on every one of the person's calendars: no busy, timed,
-   * uncancelled event overlaps it. All-day events and events marked free do not block time.
-   */
-  async function freeOnCalendars(userId: string, from: Date, to: Date) {
-    const [busy] = await db
-      .select({ id: calendarEvents.id })
-      .from(calendarEvents)
-      .innerJoin(
-        calendars,
-        and(
-          eq(calendars.id, calendarEvents.calendarId),
-          eq(calendars.userId, calendarEvents.userId),
-          isNull(calendars.deletedAt),
-        ),
-      )
-      .where(
-        and(
-          eq(calendarEvents.userId, userId),
-          isNull(calendarEvents.deletedAt),
-          ne(calendarEvents.status, "cancelled"),
-          eq(calendarEvents.transparency, "busy"),
-          eq(calendarEvents.allDay, false),
-          lt(calendarEvents.startsAt, to),
-          gt(calendarEvents.endsAt, from),
-        ),
-      )
-      .limit(1);
-    return !busy;
-  }
   async function prepare(userId: string, input: ScheduleProposalInput): Promise<ScheduleProposal> {
     if (input.workspace === "tasks") {
       const task = await tasks.get(input.sourceId, userId);
@@ -115,7 +91,7 @@ export function registerScheduleProposals(
       );
       if (from.getTime() <= now().getTime())
         throw new AppError("invalid_request", "Propose a time that has not passed.");
-      if (!(await freeOnCalendars(userId, from, to)))
+      if (!(await freeOnCalendars(db, userId, from, to, task.id)))
         throw new AppError("conflict", "That time is not free on your calendars.");
       return {
         ...input,
@@ -194,6 +170,27 @@ export function registerScheduleProposals(
     });
     if (!existing) {
       const proposal = await prepare(p.userId, input);
+      if (w === "tasks") {
+        // The plan stays small: about a week of cards, using at most half the free time.
+        const room = await planningRoom(db, p.userId, now());
+        if (room.cards >= PLANNING_CARD_CAP)
+          throw new AppError(
+            "conflict",
+            `The Tasks plan already holds ${PLANNING_CARD_CAP} cards. Wait for the owner to answer some.`,
+          );
+        const minutes =
+          proposal.endsAt === null
+            ? 0
+            : (Date.parse(proposal.endsAt) - Date.parse(proposal.scheduledAt)) / 60_000;
+        if (
+          room.inWeek(new Date(proposal.scheduledAt)) &&
+          room.plannedMinutes + minutes > room.freeMinutes / 2
+        )
+          throw new AppError(
+            "conflict",
+            "That would plan more than half of this week's free time.",
+          );
+      }
       await db
         .insert(proposals)
         .values({
@@ -247,15 +244,35 @@ export function registerScheduleProposals(
     if (choice === "decline") await db.transaction(settle);
     else
       try {
-        await prepare(principal.userId, row);
-        if (w === "tasks")
+        if (w === "calendar") await prepare(principal.userId, row);
+        if (w === "tasks") {
+          const prepared = await prepare(principal.userId, row);
           await tasks.update(
             row.sourceId,
             { scheduledAt: row.scheduledAt, expectedRevision: Number(row.expectedSourceRevision) },
             context,
-            settle,
+            async (tx) => {
+              await settle(tx);
+              // The accepted slot also goes on the person's hideable nohmi tasks calendar.
+              if (!prepared.endsAt) return;
+              const hold = await placeTaskHold(tx, principal, context.requestId, {
+                taskId: row.sourceId,
+                proposalId: id,
+                title: row.title,
+                startsAt: row.scheduledAt,
+                endsAt: prepared.endsAt,
+                timezone: row.timezone,
+              });
+              if (hold)
+                await tx
+                  .update(proposals)
+                  .set({
+                    proposal: sql`jsonb_set(${proposals.proposal}, '{holdEventId}', to_jsonb(${hold}::text))`,
+                  })
+                  .where(scope(principal.userId, w, id));
+            },
           );
-        else
+        } else
           await calendar.updateEvent(
             row.sourceId,
             {
@@ -322,12 +339,13 @@ export function registerScheduleProposals(
       { scheduledAt: row.previousAt, expectedRevision: task.revision },
       { principal, requestId: c.get("requestId") },
       async (tx) => {
+        if (row.holdEventId) await removeTaskHold(tx, principal.userId, row.holdEventId, now());
         const result = await tx
           .update(proposals)
           .set({
             status: "pending",
             answeredAt: null,
-            proposal: sql`jsonb_set(${proposals.proposal}, '{expectedSourceRevision}', to_jsonb(${String(task.revision + 1)}::text))`,
+            proposal: sql`jsonb_set(${proposals.proposal}, '{expectedSourceRevision}', to_jsonb(${String(task.revision + 1)}::text)) - 'holdEventId'`,
           })
           .where(and(scope(principal.userId, w, id), eq(proposals.status, "accepted")))
           .returning({ id: proposals.id });

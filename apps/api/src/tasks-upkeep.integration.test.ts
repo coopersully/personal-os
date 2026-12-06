@@ -12,13 +12,14 @@ import {
 } from "@personal-os/database";
 import type { AccessScope, ScheduleProposal } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createCalendarService } from "./calendar-service.js";
 import { errorResponse } from "./errors.js";
 import { loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
 import { registerScheduleProposals } from "./routes/schedule-proposals.js";
 import { hashToken } from "./security.js";
+import { freeMinutesThisWeek } from "./task-planning.js";
 import { createTaskService } from "./task-service.js";
 import { createTasksHostService } from "./tasks-host-service.js";
 import type { AppEnv, Principal } from "./types.js";
@@ -193,9 +194,29 @@ describe.sequential("Tasks upkeep", () => {
     // Accept, then Undo: the task's reserved time is back and the card can be answered again.
     expect((await request(`tasks/${seeded.id}/answer`, { choice: "accept" })).status).toBe(200);
     expect((await tasks.get(seeded.sourceId, owner)).scheduledAt).toBe(seeded.scheduledAt);
+    // The accepted slot is held on the person's local nohmi tasks calendar, nowhere else.
+    const holds = () =>
+      database.db
+        .select({ event: calendarEvents, calendar: calendars })
+        .from(calendarEvents)
+        .innerJoin(calendars, eq(calendars.id, calendarEvents.calendarId))
+        .where(sql`${calendarEvents.raw}->'nohmiTaskHold'->>'taskId' = ${seeded.sourceId}`);
+    const [held] = await holds();
+    expect(held?.calendar).toMatchObject({ name: "nohmi tasks", provider: "local" });
+    expect(held?.event).toMatchObject({
+      provider: "local",
+      remoteEventId: null,
+      deletedAt: null,
+      startsAt: new Date(seeded.scheduledAt),
+    });
+    expect(await (await request(`tasks/${seeded.id}`)).json()).toMatchObject({
+      holdEventId: held?.event.id,
+    });
     const undone = await request(`tasks/${seeded.id}/undo`, {});
     expect(undone.status).toBe(200);
     expect(await undone.json()).toMatchObject({ status: "pending" });
+    // Undo takes the hold away too.
+    expect((await holds()).every(({ event }) => event.deletedAt !== null)).toBe(true);
     expect((await tasks.get(seeded.sourceId, owner)).scheduledAt).toBe(before.scheduledAt);
     expect(
       ((await (await request("tasks")).json()) as ScheduleProposal[]).map((p) => p.id),
@@ -274,6 +295,53 @@ describe.sequential("Tasks upkeep", () => {
     expect((await request(`tasks/${slot.id}/answer`, { choice: "accept" })).status).toBe(409);
     expect(await (await request(`tasks/${slot.id}`)).json()).toMatchObject({ status: "stale" });
     expect((await tasks.get(seeded.sourceId, owner)).scheduledAt).toBe(current.scheduledAt);
+
+    // The plan stays small. This week's free waking time is cut to one gap three times the
+    // task's estimate, so a plan may use at most half of it: one proposal fits, two do not.
+    const latest = await tasks.get(seeded.sourceId, owner);
+    const minutes = latest.estimateMinutes ?? 30;
+    const gapStart = Date.parse("2026-12-08T18:00:00Z");
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const week = [
+      event("Booked", "2026-12-06T15:00:00Z", iso(gapStart)),
+      event("Booked", iso(gapStart + 3 * minutes * 60_000), "2026-12-14T00:00:00Z"),
+    ];
+    // An event inside a booked stretch does not count twice.
+    week.push(event("Overlap", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z"));
+    await database.db.insert(calendarEvents).values(week);
+    expect(await freeMinutesThisWeek(database.db, owner, at)).toBe(3 * minutes);
+    const proposeNow = (scheduledAt: string) =>
+      request("tasks", {
+        id: randomUUID(),
+        workspace: "tasks",
+        sourceId: seeded.sourceId,
+        expectedSourceRevision: String(latest.revision),
+        scheduledAt,
+        reason: "The one free hour this week.",
+      });
+    expect((await proposeNow(iso(gapStart))).status).toBe(200);
+    const overBudget = await proposeNow(iso(gapStart + minutes * 60_000));
+    expect(overBudget.status).toBe(409);
+    expect(await overBudget.text()).toContain("half of this week");
+    await database.db
+      .update(calendarEvents)
+      .set({ deletedAt: at })
+      .where(
+        sql`${calendarEvents.id} IN (${sql.join(
+          week.map((e) => sql`${e.id}`),
+          sql`, `,
+        )})`,
+      );
+
+    // And at most about seven cards wait at once.
+    let refused: Response | undefined;
+    for (let day = 10; day < 20 && !refused; day++) {
+      const response = await proposeNow(`2027-01-${day}T15:00:00Z`);
+      if (response.status !== 200) refused = response;
+    }
+    expect(refused?.status).toBe(409);
+    expect(await refused?.text()).toContain("7 cards");
+    expect(((await (await request("tasks")).json()) as ScheduleProposal[]).length).toBe(7);
 
     // Only Tasks decisions offer Undo, and only to a person with Tasks write access.
     expect((await request(`calendar/${seeded.id}/undo`, {})).status).toBe(400);

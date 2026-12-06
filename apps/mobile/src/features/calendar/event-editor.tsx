@@ -1,4 +1,5 @@
 import { calendarOccurrenceReturn } from "@personal-os/client-features/calendar";
+import type { CalendarDestination } from "@personal-os/client-features/navigation";
 import type { Calendar, CalendarEvent, CreateEventInput } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
@@ -176,6 +177,8 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
       reload={() =>
         void query.refetch().then((read) => {
           if (read.isSuccess) setSession((current) => current + 1);
+          // The draft stays locked and Reload stays offered until a read succeeds.
+          else toast.error("Couldn’t reload this event. Your changes are still here.");
         })
       }
     />
@@ -217,11 +220,13 @@ function EventForm({
     permitDismiss();
     router.back();
   };
-  /** A confirmed edit returns to where it was opened, or to the occurrence's date and record. */
-  const returnTo = (saved: CalendarEvent) => {
+  /**
+   * Leaves for where the editor was opened, or, with no history (a deep link or reload), for a
+   * Calendar destination: the occurrence's date and record, or the draft's date for a create.
+   */
+  const exit = (destination: CalendarDestination) => {
     if (router.canGoBack?.() !== false) return leave();
     permitDismiss();
-    const destination = calendarOccurrenceReturn(saved, timeZone);
     const native = nativeDestination(destination);
     router.replace(
       Platform.OS === "web" || native.kind !== "screen"
@@ -229,6 +234,9 @@ function EventForm({
         : native.href,
     );
   };
+  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, timeZone));
+  const review = () =>
+    event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
     const problem = draftProblem(draft, timeZone);
     if (problem || !calendar) {
@@ -238,9 +246,16 @@ function EventForm({
     if (event) {
       const result = await writes.update(event, updateInput(draft, event, timeZone));
       if (result.ok) return returnTo(result.value);
-      if (result.reason === "conflict") setBlocked("conflict");
-      // The provider has the change; another save would only conflict with it.
-      if (result.reason === "landed") setBlocked("landed");
+      // The provider has the change; saving again could only repeat it.
+      if (result.reason === "landed") return setBlocked("landed");
+      // Anything but a definitive refusal may have reached the provider, and saving the same
+      // draft again could repeat it there, so the draft stays until the event is reloaded.
+      if (
+        result.reason === "conflict" ||
+        result.reason === "uncertain" ||
+        result.reason === "partial"
+      )
+        setBlocked("conflict");
       return;
     }
     const again = !!sent.current;
@@ -382,7 +397,7 @@ function EventForm({
           </View>
           {blocked === "landed" && (
             <Section title="Recovery">
-              <Action label="Close and review calendar" onPress={leave} />
+              <Action label="Close and review calendar" onPress={review} />
             </Section>
           )}
           {blocked === "uncertain" && (

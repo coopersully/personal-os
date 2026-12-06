@@ -105,15 +105,20 @@ NOH-150 moves event edits onto `@personal-os/client-features/calendar`. Genuinel
 occurrence target and its revision (`calendarOccurrenceTarget`, `calendarEventRevision`: the
 event's `updatedAt` plus every busy block's), the changed-fields-only update
 (`calendarOccurrenceUpdate`), the write classification (`classifyCalendarWriteError`: rejected,
-conflict, gone, landed, uncertain), the conflict reread (`updateCalendarOccurrence`), what the
+conflict, gone, landed, partial, uncertain), the conflict reread (`updateCalendarOccurrence`), what the
 form does with the typed draft (`calendarDraftDisposition`), the notice copy
 (`calendarOccurrenceUpdateNotice`) and the return target (`calendarOccurrenceReturn`: the date
 the occurrence now starts on, with it selected, keeping view, follow and weekends). A stale save
 from a second session is refused with 409; both editors keep the typed draft, stop further saves
 and reload the current version only when the person asks (Vite: the toast's **Reload event**;
-Expo: the editor's Recovery row). A change the provider applied but nohmi has not recorded
-(`partialEffect: provider_event_updated`) is reported as waiting for the calendar, never as
-saved. Vite drag-to-reschedule carries the same revision. Platform-specific: the Vite dialog's
+Expo: the editor's Recovery row). A change every provider effect applied but nohmi has not recorded
+(`provider_event_updated` with no pending effects) is reported as waiting for the calendar,
+never as saved, and exits to the event's date even without history. A plan that stopped part
+way (pending effects remain) is `partial`: no sync finishes it. Only a definitive refusal
+leaves the draft sendable; an unconfirmed, partial or conflicting save locks it behind a
+reread (Reload, retried until a read succeeds), because the server's provider-effect ledger is
+not an idempotency record and a resent draft could repeat the provider write. Edit rejections
+mark the fields they name beside the inputs, with the one Sonner toast. Vite drag-to-reschedule carries the same revision. Platform-specific: the Vite dialog's
 `useCalendarOccurrenceUpdate` hook and the Expo `useEventWrites` toast machinery, Expo's
 back-or-replace exit, and creation, deletion, restore and busy-block writes, which keep their
 existing per-app flows. A repeating event is one record on both renderers, so its edit applies to

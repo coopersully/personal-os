@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isExpoFinanceRoute } from "./web-route";
+import { expoFinanceAlias, isExpoFinanceRoute } from "./web-route";
 
 const id = "10000000-0000-4000-8000-000000000001";
 
@@ -39,4 +39,39 @@ it("preserves recovery, reference, bulk, and expanded browser views", () => {
     ["/finances/transactions", "?import=1"],
   ] as const)
     expect(isExpoFinanceRoute(path, query), `${path}${query}`).toBe(false);
+});
+
+it("opens Finance review and notification links on their Expo screens (NOH-163)", () => {
+  // The screen parameters are the ones `FinanceConversationReference`, `FinanceReviewsScreen`
+  // and `FinanceAssistantScreen` read (covered in screens.test.tsx and reviews.test.tsx).
+  for (const [path, query, screen] of [
+    [
+      "/finances",
+      `?review=finance-contextual%3A${id}`,
+      `/finance-chat-reference?id=${id}&kind=contextual_question`,
+    ],
+    [
+      "/finances",
+      `?review=finance-review:${id}`,
+      `/finance-chat-reference?id=${id}&kind=review_case`,
+    ],
+    ["/finances", `?review=finance-action:${id}`, "/finances/assistant?view=For+you"],
+    ["/finances", "?review=open", "/finances/assistant?view=For+you"],
+    ["/finances/activity", "", "/finances/assistant?view=Activity"],
+    ["/finances/reviews", "", "/finances"],
+    [`/finances/reviews/${id}`, "", `/finance-reviews?view=period&id=${id}`],
+  ] as const)
+    expect(expoFinanceAlias(path, query), `${path}${query}`).toBe(screen);
+  for (const [path, query] of [
+    ["/finances", ""],
+    ["/finances", "?review=finance-budget:plan"],
+    ["/finances", "?review=finance-contextual:nope"],
+    ["/finances", `?review=finance-review:${id}&layout=expanded`],
+    ["/finances", "?review=open&review=open"],
+    ["/finances/activity", "?cursor=2"],
+    ["/finances/reviews/nope", ""],
+    [`/finances/reviews/${id}`, "?layout=expanded"],
+    ["/finances/chat", ""],
+  ] as const)
+    expect(expoFinanceAlias(path, query), `${path}${query}`).toBeUndefined();
 });

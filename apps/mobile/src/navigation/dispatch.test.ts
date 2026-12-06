@@ -1,5 +1,6 @@
+import { navigationReturnTarget, signInHref } from "@personal-os/client-features/navigation";
 import { describe, expect, it } from "vitest";
-import { dispatch, expoPaths, owns } from "./dispatch";
+import { dispatch, expoAlias, expoHref, expoPaths, owns } from "./dispatch";
 
 const id = "10000000-0000-4000-8000-000000000001";
 const list = "20000000-0000-4000-8000-000000000002";
@@ -21,6 +22,10 @@ describe("owns", () => {
     ["/tasks", `?task=${id}`],
     ["/tasks/lists", ""],
     ["/reminders", "?view=completed"],
+    // Aliased to the workspace decisions and Finance screens (NOH-163).
+    ["/tasks", "?review=open"],
+    ["/finances", "?review=open"],
+    ["/finances/activity", ""],
     ["/mail", `?thread=${id}&account=${list}`],
     ["/mail", `?view=all&thread=${id}`],
     ["/mail", `?layout=desktop&thread=${id}`],
@@ -43,7 +48,6 @@ describe("owns", () => {
 
   it.each([
     ["/settings", "?page=security"],
-    ["/tasks", "?review=open"],
     ["/tasks", `?archive=list&list=${list}&view=all`],
     ["/tasks/lists", "?sort=name"],
     ["/calendar", ""],
@@ -55,6 +59,13 @@ describe("owns", () => {
     ["/finances/transactions", ""],
     ["/finances/accounts", "?unsupported=1"],
     ["/downloads", ""],
+    // Review links Expo has no screen for stay with the web review overlay (inventory A-*).
+    ["/tasks", "?review=open&view=all"],
+    ["/mail", `?review=mail-question:${id}`],
+    ["/calendar", `?review=calendar-question:${id}`],
+    ["/finances", "?review=finance-budget:plan"],
+    ["/finances/activity", "?cursor=1"],
+    ["/finances/reviews/nope", ""],
   ])("the compatibility renderer owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(false);
   });
@@ -102,6 +113,48 @@ describe("dispatch", () => {
     ["/finances/budgets", { owner: "expo", href: "/finances/plan", replace: true }],
     ["/settings?section=mail", { owner: "web", href: "/settings?page=mail", replace: true }],
     ["/calendar/", { owner: "web", href: "/calendar", replace: true }],
+    // Expo aliases (NOH-163): push, SMS and review-projection links open their iPhone screens.
+    [
+      `/finances/review?contextualQuestion=${id}`,
+      {
+        owner: "expo",
+        href: `/finance-chat-reference?id=${id}&kind=contextual_question`,
+        replace: true,
+      },
+    ],
+    [
+      `/finances/review?case=${id}`,
+      { owner: "expo", href: `/finance-chat-reference?id=${id}&kind=review_case`, replace: true },
+    ],
+    [
+      `/finances/review?approval=${id}`,
+      { owner: "expo", href: "/finances/assistant?view=For+you", replace: true },
+    ],
+    [
+      "/finances/review",
+      { owner: "expo", href: "/finances/assistant?view=For+you", replace: true },
+    ],
+    [
+      "/finances?review=open#queue",
+      { owner: "expo", href: "/finances/assistant?view=For+you#queue", replace: true },
+    ],
+    [
+      "/finances/activity",
+      { owner: "expo", href: "/finances/assistant?view=Activity", replace: true },
+    ],
+    [
+      `/finances/reviews/${id}`,
+      { owner: "expo", href: `/finance-reviews?view=period&id=${id}`, replace: true },
+    ],
+    ["/finances/reviews", { owner: "expo", href: "/finances", replace: true }],
+    ["/tasks?review=open", { owner: "expo", href: "/tasks/decisions", replace: true }],
+    ["/mail/review", { owner: "expo", href: "/mail/decisions", replace: true }],
+    ["/calendar/review", { owner: "expo", href: "/calendar/decisions", replace: true }],
+    // A review item Expo has no screen for keeps its canonical web overlay.
+    [
+      `/mail/review?question=${id}`,
+      { owner: "web", href: `/mail?review=mail-question%3A${id}`, replace: true },
+    ],
   ])("%s", (location, expected) => {
     expect(dispatch(location)).toEqual(expected);
   });
@@ -119,5 +172,35 @@ describe("dispatch", () => {
       replace: true,
       notice,
     });
+  });
+});
+
+describe("Expo aliases", () => {
+  it("returns undefined for every location without one and keeps fragments", () => {
+    expect(expoAlias("/tasks", "")).toBeUndefined();
+    expect(expoAlias("/finances", "?review=open&review=open")).toBeUndefined();
+    expect(expoAlias("/finances", `?review=finance-review:${id}:extra`)).toBeUndefined();
+    expect(expoAlias("/finances", "?review=finance-contextual:nope")).toBeUndefined();
+    expect(expoHref("/today#top")).toBe("/today#top");
+    expect(expoHref("/finances/activity/#x")).toBe("/finances/assistant?view=Activity#x");
+  });
+
+  // Dispatch has no account input: a signed-out or demo browser gets the same Expo screen, and
+  // the sign-in return target of every alias stays on that screen.
+  it.each([
+    `/finances/review?contextualQuestion=${id}`,
+    `/finances/review?case=${id}`,
+    "/finances/activity",
+    `/finances/reviews/${id}`,
+    "/tasks?review=open",
+    "/mail/review",
+  ])("signs in back to the Expo screen for %s", (location) => {
+    const { href } = dispatch(location);
+    const next = navigationReturnTarget(href);
+    expect(next).toBe(href);
+    expect(signInHref(location)).toMatch(/^\/login\?next=/);
+    expect(dispatch(next ?? "").owner).toBe("expo");
+    // Reload of the shown screen is a no-op dispatch.
+    expect(dispatch(href)).toEqual({ owner: "expo", href, replace: false });
   });
 });

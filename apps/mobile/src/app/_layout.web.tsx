@@ -1,6 +1,10 @@
 import { clientSessionScope } from "@personal-os/client-features/session";
 import type { User } from "@personal-os/domain";
-import { ExpoWebHost, expoRendererTransport } from "@personal-os/web/expo-host";
+import {
+  ExpoWebHost,
+  expoRendererTransport,
+  useRendererLocation,
+} from "@personal-os/web/expo-host";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type Href, Navigator, router, usePathname } from "expo-router";
 import {
@@ -23,7 +27,7 @@ import { ManagerConversation } from "../features/manager/conversation";
 import { resetManagerDraft } from "../features/manager/conversation-draft";
 import { ManagerPaneVisibility } from "../features/manager/pane-visibility";
 import { createMobileQueryClient } from "../features/tasks/data";
-import { dispatch, owns } from "../navigation/dispatch";
+import { dispatch, expoAlias, expoHref, owns } from "../navigation/dispatch";
 import { WebWorkspaceActive, WebWorkspaceSlot } from "../navigation/web-workspace-slot";
 
 const FeatureCache = createContext<QueryClient | null>(null);
@@ -91,6 +95,24 @@ function UniversalView({ children }: PropsWithChildren) {
 }
 
 /**
+ * Follows an alias the browser reached without leaving Expo's current screen (NOH-163), such as
+ * `/tasks?review=open` written over `/tasks`: `enter` only runs when the path changes, so the
+ * written location is read here and replaced with its Expo screen.
+ */
+function AliasFollower() {
+  const location = useRendererLocation();
+  const expoPath = usePathname();
+  const written = `${location.pathname}${location.search}${window.location.hash}`;
+  const alias = expoAlias(location.pathname.replace(/\/+$/, "") || "/", location.search);
+  const target = alias ? expoHref(written) : null;
+  useEffect(() => {
+    if (target && expoPath !== new URL(target, "https://nohmi.invalid").pathname)
+      router.replace(target as Href);
+  }, [target, expoPath]);
+  return null;
+}
+
+/**
  * Normalizes the document's entry location once through the central dispatch (NOH-145/156):
  * a legacy link becomes canonical and an invalid one goes to its recovery, keeping the Expo
  * screen addresses this host serves. The recovery notice waits for the signed-in toaster.
@@ -120,7 +142,8 @@ export default function WebRootLayout() {
           owns,
           pathname,
           onSignedOut: resetManagerDraft,
-          enter: (href) => router.replace(href as Href),
+          // An address with an Expo alias (NOH-163) opens its screen; the browser follows.
+          enter: (href) => router.replace(expoHref(href) as Href),
           wrap: (user, content) => (
             <BrowserAccount key={user.id} user={user} takeNotice={takeNotice}>
               {content}
@@ -128,6 +151,7 @@ export default function WebRootLayout() {
           ),
           render: (active) => (
             <UniversalView>
+              <AliasFollower />
               <WebWorkspaceActive.Provider value={active}>
                 <WebWorkspaceSlot groups={["(workspaces)", "settings"]} />
               </WebWorkspaceActive.Provider>

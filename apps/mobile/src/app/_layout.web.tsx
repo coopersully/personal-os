@@ -102,13 +102,18 @@ function UniversalView({ children }: PropsWithChildren) {
 function AliasFollower() {
   const location = useRendererLocation();
   const expoPath = usePathname();
-  const written = `${location.pathname}${location.search}${window.location.hash}`;
-  const alias = expoAlias(location.pathname.replace(/\/+$/, "") || "/", location.search);
-  const target = alias ? expoHref(written) : null;
+  const written = `${location.pathname}${location.search}`;
+  const aliased = expoAlias(location.pathname.replace(/\/+$/, "") || "/", location.search);
   useEffect(() => {
-    if (target && expoPath !== new URL(target, "https://nohmi.invalid").pathname)
+    if (!aliased) return;
+    // One snapshot of the window gives both the entry and its fragment. When the window has
+    // already moved past the aliased entry, that newer entry is left alone.
+    const { pathname, search, hash } = window.location;
+    if (`${pathname}${search}` !== written) return;
+    const target = expoHref(`${pathname}${search}${hash}`);
+    if (expoPath !== new URL(target, "https://nohmi.invalid").pathname)
       router.replace(target as Href);
-  }, [target, expoPath]);
+  }, [aliased, written, expoPath]);
   return null;
 }
 

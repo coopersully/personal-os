@@ -151,13 +151,27 @@ it("opens an aliased web address on its Expo screen, from another path or the sa
     `/finance-chat-reference?id=${id}&kind=contextual_question`,
   );
   h.replace.mockClear();
-  // `enter` runs only when the path changes; the same-path review link is followed here.
+  // `enter` runs only when the path changes; the same-path review link is followed here,
+  // with the fragment of the same window entry.
+  window.history.replaceState(null, "", "/tasks?review=open#top");
   h.location = { pathname: "/tasks", search: "?review=open" };
   view.rerender(<WebRootLayout />);
-  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/tasks/decisions#top");
   h.replace.mockClear();
   // Once Expo shows the screen, nothing repeats.
   h.path = "/tasks/decisions";
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("never replaces a window entry newer than the aliased location (NOH-163)", () => {
+  // The window has moved on to a newer entry before the renderer location caught up.
+  window.history.replaceState(null, "", "/tasks?view=all#later");
+  h.location = { pathname: "/mail", search: "?review=open" };
+  const view = render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+  // Once the renderer reaches the newer entry, it has no alias and nothing is replaced.
+  h.location = { pathname: "/tasks", search: "?view=all" };
   view.rerender(<WebRootLayout />);
   expect(h.replace).not.toHaveBeenCalled();
 });

@@ -62,7 +62,8 @@ feature guards. `dispatch(location)` first normalizes through the shared contrac
 address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions, and Finance review,
 activity and push links open their Finance screens. The browser host applies it at entry
 (`dispatch`), on every location it hands Expo (`enter`) and when only the query changes
-(`AliasFollower` in `_layout.web.tsx`). The convergence audit and the remaining-fallback list are in
+(`AliasFollower` in `_layout.web.tsx`, which reads the entry and its fragment from one window
+snapshot and never replaces an entry newer than the aliased one). The convergence audit and the remaining-fallback list are in
 [section I of the route inventory](expo-route-inventory.md#i-route-convergence-audit-noh-163).
 
 Parameter round-trip matrix. Every row is a test in

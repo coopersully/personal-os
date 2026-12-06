@@ -43,7 +43,8 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/v1/")) return;
+  // As vite-plugin-pwa's navigateFallbackDenylist: public documents go to the network.
+  if (url.pathname.startsWith("/v1/") || url.pathname.startsWith("/about")) return;
   if (event.request.mode === "navigate")
     event.respondWith(caches.open(name).then((cache) => cache.match("/index.html")));
   else
@@ -251,8 +252,48 @@ try {
   await next.reload();
   await eventually(next, controller, "the retried Expo install");
   await fresh.close();
+
+  // 8. A Vite tab stays open while an Expo page in another tab registers. An Expo page that
+  // registered /expo-sw.js directly (the pre-fix script, simulated here while /sw.js is
+  // unreachable) leaves the Expo worker waiting behind the Vite worker, and update checks then
+  // fetch /expo-sw.js. The current /register-pwa.js must still reach the open Vite tab.
+  serving = viteRoot;
+  const shared = await browser.newContext();
+  const viteTab = await shared.newPage();
+  await viteTab.goto(`${origin}/today`);
+  await eventually(viteTab, controller, "the Vite worker in the shared context");
+  serving = expoRoot;
+  hideRetiringWorker = true;
+  const expoTab = await shared.newPage();
+  await expoTab.goto(`${origin}/about`);
+  assert.equal(await expoTab.evaluate(shell), "expo");
+  await expoTab.evaluate(() => navigator.serviceWorker.register("/expo-sw.js"));
+  await eventually(
+    expoTab,
+    async () => {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      return registration?.waiting?.scriptURL.endsWith("/expo-sw.js") ?? false;
+    },
+    "the Expo worker waiting behind the Vite worker",
+  );
+  assert.equal(await viteTab.evaluate(shell), "vite");
+  hideRetiringWorker = false;
+  await expoTab.reload();
+  // The test never reloads the Vite tab: the retiring worker must.
+  await eventually(
+    viteTab,
+    () => document.documentElement.dataset.shell === "expo",
+    "the Vite tab's handoff",
+  );
+  await eventually(
+    expoTab,
+    () => navigator.serviceWorker.controller?.scriptURL.endsWith("/expo-sw.js"),
+    "the Expo worker after the handoff",
+  );
+  assert.deepEqual((await expoTab.evaluate(storageState)).registrations, [`${origin}/expo-sw.js`]);
+  await shared.close();
   console.log(
-    "PWA upgrade rehearsal passed: stuck-shell control, interrupted handoff, offline, reconnect, storage kept, interrupted install.",
+    "PWA upgrade rehearsal passed: stuck-shell control, interrupted handoff, offline, reconnect, storage kept, interrupted install, open Vite tab beside an Expo tab.",
   );
 } finally {
   await browser?.close();

@@ -32,21 +32,13 @@ export function criticalExportFiles(html, files) {
   return files.filter((path) => loaded.has(path) || criticalShellFile.test(path));
 }
 
-/**
- * Registers the worker after `load`, so its install reads the shell the page has just loaded
- * from the HTTP cache instead of downloading it again. Registering `/expo-sw.js` at scope `/`
- * also replaces a Vite `/sw.js` registration in place.
- */
-export const registerPwa =
-  'if (!("__TAURI_INTERNALS__" in window) && "serviceWorker" in navigator) { const register = () => navigator.serviceWorker.register("/expo-sw.js").catch(() => {}); if (document.readyState === "complete") register(); else window.addEventListener("load", register, { once: true }); }';
-
 export async function addExportPwa(output) {
   const manifestMarkup =
     '<link rel="manifest" href="/manifest.webmanifest"><script src="/register-pwa.js" defer></script>';
   const html = (await readFile(join(output, "index.html"), "utf8")).replace(manifestMarkup, "");
   await cp(join(appRoot, "../web/pwa-manifest.json"), join(output, "manifest.webmanifest"));
   await cp(join(webHost, "offline.html"), join(output, "offline.html"));
-  await writeFile(join(output, "register-pwa.js"), registerPwa);
+  await cp(join(webHost, "register-pwa.js"), join(output, "register-pwa.js"));
   // The Vite PWA's script URL: a browser still running that worker updates to the retiring one.
   await cp(join(webHost, "retire-vite-worker.js"), join(output, "sw.js"));
   const entries = await readdir(output, { recursive: true, withFileTypes: true });

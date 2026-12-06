@@ -3,6 +3,7 @@ import {
   applyFinanceDecision,
   applyMailDecision,
   applyScheduleDecision,
+  applyTaskSuggestion,
   type FinanceDecision,
   type FinanceDecisionReply,
   readFinanceDecisions,
@@ -12,6 +13,7 @@ import type {
   MailRule,
   ManagedMailDecision,
   ScheduleProposal,
+  TaskSuggestion,
   WorkspaceDecisionRef,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,6 +48,7 @@ type Decision = WorkspaceDecisionRef &
     | { workspace: "mail"; rule: MailRule }
     | { workspace: "finances"; review: FinanceDecision }
     | { workspace: "tasks" | "calendar"; schedule: ScheduleProposal }
+    | { workspace: "tasks"; suggestion: TaskSuggestion }
   );
 export type DecisionContext = { key: string; label: string; color: string; count: number };
 type Props = {
@@ -73,6 +76,10 @@ function timeLabel(value: string, zone: string) {
 }
 function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
+  if ("suggestion" in card)
+    return card.suggestion.kind === "create"
+      ? "Add this task from Mail?"
+      : "Still want to do this?";
   if ("schedule" in card)
     return `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
@@ -151,9 +158,17 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "tasks"],
     queryFn: () => api.listScheduleProposals("tasks"),
   });
+  // Yes/no Tasks cards an agent proposed: tasks found in Mail and stale tasks.
+  const suggestions = useQuery({
+    ...settings,
+    enabled: !!owner && show("tasks"),
+    queryKey: ["decisions", owner, "task-suggestions"],
+    queryFn: () => api.listTaskSuggestions(),
+  });
   const sources = [
     ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
     ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
+    ...(show("tasks") ? [{ workspace: "tasks" as const, query: suggestions }] : []),
     ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
   ];
   const sourceFailure = decisionSourceFailure(
@@ -227,6 +242,12 @@ function DecisionQueue({
       revision: "1",
       schedule,
     })),
+    ...(show("tasks") ? (suggestions.data ?? []) : []).map((suggestion) => ({
+      workspace: "tasks" as const,
+      id: suggestion.id,
+      revision: "1",
+      suggestion,
+    })),
   ].filter((card) => !deferred.has(refId(card)));
   const index = Math.max(
     0,
@@ -241,9 +262,11 @@ function DecisionQueue({
       title(top),
       "schedule" in top
         ? top.schedule.title
-        : "review" in top
-          ? top.review.transaction.merchant
-          : "",
+        : "suggestion" in top
+          ? top.suggestion.title
+          : "review" in top
+            ? top.review.transaction.merchant
+            : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -256,7 +279,7 @@ function DecisionQueue({
     !rows.length &&
     deferrals.isSuccess &&
     (!show("finances") || sourceSettled(finance)) &&
-    (!show("tasks") || sourceSettled(tasks)) &&
+    (!show("tasks") || (sourceSettled(tasks) && sourceSettled(suggestions))) &&
     (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
@@ -503,12 +526,21 @@ function DecisionCard({
           ? await applyFinanceDecision(api, card.review, side)
           : card.workspace === "mail"
             ? await applyMailDecision(api, card.rule, preview.data, side)
-            : await applyScheduleDecision(api, card, side);
+            : "suggestion" in card
+              ? await applyTaskSuggestion(api, card, side)
+              : await applyScheduleDecision(api, card, side);
       if (scope.current !== owner) {
         toast.dismiss(id);
         return outcome;
       }
-      if (outcome === "applied" && card.workspace === "tasks")
+      if (outcome === "applied" && "suggestion" in card)
+        // Each answer has a faithful inverse, so it offers the ten-second Undo.
+        toast.success(suggestionResult(card.suggestion, side), {
+          id,
+          duration: DECISION_UNDO_MS,
+          action: { label: "Undo", onClick: () => void undo(card.id, true) },
+        });
+      else if (outcome === "applied" && card.workspace === "tasks")
         // A Tasks answer has a faithful inverse: a skip returns the card and an accept puts
         // the task's time back, so both offer the ten-second Undo.
         toast.success(side === "decline" ? "Skipped" : "Task scheduled", {
@@ -538,11 +570,12 @@ function DecisionCard({
       setPending(false);
     }
   }
-  async function undo(proposalId: string) {
+  async function undo(proposalId: string, suggestion = false) {
     const started = owner;
     const id = toast.loading("Undoing…");
     try {
-      await api.undoScheduleProposal("tasks", proposalId);
+      if (suggestion) await api.undoTaskSuggestion(proposalId);
+      else await api.undoScheduleProposal("tasks", proposalId);
       if (scope.current !== started) return void toast.dismiss(id);
       toast.success("Undone", { id });
     } catch (error) {
@@ -667,6 +700,8 @@ function DecisionCard({
                 <Text style={{ color: t.secondary }}>{card.review.proposal.meaning}</Text>
               )}
             </>
+          ) : "suggestion" in card ? (
+            <SuggestionBody suggestion={card.suggestion} color={color} />
           ) : "schedule" in card ? (
             <>
               <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
@@ -728,17 +763,7 @@ function DecisionCard({
                 }}
               >
                 <Text style={{ color: side === "accept" ? t.white : t.ink, fontWeight: "600" }}>
-                  {side === "accept"
-                    ? card.workspace === "tasks"
-                      ? "Schedule"
-                      : card.workspace === "calendar"
-                        ? "Move"
-                        : "Accept"
-                    : card.workspace === "tasks"
-                      ? "Skip"
-                      : "schedule" in card
-                        ? "Keep"
-                        : "Decline"}
+                  {sideLabel(card, side)}
                 </Text>
               </Pressable>
             ))}
@@ -767,22 +792,63 @@ function DecisionCard({
               <Text
                 style={{ fontWeight: "700", color: side === "accept" ? t.success : t.destructive }}
               >
-                {side === "accept"
-                  ? card.workspace === "tasks"
-                    ? "Schedule"
-                    : card.workspace === "calendar"
-                      ? "Move"
-                      : "Accept"
-                  : card.workspace === "tasks"
-                    ? "Skip"
-                    : "schedule" in card
-                      ? "Keep"
-                      : "Decline"}
+                {sideLabel(card, side)}
               </Text>
             </Animated.View>
           ))}
         </Animated.View>
       </View>
     </View>
+  );
+}
+
+/** The answer buttons' words. A no to a stale task is "Someday", because that is where it goes. */
+function sideLabel(card: Decision, side: "accept" | "decline") {
+  if ("suggestion" in card)
+    return card.suggestion.kind === "create"
+      ? side === "accept"
+        ? "Add task"
+        : "Skip"
+      : side === "accept"
+        ? "Keep"
+        : "Someday";
+  if (side === "accept")
+    return card.workspace === "tasks"
+      ? "Schedule"
+      : card.workspace === "calendar"
+        ? "Move"
+        : "Accept";
+  return card.workspace === "tasks" ? "Skip" : "schedule" in card ? "Keep" : "Decline";
+}
+function suggestionResult(suggestion: TaskSuggestion, side: "accept" | "decline") {
+  if (suggestion.kind === "create") return side === "accept" ? "Task added" : "Skipped";
+  return side === "accept" ? "Kept" : "Moved to Someday";
+}
+function SuggestionBody({ suggestion, color }: { suggestion: TaskSuggestion; color: string }) {
+  const t = useTheme();
+  return (
+    <>
+      <Text style={{ color: t.ink, fontWeight: "600" }}>{suggestion.title}</Text>
+      {suggestion.kind === "create" && (
+        <Text style={{ color: t.secondary }} numberOfLines={2}>
+          From {suggestion.source.sender} · {suggestion.source.subject}
+        </Text>
+      )}
+      <Text style={{ color: t.secondary }}>{suggestion.reason}</Text>
+      {suggestion.kind === "stale" && (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`Open task ${suggestion.title}`}
+          onPress={() =>
+            router.push(
+              taskEditorRoute({ kind: "task", id: suggestion.taskId, origin: { view: "today" } }),
+            )
+          }
+          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+        >
+          <Text style={{ color, fontWeight: "600" }}>Open task</Text>
+        </Pressable>
+      )}
+    </>
   );
 }

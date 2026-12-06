@@ -110,6 +110,10 @@ by priority, then deadline (dated before undated), and stable identity. Paginati
 initial observation time.
 These are query options, not persisted workspace preferences or automatic changes to records.
 
+`view=today` also rolls in open items reserved on an earlier day, ranked with today's reserved
+work, so unfinished items carry forward quietly. There is no red overdue pile: rows, the date
+control and the Today chip say "Late" in plain text, and only a missed deadline is late.
+
 History contains completed/cancelled items in active containers. Archived container contents
 remain separate from History; Trash contains deleted items. The API keeps these distinctions
 consistent for web, mobile and MCP callers.
@@ -206,6 +210,23 @@ suggestion is a yes/no card with its reason and a link to the task. Accept and s
 ten-second Undo: a skip returns the card, and an accept restores the previous reserved time while
 the task still holds the accepted one. Accepting and skipping stay human-only, so an agent cannot
 answer its own proposal.
+
+The agent may also offer two kinds of yes/no card with `propose_task_suggestion`:
+
+- **A task found in Mail.** The card names the sender and subject. A yes creates the task in Inbox;
+  each Mail message can be proposed once. The agent never adds a task itself.
+- **A stale task.** "Still want to do this?" Keep leaves it alone and is not asked again for 30
+  days. Someday moves it to a Someday list, found or created by name, never to Trash.
+
+Both answers are human-only and offer a ten-second Undo: an untouched task a yes created goes to
+Trash, and a task a no moved returns to its list and Project. Tasks has no interrupt setting of its
+own. It reuses Mail's single "When to alert me" level, which caps waiting Tasks cards at 1, 3 or 6;
+a full queue refuses new proposals. Without an agent nothing asks about stale tasks, and the person
+moves tasks to Someday by hand. No push notification is sent for these cards yet.
+
+A first-open Apple Reminders import (a one-time yes/no, after which nohmi is the source of truth)
+is confirmed scope but not built: it needs native EventKit access that has not been verified on a
+device.
 
 ## 10. Acceptance evidence
 

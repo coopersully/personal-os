@@ -15,6 +15,8 @@ import { apiPort, renderer, webPort, webUrl } from "./renderer.js";
 
 const root = resolve(import.meta.dirname, "..");
 const apiUrl = `http://127.0.0.1:${apiPort}`;
+// The installed iPhone journey needs only the seeded API: the simulator app is the client.
+const apiOnly = process.env.PERSONAL_OS_E2E_API_ONLY === "1";
 let api: ChildProcess | undefined;
 let web: ChildProcess | undefined;
 let exportHost: Server | undefined;
@@ -114,7 +116,10 @@ try {
     await human.login({ email: account.email, password: account.password });
     await completeFinanceSetupViaApi(human);
   }
-  if (renderer === "expo-export") {
+  if (apiOnly) {
+    // Printed only after fixtures and Finance setup, unlike /health/ready.
+    process.stdout.write(`PERSONAL_OS_E2E_API_READY ${apiUrl}\n`);
+  } else if (renderer === "expo-export") {
     // PERSONAL_OS_E2E_EXPORT_DIR reuses an existing export; it must have been built for webUrl.
     const prebuilt = process.env.PERSONAL_OS_E2E_EXPORT_DIR;
     if (!prebuilt) {
@@ -191,7 +196,7 @@ try {
       { VITE_API_BASE_URL: "/", VITE_PROXY_API_TARGET: apiUrl },
     );
   }
-  await waitFor(webUrl);
+  if (!apiOnly) await waitFor(webUrl);
   await new Promise(() => undefined);
 } catch (error) {
   process.stderr.write(`${error instanceof Error ? error.stack : String(error)}\n`);

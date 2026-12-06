@@ -201,6 +201,53 @@ and four feature guards define dispatch. Each guard has positive and fallback ca
 Update the affected row and guard cases together. Route parity allows a local fallback to retire.
 Switching the shipping artifact also requires the export acceptance and release cutover below.
 
+### Finance actions (NOH-155)
+
+Finance writes in the shared Expo feature classify each failure by what it proves about the
+durable record (`financeWriteFailure` in
+[`mutations.ts`](../../apps/mobile/src/features/finances/mutations.ts)). One Sonner toast moves
+from loading to that outcome:
+
+| Failure | Proof | Feedback and recovery |
+| --- | --- | --- |
+| 401/403 `revoked` | Nothing written | One shared sentence says permission to change finances has ended. The record is read again. |
+| 409 `stale` | A revision guard refused; nothing written | Names the changed record and shows the reread version. Bulk categorization reloads before selection resumes. |
+| 404/410 `gone` | The review or record no longer waits | Says it was already resolved or is unavailable. |
+| Other 4xx `rejected` | Nothing written | Appends the server's reason. A retry is a new request. |
+| Timeout, network, 5xx `unknown` | The write may have landed | The control stays locked until a fresh read. Idempotent writes (imports, reconnects, cash flow forms) keep their key, so the server answers a retry once. |
+
+Mixed outcomes stay per record. Bulk categorization tallies records that were applied, sent to
+review, changed elsewhere, not changed or unconfirmed. Only an all-applied batch is a success.
+A double tap sends one request for review decisions, action-review approvals, bulk
+categorization, imports and bank links.
+
+These Finance writes offer no Undo, because none has a faithful client-side inverse:
+
+- A review decision closes its case, and no API reopens one.
+- A recategorization also changes the category's confidence and source. Restoring the name
+  would not undo them.
+- A CSV import cannot be removed as a batch.
+- A bank connection exchanges a one-time token.
+
+Server-prepared review batch corrections (`/v1/finances/review-batch-corrections`) remain the
+only Finance undo, and they stay in the conversation surface.
+
+Provider linking on iPhone is native and has no web handoff. Plaid Link opens in the app. A
+bank's OAuth return arrives on `/plaid/return`, an association-file path. It resumes the open
+SDK session. The app opens no screen and never reads its parameters
+([`links/parse.ts`](../../apps/mobile/src/features/links/parse.ts) `handoffPaths`). The server
+exchange or reconnect verification confirms the outcome.
+
+The browser's Expo renderer has no Plaid module, because `canLinkBank()` is true only on iPhone.
+It offers no connect or reconnect control, and this is the one intentional Finance handoff:
+
+- **Destination:** the **Detailed view** link to `/finances/accounts?layout=expanded`. The
+  Finance guard keeps that address on the compatibility renderer.
+- **Context:** the current path and query, with `layout=expanded` added. Web Finance offers
+  Plaid there, in the add-account dialog and on each account that needs sign-in again.
+- **Return:** the same expanded accounts page, refreshed after the exchange. Removing
+  `layout=expanded` returns to the Expo accounts view with the original `accountSearch`.
+
 ## Local demo
 
 The worktree runtime runs Metro from `apps/mobile` on its assigned loopback origin.

@@ -142,3 +142,24 @@ export function appliedRecord<T extends { id: string }>(
   if ("id" in value) return value;
   return value.status === "applied" && value.result ? value.result : null;
 }
+
+/**
+ * What a failed Finance write proves about the durable record, so feedback can say exactly that.
+ * - `revoked`: the session or its permission no longer allows the change; nothing was written.
+ * - `stale`: the record changed after it was shown (a revision guard refused); nothing was written.
+ * - `gone`: the record or decision no longer exists or no longer waits; nothing was written.
+ * - `rejected`: any other definitive refusal; nothing was written.
+ * - `unknown`: a timeout, lost connection or server fault; the write may have landed.
+ */
+export type FinanceWriteFailure = "revoked" | "stale" | "gone" | "rejected" | "unknown";
+export function financeWriteFailure(error: unknown): FinanceWriteFailure {
+  if (!confirmedRejection(error)) return "unknown";
+  if (error.status === 401 || error.status === 403) return "revoked";
+  if (error.status === 409) return "stale";
+  if (error.status === 404 || error.status === 410) return "gone";
+  return "rejected";
+}
+
+/** The Sonner copy for a refusal that revoked access; the same words on every Finance write. */
+export const revokedAccess =
+  "You no longer have permission to change finances. Nothing was changed.";

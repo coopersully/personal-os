@@ -1095,6 +1095,48 @@ it("uses the latest memory after reviewing a conflicting edit", async () => {
   expect(await within(detail).findByText("plain")).toBeVisible();
 });
 
+it("keeps another writer's tags when editing continues after a conflict", async () => {
+  const latest = { ...record, revision: 4, tags: ["communication", "travel"] };
+  vi.mocked(api.updateKnowledge)
+    .mockRejectedValueOnce(conflict())
+    .mockResolvedValue(readable({ ...latest, revision: 5 }));
+  vi.mocked(api.getKnowledge).mockResolvedValueOnce(record).mockResolvedValue(latest);
+  mount();
+  await openEditor();
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+  // The untouched tag draft follows the reviewed revision; the content draft is kept.
+  expect(screen.getByLabelText("Tags", { exact: true })).toHaveValue("communication, travel");
+  expect(screen.getByLabelText("Value", { exact: true })).toHaveValue("detailed");
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  await waitFor(() => expect(api.updateKnowledge).toHaveBeenCalledTimes(2));
+  const saved = vi.mocked(api.updateKnowledge).mock.lastCall?.[0];
+  expect(saved).toMatchObject({ action: "revise", expectedRevision: 4 });
+  expect(saved).not.toHaveProperty("tags");
+});
+
+it("keeps the person's tag change when editing continues after a conflict", async () => {
+  const latest = { ...record, revision: 4, tags: ["communication", "travel"] };
+  vi.mocked(api.updateKnowledge)
+    .mockRejectedValueOnce(conflict())
+    .mockResolvedValue(readable({ ...latest, revision: 5 }));
+  vi.mocked(api.getKnowledge).mockResolvedValueOnce(record).mockResolvedValue(latest);
+  mount();
+  await openRecord();
+  fireEvent.click(await screen.findByRole("button", { name: "Edit memory" }));
+  fireEvent.change(screen.getByLabelText("Tags", { exact: true }), { target: { value: "home" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+  expect(screen.getByLabelText("Tags", { exact: true })).toHaveValue("home");
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  await waitFor(() => expect(api.updateKnowledge).toHaveBeenCalledTimes(2));
+  expect(api.updateKnowledge).toHaveBeenLastCalledWith(
+    expect.objectContaining({ action: "revise", expectedRevision: 4, tags: ["home"] }),
+  );
+});
+
 it("revises tags from the editor without changing content", async () => {
   vi.mocked(api.updateKnowledge).mockResolvedValue(
     readable({ ...record, revision: 4, tags: ["communication", "family"] }),

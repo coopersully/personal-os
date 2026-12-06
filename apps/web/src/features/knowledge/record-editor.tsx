@@ -82,7 +82,7 @@ const contentFields: Record<Kind, readonly FieldSpec[]> = {
 const valueTypes = ["string", "boolean", "integer", "date"] as const;
 
 /** Tags typed as a comma-separated list; the API normalizes and files them. */
-function tagsDraft(text: string, record?: KnowledgeRecord) {
+function tagsDraft(text: string, record?: Pick<KnowledgeRecord, "tags">) {
   const parsed = knowledgeTagsInputSchema.safeParse(
     text
       .split(",")
@@ -308,6 +308,14 @@ export function RecordEditor({
   const [sensitive, setSensitive] = useState(false);
   const [core, setCore] = useState(false);
   const [tagText, setTagText] = useState(record?.tags.join(", ") ?? "");
+  // The tags the draft started from. When the editor moves to a later revision (after reviewing
+  // a conflict), an untouched tag draft follows that revision's tags, so saving never drops a
+  // tag another writer added; tags the person changed stay as typed.
+  const [tagBase, setTagBase] = useState(record?.tags ?? []);
+  if (record && record.tags !== tagBase) {
+    setTagBase(record.tags);
+    if (!tagsDraft(tagText, { tags: tagBase }).changed) setTagText(record.tags.join(", "));
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const change = (key: string, value: string) =>

@@ -260,7 +260,7 @@ jobs:
 
   browser:
     name: Browser acceptance (${{ matrix.project }}, ${{ matrix.shard }}/6)
-    needs: changes
+    needs: [changes, web-release]
     if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'browser') }}
     runs-on: ubuntu-latest
     # Leave setup/download headroom outside the bounded test execution.
@@ -300,6 +300,22 @@ jobs:
       - id: browser_tests
         run: pnpm test:e2e --project=${{ matrix.project }} --shard=${{ matrix.shard }}/6
         timeout-minutes: 30
+      - name: Download the web release candidate
+        if: matrix.shard == 1
+        uses: actions/download-artifact@v8
+        with:
+          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-release
+      # The release journeys run on the candidate behind the export host, which applies the
+      # same delivery contract nginx was checked against.
+      - id: export_tests
+        name: Browser acceptance on the web release candidate
+        if: matrix.shard == 1
+        env:
+          PERSONAL_OS_E2E_RENDERER: expo-export
+          PERSONAL_OS_E2E_EXPORT_DIR: ${{ runner.temp }}/web-release
+        run: pnpm exec playwright test e2e/release-host-journey.spec.ts e2e/public-documentation.spec.ts --project=${{ matrix.project }}
+        timeout-minutes: 15
       - id: browser_diagnostics
         name: Collect bounded browser diagnostics
         if: always()
@@ -331,6 +347,46 @@ jobs:
           if-no-files-found: error
           include-hidden-files: false
           retention-days: 7
+
+  # One web release candidate per run: the Expo web export, stamped with this run's source
+  # revision and checked for private configuration and wrong-platform modules. Browser
+  # acceptance, the nginx delivery check, the web image and the unsigned macOS package all use
+  # these exact bytes. Its failure skips Browser acceptance, which fails the required gate.
+  web-release:
+    name: Web release candidate
+    needs: changes
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'browser') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Build, stamp and check the candidate export
+        run: pnpm build:web-release --target e2e --output "$RUNNER_TEMP/web-release" --max-workers 2
+        timeout-minutes: 20
+      - name: Check production nginx against the candidate's delivery contract
+        run: node deploy/check-static-output.mjs "$RUNNER_TEMP/web-release"
+      - name: Build the web image from the candidate
+        run: |
+          docker buildx build --target web --build-context web-export="$RUNNER_TEMP/web-release" \
+            --tag personal-os-web:candidate --load .
+          docker run --rm --entrypoint cat personal-os-web:candidate /usr/share/nginx/html/release.json \
+            | cmp - "$RUNNER_TEMP/web-release/release.json"
+      - name: Retain the candidate for this run
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-release/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 3
 
   desktop:
     name: Desktop (${{ matrix.os }})
@@ -395,6 +451,59 @@ jobs:
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
+
+  # Unsigned macOS packaging of the web release candidate on the GitHub-hosted Intel runner.
+  # Distribution signing and notarization stay in release.yml. Reported, not yet a required
+  # context: see "Release wiring" in docs/engineering/expo-web-migration.md.
+  desktop-package:
+    name: macOS package (Intel, unsigned)
+    needs: [changes, web-release]
+    if: ${{ contains(fromJSON(needs.changes.outputs.required_jobs || '[]'), 'desktop') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@v7
+        with:
+          cache: pnpm
+          node-version: 22
+      - id: rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Restore Rust dependencies compiled on main
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+          key: rust-macos-15-intel-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            rust-macos-15-intel-${{ steps.rust.outputs.cachekey }}-
+      - run: pnpm install --frozen-lockfile
+      - name: Download the web release candidate
+        uses: actions/download-artifact@v8
+        with:
+          name: web-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/web-release
+      - name: Package the candidate as an unsigned app bundle
+        working-directory: apps/desktop
+        env:
+          CANDIDATE: ${{ runner.temp }}/web-release
+        run: |
+          node ../../scripts/check-web-release.mjs "$CANDIDATE"
+          config=$(node -e 'console.log(JSON.stringify({build:{beforeBuildCommand:"",frontendDist:process.argv[1]}}))' "$CANDIDATE")
+          pnpm exec tauri build --bundles app --no-sign --ci --config "$config"
+          test -d src-tauri/target/release/bundle/macos/nohmi.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-package-x86_64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/desktop/src-tauri/target/release/bundle/macos/
+          if-no-files-found: error
+          retention-days: 3
 
   required:
     name: Source verification

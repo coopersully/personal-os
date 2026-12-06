@@ -1,8 +1,8 @@
 // Static host for the web export in browser acceptance (PERSONAL_OS_E2E_RENDERER=expo-export).
 // It answers requests by the static delivery contract in
 // apps/web/src/features/public-site/static-output.ts, which models deploy/nginx.conf behind
-// deploy/mac-mini/gateway.conf plus the fixes listed there as `productionGaps`, and adds the
-// same-origin API proxy the Vite suite uses.
+// deploy/mac-mini/gateway.conf (deploy/check-static-output.mjs checks nginx against it), and
+// adds the same-origin API proxy the Vite suite uses.
 //
 // Deliberate differences from production are listed in docs/engineering/expo-web-migration.md
 // ("Export host for browser acceptance"). Update both together.

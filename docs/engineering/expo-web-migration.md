@@ -366,7 +366,7 @@ to the harness origin. Any other spec can run with the same variable. Specs that
 
 The host answers static requests by the delivery contract in
 `apps/web/src/features/public-site/static-output.ts`, which models `deploy/nginx.conf` behind
-`deploy/mac-mini/gateway.conf` plus the fixes listed there as `productionGaps`. Extensionless
+`deploy/mac-mini/gateway.conf` (`productionGaps` is empty). Extensionless
 unknown paths return `index.html` with `Cache-Control: no-cache`. A missing path with a file
 extension, a missing `/.well-known/` file, and a missing file under `/assets/`, `/skills/` or
 `/_expo/` is a real 404, never the shell. Files under those three trees are
@@ -380,10 +380,10 @@ Deliberate differences from production, for the performance and public delivery 
 
 - `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
   calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
-- The host applies the target contract. Production nginx still lacks it in four places,
-  listed as `productionGaps` and in every `/static-output.json`: no `/_expo/` immutable
-  location, a shell fallback for missing extensioned files, security headers lost to
-  per-location `add_header`, and the stock MIME table. The release wiring (NOH-164) closes them.
+- The host applies the same contract as production nginx. The release wiring (NOH-164) closed
+  the four former `productionGaps` (no `/_expo/` immutable location, a shell fallback for
+  missing extensioned files, security headers lost to per-location `add_header`, the stock
+  MIME table); `deploy/check-static-output.mjs` fails if the list is ever non-empty again.
 - No TLS, HSTS, compression, ETag or Cloudflare edge. Transfer and timing figures from this
   host are not production figures.
 - The export registers its service worker. Each Playwright test uses a fresh context, so
@@ -487,6 +487,59 @@ NOH-159 export in Chromium, served with ETags:
 The page's own first load is unchanged (about 8.4 MB raw). The 8 full worker responses are the
 7 unhashed shell files and one file the claimed page requested on demand. Only Chromium was
 measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
+
+### Release wiring
+
+`pnpm build:web-release --target <e2e|production> [--output <dir>]`
+(`scripts/build-web-release.mjs`) builds the web release candidate from source: the Expo web
+export with only `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL`
+in the bundler environment and `.env` loading off. It writes `/release.json` (revision, target,
+renderer, public configuration and its digest), describes the output again so
+`/static-output.json` lists the stamp, and runs `scripts/check-web-release.mjs`, which fails on:
+
+- a stamp without a full revision, target or digest, or with a non-`EXPO_PUBLIC_*` key;
+- a value of any non-public key from a `--env-file` (credential-free URLs, paths, numbers and
+  short words excepted), or a recognizable credential, in any text file;
+- a literal native-only module load (`requireNativeModule("…")`, `requireNativeView("…")`,
+  `getEnforcing("…")`, the Plaid SDK) in a script;
+- a Tauri plugin other than the IPC bridge (`app`, `event`, `image`, `resources`, `webview`,
+  `window`) and `opener`. The shared web UI loads those behind `isTauri()`, and the desktop shell
+  packages this same output, so they belong to its target; anything else is a wrong-platform
+  module.
+
+`node deploy/check-static-output.mjs <output>` serves an output with `deploy/nginx.conf` in the
+production nginx image and checks every file, every contract route and the worker scripts
+(`/sw.js`, `/expo-sw.js`, `/register-pwa.js`: JavaScript, `no-cache`, 404 when absent) for
+status, type, cache rule, redirect, bytes, the security headers and the absence of
+`Clear-Site-Data`. `pnpm test:web-release` covers both checks.
+
+The Dockerfile `web` image serves the stamped export by default (`WEB_OUTPUT=export`); the
+`web-export` stage can be replaced with an existing output through
+`--build-context web-export=<dir>`. `deploy/mac-mini/build.mjs` pins `WEB_OUTPUT=vite` and
+passes the revision, so production keeps the Vite output until the cutover is approved.
+
+CI builds one candidate per run in **Web release candidate** (`--target e2e`, the export test
+host's origin), checks nginx against it, builds the web image from those bytes and confirms the
+image's `/release.json` matches, then uploads it. Browser acceptance needs that job: shard 1 of
+each project runs `release-host-journey` and `public-documentation` on the downloaded
+candidate (`PERSONAL_OS_E2E_EXPORT_DIR`); the rest of the matrix stays on Vite until phase 4
+moves it. **macOS package (Intel, unsigned)** packages the same candidate with
+`tauri build --bundles app --no-sign` on the GitHub-hosted `macos-15-intel` runner (approved by
+Cooper); distribution signing and notarization stay in `release.yml`. It is reported, not yet a
+required context: promote it by adding it to `jobIds` in `.github/scripts/ci-scope.mjs` and the
+ship-it `FULL_SOURCE_JOBS` once it has a green history.
+
+The candidate's bytes carry its public origins, so the e2e candidate and a production build of
+the same revision differ only in those values, which `/release.json` records with their digest.
+A single build for every target needs origins resolved at runtime instead.
+
+**Windows disposition: deferred.** `release-windows.yml` (manual dispatch, signed NSIS) keeps
+building from the Vite output. It moves to the candidate with the cutover, when it can consume
+the same export as the macOS job; until then no Windows artifact is built from the Expo export
+and the CI desktop matrix still compiles the Windows shell against Vite.
+
+`pnpm test:pwa-upgrade` (`e2e/check-pwa-upgrade.mjs`) arrives with the NOH-160 worker
+retirement (merged alongside).
 
 ## Remaining phases
 

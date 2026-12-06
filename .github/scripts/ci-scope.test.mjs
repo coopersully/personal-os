@@ -983,6 +983,16 @@ test("readiness full-source inventory matches workflow names and both complete m
       assert.match(workflow, /^ {4}needs: \[changes, tests, build\]$/m);
       continue;
     }
+    // The web release candidate is an input of Browser acceptance, which needs it, and the
+    // unsigned macOS package is reported but not yet a required context.
+    if (/^ {2}web-release:\n/.test(block)) {
+      assert.match(workflow, /^ {2}browser:\n(?: {4}.*\n)*? {4}needs: \[changes, web-release\]$/m);
+      continue;
+    }
+    if (/^ {2}desktop-package:\n/.test(block)) {
+      assert.doesNotMatch(workflow, /^ {6}- desktop-package$/m);
+      continue;
+    }
     if (block.startsWith("  browser:\n")) {
       for (const project of ["desktop-chromium", "mobile-chromium"])
         for (const shard of [1, 2, 3, 4, 5, 6])

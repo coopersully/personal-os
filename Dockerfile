@@ -1,4 +1,11 @@
 # syntax=docker/dockerfile:1.7
+# The web image serves one of two outputs. `export` (the default) is the release candidate: the
+# Expo web export built, stamped and checked by scripts/build-web-release.mjs. `vite` is the
+# current production output until the cutover is approved; deploy/mac-mini/build.mjs pins it.
+# CI builds the image from the exact export browser acceptance tested by overriding the
+# `web-export` stage: `docker buildx build --target web --build-context web-export=<dir> .`
+ARG WEB_OUTPUT=export
+
 FROM node:22.18.0-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
@@ -53,7 +60,31 @@ USER node
 EXPOSE 8788
 CMD ["node", "dist/http.js"]
 
+FROM dependencies AS web-export-build
+COPY . .
+# The build context carries no Git metadata: the builder passes the source revision.
+ARG PERSONAL_OS_RELEASE_SHA
+ARG PERSONAL_OS_RELEASE_TARGET=production
+ARG VITE_API_BASE_URL=http://localhost:8787
+ARG PERSONAL_OS_APP_URL=https://nohmi.coopersully.me
+# Metro's web graph needs more than Node's default heap.
+RUN NODE_OPTIONS=--max-old-space-size=6144 \
+    EXPO_PUBLIC_API_BASE_URL="$VITE_API_BASE_URL" \
+    EXPO_PUBLIC_API_URL="$VITE_API_BASE_URL" \
+    EXPO_PUBLIC_APP_URL="$PERSONAL_OS_APP_URL" \
+    PERSONAL_OS_RELEASE_SHA="$PERSONAL_OS_RELEASE_SHA" \
+    node scripts/build-web-release.mjs --target "$PERSONAL_OS_RELEASE_TARGET" \
+      --output /output/web --max-workers 2
+
+FROM scratch AS web-export
+COPY --from=web-export-build /output/web /
+
+FROM scratch AS web-vite
+COPY --from=build /workspace/apps/web/dist /
+
+FROM web-${WEB_OUTPUT} AS web-output
+
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /workspace/apps/web/dist /usr/share/nginx/html
+COPY --from=web-output / /usr/share/nginx/html
 EXPOSE 8080

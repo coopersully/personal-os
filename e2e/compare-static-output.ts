@@ -6,7 +6,8 @@
 //
 // It reports status, Content-Type, Cache-Control, Location and meaningful content (HTML title,
 // first heading and canonical link; a digest for other public files) per route, and exits 1 when
-// a public route differs or the new output misses a fixture expectation. --write-fixture records
+// a route differs outside the intended renderer differences or the new output misses a fixture
+// expectation. --write-fixture records
 // the new output's responses in e2e/fixtures/static-output-responses.json.
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -28,7 +29,11 @@ type Observed = {
 const fixturePath = new URL("./fixtures/static-output-responses.json", import.meta.url);
 
 function text(html: string, pattern: RegExp): string {
-  return (html.match(pattern)?.[1] ?? "").replace(/<[^>]+>/g, "").trim();
+  // Comparison text only: drop tags, then any stray angle bracket a nested tag left behind.
+  return (html.match(pattern)?.[1] ?? "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/[<>]/g, "")
+    .trim();
 }
 
 function sorted(value: unknown): unknown {
@@ -85,6 +90,10 @@ async function serve(root: string) {
   return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
+// Intended renderer differences: Vite registers /sw.js, the Expo export /expo-sw.js. Any other
+// difference in status, headers or meaningful content fails the comparison.
+const intendedDifferences = new Set(["/sw.js", "/expo-sw.js"]);
+
 // Hash-named bundle files legitimately differ between bundlers; compare their rules, not bytes.
 function bundled(path: string): boolean {
   return /^\/(?:_expo|assets)\//.test(path) || /^\/(?:sw|expo-sw)\.js$/.test(path);
@@ -108,7 +117,7 @@ try {
     const fields = (["status", "contentType", "cacheControl", "location", "meaning"] as const)
       .filter((key) => !(key === "meaning" && bundled(path)))
       .filter((key) => a[key] !== b[key]);
-    if (fields.length > 0)
+    if (fields.length > 0 && !intendedDifferences.has(path))
       differences.push(
         `${path}\n${fields.map((key) => `  ${key}: ${String(a[key])} -> ${String(b[key])}`).join("\n")}`,
       );
@@ -141,6 +150,10 @@ if (flags.includes("--write-fixture")) {
   }
 }
 console.log(`Compared ${routes.length} routes between ${oldRoot} and ${newRoot}.`);
-console.log(differences.length ? `Differences:\n${differences.join("\n")}` : "No differences.");
+console.log(
+  differences.length
+    ? `Unexpected differences:\n${differences.join("\n")}`
+    : `No unexpected differences (allowed: ${[...intendedDifferences].join(", ")}).`,
+);
 if (mismatched.length) console.log(`Fixture mismatches:\n${mismatched.join("\n")}`);
-process.exitCode = mismatched.length > 0 ? 1 : 0;
+process.exitCode = mismatched.length > 0 || differences.length > 0 ? 1 : 0;

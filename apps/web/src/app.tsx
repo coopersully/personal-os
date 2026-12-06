@@ -397,6 +397,7 @@ import {
   WorkspaceSettings,
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
+import { memorySettingsSection } from "./features/settings/manifest.js";
 import { ProfileChoice } from "./features/settings/profile-choice.js";
 import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
 import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
@@ -502,6 +503,9 @@ const DesktopDownloads = lazyPage(() =>
 );
 const FinanceSettings = lazyPage(() =>
   import("./features/finances/settings.js").then((module) => module.FinanceSettings),
+);
+const MemoryPage = lazyPage(() =>
+  import("./features/knowledge/page.js").then((module) => module.MemoryPage),
 );
 const TasksWorkspacePage = lazyPage(() =>
   import("./features/tasks/workspace-page.js").then((module) => module.TasksWorkspacePage),
@@ -6067,6 +6071,7 @@ type SettingsSectionId =
   | "invitations"
   | "mail"
   | "motives"
+  | "memory"
   | "profile"
   | "reviews"
   | "sessions"
@@ -6111,6 +6116,7 @@ const settingsNavigation: Array<{
   {
     label: "Personal",
     items: [
+      memorySettingsSection,
       { icon: TargetIcon, id: "goals", label: "Goals & Motives" },
       { icon: SparklesIcon, id: "rituals", label: "Rituals" },
     ],
@@ -6362,6 +6368,7 @@ function SettingsPageContent({
       }
     >
       <FinanceRecoveryReturn />
+      {section === "memory" ? <MemoryPage ownerId={user.id} /> : null}
       {section === "mail" ? (
         <div className="settings-stack">
           <WorkspacePreferencesSection workspace="mail" />

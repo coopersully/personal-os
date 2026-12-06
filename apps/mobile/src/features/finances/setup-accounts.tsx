@@ -262,6 +262,13 @@ function undoOf(account: FinanceAccount, change: Record<string, unknown>) {
   return back;
 }
 
+const purposeGroups = ["Spending", "Essential"];
+/** Everyday spending first, then essentials, then the person's own categories. */
+const purposeRank = (category: FinanceCategory) => {
+  const rank = purposeGroups.indexOf(category.group);
+  return rank === -1 ? purposeGroups.length : rank;
+};
+
 /** Screens 4 and 5: one account at a time, nohmi's answers filled in. */
 export function AccountStep({
   common,
@@ -284,7 +291,8 @@ export function AccountStep({
   const client = useQueryClient();
   const current = useCurrentSession();
   const t = useTheme();
-  const structure = accountStructure(accounts).get(account.id);
+  const structures = accountStructure(accounts);
+  const structure = structures.get(account.id);
   const [answer, setAnswer] = useState<Answer>(() => answerFrom(account, structure));
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
@@ -293,8 +301,8 @@ export function AccountStep({
     (other) =>
       other.id !== account.id &&
       other.kind === "cash" &&
-      other.confirmedRole !== "vault" &&
-      !(other.parentAccountId ?? null),
+      // A vault, confirmed or guessed, can't hold another one.
+      structures.get(other.id)?.role !== "vault",
   );
   const needsParent = answer.role === "vault" && !answer.parentAccountId;
 
@@ -360,8 +368,11 @@ export function AccountStep({
         : [...lines.filter(Boolean), note].join("\n"),
     });
   const query = search.trim().toLowerCase();
+  // A card is for spending: money moving in or between accounts isn't a purpose.
   const purposeOptions = categories
+    .filter((category) => category.group !== "Financial")
     .filter((category) => !query || category.name.toLowerCase().includes(query))
+    .sort((a, b) => purposeRank(a) - purposeRank(b))
     .slice(0, 8);
   const chosenPurpose = categories.find((category) => category.id === answer.purposeCategoryId);
   if (chosenPurpose && !purposeOptions.includes(chosenPurpose))
@@ -414,7 +425,10 @@ export function AccountStep({
       )}
 
       {answer.role === "credit_card" && (
-        <Question title="What’s this card for?" detail="Charges are still sorted by what they are. nohmi asks when one doesn’t fit.">
+        <Question
+          title="What’s this card for?"
+          detail="Charges are still sorted by what they are. nohmi asks when one doesn’t fit."
+        >
           {categories.length > 8 && (
             <TextInput
               accessibilityLabel="Search your categories"

@@ -497,9 +497,11 @@ const synced = (n: number, values: Record<string, unknown>) => ({
 
 it("shows every account with its kind, then checks each one before the draft", async () => {
   h.api.listFinanceAccounts.mockResolvedValue({
+    // Listed vault first: setup still walks each account, then the vaults inside it.
     accounts: [
-      synced(5, { name: "Everyday checking", accountMask: "4821", balance: 2060 }),
       synced(6, { name: "Travel vault", providerSubtype: "cash management", balance: 1250 }),
+      synced(5, { name: "Everyday checking", accountMask: "4821", balance: 2060 }),
+      synced(8, { name: "Emergency fund vault", providerSubtype: "cash management", balance: 900 }),
       synced(7, {
         name: "Freedom",
         kind: "debt",
@@ -511,18 +513,19 @@ it("shows every account with its kind, then checks each one before the draft", a
     ],
   });
   h.api.getFinanceCategories.mockResolvedValue([
+    { id: id(71), name: "Income", slug: "income", group: "Financial", color: null, isSystem: true },
     { id: id(70), name: "Gas", slug: "gas", group: "Transport", color: null, isSystem: false },
   ]);
   h.api.updateFinanceAccount.mockResolvedValue({});
   mount();
-  await screen.findByText("3 accounts found. All right?");
+  await screen.findByText("4 accounts found. All right?");
   screen.getByText("Bank account · checking");
-  screen.getByText("Vault inside Everyday checking");
+  expect(screen.getAllByText("Vault inside Everyday checking")).toHaveLength(2);
   screen.getByText("Credit card");
   press("Check each one");
 
   // nohmi's guess is filled in; going on confirms it and says the money is yours.
-  await screen.findByText("Account 1 of 3");
+  await screen.findByText("Account 1 of 4");
   expect(screen.getByRole("radio", { name: "Checking" })).toHaveAttribute("aria-checked", "true");
   press("Next account");
   await waitFor(() =>
@@ -540,12 +543,14 @@ it("shows every account with its kind, then checks each one before the draft", a
   );
 
   // The vault is one "What is it?" answer, with its parent filled in.
-  await screen.findByText("Account 2 of 3");
+  await screen.findByText("Account 2 of 4");
   expect(screen.getByRole("radio", { name: "A vault inside another account" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
   screen.getByText("Inside which account?");
+  // Another vault, even one nohmi only guessed, can't hold this one.
+  expect(screen.queryByRole("radio", { name: "Emergency fund vault" })).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "Emergency only" }));
   press("Next account");
   await waitFor(() =>
@@ -555,8 +560,13 @@ it("shows every account with its kind, then checks each one before the draft", a
     ),
   );
 
+  await screen.findByText("Account 3 of 4");
+  press("Next account");
+
   // A card says what it's for and can be left out of what's yours.
-  await screen.findByText("Account 3 of 3");
+  await screen.findByText("Account 4 of 4");
+  // Money coming in or moving between accounts isn't something a card is for.
+  expect(screen.queryByRole("radio", { name: "Income" })).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "Gas" }));
   fireEvent.click(screen.getByRole("switch", { name: "This card is yours" }));
   press("Done");

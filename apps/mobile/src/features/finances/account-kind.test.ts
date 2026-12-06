@@ -1,4 +1,5 @@
 import type { FinanceAccount } from "@personal-os/domain";
+import { expect, it } from "vitest";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
 
 const account = (id: string, values: Partial<FinanceAccount> = {}) =>

@@ -14,6 +14,7 @@ import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
+import { accountStructure, accountsInOrder } from "./account-kind";
 import { amountCents, useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -102,7 +103,10 @@ export function FinanceSetupFlow() {
    */
   const [walk, setWalk] = useState<string[]>([]);
   const synced = (accounts.data?.accounts ?? []).filter((account) => account.provider !== "manual");
-  const unwalked = synced.filter((account) => !walk.includes(account.id));
+  // Same order as the found list: each account, then the vaults inside it.
+  const unwalked = accountsInOrder(synced, accountStructure(synced))
+    .map((row) => row.account)
+    .filter((account) => !walk.includes(account.id));
   const toWalk = unwalked.filter(
     (account) => !account.confirmedRole || account.ownershipType === "unknown",
   );

@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   attentionItems,
   auditEvents,
@@ -13,6 +13,7 @@ import {
   mailRuleWorkItems,
   mailSnoozes,
   mailThreads,
+  managedMailDecisions,
 } from "@personal-os/database";
 import type {
   ActivateMailRuleInput,
@@ -45,7 +46,20 @@ import {
   matchesMailRule,
   resolveStoredMailRule,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import {
   type ConnectedMailGateway,
@@ -55,6 +69,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
 import {
   auditAttentionItemMetadata,
@@ -73,6 +88,12 @@ type MailRuleUpdateRequest = Omit<UpdateMailRuleInput, "enabled" | "policy"> & {
   policy?: MailRule["policy"] | undefined;
 };
 const MAIL_DRAFT_SEND_CLAIM_TIMEOUT_MS = 2 * 60 * 1_000;
+/**
+ * How long a send claim that a person reconciled as not sent may still reach
+ * the provider. It exceeds the bounded provider request timeouts (Google fetch
+ * and iCloud SMTP phases), so a resend inside it could race the original call.
+ */
+const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
 
 export function createMailService({
   db,
@@ -85,6 +106,13 @@ export function createMailService({
   now: () => Date;
   reviewSigningKey: string;
 }) {
+  async function managedDraft(userId: string, id: string, executor: Pick<Database, "select"> = db) {
+    const [record] = await executor
+      .select({ id: managedMailDecisions.threadId })
+      .from(managedMailDecisions)
+      .where(and(eq(managedMailDecisions.userId, userId), eq(managedMailDecisions.draftId, id)));
+    return !!record;
+  }
   function previewFingerprint(
     preview: Omit<MailRulePreview, "fingerprint">,
     reviewedAt = preview.previewedAt,
@@ -404,6 +432,22 @@ export function createMailService({
             "The mail conversation changed while the provider update was in progress.",
           );
         }
+        // A read receipt advances the thread revision without changing the evidence.
+        // Carry only cards still bound to the exact revision that this write replaced.
+        if (input.unread !== undefined && input.starred === undefined && !input.mailboxIds) {
+          await transaction
+            .update(managedMailDecisions)
+            .set({
+              card: sql`jsonb_set(${managedMailDecisions.card}, '{sourceThreadRevision}', to_jsonb(${updatedAt.toISOString()}::text))`,
+            })
+            .where(
+              and(
+                eq(managedMailDecisions.threadId, id),
+                eq(managedMailDecisions.userId, userId),
+                sql`${managedMailDecisions.card}->>'sourceThreadRevision' = ${before.updatedAt.toISOString()}`,
+              ),
+            );
+        }
         await transaction.insert(auditEvents).values(
           auditValues({
             action: "mail.thread.updated",
@@ -493,8 +537,36 @@ export function createMailService({
         sql`${mailThreads.remoteMailboxIds} @> ${JSON.stringify([mailbox.remoteMailboxId])}::jsonb`,
       );
     }
-    if (query.mailboxRole) {
+    if (query.listId) {
       conditions.push(sql`exists (
+        select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
+        join mail_messages m on m.id=links.message_id
+        join calendar_accounts a on a.id=${mailThreads.accountId} and a.user_id=l.user_id and a.mail_enabled
+        where l.id=${query.listId} and l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
+          and (l.expires_at is null or l.expires_at > ${now()})
+      )`);
+    }
+    if (query.mailboxRole === "inbox" && !query.query && !query.listId) {
+      conditions.push(sql`not exists (
+        select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
+        join mail_messages m on m.id=links.message_id
+        where l.user_id=${userId} and l.enabled and m.thread_id=${mailThreads.id}
+          and (l.kind='waiting' or exists (
+            select 1 from managed_mail_decisions d where d.thread_id=m.thread_id and d.user_id=l.user_id
+            and d.card->>'category'=l.quiet_category and d.card->>'consequential'='false'
+            and d.card->>'sourceMessageId'=m.id::text
+          ))
+          and (l.expires_at is null or l.expires_at > ${now()})
+          and not exists (
+            select 1 from mail_messages newer
+            join calendar_accounts account on account.id=${mailThreads.accountId}
+            where newer.thread_id=m.thread_id and (newer.received_at,newer.id)>(m.received_at,m.id)
+            and (l.kind<>'waiting' or lower(newer.from_address->>'address') is distinct from lower(account.email))
+          )
+      )`);
+    }
+    if (query.mailboxRole) {
+      const folderMatch = sql`exists (
           select 1 from ${mailboxes}
           inner join ${calendarAccounts}
             on ${calendarAccounts.id} = ${mailboxes.accountId}
@@ -504,12 +576,22 @@ export function createMailService({
             and ${mailboxes.role} = ${query.mailboxRole}
             and ${mailboxes.deletedAt} is null
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
-        )`);
+        )`;
+      // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
+      conditions.push(
+        query.mailboxRole === "archive"
+          ? sql`(
+        (${mailThreads.provider} = 'google' and not (${mailThreads.remoteMailboxIds} ?| array['INBOX','SPAM','TRASH','DRAFT','SENT','SCHEDULED']))
+        or (${mailThreads.provider} <> 'google' and ${folderMatch})
+      )`
+          : folderMatch,
+      );
     }
     return conditions;
   }
 
   return {
+    managed: createManagedMailService(db, now),
     async searchReceiptCandidates(
       userId: string,
       input: { amount: number; from: string; merchant: string; to: string },
@@ -599,15 +681,48 @@ export function createMailService({
             );
           }
         }
-        return requireDatabaseRecord(
-          (
-            await transaction
-              .insert(mailDrafts)
-              .values({ ...input, threadId: input.threadId ?? null, userId })
-              .returning()
-          )[0],
-          "The Mail draft could not be created.",
-        );
+        const { clientRequestId, ...fields } = input;
+        const values = { ...fields, threadId: fields.threadId ?? null, userId };
+        if (!clientRequestId) {
+          return requireDatabaseRecord(
+            (await transaction.insert(mailDrafts).values(values).returning())[0],
+            "The Mail draft could not be created.",
+          );
+        }
+        // A retried create carries the same identity. The partial unique index
+        // makes a concurrent duplicate wait for, then defer to, the first insert.
+        const fingerprint = draftCreateFingerprint(values);
+        const [inserted] = await transaction
+          .insert(mailDrafts)
+          .values({
+            ...values,
+            createRequestFingerprint: fingerprint,
+            createRequestId: clientRequestId,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (inserted) return inserted;
+        const [original] = await transaction
+          .select()
+          .from(mailDrafts)
+          .where(
+            and(
+              eq(mailDrafts.userId, userId),
+              eq(mailDrafts.accountId, input.accountId),
+              eq(mailDrafts.createRequestId, clientRequestId),
+            ),
+          )
+          .limit(1);
+        // Only a concurrent delete of the original draft leaves no row here.
+        const settled = requireDatabaseRecord(original, "The Mail draft create was not settled.");
+        if (settled.createRequestFingerprint !== fingerprint) {
+          throw new AppError(
+            "conflict",
+            "This draft create identity was already used for a different draft. Use a new identity for new content.",
+            { clientRequestId, draftId: settled.id, reason: "create_identity_reused" },
+          );
+        }
+        return settled;
       });
       return serializeMailDraft(created, now());
     },
@@ -619,6 +734,8 @@ export function createMailService({
         .where(and(eq(mailDrafts.id, id), eq(mailDrafts.userId, userId)))
         .limit(1);
       if (!before) throw new AppError("not_found", "The Mail draft was not found.");
+      if (await managedDraft(userId, id))
+        throw new AppError("conflict", "Edit this reply from its Mail decision.");
       if (before.sendStatus !== "draft" || before.sentAt) {
         throw new AppError("conflict", "This Mail draft is no longer editable.");
       }
@@ -704,6 +821,8 @@ export function createMailService({
     },
 
     async deleteDraft(userId: string, id: string): Promise<void> {
+      if (await managedDraft(userId, id))
+        throw new AppError("conflict", "Dismiss this reply from its Mail decision.");
       const [deleted] = await db
         .delete(mailDrafts)
         .where(
@@ -759,6 +878,17 @@ export function createMailService({
       if (draft.updatedAt.toISOString() !== input.confirmedUpdatedAt) {
         throw new AppError("conflict", "This draft changed after confirmation. Review it again.");
       }
+      if (
+        draft.sendReleasedClaimedAt &&
+        draft.sendReleasedClaimedAt.getTime() >
+          now().getTime() - MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS
+      ) {
+        throw draftEarlierSendMayStillComplete(
+          draft.accountId,
+          draft.id,
+          draft.sendReleasedClaimedAt,
+        );
+      }
       if (draft.to.length === 0 || (!draft.subject.trim() && !draft.body.trim())) {
         throw new AppError(
           "invalid_request",
@@ -794,6 +924,7 @@ export function createMailService({
       const claimId = randomUUID();
       const claimedAt = now();
       await db.transaction(async (tx) => {
+        await verifyManagedMailSend(tx, context.principal, input.draftId, input.confirmedUpdatedAt);
         await tx
           .select({ id: mailDrafts.id })
           .from(mailDrafts)
@@ -901,15 +1032,18 @@ export function createMailService({
       }
       try {
         await db.transaction(async (transaction) => {
+          const sentValues = {
+            sendClaimedAt: null,
+            sendClaimId: null,
+            sendReleasedClaimedAt: null,
+            sendReleasedClaimId: null,
+            sendStatus: "sent" as const,
+            sentAt: now(),
+            updatedAt: now(),
+          };
           const [sent] = await transaction
             .update(mailDrafts)
-            .set({
-              sendClaimedAt: null,
-              sendClaimId: null,
-              sendStatus: "sent",
-              sentAt: now(),
-              updatedAt: now(),
-            })
+            .set(sentValues)
             .where(
               and(
                 eq(mailDrafts.id, draft.id),
@@ -920,7 +1054,26 @@ export function createMailService({
               ),
             )
             .returning({ id: mailDrafts.id });
-          if (!sent) {
+          // The provider accepted after a person reconciled this claim as not
+          // sent. Record the delivery so no device can send it a second time.
+          const lateAcceptance =
+            !sent &&
+            (
+              await transaction
+                .update(mailDrafts)
+                .set(sentValues)
+                .where(
+                  and(
+                    eq(mailDrafts.id, draft.id),
+                    eq(mailDrafts.userId, userId),
+                    eq(mailDrafts.sendReleasedClaimId, claimId),
+                    eq(mailDrafts.sendStatus, "draft"),
+                    isNull(mailDrafts.sentAt),
+                  ),
+                )
+                .returning({ id: mailDrafts.id })
+            ).length === 1;
+          if (!sent && !lateAcceptance) {
             throw new AppError(
               "not_found",
               "The Mail draft was not found after the provider send.",
@@ -934,6 +1087,7 @@ export function createMailService({
                 ccCount: draft.cc.length,
                 draftId: draft.id,
                 hasThread: draft.threadId !== null,
+                ...(lateAcceptance ? { lateAcceptance: true } : {}),
                 recipientCount: draft.to.length,
                 threadId: draft.threadId,
               },
@@ -991,12 +1145,21 @@ export function createMailService({
         if (draft.sendStatus !== "reconcile" && !staleSending) {
           throw new AppError("conflict", "This draft has no uncertain delivery to reconcile.");
         }
+        if (context.principal.actorType !== "user" && (await managedDraft(userId, id, transaction)))
+          throw new AppError(
+            "forbidden",
+            "Only the owner can reconcile delivery of a decision reply.",
+          );
         const reconciledAt = now();
         const [reconciled] = await transaction
           .update(mailDrafts)
           .set({
             sendClaimedAt: null,
             sendClaimId: null,
+            // A claim recorded as not sent stays remembered: its provider call
+            // may still finish, and a late acceptance then records the send.
+            sendReleasedClaimedAt: outcome === "sent" ? null : draft.sendClaimedAt,
+            sendReleasedClaimId: outcome === "sent" ? null : draft.sendClaimId,
             sendStatus: outcome === "sent" ? "sent" : "draft",
             sentAt: outcome === "sent" ? reconciledAt : null,
             updatedAt: reconciledAt,
@@ -1925,9 +2088,19 @@ export function createMailService({
         size: bytes.length,
       };
     },
-    async listMessages(userId: string, threadId: string): Promise<MailMessage[]> {
+    async listMessages(
+      userId: string,
+      threadId: string,
+      rich = false,
+      agentRead = false,
+    ): Promise<MailMessage[]> {
       const records = await db
-        .select({ message: mailMessages })
+        .select({
+          ...getTableColumns(mailMessages),
+          accountId: mailThreads.accountId,
+          remoteThreadId: mailThreads.remoteThreadId,
+          bodyHtml: rich ? mailMessages.bodyHtml : sql<null>`null`,
+        })
         .from(mailMessages)
         .innerJoin(mailThreads, eq(mailMessages.threadId, mailThreads.id))
         .where(
@@ -1946,7 +2119,40 @@ export function createMailService({
           .limit(1);
         if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
       }
-      return records.map(({ message }) => ({
+      const first = records[0];
+      const missing = rich ? records.filter((m) => m.bodyHtml === null) : [];
+      if (first && missing.length && gateway.readOriginalBodies) {
+        // Older imports stored only the text alternative. A provider outage still permits reading it.
+        const bodies = await gateway
+          .readOriginalBodies(userId, first.accountId, first.remoteThreadId)
+          .catch(() => null);
+        if (bodies) {
+          await db.transaction(async (tx) => {
+            for (const message of missing) {
+              const original = bodies.get(message.remoteMessageId);
+              if (original === undefined) continue;
+              await tx
+                .update(mailMessages)
+                .set({ bodyHtml: original })
+                .where(and(eq(mailMessages.id, message.id), isNull(mailMessages.bodyHtml)));
+              message.bodyHtml = original;
+            }
+          });
+        }
+      }
+      if (agentRead && first) {
+        await db
+          .update(mailThreads)
+          .set({ agentSeenAt: sql`now()` })
+          .where(
+            and(
+              eq(mailThreads.userId, userId),
+              eq(mailThreads.id, threadId),
+              isNull(mailThreads.deletedAt),
+            ),
+          );
+      }
+      const messages: MailMessage[] = records.map((message) => ({
         attachments: message.attachments,
         bodyText: message.bodyText,
         cc: message.cc,
@@ -1959,6 +2165,22 @@ export function createMailService({
         threadId: message.threadId,
         to: message.to,
       }));
+      if (rich) {
+        // Preserve the plain alternative for every message. Spend the remaining mobile
+        // response budget on the newest rich bodies, including their JSON escaping.
+        let remaining = 2_000_000 - JSON.stringify({ messages }).length;
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const html = records[i]?.bodyHtml;
+          const message = messages[i];
+          if (!html || !message) continue;
+          const cost = ',"bodyHtml":'.length + JSON.stringify(html).length;
+          if (cost <= remaining) {
+            message.bodyHtml = html;
+            remaining -= cost;
+          }
+        }
+      }
+      return messages;
     },
 
     async listMailboxes(userId: string): Promise<Mailbox[]> {
@@ -2152,6 +2374,31 @@ function draftNeedsSentMailReconciliation(
   );
 }
 
+function draftEarlierSendMayStillComplete(
+  accountId: string,
+  draftId: string,
+  releasedClaimedAt: Date,
+): AppError {
+  const retryAfter = new Date(
+    releasedClaimedAt.getTime() + MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS,
+  ).toISOString();
+  return new AppError(
+    "conflict",
+    "An earlier send of this draft was recorded as not sent, but it may still reach the provider. Nothing was sent. Check Sent Mail again after the earlier send can no longer complete.",
+    {
+      accountId,
+      draftId,
+      partialEffect: false,
+      reason: "earlier_send_may_still_complete",
+      retryAfter,
+      retrySafe: false,
+      userAction: "Check the provider's Sent Mail again before sending this draft.",
+      userActionDestination: "Provider Sent Mail; then nohmi Mail",
+      userActionRequired: true,
+    },
+  );
+}
+
 function draftSendClaimOwnershipLost(
   accountId: string,
   draftId: string,
@@ -2237,6 +2484,29 @@ function draftProviderPartialEffectError({
     userActionDestination: "Provider Sent Mail; then nohmi Mail",
     userActionRequired: true,
   });
+}
+
+/** Digest of the create request's content, without the identity itself. */
+function draftCreateFingerprint(values: {
+  accountId: string;
+  body: string;
+  cc: MailDraft["cc"];
+  subject: string;
+  threadId: string | null;
+  to: MailDraft["to"];
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        values.accountId,
+        values.threadId,
+        values.subject,
+        values.body,
+        values.to.map((address) => [address.address, address.name ?? null]),
+        values.cc.map((address) => [address.address, address.name ?? null]),
+      ]),
+    )
+    .digest("base64url");
 }
 
 async function transitionOwnedDraftClaim(

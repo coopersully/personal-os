@@ -1,18 +1,23 @@
-import { idSchema } from "@personal-os/domain";
+import { parseMailDestination } from "@personal-os/client-features/navigation";
 
+/** The longest search the Mail API accepts; a longer one stays with the web reader. */
+const MAX_SEARCH = 200;
+
+/**
+ * Whether Expo renders a `/mail` address in the browser. The address is read by the shared Mail
+ * destination, so legacy spellings (`view=all`, `unread=0`, a scope view beside `unread=1`) and
+ * every account, mailbox, scope and search combination open here, in the phone column or the
+ * `layout=desktop` split view. The shared composer (NOH-153) owns `compose=new` beside or
+ * without a conversation and `compose=reply` in an open conversation. Drafts open beside a
+ * conversation, and ignore a mailbox, as the web reader shows them (NOH-163). Managed pages,
+ * review overlays and a reply with no conversation stay with the web reader.
+ */
 export function isExpoMailRoute(pathname: string, search: string | URLSearchParams = "") {
   if (pathname !== "/mail") return false;
-  const p = new URLSearchParams(search);
-  const supported = ["account", "mailbox", "thread", "compose", "q", "view", "unread"];
-  if ([...p.keys()].some((key) => !supported.includes(key))) return false;
-  if (supported.some((key) => key !== "account" && p.getAll(key).length > 1)) return false;
-  for (const key of ["thread", "mailbox", "account"])
-    if (p.getAll(key).some((id) => !idSchema.safeParse(id).success)) return false;
-  if (p.has("view") && !["snoozed", "sent", "starred", "drafts"].includes(p.get("view") ?? ""))
-    return false;
-  if (p.has("unread") && (p.get("unread") !== "1" || p.has("view") || p.has("mailbox")))
-    return false;
-  if (p.has("view") && p.get("view") === "drafts" && p.has("thread")) return false;
-  if (p.has("compose") && (p.get("compose") !== "new" || p.has("thread"))) return false;
-  return !(p.has("mailbox") && p.has("view")) && (p.get("q")?.length ?? 0) <= 200;
+  const parsed = parseMailDestination(pathname, new URLSearchParams(search));
+  if (parsed?.status !== "valid") return false;
+  const destination = parsed.destination;
+  if (destination.managed || destination.review !== undefined) return false;
+  if (destination.compose === "reply" && !destination.thread) return false;
+  return (destination.q?.length ?? 0) <= MAX_SEARCH;
 }

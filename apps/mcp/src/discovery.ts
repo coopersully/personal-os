@@ -27,7 +27,7 @@ export function registerPersonalOsContextTool(server: McpServer, options: Discov
     options.includeCompatibility,
   );
   server.registerTool(
-    "get_ilo_context",
+    "get_nohmi_context",
     {
       description:
         "Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.",
@@ -73,8 +73,8 @@ export function registerPersonalOsContextTool(server: McpServer, options: Discov
 
 export function registerPersonalOsDiscovery(server: McpServer, options: DiscoveryOptions): void {
   server.registerResource(
-    "ilo-context",
-    "ilo://context/self",
+    "nohmi-context",
+    "nohmi://context/self",
     {
       description:
         "Authenticated identity, local time, readiness, granted scopes, available MCP tools, and nohmi work-surface links.",
@@ -107,8 +107,8 @@ export function registerPersonalOsDiscovery(server: McpServer, options: Discover
   );
 
   server.registerResource(
-    "ilo-setup-step",
-    new ResourceTemplate("ilo://setup/{domain}/{step}", {
+    "nohmi-setup-step",
+    new ResourceTemplate("nohmi://setup/{domain}/{step}", {
       complete: {
         domain: (value) =>
           assistantDomainSchema.options.filter((domain) => domain.startsWith(value)),
@@ -138,8 +138,8 @@ export function registerPersonalOsDiscovery(server: McpServer, options: Discover
 
   if ([...options.scopes].some((scope) => scope.endsWith(":read"))) {
     server.registerResource(
-      "ilo-guidance",
-      new ResourceTemplate("ilo://guidance/{domain}", {
+      "nohmi-guidance",
+      new ResourceTemplate("nohmi://guidance/{domain}", {
         complete: {
           domain: (value) =>
             assistantDomainSchema.options.filter((domain) => domain.startsWith(value)),
@@ -185,53 +185,53 @@ function registerPrompts(
   const prompts = [
     {
       description: "Orient to nohmi, then continue the next incomplete setup step.",
-      name: "set_up_ilo",
-      text: "Call get_ilo_context, then get_ilo_setup. Follow only the returned current step, verify its evidence, and stop at any human approval boundary.",
+      name: "set_up_nohmi",
+      text: "Call get_nohmi_context, then get_nohmi_setup. Follow only the returned current step, verify its evidence, and stop at any human approval boundary.",
       title: "Set up nohmi",
     },
     {
       description: "Build a grounded plan for today without silently changing commitments.",
       name: "plan_today",
-      text: "Call get_ilo_context and get_daily_brief. Inspect tasks, reminders, and calendar only where available. Separate facts from recommendations and preview changes before committing them.",
+      text: "Call get_nohmi_context and get_daily_brief. Inspect tasks, reminders, and calendar only where available. Separate facts from recommendations and preview changes before committing them.",
       title: "Plan today",
     },
     {
       description: "Review mail using the user's approved guidance and preview-first rules.",
       name: "triage_mail",
-      text: "Call get_ilo_context, get_mail_setup_context, and get_domain_profile for mail. Inspect the mailbox, preview any rule or bulk action, explain its evidence, and commit only with the required authority.",
+      text: "Call get_nohmi_context, get_mail_setup_context, and get_domain_profile for mail. Inspect the mailbox, preview any rule or bulk action, explain its evidence, and commit only with the required authority.",
       title: "Triage mail",
     },
     {
       description: "Prepare a calendar commitment with conflict and evidence checks.",
       name: "prepare_calendar_commitment",
-      text: "Call get_ilo_context, inspect the relevant calendars and events, then call preview_calendar_commitment. Present conflicts, assumptions, and source evidence before creating or changing an event.",
+      text: "Call get_nohmi_context, inspect the relevant calendars and events, then call preview_calendar_commitment. Present conflicts, assumptions, and source evidence before creating or changing an event.",
       title: "Prepare a calendar commitment",
     },
     {
       description: "Review overdue reminders and propose a defensible deferral plan.",
       name: "review_overdue_reminders",
-      text: "Call get_ilo_context, list overdue reminders, and preview_overdue_reminder_deferral. Explain the proposed schedule and do not update reminders until authorized.",
+      text: "Call get_nohmi_context, list overdue reminders, and preview_overdue_reminder_deferral. Explain the proposed schedule and do not update reminders until authorized.",
       title: "Review overdue reminders",
     },
     {
       description: "Review finances with freshness, source, and reconciliation context.",
       name: "review_finances",
       text: canMaintainFinances
-        ? "Call get_ilo_context and get_finance_status. State data freshness and uncertainty. When the caller intends maintenance, invoke maintain_finances once; nohmi keeps questions and approvals pending rather than guessing."
-        : "Call get_ilo_context and get_finance_status. State data freshness and uncertainty. Present pending work and stop after status; questions and approvals remain pending rather than guessed.",
+        ? "Call get_nohmi_context and get_finance_status. State data freshness and uncertainty. When the caller intends maintenance, invoke maintain_finances once; nohmi keeps questions and approvals pending rather than guessing."
+        : "Call get_nohmi_context and get_finance_status. State data freshness and uncertainty. Present pending work and stop after status; questions and approvals remain pending rather than guessed.",
       title: "Review finances",
     },
     {
       description: "Run a cross-domain weekly review grounded in nohmi's current state.",
       name: "weekly_review",
-      text: "Call get_ilo_context, inspect goals, tasks, reminders, calendar, attention items, and finances where granted. Summarize evidence first, then propose a small set of reversible next actions.",
+      text: "Call get_nohmi_context, inspect goals, tasks, reminders, calendar, attention items, and finances where granted. Summarize evidence first, then propose a small set of reversible next actions.",
       title: "Weekly review",
     },
   ] as const;
 
   const canRead = (scope: AccessScope) => scopes.has(scope);
   const visible = (name: (typeof prompts)[number]["name"]) =>
-    name === "set_up_ilo" ||
+    name === "set_up_nohmi" ||
     (name === "plan_today" && canRead("automations:read")) ||
     (name === "triage_mail" && canRead("mail:read")) ||
     (name === "prepare_calendar_commitment" && canRead("calendar:read")) ||

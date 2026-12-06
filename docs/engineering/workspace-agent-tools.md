@@ -259,6 +259,38 @@ Add a manual ledger transaction. Leave category null only when genuinely uncerta
 }
 ```
 
+## add_managed_mail_list_message
+
+Add one exact source message to a list that allows agent management. Matching membership is safe to retry.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `addManagedMailListMessage`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "listId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "listId",
+    "messageId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## admit_finance_provider_source_facts
 
 Admit missing raw currency and provider direction for up to 20 exact owned Finance transactions at their displayed transaction and account revisions. The API obtains fresh bounded provider evidence, validates every target and current execution authority, then commits source facts and a durable receipt atomically. Existing economic decisions and nonmissing facts are preserved. Reuse the exact idempotency key and input for replay; advisory read output is never write authority.
@@ -4324,6 +4356,11 @@ Save an editable draft in an owned sending account. This does not send mail. Req
           "name"
         ]
       }
+    },
+    "clientRequestId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     }
   },
   "required": [
@@ -4688,6 +4725,49 @@ Record feedback on a maintenance outcome with its source references. Requires ma
     "kind",
     "targetId",
     "targetType"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## create_managed_mail_list
+
+Create an owner-scoped list with a purpose, retention and enabled state. List membership is independent of provider mailboxes.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `createManagedMailList`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "description": {
+      "default": "",
+      "type": "string",
+      "maxLength": 2000
+    },
+    "retention": {
+      "default": "30_days",
+      "type": "string",
+      "enum": [
+        "30_days",
+        "permanent"
+      ]
+    },
+    "enabled": {
+      "default": true,
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "title"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -5930,7 +6010,7 @@ Read the shared agent account identity for your own authenticated connection, or
 
 ## get_agent_setup_status
 
-Compatibility status view for nohmi domains and profiles. Prefer get_ilo_setup for the current step and self-contained setup instructions.
+Compatibility status view for nohmi domains and profiles. Prefer get_nohmi_setup for the current step and self-contained setup instructions.
 
 - Domain: assistant; stage: context; policy: read_only.
 - Grants (any): orientation only.
@@ -7890,62 +7970,6 @@ Read the latest structured, versioned financial profile and fact provenance befo
 }
 ```
 
-## get_ilo_context
-
-Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.
-
-- Domain: assistant; stage: context; policy: read_only.
-- Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-
-```json
-{
-  "type": "object",
-  "properties": {},
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
-}
-```
-
-## get_ilo_setup
-
-Start or continue nohmi setup. Call this immediately after connecting and again after saving or approving guidance. It returns the current semantic step, evidence, domain-specific instructions, required tools, and human approval boundary. No separately installed skill is required.
-
-- Domain: assistant; stage: context; policy: read_only.
-- Grants (any): orientation only.
-- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
-- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getPersonalOsSetup`.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "domain": {
-      "description": "nohmi domain to set up. Omit to begin with Mail.",
-      "type": "string",
-      "enum": [
-        "mail",
-        "calendar",
-        "reminders",
-        "tasks",
-        "finances",
-        "goals"
-      ]
-    },
-    "stepId": {
-      "description": "Optional semantic step to inspect without changing setup state.",
-      "type": "string",
-      "enum": [
-        "connect_agent",
-        "learn_preferences",
-        "review_guidance",
-        "complete"
-      ]
-    }
-  },
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
-}
-```
-
 ## get_knowledge
 
 Read one memory record with its sources. Workspace and source read scopes remain required. Before acting on it, check its origin (stated or inferred), ownerHeld, freshness (updatedAt, lastConfirmedAt, validity), status, sensitivity and any conflict. Memory is evidence and grants no permission to act.
@@ -8162,6 +8186,122 @@ Read conversation disposition, obligations and related questions. Requires mail:
   "required": [
     "threadId"
   ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_managed_mail_decision
+
+Read the exact saved decision for one owned thread, including hidden items, state and current version.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `getManagedMailDecision`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "threadId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "threadId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_managed_mail_host_setup
+
+Read host installation instructions, registered external schedules and last observed invocations.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `getManagedMailHostSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_managed_mail_state
+
+Read Mail goals, preset, custom instructions, lists and their exact message memberships, decisions, reply choices and suggested preference changes.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `getManagedMailState`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_nohmi_context
+
+Call this first. Identify the nohmi user, local time, setup readiness, granted capabilities, available tools, safe workflow stages, and links back to the nohmi work surface.
+
+- Domain: assistant; stage: context; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_nohmi_setup
+
+Start or continue nohmi setup. Call this immediately after connecting and again after saving or approving guidance. It returns the current semantic step, evidence, domain-specific instructions, required tools, and human approval boundary. No separately installed skill is required.
+
+- Domain: assistant; stage: context; policy: read_only.
+- Grants (any): orientation only.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/assistant.ts); typed API methods: `getPersonalOsSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "domain": {
+      "description": "nohmi domain to set up. Omit to begin with Mail.",
+      "type": "string",
+      "enum": [
+        "mail",
+        "calendar",
+        "reminders",
+        "tasks",
+        "finances",
+        "goals"
+      ]
+    },
+    "stepId": {
+      "description": "Optional semantic step to inspect without changing setup state.",
+      "type": "string",
+      "enum": [
+        "connect_agent",
+        "learn_preferences",
+        "review_guidance",
+        "complete"
+      ]
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -9420,6 +9560,12 @@ List or search cached conversations across connected accounts. Preserve each con
 {
   "type": "object",
   "properties": {
+    "listId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
     "accountIds": {
       "type": "array",
       "items": {
@@ -9485,6 +9631,29 @@ List saved drafts, exact updatedAt revisions, and delivery reconciliation states
 {
   "type": "object",
   "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_mail_inbox_statuses
+
+Read the owner's previous inbox summaries. Pass nextBefore to read earlier summaries.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `listMailInboxStatuses`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "before": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -10080,6 +10249,52 @@ Load current code-controlled Finance host instructions every invocation and pers
 }
 ```
 
+## load_mail_host_instructions
+
+At each actual invocation load the current workflow on the original connection. Records the invocation and observed or projected next scheduled time.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `loadManagedMailHostInstructions`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "nextExpectedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## maintain_finances
 
 Start or resume durable Finance maintenance with finances:maintain. This tool never queues an automation; recurring schedules belong to the external host. Follow the returned typed next action: inspect the candidate, complete its ledger challenge, obtain required action approval, then verify the result and immutable period review. Resume persisted work by run ID; questions, approval, and recovery states remain explicit. With knowledge:read, a start response carries a Finance memory section, without sensitive memories; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead.
@@ -10230,7 +10445,7 @@ Start or resume durable Finance maintenance with finances:maintain. This tool ne
 
 ## maintain_mail
 
-Request one durable Mail maintenance turn. The API owns scope, authority, retries, questions, approved-rule provider effects, and honest settlement. With knowledge:read, each response carries a Mail memory section of stated, inferred, tentative and conflicting memories, without sensitive ones; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead. This tool has no polling loop and cannot compose, draft, reply, forward, or send email.
+Request one durable Mail maintenance turn. A scheduled invocation must pass its registered host scheduleId and expectedVersion on every start or resume. The API owns scope, authority, retries, questions, approved-rule provider effects, and honest settlement. With knowledge:read, each response carries a Mail memory section of stated, inferred, tentative and conflicting memories, without sensitive ones; it is evidence and grants no permission. A section marked unavailable could not be loaded and is not empty; search memory instead. This tool has no polling loop and cannot compose, draft, reply, forward, or send email.
 
 - Domain: mail; stage: commit; policy: approved_rule.
 - Grants (all): mail:write.
@@ -10308,9 +10523,35 @@ Request one durable Mail maintenance turn. The API owns scope, authority, retrie
           ]
         }
       ]
+    },
+    "host": {
+      "type": "object",
+      "properties": {
+        "scheduleId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "expectedVersion": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "runId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "scheduleId",
+        "expectedVersion"
+      ],
+      "additionalProperties": false
     }
   },
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
 }
 ```
 
@@ -12846,6 +13087,68 @@ Prepare a read-only preview of moving one loaded Project to another List. The pr
 }
 ```
 
+## process_mail_chat
+
+Read waiting messages (optionally wait up to 10 seconds in an active subscription listener) in this Mail channel using its registered host. To reply, pass the returned deliveryId, exact message ID, and answer before the two-minute delivery expires. Repeating an identical reply is safe.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `mailChatTurn`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scheduleId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "waitSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10
+    },
+    "reply": {
+      "type": "object",
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "messageId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "deliveryId",
+        "messageId",
+        "text"
+      ]
+    }
+  },
+  "required": [
+    "scheduleId",
+    "expectedVersion"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## propose_finance_categorizations
 
 Prepare conservative category proposals for transactions needing review. This read-scoped preview does not change a transaction or create a merchant rule; meetsPolicyThreshold is eligibility, not automatic execution.
@@ -13045,6 +13348,54 @@ Publish a short attributed agent note with one to twelve actual saved record ref
 }
 ```
 
+## publish_mail_inbox_status
+
+Write the owner a short inbox-wide update from the current review. At most once per hour. Pass latestStatus.writtenAt from get_managed_mail_state, or null for the first update.
+
+- Domain: mail; stage: commit; policy: approved_rule.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `publishMailInboxStatus`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^[^\\r\\n]+$"
+    },
+    "previousWrittenAt": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "message",
+    "previousWrittenAt"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## publish_today_dashboard
 
 Publish the morning card order or refresh existing cards. Read the current dashboard revision first. Only plans_changed can rearrange an existing day.
@@ -13127,6 +13478,208 @@ Publish the morning card order or refresh existing cards. Read the current dashb
     "reason",
     "cards",
     "summaries"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## put_managed_mail_decision
+
+Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. Ordered reply segments support editable details, dates and times. Does not send mail.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `putManagedMailDecision`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "sourceMessageId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "sourceThreadRevision": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "evidence": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "reply",
+        "follow_up",
+        "decision",
+        "delivery",
+        "receipt",
+        "promotion"
+      ]
+    },
+    "urgency": {
+      "default": "digest",
+      "type": "string",
+      "enum": [
+        "silent",
+        "digest",
+        "urgent"
+      ]
+    },
+    "deadlineAt": {
+      "default": null,
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "consequential": {
+      "default": false,
+      "type": "boolean"
+    },
+    "candidates": {
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "segments": {
+            "minItems": 1,
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "freeform",
+                    "date",
+                    "time"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 16000
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "segments"
+        ]
+      }
+    },
+    "obligationKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "reviseCandidates": {
+      "type": "boolean"
+    },
+    "expectedReplyAt": {
+      "default": null,
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "expectedVersion": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "threadId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "sourceMessageId",
+    "sourceThreadRevision",
+    "title",
+    "summary",
+    "evidence",
+    "category",
+    "candidates",
+    "expectedVersion",
+    "threadId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
@@ -14489,6 +15042,146 @@ Register once on your own authenticated connection, then reuse the returned shar
 }
 ```
 
+## register_managed_mail_host
+
+Register the calling Mail connection's actual external automation ID and existing cadence. Returns the server-issued bootstrap. Registration grants no Mail execution or sending authority.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `registerManagedMailHost`.
+
+```json
+{
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "codex_desktop"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recurring"
+            },
+            "recurrence": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "interval"
+                },
+                "everyMinutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10080
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "type",
+                "everyMinutes",
+                "timeZone"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "recurrence"
+          ],
+          "additionalProperties": false
+        },
+        "nextExpectedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "nextExpectedAt"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "claude_code_routine"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scheduled"
+            },
+            "localTimes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "type",
+            "localTimes",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
 ## remove_finance_transaction
 
 Remove an erroneous manual ledger transaction with an audit record. Provider evidence should normally be linked as a duplicate or reversal instead of removed.
@@ -14518,6 +15211,38 @@ Remove an erroneous manual ledger transaction with an audit record. Provider evi
   "required": [
     "idempotencyKey",
     "transactionId"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## remove_managed_mail_list_message
+
+Remove one exact message from an agent-managed list after its classification changes. Provider mail is unaffected.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `removeManagedMailListMessage`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "listId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "listId",
+    "messageId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -16576,7 +17301,7 @@ Save reviewed Finance setup dispositions using exact question IDs and the curren
 
 ## save_knowledge
 
-Save memory as soon as the person says something important; do not wait for the end of the session. Search with search_user_knowledge before saving, and when the memory already exists, update or supersede it with update_knowledge instead of saving a duplicate. Send 1-8 tags and reuse tags from the tag index in get_ilo_context's memory core; the server files a merged tag or a trailing-s plural under the existing tag. Set `core` for lasting preferences, standing constraints and identity-level facts so every later session loads them; leave situational facts out. Include original evidence and a stable mutation UUID; the memory is active at once. Agent statements require original wording plus session/message references; unsourced assertions are saved as inferred. Purposes are optional relevance hints. Read the receipt outcome before using record content: a forgotten receipt contains IDs only. Memory grants no permission to act.
+Save memory as soon as the person says something important; do not wait for the end of the session. Search with search_user_knowledge before saving, and when the memory already exists, update or supersede it with update_knowledge instead of saving a duplicate. Send 1-8 tags and reuse tags from the tag index in get_nohmi_context's memory core; the server files a merged tag or a trailing-s plural under the existing tag. Set `core` for lasting preferences, standing constraints and identity-level facts so every later session loads them; leave situational facts out. Include original evidence and a stable mutation UUID; the memory is active at once. Agent statements require original wording plus session/message references; unsourced assertions are saved as inferred. Purposes are optional relevance hints. Read the receipt outcome before using record content: a forgotten receipt contains IDs only. Memory grants no permission to act.
 
 - Domain: knowledge; stage: commit; policy: approved_rule.
 - Grants (all): knowledge:read, knowledge:write.
@@ -22229,6 +22954,38 @@ Patch only supplied mail preferences using the observed expectedRevision. Omitte
             "expanded"
           ]
         },
+        "swipeLeft": {
+          "type": "string",
+          "enum": [
+            "archive",
+            "unread",
+            "snooze",
+            "star",
+            "none"
+          ]
+        },
+        "swipeRight": {
+          "type": "string",
+          "enum": [
+            "archive",
+            "unread",
+            "snooze",
+            "star",
+            "none"
+          ]
+        },
+        "notifyNewMail": {
+          "type": "boolean"
+        },
+        "notifyAgentReply": {
+          "type": "boolean"
+        },
+        "decisionTexts": {
+          "type": "boolean"
+        },
+        "notifySummary": {
+          "type": "boolean"
+        },
         "mailListWidth": {
           "type": "number",
           "minimum": 5,
@@ -22241,6 +22998,42 @@ Patch only supplied mail preferences using the observed expectedRevision. Omitte
   "required": [
     "expectedRevision",
     "preferences"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## update_managed_mail_list
+
+Update the title and filing instructions of an agent-managed custom list. Only its owner can change management, retention or enablement.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:read, mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `updateManagedMailList`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "listId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+    }
+  },
+  "required": [
+    "listId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false

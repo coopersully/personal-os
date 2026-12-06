@@ -14,6 +14,7 @@ import {
   migrateDatabase,
   users,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../types.js";
@@ -41,7 +42,7 @@ describe.sequential("Finance preferences and migration-time access", () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
     database = createDatabaseClient(container.getConnectionUri());
     staging = await mkdtemp(resolve(tmpdir(), "finance-preferences-migrations-"));
-    const migrations = resolve(process.cwd(), "packages/database/migrations");
+    const migrations = historicalMigrations();
     await cp(migrations, staging, { recursive: true });
     const journalPath = resolve(staging, "meta/_journal.json");
     const journal = JSON.parse(await readFile(journalPath, "utf8"));

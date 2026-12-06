@@ -1,4 +1,10 @@
 import { ApiClientError } from "@personal-os/api-client";
+import {
+  type CalendarOccurrenceUpdateOutcome,
+  calendarOccurrenceSavingTitle,
+  calendarOccurrenceUpdateNotice,
+  classifyCalendarWriteError,
+} from "@personal-os/client-features/calendar";
 import type {
   Calendar,
   CalendarEvent,
@@ -69,6 +75,26 @@ export function useWeekStart(): WeekStart | null {
   );
   if (settings.isPending) return null;
   return settings.data?.preferences.weekStartsOn ?? "sunday";
+}
+
+/**
+ * The account's grid choices, shared with Settings: the layout bare Calendar opens (`auto`
+ * follows the viewport), whether weeks show weekends and whether a week with today opens on
+ * the current time when the address does not say. Not ready until known, so the browser
+ * grid does not open one layout and then switch; a failed read uses the product defaults.
+ */
+export function useCalendarLayoutPreferences() {
+  const settings = useSettingsResource("workspace-calendar", (api) =>
+    api.getWorkspaceSettings("calendar"),
+  );
+  const defaults = getDefaultWorkspacePreferences("calendar");
+  const preferences = settings.data?.preferences;
+  return {
+    ready: !settings.isPending,
+    calendarView: preferences?.calendarView ?? defaults.calendarView,
+    showWeekends: preferences?.showWeekends ?? defaults.showWeekends,
+    autoFollowToday: preferences?.autoFollowToday ?? defaults.autoFollowToday,
+  };
 }
 
 /** What a new event starts from: the account's event length and approved default calendar. */
@@ -254,27 +280,30 @@ export type EventWriteFailure =
   | "gone"
   | "uncertain"
   | "unchecked"
-  | "landed";
+  | "landed"
+  | "partial";
 export type EventWriteResult<T> = { ok: true; value: T } | { ok: false; reason: EventWriteFailure };
 
 /**
- * Whether a failed write is known not to have happened. A refusal from the API is certain; a
- * lost connection or a server or provider failure may have changed the calendar anyway.
+ * Whether a failed write is known not to have happened, through the shared Calendar contract. A
+ * refusal from the API is certain; a lost connection or a server or provider failure may have
+ * changed the calendar anyway. Only an event update reports "landed" (every provider effect
+ * done) or "partial" (some still pending); other writes keep reporting both as unconfirmed.
  */
-export function eventWriteFailure(error: unknown): EventWriteFailure {
-  if (error instanceof Error && error.name === "ZodError") return "rejected";
-  if (!(error instanceof ApiClientError) || error.status >= 500) return "uncertain";
-  // A write that touches several calendars can be refused after part of it reached a provider.
-  const details = (error.details ?? {}) as Record<string, unknown>;
-  const reached = (key: string) => Array.isArray(details[key]) && details[key].length > 0;
-  if (
-    reached("completedEffects") ||
-    reached("indeterminateEffects") ||
-    typeof details.partialEffect === "string"
-  )
-    return "uncertain";
-  if (error.status === 409) return "conflict";
-  return error.status === 404 ? "gone" : "rejected";
+export function eventWriteFailure(error: unknown, action?: "update"): EventWriteFailure {
+  const failure = classifyCalendarWriteError(error, action ?? "update");
+  return !action && (failure === "landed" || failure === "partial") ? "uncertain" : failure;
+}
+
+/**
+ * The shared occurrence notice as one Expo toast line. Where the draft is locked for a reload,
+ * the line keeps only the title: the editor's Recovery row carries the reload choice that the
+ * web toast offers as an action.
+ */
+function occurrenceNotice(outcome: CalendarOccurrenceUpdateOutcome) {
+  const notice = calendarOccurrenceUpdateNotice(outcome, { rejection: () => ({ title: "" }) });
+  if (notice.action) return `${notice.title}. Your changes are still here.`;
+  return [notice.title, notice.description].filter(Boolean).join(". ");
 }
 
 /** A failed create whose event the provider did accept; a second create would duplicate it. */
@@ -302,6 +331,8 @@ type WriteCopy = {
   landed?: string;
   /** The record changed elsewhere; for writes that have no draft to keep. */
   conflict?: string;
+  /** Some provider effects completed and others did not. */
+  partial?: string;
 };
 
 /**
@@ -330,7 +361,17 @@ export function useEventWrites() {
   const live = useRef(scope);
   live.current = scope;
   const busy = useRef(false);
+  /** Settles when the write in flight does. */
+  const idle = useRef<Promise<void>>(Promise.resolve());
   const [pending, setPending] = useState(false);
+  /**
+   * An Undo or Try again pressed while another write is in flight waits for it instead of being
+   * dropped: its toast is already gone, so the press is the person's only chance to ask.
+   */
+  const whenIdle = async <R>(task: () => Promise<R>) => {
+    while (busy.current) await idle.current;
+    return task();
+  };
   type Scope = typeof scope;
   const current = (captured: Scope) =>
     captured.owner === live.current.owner && captured.epoch === session.epoch();
@@ -364,17 +405,24 @@ export function useEventWrites() {
       retry,
       // Undo stays inside the session that made the change it reverses.
       captured = scope,
+      action,
     }: {
       undo?: (value: T, captured: Scope) => Promise<unknown>;
       /** Offered on the error toast after a plain refusal; never after a conflict, a missing
        * record or an unconfirmed result. */
       retry?: (captured: Scope) => Promise<unknown>;
       captured?: Scope;
+      /** An event update may report a change the provider applied but nohmi has not recorded. */
+      action?: "update";
     } = {},
   ): Promise<EventWriteResult<T>> {
     if (busy.current || !captured.owner || !current(captured))
       return { ok: false, reason: "rejected" };
     busy.current = true;
+    let markIdle = () => {};
+    idle.current = new Promise<void>((resolve) => {
+      markIdle = resolve;
+    });
     setPending(true);
     const id = toast.loading(copy.pending);
     try {
@@ -394,7 +442,7 @@ export function useEventWrites() {
             onClick: () => {
               if (used) return;
               used = true;
-              void undo(value, captured);
+              void whenIdle(() => undo(value, captured));
             },
           },
         }),
@@ -409,7 +457,7 @@ export function useEventWrites() {
         toast.error(error.message, { id });
         return { ok: false, reason: "unchecked" };
       }
-      const reason = eventWriteFailure(error);
+      const reason = eventWriteFailure(error, action);
       if (reason !== "rejected") refresh(captured);
       if (createdAtProvider(error)) {
         toast.error(
@@ -418,6 +466,12 @@ export function useEventWrites() {
           { id },
         );
         return { ok: false, reason: "landed" };
+      }
+      if (reason === "landed" || reason === "partial") {
+        toast.error((reason === "partial" ? copy.partial : copy.landed) ?? copy.unconfirmed, {
+          id,
+        });
+        return { ok: false, reason };
       }
       let used = false;
       const message =
@@ -433,7 +487,7 @@ export function useEventWrites() {
               onClick: () => {
                 if (used) return;
                 used = true;
-                void retry(captured);
+                void whenIdle(() => retry(captured));
               },
             },
           }),
@@ -442,6 +496,7 @@ export function useEventWrites() {
     } finally {
       busy.current = false;
       setPending(false);
+      markIdle();
     }
   }
   const keep = (event: CalendarEvent, { owner, epoch }: Scope) => {
@@ -679,16 +734,66 @@ export function useEventWrites() {
           ),
         keepAndReread,
       ),
+    /** Saves on the revision the form opened with; the shared contract names each outcome. */
     update: (event: CalendarEvent, input: UpdateEventInput) =>
       run(
         {
-          pending: "Saving event…",
+          pending: calendarOccurrenceSavingTitle,
           done: "Event saved",
-          unconfirmed: "Couldn’t confirm the event was saved. Check your calendar.",
+          unconfirmed: occurrenceNotice({ kind: "uncertain", error: null }),
+          landed: occurrenceNotice({ kind: "landed", error: null }),
+          partial: occurrenceNotice({ kind: "partial", error: null }),
+          conflict: occurrenceNotice({ kind: "conflict", current: null }),
         },
         (api) => api.updateEvent(event.id, input),
         keep,
+        { action: "update" },
       ),
+    /**
+     * Moves a timed event from the grid, conditioned on the revision it was dragged from, so a
+     * change saved elsewhere refuses the move instead of being overwritten. The confirmed result
+     * offers Undo, which moves it back on the revision the move produced.
+     */
+    /** `onUndone` hears how the Undo of this move settled, so a drawn move can follow it. */
+    move: (
+      event: CalendarEvent,
+      times: Pick<CalendarEvent, "startsAt" | "endsAt">,
+      onUndone?: (result: EventWriteResult<CalendarEvent>) => void,
+    ) => {
+      const copy = (pending: string, done: string) => ({
+        pending,
+        done,
+        unconfirmed:
+          "Couldn’t confirm the event moved. Check your calendar before moving it again.",
+        landed: occurrenceNotice({ kind: "landed", error: null }),
+        partial:
+          "Only part of this move reached your calendars. Open the event to see what each calendar has.",
+        conflict: "This event changed elsewhere, so it wasn’t moved. The latest is shown now.",
+      });
+      return run(
+        copy("Moving event…", "Event moved"),
+        (api) => api.updateEvent(event.id, { ...times, ...eventRevision(event) }),
+        keepAndReread,
+        {
+          action: "update",
+          undo: async (moved, captured) => {
+            const result = await run(
+              copy("Moving event back…", "Event moved back"),
+              (api) =>
+                api.updateEvent(moved.id, {
+                  startsAt: event.startsAt,
+                  endsAt: event.endsAt,
+                  ...eventRevision(moved),
+                }),
+              keepAndReread,
+              { action: "update", captured },
+            );
+            onUndone?.(result);
+            return result;
+          },
+        },
+      );
+    },
     /**
      * Deleting is recoverable: the confirmed result offers Undo, which restores the event,
      * unless restoring would bring back something different from what was deleted.

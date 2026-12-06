@@ -12,7 +12,8 @@ describe("Settings URL hierarchy", () => {
     expect(settingsPath("calendar")).toBe("/settings?page=calendar");
   });
   it("round trips the public Memory destination", () => {
-    expect(settingsPath("memory")).toBe("/settings?section=memory");
+    expect(settingsPath("memory")).toBe("/settings?page=memory");
+    expect(settingsRoute("?page=memory")).toBe("memory");
     expect(settingsRoute("?section=memory")).toBe("memory");
   });
   it("round trips every registered subpage", () => {

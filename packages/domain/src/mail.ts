@@ -116,6 +116,7 @@ export const mailRecipientInputSchema = z.object({
 export type MailRecipientInput = z.infer<typeof mailRecipientInputSchema>;
 
 export const mailThreadSchema = z.object({
+  agentDiscussedAt: isoDateTimeSchema.optional(),
   accountId: idSchema,
   bodyText: z.string(),
   from: mailAddressSchema,
@@ -148,6 +149,7 @@ export const mailThreadSummarySchema = mailThreadSchema.omit({
 export type MailThreadSummary = z.infer<typeof mailThreadSummarySchema>;
 
 export const mailAttachmentSchema = z.object({
+  contentId: z.string().max(1024).optional(),
   contentType: z.string(),
   filename: z.string(),
   id: z.string(),
@@ -165,7 +167,7 @@ export const MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE = 16;
 
 export function calendarAttachmentProjectionOverflow(providerPartId: string): MailAttachment {
   return {
-    contentType: "application/x-ilo-calendar-projection-overflow",
+    contentType: "application/x-personal-os-calendar-projection-overflow",
     filename: "",
     id: providerPartId,
     projectionIssue: MAIL_CALENDAR_PROJECTION_OVERFLOW,
@@ -177,6 +179,7 @@ export function calendarAttachmentProjectionOverflow(providerPartId: string): Ma
 
 export const mailMessageSchema = z.object({
   attachments: z.array(mailAttachmentSchema),
+  bodyHtml: z.string().optional(),
   bodyText: z.string(),
   cc: z.array(mailAddressSchema),
   from: mailAddressSchema,
@@ -225,6 +228,7 @@ export const mailCalendarCommitmentIntakeSchema = z
 export type MailCalendarCommitmentIntake = z.infer<typeof mailCalendarCommitmentIntakeSchema>;
 
 export const mailListQuerySchema = z.object({
+  listId: idSchema.optional(),
   accountIds: z
     .string()
     .transform((value) => value.split(",").filter(Boolean))
@@ -330,7 +334,15 @@ const mailDraftFields = {
   to: z.array(mailRecipientInputSchema).max(100).default([]),
 };
 
-export const createMailDraftInputSchema = z.object(mailDraftFields);
+/**
+ * `clientRequestId` is an optional create identity chosen by the client. A retry
+ * with the same identity, account and content returns the draft the first
+ * request created instead of a second draft; reuse for different content is a
+ * conflict. Clients without it keep the previous create-per-request behavior.
+ */
+export const createMailDraftInputSchema = z.object(mailDraftFields).extend({
+  clientRequestId: idSchema.optional(),
+});
 export type CreateMailDraftInput = z.infer<typeof createMailDraftInputSchema>;
 
 export const updateMailDraftInputSchema = z.object(mailDraftFields).extend({

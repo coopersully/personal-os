@@ -313,6 +313,18 @@ export function normalizeReplyCommand(text: string) {
   return value.slice(0, end);
 }
 
+export type MailConversationTag = { id: string; subject: string };
+export function formatMailConversation(tag: MailConversationTag, note: string) {
+  const subject = tag.subject.replace(/\s+/g, " ").trim().slice(0, 180) || "No subject";
+  return `Mail conversation: ${subject} [mail-thread:${tag.id}]${note.trim() ? "\n\n" + note.trim() : ""}`;
+}
+export function splitMailConversation(text: string) {
+  const match =
+    /^Mail conversation: ([^\n]{1,180}) \[mail-thread:([0-9a-f-]{36})\](?:\n\n|$)/i.exec(text);
+  return match && match[1] && match[2] && idSchema.safeParse(match[2]).success
+    ? { tag: { id: match[2], subject: match[1] }, body: text.slice(match[0].length) }
+    : { tag: null, body: text };
+}
 export function splitDecisionReply(text: string) {
   const match = /^Decision: ([^\n]+) \[[^\n]+\]\n\n/.exec(text);
   return match

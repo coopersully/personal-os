@@ -62,7 +62,7 @@ envelope alone: inspect outcome, pending work, per-item dispositions and canonic
 
 ### Shared memory
 
-Begin with `get_ilo_context`. For credentials with `knowledge:read` it carries a `memory` section:
+Begin with `get_nohmi_context`. For credentials with `knowledge:read` it carries a `memory` section:
 the session-start core of lasting memories, the tag index and counts. Search with
 `search_user_knowledge` for anything else, and before saving, so an existing memory is updated or
 superseded instead of duplicated. Save as soon as the person says something important, reuse tags
@@ -147,3 +147,10 @@ Agent category corrections, including clearing a category with `null`, require
 `expectedTransactionUpdatedAt` from the current transaction read. The service checks it again
 after acquiring the row lock. Setup status, setup plans and Finance guided setup expose the
 recorded approval source and actor; agent self-approval is never described as signed-in approval.
+
+Mail chat uses the same subscription-only delivery rule as the other workspace channels.
+A connected listener can call `process_mail_chat` with its registered schedule and a bounded
+wait. Only a nonempty delivery needs a model turn. A scheduled-only host checks the same
+queue at the beginning of upkeep. Replies use the returned delivery ID and source message
+ID. Concurrent hosts skip leased messages, and abandoned deliveries become available again
+after two minutes. Chat delivery never starts inbox maintenance or sends email.

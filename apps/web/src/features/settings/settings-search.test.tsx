@@ -120,11 +120,11 @@ describe("Settings search", () => {
       const results = screen.getByRole("navigation", { name: "Settings search results" });
       expect(within(results).getByRole("link", { name: /^Memory Review/ })).toHaveAttribute(
         "href",
-        "/settings?section=memory",
+        "/settings?page=memory",
       );
     }
     await user.click(screen.getByRole("link", { name: /^Memory Review/ }));
-    expect(screen.getByLabelText("Location")).toHaveTextContent("?section=memory");
+    expect(screen.getByLabelText("Location")).toHaveTextContent("?page=memory");
   });
   it("returns individual fields with a canonical field destination", async () => {
     const user = setup();

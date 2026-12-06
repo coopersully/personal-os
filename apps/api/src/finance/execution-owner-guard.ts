@@ -11,7 +11,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import { and, asc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { activeHostConnectionGrant } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
 import { AppError } from "../errors.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -158,6 +158,7 @@ export async function lockFinanceExecutionTokens(
       .where(
         and(
           eq(workspaceMaintenanceRuns.userId, ownerId),
+          eq(workspaceMaintenanceRuns.domain, "finances"),
           inArray(workspaceMaintenanceRuns.id, [...runs]),
         ),
       );
@@ -167,7 +168,7 @@ export async function lockFinanceExecutionTokens(
     const rows = await tx
       .select({ connectionId: automationHostSchedules.authorizationConnectionId })
       .from(automationHostSchedules)
-      .where(eq(automationHostSchedules.userId, ownerId));
+      .where(and(financeHostSchedule, eq(automationHostSchedules.userId, ownerId)));
     for (const row of rows) connections.add(row.connectionId);
   }
   if (guard.tokenIds) {

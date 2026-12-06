@@ -186,7 +186,7 @@ clipped task titles; cards retain their content height and the overlay scrolls v
 ### Connected pet motion
 
 **Accepted design recorded on 2026-10-07; see Current source status for the later merged slice.**
-The [living pet system decision record](../../superpowers/specs/2026-10-07-desktop-pet-system-design.md)
+The [living pet system decision record](../../implementation/specs/2026-10-07-desktop-pet-system-design.md)
 tracks the agreed interactions, engineering proposals, unresolved choices, and required evidence.
 These rules supersede the earlier header-only dragging, always-above pet, and separate-window
 follower design present at that design checkpoint.
@@ -258,7 +258,7 @@ while hidden. The earlier local smoke checks above establish only the earlier im
 
 Implementation draft (2026-10-08): the worktree now contains the single-window native scene,
 cursor-based anchors, separate display placements, pin/resize, adaptive attachment, 3-second
-idle peek, and the shared Today timeline. The [implementation plan and evidence](../../superpowers/plans/2026-10-07-desktop-pet-system.md)
+idle peek, and the shared Today timeline. The [implementation plan and evidence](../../implementation/plans/2026-10-07-desktop-pet-system.md)
 records native/unit/browser checks. Keychain startup is unblocked. The installed Local app has
 been checked with the main window closed: quick access renders the real calendar and tasks,
 keyboard movement moves the scene, top-edge placement turns the pet upside down below the card,
@@ -382,8 +382,8 @@ At this checkpoint, the user approved an evidence-first system reassessment. Tha
 did not establish delivery; the later merged source and remaining native evidence are distinguished above.
 
 The proposed implementation design is recorded in
-[Desktop pet reliability and quick access](../../superpowers/specs/2026-10-09-desktop-pet-reliability-design.md),
-with its [implementation plan](../../superpowers/plans/2026-10-09-desktop-pet-reliability.md).
+[Desktop pet reliability and quick access](../../implementation/specs/2026-10-09-desktop-pet-reliability-design.md),
+with its [implementation plan](../../implementation/plans/2026-10-09-desktop-pet-reliability.md).
 These records preserve the design review and implementation history; proposals alone do not
 supersede accepted requirements or prove delivery. The initial milestone was a measured diagnosis.
 

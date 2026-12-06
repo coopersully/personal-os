@@ -1,0 +1,39 @@
+@import "../../../apps/web/src/styles.css";
+@source "../../../apps/web/src/components/ui";
+@source "./specimens.jsx";
+@source "./toolbar.jsx";
+@source "./workspace-specimens.jsx";
+@source "../../../apps/web/src/components/commitment-item.tsx";
+@source "../../../apps/web/src/components/event-card.tsx";
+@source "../../../apps/web/src/components/message-attachments.tsx";
+@source "../../../apps/web/src/features/finances/transaction-summary.tsx";
+@source "./task-list.jsx";
+@source "./stories";
+@source "../../../apps/web/src/features/mail";
+@source "../../../apps/web/src/features/calendar";
+@source "../../../apps/web/src/features/finances";
+@source "../../../apps/web/src/features/settings/agent-accounts.tsx";
+@source "../../../apps/web/src/features/settings/profile-rows.tsx";
+@source "../../../apps/web/src/components/agent-identity.tsx";
+.agent-contexts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.agent-contexts [data-slot="avatar"]:has(img) {
+  background: var(--secondary);
+}
+.agent-profile-figure {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.agent-profile-figure [data-slot="avatar"] {
+  margin: 1.25rem;
+}
+@media (max-width: 650px) {
+  .agent-contexts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

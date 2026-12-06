@@ -73,7 +73,7 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
     workspaceProgress.setValue(0);
     pageProgress.setValue(0);
     pending.current = null;
-    if (target) router.navigate(target === "index" ? "/" : `/${target}`);
+    if (target) router.replace(target === "index" ? "/" : `/${target}`);
   }, [reduceMotion, workspaceProgress, pageProgress]);
   useLayoutEffect(() => {
     const from = previous.current;
@@ -114,7 +114,7 @@ export function WorkspaceMotion({ children }: PropsWithChildren) {
   const switchWorkspace = (id: string) => {
     const current = ownerOf(path);
     if (id === current) return;
-    const navigate = () => router.navigate(id === "index" ? "/" : `/${id}`);
+    const navigate = () => router.replace(id === "index" ? "/" : `/${id}`);
     if (reduceMotion) {
       navigate();
       return;

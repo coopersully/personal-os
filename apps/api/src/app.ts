@@ -108,7 +108,9 @@ import { createKnowledgeSearchService } from "./knowledge/search-service.js";
 import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
 import { createLocalManagerDemo } from "./local-manager-demo.js";
+import { createManagedMailHostService } from "./mail-host-service.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
+import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
 import { createMailService } from "./mail-service.js";
 import { createMailStewardshipService } from "./mail-stewardship-service.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
@@ -140,6 +142,7 @@ import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
 import { registerMailRoutes } from "./routes/mail.js";
+import { registerManagedMailHostRoutes } from "./routes/mail-hosts.js";
 import { registerMailStewardshipRoutes } from "./routes/mail-stewardship.js";
 import { registerManagerConversationRoutes } from "./routes/manager-conversation.js";
 import { registerNativePushRoutes } from "./routes/native-push.js";
@@ -642,12 +645,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     textingMcpUrl: textingResource,
     skill: {
       displayName: "nohmi Guided Setup",
-      installPrompt: `Install the ilo-setup skill from ${agentSkillSourceUrl}.`,
-      invocation: "$ilo-setup",
-      name: "ilo-setup",
+      installPrompt: `Install the nohmi-setup skill from ${agentSkillSourceUrl}.`,
+      invocation: "$nohmi-setup",
+      name: "nohmi-setup",
       revision: agentSkillRevision,
       setupPrompt:
-        "Set up nohmi for me. Start with get_ilo_context, then call get_ilo_setup and do the work it assigns before asking me for input.",
+        "Set up nohmi for me. Start with get_nohmi_context, then call get_nohmi_setup and do the work it assigns before asking me for input.",
       sourceUrl: agentSkillSourceUrl,
       version: agentSkillVersion,
     },
@@ -667,7 +670,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   let knowledgePurgeRunning = false;
   const goalService = createGoalsService({ db: dependencies.db, now });
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
+  const managedMailHosts = createManagedMailHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
+    beginHostRun: managedMailHosts.beginRun,
+    refreshManagedMail: mail.managed.state,
     dispatchApprovedRules: async (userId, threadIds) => {
       const result = await connectors.dispatchDueMailRuleWork(userId, threadIds);
       return {
@@ -872,10 +878,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     enabled: () => !localManagerDemo && textingConfig.enabled,
     texting,
   });
+  const dispatchManagedMailNotices = createManagedMailNoticeDispatcher({
+    db: dependencies.db,
+    now,
+    enabled: () => !localManagerDemo && textingConfig.enabled,
+    origin: dependencies.config.appBaseUrl,
+    texting,
+  });
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
     await dashboardNotices.dispatch(shouldContinue);
+    await dispatchManagedMailNotices(shouldContinue);
     const result = await textingRecoveryDispatcher.runPass({ shouldContinue });
     if (result.failed) {
       throw new Error(`Texting recovery failed for ${result.failed} claims.`);
@@ -1020,9 +1034,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/health/live", (context) => context.json({ status: "ok" }));
   app.get("/health/ready", async (context) => {
     await dependencies.db.execute(sql`select 1`);
-    if (dependencies.runtimeLifecycle) {
-      context.header("X-Ilo-Drain-Protocol", "quiesce-v1");
-    }
     context.header("Cache-Control", "no-store");
     return context.json(readinessPayload());
   });
@@ -1678,6 +1689,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     log: dependencies.log,
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
+  registerManagedMailHostRoutes(app, managedMailHosts);
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,
@@ -1781,6 +1793,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerTextingRecoveryRoutes({ app, recovery: textingRecovery });
   registerTextingAgentRoutes(app, textingAgent);
   registerManagerConversationRoutes(app, {
+    mail: managedMailHosts,
     texting,
     agent: textingAgent,
     ...(localManagerDemo ? { local: localManagerDemo } : {}),

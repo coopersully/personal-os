@@ -14,7 +14,7 @@ const cleanStatus = {
   details: {
     authority: {
       approvedRule: ["apply_approved_rule"],
-      automatic: ["inspect", "reconcile_ilo_state", "publish_review"],
+      automatic: ["inspect", "reconcile_nohmi_state", "publish_review"],
       individualApproval: ["trash", "activate_rule"],
       unavailable: ["compose_email", "reply_email", "forward_email", "send_email"],
     },

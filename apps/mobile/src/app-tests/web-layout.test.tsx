@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { taskEditorRoute } from "@personal-os/client-features/tasks";
 import type { User } from "@personal-os/domain";
 import type { ExpoWebHost } from "@personal-os/web/expo-host";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -9,9 +10,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 type ExpoWorkspace = NonNullable<Parameters<typeof ExpoWebHost>[0]["workspace"]>;
 
+import type { QueryClient } from "@tanstack/react-query";
 import WebRootLayout from "../app/_layout.web";
 import NativeNotFound from "../app/+not-found";
 import WebNotFound from "../app/+not-found.web";
+import { queryClientSession } from "../features/auth/query-session";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -24,7 +27,10 @@ const h = vi.hoisted(() => ({
   active: true,
   replace: vi.fn(),
   clear: vi.fn(),
+  toast: vi.fn(),
+  clients: [] as import("@tanstack/react-query").QueryClient[],
   host: undefined as ExpoWorkspace | undefined,
+  location: { pathname: "/tasks", search: "" },
 }));
 vi.mock("expo-router", () => ({
   Navigator: Object.assign(
@@ -42,6 +48,9 @@ vi.mock("react-native-gesture-handler", () => ({
   GestureHandlerRootView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../components/app-toaster", () => ({ AppToaster: () => null }));
+vi.mock("../components/action-toast", () => ({
+  actionToast: (title: string) => ({ error: (description: string) => h.toast(title, description) }),
+}));
 vi.mock("../features/auth/context", async () => {
   const { createContext } = await import("react");
   return { SessionContext: createContext(null) };
@@ -52,10 +61,13 @@ vi.mock("@tanstack/react-query", async () => {
 });
 vi.mock("../features/tasks/data", async () => {
   const { QueryClient } = await import("@tanstack/react-query");
+  const { bindQueryClientSession } = await import("../features/auth/query-session");
   return {
     createMobileQueryClient: () => {
       const client = new QueryClient();
       vi.spyOn(client, "clear").mockImplementation(h.clear);
+      bindQueryClientSession(client);
+      h.clients.push(client);
       return client;
     },
   };
@@ -66,6 +78,7 @@ vi.mock("../features/manager/conversation", () => ({
 }));
 vi.mock("@personal-os/web/expo-host", () => ({
   expoRendererTransport: () => ({ origin: "http://localhost", fetch: vi.fn() }),
+  useRendererLocation: () => h.location,
   ExpoWebHost: ({ workspace }: { workspace: ExpoWorkspace }) => {
     h.host = workspace;
     return (
@@ -82,7 +95,15 @@ vi.mock("@personal-os/web/expo-host", () => ({
     );
   },
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  h.replace.mockClear();
+  h.toast.mockClear();
+  h.clients.length = 0;
+  h.location = { pathname: "/tasks", search: "" };
+  h.path = "/tasks";
+});
 
 it("keeps the shared web shell inside the Expo navigator", () => {
   render(<WebRootLayout />);
@@ -105,6 +126,8 @@ it("routes supported bookmarks into Expo and leaves unsupported query views with
   for (const [path, search] of [
     ["/today", ""],
     ["/calendar", "?view=agenda"],
+    ["/calendar", ""],
+    ["/calendar", "?view=month&date=2026-11-01"],
     ["/finances/accounts", "?accountSearch=travel"],
     ["/mail", "?compose=new"],
     ["/tasks", "?view=all"],
@@ -113,11 +136,49 @@ it("routes supported bookmarks into Expo and leaves unsupported query views with
   ] as const) {
     expect(h.host?.owns(path, search)).toBe(true);
   }
-  expect(h.host?.owns("/calendar", "?view=week")).toBe(false);
+  expect(h.host?.owns("/calendar", "?view=week")).toBe(true);
+  expect(h.host?.owns("/calendar", "?view=week&layout=desktop")).toBe(false);
   expect(h.host?.owns("/finances/accounts", "?unsupported=1")).toBe(false);
   h.host?.enter("/tasks?view=all#next");
   expect(h.replace).toHaveBeenCalledWith("/tasks?view=all#next");
 });
+it("opens an aliased web address on its Expo screen, from another path or the same one (NOH-163)", () => {
+  const view = render(<WebRootLayout />);
+  const id = "10000000-0000-4000-8000-000000000001";
+  expect(h.host?.owns("/finances/activity", "")).toBe(true);
+  expect(h.host?.owns("/finances", `?review=finance-contextual:${id}`)).toBe(true);
+  h.host?.enter("/finances/activity#latest");
+  expect(h.replace).toHaveBeenCalledWith("/finances/assistant?view=Activity#latest");
+  h.host?.enter(`/finances?review=finance-contextual:${id}`);
+  expect(h.replace).toHaveBeenLastCalledWith(
+    `/finance-chat-reference?id=${id}&kind=contextual_question`,
+  );
+  h.replace.mockClear();
+  // `enter` runs only when the path changes; the same-path review link is followed here,
+  // with the fragment of the same window entry.
+  window.history.replaceState(null, "", "/tasks?review=open#top");
+  h.location = { pathname: "/tasks", search: "?review=open" };
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/tasks/decisions#top");
+  h.replace.mockClear();
+  // Once Expo shows the screen, nothing repeats.
+  h.path = "/tasks/decisions";
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("never replaces a window entry newer than the aliased location (NOH-163)", () => {
+  // The window has moved on to a newer entry before the renderer location caught up.
+  window.history.replaceState(null, "", "/tasks?view=all#later");
+  h.location = { pathname: "/mail", search: "?review=open" };
+  const view = render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+  // Once the renderer reaches the newer entry, it has no alias and nothing is replaced.
+  h.location = { pathname: "/tasks", search: "?view=all" };
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
 it("unmounts an inactive leaf without dropping the shared manager, preserves nested navigators, and clears the old account cache", () => {
   const rendered = render(<WebRootLayout />);
   expect(screen.getByText("routed workspace")).toBeVisible();
@@ -135,4 +196,52 @@ it("unmounts an inactive leaf without dropping the shared manager, preserves nes
   h.active = true;
   h.owner = "demo";
   h.name = "tasks";
+});
+
+it("normalizes the entry link through the central dispatch and keeps the notice for the signed-in toaster", () => {
+  window.history.replaceState(null, "", "/settings?section=security#sessions");
+  const legacy = render(<WebRootLayout />);
+  expect(h.replace).toHaveBeenCalledWith("/settings?page=security#sessions");
+  expect(h.toast).not.toHaveBeenCalled();
+  legacy.unmount();
+  h.replace.mockClear();
+
+  window.history.replaceState(null, "", "/tasks?task=not-an-id");
+  const invalid = render(<WebRootLayout />);
+  expect(h.replace).toHaveBeenCalledWith("/tasks");
+  expect(h.toast).toHaveBeenCalledTimes(1);
+  expect(h.toast).toHaveBeenCalledWith("Open link", "This link can’t be opened in nohmi.");
+  // A later account in the same document does not repeat the entry notice.
+  h.owner = "next";
+  invalid.rerender(<WebRootLayout />);
+  expect(h.toast).toHaveBeenCalledTimes(1);
+  h.owner = "demo";
+  invalid.unmount();
+  h.replace.mockClear();
+
+  window.history.replaceState(null, "", "/today");
+  render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("keeps Expo screen addresses this host serves", () => {
+  const route = taskEditorRoute({
+    kind: "task",
+    id: "10000000-0000-4000-8000-000000000001",
+    origin: { view: "today" },
+  });
+  window.history.replaceState(null, "", `${route.pathname}?${new URLSearchParams(route.params)}`);
+  render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("binds the browser account's cache to the shared client session", () => {
+  const view = render(<WebRootLayout />);
+  const session = queryClientSession(h.clients[0] as QueryClient);
+  expect(session?.state()).toMatchObject({
+    status: "active",
+    scope: { accountId: "demo", origin: "http://localhost" },
+  });
+  view.unmount();
+  expect(session?.state()).toMatchObject({ status: "ended", reason: "signed_out" });
 });

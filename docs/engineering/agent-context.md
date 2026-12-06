@@ -25,13 +25,14 @@ select the next required step without replaying completed work. Use this map for
 | Workspace purpose and interfaces | [Workspaces](../product/workspaces.md) |
 | What stewardship means and who owns execution | [Workspace stewardship](../product/workspace-stewardship.md) |
 | Shared personal memory, agent access, Trash, and consent | [User Knowledge](../product/user-knowledge.md) |
-| Full Finance/Texting toolkit design under written review | [Shared toolkit](../superpowers/specs/2026-09-28-shared-agent-toolkit-design.md), [Finance](../superpowers/specs/2026-09-28-finance-toolkit-design.md), [Texting](../superpowers/specs/2026-09-28-texting-toolkit-design.md) |
-| Detailed Finance/Texting completion contracts and implementation tasks | [Completion spec](../superpowers/specs/2026-10-12-finance-texting-completion-design.md), [implementation map](../superpowers/plans/2026-10-12-finance-texting-completion.md) |
-| Finance/Texting source coverage and remaining implementation order | [Spec reconciliation](finance-texting-spec-reconciliation.md) |
+| Finance and Texting workspace contracts | [Finance workspace plan](../product/finance-workspace-plan.md), [Texting design](../implementation/specs/2026-08-28-agent-texting-design.md), [MCP reference](../mcp.md) |
 | Actual delivered capabilities | [Implementation log](../product/implementation-log.md), current code, migrations, tests, and live evidence |
 | Packages, domain seams, and shared integration work | [System shape](../architecture/0001-system-shape.md), [feature ownership](feature-ownership.md) |
 | Public product/legal pages and SMS submission evidence | [Public documentation](public-documentation.md) |
 | UI and interaction decisions | [Design foundations](../design/foundations.md), [system](../design/system.md), [governance](../design/governance.md) |
+| Designing or brainstorming a workspace or feature | [Design principles](../design/principles.md), [feature design skill](../../.agents/skills/nohmi-feature-design/SKILL.md), [brainstorm skill](../../.agents/skills/nohmi-brainstorm/SKILL.md) |
+| Brand, voice, identity, marketing pages or anything about how nohmi looks and sounds | [Brand kit](../design/brand-kit.md), [foundations](../design/foundations.md) |
+| Agent chat, channels, automations and async replies; memory; rituals and Today | [Agent chat skill](../../.agents/skills/nohmi-agent-chat/SKILL.md), [memory skill](../../.agents/skills/nohmi-memory/SKILL.md), [rituals skill](../../.agents/skills/nohmi-rituals/SKILL.md) |
 | External systems and recovery | [External boundary reliability](external-boundary-reliability.md), [connector reliability](connector-reliability.md) |
 | Delivery identity and verification | [Work context](work-context.md), [PR rubric](pr-rubric.md) |
 | Engineering acceptance and adoption | [Acceptance contract](acceptance-contract.md), [code standards](code-standards.md), [code placement](code-placement.md) |

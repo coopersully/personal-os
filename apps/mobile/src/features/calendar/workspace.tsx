@@ -413,6 +413,7 @@ function Timeline({
           return (
             <Pressable
               key={event.id}
+              testID="calendar-timeline-event"
               accessibilityRole="button"
               accessibilityLabel={[
                 event.title,

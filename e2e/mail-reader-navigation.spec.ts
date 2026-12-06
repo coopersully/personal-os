@@ -11,7 +11,7 @@ for (const sizing of ["root font", "independent header"] as const) {
     await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
     await page.getByRole("button", { name: "Log in" }).click();
     await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-    await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
+    await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
     // Controlled browser sizing exercises actual stylesheet snapping, not mocked geometry.
     await page.addStyleTag({
       content:

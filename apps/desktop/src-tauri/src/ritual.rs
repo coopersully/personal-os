@@ -65,6 +65,7 @@ pub async fn retain_recovery_account(
 }
 fn has_recovery_evidence(data: &Value) -> bool {
     data["storageWarning"] == true
+        || data["storageConflict"] == true
         || !queue(data).is_empty()
         || data["conflicts"]
             .as_array()
@@ -158,6 +159,9 @@ async fn read(app: &tauri::AppHandle, key: &str) -> Result<Value, String> {
         .await?["value"]
         .clone();
     compact_cached_responses(&mut data);
+    if let Some(alternate) = data.get_mut("alternateStorage") {
+        compact_cached_responses(alternate);
+    }
     Ok(data)
 }
 async fn write(app: &tauri::AppHandle, key: &str, value: &Value) -> Result<(), String> {
@@ -458,6 +462,9 @@ async fn sync(
     generation: u64,
     data: &mut Value,
 ) -> Result<(), String> {
+    if data["storageConflict"] == true {
+        return Err("Review the conflicting saved routine records before continuing sync.".into());
+    }
     let (status, latest) = api(app, server, account, "/v1/rituals/current", "GET", None).await?;
     if status != 200 {
         return Err(format!("Rituals unavailable (HTTP {status})"));
@@ -1215,6 +1222,9 @@ mod tests {
         recovered["storageWarning"] = json!(true);
         assert!(has_recovery_evidence(&recovered));
         recovered["storageWarning"] = json!(false);
+        recovered["storageConflict"] = json!(true);
+        assert!(has_recovery_evidence(&recovered));
+        recovered["storageConflict"] = json!(false);
         assert!(!has_recovery_evidence(&recovered));
         assert_eq!(
             identity_key("https://server.test", "previous-account"),
@@ -1300,6 +1310,8 @@ pub async fn ritual_local(app: tauri::AppHandle, discard: bool) -> Result<Value,
         crate::native::call(&app, json!({"op":"ritual_store_delete","identity":key})).await?;
         if let Some(object) = data.as_object_mut() {
             object.remove("storageWarning");
+            object.remove("storageConflict");
+            object.remove("alternateStorage");
         }
 
         data["queue"] = json!([]);
@@ -1311,17 +1323,34 @@ pub async fn ritual_local(app: tauri::AppHandle, discard: bool) -> Result<Value,
             let _ = sync(&app, &server, &account, generation, &mut data).await;
         }
     }
-    let mut evidence = queue(&data);
-    evidence.extend(data["conflicts"].as_array().cloned().unwrap_or_default());
+    let evidence = |record: &Value| {
+        let mut entries = queue(record);
+        entries.extend(record["conflicts"].as_array().cloned().unwrap_or_default());
+        entries
+    };
+    let alternate = &data["alternateStorage"];
+    let alternate_export = (data["storageConflict"] == true).then(|| {
+        json!({
+            "queue": evidence(alternate),
+            "localHistory": alternate["localHistory"],
+            "storageWarning": alternate["storageWarning"] == true,
+        })
+    });
     let health = health_for_generation(
         &*runtime.health.lock().await,
         app.state::<DesktopState>()
             .generation
             .load(Ordering::SeqCst),
     );
-    Ok(
-        json!({"queue":evidence,"enabled":data["enabled"],"localHistory":data["localHistory"],"deliveryHealth":health,"recovery":recovery,"storageWarning":data["storageWarning"] == true}),
-    )
+    Ok(json!({
+        "queue": evidence(&data),
+        "enabled": data["enabled"],
+        "localHistory": data["localHistory"],
+        "deliveryHealth": health,
+        "recovery": recovery,
+        "storageWarning": data["storageWarning"] == true,
+        "alternateStorage": alternate_export,
+    }))
 }
 pub async fn require_synced(app: &tauri::AppHandle) -> Result<(), String> {
     if !cfg!(target_os = "macos") {

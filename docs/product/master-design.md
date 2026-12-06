@@ -39,7 +39,7 @@ or dashboard is not valuable by itself. Preserve the canonical workspace and pol
 
 The public category and brand line are **“a personal harness.”** Describe current capabilities
 from implementation evidence; use this framing for the target without implying that every part
-has shipped. Light blue belongs to the external brand; signed-in product chrome remains neutral.
+has shipped. The [brand kit](../design/brand-kit.md) pairs the lowercase wordmark with the original white n on charcoal. Signed-in chrome uses neutral surfaces.
 
 ## 2. Product promise
 
@@ -552,6 +552,13 @@ The Activity view filters by material, actor, source, result, date, and reversib
 ### 6.9 Texting: the general nohmi inbox
 
 Agent Chat is the first-party conversation with the configured orchestrator. Connecting the routine and enabling replies unlocks chat in the app. Owners can optionally verify a phone number to use SMS. Messages sent in the app receive replies in the app, independently of carrier setup, consent and availability.
+
+Target decided December 4, 2026: each workspace has one agent channel. Every automation, manual
+run and chat about that workspace posts there as one identity, such as "Finances", with a small
+label showing which run or connection sent each message. Several automations never appear as
+several voices. Still open: whether the shared main Agent Chat stays alongside the workspace
+channels, and whether channels are separate places or filtered views of one conversation. Current
+Messages offers All plus per-workspace filters of one conversation.
 
 Texting is a shared conversational channel rather than a fifth workspace. One durable conversation
 accepts free-form requests, exact answers, and reversible reviews; its coordinator routes work to

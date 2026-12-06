@@ -1,5 +1,4 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import {
   accessTokens,
   auditEvents,
@@ -24,6 +23,7 @@ import {
   workspaceMaintenanceRuns,
   workspaceMaintenanceSteps,
 } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import type {
   FinanceBudgetEvaluationCheckpoint,
   FinanceCategorizationProposal,
@@ -186,7 +186,7 @@ describe.sequential("Finance maintenance service", () => {
       .withPassword("personal_os")
       .start();
     database = createDatabaseClient(container.getConnectionUri());
-    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
+    await migrateDatabase(database.db, historicalMigrations());
     const [user] = await database.db
       .insert(users)
       .values({
@@ -219,7 +219,7 @@ describe.sequential("Finance maintenance service", () => {
   }
 
   it("upgrades the historical maintenance chain before parking active candidate runs", async () => {
-    const migrations = resolve(process.cwd(), "packages/database/migrations");
+    const migrations = historicalMigrations();
     const oldMigrations = await migrationsWithout(migrations, "finance-maintenance-before-0063-", [
       "0063_finance_maintenance_candidates",
       "0064_finance_ledger_challenges",

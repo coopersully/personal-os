@@ -20,8 +20,8 @@ unrelated cards, or an AI chat surface.
   a repeated page subtitle.
 - **Posture:** neutral, capable, soft, and direct. nohmi is unafraid of color but
   unopinionated in its use: the product has no signature hue.
-- **Wordmark:** the lowercase text wordmark is primary. The sky-blue glass orb avatar identifies the app in launchers,
-  authentication and constrained navigation. Its dimensional finish belongs to the mark.
+- **Wordmark:** the outlined lowercase Baskervville Italic wordmark is primary. The [white n tile](brand-kit.md) identifies the app in launchers,
+  authentication and constrained navigation.
 - **Auth decoration:** the desktop-only neutral card may tile the static favicon
   glyph at low opacity. Tiles pulse independently with stable randomized delays
   and slow durations; no hover behavior, orbit, glow, or rapid flashing. Reduced
@@ -317,6 +317,55 @@ Calendar grids use one-pixel `--line` separators owned by the grid container. A
 day cell must not add a second coincident border, and current or selected-day
 color may not replace the grid surface or obscure its time rules.
 
+### Shared design tokens
+
+`@personal-os/design-tokens` is the single source for values every renderer shares.
+It has three levels:
+
+1. **Base values** (`tokens/base.tokens.json`): the color palette and the native
+   spacing, radius and touch-target scale. Renderers never read palette colors directly.
+2. **Semantic roles** (`tokens/color.{light,dark}.tokens.json`): each role references one
+   palette value per theme. The roles are `canvas`, `surface`, `foreground`,
+   `foreground-secondary`, `separator`, `primary`, `on-primary`, `focus-ring`,
+   `destructive`, `warning`, `success`, `information`, `workspace.{today,tasks,mail,calendar,finances}`
+   and `workspace-fill.{tasks,mail,calendar,finances}`.
+3. **Shared component roles** (`tokens/task-row.tokens.json`): `task-row-label-secondary`
+   and `task-row-status-{open,completed,overdue}` reference semantic roles. Other component
+   choices stay in each renderer, where system type, Dynamic Type, contrast, pointer density
+   and platform controls may shape them.
+
+**iPhone wins on conflict.** When the web and iPhone disagree on a shared role, the role
+takes the iPhone value and the web changes to match. There are no per-renderer value
+exceptions in the sources; a test rejects them.
+
+Style Dictionary (pinned in the package) parses the DTCG sources and resolves references for
+each theme; the package's generator renders the outputs so one file holds both themes and the
+bytes depend only on the sources. Run `pnpm --filter @personal-os/design-tokens generate`
+after editing a source. A test fails when the checked-in outputs are stale, when key order
+changes the bytes, or when a text role misses WCAG AA (4.5:1 on `canvas` and `surface`;
+3:1 for focus, status controls, and identity tints on cards).
+
+| Output | Path | Reader |
+| --- | --- | --- |
+| CSS variables (`--role-*`, `--task-row-*`) | `@personal-os/design-tokens/web.css` | Web only, imported by `styles.css` |
+| CSS variable names | `@personal-os/design-tokens/web` | Web only |
+| Typed values (`colorRoles`, `taskRowColors`, `spacing`, `radius`, `size`) | `@personal-os/design-tokens/native` | Expo only, through `apps/mobile/src/theme.ts` |
+| Swift (`DesignTokens.Role`, `DesignTokens.TaskRow`) | `packages/design-tokens/src/generated/DesignTokens.swift` | Mac widgets, compiled by `build-widgets.sh` |
+
+`pnpm lint:imports` rejects a renderer importing another renderer's output. Theme preference
+stays outside generation: the web toggles `.dark` and Expo chooses `colorRoles.light` or
+`colorRoles.dark`; the outputs only carry both themes' values.
+
+The web maps its existing variables onto the roles where the meaning is the same:
+`--canvas`, `--surface`, `--content-primary`, `--content-secondary`, `--border-subtle`,
+`--primary`, `--primary-foreground`, `--ring`, `--danger` (and so `--destructive`),
+`--status-{info,success,warning}`, `--workspace-*-accent` and `--workspace-*-fill`. Web-only
+neighbors, such as popovers, selection, sidebars and status tints, stay in `styles.css` and
+are calibrated around the shared roles by `scripts/check-theme-token-contract.mjs`. That
+contract keeps its contrast minimums; cross-theme balance between two shared roles belongs to
+the token source. A row never conveys status by color alone: each status also has a label or
+accessibility state.
+
 ### Tonal separation
 
 Ordinary surfaces and controls separate through opaque semantic tone, not a
@@ -602,10 +651,11 @@ This keeps chrome from competing with the four workspace colors. The selected
 nohmi values are calibrated to our borderless surface and text contrast budgets;
 they are not an unmodified Radix theme or a claim of automatic accessibility.
 
-Light mode uses a soft gray canvas (`#e8e8e8`), off-white cards (`#f9f9f9`),
-and charcoal text (`#202020`). Dark mode uses charcoal canvas (`#202020`),
-neutral raised cards (`#2d2d2d`), and soft light text (`#eeeeee`). Navigation and
-overlays follow the same achromatic scale. Never use pure white or pure black
+The canvas, card and text values are the shared iPhone roles. Light mode uses a warm
+off-white canvas (`#faf9f7`), slightly deeper grouped cards (`#efeeeb`), and charcoal
+text (`#202024`). Dark mode uses a zinc canvas (`#18181b`), raised cards (`#27272b`),
+and soft light text (`#fafafa`). Web navigation and overlays use near-neutral steps
+calibrated against those roles. Never use pure white or pure black
 for app-owned theme surfaces, text, or controls. The theme contract validator
 rejects those endpoints. Provider artwork and user-authored material are content,
 not sources for theme tokens.
@@ -1202,14 +1252,11 @@ Verify header geometry at 320px, 390px, and desktop widths, including title wrap
 keyboard-accessible selectors, and retained account/search filters. Automated geometry
 and interaction checks establish implementation behavior, not user comprehension.
 
-### Lowercase interface typography
+### Interface writing
 
-App-owned interface copy is presented in lowercase, including buttons, headings,
-menus, empty states, and placeholders. This is a presentation rule, not a data
-migration. Inputs, code, and marked user/provider content retain their casing;
-use `data-user-content` for content whose spelling must be preserved. Shared event
-and task titles and mail content retain their original presentation. Use lowercase
-source copy for new interface text as well.
+Name the action or outcome. Keep the detail that changes the decision. Preserve user-entered text and provider names. See the [brand voice examples](brand-kit.html#copy).
+
+### Mobile header controls
 
 On mobile, header controls use a 44px square target. Account filters collapse their
 visible count/plus decoration while retaining the complete accessible label.
@@ -1427,6 +1474,8 @@ positioning. Command columns are omitted from CSV exports. Accounts is the initi
 with direct Edit, Transactions, and applicable reconnect/sync actions.
 
 
+For a user-created agent’s default portrait, use the [agent figure assets and placement rules](brand-kit.md#agent-figures). Portraits are identity artwork in image slots. Commands continue to use the shared icon registry.
+
 Institution artwork from authenticated provider metadata is rendered by `BrandMark` through its
 validated PNG image source and shared fallback. Approved bundled marks cover Chase, American
 Express, Bank of America, Wells Fargo and Discover when provider artwork is unavailable. Finance owns `InstitutionLogo` and
@@ -1477,3 +1526,9 @@ the user's default time zone. Existing record timestamps remain instants when ed
 Follow [Mobile forms](mobile-forms.md) for the shared row anatomy, alignment, spacing,
 section structure, entity identity and scan/navigation rules. Fields stay visible in named
 sections; do not hide ordinary or optional form fields behind Show more/More details controls.
+
+### Dropdowns and chat attachments
+
+Keep each menu choice on one line. Use a short verb for an action or a recognizable name for a destination. Add an icon when it helps distinguish choices. Align icons and account avatars in equal-width slots, keep avatars round, and truncate long account names at the end. Preserve the full name for accessibility.
+
+Place chat attachments in one horizontally scrolling row of removable badges inside the composer, above the text. Use the source workspace color alongside an icon and label. Keep an empty composer one input row tall.

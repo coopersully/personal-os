@@ -556,6 +556,9 @@ const mocks = vi.hoisted(() => ({
   getFinanceConfiguration: vi.fn(),
   getFinanceConversationReadiness: vi.fn(),
   getFinanceConversationUnread: vi.fn(),
+  getManagerConversation: vi.fn(),
+  getManagedMailState: vi.fn(),
+  getManagedMailHostSetup: vi.fn(),
   listFinanceRecurringOccurrences: vi.fn(),
   listFinanceRecurringItems: vi.fn(),
   listFinanceMerchants: vi.fn(),
@@ -783,6 +786,13 @@ function defaults() {
   });
   mocks.getFinanceConfiguration.mockRejectedValue(unavailableCapability);
   mocks.getFinanceConversationReadiness.mockRejectedValue(unavailableCapability);
+  mocks.getManagerConversation.mockResolvedValue({ messages: [], before: null });
+  mocks.getManagedMailState.mockResolvedValue({
+    profile: { setupComplete: false },
+    decisions: [],
+    lists: [],
+  });
+  mocks.getManagedMailHostSetup.mockResolvedValue({ schedules: [], bootstrap: "" });
   mocks.getFinanceConversationUnread.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringOccurrences.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringItems.mockRejectedValue(unavailableCapability);
@@ -1253,12 +1263,12 @@ function defaults() {
     mcpUrl: "https://mcp.example.com/mcp",
     skill: {
       displayName: "nohmi Guided Setup",
-      installPrompt: "Install nohmi Guided Setup from https://example.com/ilo-setup.",
-      invocation: "$ilo-setup",
-      name: "ilo-setup",
+      installPrompt: "Install nohmi Guided Setup from https://example.com/nohmi-setup.",
+      invocation: "$nohmi-setup",
+      name: "nohmi-setup",
       revision: "release-0.1.0",
-      setupPrompt: "Use $ilo-setup to set up nohmi.",
-      sourceUrl: "https://example.com/ilo-setup",
+      setupPrompt: "Use $nohmi-setup to set up nohmi.",
+      sourceUrl: "https://example.com/nohmi-setup",
       version: "0.1.0",
     },
   });
@@ -1923,11 +1933,19 @@ describe("Personal OS web app", () => {
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
   });
+  it("keeps the landing page on screen while the session check is still running", () => {
+    mocks.getMe.mockReturnValue(new Promise(() => {}));
+    setup("/");
+    expect(
+      screen.getByRole("heading", { name: "a little less to keep in your head." }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Opening nohmi")).not.toBeInTheDocument();
+  });
   it("renders the public landing page for a visitor after checking their session", async () => {
     mocks.getMe.mockRejectedValue(new Error("unauthorized"));
     setup("/");
     expect(
-      await screen.findByRole("heading", { name: "your digital exoskeleton." }),
+      await screen.findByRole("heading", { name: "a little less to keep in your head." }),
     ).toBeInTheDocument();
     expect(mocks.getMe).toHaveBeenCalled();
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
@@ -1936,7 +1954,7 @@ describe("Personal OS web app", () => {
         name: "sign in",
       }),
     ).toHaveAttribute("href", "/login");
-    expect(screen.getAllByRole("link", { name: "get started" })[0]).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "use invite code" })[0]).toHaveAttribute(
       "href",
       "/signup",
     );
@@ -1976,6 +1994,29 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("button", { name: "Log in" }));
     await waitFor(() => expect(view.location.value).toBe("/settings?page=security"));
   });
+  it("normalizes a signed-out legacy deep link into the sign-in return target", async () => {
+    // NOH-156: the gate writes `/login?next=` through the shared contract, so a legacy Settings
+    // key returns to its canonical page instead of the written form.
+    mocks.getMe.mockRejectedValue(new Error("unauthorized"));
+    const view = setup("/settings?section=security#sessions");
+    await screen.findByRole("heading", { name: "Login" });
+    expect(view.location.value).toBe("/login?next=%2Fsettings%3Fpage%3Dsecurity%23sessions");
+  });
+
+  it("drops an external sign-in return target and returns to Today", async () => {
+    mocks.login.mockResolvedValue(user);
+    const view = setup(`/login?${new URLSearchParams({ next: "//evil.example/today" })}`);
+    await waitFor(() => expect(view.location.value).toBe("/today"));
+  });
+
+  it("recovers an invalid signed-in link to its family with one Sonner notice", async () => {
+    const view = setup("/tasks?task=not-an-id");
+    await waitFor(() => expect(view.location.value).toBe("/tasks"));
+    const notice = await screen.findByText("This link can’t be opened in nohmi.");
+    expect(notice.closest("[data-sonner-toast]")).not.toBeNull();
+    expect(screen.getAllByText("This link can’t be opened in nohmi.")).toHaveLength(1);
+  });
+
   it("shows link-opening failures on the standalone downloads route", async () => {
     mocks.getDesktopRelease.mockResolvedValue({
       status: "available",
@@ -3231,7 +3272,7 @@ describe("Personal OS web app", () => {
     });
     mocks.listKnowledgeTags.mockResolvedValue({ tags: [], aliases: [] });
     const memory = within(sidebar).getByRole("link", { name: "Memory" });
-    expect(memory).toHaveAttribute("href", "/settings?section=memory");
+    expect(memory).toHaveAttribute("href", "/settings?page=memory");
     expect(memory.querySelector("svg")).not.toBeNull();
     await browser.click(memory);
     expect(await screen.findByRole("tab", { name: "Trash" })).toBeInTheDocument();
@@ -3364,7 +3405,7 @@ describe("Personal OS web app", () => {
     ).not.toBeNull();
     expect(screen.getByRole("link", { name: /^Memory/ })).toHaveAttribute(
       "href",
-      "/settings?section=memory",
+      "/settings?page=memory",
     );
     expect(screen.queryByRole("button", { name: "Test account" })).not.toBeInTheDocument();
     expect(screen.queryByText("Change password")).not.toBeInTheDocument();
@@ -3477,7 +3518,7 @@ describe("Personal OS web app", () => {
                 {
                   ...basePlan.steps[0],
                   id: "complete",
-                  owner: "ilo",
+                  owner: "nohmi",
                   state: "complete",
                   title: "Confirm setup",
                   userAction: null,
@@ -4556,7 +4597,7 @@ describe("Personal OS web app", () => {
     const taskView = setup("/tasks");
     await screen.findByText("Draft brief");
     await browser.click(screen.getByRole("checkbox", { name: "Complete Draft brief" }));
-    expect(await screen.findByText(/Draft brief: Couldn’t confirm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn’t confirm this completion/)).toBeInTheDocument();
     expect(screen.getByText("Draft brief")).toBeInTheDocument();
     taskView.unmount();
   });
@@ -7127,6 +7168,10 @@ describe("Personal OS web app", () => {
     await browser.type(screen.getByLabelText("Event"), "Refined focus");
     await browser.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(mocks.updateEvent).toHaveBeenCalled());
+    // The confirmed edit returns to the occurrence's date in the same view, with it selected.
+    await waitFor(() => expect(view.location.value).toMatch(/date=\d{4}-\d{2}-\d{2}/));
+    expect(view.location.value).toContain("view=week");
+    expect(await screen.findByRole("heading", { name: "Focus block" })).toBeInTheDocument();
 
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false });
     fireEvent(window, new Event("offline"));
@@ -8038,6 +8083,9 @@ describe("Personal OS web app", () => {
       expect(mocks.updateEvent).toHaveBeenCalledWith(id, {
         endsAt: "2026-07-13T11:00:00.000Z",
         startsAt: "2026-07-13T10:00:00.000Z",
+        // The move is conditioned on the revision it was dropped from (NOH-150).
+        expectedUpdatedAt: event.updatedAt,
+        expectedBlockUpdatedAtById: {},
       }),
     );
     fireEvent.dragEnd(focusBlock, { dataTransfer: successfulTransfer });
@@ -8142,6 +8190,8 @@ describe("Personal OS web app", () => {
       expect(mocks.updateEvent).toHaveBeenCalledWith(secondId, {
         endsAt: "2026-07-15T00:00:00.000Z",
         startsAt: "2026-07-14T00:00:00.000Z",
+        expectedUpdatedAt: allDayEvent.updatedAt,
+        expectedBlockUpdatedAtById: {},
       }),
     );
     fireEvent.dragEnd(allDay, { dataTransfer: monthTransfer });
@@ -8986,6 +9036,15 @@ describe("Personal OS web app", () => {
     await browser.click(screen.getByRole("radio", { name: "Light" }));
     expect(await screen.findByText(/Couldn’t save your appearance/)).toBeInTheDocument();
     await browser.click(settingsNavigation.getByRole("link", { name: "Security & Access" }));
+    // Related rows write the canonical page, never a legacy `?section=` link (NOH-158).
+    expect(screen.getByRole("link", { name: "Open Signed-In Devices" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=sessions",
+    );
+    expect(screen.getByRole("link", { name: "Open Workspace Access" })).toHaveAttribute(
+      "href",
+      "/settings?page=security&subpage=workspace-access",
+    );
     await browser.click(screen.getByRole("link", { name: "Open Signed-In Devices" }));
     await browser.click(
       screen.getAllByRole("button", { name: "Revoke session" })[0] as HTMLElement,
@@ -10150,8 +10209,10 @@ describe("Personal OS web app", () => {
     remindersView.unmount();
 
     mocks.listActivity.mockRejectedValueOnce(new Error("activity unavailable"));
-    const activityView = setup("/activity");
+    const activityView = setup("/activity?q=agent#log");
     expect(await screen.findByText("Activity unavailable")).toBeInTheDocument();
+    // The legacy path goes straight to the canonical page, keeping its query and fragment.
+    expect(activityView.location.value).toBe("/settings?page=activity&q=agent#log");
     activityView.unmount();
 
     mocks.listActivity.mockResolvedValue([]);

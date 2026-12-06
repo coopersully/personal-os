@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 it("rejects dynamic imports from every restricted icon source", async () => {
-  const repositoryRoot = await mkdtemp(resolve(tmpdir(), "ilo-icon-contract-"));
+  const repositoryRoot = await mkdtemp(resolve(tmpdir(), "personal-os-icon-contract-"));
   const scriptsDirectory = resolve(repositoryRoot, "scripts");
   const appsDirectory = resolve(repositoryRoot, "apps");
   await mkdir(scriptsDirectory, { recursive: true });

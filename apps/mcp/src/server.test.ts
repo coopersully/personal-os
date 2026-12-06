@@ -1026,10 +1026,10 @@ describe("Personal OS MCP server", () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     try {
       await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-      expect(client.getServerVersion()).toMatchObject({ name: "ilo", title: "nohmi" });
-      expect((await client.listTools()).tools.some((tool) => tool.name === "get_ilo_context")).toBe(
-        true,
-      );
+      expect(client.getServerVersion()).toMatchObject({ name: "nohmi", title: "nohmi" });
+      expect(
+        (await client.listTools()).tools.some((tool) => tool.name === "get_nohmi_context"),
+      ).toBe(true);
     } finally {
       await client.close();
       await server.close();
@@ -1078,7 +1078,11 @@ describe("Personal OS MCP server", () => {
             openWorldHint: false,
             readOnlyHint: true,
           },
-          _meta: { "ilo/domain": "texting", "ilo/policy": "read_only", "ilo/stage": "inspect" },
+          _meta: {
+            "nohmi/domain": "texting",
+            "nohmi/policy": "read_only",
+            "nohmi/stage": "inspect",
+          },
         });
         const result = await client.callTool({
           name: "get_texting_finance_reply_status",
@@ -1086,7 +1090,7 @@ describe("Personal OS MCP server", () => {
         });
         expect(result.structuredContent).toMatchObject({
           result: status,
-          _ilo: { domain: "texting", policy: "read_only", readOnly: true, stage: "inspect" },
+          _nohmi: { domain: "texting", policy: "read_only", readOnly: true, stage: "inspect" },
         });
         expect(api.getFinanceTextReplyStatus).toHaveBeenCalledExactlyOnceWith(id);
       } finally {
@@ -1218,7 +1222,7 @@ describe("Personal OS MCP server", () => {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
     const tools = (await client.listTools()).tools;
-    const taskTools = tools.filter((tool) => tool._meta?.["ilo/domain"] === "tasks");
+    const taskTools = tools.filter((tool) => tool._meta?.["nohmi/domain"] === "tasks");
     const expectedNames = [
       "get_task_settings",
       "list_task_lists",
@@ -1279,8 +1283,8 @@ describe("Personal OS MCP server", () => {
         readOnlyHint: isRead || isPreview,
       });
       expect(tool._meta).toMatchObject({
-        "ilo/policy": isPreview ? "preview" : isRead ? "read_only" : "approve_each",
-        "ilo/stage": isPreview ? "prepare" : isRead ? "inspect" : "commit",
+        "nohmi/policy": isPreview ? "preview" : isRead ? "read_only" : "approve_each",
+        "nohmi/stage": isPreview ? "prepare" : isRead ? "inspect" : "commit",
       });
     }
 
@@ -1577,10 +1581,10 @@ describe("Personal OS MCP server", () => {
       .map((tool) => [tool.name, tool._meta?.ui])
       .sort(([left], [right]) => String(left).localeCompare(String(right)));
     expect(visualTools).toEqual([
-      ["get_finance_budget", { resourceUri: "ui://ilo/finances/budget" }],
-      ["get_finance_inbox", { resourceUri: "ui://ilo/finances/review" }],
-      ["get_finance_period_review", { resourceUri: "ui://ilo/finances/period-verification" }],
-      ["get_finance_snapshot", { resourceUri: "ui://ilo/finances/snapshot" }],
+      ["get_finance_budget", { resourceUri: "ui://nohmi/finances/budget" }],
+      ["get_finance_inbox", { resourceUri: "ui://nohmi/finances/review" }],
+      ["get_finance_period_review", { resourceUri: "ui://nohmi/finances/period-verification" }],
+      ["get_finance_snapshot", { resourceUri: "ui://nohmi/finances/snapshot" }],
     ]);
     expect(tools.tools.find((tool) => tool.name === "delete_event")?.annotations).toMatchObject({
       destructiveHint: true,
@@ -1634,7 +1638,7 @@ describe("Personal OS MCP server", () => {
     });
     for (const tool of tools.tools.filter((candidate) =>
       [
-        "get_ilo_setup",
+        "get_nohmi_setup",
         "get_agent_setup_status",
         "get_domain_profile",
         "save_domain_profile",
@@ -1841,7 +1845,7 @@ describe("Personal OS MCP server", () => {
     );
 
     await client.callTool({
-      name: "get_ilo_setup",
+      name: "get_nohmi_setup",
       arguments: { domain: "mail", stepId: "learn_preferences" },
     });
     await client.callTool({ name: "get_domain_profile", arguments: { domain: "mail" } });
@@ -2396,20 +2400,20 @@ describe("Personal OS MCP server", () => {
     expect(resources.resources.map((resource) => resource.uri)).toEqual([
       "personal-os://agenda/today",
       "personal-os://brief/daily",
-      "ilo://context/self",
-      "ui://ilo/finances/budget",
-      "ui://ilo/finances/period-verification",
-      "ui://ilo/finances/review",
-      "ui://ilo/finances/snapshot",
+      "nohmi://context/self",
+      "ui://nohmi/finances/budget",
+      "ui://nohmi/finances/period-verification",
+      "ui://nohmi/finances/review",
+      "ui://nohmi/finances/snapshot",
     ]);
     const templates = await client.listResourceTemplates();
     expect(templates.resourceTemplates.map((template) => template.uriTemplate)).toEqual([
-      "ilo://setup/{domain}/{step}",
-      "ilo://guidance/{domain}",
+      "nohmi://setup/{domain}/{step}",
+      "nohmi://guidance/{domain}",
     ]);
     const prompts = await client.listPrompts();
     expect(prompts.prompts.map((prompt) => prompt.name)).toEqual([
-      "set_up_ilo",
+      "set_up_nohmi",
       "plan_today",
       "triage_mail",
       "prepare_calendar_commitment",
@@ -2417,11 +2421,11 @@ describe("Personal OS MCP server", () => {
       "review_finances",
       "weekly_review",
     ]);
-    const snapshotPresentation = await client.readResource({ uri: "ui://ilo/finances/snapshot" });
+    const snapshotPresentation = await client.readResource({ uri: "ui://nohmi/finances/snapshot" });
     expect(snapshotPresentation.contents[0]).toMatchObject({
       _meta: { ui: { prefersBorder: true } },
       mimeType: "text/html;profile=mcp-app",
-      uri: "ui://ilo/finances/snapshot",
+      uri: "ui://nohmi/finances/snapshot",
     });
     const snapshotContent = snapshotPresentation.contents[0];
     const snapshotHtml = String(
@@ -2517,7 +2521,7 @@ describe("Personal OS MCP server", () => {
       const client = new Client({ name: "test", version: "1.0.0" });
       const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
       await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-      const context = await client.callTool({ arguments: {}, name: "get_ilo_context" });
+      const context = await client.callTool({ arguments: {}, name: "get_nohmi_context" });
       await client.close();
       await server.close();
       return (context.structuredContent as { result: { mcp: { memoryGuidance?: string[] } } })
@@ -2552,7 +2556,7 @@ describe("Personal OS MCP server", () => {
 
     const tools = await client.listTools();
     const names = tools.tools.map((tool) => tool.name);
-    expect(names).toContain("get_ilo_context");
+    expect(names).toContain("get_nohmi_context");
     expect(names).toEqual(
       expect.arrayContaining([
         "list_task_lists",
@@ -2572,20 +2576,20 @@ describe("Personal OS MCP server", () => {
     expect(names).not.toContain("trash_task");
     expect(names).not.toContain("list_mail");
     expect(tools.tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
-    expect(tools.tools.find((tool) => tool.name === "get_ilo_context")).toMatchObject({
+    expect(tools.tools.find((tool) => tool.name === "get_nohmi_context")).toMatchObject({
       outputSchema: { type: "object" },
     });
-    expect(tools.tools.find((tool) => tool.name === "get_ilo_context")?._meta).not.toHaveProperty(
+    expect(tools.tools.find((tool) => tool.name === "get_nohmi_context")?._meta).not.toHaveProperty(
       "ui",
     );
     const resources = await client.listResources();
     expect(resources.resources.map((resource) => resource.uri)).not.toContainEqual(
-      expect.stringMatching(/^ui:\/\/ilo\/finances\//u),
+      expect.stringMatching(/^ui:\/\/nohmi\/finances\//u),
     );
 
-    const context = await client.callTool({ arguments: {}, name: "get_ilo_context" });
+    const context = await client.callTool({ arguments: {}, name: "get_nohmi_context" });
     expect(context.structuredContent).toMatchObject({
-      _ilo: {
+      _nohmi: {
         domain: "assistant",
         links: { today: "https://app.example.com/today" },
         policy: "read_only",
@@ -2593,7 +2597,7 @@ describe("Personal OS MCP server", () => {
       },
       result: {
         mcp: {
-          availableTools: expect.arrayContaining(["get_ilo_context", "list_tasks"]),
+          availableTools: expect.arrayContaining(["get_nohmi_context", "list_tasks"]),
           readOnly: true,
         },
       },
@@ -2655,9 +2659,9 @@ describe("Personal OS MCP server", () => {
     const tools = await client.listTools();
     expect(tools.tools.find((tool) => tool.name === "get_finance_status")).toMatchObject({
       _meta: {
-        "ilo/domain": "finances",
-        "ilo/policy": "read_only",
-        "ilo/stage": "inspect",
+        "nohmi/domain": "finances",
+        "nohmi/policy": "read_only",
+        "nohmi/stage": "inspect",
       },
       annotations: {
         destructiveHint: false,
@@ -2669,9 +2673,9 @@ describe("Personal OS MCP server", () => {
     });
     expect(tools.tools.find((tool) => tool.name === "maintain_finances")).toMatchObject({
       _meta: {
-        "ilo/domain": "finances",
-        "ilo/policy": "approved_rule",
-        "ilo/stage": "commit",
+        "nohmi/domain": "finances",
+        "nohmi/policy": "approved_rule",
+        "nohmi/stage": "commit",
       },
       annotations: {
         destructiveHint: false,
@@ -2682,21 +2686,25 @@ describe("Personal OS MCP server", () => {
       inputSchema: { oneOf: expect.any(Array) },
     });
     expect(tools.tools.find((tool) => tool.name === "get_finance_ledger_challenge")).toMatchObject({
-      _meta: { "ilo/domain": "finances", "ilo/policy": "read_only", "ilo/stage": "inspect" },
+      _meta: { "nohmi/domain": "finances", "nohmi/policy": "read_only", "nohmi/stage": "inspect" },
       annotations: { readOnlyHint: true },
     });
     expect(
       tools.tools.find((tool) => tool.name === "submit_finance_ledger_challenge"),
     ).toMatchObject({
-      _meta: { "ilo/domain": "finances", "ilo/policy": "approved_rule", "ilo/stage": "commit" },
+      _meta: {
+        "nohmi/domain": "finances",
+        "nohmi/policy": "approved_rule",
+        "nohmi/stage": "commit",
+      },
       annotations: { readOnlyHint: false },
     });
     expect(tools.tools.find((tool) => tool.name === "get_finance_period_review")).toMatchObject({
       _meta: {
-        "ilo/domain": "finances",
-        "ilo/policy": "read_only",
-        "ilo/stage": "inspect",
-        ui: { resourceUri: "ui://ilo/finances/period-verification" },
+        "nohmi/domain": "finances",
+        "nohmi/policy": "read_only",
+        "nohmi/stage": "inspect",
+        ui: { resourceUri: "ui://nohmi/finances/period-verification" },
       },
       annotations: { readOnlyHint: true },
     });
@@ -2711,7 +2719,7 @@ describe("Personal OS MCP server", () => {
     });
     expect(maintenance).toMatchObject({
       structuredContent: {
-        _ilo: {
+        _nohmi: {
           domain: "finances",
           links: { recovery: "https://app.example.com/settings?section=connections" },
           policy: "approved_rule",
@@ -2905,9 +2913,9 @@ describe("Personal OS MCP server", () => {
     const tools = await client.listTools();
     expect(tools.tools.find((tool) => tool.name === "get_mail_status")).toMatchObject({
       _meta: {
-        "ilo/domain": "mail",
-        "ilo/policy": "read_only",
-        "ilo/stage": "inspect",
+        "nohmi/domain": "mail",
+        "nohmi/policy": "read_only",
+        "nohmi/stage": "inspect",
       },
       annotations: {
         destructiveHint: false,
@@ -2921,9 +2929,9 @@ describe("Personal OS MCP server", () => {
     expect(maintainMail?.description).not.toMatch(/has no memory/);
     expect(maintainMail).toMatchObject({
       _meta: {
-        "ilo/domain": "mail",
-        "ilo/policy": "approved_rule",
-        "ilo/stage": "commit",
+        "nohmi/domain": "mail",
+        "nohmi/policy": "approved_rule",
+        "nohmi/stage": "commit",
       },
       annotations: {
         destructiveHint: false,
@@ -2985,7 +2993,7 @@ describe("Personal OS MCP server", () => {
     expect(response).toMatchObject({
       isError: true,
       structuredContent: {
-        _ilo: { domain: "finances", policy: "approved_rule", stage: "commit" },
+        _nohmi: { domain: "finances", policy: "approved_rule", stage: "commit" },
         error: expectedError,
       },
     });
@@ -3040,7 +3048,7 @@ describe("Personal OS MCP server", () => {
     expect(api.syncFinanceAccount).toHaveBeenCalledTimes(3);
     const syncText = response.content.find((block) => block.type === "text");
     expect(syncText?.type).toBe("text");
-    const { _ilo: syncMetadata, ...syncPayload } = response.structuredContent as Record<
+    const { _nohmi: syncMetadata, ...syncPayload } = response.structuredContent as Record<
       string,
       unknown
     >;

@@ -12,7 +12,12 @@ const { transformSync } = require(
   require.resolve("@babel/core", { paths: [require.resolve("expo/package.json")] }),
 );
 const importMetaEnv = require("./import-meta-env.cjs");
-const { createResolveRequest, isSingleton, rewriteSpecifier } = require("./resolve.cjs");
+const {
+  createResolveRequest,
+  isSingleton,
+  rewriteSpecifier,
+  webBuildFor,
+} = require("./resolve.cjs");
 const { createDevProxyMiddleware, proxyTargets, upstreamFor } = require("./dev-proxy.cjs");
 
 const workspace = resolve(import.meta.dirname, "../../..");
@@ -94,6 +99,49 @@ test("React resolves once from the Expo project", () => {
   ]);
 });
 
+test("web exports take builds that survive tree shaking", () => {
+  const store = "/repo/node_modules/.pnpm/d3-time-format@4.1.0/node_modules/d3-time-format";
+  assert.equal(
+    webBuildFor("d3-time-format", `${store}/src/index.js`),
+    `${store}/dist/d3-time-format.js`,
+  );
+  assert.equal(
+    webBuildFor("d3-format", "/r/node_modules/d3-format/src/index.js"),
+    "/r/node_modules/d3-format/dist/d3-format.js",
+  );
+  assert.equal(webBuildFor("d3-scale", "/r/node_modules/d3-scale/src/index.js"), null);
+  assert.equal(webBuildFor("d3-format", "/r/node_modules/d3-format/src/defaultLocale.js"), null);
+  const zod = "/r/node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4";
+  const locales = webBuildFor("../locales/index.js", `${zod}/locales/index.js`);
+  assert.equal(locales, join(import.meta.dirname, "zod-locales.js"));
+  assert.equal(webBuildFor("../locales/en.js", `${zod}/locales/en.js`), null);
+
+  // Only web resolutions are replaced, and the English-only locale module resolves zod itself.
+  const resolveRequest = createResolveRequest();
+  const calls = [];
+  const context = (originModulePath, filePath) => ({
+    originModulePath,
+    resolveRequest: (next, name) => {
+      calls.push([next.originModulePath, name]);
+      return { type: "sourceFile", filePath };
+    },
+  });
+  const origin = `${zod}/classic/external.js`;
+  assert.deepEqual(
+    resolveRequest(context(origin, `${zod}/locales/index.js`), "../locales/index.js", "web"),
+    { type: "sourceFile", filePath: locales },
+  );
+  assert.deepEqual(
+    resolveRequest(context(origin, `${zod}/locales/index.js`), "../locales/index.js", "ios"),
+    { type: "sourceFile", filePath: `${zod}/locales/index.js` },
+  );
+  resolveRequest(context(locales, `${zod}/locales/en.js`), "zod/v4/locales/en.js", "web");
+  assert.deepEqual(calls.at(-1), [
+    join(workspace, "packages/domain/package.json"),
+    "zod/v4/locales/en.js",
+  ]);
+});
+
 test("Geist font URLs point at the synced public fonts", () => {
   assert.equal(
     rewriteGeistFontUrls(
@@ -102,6 +150,12 @@ test("Geist font URLs point at the synced public fonts", () => {
     'url("/fonts/geist/geist-latin-wght-normal.woff2") format("woff2")',
   );
   assert.equal(rewriteGeistFontUrls('url("/brand/x.svg")'), 'url("/brand/x.svg")');
+  assert.equal(
+    rewriteGeistFontUrls(
+      'url("../../node_modules/.pnpm/@fontsource+baskervville@5.3.0/node_modules/@fontsource/baskervville/files/baskervville-latin-400-italic.woff2")',
+    ),
+    'url("/fonts/baskervville/baskervville-latin-400-italic.woff2")',
+  );
 });
 
 test("the dev proxy selects the API and MCP upstreams like Vite", () => {

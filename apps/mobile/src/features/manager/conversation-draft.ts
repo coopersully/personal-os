@@ -1,5 +1,6 @@
 import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
 import { normalizeReplyCommand, type WeeklyReview } from "@personal-os/domain";
+import type { MailConversationTag } from "@personal-os/domain/texting";
 
 export type WeeklyKind = "tasks" | "reminders";
 export type WeeklyAnchor = { periodStart: string; kind: WeeklyKind; unfinished: number };
@@ -42,6 +43,7 @@ export function decisionPrefix(target: Pick<DecisionIdentity, "key" | "label"> |
     : "";
 }
 type Draft = {
+  conversation: MailConversationTag | null;
   text: string;
   detached: boolean;
   decision: DecisionIdentity | null;
@@ -49,7 +51,14 @@ type Draft = {
   attempt: { id: string; text: string; applied: boolean } | null;
 };
 function empty(): Draft {
-  return { text: "", detached: false, decision: null, weekly: [], attempt: null };
+  return {
+    conversation: null,
+    text: "",
+    detached: false,
+    decision: null,
+    weekly: [],
+    attempt: null,
+  };
 }
 // One in-memory draft for this signed-in client. Never retain decision callbacks or credentials.
 export function createManagerDraft() {
@@ -86,17 +95,28 @@ export function createManagerDraft() {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
+        attach(conversation: MailConversationTag | null) {
+          if (!valid() || busy || value.attempt) return false;
+          update({ ...value, conversation, decision: null, weekly: [], detached: true });
+          return true;
+        },
         link(decision: DecisionIdentity | null) {
           if (!valid() || busy || value.attempt) return;
-          update({ ...value, decision, detached: !decision, weekly: [] });
+          update({ ...value, conversation: null, decision, detached: !decision, weekly: [] });
         },
         change(text: string, decision: DecisionIdentity | null, weekly: WeeklyAnchor[]) {
           if (!valid() || busy) return;
           if (!text.trim()) {
-            update({ ...empty(), detached: value.detached, text });
+            update({
+              ...empty(),
+              conversation: value.conversation,
+              detached: value.detached,
+              text,
+            });
             return;
           }
           update({
+            conversation: value.conversation,
             text,
             detached: value.detached,
             decision: value.text.trim() ? value.decision : decision,
@@ -105,7 +125,7 @@ export function createManagerDraft() {
           });
         },
         begin(makeId: () => string) {
-          if (!valid() || busy || !value.text.trim()) return null;
+          if (!valid() || busy || (!value.text.trim() && !value.conversation)) return null;
           busy = true;
           const attempt = value.attempt ?? {
             id: makeId(),
@@ -130,4 +150,8 @@ export function createManagerDraft() {
   };
 }
 export const managerDraft = createManagerDraft();
-export const resetManagerDraft = managerDraft.clear;
+export const mailChatDraft = createManagerDraft();
+export const resetManagerDraft = () => {
+  managerDraft.clear();
+  mailChatDraft.clear();
+};

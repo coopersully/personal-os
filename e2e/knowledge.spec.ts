@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 
-const memoryRoute = "/settings?section=memory";
+const memoryRoute = "/settings?page=memory";
 const toast = (page: Page, message: string) =>
   page.locator("[data-sonner-toast]").getByText(message, { exact: true });
 
@@ -116,7 +116,7 @@ test("search and revision history use the real API, with bounded private downloa
   await page.getByLabel("Search memory", { exact: true }).fill(marker);
   await page.getByRole("button", { name: "Search", exact: true }).click();
   expect((await search).url()).not.toContain(marker);
-  await expect(page).toHaveURL(/\/settings\?section=memory$/);
+  await expect(page).toHaveURL(/\/settings\?page=memory$/);
   await expect(row).toBeVisible();
   await row.focus();
   await page.keyboard.press("Enter");

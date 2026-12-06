@@ -4,7 +4,8 @@ import { Text } from "react-native";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 
-export const tasksUpkeepKey = ["tasks", "upkeep"] as const;
+/** Owner-scoped, like every other read, so an account switch never shows another's agent. */
+export const tasksUpkeepKey = (owner: string | undefined) => ["tasks", owner, "upkeep"] as const;
 
 /** Whether a Tasks agent is registered: one active Tasks host. */
 export function tasksUpkeepInstalled(schedules: readonly AutomationHostSchedule[] | undefined) {
@@ -19,7 +20,7 @@ export function useTasksUpkeep(poll = false) {
   const { session, state } = useAuth();
   const signedIn = state.status === "signedIn";
   const query = useQuery({
-    queryKey: tasksUpkeepKey,
+    queryKey: tasksUpkeepKey(state.user?.id),
     queryFn: () => session.api().getTasksHostSetup(),
     enabled: signedIn,
     refetchInterval: poll ? 5000 : false,

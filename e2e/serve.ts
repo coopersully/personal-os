@@ -1,4 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
+import type { Server } from "node:http";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { createApiClient } from "@personal-os/api-client";
@@ -6,6 +7,7 @@ import { historicalMigrations } from "@personal-os/database/historical-migration
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { loadQaFixtures, qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
 import { createDatabaseClient, migrateDatabase } from "../packages/database/src/index.js";
+import { startExportHost } from "./export-host.js";
 import { completeFinanceSetupViaApi } from "./finance-setup-fixtures.js";
 import { prepareFinanceLegacyMigrationFixture } from "./finance-setup-legacy.js";
 
@@ -15,6 +17,7 @@ const root = resolve(import.meta.dirname, "..");
 const apiUrl = `http://127.0.0.1:${apiPort}`;
 let api: ChildProcess | undefined;
 let web: ChildProcess | undefined;
+let exportHost: Server | undefined;
 let postgres: StartedPostgreSqlContainer | undefined;
 let stopping = false;
 
@@ -53,6 +56,7 @@ async function cleanup(exitCode = 0): Promise<void> {
   if (stopping) return;
   stopping = true;
   web?.kill("SIGTERM");
+  exportHost?.close();
   api?.kill("SIGTERM");
   await postgres?.stop();
   process.exit(exitCode);
@@ -89,7 +93,7 @@ try {
     X_REDIRECT_URI: `${apiUrl}/v1/x-bookmarks/callback`,
     MIGRATIONS_DIR: resolve(root, "packages/database/migrations"),
     NODE_ENV: "test",
-    ...(renderer === "expo" ? { QA_FIXTURE_CLOCK: "true" } : {}),
+    ...(renderer !== "vite" ? { QA_FIXTURE_CLOCK: "true" } : {}),
     PORT: apiPort,
     REGISTRATION_MODE: "open",
   });
@@ -110,7 +114,38 @@ try {
     await human.login({ email: account.email, password: account.password });
     await completeFinanceSetupViaApi(human);
   }
-  if (renderer === "expo") {
+  if (renderer === "expo-export") {
+    // PERSONAL_OS_E2E_EXPORT_DIR reuses an existing export; it must have been built for webUrl.
+    const prebuilt = process.env.PERSONAL_OS_E2E_EXPORT_DIR;
+    if (!prebuilt) {
+      await promisify(execFile)(
+        "pnpm",
+        ["--filter", "@personal-os/mobile", "export:web", "--clear"],
+        {
+          cwd: root,
+          env: {
+            ...process.env,
+            CI: "1",
+            EXPO_NO_DOTENV: "1",
+            EXPO_NO_TELEMETRY: "1",
+            EXPO_OFFLINE: "1",
+            // Same-origin browser API (window.location.origin), as in the Vite suite.
+            EXPO_PUBLIC_API_BASE_URL: "",
+            EXPO_PUBLIC_API_URL: webUrl,
+            EXPO_PUBLIC_APP_URL: webUrl,
+            NODE_ENV: "production",
+          },
+          maxBuffer: 64 * 1024 * 1024,
+        },
+      );
+    }
+    exportHost = await startExportHost({
+      apiTarget: apiUrl,
+      host: "127.0.0.1",
+      port: Number(webPort),
+      root: prebuilt ? resolve(prebuilt) : resolve(root, "apps/mobile/dist"),
+    });
+  } else if (renderer === "expo") {
     web = start(
       "pnpm",
       [

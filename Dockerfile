@@ -14,8 +14,10 @@ COPY packages/ui/package.json packages/ui/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/desktop/package.json apps/desktop/package.json
 COPY packages/api-client/package.json packages/api-client/package.json
+COPY packages/client-features/package.json packages/client-features/package.json
 COPY packages/connectors/package.json packages/connectors/package.json
 COPY packages/database/package.json packages/database/package.json
+COPY packages/design-tokens/package.json packages/design-tokens/package.json
 COPY packages/domain/package.json packages/domain/package.json
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
 

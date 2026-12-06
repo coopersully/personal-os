@@ -1,3 +1,4 @@
+import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
 import { EmptyState } from "@personal-os/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { TaskContainersPage } from "./containers-page";
 import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
+import { useTaskQueryScope } from "./task-query";
 import {
   availableActions,
   itemKey,
@@ -180,10 +182,16 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   const requestedItem = items.find(
     (item) => item.record.id === (item.kind === "task" ? requestedTaskId : requestedReminderId),
   );
+  const taskScope = useTaskQueryScope();
+  const requestedTaskOptions = taskDetailQueryOptions({
+    client: api,
+    currentScope: taskScope.currentScope,
+    scope: taskScope.scope,
+    taskId: requestedTaskId,
+  });
   const requestedTask = useQuery({
-    queryKey: ["tasks", "inspect", requestedTaskId],
-    queryFn: () => api.getTask(requestedTaskId as string),
-    enabled: Boolean(requestedTaskId && itemsQuery.isSuccess && !requestedItem),
+    ...requestedTaskOptions,
+    enabled: requestedTaskOptions.enabled && itemsQuery.isSuccess && !requestedItem,
   });
   const requestedReminder = useQuery({
     queryKey: ["reminders", "inspect", requestedReminderId],

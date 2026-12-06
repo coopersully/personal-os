@@ -1,4 +1,5 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
+import type { ClientTransport } from "@personal-os/client-features/session";
 import type { LoginInput, User } from "@personal-os/domain";
 
 export interface SessionStorage {
@@ -70,6 +71,16 @@ export function createSession(options: {
     options.onChange({ status: "signedOut", user: null });
     await options.storage.write(null);
   };
+  // Requests bound to one human session; a replaced or rejected session cannot answer them.
+  const owned =
+    (ownerToken: string): typeof fetch =>
+    async (input, init) => {
+      if (token !== ownerToken) throw new Error("Your session changed. Please try again.");
+      const response = await transport(input, init);
+      if (token !== ownerToken) throw new Error("Your session changed. Please try again.");
+      if (response.status === 401) await signedOut();
+      return response;
+    };
   const exclusive = async (action: () => Promise<void>) => {
     if (busy) throw new Error("A session operation is already in progress.");
     busy = true;
@@ -94,14 +105,26 @@ export function createSession(options: {
       return createApiClient({
         baseUrl: origin,
         sessionToken: ownerToken,
-        fetch: async (input, init) => {
-          if (token !== ownerToken) throw new Error("Your session changed. Please try again.");
-          const response = await transport(input, init);
-          if (token !== ownerToken) throw new Error("Your session changed. Please try again.");
-          if (response.status === 401) await signedOut();
-          return response;
-        },
+        fetch: owned(ownerToken),
       });
+    },
+    /**
+     * The iPhone secure-session transport for shared features: attaches this Keychain
+     * session, omits cookies, and refuses to run once the session is replaced.
+     */
+    transport: (): ClientTransport => {
+      const ownerToken = token;
+      if (!ownerToken) throw new Error("Sign in to continue.");
+      const send = owned(ownerToken);
+      return {
+        kind: "secure-session",
+        origin,
+        fetch: (input, init) => {
+          const headers = new Headers(init?.headers);
+          headers.set("authorization", `Session ${ownerToken}`);
+          return send(input, { ...init, headers });
+        },
+      };
     },
     restore: () =>
       busy

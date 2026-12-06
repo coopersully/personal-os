@@ -18,6 +18,7 @@ import { useAuth } from "../auth/context";
 import { upcomingScope } from "../finances/presentation";
 import { spendingRange } from "../finances/spending-math";
 import { actOnItem, useTaskAction } from "../tasks/data";
+import { useTaskCompletion } from "../tasks/task-completion";
 
 export function useTodayData() {
   const { session, state } = useAuth();
@@ -96,8 +97,11 @@ export function useTodayData() {
       api.listTaskWorkspace({ view: "today", status: "open", due: "overdue", limit: 1 }),
   });
   const taskAction = useTaskAction();
-  const complete = (item: TaskWorkspaceItem) =>
-    taskAction.run(
+  const taskCompletion = useTaskCompletion({ origin: { view: "today" } });
+  const complete = (item: TaskWorkspaceItem) => {
+    // Tasks use the shared completion contract; reminders and read-only rows keep the guarded path.
+    if (item.kind === "task" && !item.readOnly) return taskCompletion.complete(item.record);
+    return taskAction.run(
       "Completing item…",
       async () => {
         await actOnItem(api, item, "complete");
@@ -107,6 +111,7 @@ export function useTodayData() {
       undefined,
       () => ({ message: "Item completed" }),
     );
+  };
   function readSpending(period: "month" | "week") {
     if (!range || !timezone) throw new Error("Timezone missing");
     const scope = {
@@ -284,7 +289,7 @@ export function useTodayData() {
     saveWeeklyPreference: (weeklyReviewEnabled: boolean) => savePreference({ weeklyReviewEnabled }),
     savingCard,
     complete,
-    completing: taskAction.pending,
+    completing: taskAction.pending || taskCompletion.pending,
     owner,
     timezone,
     now,

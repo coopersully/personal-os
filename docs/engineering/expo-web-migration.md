@@ -7,6 +7,95 @@ what ships; this page does not change any deployment.
 
 Execution tracking uses [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation).
 
+The approved migration scope covers web/PWA, iPhone and macOS. The Windows build, native Android and dedicated iPad app are deferred. Offline scope covers the shell and retry, existing device queues and online confirmation for consequential writes. The [target architecture and epic plan](../implementation/specs/2026-12-05-target-architecture-and-migration.md) maps that scope to delivery tasks and release gates.
+
+The [route and artifact inventory](expo-route-inventory.md) (NOH-141, taken at `663f3da6`) lists every
+path, query and fragment shape with its owning package and verification case. The matrix below
+stays the short guide to which screen to edit.
+
+## Today to task detail and sign-in return trace
+
+Recorded for the task destination work (NOH-173) at `663f3da6`. Paths are relative to the repository root.
+
+**Expo web, signed in.**
+
+1. Today opens a row with `router.push({ pathname: "/task-editor", params: { id, kind, readOnly } })` (`apps/mobile/src/features/briefing/today.tsx:178-184`). List rows use the same call with an added `deleted` flag (`apps/mobile/src/features/tasks/task-list.tsx:293-303`); search, weekly check-in and the iPhone notification handler also target it (`features/search/destinations.ts:59-61`, `features/briefing/weekly-check-in.tsx:37`, `features/notifications/provider.ios.tsx:177`).
+2. The URL is `/task-editor?id=<id>&kind=task|reminder&readOnly=0|1[&deleted=0|1]`, with no fragment. Expo owns it by exact path (`apps/mobile/src/app/_layout.web.tsx:55`, checked in `owns` at lines 110-111), not by a guard function.
+3. The shell adopts the history entry into the Expo navigator without a reload (`apps/web/src/components/expo-workspace.tsx:36-55`, calling `enter` at `_layout.web.tsx:118`). Back returns to Today; `e2e/expo-workstation.spec.ts:79-82` asserts the URL and the return.
+
+**Signed out or expired session on that URL.**
+
+4. The shell gates run before Expo ownership is consulted. `AppContent` redirects any non-auth path to `/login?next=<encodeURIComponent(pathname + search + hash)>` (`apps/web/src/app.tsx:636-642`).
+5. The sign-in screen keeps `next` across login, sign-up and recovery (`app.tsx:861-868`) and shows the destination chip (`apps/web/src/features/public-site/login-destination.tsx:14-31`; the label reads "Task Editor").
+6. After login the session query resolves and `app.tsx:645-647` navigates to `authenticationDestination(search)`. That function accepts only a same-origin local path, returns `pathname + search + hash`, and falls back to `/today` for `//`, backslashes, control characters, `/` and auth paths (`apps/web/src/features/public-site/auth-navigation.ts:8-27`).
+7. The restored `/task-editor?…` repeats hop 2, so Expo opens the same task. No test covers hops 4 to 7 for this path: `app.test.tsx:1975-1985` proves the return only for `/settings?page=security`, and `app-tests/web-layout.test.tsx` never asserts `owns("/task-editor", …)`.
+
+**Legacy aliases of the same destination.**
+
+- `/tasks?task=<id>` and `/reminders?reminder=<id>` are the canonical web record links. The Expo Tasks guard accepts them (`apps/mobile/src/features/tasks/web-route.ts:11-24`), server search emits them (`apps/api/src/workspace-search/sources.ts:51`), and the iPhone association file claims them (`apps/web/public/.well-known/apple-app-site-association`). The iPhone maps them to `/task-editor?id=<id>&kind=…` (`apps/mobile/src/features/links/parse.ts:22-28`, `:74-83`), queues the link (`links/intent.ts:10-16`, `links/pending.ts:14-24`) and opens it after sign-in (`links/opener.tsx:19-32`).
+- `readOnly` and `deleted` exist only on `/task-editor`. The iPhone link mapper reads one record parameter and discards the rest (`parse.ts:82`), so no external alias carries them.
+- On the Vite release `/task-editor` has no route, so it reaches the workspace wildcard and redirects to `/today` (`apps/web/src/app.tsx:1900`). A sign-in return to this URL therefore loses the task on any Vite-served build. Vite Today opens the task in an in-memory editor with no URL at all (`app.tsx:2847`).
+
+The destination contract must keep `/task-editor?id&kind[&readOnly&deleted]`, `/tasks?task=<id>` and `/reminders?reminder=<id>` round-tripping through sign-in, and must decide what the Vite-served and Expo-served hosts do with each.
+
+## Navigation destinations and dispatch
+
+NOH-145 (package 05) publishes one typed destination per route family in
+`@personal-os/client-features/navigation`, built on the Tasks pilot contract
+(`packages/client-features/src/tasks/destination.ts`). `parseDestination` returns one of three
+results. **Valid** gives a typed destination and its canonical href. **Invalid** gives a defined
+recovery (the family root and a Sonner notice). **Unmodeled** means the path or a key is outside
+the contract, so the URL stays as written and the compatibility renderer keeps it.
+`resolveNavigation` applies the same rules in both router adapters:
+[React Router](../../apps/web/src/navigation/destinations.ts) and
+[Expo Router](../../apps/mobile/src/navigation/destinations.ts). It rewrites legacy shapes to
+canonical form, keeping the fragment. Expo screen addresses such as `/task-editor` stay on the
+Expo host. On the Vite host they redirect to the canonical `/tasks?…` path, which fixes the
+sign-in return loss in the trace above. A record link that also carries view state, such as
+`/tasks?view=today&task=<id>`, is kept as written.
+
+[`apps/mobile/src/navigation/dispatch.ts`](../../apps/mobile/src/navigation/dispatch.ts) is the
+single dispatch point. `owns(path, search)` combines the exact-path allowlist with the four
+feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
+`owns`. To switch a route, edit this module, its inventory row and its parity case together.
+
+Parameter round-trip matrix. Every row is a test in
+[`destination.test.ts`](../../packages/client-features/src/navigation/destination.test.ts), and the
+dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigation/dispatch.test.ts).
+
+| Family | Canonical (parse → serialize is identical) | Legacy → canonical | Invalid → recovery | Server link and Expo dispatch |
+| --- | --- | --- | --- | --- |
+| Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **kept on web** because Expo has no archived-container view |
+| Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **kept on web** because the guard rejects `follow`. Calendar can switch it in `owns` |
+| Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
+| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): canonical, **kept on web** in the browser; iPhone opens `/finance-transaction` |
+| Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
+| Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
+| Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |
+
+Sign-in return: `navigationReturnTarget` keeps `authenticationDestination`'s safety rules, and
+the web adapter test checks they agree. It returns typed destinations in canonical form with
+their fragment, invalid ones as their recovery, and unmodeled or view-state forms exactly as
+written. `staleDestinationRecovery` sends a 403, 404 or 410 record to the same view without the
+record, with a notice.
+
+## Tasks pilot
+
+Today → open task → complete → return (NOH-146) runs on both clients against
+`@personal-os/client-features/tasks`. Genuinely shared: the destination parser and return/stale
+recovery (`parseTaskDestination`, `taskDestinationReturnHref`, `staleTaskDestinationRecovery`),
+the scoped read and completion command with reread reconciliation (`completeTaskCommand`,
+`reconcileTaskCompletion`), the cache plan, and the row tokens. Each app still owns a thin
+`useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`,
+`apps/web/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
+guards against a replaced account and remembers an unknown result so the next attempt rereads
+first; the outcome-to-copy mapping is duplicated and is the next candidate to lift. Platform-specific:
+the Expo ten-second Undo and Today query keys, Expo Router's back-or-replace exit
+(`editor-return.ts`), the Expo editor's load-failure recovery, keyboard focus return (row refs and
+`useFocusEffect` on Expo web; `focus-return.ts` with the dialog's `onCloseAutoFocus` on Vite web),
+and the Vite dialog, which edits an in-memory record and therefore meets a deleted task at
+completion (`missing`) rather than at load.
+
 ## Browser route and release matrix
 
 Use this table when choosing which screen to edit. **Local** means the browser opened from
@@ -103,6 +192,50 @@ independent browser sessions, pins a
 dashboard card, opens a task from Today and returns, and records a decision deferral
 through the real API. The test has no Claude dependency. `pnpm test:e2e` continues
 to use the shipping web renderer.
+
+### Export host for browser acceptance
+
+`PERSONAL_OS_E2E_RENDERER=expo-export` runs Playwright against the static Expo web export
+instead of Vite or Metro. `e2e/serve.ts` starts the same PostgreSQL container, migrated
+archive, API and seeded QA accounts as the Vite suite, runs `export:web --clear` into
+`apps/mobile/dist`, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184`
+(API on 8807). Docker is required. The renderer-neutral journey is
+`e2e/release-host-journey.spec.ts`: sign in, open Today, load and reload
+`/settings?page=security` directly, then log out and confirm the session is gone.
+
+```sh
+pnpm exec playwright test e2e/release-host-journey.spec.ts             # Vite
+PERSONAL_OS_E2E_RENDERER=expo-export \
+  pnpm exec playwright test e2e/release-host-journey.spec.ts           # Expo export
+```
+
+Set `PERSONAL_OS_E2E_EXPORT_DIR=<dir>` to serve an existing export without rebuilding.
+That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` set
+to the harness origin. Any other spec can run with the same variable. Specs that branch on
+`renderer !== "vite"` treat the export like Metro.
+
+The host mirrors `deploy/nginx.conf` behind `deploy/mac-mini/gateway.conf`. HTML and
+unknown paths return `index.html` with `Cache-Control: no-cache`. `/assets/`, `/skills/`
+and `/_expo/` files are `public, max-age=31536000, immutable`, and a missing file there is
+a real 404. MIME types come from the nginx 1.29 image, so `.js` is
+`application/javascript` and `.webmanifest`/`.ttf` are `application/octet-stream`. The
+apple-app-site-association file is JSON, `/health/live` is answered locally, and responses
+carry the gateway's `nosniff` and `no-referrer` headers. A spec test asserts these rules.
+
+Deliberate differences from production, for the performance and public delivery work:
+
+- `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
+  calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
+- Production nginx has no `/_expo/` location. Missing hashed bundles there would return the
+  HTML shell. Add an immutable `try_files $uri =404` location before shipping the export.
+- Every production location sets `add_header`, which replaces the server-level list.
+  `Permissions-Policy` is therefore never sent, and the harness omits it too.
+- No TLS, HSTS, compression, ETag or Cloudflare edge. Transfer and timing figures from this
+  host are not production figures.
+- The export has no generated public documents (`/privacy/`, `/docs/…`) or agent skill
+  files. Those remain Vite-owned, so public-documentation specs cannot pass on this host yet.
+- The export registers its service worker. Each Playwright test uses a fresh context, so
+  no worker or cache carries over between tests.
 
 ## Remaining phases
 

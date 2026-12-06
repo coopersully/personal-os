@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
 import {
   attentionItems,
   auditEvents,
@@ -240,6 +241,8 @@ describe.sequential("mail service", () => {
       [legacyRuleId],
     );
     await migrateDatabase(database.db, migrationsFolder);
+    // Adopt the schema baseline and apply the active migrations after it.
+    await migrateDatabase(database.db, resolve(process.cwd(), "packages/database/migrations"));
     const [enabled, disabled] = await database.db
       .insert(calendarAccounts)
       .values([

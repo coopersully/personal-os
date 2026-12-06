@@ -48,7 +48,7 @@
     "test:desktop-release": "node --test apps/desktop/scripts/*.test.mjs",
     "test:expo-web-host": "node --test apps/mobile/web-host/*.test.mjs",
     "format:check": "biome format .",
-    "test:expo-routes": "vitest run apps/mobile/src/features/tasks/web-route.test.ts apps/mobile/src/features/mail/web-route.test.ts apps/mobile/src/features/calendar/web-route.test.ts apps/mobile/src/features/finances/web-route.test.ts apps/mobile/src/app-tests/web-layout.test.tsx"
+    "test:expo-routes": "vitest run apps/mobile/src/features/tasks/web-route.test.ts apps/mobile/src/features/mail/web-route.test.ts apps/mobile/src/features/calendar/web-route.test.ts apps/mobile/src/features/finances/web-route.test.ts apps/mobile/src/app-tests/web-layout.test.tsx apps/mobile/src/navigation/dispatch.test.ts packages/client-features/src/navigation/destination.test.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.3",

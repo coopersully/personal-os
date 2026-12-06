@@ -3,9 +3,11 @@ import { expect, it } from "vitest";
 import {
   clockParam,
   gridTitle,
+  localDaysBetween,
   minLaneWidth,
   overflowChipWidth,
   placeTimelineEvents,
+  shiftedEventTimes,
   withPendingMove,
 } from "./grid-logic";
 import type { DayEventLayout } from "./logic";
@@ -95,4 +97,29 @@ it("keeps equal side-by-side lanes when every lane fits, as on the web grid and 
   const apart = placeTimelineEvents([lane("a", 0, 1, 60, 120), ...five], 115);
   expect(apart.placed[0]).toMatchObject({ left: 0, width: 115 });
   expect(apart.chips).toHaveLength(1);
+});
+
+it("moves an event from 11 PM Monday to 1 AM Tuesday from its real start, across midnight", () => {
+  // Monday, November 16, 11 PM to Tuesday 1 AM in Chicago (UTC-6).
+  const late = { startsAt: "2026-11-17T05:00:00.000Z", endsAt: "2026-11-17T07:00:00.000Z" };
+  const zone = "America/Chicago";
+  expect(shiftedEventTimes(late, zone, 0, 15)).toEqual({
+    startsAt: "2026-11-17T05:15:00.000Z",
+    endsAt: "2026-11-17T07:15:00.000Z",
+  });
+  expect(shiftedEventTimes(late, zone, 1, 0)).toEqual({
+    startsAt: "2026-11-18T05:00:00.000Z",
+    endsAt: "2026-11-18T07:00:00.000Z",
+  });
+  // An hour and a quarter later starts it after midnight, on Tuesday.
+  expect(shiftedEventTimes(late, zone, 0, 75)).toEqual({
+    startsAt: "2026-11-17T06:15:00.000Z",
+    endsAt: "2026-11-17T08:15:00.000Z",
+  });
+  expect(shiftedEventTimes(late, zone, 0, -15 * 93)).toEqual({
+    startsAt: "2026-11-16T05:45:00.000Z",
+    endsAt: "2026-11-16T07:45:00.000Z",
+  });
+  expect(localDaysBetween(d(2026, 11, 30), d(2026, 12, 2))).toBe(2);
+  expect(localDaysBetween(d(2026, 11, 17), d(2026, 11, 16))).toBe(-1);
 });

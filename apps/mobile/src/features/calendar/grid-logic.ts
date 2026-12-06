@@ -1,6 +1,8 @@
+import { calendarMovedTimes } from "@personal-os/client-features/calendar";
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
+import { addLocalDays, localDateAt } from "@personal-os/domain";
 import { canChangeEvent } from "./event-draft";
-import { type DayEventLayout, dayEvents } from "./logic";
+import { type DayEventLayout, dayEvents, localMinuteAt } from "./logic";
 
 /*
  * Pure pieces of the browser week and month grids (inventory I-4, step 3). The period math is
@@ -43,6 +45,31 @@ export function gridDayLabel(day: LocalDate) {
  */
 export function canMoveOnGrid(event: CalendarEvent, calendar: Calendar | undefined) {
   return !event.allDay && !event.recurrence.length && canChangeEvent(event, calendar);
+}
+
+/** Whole calendar days from one local date to another. */
+export function localDaysBetween(from: LocalDate, to: LocalDate) {
+  return Math.round(
+    (Date.UTC(to.year, to.month - 1, to.day) - Date.UTC(from.year, from.month - 1, from.day)) /
+      86_400_000,
+  );
+}
+
+/**
+ * The event's times after moving it by whole days and minutes of wall-clock time. The shift is
+ * applied to the event's real start, never to the part a day draws: a segment that continues
+ * from the day before starts at midnight on screen, but moving it moves the whole event.
+ */
+export function shiftedEventTimes(
+  event: Pick<CalendarEvent, "startsAt" | "endsAt">,
+  timeZone: string,
+  days: number,
+  minutes: number,
+): Pick<CalendarEvent, "startsAt" | "endsAt"> {
+  const start = new Date(event.startsAt);
+  const total = localMinuteAt(start, timeZone) + minutes;
+  const day = addLocalDays(localDateAt(start, timeZone), days + Math.floor(total / 1440));
+  return calendarMovedTimes(event, day, ((total % 1440) + 1440) % 1440, timeZone);
 }
 
 /** A move sent from the grid, drawn at its new time until the calendar is read again. */

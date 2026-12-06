@@ -13,7 +13,9 @@ import {
 } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
+  type EventWriteResult,
   useCalendarEvents,
+  useCalendarLayoutPreferences,
   useCalendarScope,
   useCalendars,
   useEventWrites,
@@ -64,6 +66,7 @@ export function BrowserCalendarGrid({
   const { timeZone } = useCalendarScope();
   const today = useToday(timeZone);
   const weekStart = useWeekStart();
+  const layout = useCalendarLayoutPreferences();
   const anchor = browserCalendarDay(destination) ?? today;
   const days = useMemo(
     () =>
@@ -91,7 +94,7 @@ export function BrowserCalendarGrid({
         </button>
       </Frame>
     );
-  if (!anchor || !today || !days.length)
+  if (!anchor || !today || !days.length || !layout.ready)
     return (
       <Frame t={t}>
         <p role="progressbar" aria-label="Loading calendar" style={{ color: t.secondary }}>
@@ -117,7 +120,25 @@ export function BrowserCalendarGrid({
     if (!canMoveOnGrid(event, calendarsById.get(event.calendarId))) return;
     if (times.startsAt === event.startsAt && times.endsAt === event.endsAt) return;
     setPending({ id: event.id, ...times });
-    const result = await writes.move(event, times);
+    // A confirmed Undo draws the event back at its first time until the calendar is read
+    // again, even when that read fails; an Undo that may or may not have landed draws what
+    // the calendar has. A refused Undo changed nothing, so the move stays drawn.
+    const undone = (result: EventWriteResult<CalendarEvent>) =>
+      setPending((current) =>
+        current?.id !== event.id
+          ? current
+          : result.ok
+            ? {
+                id: event.id,
+                startsAt: event.startsAt,
+                endsAt: event.endsAt,
+                settledAt: Date.now(),
+              }
+            : result.reason === "rejected"
+              ? current
+              : null,
+      );
+    const result = await writes.move(event, times, undone);
     // A refused or unconfirmed move goes back to what the calendar has; a confirmed one stays
     // at its new time until the calendar is read again.
     setPending((current) =>
@@ -129,6 +150,8 @@ export function BrowserCalendarGrid({
     const target = event.target as HTMLElement;
     if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) return;
+    // Keys inside a dialog, such as the Calendars picker or a "+N" list, belong to it.
+    if (target.closest?.('[role="dialog"], [aria-modal="true"]')) return;
     const next = viewKeys[event.key];
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -269,7 +292,7 @@ export function BrowserCalendarGrid({
           loading={events.isPlaceholderData}
           timeZone={timeZone}
           calendars={calendarsById}
-          follow={destination.follow !== false}
+          follow={destination.follow ?? layout.autoFollowToday}
           showDay={(day) => go({ view: "day", day })}
           create={create}
           move={move}

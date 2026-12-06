@@ -26,6 +26,7 @@ import { createRendererSession } from "../features/auth/renderer-session";
 import { ManagerConversation } from "../features/manager/conversation";
 import { resetManagerDraft } from "../features/manager/conversation-draft";
 import { ManagerPaneVisibility } from "../features/manager/pane-visibility";
+import { followWorkspaceSettingsChanges } from "../features/settings/settings-changes.web";
 import { createMobileQueryClient } from "../features/tasks/data";
 import { dispatch, expoAlias, expoHref, owns } from "../navigation/dispatch";
 import { WebWorkspaceActive, WebWorkspaceSlot } from "../navigation/web-workspace-slot";
@@ -66,6 +67,7 @@ function BrowserAccount({
     if (confirmed) scope.confirm(confirmed);
     return () => void scope.signOut();
   }, [scope, accountId, transport.origin]);
+  useEffect(() => followWorkspaceSettingsChanges(client), [client]);
   useEffect(() => {
     // An entry link that could not open recovers before sign-in; say so once the account's
     // toaster is mounted.

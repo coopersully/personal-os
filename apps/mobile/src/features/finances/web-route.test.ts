@@ -1,24 +1,42 @@
 import { expect, it } from "vitest";
 import { isExpoFinanceRoute } from "./web-route";
 
+const id = "10000000-0000-4000-8000-000000000001";
+
 it("keeps Finance's specialist and supported detail views on Expo", () => {
   for (const [path, query] of [
     ["/finances", ""],
     ["/finances/chat", ""],
+    ["/finances/chat", `?message=${id}`],
     ["/finances/accounts", "?accountSearch=cash"],
     ["/finances/plan", "?view=Cash+flow"],
+    ["/finances/plan", "?view=Wealth"],
     ["/finances/spending", "?period=month&mode=Transactions"],
+    ["/finances/spending", "?period=custom&mode=Summary"],
+    ["/finances/assistant", ""],
+    ["/finances/assistant", "?view=Activity"],
+    ["/finances/assistant", `?view=Conversation&transactionId=${id}`],
+    ["/finances/transactions", `?transactionId=${id}`],
   ] as const)
-    expect(isExpoFinanceRoute(path, query)).toBe(true);
+    expect(isExpoFinanceRoute(path, query), `${path}${query}`).toBe(true);
 });
 it("preserves recovery, reference, bulk, and expanded browser views", () => {
   for (const [path, query] of [
     ["/finances/chat", "?message=abc"],
+    ["/finances/chat", `?message=${id}&message=${id}`],
     ["/finances", "?review=open"],
     ["/finances/plan", "?financeTask=approve"],
     ["/finances/spending", "?period=year"],
+    ["/finances/spending", "?period=week&period=month"],
     ["/finances/accounts", "?layout=expanded"],
+    ["/finances/assistant", "?view=Settings"],
+    ["/finances/assistant", "?transactionId=nope"],
+    // The ledger, its filters and its tools stay with the compatibility renderer.
     ["/finances/transactions", ""],
+    ["/finances/transactions", "?transactionId=nope"],
+    ["/finances/transactions", `?transactionId=${id}&layout=expanded`],
+    ["/finances/transactions", `?transactionId=${id}&transactionId=${id}`],
+    ["/finances/transactions", "?import=1"],
   ] as const)
-    expect(isExpoFinanceRoute(path, query)).toBe(false);
+    expect(isExpoFinanceRoute(path, query), `${path}${query}`).toBe(false);
 });

@@ -31,7 +31,10 @@ export function isExpoTaskRoute(pathname: string, search: string | URLSearchPara
   if (pathname !== "/tasks" && pathname !== "/reminders") return false;
   const p = canonicalWorkspaceParams(new URLSearchParams(search), pathname === "/reminders");
   if ([...p.keys()].some((k) => !keys.has(k))) return false;
-  if (p.has("archive") && p.get("archive") !== "all") return false;
+  const archive = p.get("archive");
+  if (archive === "list" || archive === "project") {
+    if (pathname !== "/tasks" || !archivedContainerShape(p, archive)) return false;
+  } else if (p.has("archive") && archive !== "all") return false;
   if (["lists", "projects"].includes(p.get("view") ?? "") || p.get("archive") === "all")
     return (
       ["all", "active", "archived", "completed", "cancelled"].includes(
@@ -55,6 +58,19 @@ export function isExpoTaskRoute(pathname: string, search: string | URLSearchPara
   return taskWorkspaceQuerySchema.safeParse(workspaceQuery(p)).success;
 }
 
+/**
+ * An archived List, or an archived or finished Project, read-only (`taskDirectoryRecordPath`,
+ * workspace search links D-2): `?archive=list&list=<id>` or `?archive=project&project=<id>`.
+ * It takes the container's filters, search and a selected `task`; a view, a reminder, a
+ * directory key or a repeated key stays with the compatibility renderer.
+ */
+function archivedContainerShape(p: URLSearchParams, archive: "list" | "project") {
+  const excluded = ["view", "reminder", "from", "containerStatus", "containerSort"];
+  if (archive === "list") excluded.push("project");
+  if (!p.has(archive) || excluded.some((key) => p.has(key))) return false;
+  return [...new Set(p.keys())].every((key) => p.getAll(key).length === 1);
+}
+
 function taskDestination(pathname: string, params: URLSearchParams) {
   const parsed = parseTaskDestination(`${pathname}?${params}`);
   return parsed.status === "valid" ? parsed.destination : null;
@@ -74,12 +90,16 @@ export function detailScope(pathname: string, search: string) {
       : view === "lists" || view === "projects"
         ? view
         : null;
+  const archive = params.get("archive");
+  const archived: "list" | "project" | null =
+    archive === "list" || archive === "project" ? archive : null;
   const query = workspaceQuery(params);
   return {
     params,
     selected,
     kind,
     directory,
+    archived,
     view,
     project,
     list,

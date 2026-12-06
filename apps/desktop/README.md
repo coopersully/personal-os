@@ -49,6 +49,12 @@ pnpm --filter @personal-os/desktop exec tauri build --debug --bundles app --ci
 
 `pnpm verify` covers the shared web/API/domain/client product, coverage gates and desktop/mobile browser acceptance. The native checks separately compile Rust/Swift and the WidgetKit extension. CI runs these native checks on macOS and preserves Windows compilation.
 
+## Expo renderer candidate
+
+`pnpm --filter @personal-os/desktop build:expo-demo` packages the unchanged Tauri/Rust host and Swift companion with the Expo web export (`apps/mobile/dist`) instead of the Vite bundle. `src-tauri/tauri.expo-demo.conf.json` overrides only the product name, bundle identifier (`app.personal-os.desktop.expo-demo`), deep-link scheme (`personal-os-demo`) and frontend build; CSP, windows, private API use and the updater key come from the release configuration, which still embeds `apps/web/dist`. The build is an unsigned debug app with no notarization, updater archive or release upload. It needs a local API on the worktree's `LOCAL_WEB_PORT`, which seeds the debug host's first-run server.
+
+The export runs with `PERSONAL_OS_EXPO_DESKTOP=1`, so it contains no browser service worker, registration script or install manifest; the build fails if any appear. The renderer's Expo features use the `desktop-bridge` transport: requests cross Tauri IPC, the native host selects the server and attaches the Keychain session, and account caches are scoped by the server the host selected. `node --test apps/desktop/scripts/*.test.mjs` guards these invariants.
+
 ## Signed releases
 
 `pnpm --filter @personal-os/desktop bundle:dmg` runs `macos/scripts/release.sh`. Release CI supplies:

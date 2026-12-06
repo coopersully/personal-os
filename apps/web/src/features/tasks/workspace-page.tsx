@@ -26,8 +26,10 @@ import { formatMaterialDateTime } from "../../lib/date-format";
 import { invalidateMaterial } from "../../lib/material-queries";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { TaskContainersPage } from "./containers-page";
+import { rememberTaskFocusReturn } from "./focus-return";
 import { TasksPage as LegacyTasksPage, listAllTaskLists, listAllTaskProjects } from "./page";
 import { useTaskPresentationParams } from "./presentation-preferences";
+import { useTaskCompletion } from "./task-completion";
 import { useTaskQueryScope } from "./task-query";
 import {
   availableActions,
@@ -159,7 +161,34 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
       await invalidateMaterial(queryClient);
     },
   });
+  // One task's completion follows the shared contract from the container it is listed in;
+  // reminders, other actions and multi-select keep the bounded batch.
+  const completion = useTaskCompletion({
+    origin: global
+      ? { view: "tasks" }
+      : query.projectId
+        ? {
+            view: "project",
+            projectId: query.projectId,
+            ...(query.listId ? { listId: query.listId } : {}),
+          }
+        : query.listId
+          ? { view: "list", listId: query.listId }
+          : { view: "tasks" },
+  });
   const act = (selected: TaskWorkspaceItem[], action: WorkspaceAction) => {
+    const [single] = selected;
+    if (action === "complete" && selected.length === 1 && single?.kind === "task") {
+      setResult(null);
+      void completion.complete(single.record).then((outcome) => {
+        if (outcome?.kind === "completed")
+          setSelection((old) => ({
+            ...old,
+            keys: old.keys.filter((key) => key !== itemKey(single)),
+          }));
+      });
+      return;
+    }
     if (action === "trash") {
       setConfirmation(selected);
       return;
@@ -253,6 +282,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
   ]);
   const open = (item: TaskWorkspaceItem) => {
     opened.current = itemKey(item);
+    rememberTaskFocusReturn(itemKey(item));
     if (item.deletedAt || item.readOnly) {
       setPreview(item);
       return;
@@ -491,7 +521,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                     details={details}
                     selectionMode={selecting}
                     selected={selectedKeys.includes(itemKey(item))}
-                    disabled={batch.isPending}
+                    disabled={batch.isPending || completion.pending}
                     onOpen={() => open(item)}
                     onSelect={() => select(item)}
                     onAction={(action) => act([item], action)}

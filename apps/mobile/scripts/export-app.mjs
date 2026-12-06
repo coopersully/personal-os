@@ -8,6 +8,28 @@ import { syncWebPublic } from "./sync-web-public.mjs";
 
 const appRoot = resolve(import.meta.dirname, "..");
 const webHost = join(appRoot, "web-host");
+const shellFile =
+  /^\/(?:offline\.html|manifest\.webmanifest|register-pwa\.js|icon(?:-[\w-]+)?\.(?:png|svg)|favicon(?:-32\.png|\.ico)|apple-touch-icon\.png)$/;
+
+/**
+ * The files installed with the service worker: the offline page, manifest and icons, the Latin
+ * Geist faces, and the scripts and styles the exported HTML loads before any route. Route chunks,
+ * images and other export files are cached by the worker on first use instead.
+ */
+export function criticalExportFiles(html, files) {
+  const loaded = new Set(
+    [...html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="(\/_expo\/static\/[^"]+)"/g)].map(
+      (match) => match[1],
+    ),
+  );
+  return files.filter(
+    (path) =>
+      loaded.has(path) ||
+      shellFile.test(path) ||
+      /^\/fonts\/.+-latin-wght-(?:normal|italic)\.woff2$/.test(path),
+  );
+}
+
 export async function addExportPwa(output) {
   const manifestMarkup =
     '<link rel="manifest" href="/manifest.webmanifest"><script src="/register-pwa.js" defer></script>';
@@ -25,20 +47,31 @@ export async function addExportPwa(output) {
       (path) =>
         /^\/_expo\/static\/(css|js\/web)\/[^/]+\.(css|js)$/.test(path) ||
         /^\/(?:fonts|assets|brand)\/.+\.(?:png|webp|svg|ttf|woff2?)$/.test(path) ||
-        /^\/(?:offline\.html|manifest\.webmanifest|register-pwa\.js|icon(?:-[\w-]+)?\.(?:png|svg)|favicon(?:-32\.png|\.ico)|apple-touch-icon\.png)$/.test(
-          path,
-        ),
+        shellFile.test(path),
     )
     .sort();
   const worker = await readFile(join(webHost, "expo-service-worker.js"), "utf8");
   const hash = createHash("sha256").update(worker).update(html);
   for (const path of files) hash.update(path).update(await readFile(join(output, path)));
   const cacheName = `nohmi-expo-shell-${hash.digest("hex").slice(0, 20)}`;
+  const precache = criticalExportFiles(html, files);
   await writeFile(
     join(output, "expo-sw.js"),
-    `self.__NOHMI_EXPORT__ = ${JSON.stringify({ cacheName, files })};\n${worker}`,
+    `self.__NOHMI_EXPORT__ = ${JSON.stringify({ cacheName, files, precache })};\n${worker}`,
   );
   await writeFile(join(output, "index.html"), html.replace("</head>", `${manifestMarkup}</head>`));
+}
+
+/**
+ * A web-only export tree-shakes the production graph. Metro otherwise keeps every export of a
+ * package barrel, which shipped all of `simple-icons` (5.6 MiB) and `date-fns` to every web route.
+ * Exports that include iOS keep the default graph; either variable set explicitly wins.
+ */
+export function exportTreeShaking(args) {
+  const platforms = args.flatMap((arg, index) => (args[index - 1] === "--platform" ? [arg] : []));
+  return platforms.length > 0 && platforms.every((platform) => platform === "web")
+    ? { EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH: "1", EXPO_UNSTABLE_TREE_SHAKING: "1" }
+    : {};
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -48,6 +81,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const result = spawnSync(process.execPath, [cli, "export", ...args], {
     cwd: appRoot,
     stdio: "inherit",
+    env: { ...exportTreeShaking(args), ...process.env },
   });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);

@@ -11,6 +11,7 @@ import {
   publicDirectoryPaths,
   publicDocumentSlugs,
   resolveStaticResponse,
+  slashLocation,
 } from "./static-output.js";
 
 const files = [
@@ -84,6 +85,16 @@ describe("static delivery contract", () => {
       cacheControl: "no-cache",
       shell: false,
     });
+  });
+
+  it("keeps slash redirects on the request origin for encoded paths", () => {
+    expect(resolveStaticResponse("//docs", lookupIn(["//docs/index.html"]))).toEqual({
+      status: 301,
+      location: "/docs/",
+    });
+    expect(slashLocation("/docs")).toBe("/docs/");
+    expect(slashLocation("///evil.example/x")).toBe("/evil.example/x/");
+    expect(slashLocation("/a b/c")).toBe("/a%20b/c/");
   });
 
   it("gives app routes the shell but missing assets a real 404", () => {

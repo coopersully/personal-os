@@ -87,6 +87,15 @@ export function contentTypeFor(path: string): string {
   return nginxMimeTypes[suffix] ?? additionalMimeTypes[suffix] ?? "application/octet-stream";
 }
 
+/**
+ * The slash redirect for a decoded directory path, re-encoded with exactly one leading slash so
+ * a request such as `/%2Fdocs` (decoded `//docs`) can never yield a protocol-relative Location.
+ */
+export function slashLocation(pathname: string): string {
+  const segments = pathname.replace(/^\/+/, "").split("/").map(encodeURIComponent);
+  return `/${segments.join("/")}/`;
+}
+
 export type StaticEntry = "file" | "directory" | null;
 
 export type StaticResponse =
@@ -126,7 +135,7 @@ export function resolveStaticResponse(
   if (pathname.startsWith("/.well-known/")) return { status: 404 };
   if (entry === "directory") {
     // nginx `try_files $uri/` with `absolute_redirect off` sends a relative slash redirect.
-    if (!pathname.endsWith("/")) return { status: 301, location: `${pathname}/` };
+    if (!pathname.endsWith("/")) return { status: 301, location: slashLocation(pathname) };
     return file(`${pathname}index.html`, revalidateCacheControl);
   }
   if (extension(pathname)) return { status: 404 };

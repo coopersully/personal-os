@@ -255,6 +255,10 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     </Context.Provider>
   );
 }
+/** This iPhone's notification state, for setup flows that offer to turn it on. */
+export function useFinancePush() {
+  return useContext(Context);
+}
 export function FinancePushSettings() {
   const state = useContext(Context);
   if (!state) return null;

@@ -96,6 +96,23 @@ export function useTodayData() {
     queryFn: () =>
       api.listTaskWorkspace({ view: "today", status: "open", due: "overdue", limit: 1 }),
   });
+  /**
+   * What was checked off today, for the collapsed "done today" list. History reads newest first,
+   * so the items completed since local midnight are a prefix of this page.
+   */
+  const doneToday = useQuery({
+    ...common,
+    queryKey: ["today", owner, "tasks", "done", range?.from],
+    queryFn: async () => {
+      const page = await api.listTaskWorkspace({ view: "history", status: "completed", limit: 50 });
+      return page.items.filter(
+        (item) =>
+          !!start &&
+          !!item.record.completedAt &&
+          Date.parse(item.record.completedAt) >= Date.parse(start),
+      );
+    },
+  });
   const taskAction = useTaskAction();
   const taskCompletion = useTaskCompletion({ origin: { view: "today" } });
   const complete = (item: TaskWorkspaceItem) => {
@@ -105,7 +122,7 @@ export function useTodayData() {
       "Completing item…",
       async () => {
         await actOnItem(api, item, "complete");
-        await Promise.all([tasks.refetch(), overdue.refetch()]);
+        await Promise.all([tasks.refetch(), overdue.refetch(), doneToday.refetch()]);
       },
       undefined,
       undefined,
@@ -183,6 +200,7 @@ export function useTodayData() {
     board,
     goals,
     tasks,
+    doneToday,
     overdue,
     month,
     week,
@@ -296,6 +314,7 @@ export function useTodayData() {
     range,
     start,
     tasks,
+    doneToday,
     overdue,
     month,
     week,

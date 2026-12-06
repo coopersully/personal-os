@@ -55,7 +55,8 @@ vi.mock("../auth/context", () => ({
         updateTodayPreference: h.updatePreference,
         updateMorningTime: h.updateMorningTime,
         listGoals: h.read,
-        listTaskWorkspace: h.read,
+        listTaskWorkspace: (query: unknown) =>
+          h.read(query).then((page: object) => ({ items: [], ...page })),
         getFinanceSpending: h.read,
         getFinanceBudgetStatus: h.read,
         listFinanceRecurringOccurrences: h.read,
@@ -93,6 +94,9 @@ function Consumer() {
       >
         Open mail
       </button>
+      <output aria-label="Done today">
+        {data.doneToday.data?.map((item) => item.record.title).join(",")}
+      </output>
       <span>{data.loading ? "Loading" : "Loaded"}</span>
       <button type="button" onClick={() => void data.refresh()}>
         Refresh
@@ -157,7 +161,7 @@ it("refreshes on foreground, releases its listener, and does not query without a
   act(() => h.listener?.("inactive"));
   expect(h.read).not.toHaveBeenCalled();
   await act(async () => h.listener?.("active"));
-  expect(h.read).toHaveBeenCalledTimes(14);
+  expect(h.read).toHaveBeenCalledTimes(15);
   view.unmount();
   expect(h.remove).toHaveBeenCalledOnce();
   h.read.mockClear();
@@ -387,4 +391,22 @@ it("submits versioned card and review preferences and reloads after a stale morn
   expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("8");
   expect(screen.queryByText("Dashboard preference saved")).toBeNull();
   expect(screen.queryByText(/latest layout/)).toBeNull();
+});
+
+it("reads what was completed since local midnight for the done today list", async () => {
+  const completed = (title: string, completedAt: string) => ({
+    kind: "task",
+    record: { id: title, title, completedAt },
+  });
+  const today = new Date().toISOString();
+  const earlier = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  h.read.mockImplementation(async (query?: { view?: string }) =>
+    query?.view === "history"
+      ? { items: [completed("Pay rent", today), completed("Old chore", earlier)] }
+      : {},
+  );
+  mount();
+  await waitFor(() => expect(screen.getByLabelText("Done today")).toHaveTextContent("Pay rent"));
+  expect(screen.getByLabelText("Done today")).not.toHaveTextContent("Old chore");
+  expect(h.read).toHaveBeenCalledWith({ view: "history", status: "completed", limit: 50 });
 });

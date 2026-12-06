@@ -25,6 +25,7 @@ import { expectedAmount, financeLabel, formatLocalDate } from "../finances/prese
 import { MailReader } from "../mail/reader";
 import { TaskRow } from "../tasks/task-row";
 import { BriefCard, BriefText, GoalProgressCard } from "./brief-card";
+import { DailyChecklist } from "./daily-checklist";
 import { TodayCards } from "./dashboard-cards";
 import { useTodayData } from "./live-data";
 import { useTodaySky } from "./sky-context";
@@ -188,7 +189,14 @@ export default function TodayHome() {
     );
   const tasks = data.tasks.data?.items ?? [];
   taskKeys.current = tasks.map((item) => item.kind + item.record.id);
-  function checklistItem(item: TaskWorkspaceItem) {
+  const openTaskRecord = (item: TaskWorkspaceItem) =>
+    router.push(
+      taskEditorRoute(
+        { kind: item.kind, id: item.record.id, origin: { view: "today" } },
+        { readOnly: item.readOnly },
+      ),
+    );
+  function checklistItem(item: TaskWorkspaceItem, check: () => void) {
     const key = item.kind + item.record.id;
     return (
       <TaskRow
@@ -206,15 +214,10 @@ export default function TodayHome() {
         pending={data.completing}
         onOpen={() => {
           returnFocus.current = { key, index: taskKeys.current.indexOf(key) };
-          router.push(
-            taskEditorRoute(
-              { kind: item.kind, id: item.record.id, origin: { view: "today" } },
-              { readOnly: item.readOnly },
-            ),
-          );
+          openTaskRecord(item);
         }}
         onSelect={() => {}}
-        onComplete={() => void data.complete(item)}
+        onComplete={check}
       />
     );
   }
@@ -553,7 +556,12 @@ export default function TodayHome() {
               decisions: decisionsEmpty,
               schedule: !schedule.length && !calendarUnknown && !!data.events.data,
               mail: !mail.length && !mailUnknown && !!data.mail.data,
-              tasks: !tasks.length && !!data.tasks.data && !data.tasks.isError,
+              // A cleared checklist stays on Today; a day with nothing due hides as before.
+              tasks:
+                !tasks.length &&
+                !!data.tasks.data &&
+                !data.tasks.isError &&
+                !data.doneToday?.data?.length,
               goals:
                 !!data.goals?.data && !data.goals.data.some((goal) => goal.status === "active"),
               note: !data.board?.data?.composition.summaries.note,
@@ -613,12 +621,13 @@ export default function TodayHome() {
                 />
               ),
               tasks: (
-                <BriefCard
-                  title="Tasks & reminders"
-                  moreCount={Math.max(0, tasks.length - 3)}
-                  details={
-                    tasks.length > 3 ? <View>{tasks.slice(3).map(checklistItem)}</View> : undefined
-                  }
+                <DailyChecklist
+                  open={tasks}
+                  done={data.doneToday?.data ?? []}
+                  status={data.tasks.isError ? "error" : data.tasks.isPending ? "loading" : "ready"}
+                  renderRow={checklistItem}
+                  complete={data.complete}
+                  onOpenDone={openTaskRecord}
                   footer={
                     data.tasks.data?.nextCursor ? (
                       <Pressable
@@ -634,21 +643,7 @@ export default function TodayHome() {
                       </Pressable>
                     ) : undefined
                   }
-                >
-                  {tasks.length ? (
-                    tasks.slice(0, 3).map(checklistItem)
-                  ) : (
-                    <BriefText
-                      text={
-                        data.tasks.isError
-                          ? "Tasks unavailable."
-                          : data.tasks.isPending
-                            ? "Loading tasks…"
-                            : "No tasks due today."
-                      }
-                    />
-                  )}
-                </BriefCard>
+                />
               ),
               review: (
                 <BriefSection

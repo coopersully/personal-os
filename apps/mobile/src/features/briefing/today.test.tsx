@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   hero: vi.fn(),
   busy: false,
   skySource: "time",
+  feedback: vi.fn(),
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
@@ -47,6 +48,7 @@ vi.mock("react-native", async () => {
     ),
   };
 });
+vi.mock("./completion-feedback", () => ({ checkFeedback: h.feedback }));
 vi.mock("react-native-svg", () => ({ default: "svg", Circle: "circle" }));
 vi.mock("expo-router", () => ({
   router: { push: h.push },
@@ -719,4 +721,84 @@ it("returns browser keyboard focus to the Today row that opened a task, or the r
       screen.getByRole("button", { name: /Open task: Book dentist/ }),
     ),
   );
+});
+
+const taskItem = (id: string, title: string, completedAt: string | null = null) => ({
+  kind: "task",
+  readOnly: false,
+  relevantAt: null,
+  record: {
+    id,
+    title,
+    dueAt: null,
+    priority: "medium",
+    lifecycle: completedAt ? "completed" : "open",
+    completedAt,
+  },
+});
+
+it("checks an item off with a haptic, a sound and motion, and the item leaves the open list", async () => {
+  let settle: (value: unknown) => void = () => {};
+  const complete = vi.fn(() => new Promise((resolve) => (settle = resolve)));
+  h.data = {
+    ...data(),
+    complete,
+    tasks: query({ items: [taskItem("rent", "Pay rent"), taskItem("dentist", "Book dentist")] }),
+    doneToday: query([]),
+  };
+  const view = render(<TodayHome />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Pay rent" }));
+  // One haptic-and-sound confirmation per check.
+  expect(h.feedback).toHaveBeenCalledOnce();
+  expect(complete).toHaveBeenCalledWith(expect.objectContaining({ record: expect.anything() }));
+  // The row animates out at once and stays out while the write is in flight.
+  await waitFor(() => expect(screen.queryByText("Pay rent")).toBeNull());
+  expect(screen.getByText("Book dentist")).toBeVisible();
+
+  // The write failed (its Sonner toast says so) and the list still holds the item: it comes back.
+  settle(false);
+  await waitFor(() => expect(screen.getByText("Pay rent")).toBeVisible());
+
+  // A successful completion leaves the list for good; the reread no longer contains it.
+  h.data = {
+    ...h.data,
+    tasks: query({ items: [taskItem("dentist", "Book dentist")] }),
+    doneToday: query([taskItem("rent", "Pay rent", "2026-11-09T11:00:00Z")]),
+  };
+  view.rerender(<TodayHome />);
+  expect(screen.queryByText("Pay rent")).toBeNull();
+  // No result copy is written inline; completion feedback is the shared Sonner toast.
+  expect(screen.queryByText(/completed|Task done/i)).toBeNull();
+});
+
+it("shows a plain cleared state and keeps what was done today one tap away", () => {
+  h.data = {
+    ...data(),
+    tasks: query({ items: [], total: 0 }),
+    doneToday: query([
+      taskItem("rent", "Pay rent", "2026-11-09T11:00:00Z"),
+      { ...taskItem("call", "Call mom", "2026-11-09T10:00:00Z"), kind: "reminder" },
+    ]),
+  };
+  render(<TodayHome />);
+  expect(screen.getByRole("heading", { name: "Tasks & reminders" })).toBeVisible();
+  expect(screen.getByText("Nothing left for today.")).toBeVisible();
+  expect(screen.queryByText(/streak|behind|missed|overdue|keep it up|great job/i)).toBeNull();
+  // Collapsed by default.
+  const toggle = screen.getByRole("button", { name: "Done today, 2" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: "Open task: Pay rent" })).toBeNull();
+  fireEvent.click(toggle);
+  // Each done row opens the Tasks record itself rather than a copy.
+  fireEvent.click(screen.getByRole("button", { name: "Open reminder: Call mom" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { id: "call", kind: "reminder", from: "today", readOnly: "0" },
+  });
+});
+
+it("hides the checklist on a day with nothing due and nothing done, as other empty cards do", () => {
+  h.data = { ...data(), tasks: query({ items: [], total: 0 }), doneToday: query([]) };
+  render(<TodayHome />);
+  expect(screen.queryByRole("heading", { name: "Tasks & reminders" })).toBeNull();
 });

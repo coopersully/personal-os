@@ -190,3 +190,28 @@ export function FlatList<T>({
     </div>
   );
 }
+/** Animations finish at once, so tests see each animation's end state. */
+class AnimatedValue {
+  constructor(public value: number) {}
+  setValue(value: number) {
+    this.value = value;
+  }
+  interpolate() {
+    return this;
+  }
+}
+export const Animated = {
+  View,
+  Value: AnimatedValue,
+  timing: (value: AnimatedValue, config: { toValue: number }) => ({
+    start: (done?: (result: { finished: boolean }) => void) => {
+      value.setValue(config.toValue);
+      done?.({ finished: true });
+    },
+    stop: () => {},
+  }),
+};
+export const AccessibilityInfo = {
+  isReduceMotionEnabled: () => Promise.resolve(false),
+  addEventListener: () => ({ remove: () => {} }),
+};

@@ -53,6 +53,12 @@ try {
         `org.opencontainers.image.revision=${revision}`,
         "--build-arg",
         "VITE_API_BASE_URL=https://nohmi-api.coopersully.me",
+        // Production keeps the Vite output until the Expo cutover is approved; the release
+        // candidate (the Dockerfile default) is the stamped Expo web export.
+        "--build-arg",
+        "WEB_OUTPUT=vite",
+        "--build-arg",
+        `PERSONAL_OS_RELEASE_SHA=${revision}`,
         "-t",
         tag,
         source,

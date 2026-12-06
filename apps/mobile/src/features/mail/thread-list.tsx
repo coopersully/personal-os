@@ -2,7 +2,7 @@ import type { MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Text, View } from "react-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
@@ -75,6 +75,8 @@ export function MailThreadList({
     sender?: string | undefined;
     /** The desktop split view: the list stays beside the reader. */
     split?: boolean;
+    /** The floating new-message action the browser places over the list. */
+    composeAction?: React.ReactNode;
     /** Moves the reader to another listed conversation without leaving the list. */
     step?: (id: string) => void;
   };
@@ -349,71 +351,15 @@ export function MailThreadList({
         />
       )}
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
-      {sender && browser ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Compose a message"
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-          onPress={() => setWriting(true)}
-        >
-          <Icon name="edit" size={22} color={t.ink} />
-        </Pressable>
-      ) : (
-        !controls &&
-        sender && (
-          <SettingsAccentProvider workspace="mail">
-            <Action label="New message" onPress={() => setWriting(true)} />
-          </SettingsAccentProvider>
-        )
+      {!controls && sender && (
+        <SettingsAccentProvider workspace="mail">
+          <Action label="New message" onPress={() => setWriting(true)} />
+        </SettingsAccentProvider>
       )}
     </View>
   );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
-      {showLists && (
-        <View
-          pointerEvents={statusOpen ? "none" : "auto"}
-          accessibilityElementsHidden={statusOpen}
-          importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
-          style={{
-            paddingTop: inset,
-            paddingHorizontal: spacing.page,
-          }}
-        >
-          {selecting ? (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
-              <GlassSurface style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}>
-                {tools.map((action) => (
-                  <RowActionButton
-                    key={action.id}
-                    placement="header"
-                    action={{ ...action, disabled: triage.pending || !!action.disabled }}
-                  />
-                ))}
-              </GlassSurface>
-            </View>
-          ) : (
-            heading
-          )}
-          {!selecting && (
-            <MailListFilters
-              lists={lists}
-              selected={list?.id}
-              choose={(id) => {
-                chooseList(id);
-                setSelected([]);
-              }}
-            />
-          )}
-        </View>
-      )}
       <View
         style={
           split
@@ -421,6 +367,52 @@ export function MailThreadList({
             : { flex: 1 }
         }
       >
+        {showLists && !(browser && open && !split) && (
+          <View
+            pointerEvents={statusOpen ? "none" : "auto"}
+            accessibilityElementsHidden={statusOpen}
+            importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
+            style={{
+              paddingTop: inset,
+              paddingHorizontal: spacing.page,
+            }}
+          >
+            {selecting ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
+                <GlassSurface
+                  style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}
+                >
+                  {tools.map((action) => (
+                    <RowActionButton
+                      key={action.id}
+                      placement="header"
+                      action={{ ...action, disabled: triage.pending || !!action.disabled }}
+                    />
+                  ))}
+                </GlassSurface>
+              </View>
+            ) : (
+              heading
+            )}
+            {!selecting && (
+              <MailListFilters
+                lists={lists}
+                selected={list?.id}
+                choose={(id) => {
+                  chooseList(id);
+                  setSelected([]);
+                }}
+              />
+            )}
+          </View>
+        )}
         <FlatList
           style={browser && open && !split ? { display: "none" } : undefined}
           data={rows}
@@ -445,7 +437,8 @@ export function MailThreadList({
                   onPress={onBack}
                 />
               )}
-              {!showLists && heading}
+              {/* In the browser the workspace header names the mailbox and holds search. */}
+              {!showLists && !browser && heading}
               {!list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
@@ -630,6 +623,8 @@ export function MailThreadList({
             ) : undefined
           }
         />
+        {/* The browser composes from a floating action over its list, as the iPhone docks it. */}
+        {sender && !writing && (!open || split) && browser?.composeAction}
       </View>
       {showLists && installed && summary && latestStatus ? (
         <StatusHistory latest={latestStatus} close={() => router.setParams({ summary: "" })} />

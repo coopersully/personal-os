@@ -77,6 +77,7 @@ function AuthenticatedLayout() {
             <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="tasks/upkeep" options={{ title: "Setup", headerShown: false }} />
+            <Stack.Screen name="tasks/plan" options={{ title: "Plan this week" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />

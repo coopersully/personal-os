@@ -670,6 +670,16 @@ function DecisionCard({
           ) : "schedule" in card ? (
             <>
               <Text style={{ color: t.ink, fontWeight: "600" }}>{card.schedule.title}</Text>
+              {card.workspace === "tasks" && card.schedule.endsAt && (
+                <Text style={{ color: t.secondary }}>
+                  Free on your calendars until{" "}
+                  {new Intl.DateTimeFormat(undefined, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZone: card.schedule.timezone,
+                  }).format(new Date(card.schedule.endsAt))}
+                </Text>
+              )}
               {card.schedule.previousAt && (
                 <Text style={{ color: t.secondary }}>
                   Currently {timeLabel(card.schedule.previousAt, card.schedule.timezone)}

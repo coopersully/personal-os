@@ -11,7 +11,7 @@ import {
   type ScheduleProposalInput,
   scheduleProposalSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
 import type { createCalendarService } from "../calendar-service.js";
@@ -28,6 +28,8 @@ type Dependencies = {
   now: () => Date;
 };
 const workspaces = z.enum(["calendar", "tasks"]);
+/** A Task with no estimate is offered a half-hour slot. */
+export const DEFAULT_TASK_SLOT_MINUTES = 30;
 const choices = z.object({ choice: z.enum(["accept", "decline"]) });
 const presented = (r: typeof proposals.$inferSelect): ScheduleProposal => ({
   ...r.proposal,
@@ -66,6 +68,36 @@ export function registerScheduleProposals(
         record.row.status === "pending" && !record.sourceCurrent ? "stale" : record.row.status,
     });
   };
+  /**
+   * Whether [from, to) is free on every one of the person's calendars: no busy, timed,
+   * uncancelled event overlaps it. All-day events and events marked free do not block time.
+   */
+  async function freeOnCalendars(userId: string, from: Date, to: Date) {
+    const [busy] = await db
+      .select({ id: calendarEvents.id })
+      .from(calendarEvents)
+      .innerJoin(
+        calendars,
+        and(
+          eq(calendars.id, calendarEvents.calendarId),
+          eq(calendars.userId, calendarEvents.userId),
+          isNull(calendars.deletedAt),
+        ),
+      )
+      .where(
+        and(
+          eq(calendarEvents.userId, userId),
+          isNull(calendarEvents.deletedAt),
+          ne(calendarEvents.status, "cancelled"),
+          eq(calendarEvents.transparency, "busy"),
+          eq(calendarEvents.allDay, false),
+          lt(calendarEvents.startsAt, to),
+          gt(calendarEvents.endsAt, from),
+        ),
+      )
+      .limit(1);
+    return !busy;
+  }
   async function prepare(userId: string, input: ScheduleProposalInput): Promise<ScheduleProposal> {
     if (input.workspace === "tasks") {
       const task = await tasks.get(input.sourceId, userId);
@@ -75,11 +107,21 @@ export function registerScheduleProposals(
         task.deletedAt
       )
         throw new AppError("conflict", "This task changed.");
+      // A Tasks proposal is a task and a free slot: it must be ahead and free on the calendars,
+      // both when the agent proposes it and again when the person accepts it.
+      const from = new Date(input.scheduledAt);
+      const to = new Date(
+        from.getTime() + (task.estimateMinutes ?? DEFAULT_TASK_SLOT_MINUTES) * 60_000,
+      );
+      if (from.getTime() <= now().getTime())
+        throw new AppError("invalid_request", "Propose a time that has not passed.");
+      if (!(await freeOnCalendars(userId, from, to)))
+        throw new AppError("conflict", "That time is not free on your calendars.");
       return {
         ...input,
         title: task.title,
         previousAt: task.scheduledAt,
-        endsAt: null,
+        endsAt: to.toISOString(),
         timezone: task.timezone ?? "UTC",
         status: "pending",
       };

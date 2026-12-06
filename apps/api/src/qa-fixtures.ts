@@ -1948,8 +1948,9 @@ function addLoadedWorkspace(
       title: "Draft weekly product update",
       expectedSourceRevision: "1",
       previousAt: null,
-      endsAt: null,
-      scheduledAt: at(today, 14 * 60).toISOString(),
+      // A free slot: tomorrow's calendars are open from 13:00 for the Task's 20-minute estimate.
+      endsAt: at(addLocalDays(today, 1), 13 * 60 + 20).toISOString(),
+      scheduledAt: at(addLocalDays(today, 1), 13 * 60).toISOString(),
       reason: "Reserve time to write the weekly update.",
     },
     {

@@ -346,12 +346,15 @@ it("offers a ten-second Undo on a Tasks answer and reports a refused undo in the
       title: "Plan weekend",
       timezone: "UTC",
       scheduledAt: "2026-11-25T13:00:00Z",
+      endsAt: "2026-11-25T13:30:00Z",
       previousAt: null,
       reason: "Saturday morning is free",
     },
   ]);
   mountWorkspace("tasks");
   await screen.findByText("Plan weekend");
+  // The card is a task and a free slot.
+  expect(screen.getByText(/^Free on your calendars until 1:30/)).toBeVisible();
   expect(screen.getByText("Saturday morning is free")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open task Plan weekend" })).toBeVisible();
   h.getScheduleProposal.mockResolvedValue({ status: "accepted" });

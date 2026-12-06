@@ -8475,6 +8475,22 @@ Read tasks workspace preferences and their current revision.
 }
 ```
 
+## get_tasks_host_setup
+
+Read the install instructions for Tasks upkeep and the calling connection's registered Tasks hosts.
+
+- Domain: tasks; stage: inspect; policy: read_only.
+- Grants (all): tasks:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/task-workspace.ts); typed API methods: `getTasksHostSetup`.
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
 ## get_texting_connection
 
 Read Texting connection readiness. Phone verification and account ownership consent remain owner-only. Requires texting:read.
@@ -13196,7 +13212,7 @@ Prepare conservative category proposals for transactions needing review. This re
 
 ## propose_schedule_decision
 
-Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. Read the source revision first and reuse the same proposal ID on retry.
+Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. A task time must be ahead and free on every one of the owner's calendars for the task's estimate (30 minutes without one); a busy time is refused. Read the source revision first and reuse the same proposal ID on retry.
 
 - Domain: today; stage: commit; policy: approved_rule.
 - Grants (all): today:publish.
@@ -15050,6 +15066,146 @@ Register the calling Mail connection's actual external automation ID and existin
 - Grants (all): mail:read, mail:write.
 - Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
 - [Adapter source](../../apps/mcp/src/tools/mail-managed.ts); typed API methods: `registerManagedMailHost`.
+
+```json
+{
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "codex_desktop"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recurring"
+            },
+            "recurrence": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "interval"
+                },
+                "everyMinutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10080
+                },
+                "timeZone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "type",
+                "everyMinutes",
+                "timeZone"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "recurrence"
+          ],
+          "additionalProperties": false
+        },
+        "nextExpectedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "string",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            }
+          ]
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger",
+        "nextExpectedAt"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "hostSurface": {
+          "type": "string",
+          "const": "claude_code_routine"
+        },
+        "hostAutomationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "trigger": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scheduled"
+            },
+            "localTimes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+              }
+            },
+            "timeZone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "required": [
+            "type",
+            "localTimes",
+            "timeZone"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "hostSurface",
+        "hostAutomationId",
+        "trigger"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}
+```
+
+## register_tasks_host
+
+Register the calling connection's actual external automation ID and existing cadence as the owner's Tasks agent. Returns the server-issued bootstrap. Registration grants no authority to change Tasks: schedule suggestions go through propose_schedule_decision and change nothing until the owner accepts.
+
+- Domain: tasks; stage: commit; policy: approve_each.
+- Grants (all): tasks:read, today:publish.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/task-workspace.ts); typed API methods: `registerTasksHost`.
 
 ```json
 {

@@ -207,6 +207,22 @@ ten-second Undo: a skip returns the card, and an accept restores the previous re
 the task still holds the accepted one. Accepting and skipping stay human-only, so an agent cannot
 answer its own proposal.
 
+## 9b. Today checklist and weekly planning
+
+Today's "Tasks & reminders" card is a checklist that clears. Checking an item gives a haptic, a
+small sound and a short animation, and the item leaves the list through the normal completion
+contract with its Sonner Undo. When nothing is left the card says so plainly; what was checked off
+since local midnight stays in a collapsed "done today" list whose rows open the records. There are
+no streaks or guilt copy, and none of it needs an agent.
+
+On the planning day (Sunday; not yet configurable) a "Plan this week" card rests on Today while a
+Tasks agent is registered. It never opens by itself. Opening it shows the agent's Tasks proposals
+one card at a time: a task and a free slot. Swipe right reserves the time (`scheduledAt`), left
+skips; both offer Undo. A Tasks proposal must be ahead and free on every one of the person's
+calendars for the task's estimate (30 minutes without one), checked when it is proposed and again
+when it is accepted; all-day, free and cancelled events do not block. Letting the day pass changes
+nothing. A cap on proposals, calendar holds and a manual version wait on product answers.
+
 ## 10. Acceptance evidence
 
 The implemented slice is covered by domain, PostgreSQL migration and service integration, typed

@@ -95,6 +95,11 @@ vi.mock("../../components/dashboard-ui", async (importOriginal) => ({
   Collapsible: ({ expanded, children }: PropsWithChildren<{ expanded: boolean }>) =>
     expanded ? <div>{children}</div> : null,
 }));
+vi.mock("./weekly-planning", () => ({
+  WeeklyPlanningCard: ({ timezone }: { timezone: string }) => (
+    <span>Weekly planning card · {timezone}</span>
+  ),
+}));
 vi.mock("./weekly-check-in", () => ({ WeeklyCheckIn: () => <span>Weekly check-in</span> }));
 vi.mock("../decisions/finance-decisions", () => ({ FinanceDecisions: () => null }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
@@ -801,4 +806,10 @@ it("hides the checklist on a day with nothing due and nothing done, as other emp
   h.data = { ...data(), tasks: query({ items: [], total: 0 }), doneToday: query([]) };
   render(<TodayHome />);
   expect(screen.queryByRole("heading", { name: "Tasks & reminders" })).toBeNull();
+});
+
+it("rests the weekly planning card on Today alongside the cards, without opening anything", () => {
+  render(<TodayHome />);
+  expect(screen.getByText("Weekly planning card · UTC")).toBeVisible();
+  expect(h.push).not.toHaveBeenCalled();
 });

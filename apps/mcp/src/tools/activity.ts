@@ -17,7 +17,7 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
     {
       title: "Propose a schedule change",
       description:
-        "Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. Read the source revision first and reuse the same proposal ID on retry.",
+        "Offer a native task start time or move one local calendar event. The owner must answer before the schedule changes. A task time must be ahead and free on every one of the owner's calendars for the task's estimate (30 minutes without one); a busy time is refused. Read the source revision first and reuse the same proposal ID on retry.",
       inputSchema: scheduleProposalSchema,
     },
     async (input) => result(await api.createScheduleProposal(input)),

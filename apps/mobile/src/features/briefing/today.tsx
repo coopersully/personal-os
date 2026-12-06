@@ -32,6 +32,7 @@ import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
 import { TodaySpending } from "./today-spending";
 import { WeeklyCheckIn } from "./weekly-check-in";
+import { WeeklyPlanningCard } from "./weekly-planning";
 
 type Row = {
   id: string;
@@ -519,6 +520,7 @@ export default function TodayHome() {
               </Pressable>
             ))}
           </View>
+          <WeeklyPlanningCard now={now} timezone={timezone} />
           <TodayCards
             status={
               <View

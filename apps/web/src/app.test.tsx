@@ -7781,6 +7781,19 @@ describe("Personal OS web app", () => {
     );
   });
 
+  it("fits all seven month columns into a phone width instead of a 760px scroller", () => {
+    const stylesheet = readFileSync("apps/web/src/styles.css", "utf8");
+
+    for (const selector of ["month-weekdays", "month-grid"])
+      expect(stylesheet).toMatch(
+        new RegExp(
+          `\\.${selector} \\{[^}]*grid-template-columns: repeat\\(7, minmax\\(0, 1fr\\)\\);[^}]*min-width: 0;`,
+          "u",
+        ),
+      );
+    expect(stylesheet).not.toContain("min-width: 760px;");
+  });
+
   it("gives the desktop shell one fixed viewport and one content scroller", () => {
     const stylesheet = readFileSync("apps/web/src/styles.css", "utf8");
 

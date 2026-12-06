@@ -3,6 +3,7 @@ import type { TaskWorkspaceItem } from "@personal-os/domain";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { BrowserTaskWorkspace } from "./browser-workspace.web";
 import { MobileDataProvider } from "./data";
 
@@ -147,6 +148,23 @@ it("opens an archived list read-only with every lifecycle and no capture", async
   expect(await screen.findByRole("checkbox", { name: "Complete Task 1" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
   expect(h.navigate).not.toHaveBeenCalled();
+});
+
+it("leaves Inbox capture to the compatibility host's web shell so one add button shows", async () => {
+  h.items = [task(taskId(1))];
+  go("");
+  const { unmount } = show();
+  expect(await screen.findByRole("button", { name: "Add task" })).toBeInTheDocument();
+  unmount();
+  render(
+    <WebShellOwnsCapture.Provider value={true}>
+      <MobileDataProvider>
+        <BrowserTaskWorkspace />
+      </MobileDataProvider>
+    </WebShellOwnsCapture.Provider>,
+  );
+  expect(await screen.findByRole("checkbox", { name: "Complete Task 1" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
 });
 
 it("recovers an archive link to a container that is not archived to the archive directory", async () => {

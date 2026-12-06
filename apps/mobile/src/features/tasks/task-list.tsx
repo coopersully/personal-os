@@ -5,13 +5,14 @@ import type {
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { FloatingAdd } from "../../components/floating-add";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
+import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -82,6 +83,8 @@ export function TaskListScreen({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  // The compatibility host's web shell draws Tasks' create button; one capture per page.
+  const shellOwnsCapture = useContext(WebShellOwnsCapture);
   const api = useTaskApi();
   const { state } = useAuth();
   const timeZone = state.user?.planningTimezone ?? "UTC";
@@ -791,6 +794,7 @@ export function TaskListScreen({
         </SafeAreaView>
       </Modal>
       {standalone &&
+        !shellOwnsCapture &&
         scope.view !== "history" &&
         scope.view !== "trash" &&
         !closedProject &&

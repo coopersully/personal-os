@@ -7,6 +7,9 @@ import { formatDay } from "./logic";
 import { CalendarEventNavigation, type CalendarsById } from "./ui";
 import { EventChip } from "./week-grid.web";
 
+/** Seven equal columns that share any width, so a 390pt phone still shows Sunday to Saturday. */
+const monthColumns = "repeat(7, minmax(0, 1fr))";
+
 /**
  * The month grid: six whole weeks around the anchor's month. Each day lists its first events
  * and how many more it has; the day number and "N more" open that day.
@@ -36,10 +39,7 @@ export function MonthGrid({
       data-workspace-scroll=""
       style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column" }}
     >
-      <div
-        aria-hidden="true"
-        style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(96px, 1fr))" }}
-      >
+      <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: monthColumns }}>
         {days.slice(0, 7).map((day) => (
           <span
             key={localDateToIso(day)}
@@ -53,7 +53,7 @@ export function MonthGrid({
         style={{
           flex: 1,
           display: "grid",
-          gridTemplateColumns: "repeat(7, minmax(96px, 1fr))",
+          gridTemplateColumns: monthColumns,
           gridAutoRows: "minmax(104px, 1fr)",
           borderTop: `1px solid ${t.line}`,
           borderLeft: `1px solid ${t.line}`,

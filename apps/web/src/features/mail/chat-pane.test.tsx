@@ -79,3 +79,20 @@ it("retries history, pages to an older reply and reuses the message ID after unc
     text: "Check Tuesday",
   });
 });
+
+it("stacks the composer's Send row under a full-width message field", async () => {
+  h.history.mockResolvedValue({ messages: [], queued: 0, before: null });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MailChatPane ownerId="owner" timeZone="UTC" />
+    </QueryClientProvider>,
+  );
+  const field = await screen.findByRole("textbox", { name: "Message Mail" });
+  const group = field.closest('[data-slot="input-group"]') as HTMLElement;
+  // A block-end addon is a full-width row; side by side it squeezed the field to one letter wide.
+  expect(group.className).toContain("has-[>[data-align=block-end]]:flex-col");
+  expect(group.querySelector('[data-align="block-end"]')).toContainElement(
+    screen.getByRole("button", { name: "Send" }),
+  );
+  expect(field.className).toContain("w-full");
+});

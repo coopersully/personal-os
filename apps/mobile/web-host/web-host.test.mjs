@@ -102,6 +102,12 @@ test("Geist font URLs point at the synced public fonts", () => {
     'url("/fonts/geist/geist-latin-wght-normal.woff2") format("woff2")',
   );
   assert.equal(rewriteGeistFontUrls('url("/brand/x.svg")'), 'url("/brand/x.svg")');
+  assert.equal(
+    rewriteGeistFontUrls(
+      'url("../../node_modules/.pnpm/@fontsource+baskervville@5.3.0/node_modules/@fontsource/baskervville/files/baskervville-latin-400-italic.woff2")',
+    ),
+    'url("/fonts/baskervville/baskervville-latin-400-italic.woff2")',
+  );
 });
 
 test("the dev proxy selects the API and MCP upstreams like Vite", () => {

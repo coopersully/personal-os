@@ -190,7 +190,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
 | `/settings`, `/setup`, sign-in and recovery | Web settings, setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, settings subpages, recovery and return to the requested URL. |
 | Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
-| Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. Generated public document HTML is Vite-owned. Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
+| Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. The public generator writes the documents, landing and skill files into both the Vite build and the Expo export (NOH-159). Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
 
 The [workspace switch](../../apps/web/src/app.tsx), [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
 and four feature guards define dispatch. Each guard has positive and fallback cases alongside it:
@@ -285,28 +285,55 @@ That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP
 to the harness origin. Any other spec can run with the same variable. Specs that branch on
 `renderer !== "vite"` treat the export like Metro.
 
-The host mirrors `deploy/nginx.conf` behind `deploy/mac-mini/gateway.conf`. HTML and
-unknown paths return `index.html` with `Cache-Control: no-cache`. `/assets/`, `/skills/`
-and `/_expo/` files are `public, max-age=31536000, immutable`, and a missing file there is
-a real 404. MIME types come from the nginx 1.29 image, so `.js` is
-`application/javascript` and `.webmanifest`/`.ttf` are `application/octet-stream`. The
-apple-app-site-association file is JSON, `/health/live` is answered locally, and responses
-carry the gateway's `nosniff` and `no-referrer` headers. A spec test asserts these rules.
+The host answers static requests by the delivery contract in
+`apps/web/src/features/public-site/static-output.ts`, which models `deploy/nginx.conf` behind
+`deploy/mac-mini/gateway.conf` plus the fixes listed there as `productionGaps`. Extensionless
+unknown paths return `index.html` with `Cache-Control: no-cache`. A missing path with a file
+extension, a missing `/.well-known/` file, and a missing file under `/assets/`, `/skills/` or
+`/_expo/` is a real 404, never the shell. Files under those three trees are
+`public, max-age=31536000, immutable`. A directory page without its trailing slash gets nginx's
+relative 301 (`/privacy` → `/privacy/`). MIME types come from the nginx 1.29 image plus
+`.webmanifest`, `.md`, `.yaml` and `.ttf`. The apple-app-site-association file is JSON,
+`/health/live` is answered locally, and every response carries `nosniff`, `no-referrer` and
+`Permissions-Policy`. A spec test asserts these rules.
 
 Deliberate differences from production, for the performance and public delivery work:
 
 - `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
   calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
-- Production nginx has no `/_expo/` location. Missing hashed bundles there would return the
-  HTML shell. Add an immutable `try_files $uri =404` location before shipping the export.
-- Every production location sets `add_header`, which replaces the server-level list.
-  `Permissions-Policy` is therefore never sent, and the harness omits it too.
+- The host applies the target contract. Production nginx still lacks it in four places,
+  listed as `productionGaps` and in every `/static-output.json`: no `/_expo/` immutable
+  location, a shell fallback for missing extensioned files, security headers lost to
+  per-location `add_header`, and the stock MIME table. The release wiring (NOH-164) closes them.
 - No TLS, HSTS, compression, ETag or Cloudflare edge. Transfer and timing figures from this
   host are not production figures.
-- The export has no generated public documents (`/privacy/`, `/docs/…`) or agent skill
-  files. Those remain Vite-owned, so public-documentation specs cannot pass on this host yet.
 - The export registers its service worker. Each Playwright test uses a fresh context, so
   no worker or cache carries over between tests.
+
+### Public site in the export
+
+`apps/web/scripts/generate-public-documents.tsx` renders the landing, the public documents and
+the legacy guide redirects without a bundler. Vite runs it with no arguments (documents into
+`apps/web/public`, the landing into `.public-site`). `export:web` runs it twice around the
+service worker step:
+
+1. `--export <dir>` writes the documents linked to the export's own compiled stylesheets, puts
+   the landing and its search metadata from `apps/web/index.html` into the export shell, and
+   copies `skills/nohmi-setup` to `/skills/nohmi-setup/<version>/`.
+2. `--describe <dir>` fails when the association file, robots, sitemap, web manifest or a
+   manifest icon is missing or a file has no owner, then writes `/static-output.json`: each
+   file with its owner, size, digest, type and cache rule; the expected response for every
+   public route; the security headers; and the production gaps.
+
+`pnpm exec tsx e2e/compare-static-output.ts <vite-dist> <expo-dist>` serves both outputs through
+the export host and compares status, type, cache, location and meaningful content route by route,
+then checks the new output against `e2e/fixtures/static-output-responses.json`
+(`--write-fixture` records it). `e2e/public-documentation.spec.ts`, including the guide's phone
+task preview, passes on the export host. On the NOH-159 candidate the only differences are the service
+worker name (`/sw.js` → `/expo-sw.js`) and none in public content; full-page screenshots of
+the landing and all eight documents match pixel for pixel in light and dark at 1280 and 390
+wide. The export now serves Baskervville from `/fonts/baskervville/`, which Metro had left
+pointing into `node_modules`.
 
 ## Remaining phases
 

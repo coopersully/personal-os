@@ -58,6 +58,12 @@ sign-in return loss in the trace above. A record link that also carries view sta
 single dispatch point. `owns(path, search)` combines the exact-path allowlist with the four
 feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
 `owns`. To switch a route, edit this module, its inventory row and its parity case together.
+`expoAlias(path, search)` (NOH-163) names the Expo screen that replaces a legacy or web-only
+address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions, and Finance review,
+activity and push links open their Finance screens. The browser host applies it at entry
+(`dispatch`), on every location it hands Expo (`enter`) and when only the query changes
+(`AliasFollower` in `_layout.web.tsx`). The convergence audit and the remaining-fallback list are in
+[section I of the route inventory](expo-route-inventory.md#i-route-convergence-audit-noh-163).
 
 Parameter round-trip matrix. Every row is a test in
 [`destination.test.ts`](../../packages/client-features/src/navigation/destination.test.ts), and the
@@ -68,7 +74,7 @@ dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigati
 | Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **Expo owns** the read-only archived container (NOH-148) |
 | Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **Expo owns** it (NOH-149) |
 | Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
-| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): canonical, **kept on web** in the browser; iPhone opens `/finance-transaction` |
+| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): **Expo owns** the linked transaction; push links (D-8) are then aliased to Expo screens (NOH-163, inventory I-2) |
 | Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
 | Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
 | Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |

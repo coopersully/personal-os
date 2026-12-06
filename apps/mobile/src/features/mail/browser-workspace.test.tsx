@@ -35,6 +35,13 @@ const h = vi.hoisted(() => ({
   back: vi.fn(),
   selected: {} as Record<string, unknown>,
   list: undefined as undefined | { scope: MailScope; browser: BrowserProps },
+  reader: undefined as
+    | undefined
+    | {
+        thread: { id: string };
+        close: () => void;
+        replying?: { open: boolean; set: (open: boolean) => void };
+      },
 }));
 
 vi.mock("react-native", () => ({
@@ -74,6 +81,16 @@ vi.mock("./mailboxes", () => ({
     <p>drafts for {accountIds.join(",") || "every account"}</p>
   ),
 }));
+vi.mock("./reader", () => ({
+  MailReader: (props: {
+    thread: { id: string };
+    close: () => void;
+    replying?: { open: boolean; set: (open: boolean) => void };
+  }) => {
+    h.reader = props;
+    return <p>reader {props.thread.id}</p>;
+  },
+}));
 vi.mock("./thread-list", () => ({
   MailThreadList: (props: { scope: MailScope; browser: BrowserProps }) => {
     h.list = props;
@@ -93,6 +110,7 @@ const list = () => {
 beforeEach(() => {
   h.selected = { data: undefined, isPending: false, isError: false, error: null };
   h.list = undefined;
+  h.reader = undefined;
   vi.stubGlobal("history", { back: h.back });
 });
 afterEach(() => {
@@ -296,5 +314,62 @@ describe("leaving a conversation with a reply in it", () => {
     h.navigate.mockClear();
     list().browser.open(next);
     expect(h.navigate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("draft conversations (NOH-163)", () => {
+  it("keeps a conversation open beside the drafts list, with its reply in the address", () => {
+    h.selected = { data: { id: thread }, isPending: false, isError: false, error: null };
+    show(`?account=${work}&thread=${thread}&view=drafts&compose=reply`);
+    expect(screen.getByText(`drafts for ${work}`)).toBeInTheDocument();
+    expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
+    expect(h.list).toBeUndefined();
+    expect(h.reader?.replying?.open).toBe(true);
+    h.reader?.replying?.set(false);
+    expect(h.navigate).toHaveBeenLastCalledWith(
+      `/mail?account=${work}&thread=${thread}&view=drafts`,
+      undefined,
+    );
+    h.reader?.close();
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=drafts`, {
+      replace: true,
+    });
+  });
+
+  it("lists drafts for every account when a mailbox is written beside them, as the web reader does", () => {
+    show(`?mailbox=${receipts}&view=drafts`);
+    expect(screen.getByText("drafts for every account")).toBeInTheDocument();
+    expect(screen.getByLabelText("Mailbox folder")).toHaveValue("inbox");
+    expect(screen.getByRole("option", { name: "Drafts" })).not.toBeDisabled();
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a conversation that went away with a reply in it", () => {
+  it("asks the reply before returning to the list, and offers the way back if kept", () => {
+    const asked: (() => void)[] = [];
+    const release = guardConversationComposer((proceed) => asked.push(proceed));
+    try {
+      h.selected = {
+        data: { id: thread },
+        isPending: false,
+        isError: true,
+        error: new ApiClientError({ code: "not_found", message: "Gone", status: 404 }),
+      };
+      show(`?thread=${thread}&view=drafts&compose=reply`);
+      // Nothing unmounts until the reply agrees: the person keeps editing here.
+      expect(asked).toHaveLength(1);
+      expect(h.navigate).not.toHaveBeenCalled();
+      expect(h.toast).not.toHaveBeenCalled();
+      expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
+      expect(screen.getByText("This conversation is no longer available.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      // Agreeing returns to the list with the one notice.
+      asked[0]?.();
+      expect(h.toast).toHaveBeenCalledExactlyOnceWith("This conversation is no longer available.");
+      expect(h.navigate).toHaveBeenCalledExactlyOnceWith("/mail?view=drafts", { replace: true });
+    } finally {
+      release();
+    }
   });
 });

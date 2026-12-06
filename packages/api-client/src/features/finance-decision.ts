@@ -162,3 +162,26 @@ export async function applyScheduleDecision(
     return "unconfirmed";
   }
 }
+
+/** Answers a Tasks yes/no suggestion and reads back the durable outcome after a lost response. */
+export async function applyTaskSuggestion(
+  api: Pick<PersonalOsApiClient, "answerTaskSuggestion" | "getTaskSuggestion">,
+  card: { id: string },
+  side: Side,
+): Promise<DecisionOutcome> {
+  try {
+    await api.answerTaskSuggestion(card.id, side);
+  } catch {
+    /* Read the durable outcome after a lost response. */
+  }
+  try {
+    const fresh = await api.getTaskSuggestion(card.id);
+    return fresh.status === (side === "accept" ? "accepted" : "declined")
+      ? "applied"
+      : fresh.status === "pending"
+        ? "unconfirmed"
+        : "stale";
+  } catch {
+    return "unconfirmed";
+  }
+}

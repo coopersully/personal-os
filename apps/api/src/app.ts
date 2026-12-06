@@ -160,6 +160,7 @@ import {
 } from "./routes/support.js";
 import { registerTaskListRoutes } from "./routes/task-lists.js";
 import { registerTaskProjectRoutes } from "./routes/task-projects.js";
+import { registerTaskSuggestions } from "./routes/task-suggestions.js";
 import { registerTaskWorkspaceRoutes } from "./routes/task-workspace.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
 import { registerTasksHostRoutes } from "./routes/tasks-hosts.js";
@@ -1671,6 +1672,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerSpecialistRequests(app, dependencies.db, now);
   registerWeeklyReview(app, dependencies.db, now, tasks);
   registerScheduleProposals(app, { db: dependencies.db, calendar, tasks, now });
+  registerTaskSuggestions(app, { db: dependencies.db, tasks, lists: taskLists, now });
   registerDecisionDeferrals(app, dependencies.db, now);
   registerTodayDashboard(
     app,

@@ -239,6 +239,51 @@ export const workspaceScheduleProposals = pgTable(
   ],
 );
 
+/**
+ * A yes/no Tasks card an agent proposed: a task found in Mail to add, or a stale task to keep.
+ * Nothing changes until the person answers. A no to a stale task moves it to Someday.
+ */
+export const taskSuggestions = pgTable(
+  "task_suggestions",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    id: uuid("id").notNull(),
+    kind: text("kind").$type<"create" | "stale">().notNull(),
+    /** The stale task, or the task a yes created. */
+    taskId: uuid("task_id"),
+    /** The Mail message a create card came from, so one message is never proposed twice. */
+    sourceMessageId: uuid("source_message_id"),
+    suggestion: jsonb("suggestion").$type<import("@personal-os/domain").TaskSuggestion>().notNull(),
+    status: text("status")
+      .$type<"pending" | "accepted" | "declined" | "stale">()
+      .default("pending")
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.id] }),
+    check("task_suggestions_kind_check", sql`${t.kind} IN ('create','stale')`),
+    check(
+      "task_suggestions_status_check",
+      sql`${t.status} IN ('pending','accepted','declined','stale')`,
+    ),
+    check(
+      "task_suggestions_source_check",
+      sql`(${t.kind} = 'create') = (${t.sourceMessageId} IS NOT NULL)`,
+    ),
+    uniqueIndex("task_suggestions_message_idx")
+      .on(t.userId, t.sourceMessageId)
+      .where(sql`${t.sourceMessageId} IS NOT NULL`),
+    index("task_suggestions_pending_idx")
+      .on(t.userId, t.createdAt)
+      .where(sql`${t.status}='pending'`),
+    index("task_suggestions_task_idx").on(t.userId, t.taskId),
+  ],
+);
+
 export const todayDashboardDays = pgTable(
   "today_dashboard_days",
   {

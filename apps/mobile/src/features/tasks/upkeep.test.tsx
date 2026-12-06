@@ -17,6 +17,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 type ToastOptions = { id?: string; action?: { label: string; onClick: () => void } };
 const h = vi.hoisted(() => ({
+  push: vi.fn(),
   setup: vi.fn(),
   cancel: vi.fn(),
   replace: vi.fn(),
@@ -31,7 +32,7 @@ const h = vi.hoisted(() => ({
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
-  router: { replace: h.replace, back: vi.fn(), canGoBack: () => false },
+  router: { replace: h.replace, push: h.push, back: vi.fn(), canGoBack: () => false },
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -111,7 +112,7 @@ it("shows no status line until a Tasks agent is registered", async () => {
 it("tours setup, waits for the agent to register itself, then opens Decisions", async () => {
   view(<TasksUpkeepScreen />);
   expect(screen.getByText("Tasks upkeep")).toBeTruthy();
-  expect(screen.getByText(/Nothing changes until you say yes/)).toBeTruthy();
+  expect(screen.getByText(/Nothing changes until you answer/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText("Connect agent")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
@@ -146,4 +147,20 @@ it("disconnects a registered agent with one Sonner toast", async () => {
   );
   expect(h.cancel).toHaveBeenCalledWith(host().id, 1);
   expect(screen.queryByText("Tasks agent disconnected")).toBeNull();
+});
+
+it("reuses Mail's interrupt setting instead of asking again", async () => {
+  h.setup.mockResolvedValue({
+    bootstrap: "Install Tasks upkeep.",
+    interrupt: "quiet",
+    schedules: [host()],
+  });
+  view(<TasksUpkeepScreen />);
+  expect(
+    await screen.findByText(
+      "Tasks uses Mail’s “When to alert me” setting: Immediate deadlines. Up to 1 Tasks card waits at once.",
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Change in Mail" }));
+  expect(h.push).toHaveBeenCalledWith("/mail/managed");
 });

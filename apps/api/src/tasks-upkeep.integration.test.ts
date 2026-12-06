@@ -137,8 +137,9 @@ describe.sequential("Tasks upkeep", () => {
     await loadQaFixtures(database.db, { accounts });
     const owner = accounts[0]?.id;
     if (!owner) throw Error("Missing demo account");
-    const principal: Principal = {
-      actorType: "user",
+    // A mutable scope set, so the test can withdraw access part-way through.
+    const principal = {
+      actorType: "user" as const,
       userId: owner,
       actorId: owner,
       scopes: new Set<AccessScope>([

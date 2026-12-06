@@ -87,7 +87,7 @@ export function TrashConfirmation({
       queryKey: [...queryKey, "link", id],
       queryFn: ({ signal }: { signal: AbortSignal }) => {
         signal.throwIfAborted();
-        return actions.read(() => api.getKnowledge({ id }));
+        return actions.read(() => api.getKnowledge({ id }), signal);
       },
       retry: false,
     })),

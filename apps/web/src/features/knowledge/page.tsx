@@ -106,9 +106,15 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
     setExportPosition({ page: 1 });
   }, [cache, ownerId, session.epoch]);
 
-  // A continuation conflict can mean previously disclosed records were withdrawn.
+  // A read conflict can mean previously disclosed records were withdrawn. The tag index is
+  // refreshed with every list, so it alone never counts as content to withdraw.
+  const contentKey = [...sessionKey, "content"];
   const actions = useMemoryActions(session, {
     canPublish: () => true,
+    showsContent: () =>
+      cache
+        .getQueriesData({ queryKey: contentKey })
+        .some(([key, data]) => data !== undefined && key[contentKey.length + 1] !== "tags"),
     onRevalidate: () => {
       seenEpoch.current = undefined;
       clearContent();
@@ -131,7 +137,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
       signal.throwIfAborted();
       const page = await actions.read(
         () => api.searchKnowledge({ ...query, ...(pageParam ? { cursor: pageParam } : {}) }),
-        pageParam,
+        signal,
       );
       signal.throwIfAborted();
       const changed = seenEpoch.current !== undefined && seenEpoch.current !== page.epoch;
@@ -202,10 +208,8 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
           pending: "Preparing memory download…",
           failure: "Memory export is unavailable. Try again later.",
           request: () =>
-            actions.read(
-              () =>
-                api.exportKnowledge(exportPosition.cursor ? { cursor: exportPosition.cursor } : {}),
-              exportPosition.cursor,
+            actions.read(() =>
+              api.exportKnowledge(exportPosition.cursor ? { cursor: exportPosition.cursor } : {}),
             ),
           complete: (page: KnowledgePage, toastId) => {
             if (seenEpoch.current !== undefined && seenEpoch.current !== page.epoch) {

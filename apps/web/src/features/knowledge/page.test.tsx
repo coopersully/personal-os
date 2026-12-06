@@ -1389,6 +1389,69 @@ it("drops previously disclosed rows before restarting a rejected list cursor", a
   expect(api.searchKnowledge).toHaveBeenLastCalledWith({});
 });
 
+it("ignores a conflict from a continuation the person already left", async () => {
+  let rejectContinuation!: (error: unknown) => void;
+  vi.mocked(api.searchKnowledge)
+    .mockResolvedValueOnce(page([record], { nextCursor: "old-list" }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectContinuation = reject;
+        }),
+    )
+    .mockResolvedValue(page([]));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Load more memories" }));
+  await waitFor(() => expect(api.searchKnowledge).toHaveBeenCalledTimes(2));
+  selectTab("Archived");
+  await waitFor(() => expect(api.searchKnowledge).toHaveBeenLastCalledWith({ status: "archived" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add memory" }));
+  const editor = await screen.findByRole("dialog", { name: "Add memory" });
+  fireEvent.change(within(editor).getByLabelText("Fact"), { target: { value: "home_city" } });
+  // The All list's continuation answers after the person moved on; it resets nothing.
+  await act(async () => rejectContinuation(invalidCursor()));
+  expect(screen.getByRole("dialog", { name: "Add memory" })).toBeVisible();
+  expect(within(editor).getByLabelText("Fact")).toHaveValue("home_city");
+  expect(screen.getByRole("tab", { name: "Archived", hidden: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(
+    screen.queryByText("This memory page expired or changed. Reloading saved memory."),
+  ).not.toBeInTheDocument();
+  expect(api.searchKnowledge).toHaveBeenCalledTimes(3);
+});
+
+it("withdraws shown memory when a refreshed first page conflicts", async () => {
+  vi.mocked(api.searchKnowledge)
+    .mockResolvedValueOnce(page([record]))
+    .mockRejectedValueOnce(invalidCursor())
+    .mockResolvedValue(page([], { epoch: 4 }));
+  const { client } = mount();
+  expect(await screen.findByRole("button", { name: rowName })).toBeVisible();
+  // A focus refetch reads the first page again; the memory changed during that read.
+  await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+  await expectToastOnly("This memory page expired or changed. Reloading saved memory.");
+  expect(await screen.findByText("No matching memory")).toBeVisible();
+  expect(screen.queryByRole("button", { name: rowName })).not.toBeInTheDocument();
+  expect(api.searchKnowledge).toHaveBeenCalledTimes(3);
+});
+
+it("leaves a first-load conflict to Retry instead of reloading on its own", async () => {
+  vi.mocked(api.searchKnowledge)
+    .mockRejectedValueOnce(invalidCursor())
+    .mockResolvedValue(page([record]));
+  mount();
+  const retry = await screen.findByRole("button", { name: "Retry loading memory" });
+  expect(api.searchKnowledge).toHaveBeenCalledOnce();
+  expect(
+    screen.queryByText("This memory page expired or changed. Reloading saved memory."),
+  ).not.toBeInTheDocument();
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: rowName })).toBeVisible();
+  expect(api.searchKnowledge).toHaveBeenCalledTimes(2);
+});
+
 it("loads the next page of memory", async () => {
   const second = { ...record, id: linkedId, content: preference("second page") };
   vi.mocked(api.searchKnowledge)

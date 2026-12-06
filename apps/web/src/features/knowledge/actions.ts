@@ -55,6 +55,8 @@ export function readableMemory(result: KnowledgeRecord | KnowledgeForgottenRecor
 
 type ContentAuthority = {
   canPublish: () => boolean;
+  /** Memory content from earlier reads is on screen or cached, and may need withdrawing. */
+  showsContent: () => boolean;
   onRevalidate: () => void;
 };
 
@@ -100,16 +102,23 @@ export function useMemoryActions(
     return () => isCurrent() && captured === version.current && (authority?.canPublish() ?? true);
   }
 
-  async function read<T>(request: () => Promise<T>, cursor?: string): Promise<T> {
-    const isAuthorized = captureAuthority();
+  /**
+   * Reads memory for the request that `signal` belongs to. Only a request that is still active
+   * may act on its result: one its caller abandoned (a tab switch or new search) is dropped.
+   */
+  async function read<T>(request: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const captured = captureAuthority();
+    const isAuthorized = () => captured() && !signal?.aborted;
     try {
       const result = await request();
       if (!isAuthorized()) throw new CancelledError({ silent: true });
       return result;
     } catch (error) {
       if (!isAuthorized()) throw new CancelledError({ silent: true });
-      // A continuation conflict can mean previously disclosed records have been withdrawn.
-      if (cursor && authority && memoryErrorStatus(error) === 409) {
+      // A conflict, on a first page or a continuation, means the memory changed during the
+      // read, so records disclosed earlier may have been withdrawn. With nothing shown there is
+      // nothing to withdraw: the error stays, for the person to retry, never an automatic loop.
+      if (authority && memoryErrorStatus(error) === 409 && authority.showsContent()) {
         invalidate();
         authority.onRevalidate();
         throw new CancelledError({ silent: true });

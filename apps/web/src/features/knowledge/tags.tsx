@@ -23,7 +23,7 @@ export function useMemoryTags(queryKey: readonly unknown[], actions: MemoryActio
     queryKey: [...queryKey, "tags"],
     queryFn: ({ signal }) => {
       signal.throwIfAborted();
-      return actions.read(() => api.listKnowledgeTags());
+      return actions.read(() => api.listKnowledgeTags(), signal);
     },
     placeholderData: keepPreviousData,
     retry: false,

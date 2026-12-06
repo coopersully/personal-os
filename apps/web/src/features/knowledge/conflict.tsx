@@ -67,7 +67,7 @@ export function ConflictPanel({
       queryKey: [...queryKey, "record", id],
       queryFn: ({ signal }: { signal: AbortSignal }) => {
         signal.throwIfAborted();
-        return actions.read(() => api.getKnowledge({ id }).then(readableMemory));
+        return actions.read(() => api.getKnowledge({ id }).then(readableMemory), signal);
       },
       placeholderData: keepPreviousData,
       retry: false,

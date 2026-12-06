@@ -357,7 +357,7 @@ function MemoryHistory({
             recordId: record.id,
             ...(pageParam ? { cursor: pageParam } : {}),
           }),
-        pageParam,
+        signal,
       );
     },
     getNextPageParam: (page) => page.nextCursor ?? undefined,
@@ -487,7 +487,7 @@ export function MemoryRecordDetail({
     queryKey: detailKey,
     queryFn: ({ signal }) => {
       signal.throwIfAborted();
-      return actions.read(() => api.getKnowledge({ id }).then(readableMemory));
+      return actions.read(() => api.getKnowledge({ id }).then(readableMemory), signal);
     },
     // A refresh after an action keeps the record on screen until the new read arrives.
     placeholderData: keepPreviousData,

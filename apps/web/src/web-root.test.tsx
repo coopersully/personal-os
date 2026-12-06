@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./app.js", () => ({ App: () => <main>web app</main> }));
-vi.mock("./features/desktop/pet-overlay.js", () => ({ PetOverlay: () => <div>pet overlay</div> }));
+const petChunk = vi.hoisted(() => ({ fail: false }));
+vi.mock("./features/desktop/pet-overlay.js", () => {
+  if (petChunk.fail) throw new TypeError("Failed to fetch dynamically imported module");
+  return { PetOverlay: () => <div>pet overlay</div> };
+});
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("./features/tracking/ritual-overlay.js", () => ({
   RitualOverlay: () => <div>ritual overlay</div>,
 }));
@@ -94,6 +99,19 @@ describe("WebRoot", () => {
     expect(isDesktopShell()).toBe(false);
     render(<WebRoot />);
     expect(screen.getByText("web app")).toBeInTheDocument();
+  });
+
+  it("keeps the pet window recoverable when its chunk cannot load", async () => {
+    setTauri(true);
+    window.history.replaceState(null, "", "/#pet");
+    petChunk.fail = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const pet = render(<WebRoot />);
+    expect(await screen.findByRole("region", { name: "Page unavailable" })).toBeInTheDocument();
+    petChunk.fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("pet overlay")).toBeInTheDocument();
+    pet.unmount();
   });
 
   it("renders the desktop overlay windows by hash", async () => {

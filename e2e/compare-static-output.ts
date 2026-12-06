@@ -29,11 +29,16 @@ type Observed = {
 const fixturePath = new URL("./fixtures/static-output-responses.json", import.meta.url);
 
 function text(html: string, pattern: RegExp): string {
-  // Comparison text only: drop tags, then any stray angle bracket a nested tag left behind.
-  return (html.match(pattern)?.[1] ?? "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/[<>]/g, "")
-    .trim();
+  // Comparison text only: keep characters outside angle brackets. A single scan cannot
+  // leave a partial tag behind, unlike repeated regex replacement.
+  let inside = false;
+  let result = "";
+  for (const character of html.match(pattern)?.[1] ?? "") {
+    if (character === "<") inside = true;
+    else if (character === ">") inside = false;
+    else if (!inside) result += character;
+  }
+  return result.trim();
 }
 
 function sorted(value: unknown): unknown {

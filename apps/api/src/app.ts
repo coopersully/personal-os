@@ -76,6 +76,7 @@ import { createFinanceOpeningPositionService } from "./finance/opening-position-
 import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
+import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
 import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
 import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
@@ -138,6 +139,7 @@ import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conv
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -1759,6 +1761,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerFinanceOnboardingRoutes({
     app,
     onboarding: financeOnboarding,
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
+  registerFinanceSetupDraftRoutes({
+    app,
+    setup: createFinanceSetupDraftService({ db: dependencies.db, now }),
     authorize: (context) =>
       loadFinanceAuthorization({
         db: dependencies.db,

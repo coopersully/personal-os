@@ -714,7 +714,6 @@ function FinancesStep({
           mark="plaid"
           onAdd={() => setAddOpen(true)}
         />
-        <p className="setup-note">Manual accounts and imports remain available in Finances.</p>
         <ResponsiveDialog onOpenChange={setAddOpen} open={addOpen}>
           <ResponsiveDialogContent>
             <ResponsiveDialogHeader>

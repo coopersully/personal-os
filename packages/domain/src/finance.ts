@@ -5,6 +5,7 @@ import { financeAccountBalancesSchema } from "./finance/account-balances.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/setup-planning.js";
+export * from "./finance/setup-draft.js";
 
 import {
   attentionItemImportanceSchema,

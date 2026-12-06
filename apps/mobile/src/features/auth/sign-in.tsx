@@ -132,7 +132,8 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 18, marginBottom: spacing.xl },
   button: {
     minHeight: 50,
-    borderRadius: radius.panel,
+    // Shared buttons use pill radii (docs/design/system.md).
+    borderRadius: 25,
     justifyContent: "center",
     alignItems: "center",
     marginTop: spacing.sm,

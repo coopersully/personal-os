@@ -308,7 +308,15 @@ export function MailThreadList({
     },
   ];
   const heading = (
-    <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+    <View
+      style={{
+        minHeight: 44,
+        flexDirection: "row",
+        // A browser filter line that wraps keeps the inbox menu beside its first line.
+        alignItems: browser ? "flex-start" : "center",
+        gap: spacing.md,
+      }}
+    >
       {!onBack && controls ? (
         <View style={{ flex: 1, minWidth: 0, minHeight: 44 }}>{controls.heading}</View>
       ) : (

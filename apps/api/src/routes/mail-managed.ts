@@ -27,6 +27,9 @@ export function registerManagedMailRoutes(
   const principal = (c: Context<AppEnv>) => c.get("principal");
   const id = (c: Context<AppEnv>) => idSchema.parse(c.req.param("id"));
   app.get(`${path}/state`, async (c) => c.json(await service.state(principal(c).userId)));
+  app.get(`${path}/calibration`, requireHuman, async (c) =>
+    c.json({ candidates: await service.calibration(principal(c).userId) }),
+  );
   app.get(`${path}/statuses`, async (c) =>
     c.json(
       await service.statusHistory(

@@ -32,6 +32,7 @@ import {
   mailInboxStatusSchema,
   mailMaintenanceRequestSchema,
   maintenanceRunStatusSchema,
+  managedMailCalibrationCandidateSchema,
   managedMailDecisionSchema,
   managedMailListSchema,
   managedMailProfileSchema,
@@ -144,6 +145,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         ManagedMailList: z.toJSONSchema(z.object({ list: managedMailListSchema }), { io: "input" }),
+        ManagedMailCalibration: z.toJSONSchema(
+          z.object({ candidates: z.array(managedMailCalibrationCandidateSchema) }),
+        ),
         ManagedMailDecision: z.toJSONSchema(z.object({ decision: managedMailDecisionSchema }), {
           io: "input",
         }),
@@ -1409,6 +1413,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: workspaceOperation(
           "Read managed Mail state",
           "ManagedMailState",
+          ["mail:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
+      "/v1/mail/managed/calibration": {
+        get: workspaceOperation(
+          "Owner reads recent inbox conversations for the setup check",
+          "ManagedMailCalibration",
           ["mail:read"],
           undefined,
           200,

@@ -1,5 +1,19 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Mail agent setup: connect, check, one question (NOH-243)
+
+[NOH-243](https://linear.app/nohmi/issue/NOH-243) reorders Mail agent setup on the Expo app.
+Setup now detects the agent's registration itself, then shows up to ten yes/no cards from the
+person's last two weeks of inbox mail, then asks one question, “How often should I interrupt you?”.
+It finishes on Decisions. The Quiet/Balanced/Proactive profile and its three review levels are
+gone from the profile, API and agent instructions. Migration 0170 rewrites stored profiles to the
+equivalent interrupt setting from the old alert level, and reads also accept the old shape. The
+starter lists screen is removed; new accounts keep all three lists on. Calibration answers are
+saved on the profile and readable by agents through `get_managed_mail_state`.
+
+- Verified with unit and PostgreSQL integration tests and the Expo Mail screen tests. Not yet
+  verified on a device or against production data; the migration has not run in production.
+
 ## 2026-11-27 — Local Expo workstation candidate
 
 [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)

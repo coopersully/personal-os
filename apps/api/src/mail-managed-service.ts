@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   calendarAccounts,
   type Database,
+  mailboxes,
   mailDrafts,
   mailMessages,
   mailReviews,
@@ -30,11 +31,14 @@ import type {
   upsertManagedMailDecisionSchema,
 } from "@personal-os/domain";
 import {
+  type ManagedMailCalibrationCandidate,
   managedMailMuteKey,
   managedMailProfileSchema,
   managedReplyText,
+  normalizeManagedMailProfile,
+  wouldFlagByRule,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { AppError } from "./errors.js";
 import { syncManagedMailNotice } from "./mail-managed-notices.js";
@@ -45,13 +49,11 @@ type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type List = typeof managedMailLists.$inferSelect;
 type Stored = typeof managedMailDecisions.$inferSelect;
 const defaults: ManagedMailProfile = {
-  preset: "balanced",
-  flag: "balanced",
-  alerts: "balanced",
-  followUp: "balanced",
+  interrupt: "when_it_cant_wait",
   goal: "",
   instructions: "",
   setupComplete: false,
+  calibration: [],
 };
 const starters = [
   {
@@ -301,7 +303,13 @@ export function createManagedMailService(db: Database, now: () => Date) {
       .where(eq(managedMailProfiles.userId, userId));
     await classify(tx, userId, card, profile ? muted(profile.mutedCategories, card) : false);
     if (profile && !muted(profile.mutedCategories, card))
-      await syncManagedMailNotice(tx, userId, card, profile.profile, now());
+      await syncManagedMailNotice(
+        tx,
+        userId,
+        card,
+        normalizeManagedMailProfile(profile.profile),
+        now(),
+      );
   }
   async function save(
     tx: Tx,
@@ -336,12 +344,14 @@ export function createManagedMailService(db: Database, now: () => Date) {
         .values({ userId, profile: defaults })
         .onConflictDoNothing()
         .returning({ id: managedMailProfiles.userId });
-      const [profile] = await tx
+      const [stored] = await tx
         .select()
         .from(managedMailProfiles)
         .where(eq(managedMailProfiles.userId, userId))
         .for("update");
-      if (!profile) missing();
+      if (!stored) missing();
+      // Rows saved before the interrupt setting existed are read in the current shape.
+      const profile = { ...stored, profile: normalizeManagedMailProfile(stored.profile) };
       if (created.length)
         await tx.insert(managedMailLists).values(
           starters.map((starter) => ({
@@ -670,12 +680,88 @@ export function createManagedMailService(db: Database, now: () => Date) {
     state(userId: string) {
       return owned(userId, snapshot);
     },
+    /**
+     * Up to ten inbox conversations from the last two weeks for the setup check. Each carries the
+     * flag the plain rules would give it, so the person can say whether the guess is right.
+     * Mostly flagged ones, with a few the rules would let wait, newest first.
+     */
+    async calibration(userId: string): Promise<ManagedMailCalibrationCandidate[]> {
+      const since = new Date(now().getTime() - 14 * 86_400_000);
+      const rows = await db
+        .select({
+          id: mailThreads.id,
+          subject: mailThreads.subject,
+          snippet: mailThreads.snippet,
+          from: mailThreads.from,
+          receivedAt: mailThreads.receivedAt,
+          unread: mailThreads.unread,
+          starred: mailThreads.starred,
+          messageCount: mailThreads.messageCount,
+          own: calendarAccounts.email,
+        })
+        .from(mailThreads)
+        .innerJoin(
+          calendarAccounts,
+          and(
+            eq(calendarAccounts.id, mailThreads.accountId),
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.mailEnabled, true),
+          ),
+        )
+        .where(
+          and(
+            eq(mailThreads.userId, userId),
+            isNull(mailThreads.deletedAt),
+            gte(mailThreads.receivedAt, since),
+            sql`exists (
+              select 1 from ${mailboxes}
+              where ${mailboxes.accountId} = ${mailThreads.accountId}
+                and ${mailboxes.role} = 'inbox'
+                and ${mailboxes.deletedAt} is null
+                and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
+            )`,
+          ),
+        )
+        .orderBy(desc(mailThreads.receivedAt))
+        .limit(200);
+      const seen = new Set<string>();
+      const flagged: ManagedMailCalibrationCandidate[] = [];
+      const waiting: ManagedMailCalibrationCandidate[] = [];
+      for (const row of rows) {
+        const sender = row.from.address.trim().toLowerCase();
+        const own = (row.own ?? "").trim().toLowerCase();
+        // One card per sender keeps the check broad instead of ten from one busy thread.
+        if (!sender || seen.has(sender) || sender === own) continue;
+        seen.add(sender);
+        const wouldFlag = wouldFlagByRule({
+          from: sender,
+          ownAddresses: own ? [own] : [],
+          unread: row.unread,
+          starred: row.starred,
+          messageCount: row.messageCount,
+        });
+        (wouldFlag ? flagged : waiting).push({
+          threadId: row.id,
+          subject: row.subject,
+          sender,
+          senderName: row.from.name ?? null,
+          snippet: row.snippet,
+          receivedAt: row.receivedAt.toISOString(),
+          wouldFlag,
+        });
+      }
+      const picked = [...flagged.slice(0, 7), ...waiting.slice(0, 3)];
+      const rest = [...flagged.slice(7), ...waiting.slice(3)];
+      return [...picked, ...rest.slice(0, Math.max(0, 10 - picked.length))].sort((a, b) =>
+        b.receivedAt.localeCompare(a.receivedAt),
+      );
+    },
     getDecision(userId: string, id: string) {
       return owned(userId, async (tx) => (await decision(tx, userId, id))?.card ?? null);
     },
     updateProfile(userId: string, input: z.infer<typeof updateManagedMailProfileSchema>) {
       return owned(userId, async (tx, row) => {
-        const { enabledListIds, preset, ...changes } = input;
+        const { enabledListIds, ...changes } = input;
         if (enabledListIds) {
           const builtins = await tx
             .select()
@@ -692,11 +778,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
                 .set({ enabled: !list.enabled, updatedAt: listUpdatedAt() })
                 .where(eq(managedMailLists.id, list.id));
         }
-        const profile = managedMailProfileSchema.parse({
-          ...row.profile,
-          ...(preset ? { preset, flag: preset, alerts: preset, followUp: preset } : {}),
-          ...changes,
-        });
+        const profile = managedMailProfileSchema.parse({ ...row.profile, ...changes });
         await tx
           .update(managedMailProfiles)
           .set({ profile })

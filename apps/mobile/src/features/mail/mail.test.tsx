@@ -48,6 +48,7 @@ const h = vi.hoisted(() => ({
   foreground: undefined as undefined | ((status: string) => void),
   summaries: vi.fn(),
   hosts: vi.fn(),
+  calibration: vi.fn(),
   saveProfile: vi.fn(),
   createList: vi.fn(),
   updateList: vi.fn(),
@@ -136,6 +137,7 @@ vi.mock("../auth/context", () => ({
       api: () => ({
         listMailThreadSummaries: h.summaries,
         getManagedMailHostSetup: h.hosts,
+        getManagedMailCalibration: h.calibration,
         updateManagedMailProfile: h.saveProfile,
         getMailStatus: h.reviewStatus,
         listMailInboxStatuses: h.statuses,
@@ -233,10 +235,8 @@ beforeEach(() => {
   h.managed.mockImplementation(async () => ({
     profile: {
       setupComplete: !!h.saveProfile.mock.calls.length,
-      preset: "balanced",
-      flag: "balanced",
-      alerts: "balanced",
-      followUp: "balanced",
+      interrupt: "when_it_cant_wait",
+      calibration: [],
       goal: "",
       instructions: "",
     },
@@ -246,6 +246,7 @@ beforeEach(() => {
   }));
 
   h.hosts.mockResolvedValue({ schedules: [] });
+  h.calibration.mockResolvedValue([]);
   h.owner = "owner";
   h.agentSeenAt = null;
   h.zone = "UTC";
@@ -2196,38 +2197,103 @@ it("looks up organization icons by public domain without sending a person's mail
   expect(senderIconUrl("person@localhost")).toBeUndefined();
 });
 
-it("walks from preferences through list selection to connecting a separate Mail agent", async () => {
-  h.params = { view: "automation" };
-  render(wrap(<ManagedMailScreen />));
-  expect(await screen.findByText("What to expect")).toBeVisible();
-  expect(screen.getByTestId("avatar-step")).toHaveTextContent("0");
-  fireEvent.click(await screen.findByText("Continue"));
-  expect(await screen.findByText("Preferences")).toBeVisible();
-  expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
-  fireEvent.click(await screen.findByText("Choose lists"));
-  expect(screen.getByTestId("avatar-step")).toHaveTextContent("2");
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
-  fireEvent.click(screen.getByText("Choose lists"));
-  expect(screen.getByText("Starter lists")).toBeTruthy();
-  fireEvent.click(screen.getByText("Connect Mail agent"));
-  await screen.findByText("Connect agent");
-  expect(h.saveProfile).toHaveBeenCalledWith(
-    expect.objectContaining({ setupComplete: true, preset: "balanced" }),
-  );
-  expect(screen.getByText("Share Mail setup instructions")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(await screen.findByText("Starter lists")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(await screen.findByText("Preferences")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(await screen.findByText("What to expect")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(h.replace).toHaveBeenCalledWith("/mail");
+const activeHost = {
+  schedules: [
+    {
+      id: "host",
+      version: 4,
+      label: "Subscription",
+      state: "active",
+      lastObservedAt: "2026-11-23T12:00:00Z",
+    },
+  ],
+  bootstrap: "Install the Mail agent",
+};
+const recent = (threadId: string, wouldFlag: boolean, sender: string) => ({
+  threadId,
+  subject: `About ${threadId}`,
+  sender,
+  senderName: null,
+  snippet: "Can you confirm?",
+  receivedAt: "2026-11-20T12:00:00Z",
+  wouldFlag,
 });
 
-it("explains when the signed-in Mail server has not released upkeep yet", async () => {
+it("detects the agent itself, checks its calls on real mail and asks one question", async () => {
   h.params = { view: "automation" };
+  h.hosts.mockResolvedValue({ schedules: [], bootstrap: "Install the Mail agent" });
+  h.calibration.mockResolvedValue([
+    recent("a", true, "sam@example.test"),
+    recent("b", false, "news@example.test"),
+  ]);
+  h.saveProfile.mockResolvedValue({});
+  render(wrap(<ManagedMailScreen />));
+  expect(await screen.findByText("What your agent does")).toBeVisible();
+  expect(screen.getByTestId("avatar-step")).toHaveTextContent("0");
+  // Nothing to press while the agent registers: the step waits and moves on by itself.
+  expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Waiting for your agent" })).toBeDisabled();
+  fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
+  expect(screen.getByText("Install the Mail agent")).toBeVisible();
+  h.hosts.mockResolvedValue(activeHost);
+  await client.invalidateQueries({ queryKey: ["mail", "owner", "managed-hosts"] });
+  expect(await screen.findByText("I would have flagged this. Right?")).toBeVisible();
+  expect(h.toast.success).toHaveBeenCalledWith("Agent added", expect.anything());
+  expect(screen.getByTestId("avatar-step")).toHaveTextContent("1");
+  expect(screen.getByText("About a")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  expect(await screen.findByText("I would have let this wait. Right?")).toBeVisible();
+  // Back undoes the last answer instead of leaving the step.
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText("About a")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "No" }));
+  fireEvent.click(await screen.findByRole("button", { name: "No" }));
+  expect(
+    await screen.findByText("Thanks. Your agent will start from these answers."),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  expect(await screen.findByText("How often should I interrupt you?")).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Only when it can't wait" })).toBeChecked();
+  expect(screen.queryByText("Starter lists")).toBeNull();
+  expect(screen.queryByText("Review profile")).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Once a day" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  expect(h.saveProfile).toHaveBeenCalledWith({
+    interrupt: "daily",
+    setupComplete: true,
+    calibration: [
+      expect.objectContaining({ threadId: "a", wouldFlag: true, agreed: false }),
+      expect.objectContaining({ threadId: "b", wouldFlag: false, agreed: false }),
+    ],
+  });
+  expect(h.saveProfile.mock.lastCall?.[0]).not.toHaveProperty("enabledListIds");
+});
+
+it("lets setup continue when there is no recent mail to check", async () => {
+  h.params = { view: "automation" };
+  h.hosts.mockResolvedValue(activeHost);
+  h.saveProfile.mockResolvedValue({});
+  render(wrap(<ManagedMailScreen />));
+  expect(
+    await screen.findByText(
+      "No mail from the last two weeks to check. Your agent learns from what you do instead.",
+    ),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Finish" }));
+  await waitFor(() =>
+    expect(h.saveProfile).toHaveBeenCalledWith({
+      interrupt: "when_it_cant_wait",
+      setupComplete: true,
+      calibration: [],
+    }),
+  );
+});
+
+it("explains when the signed-in Mail server has not released Mail agents yet", async () => {
+  h.params = { view: "automation" };
+  h.hosts.mockResolvedValue(activeHost);
   h.managed.mockRejectedValue(
     new ApiClientError({
       status: 404,
@@ -2236,22 +2302,27 @@ it("explains when the signed-in Mail server has not released upkeep yet", async 
     }),
   );
   render(wrap(<ManagedMailScreen />));
-  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-  expect(await screen.findByText("Mail upkeep isn’t available on this server yet.")).toBeVisible();
-  expect(screen.queryByText("Custom goal")).toBeNull();
+  expect(await screen.findByText("Mail agents aren’t available on this server yet.")).toBeVisible();
   expect(h.saveProfile).not.toHaveBeenCalled();
 });
 
-it("keeps the onboarding header available when preferences fail and restores a saved custom goal", async () => {
-  const baseline = await h.managed();
-  const profile = { ...baseline.profile, goal: "Triage after lunch", setupComplete: false };
+it("keeps the setup header available when settings fail, then retries", async () => {
   h.params = { view: "automation" };
-  h.managed.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ...baseline, profile });
+  h.hosts.mockResolvedValue(activeHost);
+  const baseline = await h.managed();
+  h.managed.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(baseline);
   render(wrap(<ManagedMailScreen />));
-  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-  expect(await screen.findByText("Your preferences couldn’t be loaded.")).toBeVisible();
+  expect(await screen.findByText("Your Mail settings couldn’t be loaded.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Back" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Check its calls")).toBeVisible();
+});
+
+it("restores a saved custom goal in Mail settings", async () => {
+  const baseline = await h.managed();
+  const profile = { ...baseline.profile, goal: "Triage after lunch", setupComplete: false };
+  h.managed.mockResolvedValue({ ...baseline, profile });
+  render(wrap(<ManagedMailScreen />));
   expect(await screen.findByLabelText("Custom goal")).toHaveValue("Triage after lunch");
   fireEvent.click(screen.getByRole("button", { name: "Inbox goal, Write my own" }));
   fireEvent.click(screen.getByRole("radio", { name: "Prioritize replies" }));
@@ -2355,56 +2426,25 @@ it("retains the latest inbox summary during failure and retries the exact histor
   fireEvent.click(screen.getByRole("button", { name: "Dismiss inbox summary" }));
   expect(dismiss).toHaveBeenCalledOnce();
 });
-it("checks for the subscription host and opens the dedicated Mail chat only after registration", async () => {
-  h.params = { view: "automation" };
-  h.saveProfile();
-  h.hosts.mockResolvedValue({ schedules: [], bootstrap: "Install Mail upkeep" });
-  render(wrap(<ManagedMailScreen />));
-  fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-  fireEvent.click(await screen.findByRole("button", { name: "View instructions" }));
-  expect(screen.getByText("Install Mail upkeep")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Hide instructions" }));
-  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
-  await waitFor(() =>
-    expect(h.toast.info).toHaveBeenCalledWith(
-      "Waiting for your Mail host to register",
-      expect.anything(),
-    ),
-  );
-  h.hosts.mockRejectedValueOnce(new Error("offline"));
-  fireEvent.click(screen.getByRole("button", { name: "Check connection" }));
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith(
-      "Couldn’t check the Mail connection.",
-      expect.anything(),
-    ),
-  );
-  h.hosts.mockResolvedValue({
-    schedules: [
-      {
-        id: "host",
-        version: 4,
-        label: "Subscription",
-        state: "active",
-        lastObservedAt: "2026-11-23T12:00:00Z",
-      },
-    ],
-    bootstrap: "Install Mail upkeep",
+it("disconnects a connected agent from Mail settings", async () => {
+  const baseline = await h.managed();
+  h.managed.mockResolvedValue({
+    ...baseline,
+    profile: { ...baseline.profile, setupComplete: true },
+    suggestions: [],
   });
-  act(() => h.toast.error.mock.lastCall?.[1].action.onClick());
-  fireEvent.click(await screen.findByRole("button", { name: "Open Mail chat" }));
-  expect(h.replace).toHaveBeenCalledWith("/mail/chat");
+  h.hosts.mockResolvedValue(activeHost);
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByText("Manage Mail settings"));
   h.cancelHost.mockResolvedValueOnce({});
-  fireEvent.click(screen.getByRole("button", { name: "Disconnect this host" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect this host" }));
   await waitFor(() => expect(h.cancelHost).toHaveBeenCalledWith("host", 4));
 });
 
 it("opens a saved list, changes retention and read state, and returns to all lists", async () => {
   const profile = {
-    preset: "balanced",
-    flag: "balanced",
-    alerts: "balanced",
-    followUp: "balanced",
+    interrupt: "when_it_cant_wait" as const,
+    calibration: [],
     setupComplete: true,
     goal: "",
     instructions: "",
@@ -2460,7 +2500,7 @@ it("recovers list preferences and opens the source of a linked message", async (
     }),
   );
   render(wrap(<ManagedMailScreen />));
-  fireEvent.click(await screen.findByRole("button", { name: "Retry loading Mail preferences" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retry loading Mail settings" }));
   fireEvent.click(await screen.findByText("Travel · 1"));
   expect(screen.getByText(/^Expires /)).toBeVisible();
   h.markListRead.mockRejectedValueOnce(new Error("offline"));
@@ -2475,12 +2515,10 @@ it("recovers list preferences and opens the source of a linked message", async (
   expect(await screen.findByRole("heading", { name: "Flight details" })).toBeVisible();
   expect(h.getThread).toHaveBeenCalledWith(id);
 });
-it("adopts and removes a learned preference and saves independent triage overrides", async () => {
+it("adopts and removes a learned preference and saves the interrupt setting", async () => {
   const profile = {
-    preset: "balanced",
-    flag: "balanced",
-    alerts: "balanced",
-    followUp: "balanced",
+    interrupt: "when_it_cant_wait" as const,
+    calibration: [],
     setupComplete: true,
     goal: "",
     instructions: "",
@@ -2501,10 +2539,8 @@ it("adopts and removes a learned preference and saves independent triage overrid
   fireEvent.click(screen.getByText("Manage Mail settings"));
   fireEvent.click(await screen.findByRole("button", { name: "Remove preference" }));
   await waitFor(() => expect(h.forgetPreference).toHaveBeenCalledWith("mute"));
-  expect(screen.getByText("Flag likely obligations and stalled replies.")).toBeVisible();
-  fireEvent.click(screen.getByRole("radio", { name: "Proactive" }));
-  fireEvent.click(screen.getByRole("button", { name: /When to alert me,/ }));
-  fireEvent.click(screen.getByRole("radio", { name: "Immediate deadlines" }));
+  expect(screen.getByRole("radio", { name: "Only when it can't wait" })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "As it happens" }));
   fireEvent.click(screen.getByRole("button", { name: "Inbox goal, No goal" }));
   fireEvent.click(screen.getByRole("radio", { name: "Write my own" }));
   fireEvent.change(screen.getByLabelText("Custom goal"), {
@@ -2516,14 +2552,11 @@ it("adopts and removes a learned preference and saves independent triage overrid
   fireEvent.change(screen.getByLabelText("What should the agent do?"), {
     target: { value: "Group receipts" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() =>
     expect(h.saveProfile).toHaveBeenCalledWith({
-      ...profile,
-      preset: "proactive",
-      flag: "proactive",
-      alerts: "quiet",
-      followUp: "proactive",
+      interrupt: "as_it_happens",
+      setupComplete: true,
       goal: "Inbox zero",
       instructions: "Group receipts",
       enabledListIds: [],

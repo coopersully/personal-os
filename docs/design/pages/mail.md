@@ -121,6 +121,26 @@ In v1, nohmi does not infer intent from prose and does not use model judgment fo
 a bounded question when explicit evidence is absent. Maintenance does not initiate delivery;
 the signed-in Mail surface and separately authorized exact-draft MCP calls use the delivery service.
 
+### Agent setup
+
+Setup is connect, check, one question:
+
+1. **Add an agent.** Explains what the agent does and shares its setup instructions. The step
+   polls for the agent's registration and advances by itself with a Sonner confirmation. Its
+   primary button reads “Waiting for your agent” and stays disabled until then; there is no
+   connection-check button.
+2. **Check its calls.** Up to ten cards from the person's inbox of the last two weeks, one per
+   sender, mostly ones the plain rules would flag and a few they would let wait. Each asks “I
+   would have flagged this. Right?” or “I would have let this wait. Right?” with Yes and No.
+   Back undoes the last answer. “Skip the rest” leaves the step early.
+3. **Interruptions.** One radio question, “How often should I interrupt you?”: Only when it
+   can't wait (default), Once a day, As it happens.
+
+Finish saves the interrupt setting and the answers, marks setup complete and opens Decisions.
+Mail settings keep the interrupt question, inbox goal, instructions, list switches and learned
+preferences. The calibration read is owner-only (`GET /v1/mail/managed/calibration`); agents
+read the saved answers in `get_managed_mail_state` and cannot answer on the person's behalf.
+
 ### Recurring Manage Mail
 
 The owner shares setup instructions with their external agent. Codex registers its actual routine ID,

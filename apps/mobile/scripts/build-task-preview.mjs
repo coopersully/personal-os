@@ -18,7 +18,13 @@ await build({
   minify: true,
   jsx: "automatic",
   format: "iife",
-  define: { __DEV__: "false", "process.env.NODE_ENV": '"production"' },
+  define: {
+    __DEV__: "false",
+    "process.env.NODE_ENV": '"production"',
+    // Shared account modules read the API origin; the offline preview keeps their defaults.
+    "process.env.EXPO_PUBLIC_API_URL": "undefined",
+    "process.env.EXPO_PUBLIC_APP_URL": "undefined",
+  },
   loader: { ".png": "dataurl" },
   resolveExtensions: [".web.tsx", ".web.ts", ".web.js", ".tsx", ".ts", ".js", ".jsx", ".json"],
   alias: {
@@ -34,9 +40,13 @@ await build({
     {
       name: "preview-account",
       setup(builder) {
-        builder.onResolve({ filter: /\/auth\/context$/ }, () => ({
-          path: resolve(root, "preview/account.ts"),
-        }));
+        // Every route to the account context, including the auth feature's own "./context".
+        builder.onResolve({ filter: /\/context$/ }, (args) =>
+          args.path.endsWith("/auth/context") ||
+          (args.path === "./context" && /[\\/]features[\\/]auth[\\/]/.test(args.importer))
+            ? { path: resolve(root, "preview/account.ts") }
+            : undefined,
+        );
         builder.onResolve({ filter: /\/notifications\/events$/ }, () => ({
           path: "notifications",
           namespace: "preview",

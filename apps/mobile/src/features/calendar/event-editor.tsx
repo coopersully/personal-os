@@ -1,7 +1,8 @@
+import { calendarOccurrenceReturn } from "@personal-os/client-features/calendar";
 import type { Calendar, CalendarEvent, CreateEventInput } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { toast } from "sonner-native";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -18,6 +19,7 @@ import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
 import { useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import {
@@ -215,6 +217,18 @@ function EventForm({
     permitDismiss();
     router.back();
   };
+  /** A confirmed edit returns to where it was opened, or to the occurrence's date and record. */
+  const returnTo = (saved: CalendarEvent) => {
+    if (router.canGoBack?.() !== false) return leave();
+    permitDismiss();
+    const destination = calendarOccurrenceReturn(saved, timeZone);
+    const native = nativeDestination(destination);
+    router.replace(
+      Platform.OS === "web" || native.kind !== "screen"
+        ? expoBrowserHref(destination)
+        : native.href,
+    );
+  };
   const save = async () => {
     const problem = draftProblem(draft, timeZone);
     if (problem || !calendar) {
@@ -223,8 +237,10 @@ function EventForm({
     }
     if (event) {
       const result = await writes.update(event, updateInput(draft, event, timeZone));
-      if (result.ok) return leave();
+      if (result.ok) return returnTo(result.value);
       if (result.reason === "conflict") setBlocked("conflict");
+      // The provider has the change; another save would only conflict with it.
+      if (result.reason === "landed") setBlocked("landed");
       return;
     }
     const again = !!sent.current;

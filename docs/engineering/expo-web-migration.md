@@ -99,6 +99,27 @@ the Expo ten-second Undo and Today query keys, Expo Router's back-or-replace exi
 and the Vite dialog, which edits an in-memory record and therefore meets a deleted task at
 completion (`missing`) rather than at load.
 
+## Calendar occurrence edits
+
+NOH-150 moves event edits onto `@personal-os/client-features/calendar`. Genuinely shared: the
+occurrence target and its revision (`calendarOccurrenceTarget`, `calendarEventRevision`: the
+event's `updatedAt` plus every busy block's), the changed-fields-only update
+(`calendarOccurrenceUpdate`), the write classification (`classifyCalendarWriteError`: rejected,
+conflict, gone, landed, uncertain), the conflict reread (`updateCalendarOccurrence`), what the
+form does with the typed draft (`calendarDraftDisposition`), the notice copy
+(`calendarOccurrenceUpdateNotice`) and the return target (`calendarOccurrenceReturn`: the date
+the occurrence now starts on, with it selected, keeping view, follow and weekends). A stale save
+from a second session is refused with 409; both editors keep the typed draft, stop further saves
+and reload the current version only when the person asks (Vite: the toast's **Reload event**;
+Expo: the editor's Recovery row). A change the provider applied but nohmi has not recorded
+(`partialEffect: provider_event_updated`) is reported as waiting for the calendar, never as
+saved. Vite drag-to-reschedule carries the same revision. Platform-specific: the Vite dialog's
+`useCalendarOccurrenceUpdate` hook and the Expo `useEventWrites` toast machinery, Expo's
+back-or-replace exit, and creation, deletion, restore and busy-block writes, which keep their
+existing per-app flows. A repeating event is one record on both renderers, so its edit applies to
+every occurrence; there is no per-instance exception API, and the Expo browser route no longer
+hands a repeating event to the week grid.
+
 ## Installed task journey
 
 NOH-147 automates the pilot end to end on an installed iPhone simulator build and in the browser.
@@ -181,7 +202,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | `/today` | Expo Today | Web Today | Compare commitments, card actions and navigation after direct entry and reload on the Expo export. |
 | `/messages`, `/agent-chat` | Expo manager conversation. The shell also supplies its docked presentation. | Web Messages (demo or account conversation) at `/messages`. The workspace wildcard sends `/agent-chat` to Today. | Verify both URLs, back navigation, draft continuity across docked/full-screen chat, and sign-out cleanup. |
 | `/reviews`, `/{calendar,mail,tasks,finances}/decisions` | Expo queues | Demo accounts see demo decisions. Other accounts go to profile settings from `/reviews`, or the workspace with `?review=open` from its queue. | Verify account-specific entry, deep-linked decisions and return after an action. Resolve which release redirects remain supported. |
-| `/calendar` | Expo for day, agenda, or a valid event ID with no view, parsed by the shared Calendar destination: `follow` and `weekends` are kept so the DOM grid and the Expo agenda round-trip the same date, view and event. Bare Calendar, week, month, `review` and unmodeled keys use Web. A recurring occurrence opens in the week grid. | Web Calendar | Compose the DOM grid in Expo (it lives inside `apps/web/src/app.tsx`), then verify the default layout, keyboard navigation and occurrence selection. |
+| `/calendar` | Expo for day, agenda, or a valid event ID with no view, parsed by the shared Calendar destination: `follow` and `weekends` are kept so the DOM grid and the Expo agenda round-trip the same date, view and event. Bare Calendar, week, month, `review` and unmodeled keys use Web. A repeating event opens in Expo like any other record; edits on either renderer go through the shared occurrence contract (`@personal-os/client-features/calendar`, NOH-150). | Web Calendar | Compose the DOM grid in Expo (it lives inside `apps/web/src/app.tsx`), then verify the default layout, keyboard navigation and occurrence selection. |
 | `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Archived List and Project links (`?archive=list|project`) open read-only. Web takes other shapes, e.g. `?review=open`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` | Expo with no query. A query returns control to Web. | Workspace wildcard redirects to Today for these paths. | Verify direct entry, directory selection and query-bearing links, with an explicit destination for unsupported variants. |
 | `/mail` | Expo supports account(s), mailbox, thread, search up to 200 characters, new compose, unread, and snoozed/sent/starred/drafts views in the combinations accepted by the guard. Desktop layout, reply-compose links and mixed filters such as unread + starred use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |

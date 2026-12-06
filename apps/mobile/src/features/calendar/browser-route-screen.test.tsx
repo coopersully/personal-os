@@ -14,7 +14,6 @@ const id = "f1000000-0000-4000-8000-0000000000c9";
 const h = vi.hoisted(() => ({
   search: "",
   navigate: vi.fn(),
-  event: undefined as { recurrence: string[] } | undefined,
   screen: undefined as
     | undefined
     | {
@@ -46,7 +45,6 @@ vi.mock("react-native", () => ({
   Text: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   View: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-vi.mock("./data", () => ({ useCalendarEvent: () => ({ data: h.event }) }));
 vi.mock("./event-detail", () => ({
   CalendarEventRecord: ({ id }: { id: string }) => <p>event {id}</p>,
 }));
@@ -59,7 +57,7 @@ vi.mock("./workspace", () => ({
     h.screen = browser;
     const open = useContext(CalendarEventNavigation);
     return (
-      <button type="button" onClick={() => open({ id, recurrence: [] } as never)}>
+      <button type="button" onClick={() => open({ id } as never)}>
         open row
       </button>
     );
@@ -68,7 +66,6 @@ vi.mock("./workspace", () => ({
 
 beforeEach(() => {
   h.navigate.mockReset();
-  h.event = undefined;
   h.screen = undefined;
 });
 afterEach(cleanup);
@@ -102,12 +99,11 @@ it("shows a linked event from the search link and closes it into the grid at tha
   expect(h.navigate).toHaveBeenLastCalledWith("/calendar?date=2026-11-17&follow=0");
 });
 
-it("hands a recurring occurrence to the week grid in place", () => {
+it("shows a repeating event's occurrence in place instead of handing it to the week grid", () => {
   h.search = `?view=day&date=2026-11-17&event=${id}`;
-  h.event = { recurrence: ["RRULE:FREQ=WEEKLY"] };
   render(<BrowserCalendar />);
-  expect(screen.queryByText(`event ${id}`)).toBeNull();
-  expect(h.navigate).toHaveBeenCalledWith(`/calendar?view=week&date=2026-11-17&event=${id}`, {
-    replace: true,
-  });
+  expect(screen.getByText(`event ${id}`)).toBeTruthy();
+  expect(h.navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Close event"));
+  expect(h.navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-17");
 });

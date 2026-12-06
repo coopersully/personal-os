@@ -1,3 +1,8 @@
+import {
+  calendarEventRevision,
+  calendarOccurrenceTarget,
+  calendarOccurrenceUpdate,
+} from "@personal-os/client-features/calendar";
 import type {
   Calendar,
   CalendarEvent,
@@ -243,7 +248,8 @@ export function createInput(
 
 /**
  * Only what the person changed is sent, so untouched provider fields are never rewritten. The
- * revisions make the API refuse the save if the event or its busy blocks changed meanwhile.
+ * revisions make the API refuse the save if the event or its busy blocks changed meanwhile. The
+ * shared occurrence contract builds the request, so web and Expo send the same thing.
  */
 export function updateInput(
   draft: EventDraft,
@@ -251,30 +257,23 @@ export function updateInput(
   timeZone: string,
 ): UpdateEventInput {
   const before = draftFromEvent(event, timeZone);
+  // Compared on the wall clock the form shows: a provider all-day date read back as a calendar
+  // date need not equal the instant the form would send for it.
   const timing = (["allDay", "startDate", "endDate"] as const).some(
     (key) => draft[key] !== before[key],
   );
   const clock =
     !draft.allDay && (draft.startTime !== before.startTime || draft.endTime !== before.endTime);
-  return {
-    title: draft.title.trim(),
-    ...(optional(draft.location) !== optional(before.location) && {
-      location: optional(draft.location),
-    }),
-    ...(optional(draft.notes) !== optional(before.notes) && { notes: optional(draft.notes) }),
-    ...((timing || clock) && eventTimes(draft, event.provider, timeZone)),
-    ...eventRevision(event),
-  };
+  return calendarOccurrenceUpdate(calendarOccurrenceTarget(event), event, {
+    title: draft.title,
+    location: draft.location,
+    notes: draft.notes,
+    ...((timing || clock) && { timing: eventTimes(draft, event.provider, timeZone) }),
+  });
 }
 
-export function eventRevision(event: CalendarEvent) {
-  return {
-    expectedUpdatedAt: event.updatedAt,
-    expectedBlockUpdatedAtById: Object.fromEntries(
-      event.blocks.map((block) => [block.eventId, block.updatedAt]),
-    ),
-  };
-}
+/** The revision a write is conditioned on; the shared contract owns its shape. */
+export const eventRevision = calendarEventRevision;
 
 /** A person may change an event on a calendar they can write to, unless it mirrors another event. */
 export function canChangeEvent(event: CalendarEvent, calendar: Calendar | undefined) {

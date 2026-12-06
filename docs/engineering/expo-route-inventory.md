@@ -68,7 +68,7 @@ UI renders it. "Vite release" is the behavior on the shipping artifact for the s
 | ID | URL shape | Local result | Vite release | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
 | A-C1 | `/calendar?view=day`, `?view=agenda&date=YYYY-MM-DD` (real date), in any key order, with optional `follow` and `weekends` (`0` or `1`) | Expo; `follow` and `weekends` are kept on every change so the grid gets them back (NOH-149) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
-| A-C2 | `/calendar?event=<id>` with no `view`; `?view=day\|agenda&event=<id>` | Expo; closing keeps date, view and options. A recurring occurrence is replaced by `?view=week&…&event=<id>` (Web grid) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
+| A-C2 | `/calendar?event=<id>` with no `view`; `?view=day\|agenda&event=<id>` | Expo; closing keeps date, view and options. A repeating event opens in Expo like any other record (NOH-150 retired the week-grid handoff) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
 | A-C3 | Bare `/calendar`, or only `date`/`follow`/`weekends` | Web: the default layout follows the account's view preference and viewport, and the DOM grid is not yet composed in Expo | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts` |
 | A-C4 | `?view=week`, `?view=month` | Web (DOM grid with keyboard navigation) | Web Calendar | CAL | `calendar/web-route.test.ts`; round trip in `calendar/browser-route.test.ts` |
 | A-C5 | Unmodeled keys (`series`, `layout`, …) and `review` | Web | Web Calendar | CAL | `calendar/web-route.test.ts` |

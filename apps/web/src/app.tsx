@@ -17,6 +17,7 @@ import {
   timelineLaneStyle,
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
+import { useCalendarOccurrenceUpdate } from "./features/calendar/occurrence-update.js";
 import { LoginDestination } from "./features/public-site/login-destination";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
@@ -37,6 +38,16 @@ import {
   type Session,
   type XBookmarkAccount,
 } from "@personal-os/api-client";
+import {
+  calendarDraftDisposition,
+  calendarEventRevision,
+  calendarOccurrenceReturn,
+  calendarOccurrenceTarget,
+} from "@personal-os/client-features/calendar";
+import {
+  calendarDestinationHref,
+  parseCalendarDestination,
+} from "@personal-os/client-features/navigation";
 import type {
   Calendar,
   CalendarEvent,
@@ -1257,7 +1268,21 @@ function AuthenticatedApp({ user }: { user: User }) {
 
   const sidebarState = sidebarWidth === collapsedSidebarWidth ? "collapsed" : "expanded";
   const location = useLocation();
+  const navigate = useNavigate();
   const shellPathname = normalizeShellPathname(location.pathname);
+  /**
+   * A confirmed edit made from Calendar returns to the date the occurrence now starts on, with
+   * it selected; view, follow and weekend choices are kept. Elsewhere the page stays as it was.
+   */
+  const returnToOccurrence = (saved: CalendarEvent) => {
+    if (location.pathname !== "/calendar") return;
+    const current = parseCalendarDestination("/calendar", new URLSearchParams(location.search));
+    const origin = current?.status === "valid" ? current.destination : {};
+    navigate(
+      calendarDestinationHref(calendarOccurrenceReturn(saved, user.planningTimezone, origin)),
+      { replace: true },
+    );
+  };
   const isMailInbox =
     shellPathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const isMobileWorkspaceDock = useMediaQuery("(max-width: 900px)");
@@ -1744,6 +1769,7 @@ function AuthenticatedApp({ user }: { user: User }) {
             calendars={calendars.data ?? []}
             close={() => setEditor(null)}
             event={editor.event}
+            onSaved={returnToOccurrence}
             user={user}
             {...(editor.draft ? { draft: editor.draft } : {})}
           />
@@ -3220,7 +3246,9 @@ function CalendarPage({
     feedback: { action: "move this event", safeToRetry: true },
     mutationFn: async (input: CalendarEventMove) => {
       const times = movedEventTimes(input.event, input.day, input.minute, user.planningTimezone);
-      return api.updateEvent(input.event.id, times);
+      // A drag is conditioned on the revision it was dropped from, so a change saved in another
+      // session refuses the move instead of being overwritten; the grid then rolls back.
+      return api.updateEvent(input.event.id, { ...times, ...calendarEventRevision(input.event) });
     },
     onError: (_error, _input, context) => {
       if (context) {
@@ -9469,16 +9497,33 @@ export function EventDialog({
   calendars,
   close,
   draft,
-  event,
+  event: opened,
+  onSaved,
   user,
 }: {
   calendars: Calendar[];
   close: () => void;
   draft?: EventDraft;
   event: CalendarEvent | undefined;
+  /** Receives the record the API confirmed for an edit, so the caller can return to it. */
+  onSaved?: (event: CalendarEvent) => void;
   user: User;
 }) {
   const queryClient = useQueryClient();
+  // The draft keeps the revision it opened with, so a change saved in another session is a
+  // conflict rather than something this save silently overwrites. Reload rebases it.
+  const [event, setEvent] = useState(opened);
+  const [revision, setRevision] = useState(0);
+  const [locked, setLocked] = useState(false);
+  const occurrence = useCalendarOccurrenceUpdate({
+    reload: (current) => {
+      setEvent(current);
+      setStartValue(toDateTimeLocal(current.startsAt, user.planningTimezone));
+      setEndValue(toDateTimeLocal(current.endsAt, user.planningTimezone));
+      setLocked(false);
+      setRevision((value) => value + 1);
+    },
+  });
   const preferences = useWorkspacePreferences("calendar");
   const defaultDuration =
     preferences.data?.preferences.defaultEventDurationMinutes ??
@@ -9520,7 +9565,7 @@ export function EventDialog({
       startsAt: string;
       timezone: string;
       title: string;
-    }) => (event ? api.updateEvent(event.id, input) : api.createEvent(input)),
+    }) => api.createEvent(input),
     onSuccess: async () => {
       await invalidateMaterial(queryClient);
       close();
@@ -9529,6 +9574,29 @@ export function EventDialog({
   const submit = (formEvent: FormEvent<HTMLFormElement>) => {
     formEvent.preventDefault();
     const form = new FormData(formEvent.currentTarget);
+    if (event) {
+      void occurrence
+        .save(calendarOccurrenceTarget(event), event, {
+          title: String(form.get("title")),
+          location: nullable(form.get("location")),
+          notes: nullable(form.get("notes")),
+          timing: {
+            allDay: form.get("allDay") === "on",
+            startsAt: dateTimeLocalToIso(String(form.get("startsAt")), user.planningTimezone),
+            endsAt: dateTimeLocalToIso(String(form.get("endsAt")), user.planningTimezone),
+            timezone: user.planningTimezone,
+          },
+        })
+        .then((outcome) => {
+          if (!outcome) return;
+          const disposition = calendarDraftDisposition(outcome);
+          if (disposition === "locked") setLocked(true);
+          if (outcome.kind !== "saved") return;
+          onSaved?.(outcome.event);
+          close();
+        });
+      return;
+    }
     mutation.mutate({
       allDay: form.get("allDay") === "on",
       calendarId: String(form.get("calendarId")),
@@ -9547,6 +9615,7 @@ export function EventDialog({
       title={event ? "Refine event" : "Shape a block of time"}
     >
       <FeedbackForm
+        key={revision}
         feedback={mutation.feedback}
         validate={(form) => {
           const values = new FormData(form);
@@ -9623,7 +9692,8 @@ export function EventDialog({
         </ResponsiveDialogBody>
         <FormActions
           close={close}
-          pending={mutation.isPending}
+          disabled={locked}
+          pending={mutation.isPending || occurrence.pending}
           submitLabel={event ? "Save changes" : "Create event"}
         />
       </FeedbackForm>
@@ -9692,10 +9762,13 @@ function Modal({
 
 function FormActions({
   close,
+  disabled = false,
   pending,
   submitLabel,
 }: {
   close: () => void;
+  /** The draft is kept but cannot be sent as it is, for example after a conflict. */
+  disabled?: boolean;
   pending: boolean;
   submitLabel: string;
 }) {
@@ -9704,7 +9777,7 @@ function FormActions({
       <Button onClick={close} type="button">
         Cancel
       </Button>
-      <Button disabled={pending} tone="accent" type="submit">
+      <Button disabled={pending || disabled} tone="accent" type="submit">
         {pending ? <Spinner label="Saving" /> : submitLabel}
       </Button>
     </ResponsiveDialogFooter>

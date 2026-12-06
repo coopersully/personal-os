@@ -1,5 +1,5 @@
 import type { MailDraft } from "@personal-os/domain";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
@@ -19,6 +19,7 @@ import { spacing, useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { CompactComposer } from "./composer-fields";
 import { ComposerFrame } from "./composer-frame";
+import type { ComposerGuard } from "./composer-guard";
 import { useMail, useMailAccounts } from "./data";
 import {
   type ComposeStart,
@@ -46,7 +47,19 @@ const same = (a: DraftForm, b: DraftForm) =>
  * replaces what is typed here. A send the API cannot confirm locks the message until the person
  * has checked what happened; nothing is ever sent again on its own.
  */
-export function MailComposer({ start, close }: { start: ComposeStart; close: () => void }) {
+export function MailComposer({
+  start,
+  close,
+  onGuard,
+}: {
+  start: ComposeStart;
+  close: () => void;
+  /**
+   * Receives this composer's guarded close while it is open, so whatever would remove it (another
+   * conversation, an address change) asks first exactly as Close does; `null` once it is gone.
+   */
+  onGuard?: (guard: ComposerGuard | null) => void;
+}) {
   const t = useTheme();
   const accounts = useMailAccounts().data ?? [];
   const writes = useDraftWrites();
@@ -90,6 +103,11 @@ export function MailComposer({ start, close }: { start: ComposeStart; close: () 
     unconfirmed.current = result.ok ? undefined : (result.unconfirmed ?? unconfirmed.current);
     if (!result.ok) {
       if (result.conflict) rebase(result.conflict);
+      // The create settled even though the text typed since was not saved onto it: edit it now.
+      else if (result.created) {
+        setDraft(result.created);
+        setSaved(formFromDraft(result.created));
+      }
       return null;
     }
     adopt(result.draft);
@@ -102,12 +120,26 @@ export function MailComposer({ start, close }: { start: ComposeStart; close: () 
     if (result.draft) adopt(result.draft);
     setUnknown(result.state === "unknown");
   };
-  const leave = () => {
+  const guard: ComposerGuard = (proceed) => {
     if (writes.pending) return;
     if (dirty)
-      confirm("Discard changes?", "What you typed since the last save will be lost.", close, true);
-    else close();
+      confirm(
+        "Discard changes?",
+        "What you typed since the last save will be lost.",
+        proceed,
+        true,
+      );
+    else proceed();
   };
+  const leave = () => guard(close);
+  const latestGuard = useRef(guard);
+  latestGuard.current = guard;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: registered once per composer.
+  useEffect(() => {
+    if (!onGuard) return;
+    onGuard((proceed) => latestGuard.current(proceed));
+    return () => onGuard(null);
+  }, []);
 
   const discardDraft = () => {
     if (!draft) return;

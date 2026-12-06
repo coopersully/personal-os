@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
+import { guardConversationComposer } from "./composer-guard";
 import type { MailScope } from "./logic";
 
 vi.mock("react", async () => {
@@ -25,6 +26,7 @@ type BrowserProps = {
   step?: (id: string) => void;
   split?: boolean;
   writing: boolean;
+  reply?: (open: boolean) => void;
 };
 const h = vi.hoisted(() => ({
   search: "",
@@ -264,5 +266,35 @@ describe("a conversation that cannot be read", () => {
     h.selected = { data: undefined, isPending: true, isError: false, error: null };
     show(`?thread=${thread}`);
     expect(screen.getByRole("progressbar", { name: "Opening conversation" })).toBeInTheDocument();
+  });
+});
+
+describe("leaving a conversation with a reply in it", () => {
+  it("asks the reply before opening, stepping to or closing another conversation", () => {
+    const asked: (() => void)[] = [];
+    const release = guardConversationComposer((proceed) => asked.push(proceed));
+    try {
+      show(`?thread=${thread}&compose=reply`);
+      list().browser.open(next);
+      list().browser.step?.(next);
+      list().browser.open(null);
+      list().browser.open(thread);
+      // Nothing moved: each move waits for the reply, and the open conversation is no move.
+      expect(h.navigate).not.toHaveBeenCalled();
+      expect(asked).toHaveLength(3);
+      // The person agrees to discard it: the move happens and the reply ends with it.
+      asked[0]?.();
+      expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${next}`, { replace: true });
+      // Changing the reply alone leaves the conversation where it is and asks nothing.
+      list().browser.reply?.(false);
+      expect(asked).toHaveLength(3);
+      expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${thread}`, undefined);
+    } finally {
+      release();
+    }
+    // With no reply open, nothing is asked.
+    h.navigate.mockClear();
+    list().browser.open(next);
+    expect(h.navigate).toHaveBeenCalledTimes(1);
   });
 });

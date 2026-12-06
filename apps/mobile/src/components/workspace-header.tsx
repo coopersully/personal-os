@@ -380,7 +380,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             </View>
             {(
               [
-                { label: "Agent chat", icon: "star", path: "/agent-chat" },
+                { label: "agent chat", icon: "star", path: "/agent-chat" },
                 { label: "settings", icon: "settings", path: "/settings" },
                 {
                   label: "workspace settings",

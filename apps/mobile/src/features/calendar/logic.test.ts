@@ -15,6 +15,7 @@ import {
   layoutDayEvents,
   reminderLabel,
   timelineHours,
+  timelineTitleLines,
   timeZoneName,
   weekDays,
 } from "./logic";
@@ -279,5 +280,20 @@ describe("calendar labels", () => {
         isOrganizer: false,
       }),
     ).toEqual({ title: "b@example.test", subtitle: "No response" });
+  });
+});
+
+describe("timelineTitleLines", () => {
+  it("wraps only between words that fit the block", () => {
+    expect(timelineTitleLines("Lunch at noon", 60, 56)).toBe(3);
+    expect(timelineTitleLines("Lunch at noon", 60, 40)).toBe(2);
+  });
+  it("keeps one ellipsized line when a word is wider than the block", () => {
+    // Five overlapping 11 AM events leave ~49pt; "Roadmap" must not split as "Roadma / p".
+    expect(timelineTitleLines("Roadmap check-in", 49, 56)).toBe(1);
+  });
+  it("stays on one line before the width is measured or when only one line fits", () => {
+    expect(timelineTitleLines("Lunch", 0, 56)).toBe(1);
+    expect(timelineTitleLines("Lunch", 80, 28)).toBe(1);
   });
 });

@@ -248,6 +248,7 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Open mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
+    ["agent chat", "/agent-chat"],
     ["settings", "/settings"],
     ["workspace settings", "/settings"],
     ["agent settings", "/settings/agents"],
@@ -256,7 +257,12 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
     expect(screen.getByText("Test Person")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(h.navigate).toHaveBeenLastCalledWith(path);
+    expect(screen.queryByText("Test Person")).not.toBeInTheDocument();
   }
+  // Short menu controls use lowercase labels, matching the brand casing rule.
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  expect(screen.queryByText("Agent chat")).not.toBeInTheDocument();
+  expect(screen.getByText("agent chat")).toBeVisible();
 });
 it("keeps Tasks search in its live list without a results overlay", async () => {
   h.path = "/tasks";

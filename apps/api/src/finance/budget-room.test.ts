@@ -2,6 +2,7 @@ import { projectPaydayCycle } from "@personal-os/domain";
 import {
   type BudgetRoomSources,
   budgetRoomCommunication,
+  budgetRoomFunding,
   projectFinanceBudgetRoom,
 } from "./budget-room.js";
 import { buildFinancePosition } from "./position.js";
@@ -383,5 +384,48 @@ describe("Qualified category room", () => {
     const room = projectFinanceBudgetRoom(input);
     expect(room.reasons).toContain("unsupported_currency");
     expect(room.categories[0]?.estimatedUsableCents).toBeNull();
+  });
+});
+
+describe("budget room funding", () => {
+  const cash = (
+    n: number,
+    name: string,
+    providerSubtype: string | null,
+    connectionId: string | null = "item-sofi",
+  ) => ({ id: id(n), name, kind: "cash", provider: "plaid", providerSubtype, connectionId });
+  it("is funded by checking, not the vaults or savings on the same budget scope", () => {
+    const accounts = [
+      cash(1, "Checking", "checking"),
+      cash(2, "Emergency vault", "cash management"),
+      cash(3, "Travel vault", "cash management"),
+      cash(4, "Savings", "savings", "item-discover"),
+    ];
+    expect(budgetRoomFunding(accounts, [id(1), id(2), id(3), id(4)])).toEqual({
+      accountIds: [id(1)],
+      assumptions: [],
+    });
+  });
+  it("keeps a vault out even when its checking account is outside the budget scope", () => {
+    expect(
+      budgetRoomFunding(
+        [cash(1, "Checking", "checking"), cash(2, "Emergency vault", "cash management")],
+        [id(2)],
+      ),
+    ).toEqual({ accountIds: [], assumptions: [] });
+  });
+  it("names the accounts it guessed about", () => {
+    expect(
+      budgetRoomFunding(
+        [cash(5, "Brokerage cash", "cash management", "item-broker"), cash(6, "Mystery", null)],
+        [id(5), id(6)],
+      ),
+    ).toEqual({
+      accountIds: [id(5)],
+      assumptions: [
+        "Brokerage cash counts as money to spend because its connection has no checking account.",
+        "Mystery is left out of money to spend because its account type is unknown.",
+      ],
+    });
   });
 });

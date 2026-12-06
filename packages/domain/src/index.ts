@@ -26,6 +26,7 @@ export type { RepairContextHeldReason } from "./finance/repair-context-page.js";
 export * from "./finance/review-backlog.js";
 export * from "./finance/review-batch.js";
 export * from "./finance/spending.js";
+export * from "./finance/spending-accounts.js";
 export * from "./finance.js";
 export * from "./finance-action-decision.js";
 export * from "./finance-maintenance.js";

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  classifyFinanceSpendingAccounts,
   type FinanceMoneyFact,
   type FinanceMoneyFactReasonCode,
   type FinancePositionEvidence,
@@ -12,6 +13,11 @@ import { type RecognitionInput, recognizeFinanceActivity } from "./recognition.j
 
 export type PositionAccount = RecognitionInput["accounts"][number] & {
   balance: number | null;
+  /** Spending-account inputs; see classifyFinanceSpendingAccounts. */
+  name?: string | null;
+  provider?: string;
+  providerSubtype?: string | null;
+  connectionId?: string | null;
   reasons: FinanceMoneyFactReasonCode[];
   source: FinanceRevisionRef;
 };
@@ -104,9 +110,27 @@ export function buildFinancePosition(input: PositionInput) {
   ];
   const sourceReasons = accounts.flatMap((account) => account.reasons);
   if (accounts.length === 0) sourceReasons.push("source_unavailable");
-  const balanceFact = (kinds: PositionAccount["kind"][]) => {
-    const selected = accounts.filter((account) => kinds.includes(account.kind));
-    const reasons = selected.flatMap((account) => account.reasons);
+  // Classify over every planning account so a vault in scope still sees its checking sibling.
+  const split = classifyFinanceSpendingAccounts(
+    input.accounts.map((account) => ({
+      id: account.id,
+      name: account.name ?? null,
+      kind: account.kind,
+      provider: account.provider ?? "manual",
+      providerSubtype: account.providerSubtype ?? null,
+      connectionId: account.connectionId ?? null,
+      includeInPlanning: account.includeInPlanning,
+    })),
+  );
+  const balanceFact = (
+    kinds: PositionAccount["kind"][],
+    only?: readonly string[],
+    extraReasons: FinanceMoneyFactReasonCode[] = [],
+  ) => {
+    const selected = accounts.filter(
+      (account) => kinds.includes(account.kind) && (!only || only.includes(account.id)),
+    );
+    const reasons = [...selected.flatMap((account) => account.reasons), ...extraReasons];
     let cents = 0;
     let supported = true;
     for (const account of selected) {
@@ -130,7 +154,15 @@ export function buildFinancePosition(input: PositionInput) {
       selected.map((a) => a.source),
     );
   };
+  // `cash` is every cash account, reserves included, for net worth. Spendable starts from
+  // spending accounts only; a guess about an account type qualifies it rather than hiding.
   const cash = balanceFact(["cash"]);
+  const scopedAssumptions = split.assumptions.filter((row) => includedIds.has(row.accountId));
+  const spendingCash = balanceFact(
+    ["cash"],
+    split.spendingIds,
+    scopedAssumptions.length ? ["incomplete_evidence"] : [],
+  );
   const debt = balanceFact(["debt"]);
   const investments = balanceFact(["investment"]);
   const other = balanceFact(["other"]);
@@ -154,7 +186,7 @@ export function buildFinancePosition(input: PositionInput) {
   const protectedFact = input.protected
     ? financeMoneyFactSchema.parse(input.protected)
     : fact(null, ["missing_protection_policy"], []);
-  const spendableDependencies = [cash, pendingExposure, committed, protectedFact];
+  const spendableDependencies = [spendingCash, pendingExposure, committed, protectedFact];
   const commitmentSourceIds = new Set(committed.sources.map((source) => source.id));
   const reservationOverlap = protectedFact.sources.some((source) =>
     commitmentSourceIds.has(source.id),
@@ -167,7 +199,7 @@ export function buildFinancePosition(input: PositionInput) {
     !reservationOverlap &&
       !reservationEvidenceMissing &&
       spendableDependencies.every((item) => item.cents !== null && item.quality === "verified")
-      ? (cash.cents as number) -
+      ? (spendingCash.cents as number) -
           (pendingExposure.cents as number) -
           (committed.cents as number) -
           (protectedFact.cents as number)
@@ -191,6 +223,7 @@ export function buildFinancePosition(input: PositionInput) {
   );
   const values = {
     cash,
+    spendingCash,
     postedSpend,
     pendingExposure,
     committed,

@@ -92,6 +92,21 @@ describe("returning from a conversation", () => {
     );
   });
 
+  it("ends a reply with the conversation it belonged to", () => {
+    const { destination } = read(`?mailbox=${box}&thread=${id}&compose=reply`);
+    expect(originatingMailbox(destination)).toBe(`/mail?mailbox=${box}`);
+    expect(mailLocationWith(destination, { scope: "sent", thread: null })).toBe(
+      `/mail?mailbox=${box}&view=sent`,
+    );
+    expect(mailLocationWith(destination, { thread: other })).toBe(
+      `/mail?mailbox=${box}&thread=${other}&compose=reply`,
+    );
+    expect(staleMailThread(destination, 404)?.href).toBe(`/mail?mailbox=${box}`);
+    // A new message is not tied to a conversation and stays open beside the list.
+    const writing = read(`?thread=${id}&compose=new`).destination;
+    expect(originatingMailbox(writing)).toBe("/mail?compose=new");
+  });
+
   it("recovers a stale conversation to its list with the shared notice, and retries others", () => {
     const { destination } = read(`?mailbox=${box}&thread=${id}&unread=1`);
     for (const status of [403, 404, 410])

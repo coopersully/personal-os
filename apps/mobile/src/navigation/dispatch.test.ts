@@ -35,6 +35,8 @@ describe("owns", () => {
     ["/finances/chat", `?message=${id}`],
     ["/tasks", `?list=${list}&archive=list`],
     ["/tasks", `?archive=project&project=${list}`],
+    ["/mail", `?thread=${id}&compose=reply`],
+    ["/mail", `?thread=${id}&compose=new`],
   ])("Expo owns %s%s", (path, search) => {
     expect(owns(path, search)).toBe(true);
   });

@@ -79,9 +79,9 @@ UI renders it. "Vite release" is the behavior on the shipping artifact for the s
 
 | ID | URL shape | Local result | Vite release | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
-| A-M1 | `/mail`; `?q=<=200 chars>`; `?unread=1`; `?view=drafts|sent|starred|snoozed`; `?compose=new` | Expo | Web Mail | MAIL | `mail/web-route.test.ts` |
+| A-M1 | `/mail`; `?q=<=200 chars>`; `?unread=1`; `?view=drafts|sent|starred|snoozed`; `?compose=new` (with or without `thread`); `?thread=<id>&compose=reply` (NOH-153) | Expo | Web Mail | MAIL | `mail/web-route.test.ts` |
 | A-M2 | `?thread=<id>&account=<id>`, `?mailbox=<id>`; repeated `account` allowed | Expo | Web Mail | MAIL | `mail/web-route.test.ts` (single account); repeated `account` gap |
-| A-M3 | `?layout=desktop`, `?compose=reply`, malformed id, `?view=starred&unread=1`, `?view=snoozed&mailbox=<id>`, repeated `view`, `?unread=0` | Web | Web Mail | MAIL | `mail/web-route.test.ts` |
+| A-M3 | `?layout=desktop`, `?compose=reply` without `thread`, malformed id, `?view=starred&unread=1`, `?view=snoozed&mailbox=<id>`, repeated `view`, `?unread=0` | Web | Web Mail | MAIL | `mail/web-route.test.ts` |
 | A-M4 | `q` longer than 200 characters; `view=drafts` with `thread` | Web | Web Mail | MAIL | gap |
 | A-M5 | Server search `?view=all&thread=<id>` (`sources.ts:96`); `?view=questions` (`apps/api/src/mail-stewardship-service.ts:1581`); `?review=<id>` | Web | Web Mail | MAIL | gap |
 | A-M6 | `/mail/decisions` (guard returns false; path is in the layout allowlist, B-4) | Expo through B-4 | Demo decisions or `/mail?review=open` | TODAY | `mail/web-route.test.ts` (false); `app-tests/web-layout.test.tsx` (owned) |

@@ -1,0 +1,287 @@
+import { router, usePathname } from "expo-router";
+import type { PropsWithChildren } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Icon, type IconName } from "../../components/icons";
+import { WorkspaceDock } from "../../components/workspace-dock";
+import { WorkspaceHeader } from "../../components/workspace-header";
+import {
+  regionMotion,
+  useWorkspaceMotion,
+  workspaceOrder,
+} from "../../navigation/workspace-motion";
+import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
+import { useTheme, workspaceColor, workspaces } from "../../theme";
+import { useAssistantBadge } from "../finances/conversation-unread";
+import { useMailUpkeep } from "../mail/data";
+import { shellOwns } from "./gate";
+import { handOff } from "./handoff";
+
+/** The web shell's desktop breakpoint: the rail and page sidebar replace the phone dock. */
+export const wideShellWidth = 768;
+
+/** Opens `href` in the shell when it owns it, else hands the document to the web host. */
+export function navigateShell(href: string) {
+  const url = new URL(href, "https://nohmi.invalid");
+  if (shellOwns(url)) router.navigate(href as never);
+  else handOff(href, { push: true });
+}
+
+/** The workspace a location belongs to: `index` (Today), a workspace id, or null. */
+export function shellOwner(path: string): string | null {
+  if (path === "/today" || path === "/") return "index";
+  if (path.startsWith("/finance-")) return "finances";
+  const first = path.split("/")[1] ?? "";
+  return (workspaceOrder as readonly string[]).includes(first) ? first : null;
+}
+
+const workspaceHref = (id: string) => (id === "index" ? "/today" : `/${id}`);
+const pageHref = (owner: string, page: string) =>
+  page === "index" ? `/${owner}` : `/${owner}/${page}`;
+const railWorkspaces = workspaceOrder.flatMap((id) => workspaces.filter((w) => w.id === id));
+
+function RailLink({
+  label,
+  icon,
+  href,
+  active,
+  tint,
+}: {
+  label: string;
+  icon: IconName;
+  href: string;
+  active: boolean;
+  tint: string;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      aria-current={active ? "page" : undefined}
+      onPress={() => navigateShell(href)}
+      style={({ pressed }) => [
+        styles.railLink,
+        (active || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+      ]}
+    >
+      <Icon name={icon} size={22} filled={active} color={active ? tint : t.secondary} />
+    </Pressable>
+  );
+}
+
+/** The workspace rail: every workspace in iPhone order, then Messages and Settings. */
+export function ShellRail() {
+  const t = useTheme();
+  const path = usePathname();
+  const owner = shellOwner(path);
+  return (
+    <View
+      role="navigation"
+      aria-label="Workspace navigation"
+      style={[styles.rail, { borderRightColor: t.line }]}
+    >
+      <View style={styles.railGroup}>
+        {railWorkspaces.map((workspace) => (
+          <RailLink
+            key={workspace.id}
+            label={workspace.label}
+            icon={workspace.icon}
+            href={workspaceHref(workspace.id)}
+            active={owner === workspace.id}
+            tint={workspaceColor(t, workspace.id)}
+          />
+        ))}
+      </View>
+      <View style={styles.railGroup}>
+        <RailLink
+          label="Messages"
+          icon="reply"
+          href="/messages"
+          active={path === "/messages" || path.endsWith("/messages")}
+          tint={t.ink}
+        />
+        <RailLink
+          label="Settings"
+          icon="settings"
+          href="/settings"
+          active={path === "/settings" || path.startsWith("/settings/")}
+          tint={t.ink}
+        />
+      </View>
+    </View>
+  );
+}
+
+function SidebarPage({
+  owner,
+  page,
+  selected,
+  badge,
+}: {
+  owner: WorkspaceWithPages;
+  page: (typeof workspacePages)[WorkspaceWithPages][number];
+  selected: boolean;
+  badge?: { value: string; label: string } | undefined;
+}) {
+  const t = useTheme();
+  const tint = workspaceColor(t, owner);
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={badge ? `${page.label}, ${badge.label}` : page.label}
+      aria-current={selected ? "page" : undefined}
+      onPress={() => navigateShell(pageHref(owner, page.name))}
+      style={({ pressed }) => [
+        styles.page,
+        (selected || pressed) && { backgroundColor: t.dark ? "#ffffff12" : "#0000000a" },
+      ]}
+    >
+      <Icon name={page.icon} size={19} filled={selected} color={selected ? tint : t.secondary} />
+      <Text numberOfLines={1} style={[styles.pageLabel, { color: selected ? t.ink : t.secondary }]}>
+        {page.label}
+      </Text>
+      {badge ? (
+        <Text style={[styles.count, { color: t.white, backgroundColor: tint }]}>{badge.value}</Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function FinanceSidebarPages({ selected }: { selected: string }) {
+  const assistant = useAssistantBadge();
+  return workspacePages.finances.map((page) => (
+    <SidebarPage
+      key={page.name}
+      owner="finances"
+      page={page}
+      selected={selected === page.name}
+      badge={page.name === "assistant" ? assistant : undefined}
+    />
+  ));
+}
+
+function MailSidebarPages({ selected }: { selected: string }) {
+  const hosts = useMailUpkeep();
+  // As on iPhone, Decisions appears once a mail steward is active.
+  const decisions = hosts.data?.schedules.some((schedule) => schedule.state === "active");
+  return workspacePages.mail
+    .filter((page) => decisions || page.name !== "review")
+    .map((page) => (
+      <SidebarPage key={page.name} owner="mail" page={page} selected={selected === page.name} />
+    ));
+}
+
+/** The per-workspace sidebar: the same pages as the iPhone dock, with their counts. */
+export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
+  const t = useTheme();
+  const path = usePathname();
+  const motion = useWorkspaceMotion();
+  const selected = path.split("/")[2] || "index";
+  const label = workspaces.find((workspace) => workspace.id === owner)?.label ?? owner;
+  return (
+    <View
+      role="navigation"
+      aria-label={`${label} pages`}
+      style={[styles.sidebar, { borderRightColor: t.line }]}
+    >
+      <ScrollView contentContainerStyle={styles.sidebarContent}>
+        <Text accessibilityRole="header" style={[styles.sidebarTitle, { color: t.ink }]}>
+          {label}
+        </Text>
+        <View style={motion ? regionMotion(motion.workspaceProgress, 12) : undefined}>
+          {owner === "finances" ? (
+            <FinanceSidebarPages selected={selected} />
+          ) : owner === "mail" ? (
+            <MailSidebarPages selected={selected} />
+          ) : (
+            workspacePages[owner].map((page) => (
+              <SidebarPage
+                key={page.name}
+                owner={owner}
+                page={page}
+                selected={selected === page.name}
+              />
+            ))
+          )}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+/**
+ * The signed-in browser frame. Wide: rail, the workspace's page sidebar and a content column
+ * under the app bar. Narrow: the iPhone layout, with the app bar on top and the page dock below.
+ * The app bar is the iPhone workspace header, which owns workspace switching and search.
+ */
+export function ShellFrame({ children }: PropsWithChildren) {
+  const t = useTheme();
+  const { width, height } = useWindowDimensions();
+  const wide = width >= wideShellWidth;
+  const owner = shellOwner(usePathname());
+  const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
+  return (
+    // The frame fills the window, so pages scroll inside the content column, not the document.
+    <View style={[styles.frame, { height, backgroundColor: t.canvas }]}>
+      {wide ? <ShellRail /> : null}
+      {wide && paged ? <ShellSidebar owner={paged} /> : null}
+      <View style={styles.column}>
+        <View role="banner" style={styles.appBar}>
+          <WorkspaceHeader />
+        </View>
+        <View role="main" style={styles.content}>
+          {children}
+        </View>
+        {!wide && paged ? (
+          <View role="navigation" aria-label="Page navigation">
+            <WorkspaceDock />
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  frame: { flexDirection: "row", flexShrink: 0 },
+  rail: {
+    width: 64,
+    paddingVertical: 12,
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  railGroup: { gap: 6, alignItems: "center" },
+  railLink: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sidebar: { width: 232, borderRightWidth: StyleSheet.hairlineWidth },
+  sidebarContent: { padding: 12, gap: 4 },
+  sidebarTitle: { fontSize: 22, fontWeight: "700", paddingHorizontal: 10, paddingVertical: 12 },
+  page: {
+    minHeight: 40,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  pageLabel: { flex: 1, fontSize: 15, fontWeight: "500" },
+  count: {
+    minWidth: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    overflow: "hidden",
+    textAlign: "center",
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 22,
+  },
+  column: { flex: 1, minWidth: 0, minHeight: 0 },
+  appBar: { zIndex: 20 },
+  content: { flex: 1, minHeight: 0 },
+});

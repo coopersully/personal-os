@@ -24,3 +24,7 @@ These assets belonged to the earlier animated landing hero.
 ## Landing photograph
 
 `pottery.webp` is the brand kit’s “At the wheel” photograph by Quang Nguyen Vinh. [Original photograph on Pexels](https://www.pexels.com/photo/person-molding-pot-2156063/).
+
+## Social card
+
+`og.jpg` (1200 × 630) is a capture of the landing hero with its navigation and button hidden. Retake it from the running landing page when the hero changes.

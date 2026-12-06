@@ -623,6 +623,9 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   const tokenQuery = new URLSearchParams(location.search);
   const hasAuthToken = Boolean(tokenQuery.get("verifyEmail") || tokenQuery.get("resetPassword"));
   if (hasAuthToken) return <AuthScreen />;
+  // The prerendered landing stays on screen while the session check runs, so a visitor never
+  // sees it replaced by a spinner.
+  if (me.isPending && location.pathname === "/" && !isTauri()) return <ProductLanding />;
   if (me.isPending) {
     return (
       <main className="center-screen">

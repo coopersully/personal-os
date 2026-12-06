@@ -33,6 +33,11 @@ const agentId = "77777777-7777-4777-8777-777777777777";
 const mergeId = "88888888-8888-4888-8888-888888888888";
 const laterMergeId = "99999999-9999-4999-8999-999999999999";
 const now = "2026-11-12T12:00:00.000Z";
+/**
+ * The clock the screen reads: a day after the fixtures were saved, so Trash countdowns and
+ * retention never depend on the day the suite runs. Expired fixtures sit over 30 days before it.
+ */
+const today = new Date("2026-11-13T12:00:00.000Z");
 const uuid = expect.stringMatching(/^[0-9a-f-]{36}$/);
 const preference = (value: string): KnowledgeRecord["content"] => ({
   kind: "preference",
@@ -150,6 +155,8 @@ function conflict(details?: unknown) {
 }
 
 beforeEach(() => {
+  // Only Date is faked; timers stay real for Sonner and Testing Library.
+  vi.useFakeTimers({ toFake: ["Date"], now: today });
   vi.resetAllMocks();
   vi.mocked(api.searchKnowledge).mockResolvedValue(page([record]));
   vi.mocked(api.getKnowledge).mockResolvedValue(record);
@@ -217,7 +224,7 @@ it("filters_by_tag_chip", async () => {
 });
 
 it("shows_stated_inferred_and_sensitive_labels", async () => {
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-15T12:00:00.000Z") });
+  vi.setSystemTime(new Date("2026-11-15T12:00:00.000Z"));
   const stated: KnowledgeRecord = {
     ...record,
     id: linkedId,
@@ -658,7 +665,7 @@ it("restore_and_delete_now_from_trash", async () => {
   expect(within(rootRow).getByText("Inferred", { exact: true })).toBeVisible();
   expect(within(rootRow).getByText("communication", { exact: true })).toBeVisible();
   expect(within(childRow).getByText(/Restores with the memory it was trashed with/)).toBeVisible();
-  expect(within(rootRow).getByText(/Deleted for good in \d+ days?/)).toBeVisible();
+  expect(within(rootRow).getByText(/Deleted for good in 29 days/)).toBeVisible();
 
   fireEvent.click(within(rootRow).getByRole("button", { name: "Restore Communication style" }));
   await waitFor(() =>

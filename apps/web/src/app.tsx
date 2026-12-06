@@ -332,6 +332,7 @@ import { InlineError, PageLoading, QueryFeedback } from "./components/async-stat
 import { AuthFooter } from "./components/auth-footer.js";
 import { useConfirmAction } from "./components/confirm-action.js";
 import { FeedbackForm } from "./components/feedback-form.js";
+import { lazyPage } from "./components/lazy-page.js";
 import { MobileWorkspaceDock } from "./components/mobile-workspace-dock.js";
 import { MutationFeedback } from "./components/mutation-feedback.js";
 import { SettingsRecord, SettingsRecordAction } from "./components/settings-record.js";
@@ -481,53 +482,40 @@ type ContextSidebarMode = "finances" | "mail" | "settings" | "tasks" | null;
 const RichEventNotes = lazy(() => import("./rich-event-notes.js"));
 // Page bodies load with the route that renders them. The shell (gates, rail, app bar, docked
 // chat) stays in the entry, so an Expo-owned route in the Expo host never fetches them (NOH-144).
-const DemoCardDashboard = lazy(() =>
-  import("@/features/today/demo-card-dashboard").then((module) => ({
-    default: module.DemoCardDashboard,
-  })),
+const DemoCardDashboard = lazyPage(() =>
+  import("@/features/today/demo-card-dashboard").then((module) => module.DemoCardDashboard),
 );
-const TextingAgentSettings = lazy(() =>
-  import("./features/texting/agent-settings.js").then((module) => ({
-    default: module.TextingAgentSettings,
-  })),
+const TextingAgentSettings = lazyPage(() =>
+  import("./features/texting/agent-settings.js").then((module) => module.TextingAgentSettings),
 );
-const FinanceConversationPage = lazy(() =>
-  import("@/features/finances/conversation-page").then((module) => ({
-    default: module.FinanceConversationPage,
-  })),
+const FinanceConversationPage = lazyPage(() =>
+  import("@/features/finances/conversation-page").then((module) => module.FinanceConversationPage),
 );
-const MailChatPane = lazy(() =>
-  import("@/features/mail/chat-pane").then((module) => ({ default: module.MailChatPane })),
+const MailChatPane = lazyPage(() =>
+  import("@/features/mail/chat-pane").then((module) => module.MailChatPane),
 );
-const ManagedMailPage = lazy(() =>
-  import("@/features/mail/managed-page").then((module) => ({ default: module.ManagedMailPage })),
+const ManagedMailPage = lazyPage(() =>
+  import("@/features/mail/managed-page").then((module) => module.ManagedMailPage),
 );
-const DesktopDownloads = lazy(() =>
-  import("./features/desktop/downloads.js").then((module) => ({
-    default: module.DesktopDownloads,
-  })),
+const DesktopDownloads = lazyPage(() =>
+  import("./features/desktop/downloads.js").then((module) => module.DesktopDownloads),
 );
-const FinanceSettings = lazy(() =>
-  import("./features/finances/settings.js").then((module) => ({ default: module.FinanceSettings })),
+const FinanceSettings = lazyPage(() =>
+  import("./features/finances/settings.js").then((module) => module.FinanceSettings),
 );
-const TasksWorkspacePage = lazy(() =>
-  import("./features/tasks/workspace-page.js").then((module) => ({
-    default: module.TasksWorkspacePage,
-  })),
+const TasksWorkspacePage = lazyPage(() =>
+  import("./features/tasks/workspace-page.js").then((module) => module.TasksWorkspacePage),
 );
-const TextingSettings = lazy(() =>
-  import("./features/texting/page.js").then((module) => ({ default: module.TextingSettings })),
+const TextingSettings = lazyPage(() =>
+  import("./features/texting/page.js").then((module) => module.TextingSettings),
 );
-const RitualSettings = lazy(() =>
-  import("./features/tracking/ritual-settings.js").then((module) => ({
-    default: module.RitualSettings,
-  })),
+const RitualSettings = lazyPage(() =>
+  import("./features/tracking/ritual-settings.js").then((module) => module.RitualSettings),
 );
 // Desktop settings only render inside the Tauri shell (every caller checks `isTauri()`).
-const DesktopSettingsPanelBody = lazy(() =>
-  import("./features/desktop/settings.js").then((module) => ({
-    default: module.DesktopSettingsPanel,
-  })),
+const DesktopSettingsPanelBody = lazyPage(
+  () => import("./features/desktop/settings.js").then((module) => module.DesktopSettingsPanel),
+  true,
 );
 function DesktopSettingsPanel(props: ComponentProps<typeof DesktopSettingsPanelBody>) {
   return (

@@ -1,8 +1,9 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import { BrowserRouter } from "react-router-dom";
 import { currentApiOrigin } from "./api-origin.js";
 import { App } from "./app.js";
+import { lazyPage } from "./components/lazy-page.js";
 import { MotionProvider } from "./components/motion-provider.js";
 import { PortfolioCursor } from "./components/portfolio-cursor/portfolio-cursor.js";
 import { queryWindowFocusPolicy } from "./features/desktop/query-policy.js";
@@ -14,8 +15,9 @@ import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 export { isDesktopShell, prepareWebDocument };
 
 // The desktop pet window only exists in the Tauri shell; browsers never load it.
-const PetOverlay = lazy(() =>
-  import("./features/desktop/pet-overlay.js").then((module) => ({ default: module.PetOverlay })),
+const PetOverlay = lazyPage(
+  () => import("./features/desktop/pet-overlay.js").then((module) => module.PetOverlay),
+  true,
 );
 
 export function createWebQueryClient() {

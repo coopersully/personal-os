@@ -93,7 +93,11 @@ export function adjacentThread(
 }
 
 export type MailKeyCommand = "next" | "previous" | "close";
-type KeyTarget = { tagName?: string; isContentEditable?: boolean } | null;
+type KeyTarget = {
+  tagName?: string;
+  isContentEditable?: boolean;
+  closest?: (selector: string) => unknown;
+} | null;
 export type MailKeyEvent = {
   key: string;
   metaKey: boolean;
@@ -111,6 +115,8 @@ export function mailKeyCommand(event: MailKeyEvent): MailKeyCommand | null {
   const target = event.target as KeyTarget;
   if (target?.isContentEditable) return null;
   if (target?.tagName && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return null;
+  // A dialog (such as a reply composer) owns its keys; moving the reader would discard it.
+  if (target?.closest?.('[role="dialog"], [aria-modal="true"]')) return null;
   if (event.key === "j") return "next";
   if (event.key === "k") return "previous";
   return event.key === "Escape" ? "close" : null;

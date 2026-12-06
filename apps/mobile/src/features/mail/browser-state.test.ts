@@ -137,5 +137,12 @@ describe("keyboard selection", () => {
       expect(key("j", { target: { tagName } })).toBeNull();
     expect(key("Escape", { target: { tagName: "DIV", isContentEditable: true } })).toBeNull();
     expect(key("j", { target: null })).toBe("next");
+    const inDialog = {
+      tagName: "BUTTON",
+      closest: (selector: string) => selector.includes("dialog"),
+    };
+    expect(key("j", { target: inDialog })).toBeNull();
+    expect(key("Escape", { target: inDialog })).toBeNull();
+    expect(key("k", { target: { tagName: "BUTTON", closest: () => null } })).toBe("previous");
   });
 });

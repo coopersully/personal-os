@@ -563,7 +563,7 @@ retirement (merged alongside).
 Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx`, which cost
 every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The browser
 now opens every document in the Expo-native shell in `apps/mobile/src/features/shell`.
-`EXPO_PUBLIC_NOHMI_EXPO_SHELL=0` at export time is the kill switch: it restores the compatibility
+`EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=0` at export time is the kill switch: it restores the compatibility
 web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app always keeps the
 compatibility host.
 

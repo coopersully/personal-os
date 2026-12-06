@@ -10,6 +10,7 @@ import {
   parseAmount,
   parseBalance,
   rejectionReason,
+  revisionConflict,
   tallyCategorizations,
   trackingStopped,
 } from "./mutations";
@@ -125,7 +126,7 @@ it("classifies a failed Finance write by what it proves about the record", () =>
   for (const [status, failure] of [
     [401, "revoked"],
     [403, "revoked"],
-    [409, "stale"],
+    [409, "conflict"],
     [404, "gone"],
     [410, "gone"],
     [400, "rejected"],
@@ -138,4 +139,24 @@ it("classifies a failed Finance write by what it proves about the record", () =>
     expect(financeWriteFailure(error(status)), String(status)).toBe(failure);
   expect(financeWriteFailure(new Error("offline"))).toBe("unknown");
   expect(financeWriteFailure(new DOMException("aborted", "AbortError"))).toBe("unknown");
+});
+
+it("treats a conflict as a revision change only when it reports the current revision", () => {
+  const conflict = (details?: unknown) =>
+    new ApiClientError({ code: "conflict", message: "", status: 409, details });
+  expect(revisionConflict(conflict({ currentUpdatedAt: "2026-11-12T08:00:00.000Z" }))).toBe(true);
+  // Reimbursement evidence and other guards return 409 for a current revision.
+  expect(revisionConflict(conflict())).toBe(false);
+  expect(revisionConflict(conflict({ currentUpdatedAt: 5 }))).toBe(false);
+  expect(
+    revisionConflict(
+      new ApiClientError({
+        code: "x",
+        message: "",
+        status: 422,
+        details: { currentUpdatedAt: "2026-11-12T08:00:00.000Z" },
+      }),
+    ),
+  ).toBe(false);
+  expect(revisionConflict(new Error("offline"))).toBe(false);
 });

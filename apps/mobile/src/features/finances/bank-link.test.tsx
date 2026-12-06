@@ -640,3 +640,25 @@ it("says access ended when the server refuses the connection for permission", as
   expect(h.success).not.toHaveBeenCalled();
   expectNoInlineResult();
 });
+
+it("does not say nothing changed when a finished bank sign-in cannot be recorded", async () => {
+  h.params = { id: linked.id };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
+  h.api.completePlaidReconnect.mockRejectedValue(rejection(403));
+  mount(<FinanceAccountScreen />);
+  await screen.findByText("Reconnect account");
+  press(/Reconnect account/);
+  await finishLink("success");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Bank sign-in finished, but nohmi couldn’t record it: you no longer have permission to change finances. Check the account’s status.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.error).not.toHaveBeenCalledWith(
+    expect.stringContaining("Nothing was changed"),
+    expect.anything(),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});

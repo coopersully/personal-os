@@ -14,6 +14,7 @@ import {
   appliedTransaction,
   financeWriteFailure,
   rejectionReason,
+  revisionConflict,
   revokedAccess,
 } from "./mutations";
 import { activeAllocations } from "./splits";
@@ -105,13 +106,15 @@ export function TransactionCategory({
           ? "Couldn’t confirm the category. Refreshing the transaction before you try again."
           : failure === "revoked"
             ? revokedAccess
-            : failure === "stale"
+            : failure === "conflict" && revisionConflict(error)
               ? "This transaction changed since it was shown. Nothing was changed; showing the latest version."
               : failure === "gone"
                 ? review
                   ? "This review was already resolved or is no longer open. Nothing was changed."
                   : "This transaction is no longer available. Nothing was changed."
-                : `Couldn’t save the category. Nothing was changed.${rejectionReason(error as Error)}`,
+                : // Any other refusal, including another guard's conflict such as reimbursement
+                  // evidence, keeps the server's reason: a reread alone cannot resolve it.
+                  `Couldn’t save the category. Nothing was changed.${rejectionReason(error as Error)}`,
         { id: toastId },
       );
       // Whatever the cause, what is on screen may be out of date. After an unknown outcome the

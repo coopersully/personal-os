@@ -7,6 +7,8 @@ import {
   confirmedRejection,
   describeTally,
   financeWriteFailure,
+  rejectionReason,
+  revisionConflict,
   revokedAccess,
   tallyCategorizations,
 } from "./mutations";
@@ -78,10 +80,10 @@ export function useBulkCategorize(onSettled: () => void) {
       toast.error(
         failure === "revoked"
           ? revokedAccess
-          : failure === "stale"
+          : failure === "conflict" && revisionConflict(error)
             ? "Some of these transactions changed since they were shown. Nothing was changed; check the reloaded transactions."
             : confirmedRejection(error)
-              ? "Couldn’t categorize these transactions. Nothing was changed."
+              ? `Couldn’t categorize these transactions. Nothing was changed.${failure === "conflict" ? rejectionReason(error) : ""}`
               : "Couldn’t confirm the categories were saved. Check the reloaded transactions before trying again.",
         { id },
       );

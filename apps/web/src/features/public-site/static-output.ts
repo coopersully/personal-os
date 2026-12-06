@@ -31,6 +31,9 @@ export const immutablePrefixes = ["/_expo/", "/assets/", "/skills/"] as const;
 /** Written into each output root by the public generator for the release wiring (NOH-164). */
 export const staticOutputManifestPath = "/static-output.json";
 
+/** Release identity stamped into a candidate output by scripts/build-web-release.mjs. */
+export const releaseStampPath = "/release.json";
+
 export const associationPath = "/.well-known/apple-app-site-association";
 
 /**
@@ -170,7 +173,8 @@ export function ownerOf(path: string): StaticOwner | null {
   if (path.startsWith("/previews/")) return "public-preview";
   if (path.startsWith("/brand/")) return "public-media";
   if (path === "/robots.txt" || path === "/sitemap.xml") return "search";
-  if (path === staticOutputManifestPath || path === "/metadata.json") return "release-metadata";
+  if (path === staticOutputManifestPath || path === "/metadata.json" || path === releaseStampPath)
+    return "release-metadata";
   if (
     /^\/(?:manifest\.webmanifest|register-pwa\.js|expo-sw\.js|sw\.js|registerSW\.js|workbox-[\w-]+\.js)$/.test(
       path,
@@ -200,14 +204,10 @@ export type StaticOutputManifest = {
 
 /**
  * Known differences between this contract and deploy/nginx.conf behind the Mac gateway. The
- * release wiring must close each before the Expo export replaces the Vite output.
+ * release wiring (NOH-164) closed the last four; `node deploy/check-static-output.mjs <output>`
+ * fails while this list is not empty and checks the served output against the contract.
  */
-export const productionGaps = [
-  "nginx has no /_expo/ location: add `location /_expo/ { try_files $uri =404; }` with the immutable Cache-Control, or a missing hashed bundle returns the HTML shell.",
-  "nginx `location /` falls back to /index.html for every miss: a missing path with a file extension must return 404 instead of the shell (for example `location ~ \\.[A-Za-z0-9]+$ { try_files $uri =404; }` ahead of the fallback).",
-  "Each location's `add_header` replaces the server-level list, so Permissions-Policy is never sent and only the gateway's nosniff and no-referrer survive; repeat the security headers (or an include) in every location.",
-  "The stock MIME table serves .webmanifest, .md, .yaml and .ttf as application/octet-stream; add the additionalMimeTypes entries to a `types` block.",
-];
+export const productionGaps: string[] = [];
 
 /** Requests every release must answer as the contract says, given the files present. */
 export function canonicalRoutes(files: readonly string[]): string[] {

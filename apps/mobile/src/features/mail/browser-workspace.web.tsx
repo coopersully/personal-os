@@ -22,6 +22,7 @@ import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
 import { mailboxLabel, sortMailboxes } from "./logic";
 import { MailboxesScreen } from "./mailboxes";
+import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 
 const scopes = [
@@ -83,9 +84,13 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const staleNotice = stale?.notice;
   useEffect(() => {
     if (!staleHref) return;
-    if (staleNotice) toast(staleNotice);
-    pushed.current = false;
-    navigate(staleHref, { replace: true });
+    // A conversation that went away (its last message removed) may still hold a reply: ask it
+    // before the reader unmounts, as any other way out of the conversation does.
+    leaveConversation(() => {
+      if (staleNotice) toast(staleNotice);
+      pushed.current = false;
+      navigate(staleHref, { replace: true });
+    });
   }, [staleHref, staleNotice, navigate]);
   const folders: MailFolder[] = (accounts.data ?? []).flatMap((account) =>
     sortMailboxes(account.mailboxes).map((mailbox) => ({
@@ -164,7 +169,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
         <select
           id="expo-mail-folder"
           className={fieldClass}
-          value={folderId ?? "inbox"}
+          value={(scope !== "drafts" && folderId) || "inbox"}
           onChange={(event) => {
             const mailbox = options.some((m) => m.id === event.target.value)
               ? event.target.value
@@ -195,7 +200,11 @@ function Workspace({ destination }: { destination: MailDestination }) {
           }
         >
           {scopes.map(([value, label]) => (
-            <option key={value} value={value} disabled={value === "drafts" && !!folderId}>
+            <option
+              key={value}
+              value={value}
+              disabled={value === "drafts" && !!folderId && scope !== "drafts"}
+            >
               {label}
             </option>
           ))}
@@ -227,12 +236,16 @@ function Workspace({ destination }: { destination: MailDestination }) {
       {threadId && selected.isPending && (
         <ActivityIndicator accessibilityLabel="Opening conversation" />
       )}
-      {threadId && selected.isError && !stale && (
+      {threadId && selected.isError && (
         <View style={{ paddingHorizontal: spacing.page, gap: spacing.xs }}>
-          <Text style={{ color: t.secondary }}>Conversation unavailable.</Text>
-          <button type="button" onClick={() => void selected.refetch()}>
-            Try again
-          </button>
+          <Text style={{ color: t.secondary }}>
+            {stale ? (staleNotice ?? "Conversation unavailable.") : "Conversation unavailable."}
+          </Text>
+          {!stale && (
+            <button type="button" onClick={() => void selected.refetch()}>
+              Try again
+            </button>
+          )}
           <button type="button" onClick={close}>
             Return to mailbox
           </button>
@@ -249,7 +262,39 @@ function Workspace({ destination }: { destination: MailDestination }) {
               New message
             </button>
           )}
-          <MailboxesScreen draftsOnly accountIds={[...accountIds]} search={destination.q ?? ""} />
+          {/* The web reader keeps a conversation open beside the drafts list; the split view
+              puts them side by side, as the conversation list does. */}
+          <View
+            accessibilityLabel="Drafts"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              flexDirection: split && selected.data ? "row" : "column",
+            }}
+          >
+            <View style={split && selected.data ? { flex: 1, minWidth: 0 } : undefined}>
+              <MailboxesScreen
+                draftsOnly
+                accountIds={[...accountIds]}
+                search={destination.q ?? ""}
+              />
+            </View>
+            {selected.data && (
+              <View style={split ? { flex: 2, minWidth: 0 } : undefined}>
+                <MailReader
+                  key={selected.data.id}
+                  thread={selected.data}
+                  compose
+                  replying={{
+                    open: destination.compose === "reply",
+                    set: (replying) => go({ compose: replying ? "reply" : null }),
+                  }}
+                  inline
+                  close={close}
+                />
+              </View>
+            )}
+          </View>
           {sender && destination.compose === "new" && (
             <MailComposer start={newStart(sender)} close={() => go({ compose: null })} />
           )}

@@ -49,7 +49,17 @@ it("owns legacy spellings the shared destination reads, so the workspace can can
     expect(isExpoMailRoute("/mail", q)).toBe(true);
 });
 
-it("leaves managed pages, reviews, replies without a conversation, draft conversations and invalid links on the web", () => {
+it("owns draft conversations: drafts beside a conversation, and drafts with a mailbox (NOH-163)", () => {
+  for (const q of [
+    `?view=drafts&thread=${id}`,
+    `?view=drafts&thread=${id}&compose=reply`,
+    `?view=drafts&mailbox=${id}`,
+    `?account=${id}&view=drafts&thread=${other}&layout=desktop`,
+  ])
+    expect(isExpoMailRoute("/mail", q)).toBe(true);
+});
+
+it("leaves managed pages, reviews, replies without a conversation and invalid links on the web", () => {
   for (const q of [
     "?compose=reply",
     "?compose=forward",
@@ -61,8 +71,6 @@ it("leaves managed pages, reviews, replies without a conversation, draft convers
     "?view=lists",
     "?managed=lists",
     "?review=mail-question%3Aabc",
-    `?view=drafts&thread=${id}`,
-    `?view=drafts&mailbox=${id}`,
     "?layout=wide",
     "?unread=yes",
     `?q=${"x".repeat(201)}`,

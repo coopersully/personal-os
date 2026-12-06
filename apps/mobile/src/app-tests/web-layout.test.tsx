@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   clients: [] as import("@tanstack/react-query").QueryClient[],
   host: undefined as ExpoWorkspace | undefined,
+  location: { pathname: "/tasks", search: "" },
 }));
 vi.mock("expo-router", () => ({
   Navigator: Object.assign(
@@ -77,6 +78,7 @@ vi.mock("../features/manager/conversation", () => ({
 }));
 vi.mock("@personal-os/web/expo-host", () => ({
   expoRendererTransport: () => ({ origin: "http://localhost", fetch: vi.fn() }),
+  useRendererLocation: () => h.location,
   ExpoWebHost: ({ workspace }: { workspace: ExpoWorkspace }) => {
     h.host = workspace;
     return (
@@ -99,6 +101,8 @@ afterEach(() => {
   h.replace.mockClear();
   h.toast.mockClear();
   h.clients.length = 0;
+  h.location = { pathname: "/tasks", search: "" };
+  h.path = "/tasks";
 });
 
 it("keeps the shared web shell inside the Expo navigator", () => {
@@ -135,6 +139,43 @@ it("routes supported bookmarks into Expo and leaves unsupported query views with
   h.host?.enter("/tasks?view=all#next");
   expect(h.replace).toHaveBeenCalledWith("/tasks?view=all#next");
 });
+it("opens an aliased web address on its Expo screen, from another path or the same one (NOH-163)", () => {
+  const view = render(<WebRootLayout />);
+  const id = "10000000-0000-4000-8000-000000000001";
+  expect(h.host?.owns("/finances/activity", "")).toBe(true);
+  expect(h.host?.owns("/finances", `?review=finance-contextual:${id}`)).toBe(true);
+  h.host?.enter("/finances/activity#latest");
+  expect(h.replace).toHaveBeenCalledWith("/finances/assistant?view=Activity#latest");
+  h.host?.enter(`/finances?review=finance-contextual:${id}`);
+  expect(h.replace).toHaveBeenLastCalledWith(
+    `/finance-chat-reference?id=${id}&kind=contextual_question`,
+  );
+  h.replace.mockClear();
+  // `enter` runs only when the path changes; the same-path review link is followed here,
+  // with the fragment of the same window entry.
+  window.history.replaceState(null, "", "/tasks?review=open#top");
+  h.location = { pathname: "/tasks", search: "?review=open" };
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/tasks/decisions#top");
+  h.replace.mockClear();
+  // Once Expo shows the screen, nothing repeats.
+  h.path = "/tasks/decisions";
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
+it("never replaces a window entry newer than the aliased location (NOH-163)", () => {
+  // The window has moved on to a newer entry before the renderer location caught up.
+  window.history.replaceState(null, "", "/tasks?view=all#later");
+  h.location = { pathname: "/mail", search: "?review=open" };
+  const view = render(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+  // Once the renderer reaches the newer entry, it has no alias and nothing is replaced.
+  h.location = { pathname: "/tasks", search: "?view=all" };
+  view.rerender(<WebRootLayout />);
+  expect(h.replace).not.toHaveBeenCalled();
+});
+
 it("unmounts an inactive leaf without dropping the shared manager, preserves nested navigators, and clears the old account cache", () => {
   const rendered = render(<WebRootLayout />);
   expect(screen.getByText("routed workspace")).toBeVisible();

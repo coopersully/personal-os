@@ -153,7 +153,7 @@ describe("static delivery contract", () => {
     });
   });
 
-  it("describes an output with its files, expected routes and production gaps", () => {
+  it("describes an output with its files, expected routes and no production gaps", () => {
     const manifest = describeStaticOutput(
       "test",
       files.map((path) => ({ path, bytes: 1, sha256: "x" })),
@@ -170,7 +170,7 @@ describe("static delivery contract", () => {
     expect(routes["/manifest.webmanifest"]).toMatchObject({ status: 200 });
     expect(routes["/missing-asset.0000.png"]).toEqual({ status: 404 });
     expect(routes["/about/"]).toMatchObject({ status: 200, shell: true });
-    expect(manifest.productionGaps.length).toBeGreaterThan(0);
+    expect(manifest.productionGaps).toEqual([]);
     expect(canonicalRoutes([])).toContain("/docs/agents/");
   });
 });

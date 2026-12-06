@@ -40,3 +40,43 @@ export function isExpoFinanceRoute(path: string, search: string) {
     )
   );
 }
+
+const isRecordId = (value: string | undefined): value is string =>
+  !!value && idSchema.safeParse(value).success;
+const only = (params: URLSearchParams, ...keys: string[]) =>
+  [...params.keys()].every((key) => keys.includes(key)) &&
+  keys.every((key) => params.getAll(key).length <= 1);
+
+/**
+ * The Expo screen a Finance review or notification link opens in the browser (NOH-163), or
+ * undefined when the compatibility renderer keeps it. These are the links push, SMS and review
+ * projections write (inventory D-8, D-10, W-12, W-13), read after the shared contract made them
+ * canonical (`/finances/review?contextualQuestion=<id>` arrives as
+ * `/finances?review=finance-contextual:<id>`). The iPhone screens win: a contextual question and
+ * a review case open their reference screen, an approval and the open review queue open the
+ * Assistant's "For you" page (approvals, transaction reviews, checks), activity opens the
+ * Assistant's Activity page and a period review opens the review screen.
+ */
+export function expoFinanceAlias(path: string, search: string): string | undefined {
+  const params = new URLSearchParams(search);
+  if (path === "/finances/activity")
+    return params.size ? undefined : "/finances/assistant?view=Activity";
+  if (path === "/finances/reviews") return params.size ? undefined : "/finances";
+  if (path.startsWith("/finances/reviews/")) {
+    const id = path.slice("/finances/reviews/".length);
+    return !params.size && isRecordId(id)
+      ? `/finance-reviews?${new URLSearchParams({ view: "period", id })}`
+      : undefined;
+  }
+  if (path !== "/finances" || !params.has("review") || !only(params, "review")) return undefined;
+  const review = params.get("review") ?? "";
+  if (review === "open") return "/finances/assistant?view=For+you";
+  const [kind, id, ...rest] = review.split(":");
+  if (rest.length || !isRecordId(id)) return undefined;
+  if (kind === "finance-contextual")
+    return `/finance-chat-reference?${new URLSearchParams({ id, kind: "contextual_question" })}`;
+  if (kind === "finance-review")
+    return `/finance-chat-reference?${new URLSearchParams({ id, kind: "review_case" })}`;
+  if (kind === "finance-action") return "/finances/assistant?view=For+you";
+  return undefined;
+}

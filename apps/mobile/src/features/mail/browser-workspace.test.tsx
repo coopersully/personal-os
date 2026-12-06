@@ -50,9 +50,9 @@ vi.mock("react-native", () => ({
     style,
     accessibilityLabel,
   }: PropsWithChildren<{ style?: { flexDirection?: string }; accessibilityLabel?: string }>) => (
-    <div aria-label={accessibilityLabel} data-direction={style?.flexDirection}>
+    <section aria-label={accessibilityLabel} data-direction={style?.flexDirection}>
       {children}
-    </div>
+    </section>
   ),
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (

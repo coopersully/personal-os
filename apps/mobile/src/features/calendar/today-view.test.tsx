@@ -120,7 +120,7 @@ function occurrence(title: string, startsAt: string, endsAt: string, extra = {})
       url: null,
       notes: null,
       ...extra,
-    } as CalendarEvent,
+    } as unknown as CalendarEvent,
     startsAt,
     endsAt,
     repeating: false,

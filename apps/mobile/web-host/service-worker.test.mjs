@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { addExportPwa, criticalExportFiles } from "../scripts/export-app.mjs";
+import { addExportPwa, criticalExportFiles, registerPwa } from "../scripts/export-app.mjs";
 
 const html = `<!doctype html><html><head>
 <link rel="preload" href="/_expo/static/css/styles-1.css" as="style">
@@ -27,6 +27,9 @@ const exportFiles = [
   "/fonts/geist/geist-cyrillic-wght-normal.woff2",
   "/favicon.ico",
   "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
 ];
 
 async function exportFixture() {
@@ -50,7 +53,7 @@ test("the worker installs only the shell the exported HTML needs", async () => {
     "/_expo/static/js/web/__expo-metro-runtime-1.js",
     "/_expo/static/js/web/entry-1.js",
     "/favicon.ico",
-    "/fonts/geist/geist-latin-wght-normal.woff2",
+    "/icon-192.png",
     "/icon.svg",
     "/manifest.webmanifest",
     "/offline.html",
@@ -62,6 +65,10 @@ test("the worker installs only the shell the exported HTML needs", async () => {
     "/assets/node_modules/example/icon.1234.png",
     "/brand/scenery/dawn.webp",
     "/fonts/geist/geist-cyrillic-wght-normal.woff2",
+    // Neither the offline page nor any cached document uses these; first use caches them.
+    "/fonts/geist/geist-latin-wght-normal.woff2",
+    "/icon-512.png",
+    "/apple-touch-icon.png",
   ]) {
     assert(files.includes(path), `${path} stays cacheable on demand`);
     assert(!precache.includes(path), `${path} is not installed up front`);
@@ -78,8 +85,8 @@ test("critical files come from the HTML, not from every export chunk", () => {
   );
 });
 
-function workerHarness({ files, precache, network }) {
-  const stores = new Map();
+function workerHarness({ files, precache, network, existingCaches = [] }) {
+  const stores = new Map(existingCaches.map((name) => [name, new Map()]));
   const cacheFor = (name) => {
     if (!stores.has(name)) stores.set(name, new Map());
     const store = stores.get(name);
@@ -137,12 +144,14 @@ function workerHarness({ files, precache, network }) {
     listeners.fetch({ request, respondWith: (value) => (responded = value) });
     return responded ? await responded : null;
   };
-  const install = async () => {
+  const lifecycle = async (type) => {
     let done;
-    listeners.install({ waitUntil: (promise) => (done = promise) });
+    listeners[type]({ waitUntil: (promise) => (done = promise) });
     await done;
   };
-  return { dispatch, install, installed, requests, stores };
+  const install = () => lifecycle("install");
+  const activate = () => lifecycle("activate");
+  return { activate, dispatch, install, installed, requests, stores };
 }
 
 const files = [
@@ -232,4 +241,199 @@ test("only web-only exports tree-shake the production graph", async () => {
   );
   assert.deepEqual(exportTreeShaking(["--platform", "ios", "--platform", "web"]), {});
   assert.deepEqual(exportTreeShaking([]), {});
+});
+
+test("install reads hashed chunks through the HTTP cache and reloads unhashed shell files", async () => {
+  const harness = workerHarness({
+    files,
+    precache: ["/_expo/static/js/web/entry-1.js", "/offline.html"],
+    network: async () => new Response("body"),
+  });
+  await harness.install();
+  assert.deepEqual(
+    harness.installed.map((request) => [new URL(request.url).pathname, request.cache]),
+    [
+      ["/_expo/static/js/web/entry-1.js", "default"],
+      ["/offline.html", "reload"],
+    ],
+  );
+});
+
+test("private API, auth and recovery requests are never answered or stored", async () => {
+  const harness = workerHarness({
+    files,
+    precache: ["/offline.html"],
+    network: async () => Object.defineProperty(new Response("private"), "type", { value: "basic" }),
+  });
+  await harness.install();
+  const privatePaths = [
+    "/v1/me",
+    "/v1/auth/session",
+    "/v1/auth/sign-out",
+    "/v1/mail/threads?cursor=1",
+    "/v1/oauth/google/callback?code=1&state=2",
+    "/mcp",
+    "/mcp/oauth/authorize",
+    "/health/live",
+    "/.well-known/oauth-authorization-server",
+    "/login?verifyEmail=token",
+    "/login?resetPassword=token",
+    "/reset-password?resetPassword=token",
+  ];
+  for (const path of privatePaths) {
+    for (const mode of ["cors", "no-cors", "navigate"])
+      assert.equal(await harness.dispatch(path, mode), null, `${mode} ${path}`);
+  }
+  // Signed-in documents go to the network; only a failed navigation is answered, with the
+  // public offline page, and the document itself is never stored.
+  assert.equal(await harness.dispatch("/today", "cors"), null);
+  assert.equal(await (await harness.dispatch("/today", "navigate")).text(), "private");
+  assert.deepEqual([...harness.stores.get("nohmi-expo-shell-test").keys()], ["/offline.html"]);
+});
+
+test("activation removes earlier shells and Workbox caches and keeps every other cache", async () => {
+  const harness = workerHarness({
+    files,
+    precache: [],
+    network: async () => new Response("body"),
+    existingCaches: [
+      "nohmi-expo-shell-old",
+      "nohmi-expo-shell-test",
+      "workbox-precache-v2-https://nohmi.test/",
+      "workbox-runtime-https://nohmi.test/",
+      "nohmi-mail-outbox",
+    ],
+  });
+  await harness.activate();
+  assert.deepEqual([...harness.stores.keys()], ["nohmi-expo-shell-test", "nohmi-mail-outbox"]);
+});
+
+test("the export ships a retiring /sw.js and registers its own worker after load", async () => {
+  const output = await mkdtemp(join(tmpdir(), "expo-export-"));
+  await writeFile(join(output, "index.html"), html);
+  await addExportPwa(output);
+  assert.equal(
+    await readFile(join(output, "sw.js"), "utf8"),
+    readFileSync(new URL("./retire-vite-worker.js", import.meta.url), "utf8"),
+  );
+  const { files: listed } = JSON.parse(
+    (await readFile(join(output, "expo-sw.js"), "utf8")).match(
+      /^self\.__NOHMI_EXPORT__ = (.*);$/m,
+    )[1],
+  );
+  assert(!listed.some((path) => /^\/(?:sw|expo-sw)\.js$/.test(path)), "workers are never cached");
+  const register = await readFile(join(output, "register-pwa.js"), "utf8");
+  assert.equal(register, registerPwa);
+  // Before load the registration waits; once the page has loaded it registers at once.
+  for (const readyState of ["interactive", "complete"]) {
+    const registered = [];
+    const waiting = [];
+    runInNewContext(register, {
+      document: { readyState },
+      navigator: { serviceWorker: { register: async (url) => registered.push(url) } },
+      window: { addEventListener: (type, listener) => waiting.push([type, listener]) },
+    });
+    if (readyState === "interactive") {
+      assert.deepEqual(registered, []);
+      assert.equal(waiting[0][0], "load");
+      waiting[0][1]();
+    }
+    assert.deepEqual(registered, ["/expo-sw.js"], readyState);
+  }
+  // Never inside the desktop webview.
+  const registered = [];
+  runInNewContext(register, {
+    document: { readyState: "complete" },
+    navigator: { serviceWorker: { register: async (url) => registered.push(url) } },
+    window: { __TAURI_INTERNALS__: {} },
+  });
+  assert.deepEqual(registered, []);
+});
+
+function retiringHarness({ cacheNames, failCacheKeys = false, failNavigate = false }) {
+  const stores = new Set(cacheNames);
+  const events = [];
+  const listeners = {};
+  const windows = ["https://nohmi.test/today", "https://nohmi.test/mail?thread=1"].map((url) => ({
+    url,
+    navigate: async (target) => {
+      events.push(`navigate ${target}`);
+      if (failNavigate) throw new TypeError("not controlled");
+    },
+  }));
+  const self = {
+    addEventListener: (type, listener) => {
+      listeners[type] = listener;
+    },
+    skipWaiting: async () => events.push("skipWaiting"),
+    registration: { unregister: async () => events.push("unregister") },
+    clients: {
+      claim: async () => events.push("claim"),
+      matchAll: async (options) => {
+        events.push(`matchAll ${options.type}`);
+        return windows;
+      },
+    },
+  };
+  const context = {
+    self,
+    caches: {
+      keys: async () => {
+        if (failCacheKeys) throw new Error("storage unavailable");
+        return [...stores];
+      },
+      delete: async (name) => {
+        events.push(`delete ${name}`);
+        return stores.delete(name);
+      },
+    },
+  };
+  runInNewContext(readFileSync(new URL("./retire-vite-worker.js", import.meta.url)), context);
+  const lifecycle = async (type) => {
+    let done;
+    listeners[type]({ waitUntil: (promise) => (done = promise) });
+    await done;
+  };
+  return { events, lifecycle, listeners, stores };
+}
+
+test("the retiring worker hands Vite tabs to the export without touching domain stores", async () => {
+  const harness = retiringHarness({
+    cacheNames: [
+      "workbox-precache-v2-https://nohmi.test/",
+      "workbox-runtime-https://nohmi.test/",
+      "nohmi-expo-shell-current",
+      "nohmi-mail-outbox",
+    ],
+  });
+  assert.deepEqual(Object.keys(harness.listeners).sort(), ["activate", "install"]);
+  await harness.lifecycle("install");
+  assert.deepEqual(harness.events, ["skipWaiting"]);
+  await harness.lifecycle("activate");
+  assert.deepEqual(harness.events.slice(1), [
+    "delete workbox-precache-v2-https://nohmi.test/",
+    "delete workbox-runtime-https://nohmi.test/",
+    // Unregister first, so each reload reaches the network document rather than this worker.
+    "unregister",
+    "matchAll window",
+    "navigate https://nohmi.test/today",
+    "navigate https://nohmi.test/mail?thread=1",
+  ]);
+  assert.deepEqual([...harness.stores], ["nohmi-expo-shell-current", "nohmi-mail-outbox"]);
+  assert(!harness.events.includes("claim"), "tabs it does not control are left alone");
+});
+
+test("a storage or navigation failure still retires the Vite registration", async () => {
+  const harness = retiringHarness({
+    cacheNames: ["workbox-precache-v2-https://nohmi.test/"],
+    failCacheKeys: true,
+    failNavigate: true,
+  });
+  await harness.lifecycle("activate");
+  assert.deepEqual(harness.events, [
+    "unregister",
+    "matchAll window",
+    "navigate https://nohmi.test/today",
+    "navigate https://nohmi.test/mail?thread=1",
+  ]);
 });

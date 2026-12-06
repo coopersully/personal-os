@@ -408,6 +408,80 @@ the landing and all eight documents match pixel for pixel in light and dark at 1
 wide. The export now serves Baskervville from `/fonts/baskervville/`, which Metro had left
 pointing into `node_modules`.
 
+### Vite worker handoff and critical precache (NOH-160)
+
+An installed Vite PWA runs a Workbox worker registered as `/sw.js` that answers every navigation
+from its precached `index.html`. Without help, the first Expo release would strand it: the
+browser re-fetches `/sw.js` to check for an update, production nginx answers the missing file
+with the HTML shell (`try_files $uri $uri/ /index.html`, status 200), the script update fails,
+and the tab keeps the old Vite shell indefinitely. `e2e/check-pwa-upgrade.mjs` reproduces that
+stuck shell as its control step.
+
+**Choice: a retiring `/sw.js`.** The export writes `apps/mobile/web-host/retire-vite-worker.js`
+to `/sw.js`. It skips waiting, deletes only `workbox-*` caches, unregisters, then reloads the
+window tabs it controls; their reload reaches the network document, which registers
+`/expo-sw.js`. It has no fetch handler and installs without network work. The alternative, an
+Expo worker served at `/sw.js`, was rejected:
+
+- its install must download the precache, so a failed or interrupted download leaves the Vite
+  worker in charge (the same stuck shell), while the retiring worker cannot fail to install;
+- the Expo worker deliberately waits for tabs to close before activating, which suits
+  Expo-to-Expo updates but would leave open Vite tabs on old code;
+- one script URL for both renderers would couple the Vite rollback and the Expo release to
+  the same file.
+
+The handoff does not depend on old page code: the browser's own update check after each
+navigation installs the retiring worker even if the Vite bundle never runs. A tab with an
+interrupted download keeps the complete Vite shell and retries on its next navigation or load.
+Offline tabs keep the Vite shell and upgrade on the first navigation after reconnecting.
+Registering `/expo-sw.js` at scope `/` also replaces a `/sw.js` registration in place, and the
+Expo worker deletes `workbox-*` caches on activation, so cleanup holds on either path.
+
+**Domain state survives.** Neither worker touches Web Storage (queued mail sends in
+`send-storage.web.ts`, edit recovery in `app-recovery.tsx`), IndexedDB or any Cache Storage
+entry outside `workbox-*` and earlier `nohmi-expo-shell-*` caches. The rehearsal seeds all
+three and asserts them after the handoff.
+
+**Private responses.** The Expo worker answers only exact, query-free paths in the export's
+file list and never stores documents; navigations are network-only with the offline page as
+the failure fallback. `/v1`, `/mcp`, `/health`, `/.well-known`, public documents and
+`verifyEmail`/`resetPassword` links are not intercepted at all. Unit tests cover API, OAuth
+callback, sign-out, MCP and recovery paths in `cors`, `no-cors` and `navigate` modes.
+
+**Critical precache.** The page registers the worker after `load`, and the worker reads
+content-hashed `/_expo/static/` files with the default HTTP cache mode, so the scripts and styles
+the page has just loaded install without a second download. Unhashed shell files are fetched with
+`cache: "reload"`. The install list is the HTML's scripts and styles plus the offline page, the
+icon it shows, the manifest, the registration script and the tab icons. Fonts, install-only
+icons (512 px, maskable, Apple touch), route chunks and images are cached on first use: the
+offline page uses none of them and no document is served from the cache. Measured on the
+NOH-159 export in Chromium, served with ETags:
+
+| File | Raw bytes | gzip -6 |
+| --- | ---: | ---: |
+| `/_expo/static/js/web/__common-*.js` | 6,538,070 | 1,644,995 |
+| `/_expo/static/js/web/entry-*.js` | 1,121,553 | 295,037 |
+| `/_expo/static/css/styles-*.css` | 397,561 | 67,394 |
+| `/_expo/static/js/web/__expo-metro-runtime-*.js` | 3,751 | 1,554 |
+| `/_expo/static/css/cursor-*.css` | 2,154 | 704 |
+| `/icon-192.png` | 15,004 | 14,931 |
+| `/favicon.ico` | 14,510 | 4,352 |
+| `/favicon-32.png` | 1,282 | 1,305 |
+| `/icon.svg` | 1,585 | 777 |
+| `/offline.html` | 705 | 477 |
+| `/manifest.webmanifest` | 681 | 319 |
+| `/register-pwa.js` | 279 | 230 |
+
+| Worker install | Files installed | Network bytes the install fetched |
+| --- | ---: | --- |
+| Before (all 18 files with `cache: "reload"`) | 18 | 8,298,353 raw in 19 full responses (about 2.1 MiB gzip) |
+| After, `/_expo/` served `no-cache` (production today) | 12 | 49,545 raw in 8 full responses plus 5 bodyless 304s |
+| After, `/_expo/` served immutable (the NOH-164 target) | 12 | 49,545 raw in 8 full responses; hashed files come from the HTTP cache |
+
+The page's own first load is unchanged (about 8.4 MB raw). The 8 full worker responses are the
+7 unhashed shell files and one file the claimed page requested on demand. Only Chromium was
+measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
+
 ## Remaining phases
 
 Each phase is its own PR and keeps Vite working until the cutover phase.
@@ -439,6 +513,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   (19.2) under Vite until the cutover aligns them.
 - A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
+- Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation and an interrupted Expo install.
 
 ### Local manager host
 

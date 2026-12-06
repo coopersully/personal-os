@@ -217,6 +217,13 @@ absolute times are roughly 2× the baseline for both artifacts; compare ratios o
 transfer (about 2.3× Vite), desktop cold Mail usable parity and the service-worker install
 transfer (2.2 MiB against a 1.75 MiB cap).
 
+**Precache dedupe (NOH-160).** The worker now registers after `load`, reads the hashed chunks
+the page has just loaded through the HTTP cache and installs 12 files instead of 18 (no fonts or
+install-only icons). In Chromium on the NOH-159 export its install fetched 49.5 KB raw in full
+responses instead of 8.3 MB; see
+[Vite worker handoff and critical precache](expo-web-migration.md#vite-worker-handoff-and-critical-precache-noh-160).
+The install-transfer cell was not re-run through `e2e/perf/benchmark.ts`.
+
 ## Known gaps
 
 - **Not the Cloudflare edge.** No TLS, HTTP/2/3 multiplexing, brotli, edge caching or real

@@ -165,6 +165,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         id: account.id,
         kind: account.kind,
         providerType: account.providerType ?? null,
+        providerSubtype: account.providerSubtype ?? null,
         connected: account.status === "connected",
         syncCurrent: account.syncState === "current",
         includeInPlanning: account.includeInPlanning,

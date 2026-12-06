@@ -105,6 +105,26 @@ describe("projectFinanceSetupDraft", () => {
     expect(draft.verdict).toEqual({ state: "unknown", reason: "no_balance" });
   });
 
+  it("counts cash accounts without a provider type but not other provider types", () => {
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerType: null }] })).verdict,
+    ).toMatchObject({ state: "estimate", balanceCents: 250_000 });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerType: "investment" }] }))
+        .verdict,
+    ).toEqual({ state: "unknown", reason: "no_balance" });
+    expect(
+      projectFinanceSetupDraft(
+        base({
+          accounts: [
+            checking,
+            { ...checking, id: id(3), providerSubtype: "savings", balanceCents: 900_000 },
+          ],
+        }),
+      ).verdict,
+    ).toMatchObject({ balanceCents: 250_000 });
+  });
+
   it("reports syncing when no synced source is current yet", () => {
     expect(
       projectFinanceSetupDraft(base({ accounts: [{ ...checking, syncCurrent: false }] })).source,

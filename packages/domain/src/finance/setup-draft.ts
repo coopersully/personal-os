@@ -201,6 +201,8 @@ export interface FinanceSetupDraftInput {
     id: string;
     kind: "cash" | "investment" | "debt" | "other";
     providerType: string | null;
+    /** Savings-like subtypes are reserves, not money to spend before payday. */
+    providerSubtype?: string | null;
     connected: boolean;
     syncCurrent: boolean;
     includeInPlanning: boolean;
@@ -220,6 +222,7 @@ export interface FinanceSetupDraftInput {
 }
 
 const steadyConfidence = 9_000;
+const reserveSubtypes = new Set(["savings", "money market", "cd", "hsa"]);
 const monthlyFactor: Record<string, number | null> = {
   weekly: 52 / 12,
   biweekly: 26 / 12,
@@ -312,8 +315,12 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     }))
     .sort((a, b) => (a.nextDate ?? "9999").localeCompare(b.nextDate ?? "9999"));
 
+  // Spendable cash: deposit accounts (or cash with no provider type) that are not savings-like.
   const cash = synced.filter(
-    (account) => account.kind === "cash" && account.providerType === "depository",
+    (account) =>
+      account.kind === "cash" &&
+      (account.providerType === "depository" || account.providerType === null) &&
+      !reserveSubtypes.has(account.providerSubtype ?? ""),
   );
   const currencies = new Set(
     [...cash, ...synced].map((account) => account.currencyCode).filter(Boolean),

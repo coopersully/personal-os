@@ -197,16 +197,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("keeps Day as the opening view and offers Next beside it", async () => {
+it("opens on Next with Day one tap away, and reads events only for Day", async () => {
   mount(<CalendarRoute />);
+  expect(await screen.findByText("Weekly 1:1")).toBeVisible();
+  expect(h.api.listEvents).not.toHaveBeenCalled();
+  press("Day");
   await screen.findByText("Nothing scheduled.");
-  expect(screen.getByRole("button", { name: "Next" })).toBeVisible();
-  expect(h.api.getCalendarToday).not.toHaveBeenCalled();
+  expect(h.api.listEvents).toHaveBeenCalledTimes(1);
 });
 
 it("answers what's next, then the rest of today with free blocks, then later this week", async () => {
   mount(<CalendarRoute />);
-  press("Next");
   expect(await screen.findByText("Weekly 1:1")).toBeVisible();
   expect(screen.getAllByRole("heading")[0]?.textContent).toBe("Today");
   expect(screen.queryByRole("button", { name: "Previous day" })).toBeNull();
@@ -247,7 +248,6 @@ it("says plainly when nothing is left today, and what free time cannot see", asy
     }),
   );
   mount(<CalendarRoute />);
-  press("Next");
   expect(await screen.findAllByText("Nothing left today.")).toHaveLength(2);
   expect(
     screen.getByText("Sam belongs to someone else and doesn’t reduce free time."),
@@ -262,7 +262,6 @@ it("says plainly when nothing is left today, and what free time cannot see", asy
 it("offers a retry when today's answer cannot be read", async () => {
   h.api.getCalendarToday.mockRejectedValueOnce(new Error("offline"));
   mount(<CalendarRoute />);
-  press("Next");
   expect(await screen.findByRole("button", { name: /Retry loading/ })).toBeVisible();
   h.api.getCalendarToday.mockResolvedValue(answer());
   press(/Retry loading/);

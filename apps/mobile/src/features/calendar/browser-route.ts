@@ -31,6 +31,9 @@ export function browserCalendarDay(destination: CalendarDestination): LocalDate 
 
 export type BrowserCalendarLayout = "Day" | "Agenda" | "Next" | "Week" | "Month";
 
+/** Calendar opens on the now screen; the day, week and month grids are one tap away (NOH-187). */
+export const calendarOpeningView = "Next" satisfies BrowserCalendarLayout;
+
 /**
  * The layout on screen: the written view, else `fallback`, the account's default layout
  * (`calendarDefaultView`) that bare `/calendar` opens.

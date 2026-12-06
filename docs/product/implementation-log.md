@@ -2,11 +2,13 @@
 
 ## 2026-12-06 — Calendar today answer and free time (draft candidate)
 
-NOH-187 and NOH-188 — Calendar has a Next view beside Day and Agenda (`/calendar?view=next` in
-the browser). It shows the next commitment with its start time and how long until it starts, the
-rest of today in time order with each free block and its length between the events, and open
+NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in
+the browser) one tap away (`/calendar?view=next`). It shows the next commitment with its start
+time and how long until it starts, the rest of today in time order with each free block and its length between the events, and open
 Tasks due and own all-day events from tomorrow through the end of the account's week. When no
-timed event is left today it says "Nothing left today." Day remains the opening view.
+timed event is left today it says "Nothing left today." On the iPhone screen and bare browser
+`/calendar`, Calendar opens on Next (`calendarOpeningView`); an account that chose Day, Week or
+Month as its preferred view, and an address that names a date, still open that grid.
 
 - `GET /v1/calendars/today` computes the answer in the API from every shown calendar, so it needs
   no agent. Agents read the same answer through the `get_calendar_today` MCP tool.

@@ -7,12 +7,14 @@ import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { calendarOpeningView } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
   useCalendarEvents,
   useCalendarRefresh,
   useCalendarScope,
   useCalendars,
+  useCalendarToday,
   useToday,
   useWeekStart,
 } from "./data";
@@ -62,7 +64,7 @@ export function CalendarScreen({
   const { timeZone } = useCalendarScope();
   const today = useToday(timeZone);
   const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
-  const [nativeView, setNativeView] = useState<(typeof views)[number]>("Day");
+  const [nativeView, setNativeView] = useState<(typeof views)[number]>(calendarOpeningView);
   const [choosing, setChoosing] = useState(false);
   const picked = browser ? browser.day : nativePicked;
   const setPicked = browser?.setDay ?? setNativePicked;
@@ -70,12 +72,16 @@ export function CalendarScreen({
   const day = picked ?? today;
   const weekStart = useWeekStart();
   const week = useMemo(() => (day && weekStart ? weekDays(day, weekStart) : []), [day, weekStart]);
+  // Next reads its own answer; the events behind Day and Agenda are read only when shown.
+  const next = view === "Next";
   const events = useCalendarEvents(
     view === "Day" ? (week[0] ?? null) : day,
     view === "Day" ? 7 : agendaDayCount,
+    !next,
   );
+  const todayAnswer = useCalendarToday(next);
   const calendars = useCalendars();
-  const refresh = useCalendarRefresh([events, calendars]);
+  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
@@ -95,7 +101,6 @@ export function CalendarScreen({
   const stale = shown.filter((calendar) => calendarFreshness(calendar, timeZone).attention);
   const isToday = sameLocalDate(day, today);
   // Next always answers for today, so it has no date of its own to move through.
-  const next = view === "Next";
   // Until calendars are known the button stays; the editor explains when none can be written to.
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
   return (
@@ -244,7 +249,15 @@ export function CalendarScreen({
               </Text>
             </Pressable>
           )}
-          {next && !(calendars.data && !shown.length) ? (
+          {calendars.data && !shown.length ? (
+            <Card>
+              <Copy>
+                {calendars.data.length
+                  ? "Every calendar is hidden. Choose calendars to see their events."
+                  : "No calendars yet. Connect or create one in Settings."}
+              </Copy>
+            </Card>
+          ) : next ? (
             <TodayView calendars={calendarsById} />
           ) : events.isPending ? (
             <ActivityIndicator
@@ -258,14 +271,6 @@ export function CalendarScreen({
               leading={<Icon name="disconnected" color={tint} />}
               onPress={() => void events.refetch()}
             />
-          ) : calendars.data && !shown.length ? (
-            <Card>
-              <Copy>
-                {calendars.data.length
-                  ? "Every calendar is hidden. Choose calendars to see their events."
-                  : "No calendars yet. Connect or create one in Settings."}
-              </Copy>
-            </Card>
           ) : view === "Day" ? (
             <DayView
               events={events.data}

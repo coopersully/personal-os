@@ -210,7 +210,7 @@ export function useNow(intervalMs = 30_000) {
 }
 
 /** One bounded read of `days` local days; the server returns only shown calendars. */
-export function useCalendarEvents(from: LocalDate | null, days: number) {
+export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   return useQuery({
@@ -219,7 +219,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number) {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range,
+    enabled: !!owner && !!range && enabled,
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: keepPreviousData,
   });

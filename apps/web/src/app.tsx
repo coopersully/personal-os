@@ -651,18 +651,44 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   );
 }
 
+/** Whether `href` names the same location, ignoring only the order of query keys. */
+function sameWrittenLocation(
+  location: { pathname: string; search: string; hash: string },
+  href: string,
+): boolean {
+  const target = new URL(href, "https://nohmi.invalid");
+  const sorted = (search: string) =>
+    [...new URLSearchParams(search)]
+      .map(([key, value]) => `${key}=${value}`)
+      .sort()
+      .join("&");
+  return (
+    target.pathname === location.pathname &&
+    target.hash === location.hash &&
+    sorted(target.search) === sorted(location.search)
+  );
+}
+
 function AuthenticatedExperience({ user }: { user: User }) {
   const expo = useContext(ExpoWorkspaceContext);
   useDocumentTheme(user.theme);
   const location = useLocation();
   // The Expo host normalizes on entry through its own dispatch, which keeps screen addresses
   // such as `/task-editor` that only it serves; the Vite host normalizes here (NOH-156).
+  // The replace runs from an effect so the mounted workspace keeps its state across it.
+  const navigate = useNavigate();
   const resolution = expo ? null : webNavigation(location);
-  const notice = resolution?.action === "redirect" ? resolution.notice : undefined;
+  const redirect =
+    resolution?.action === "redirect" && !sameWrittenLocation(location, resolution.href)
+      ? resolution
+      : null;
+  const redirectHref = redirect?.href;
+  const notice = redirect?.notice;
   useEffect(() => {
+    if (!redirectHref) return;
+    navigate(redirectHref, { replace: true });
     if (notice) toast.error(notice, { id: "navigation-recovery" });
-  }, [notice]);
-  if (resolution?.action === "redirect") return <Navigate replace to={resolution.href} />;
+  }, [redirectHref, notice, navigate]);
   // A standalone flow owns the whole viewport and must resolve before the
   // redirect that sends unfinished accounts into it, or the redirect chases
   // its own destination and never renders.

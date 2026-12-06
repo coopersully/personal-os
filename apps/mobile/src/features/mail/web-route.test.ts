@@ -13,6 +13,9 @@ it("handles canonical Mail filters, folders, conversations, draft review and com
     "?view=starred",
     "?view=snoozed",
     "?compose=new",
+    `?compose=new&thread=${id}`,
+    `?thread=${id}&compose=reply`,
+    `?view=sent&thread=${id}&compose=reply&layout=desktop`,
     `?thread=${id}&account=${id}`,
     `?mailbox=${id}`,
   ])
@@ -46,10 +49,10 @@ it("owns legacy spellings the shared destination reads, so the workspace can can
     expect(isExpoMailRoute("/mail", q)).toBe(true);
 });
 
-it("leaves managed pages, reviews, replies, draft conversations and invalid links on the web", () => {
+it("leaves managed pages, reviews, replies without a conversation, draft conversations and invalid links on the web", () => {
   for (const q of [
     "?compose=reply",
-    `?compose=new&thread=${id}`,
+    "?compose=forward",
     "?thread=bad",
     `?account=${id}&account=nope`,
     "?view=drafts&view=sent",

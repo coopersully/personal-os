@@ -44,6 +44,8 @@ export function mailLocationWith(destination: MailDestination, change: MailLocat
     if (value === null || value === "") delete next[key];
     else if (value !== undefined) next[key] = value;
   }
+  // A reply belongs to its conversation: leaving the conversation ends it.
+  if (next.compose === "reply" && !next.thread) delete next.compose;
   return mailDestinationHref(next as MailDestination);
 }
 
@@ -58,7 +60,9 @@ export function originatingMailbox(destination: MailDestination) {
  * failure keeps the address so the reader can try again.
  */
 export function staleMailThread(destination: MailDestination, status: number | undefined) {
-  return staleDestinationRecovery(destination, status);
+  // A reply ends with the conversation it belonged to.
+  const { compose, ...rest } = destination;
+  return staleDestinationRecovery(compose === "reply" ? rest : destination, status);
 }
 
 export type MailFolder = { id: string; name: string; accountId: string; accountLabel: string };

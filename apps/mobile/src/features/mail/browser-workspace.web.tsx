@@ -102,10 +102,12 @@ function Workspace({ destination }: { destination: MailDestination }) {
           (account) => !accountIds.length || accountIds.includes(account.accountId),
         )?.accountId);
   const split = destination.layout === "desktop";
+  const replyEnds = destination.compose === "reply" ? { compose: null } : {};
   const open = (thread: string | null) => {
     if (!thread) return close();
     const replace = !!threadId;
-    navigate(mailLocationWith(destination, { thread }), { replace });
+    // A reply belongs to the conversation it was opened in.
+    navigate(mailLocationWith(destination, { thread, ...replyEnds }), { replace });
     if (!replace) pushed.current = true;
   };
   const close = () => {
@@ -257,9 +259,13 @@ function Workspace({ destination }: { destination: MailDestination }) {
             thread: selected.data ?? null,
             open,
             step: (thread) =>
-              navigate(mailLocationWith(destination, { thread }), { replace: true }),
+              navigate(mailLocationWith(destination, { thread, ...replyEnds }), {
+                replace: true,
+              }),
             writing: destination.compose === "new",
             compose: (writing) => go({ compose: writing ? "new" : null }),
+            replying: destination.compose === "reply",
+            reply: (replying) => go({ compose: replying ? "reply" : null }),
             sender,
             split,
           }}

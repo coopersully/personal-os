@@ -25,15 +25,20 @@ export function useMailDrafts() {
 }
 
 /**
- * A save the API never confirmed: what was sent, and for a create the drafts that already
- * existed, so only a draft that appeared afterwards can be taken for the one it made.
+ * A save the API never confirmed: what was sent and, for a create, the identity it carried. The
+ * API settles a repeated create with the same identity and text to the draft the first request
+ * made, so the next save replays that create instead of guessing which draft it was.
  */
-export type UnconfirmedSave = { input: CreateMailDraftInput; known: readonly string[] };
+export type UnconfirmedSave = { input: CreateMailDraftInput; requestId?: string };
 
 export type SaveResult =
   | { ok: true; draft: MailDraft }
-  /** `unconfirmed` is kept so the next save looks for that write before writing again. */
-  | { ok: false; unconfirmed?: UnconfirmedSave };
+  /**
+   * `unconfirmed` is kept so the next save settles that write before writing again. `conflict`
+   * is the newer revision another device saved: the typed text is kept, and the next save is
+   * made against that revision, so it replaces it only when the person saves again.
+   */
+  | { ok: false; unconfirmed?: UnconfirmedSave; conflict?: MailDraft };
 
 /**
  * Drafts with a send this device started and has not seen settled. A draft is marked before
@@ -210,13 +215,101 @@ export function useDraftWrites() {
   };
   const find = async (id: string) => (await api.listMailDrafts()).find((draft) => draft.id === id);
 
+  type Report = { done: (message: string) => void; failed: (message: string) => void };
+
+  /**
+   * Creates a draft under an identity chosen here. After an unconfirmed create the same identity
+   * and text are sent again first, which returns the draft that create made (or makes it now);
+   * text typed since then is saved onto that draft, so one composer never leaves two drafts.
+   */
+  async function create(
+    input: CreateMailDraftInput,
+    unconfirmed: UnconfirmedSave | undefined,
+    { done, failed }: Report,
+  ): Promise<SaveResult> {
+    const replay = unconfirmed?.requestId ? unconfirmed : undefined;
+    const first = replay?.input ?? input;
+    let made: MailDraft;
+    let requestId = replay?.requestId;
+    try {
+      // Loaded on first create, so screens that only read Mail never load it.
+      requestId ??= (await import("expo-crypto")).randomUUID();
+      made = await api.createMailDraft({ ...first, clientRequestId: requestId });
+    } catch (error) {
+      if (mailWriteRejected(error)) {
+        failed(
+          status(error) === 409
+            ? "Couldn’t confirm which draft this is. Copy your text, then open Drafts."
+            : "Couldn’t save the draft. Check the recipients and try again.",
+        );
+        return { ok: false };
+      }
+      // Without an identity nothing was sent, so the next save starts a new create.
+      if (!requestId) {
+        failed("Couldn’t save the draft. Try again.");
+        return { ok: false };
+      }
+      failed("Couldn’t confirm the draft was saved. Try again; nohmi checks first.");
+      return { ok: false, unconfirmed: { input: first, requestId } };
+    }
+    if (first === input || sameDraft(made, input)) {
+      done("Draft saved");
+      return { ok: true, draft: made };
+    }
+    // The settled create holds the earlier text; what was typed since is saved onto it.
+    return update(made, input, { done, failed });
+  }
+
+  /** Saves `input` over the revision `target` holds; a newer revision is a conflict. */
+  async function update(
+    target: MailDraft,
+    input: CreateMailDraftInput,
+    { done, failed }: Report,
+  ): Promise<SaveResult> {
+    try {
+      const saved = await api.updateMailDraft(target.id, {
+        ...input,
+        expectedUpdatedAt: target.updatedAt,
+      });
+      done("Draft saved");
+      return { ok: true, draft: saved };
+    } catch (error) {
+      // The save may have landed, or the draft may have moved on: its record decides.
+      const found = await find(target.id).catch(() => null);
+      if (found && draftStage(found) === "editable" && sameDraft(found, input)) {
+        done("Draft saved");
+        return { ok: true, draft: found };
+      }
+      const rejected = mailWriteRejected(error);
+      if (found && rejected && status(error) === 409) {
+        // Another device saved a newer revision. What was typed here stays on screen, and the
+        // next save is made against that revision, so nothing is replaced without a decision.
+        failed(
+          draftStage(found) === "editable"
+            ? "This draft changed on another device. Your text is kept; save again to replace that version."
+            : "This draft was sent or is being sent from another device.",
+        );
+        return { ok: false, conflict: found };
+      }
+      failed(
+        found === undefined
+          ? "This draft is no longer available."
+          : rejected
+            ? "Couldn’t save the draft. Check the recipients and try again."
+            : "Couldn’t confirm the draft was saved. Try again.",
+      );
+      // Neither confirmed nor read back: the next save looks for it before writing again.
+      return found === null && !rejected ? { ok: false, unconfirmed: { input } } : { ok: false };
+    }
+  }
+
   return {
     pending,
 
     /**
-     * Saves the form. A write the API never confirmed may have landed, so the next save reads
-     * the drafts first. An interrupted create is never adopted, because nothing identifies the
-     * draft it made: this composer only ever writes to a draft the API handed it.
+     * Saves the form. Every create carries an identity, so a create the API never confirmed is
+     * replayed with that identity and the API answers with the draft it made, never a second
+     * one. An update that may have landed is read back by its draft's id before writing again.
      */
     save(
       input: CreateMailDraftInput,
@@ -224,83 +317,28 @@ export function useDraftWrites() {
       unconfirmed?: UnconfirmedSave,
     ): Promise<SaveResult | undefined> {
       return run("Saving draft…", async ({ done, failed }): Promise<SaveResult> => {
+        if (!draft) return create(input, unconfirmed, { done, failed });
         let target = draft;
-        let known = unconfirmed?.known ?? [];
-        if (unconfirmed || !draft) {
-          let drafts: MailDraft[];
+        if (unconfirmed) {
+          let found: MailDraft | undefined;
           try {
-            drafts = await api.listMailDrafts();
+            found = await find(draft.id);
           } catch {
-            failed("Couldn’t check your drafts, so nothing was saved. Try again.");
-            return { ok: false, ...(unconfirmed ? { unconfirmed } : {}) };
+            failed("Couldn’t check your draft, so nothing was saved. Try again.");
+            return { ok: false, unconfirmed };
           }
-          if (unconfirmed) {
-            // The earlier write may have landed: its record decides what this save starts from.
-            const landed = drafts.find(
-              (found) =>
-                (draft ? found.id === draft.id : !known.includes(found.id)) &&
-                draftStage(found) === "editable" &&
-                sameDraft(found, unconfirmed.input),
-            );
-            if (draft) {
-              // An update continues from its own draft's record.
-              if (landed && sameDraft(landed, input)) {
-                done("Draft saved");
-                return { ok: true, draft: landed };
-              }
-              target = landed ?? target;
-            } else if (landed && sameDraft(landed, input)) {
-              // A create has no identity to recognise its draft by. A new draft with this text
-              // may be the interrupted one or someone else's, so it is neither adopted nor
-              // copied: the person opens it from Drafts, where its record is its identity.
-              failed("A draft with this text is already in Drafts. Open it there to continue.");
-              return { ok: false, unconfirmed };
+          // The earlier write may have landed: its record decides what this save starts from.
+          if (found && draftStage(found) === "editable" && sameDraft(found, unconfirmed.input)) {
+            if (sameDraft(found, input)) {
+              done("Draft saved");
+              return { ok: true, draft: found };
             }
-            // Text that has since changed is saved as a new draft below.
-          } else known = drafts.map((found) => found.id);
-        }
-        try {
-          const saved = target
-            ? await api.updateMailDraft(target.id, {
-                ...input,
-                expectedUpdatedAt: target.updatedAt,
-              })
-            : await api.createMailDraft(input);
-          done("Draft saved");
-          return { ok: true, draft: saved };
-        } catch (error) {
-          if (!target) {
-            if (mailWriteRejected(error)) {
-              failed("Couldn’t save the draft. Check the recipients and try again.");
-              return { ok: false };
-            }
-            failed("Couldn’t confirm the draft was saved. Try again; nohmi checks first.");
-            return { ok: false, unconfirmed: { input, known } };
+            target = found;
           }
-          // The save may have landed, or the draft may have moved on: its record decides.
-          const found = await find(target.id).catch(() => null);
-          if (found && draftStage(found) === "editable" && sameDraft(found, input)) {
-            done("Draft saved");
-            return { ok: true, draft: found };
-          }
-          const rejected = mailWriteRejected(error);
-          failed(
-            found === undefined
-              ? "This draft is no longer available."
-              : rejected && status(error) === 409
-                ? "This draft changed somewhere else. Close it and open it again to continue."
-                : rejected
-                  ? "Couldn’t save the draft. Check the recipients and try again."
-                  : "Couldn’t confirm the draft was saved. Try again.",
-          );
-          // Neither confirmed nor read back: the next save looks for it before writing again.
-          return found === null && !rejected
-            ? { ok: false, unconfirmed: { input, known: [] } }
-            : { ok: false };
         }
+        return update(target, input, { done, failed });
       });
     },
-
     /**
      * Deletes an unsent draft. Returns true only when the API confirms it is gone, which also
      * ends any lock on it: a draft that does not exist cannot be sent again.

@@ -10,7 +10,7 @@ import { useSettingsResource } from "../settings/data";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts, useMailUpkeep } from "./data";
 import { newStart } from "./draft-logic";
-import { MailFilterMenu } from "./filter-menu.ios";
+import { MailFilterMenu } from "./filter-menu";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
 
 const folderIcons = {

@@ -83,7 +83,7 @@ vi.mock("../settings/data", () => ({
     data: key === "connectors" ? resources.connectors : resources.workspace,
   }),
 }));
-vi.mock("./filter-menu.ios", () => ({
+vi.mock("./filter-menu", () => ({
   MailFilterMenu: ({
     title,
     choices,

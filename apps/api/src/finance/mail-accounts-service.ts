@@ -12,6 +12,7 @@ import {
   type FinanceMailAccounts,
   financeMailAccountIsLinked,
   financeMailSearchQuery,
+  financeMailSenderAddress,
   findFinanceMailAccount,
 } from "@personal-os/domain";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
@@ -59,7 +60,7 @@ function value(row: Row): FinanceMailAccountFind {
 }
 
 /** The sender's address alone, without a display name. */
-const address = (from: string) => (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().slice(0, 320);
+const address = (from: string) => (financeMailSenderAddress(from) ?? "").slice(0, 320);
 
 /**
  * One find per institution and last four, newest email first. A find without digits is dropped

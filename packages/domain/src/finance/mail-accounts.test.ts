@@ -3,6 +3,7 @@ import {
   answerFinanceMailAccountInputSchema,
   financeMailAccountIsLinked,
   financeMailInstitutionFor,
+  financeMailSenderAddress,
   findFinanceMailAccount,
 } from "./mail-accounts.js";
 
@@ -58,6 +59,10 @@ describe("reading an email for an account", () => {
       "me@example.com",
       "Chase <alerts@chase.com.example.net>",
       "evil@notchase.com",
+      '"<alerts@chase.com>" <x@evil.com>',
+      "<alerts@chase.com> <x@evil.com>",
+      "Chase alerts@chase.com <x@evil.com>",
+      "alerts@chase.com x@evil.com",
     ])
       expect(
         findFinanceMailAccount({
@@ -66,6 +71,14 @@ describe("reading an email for an account", () => {
           text: "Minimum payment due. Card ending 7710.",
         }),
       ).toBeNull();
+  });
+
+  it("reads the sender's one real address, never one in the display name", () => {
+    expect(financeMailSenderAddress("Chase <Alerts@Chase.com>")).toBe("alerts@chase.com");
+    expect(financeMailSenderAddress("alerts@chase.com")).toBe("alerts@chase.com");
+    expect(financeMailSenderAddress('"<alerts@chase.com>" <x@evil.com>')).toBeNull();
+    expect(financeMailSenderAddress("Chase alerts@chase.com")).toBeNull();
+    expect(financeMailSenderAddress("Chase <>")).toBeNull();
   });
 
   it("never reads marketing, unknown senders or plain mail as an account", () => {

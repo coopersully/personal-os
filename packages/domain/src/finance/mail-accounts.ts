@@ -171,10 +171,24 @@ const statementOrAlert =
 const marketing =
   /\b(pre-?approved|pre-?qualified|apply now|special offer|you'?re invited|limited[- ]time|earn \$?\d+ bonus|open an account)\b/i;
 
+/**
+ * The sender's own address from a From header. A display name can hold anything, including a
+ * bracketed address, so only an unambiguous address counts: the one angle-bracketed address, or a
+ * bare address. Anything with more than one candidate address is refused.
+ */
+export function financeMailSenderAddress(from: string): string | null {
+  const bracketed = [...from.matchAll(/<([^<>]*)>/g)].map((match) => match[1]?.trim() ?? "");
+  const withAt = bracketed.filter((value) => value.includes("@"));
+  if (withAt.length > 1) return null;
+  const candidate = withAt[0] ?? (bracketed.length ? null : from.trim());
+  if (!candidate || /\s/.test(candidate) || candidate.split("@").length !== 2) return null;
+  return candidate.toLowerCase();
+}
+
 /** The institution a sender's address belongs to, by its domain or a parent domain. */
 function bySender(from: string): Institution | null {
-  const address = /<([^>]+)>/.exec(from)?.[1] ?? from;
-  const domain = address.split("@")[1]?.trim().toLowerCase();
+  const address = financeMailSenderAddress(from);
+  const domain = address?.split("@")[1];
   if (!domain) return null;
   return (
     financeMailInstitutions.find((row) =>

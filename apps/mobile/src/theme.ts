@@ -1,5 +1,6 @@
 import { colorRoles, radius, size, spacing } from "@personal-os/design-tokens/native";
-import { type TextStyle, useColorScheme } from "react-native";
+import { useEffect, useState } from "react";
+import { AccessibilityInfo, type TextStyle, useColorScheme } from "react-native";
 import { workspacePalette } from "./navigation/workspace-palette";
 
 // Spacing, radii and colors come from the shared design tokens; see docs/design/system.md.
@@ -79,6 +80,22 @@ export const motion = {
   hold: 520,
   spring: { damping: 18, stiffness: 260, mass: 0.8 },
 } as const;
+/** The system Reduce Motion setting, for components built on React Native `Animated`. */
+export function useReduceMotion() {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo?.isReduceMotionEnabled?.()
+      .then((value) => live && setReduce(value))
+      .catch(() => undefined);
+    const subscription = AccessibilityInfo?.addEventListener?.("reduceMotionChanged", setReduce);
+    return () => {
+      live = false;
+      subscription?.remove();
+    };
+  }, []);
+  return reduce;
+}
 export const workspaces = [
   { id: "index", label: "today", icon: "today" },
   { id: "mail", label: "mail", icon: "mail" },

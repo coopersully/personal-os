@@ -609,7 +609,7 @@ it("switches spending periods, reveals category amounts and explains the qualifi
   );
   expect(screen.getByText("$30.00 spent ÷ $70.00 budget = 43%")).toBeVisible();
   expect(screen.getByText(/seven days at this month/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close Budget calculation" }));
   expect(screen.queryByText("Budget calculation")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "This month" }));
   expect(screen.getByRole("button", { name: /Budget details: 20%/ })).toBeVisible();

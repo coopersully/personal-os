@@ -132,7 +132,7 @@ it("shows server visibility and pin state across layouts and submits explicit pr
   fireEvent.click(button("Automatic"));
   expect(h.save).toHaveBeenLastCalledWith("time", "auto");
   expect(screen.queryByRole("button", { name: "Automatic" })).toBeNull();
-  fireEvent.click(button("Close cards"));
+  fireEvent.click(button("Close Dashboard cards"));
   expect(screen.queryByText("Morning brief")).toBeNull();
 });
 it("wraps the morning hour, switches Sunday reviews and guards pending changes and empty layouts", () => {
@@ -228,7 +228,7 @@ it("ignores secondary pointers and treats a primary tap as a pin-menu request", 
   pointer(handle, "pointerdown", 30, 20);
   pointer(handle, "pointerup", 30, 20);
   expect(screen.getByText("Pin Schedule")).toBeVisible();
-  fireEvent.click(button("Close settings"));
+  fireEvent.click(button("Close Pin Schedule"));
   expect(screen.queryByText("Pin Schedule")).toBeNull();
   expect(save).not.toHaveBeenCalled();
 });

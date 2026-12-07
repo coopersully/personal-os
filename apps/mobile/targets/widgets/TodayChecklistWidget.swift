@@ -26,7 +26,7 @@ struct CompleteTodayItemIntent: AppIntent {
 
 struct TodayChecklistEntry: TimelineEntry {
   enum State {
-    case ready(TodayChecklistSnapshot, stale: Bool)
+    case ready(TodayChecklistSnapshot, stale: Bool, canCheckOff: Bool)
     case signedOut
     case locked
     case unavailable
@@ -37,7 +37,7 @@ struct TodayChecklistEntry: TimelineEntry {
 
 struct TodayChecklistProvider: TimelineProvider {
   func placeholder(in context: Context) -> TodayChecklistEntry {
-    TodayChecklistEntry(date: Date(), state: .ready(.sample, stale: false))
+    TodayChecklistEntry(date: Date(), state: .ready(.sample, stale: false, canCheckOff: true))
   }
   func getSnapshot(in context: Context, completion: @escaping (TodayChecklistEntry) -> Void) {
     if context.isPreview { return completion(placeholder(in: context)) }
@@ -62,7 +62,7 @@ struct TodayChecklistProvider: TimelineProvider {
     let state: TodayChecklistEntry.State
     do {
       let result = try await TodayChecklistLoader.load()
-      state = .ready(result.snapshot, stale: result.stale)
+      state = .ready(result.snapshot, stale: result.stale, canCheckOff: result.canCheckOff)
     } catch TodayChecklistLoader.Failure.signedOut {
       state = .signedOut
     } catch TodayChecklistLoader.Failure.locked {
@@ -83,7 +83,7 @@ struct TodayChecklistView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       switch entry.state {
-      case .ready(let snapshot, let stale):
+      case .ready(let snapshot, let stale, let canCheckOff):
         let rows = snapshot.rows(now: entry.date)
         header(TodayChecklistText.left(rows.count))
         if rows.isEmpty {
@@ -91,7 +91,9 @@ struct TodayChecklistView: View {
           Text("clear for today").font(.title3.weight(.semibold))
           Spacer(minLength: 0)
         } else {
-          ForEach(rows.prefix(limit)) { row in TodayChecklistRowView(row: row, family: family) }
+          ForEach(rows.prefix(limit)) { row in
+            TodayChecklistRowView(row: row, family: family, canCheckOff: canCheckOff)
+          }
           Spacer(minLength: 0)
         }
         footer(rows: rows, snapshot: snapshot, stale: stale)
@@ -147,13 +149,17 @@ struct TodayChecklistView: View {
 struct TodayChecklistRowView: View {
   let row: TodayChecklistRow
   let family: WidgetFamily
+  /// Locked, the circles would fail, so the list shows without them.
+  let canCheckOff: Bool
   var body: some View {
     HStack(spacing: 6) {
-      Button(intent: CompleteTodayItemIntent(row.item)) {
-        Image(systemName: "circle").font(.body).foregroundStyle(tasksAccent)
+      if canCheckOff {
+        Button(intent: CompleteTodayItemIntent(row.item)) {
+          Image(systemName: "circle").font(.body).foregroundStyle(tasksAccent)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("check off \(row.item.title)")
       }
-      .buttonStyle(.plain)
-      .accessibilityLabel("check off \(row.item.title)")
       Link(destination: todayChecklistItemURL(row.item)) {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
           Text(row.item.title).font(.subheadline).lineLimit(1)

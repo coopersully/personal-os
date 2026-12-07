@@ -15,6 +15,9 @@ enum TodayChecklistLoader {
     var snapshot: TodayChecklistSnapshot
     /// True when this is the last snapshot because a fresh one could not be read.
     var stale: Bool
+    /// False while the session token cannot be read (the iPhone is locked), so a check-off
+    /// could not reach nohmi and the widget shows the list without its circles.
+    var canCheckOff = true
   }
 
   static var cache: TodayChecklistCache? {
@@ -35,10 +38,10 @@ enum TodayChecklistLoader {
     case .signedIn(let value): credentials = value
     case .signedOut: throw Failure.signedOut
     case .locked:
-      if let cached { return Result(snapshot: cached, stale: true) }
+      if let cached { return Result(snapshot: cached, stale: true, canCheckOff: false) }
       throw Failure.locked
     case .unavailable:
-      if let cached { return Result(snapshot: cached, stale: true) }
+      if let cached { return Result(snapshot: cached, stale: true, canCheckOff: false) }
       throw Failure.unavailable
     }
     do {

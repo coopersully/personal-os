@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
+import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
 import { classifyFinanceSpendingAccounts } from "./spending-accounts.js";
 
 /**
@@ -215,6 +216,8 @@ export interface FinanceSetupDraftInput {
     providerSubtype?: string | null;
     /** The bank connection the account arrived through; vaults share their checking's. */
     connectionId?: string | null;
+    /** What the person said the account is; it overrides the provider subtype. */
+    confirmedRole?: FinanceAccountRole | null;
     name?: string;
     connected: boolean;
     syncCurrent: boolean;
@@ -246,11 +249,14 @@ type FinanceSetupAccount = FinanceSetupDraftInput["accounts"][number];
  * Setup only sees synced accounts, so every one is a provider account here.
  */
 function classifySetupDeposits(accounts: readonly FinanceSetupAccount[]) {
+  // What the person confirmed wins over the synced kind and type.
   const deposits = accounts.filter(
     (account) =>
       account.connected &&
-      account.kind === "cash" &&
-      (account.providerType === "depository" || account.providerType === null),
+      (account.confirmedRole
+        ? financeAccountRoleKind(account.confirmedRole) === "cash"
+        : account.kind === "cash" &&
+          (account.providerType === "depository" || account.providerType === null)),
   );
   const split = classifyFinanceSpendingAccounts(
     deposits.map((account) => ({
@@ -261,6 +267,7 @@ function classifySetupDeposits(accounts: readonly FinanceSetupAccount[]) {
       providerSubtype: account.providerSubtype ?? null,
       connectionId: account.connectionId ?? null,
       includeInPlanning: account.includeInPlanning,
+      confirmedRole: account.confirmedRole ?? null,
     })),
   );
   return { deposits, split };

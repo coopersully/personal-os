@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   loading: vi.fn(() => "feedback"),
   haptic: vi.fn(async () => {}),
+  link: vi.fn(async () => {}),
+  openURL: vi.fn(async () => {}),
   notifications: null as null | {
     enabled: boolean;
     pending: boolean;
@@ -41,13 +43,19 @@ const h = vi.hoisted(() => ({
     saveFinanceOnboardingAnswers: vi.fn(),
     completeFinanceOnboarding: vi.fn(),
     listFinanceAccounts: vi.fn(),
+    getFinanceCategories: vi.fn(),
     updateFinanceAccount: vi.fn(),
     getFinanceBudget: vi.fn(),
     createFinanceBudget: vi.fn(),
     approveFinanceBudget: vi.fn(),
   },
 }));
-vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  Linking: { openURL: h.openURL },
+}));
+vi.mock("./bank-link", () => ({ useBankLink: () => ({ pending: false, start: h.link }) }));
+vi.mock("./plaid-link", () => ({ canLinkBank: () => true }));
 vi.mock("react-native-reanimated", async () => ({
   default: { View: (await import("../../../test/native")).View },
   Easing: { out: () => 0, back: () => 0, inOut: () => 0, quad: 0 },
@@ -248,6 +256,7 @@ beforeEach(() => {
   h.api.getFinanceSetupDraft.mockResolvedValue(draft);
   h.api.getFinanceOnboarding.mockResolvedValue(snapshot);
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [] });
+  h.api.getFinanceCategories.mockResolvedValue([]);
   h.api.getFinanceBudget.mockResolvedValue(result(null));
   h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft, profileVersion: 1 });
   h.api.saveFinanceOnboardingAnswers.mockResolvedValue(saved);
@@ -451,49 +460,195 @@ it("keeps an existing plan instead of approving another", async () => {
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
 });
 
-it("asks to link a bank when nothing is synced", async () => {
+it("starts by connecting accounts, saying nohmi never sees the login or moves money", async () => {
   h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, source: "none" });
   mount();
-  await screen.findByText("Link a bank to start.");
-  press("Link a bank");
-  expect(h.push).toHaveBeenCalledWith("/finances/accounts");
+  await screen.findByText("Connect your accounts");
+  screen.getByText("nohmi never sees your bank login.");
+  screen.getByText("nohmi can’t move money.");
+  press("Connect accounts");
+  expect(h.link).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("link", { name: "How nohmi handles your money" }));
+  expect(h.openURL).toHaveBeenCalledWith("https://nohmi.coopersully.me/docs/finances/");
   press("Later");
   expect(h.back).toHaveBeenCalled();
 });
 
-it("confirms account ownership before the draft when setup needs it", async () => {
-  h.api.getFinanceOnboarding.mockResolvedValue({
-    ...snapshot,
-    source: { ...snapshot.source, state: "ownership_required" },
-  });
+const synced = (n: number, values: Record<string, unknown>) => ({
+  id: id(n),
+  institution: "Synthetic Bank",
+  provider: "plaid",
+  kind: "cash",
+  balance: 100,
+  currencyCode: "USD",
+  includeInPlanning: true,
+  ownershipType: "unknown",
+  ownershipShare: null,
+  providerType: "depository",
+  providerSubtype: "checking",
+  providerConnectionId: "item-bank",
+  confirmedRole: null,
+  parentAccountId: null,
+  purposeCategoryId: null,
+  notes: null,
+  updatedAt: "2026-12-06T12:00:00.000Z",
+  ...values,
+});
+
+it("shows every account with its kind, then checks each one before the draft", async () => {
   h.api.listFinanceAccounts.mockResolvedValue({
+    // Listed vault first: setup still walks each account, then the vaults inside it.
     accounts: [
-      {
-        id: id(5),
-        name: "Everyday checking",
-        institution: "Synthetic Bank",
-        provider: "plaid",
-        includeInPlanning: true,
-        ownershipType: "unknown",
-      },
+      synced(6, { name: "Travel vault", providerSubtype: "cash management", balance: 1250 }),
+      synced(5, { name: "Everyday checking", accountMask: "4821", balance: 2060 }),
+      synced(8, { name: "Emergency fund vault", providerSubtype: "cash management", balance: 900 }),
+      synced(7, {
+        name: "Freedom",
+        kind: "debt",
+        providerType: "credit",
+        providerSubtype: "credit card",
+        balance: 640,
+        providerConnectionId: "item-card",
+      }),
     ],
   });
-  h.api.updateFinanceAccount.mockResolvedValue(result({}));
+  h.api.getFinanceCategories.mockResolvedValue([
+    { id: id(71), name: "Income", slug: "income", group: "Financial", color: null, isSystem: true },
+    { id: id(70), name: "Gas", slug: "gas", group: "Transport", color: null, isSystem: false },
+  ]);
+  h.api.updateFinanceAccount.mockImplementation(savedAccount);
   mount();
-  await screen.findByText("Are these accounts yours alone?");
-  press("Yes, mine");
+  await screen.findByText("4 accounts found. All right?");
+  screen.getByText("Bank account · checking");
+  expect(screen.getAllByText("Vault inside Everyday checking")).toHaveLength(2);
+  screen.getByText("Credit card");
+  press("Check each one");
+
+  // nohmi's guess is filled in; going on confirms it and says the money is yours.
+  await screen.findByText("Account 1 of 4");
+  expect(screen.getByRole("radio", { name: "Checking" })).toHaveAttribute("aria-checked", "true");
+  press("Next account");
   await waitFor(() =>
     expect(h.api.updateFinanceAccount).toHaveBeenCalledWith(id(5), {
+      role: "checking",
       ownershipType: "individual",
       ownershipShare: 1,
+      expectedUpdatedAt: "2026-12-06T12:00:00.000Z",
       idempotencyKey: expect.any(String),
     }),
   );
-  expect(h.success).toHaveBeenCalledWith("Everyday checking is yours", { id: "feedback" });
-  press("Shared");
-  expect(h.push).toHaveBeenCalledWith({ pathname: "/finance-account", params: { id: id(5) } });
-  press("Continue");
+  expect(h.success).toHaveBeenCalledWith(
+    "Saved Everyday checking",
+    expect.objectContaining({ id: "feedback", duration: 10_000 }),
+  );
+
+  // The vault is one "What is it?" answer, with its parent filled in.
+  await screen.findByText("Account 2 of 4");
+  expect(screen.getByRole("radio", { name: "A vault inside another account" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  screen.getByText("Inside which account?");
+  // Another vault, even one nohmi only guessed, can't hold this one.
+  expect(screen.queryByRole("radio", { name: "Emergency fund vault" })).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Emergency only" }));
+  press("Next account");
+  await waitFor(() =>
+    expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(
+      id(6),
+      expect.objectContaining({ role: "vault", parentAccountId: id(5), notes: "Emergency only" }),
+    ),
+  );
+
+  await screen.findByText("Account 3 of 4");
+  press("Next account");
+
+  // A card says what it's for and can be left out of what's yours.
+  await screen.findByText("Account 4 of 4");
+  // Money coming in or moving between accounts isn't something a card is for.
+  expect(screen.queryByRole("radio", { name: "Income" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Gas" }));
+  fireEvent.click(screen.getByRole("switch", { name: "This card is yours" }));
+  press("Done");
+  await waitFor(() =>
+    expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(
+      id(7),
+      expect.objectContaining({
+        role: "credit_card",
+        purposeCategoryId: id(70),
+        includeInPlanning: false,
+      }),
+    ),
+  );
   await screen.findByText("Draft");
+  expectNoInlineResult();
+});
+
+/** A completed account save, at a version later than the one the screen showed. */
+const savedUpdatedAt = "2026-12-06T12:05:00.000Z";
+const savedAccount = async (accountId: string) => ({
+  outcome: "completed",
+  data: { id: accountId, updatedAt: savedUpdatedAt },
+  communication: { headline: "Saved" },
+});
+
+it("undoes a saved account with the exact inverse", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      synced(5, { name: "Everyday checking", ownershipType: "individual", ownershipShare: 1 }),
+    ],
+  });
+  h.api.updateFinanceAccount.mockImplementation(savedAccount);
+  mount();
+  await screen.findByText("1 account found. Right?");
+  press("Check each one");
+  await screen.findByText("Account 1 of 1");
+  fireEvent.click(screen.getByRole("radio", { name: "Savings" }));
+  press("Done");
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  const [, options] = h.success.mock.calls[0] as unknown as [
+    string,
+    { action: { onClick: () => void } },
+  ];
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(id(5), {
+      role: null,
+      kind: "cash",
+      // Undo only applies over the version the save produced.
+      expectedUpdatedAt: savedUpdatedAt,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+  const [save, undo] = h.api.updateFinanceAccount.mock.calls.map((call) => call[1].idempotencyKey);
+  expect(undo).not.toBe(save);
+});
+
+it("keeps the person on an account whose save failed", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [synced(5, { name: "Everyday checking" })],
+  });
+  h.api.updateFinanceAccount.mockRejectedValue(new Error("offline"));
+  mount();
+  await screen.findByText("1 account found. Right?");
+  press("Check each one");
+  await screen.findByText("Account 1 of 1");
+  press("Done");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm Everyday checking was saved. Try again; it won’t be saved twice.",
+      { id: "feedback" },
+    ),
+  );
+  screen.getByText("Account 1 of 1");
+  expectNoInlineResult();
+  // A retry of the same unconfirmed save reuses its key, so it can't apply twice.
+  press("Done");
+  await waitFor(() => expect(h.api.updateFinanceAccount).toHaveBeenCalledTimes(2));
+  const [first, retry] = h.api.updateFinanceAccount.mock.calls.map(
+    (call) => call[1].idempotencyKey,
+  );
+  expect(retry).toBe(first);
 });
 
 it("reloads after a conflict and reports an unconfirmed save without moving on", async () => {

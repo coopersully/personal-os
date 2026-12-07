@@ -1,0 +1,160 @@
+import type { ReactNode } from "react";
+import { Pressable, Text, View } from "react-native";
+import { GuidedSetupPage } from "../../components/guided-setup-page";
+import { SetupAvatarMotion } from "../../components/setup-avatar";
+import { spacing, useTheme } from "../../theme";
+
+/** Finances' setup colours: a mint field behind the Finances green. */
+export const financeSetupAccent = "#a8e3c2";
+export const financeSetupPrimary = "#007f3d";
+
+/** The setup flow's shared page and controls. */
+
+export type PageProps = {
+  step: number;
+  title: string;
+  back: () => void;
+  backLabel: string;
+  secondary: () => void;
+  secondaryLabel: string;
+  next: () => void;
+  nextLabel: string;
+  disabled?: boolean;
+  children: ReactNode;
+};
+export function Page({ children, ...props }: PageProps) {
+  return (
+    <SetupAvatarMotion>
+      <GuidedSetupPage
+        {...props}
+        accent={financeSetupAccent}
+        primaryColor={financeSetupPrimary}
+        hideHeader
+      >
+        <View style={{ gap: spacing.lg }}>{children}</View>
+      </GuidedSetupPage>
+    </SetupAvatarMotion>
+  );
+}
+export function Lead({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <Text style={{ color: t.ink, fontSize: 22, fontWeight: "700", letterSpacing: -0.4 }}>
+      {children}
+    </Text>
+  );
+}
+export function Hint({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>{children}</Text>;
+}
+export function Stack({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <View style={[card(t), { gap: spacing.md }]}>{children}</View>;
+}
+export function Line({
+  title,
+  detail,
+  value,
+  onPress,
+}: {
+  title: string;
+  detail: string;
+  value: string;
+  onPress?: () => void;
+}) {
+  const t = useTheme();
+  const body = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 44 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
+        <Text style={{ color: t.secondary, fontSize: 14, lineHeight: 19 }}>{detail}</Text>
+      </View>
+      <Text
+        style={{ color: onPress ? financeSetupPrimary : t.ink, fontSize: 16, fontWeight: "600" }}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+  return onPress ? (
+    <Pressable accessibilityRole="button" accessibilityHint="Fix this amount" onPress={onPress}>
+      {body}
+    </Pressable>
+  ) : (
+    body
+  );
+}
+export function YesNo({
+  yes,
+  no,
+  value,
+  change,
+}: {
+  yes: string;
+  no: string;
+  value: boolean;
+  change: (value: boolean) => void;
+}) {
+  return (
+    <View style={{ flexDirection: "row", gap: spacing.sm }}>
+      <Choice label={yes} selected={value} onPress={() => change(true)} />
+      <Choice label={no} selected={!value} onPress={() => change(false)} />
+    </View>
+  );
+}
+export function Choice({
+  label,
+  selected,
+  onPress,
+  disabled = false,
+  role = "radio",
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  disabled?: boolean;
+  role?: "radio" | "button";
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole={role}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        flex: 1,
+        minHeight: 44,
+        borderRadius: 22,
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: 1.5,
+        borderColor: selected ? financeSetupPrimary : t.line,
+        backgroundColor: selected ? `${financeSetupAccent}55` : "transparent",
+      }}
+    >
+      <Text
+        style={{ color: selected ? financeSetupPrimary : t.ink, fontSize: 15, fontWeight: "600" }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+export function TextButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+    >
+      <Text style={{ color: financeSetupPrimary, fontSize: 15, fontWeight: "600" }}>{label}</Text>
+    </Pressable>
+  );
+}
+export const card = (t: ReturnType<typeof useTheme>) => ({
+  backgroundColor: t.surface,
+  borderRadius: 20,
+  padding: spacing.lg,
+});

@@ -91,6 +91,36 @@ describe("classifyFinanceSpendingAccounts", () => {
     ).toEqual({ spendingIds: [], reserveIds: ["vault"], assumptions: [] });
   });
 
+  it("lets a confirmed role win over the synced subtype and kind", () => {
+    expect(
+      classifyFinanceSpendingAccounts([
+        { ...synced("bills", "savings"), confirmedRole: "checking" },
+        { ...synced("pocket", "checking", "item-other"), confirmedRole: "vault" },
+        { ...synced("rainy-day", null), confirmedRole: "savings" },
+        { ...synced("brokerage", "cash management"), confirmedRole: "investment" },
+        { ...synced("other", "checking"), confirmedRole: "other" },
+        { ...synced("tagged", null), kind: "other", confirmedRole: "checking" },
+      ]),
+    ).toEqual({
+      spendingIds: ["bills", "tagged"],
+      reserveIds: ["pocket", "rainy-day"],
+      assumptions: [],
+    });
+  });
+
+  it("does not let a checking subtype confirmed as something else mark its connection", () => {
+    expect(
+      classifyFinanceSpendingAccounts([
+        { ...synced("not-checking", "checking"), confirmedRole: "other" },
+        synced("vault", "cash management"),
+      ]),
+    ).toEqual({
+      spendingIds: ["vault"],
+      reserveIds: [],
+      assumptions: [{ accountId: "vault", name: "vault", assumption: "counted_as_spending" }],
+    });
+  });
+
   it("says each guess in one plain sentence", () => {
     expect(
       financeSpendingAssumptionText({

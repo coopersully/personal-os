@@ -47,6 +47,7 @@ const record = (overrides: Partial<KnowledgeRecord> = {}): KnowledgeRecord => ({
   conflictRecordIds: [],
   evidenceAvailable: true,
   supersededBy: null,
+  proposalTargetId: null,
   trashedAt: null,
   trashGroupId: null,
   ...overrides,

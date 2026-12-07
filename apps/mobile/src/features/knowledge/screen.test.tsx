@@ -171,6 +171,7 @@ const base: KnowledgeRecord = {
   conflictRecordIds: [],
   evidenceAvailable: true,
   supersededBy: null,
+  proposalTargetId: null,
   trashedAt: null,
   trashGroupId: null,
   trashVersion: 0,
@@ -414,6 +415,7 @@ it("pending_proposal_offers_only_resolve_conflict", async () => {
     content: fact("owner", "coffee", "oat milk"),
     claimKey: null,
     conflictRecordIds: [id],
+    proposalTargetId: id,
     author: { actorId: otherId, actorType: "agent" },
   });
   records.set(proposalId, proposal);
@@ -421,6 +423,7 @@ it("pending_proposal_offers_only_resolve_conflict", async () => {
   setup();
   await openMemory(/Coffee/);
   // A pending proposal is settled only by resolving it: no header actions at all.
+  await screen.findByRole("button", { name: "Keep mine" });
   expect(headerActions()).toEqual([]);
   expect(document.querySelector("header")).toBeNull();
   for (const name of ["Keep mine", "Take the agent’s", "Edit and keep mine"])
@@ -436,6 +439,7 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
     content: fact("owner", "coffee", "oat milk"),
     claimKey: null,
     conflictRecordIds: [linkedId, id],
+    proposalTargetId: id,
   });
   records.set(proposalId, pending);
   // Keeping mine retires the proposal in favor of its target, which the receipt names.
@@ -453,6 +457,7 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
       action: "resolve_conflict",
       keep: "current",
       expectedRevision: 4,
+      expectedTargetRevision: 1,
       mutationKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     }),
   );
@@ -469,6 +474,52 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
   );
   await waitFor(() => expect(h.api.getKnowledge).toHaveBeenLastCalledWith({ id: proposalId }));
   await expectToast("Taking the agent’s version…", "success", "Took the agent’s version.");
+});
+
+it("resolve_conflict_checks_the_target_revision_and_offers_only_keep_for_a_superseded_target", async () => {
+  records.set(id, memory({ revision: 3, status: "superseded", supersededBy: otherId }));
+  records.set(
+    proposalId,
+    memory({
+      id: proposalId,
+      revision: 2,
+      status: "proposed",
+      content: fact("owner", "coffee", "oat milk"),
+      claimKey: null,
+      conflictRecordIds: [id],
+      proposalTargetId: id,
+    }),
+  );
+  h.api.updateKnowledge.mockImplementationOnce(async () => {
+    // The person's memory changed after it was read: the API refuses, and both are read again.
+    records.set(id, memory({ revision: 4, status: "superseded", supersededBy: otherId }));
+    throw conflict();
+  });
+  setup();
+  press("Conflicts");
+  await openMemory(/Coffee/);
+  await screen.findByRole("button", { name: "Keep mine" });
+  // A superseded memory can still be kept, but can't take the agent's content or be edited.
+  expect(screen.queryByRole("button", { name: "Take the agent’s" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit and keep mine" })).toBeNull();
+  press("Keep mine");
+  await waitFor(() =>
+    expect(lastUpdate()).toMatchObject({
+      recordId: proposalId,
+      keep: "current",
+      expectedRevision: 2,
+      expectedTargetRevision: 3,
+    }),
+  );
+  await expectToast(
+    "Keeping your version…",
+    "error",
+    "Your memory or this proposal changed. Compare them again before choosing.",
+  );
+  await waitFor(() => expect(h.api.getKnowledge).toHaveBeenLastCalledWith({ id }));
+  await screen.findByRole("button", { name: "Keep mine" });
+  press("Keep mine");
+  await waitFor(() => expect(lastUpdate()).toMatchObject({ expectedTargetRevision: 4 }));
 });
 
 it("trash_confirmation_states_backup_and_agent_limits_and_lists_linked", async () => {
@@ -1707,6 +1758,7 @@ it("edit_and_keep_mine_settles_the_conflict_then_edits_from_the_agents_wording",
       origin: "inferred",
       content: preference("numbered lists"),
       conflictRecordIds: [linkedId, id],
+      proposalTargetId: id,
     }),
   );
   h.api.searchKnowledge.mockImplementation(async (query: { hasConflict?: boolean }) =>
@@ -1739,6 +1791,7 @@ it("edit_and_keep_mine_settles_the_conflict_then_edits_from_the_agents_wording",
         action: "resolve_conflict",
         keep: "current",
         expectedRevision: 2,
+        expectedTargetRevision: 1,
       }),
     ),
   );
@@ -1937,12 +1990,13 @@ it("a_trashed_or_replaced_proposal_offers_no_resolution_and_a_pending_one_no_tra
     content: fact("owner", "coffee", "oat milk"),
     claimKey: null,
     conflictRecordIds: [id],
+    proposalTargetId: id,
   });
   records.set(proposalId, proposal);
   setup();
   await openMemory(/Coffee/);
-  // Pending: resolve it; Trash is not offered.
-  expect(button("Keep mine")).toBeTruthy();
+  // Pending: resolve it once the memory it would change has loaded; Trash is not offered.
+  await screen.findByRole("button", { name: "Keep mine" });
   expect(headerActions()).not.toContain("Move to Trash");
 
   // In Trash: no resolution, only its Trash state.

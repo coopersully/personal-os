@@ -225,6 +225,19 @@ function useLinkedMemories(api: MemoryApi, access: MemoryAccess, record: Knowled
   return useMemoryResource(load);
 }
 
+/** The one memory a pending proposal would change, read so the person compares and settles
+ * against its current revision. A proposal that names no single memory reads nothing. */
+function useProposalTarget(api: MemoryApi, access: MemoryAccess, targetId: string | null) {
+  const load = useCallback(
+    (signal: AbortSignal) =>
+      targetId
+        ? readMemory(access, signal, () => api.getKnowledge({ id: targetId }))
+        : Promise.resolve(undefined),
+    [access, api, targetId],
+  );
+  return useMemoryResource(load);
+}
+
 function RecordSession({
   api,
   access,
@@ -251,6 +264,11 @@ function RecordSession({
   const [conflict, setConflict] = useState<KnowledgeLifecycleInput>();
   const [reviewed, setReviewed] = useState<KnowledgeRecord>();
   const linked = useLinkedMemories(api, access, record);
+  const target = useProposalTarget(
+    api,
+    access,
+    !baseline.trashedAt && baseline.status === "proposed" ? baseline.proposalTargetId : null,
+  );
   const identity = { recordId: id, expectedRevision: baseline.revision };
 
   function exitEdit() {
@@ -285,6 +303,7 @@ function RecordSession({
       },
       stale = "This memory changed. Showing the latest version.",
       explain,
+      reread,
     }: {
       loading: string;
       success: string | ((result: KnowledgeMutationResult) => string);
@@ -293,6 +312,8 @@ function RecordSession({
       stale?: string;
       /** Names a rejection precisely, such as the memories that block a restore. */
       explain?: (error: unknown) => Promise<string | undefined>;
+      /** Re-reads another memory the write was checked against, such as a proposal's target. */
+      reread?: () => void;
     },
   ) {
     const input = { ...body, mutationKey: randomUUID() } as KnowledgeLifecycleInput;
@@ -332,6 +353,7 @@ function RecordSession({
             : "This memory can’t take that change. Check it and try again.";
         if (status === 409) {
           changed(id);
+          reread?.();
           return stale;
         }
         if (status === 401 || status === 403 || status === 404) changed();
@@ -474,6 +496,24 @@ function RecordSession({
    * Conflict IDs also list other memories for the same claim, so they never name it. */
   const kept = (result: KnowledgeMutationResult) =>
     result.outcome === "readable" ? (result.record.supersededBy ?? undefined) : undefined;
+  /** The memory this proposal would change, once read; a deleted one leaves nothing to settle. */
+  const mine = target.value && !("state" in target.value) ? target.value : undefined;
+  /** Settles the proposal against the revision of the person's memory shown on screen. When
+   * either changed meanwhile, both are read again and the person chooses again. */
+  function resolve(
+    keep: "current" | "proposed",
+    options: Omit<Parameters<typeof update>[1], "stale" | "reread">,
+  ) {
+    if (!mine) return;
+    update(
+      { action: "resolve_conflict", ...identity, keep, expectedTargetRevision: mine.revision },
+      {
+        ...options,
+        stale: "Your memory or this proposal changed. Compare them again before choosing.",
+        reread: () => void target.reload().catch(() => {}),
+      },
+    );
+  }
   // Core memory loads at session start for agents: never a sensitive or blocked memory, even
   // one still marked core. That one can be taken out of core, never put in. A revise also
   // settles a dispute, so a disputed memory is confirmed or edited first.
@@ -623,55 +663,74 @@ function RecordSession({
             An agent proposed this change to a memory you hold. Your version stays in use until you
             choose.
           </MemoryNote>
-          <SettingsActionRow
-            label="Keep mine"
-            icon="check"
-            onPress={() =>
-              update(
-                { action: "resolve_conflict", ...identity, keep: "current" },
-                {
-                  loading: "Keeping your version…",
-                  success: "Kept your version.",
-                  next: (result) => changed(kept(result)),
-                },
-              )
-            }
-            disabled={disabled}
-          />
-          <SettingsActionRow
-            label="Take the agent’s"
-            icon="agent"
-            onPress={() =>
-              update(
-                { action: "resolve_conflict", ...identity, keep: "proposed" },
-                { loading: "Taking the agent’s version…", success: "Took the agent’s version." },
-              )
-            }
-            disabled={disabled}
-          />
-          {baseline.conflictRecordIds.length > 0 && (
-            <SettingsActionRow
-              label="Edit and keep mine"
-              icon="edit"
-              onPress={() =>
-                // Settles the conflict for your version, then edits it from the agent's wording.
-                update(
-                  { action: "resolve_conflict", ...identity, keep: "current" },
-                  {
-                    loading: "Keeping your version…",
-                    success: (result) =>
-                      kept(result)
-                        ? "Kept your version. Edit it with the agent’s wording."
-                        : "Kept your version.",
-                    next: (result) => {
-                      const target = kept(result);
-                      changed(target, target ? memoryContent(baseline) : undefined);
-                    },
-                  },
-                )
+          {!baseline.proposalTargetId ? (
+            <MemoryNote>
+              This proposal doesn’t name one memory to change, so it can’t be settled.
+            </MemoryNote>
+          ) : target.value && "state" in target.value ? (
+            <MemoryNote>
+              The memory this would change was deleted, so this proposal can’t be settled.
+            </MemoryNote>
+          ) : !mine ? (
+            <MemoryReadState
+              {...target}
+              label="memory this would change"
+              retry={() =>
+                void target.reload().catch(() => toast.error("Couldn’t load your memory."))
               }
-              disabled={disabled}
             />
+          ) : (
+            <>
+              <SettingsActionRow
+                label="Keep mine"
+                icon="check"
+                onPress={() =>
+                  resolve("current", {
+                    loading: "Keeping your version…",
+                    success: "Kept your version.",
+                    next: (result) => changed(kept(result)),
+                  })
+                }
+                disabled={disabled}
+              />
+              {/* A superseded memory can still be kept, which retires the proposal, but it can
+                  no longer take the agent's content or be edited. */}
+              {mine.status !== "superseded" && (
+                <>
+                  <SettingsActionRow
+                    label="Take the agent’s"
+                    icon="agent"
+                    onPress={() =>
+                      resolve("proposed", {
+                        loading: "Taking the agent’s version…",
+                        success: "Took the agent’s version.",
+                      })
+                    }
+                    disabled={disabled}
+                  />
+                  <SettingsActionRow
+                    label="Edit and keep mine"
+                    icon="edit"
+                    onPress={() =>
+                      // Settles the conflict for your version, then edits it from the agent's
+                      // wording.
+                      resolve("current", {
+                        loading: "Keeping your version…",
+                        success: (result) =>
+                          kept(result)
+                            ? "Kept your version. Edit it with the agent’s wording."
+                            : "Kept your version.",
+                        next: (result) => {
+                          const keptId = kept(result);
+                          changed(keptId, keptId ? memoryContent(baseline) : undefined);
+                        },
+                      })
+                    }
+                    disabled={disabled}
+                  />
+                </>
+              )}
+            </>
           )}
         </Section>
       )}

@@ -1,5 +1,21 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Mail learns what needs you (NOH-244)
+
+[NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median
+reply time, stars, setup and decision-card answers, opened-then-archived and never-opened mail into
+`mail_sender_signals`, and stores the person's answers in `mail_learning_choices` (migration 0175).
+Finishing Mail setup seeds the counts; `GET /v1/mail/learning` rebuilds them when older than a day.
+Single-sender habits adjust the inbox's “need a reply” count without asking and can be removed with
+Undo in the Expo Mail settings. Domain-wide rules are suggested from three senders and apply only
+after a yes. The decision card's **Not this kind** dismisses it and mutes that kind from that sender.
+New routes `GET /v1/mail/learning` and `POST /v1/mail/learning/answer` back the MCP tools
+`get_mail_learning` and `answer_mail_learning`.
+
+- Verified with an MCP-through-PostgreSQL integration test, an HTTP test of seeding at setup, the
+  managed Mail service test and Expo Mail and Decisions tests. Not yet verified on a device or at
+  production mail volumes.
+
 ## 2026-12-06 — Mail shows what was handled for you (NOH-245)
 
 [NOH-245](https://linear.app/nohmi/issue/NOH-245) extends the Expo inbox status line to what needs

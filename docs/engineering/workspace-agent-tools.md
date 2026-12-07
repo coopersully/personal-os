@@ -810,6 +810,43 @@ Record the user's answer against its exact case. A classify or link resolution a
 }
 ```
 
+## answer_mail_learning
+
+Record the user's answer about a learned preference by its key: accept or decline a domain suggestion, remove a habit or accepted rule, or restore to undo an earlier answer. Record only what the user decided; never accept a suggestion on your own.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `answerMailLearning`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "answer": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "decline",
+        "remove",
+        "restore"
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "answer"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## answer_mail_question
 
 Answer a stewardship question from established evidence; uncertainty is not permission to invent an answer. Requires mail:write. Agents also require mail:execute and enabled review bypass.
@@ -8005,6 +8042,23 @@ Read one memory record with its sources. Workspace and source read scopes remain
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## get_mail_learning
+
+Read what Mail has learned about which senders need the user, from plain counts of replies, reply speed, stars, card answers, opened-then-archived and never-opened mail over 180 days. habits are single-sender habits in effect; suggestions are domain-wide rules waiting for the user's yes or no; rules are domain rules the user accepted. Learning never sends mail or changes the provider.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailLearning`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 

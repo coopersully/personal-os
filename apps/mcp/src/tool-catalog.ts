@@ -473,6 +473,8 @@ export const personalOsToolCatalog = {
   get_mail_rule_summary: read("mail", ["mail:read"]),
   get_mail_recap: read("mail", ["mail:read"]),
   undo_mail_recap_item: write("mail", ["mail:write"], { openWorld: true }),
+  get_mail_learning: read("mail", ["mail:read"]),
+  answer_mail_learning: write("mail", ["mail:write"]),
   get_mail_sender_screening: read("mail", ["mail:read"]),
   list_screened_mail_senders: read("mail", ["mail:read"]),
   screen_mail_sender: write("mail", ["mail:write"]),

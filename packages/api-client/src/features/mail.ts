@@ -1,5 +1,6 @@
 import type {
   ActivateMailRuleInput,
+  AnswerMailLearningInput,
   AttentionItem,
   BulkUpdateMailInput,
   BulkUpdateMailResult,
@@ -8,6 +9,7 @@ import type {
   Mailbox,
   MailDraft,
   MailHandledKind,
+  MailLearning,
   MailListQuery,
   MailMessage,
   MailNavigationCounts,
@@ -51,6 +53,9 @@ export type MailApiClient = {
     id: string,
   ): Promise<{ id: string; kind: MailHandledKind; undone: true }>;
   /** The newest new sender waiting for the yes/no card, and how many are waiting. */
+  getMailLearning(): Promise<MailLearning>;
+  /** Accepts or declines a suggestion, removes a habit or rule, or (restore) undoes an answer. */
+  answerMailLearning(input: AnswerMailLearningInput): Promise<MailLearning>;
   getMailSenderScreening(): Promise<MailSenderScreening>;
   listScreenedMailSenders(): Promise<MailScreenedSender[]>;
   /** Lets a sender in, screens them out, or (null) clears the answer. */
@@ -221,6 +226,17 @@ export function createMailApiClient(
         result: { id: string; kind: MailHandledKind; undone: true };
       }>("/v1/mail/recap/undo", { body: JSON.stringify({ id, kind }), method: "POST" });
       return response.result;
+    },
+    async getMailLearning() {
+      const response = await request<{ learning: MailLearning }>("/v1/mail/learning");
+      return response.learning;
+    },
+    async answerMailLearning(input) {
+      const response = await request<{ learning: MailLearning }>("/v1/mail/learning/answer", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.learning;
     },
     async getMailSenderScreening() {
       const response = await request<{ screening: MailSenderScreening }>(

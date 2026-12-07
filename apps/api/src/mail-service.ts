@@ -88,6 +88,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
 import {
@@ -808,8 +809,10 @@ export function createMailService({
     return row?.count ?? 0;
   }
 
+  const learning = createMailLearningService(db, now);
   return {
     managed: createManagedMailService(db, now),
+    learning,
     /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
     async ruleSummary(userId: string): Promise<MailRuleSummary> {
       const at = now();
@@ -820,12 +823,28 @@ export function createMailService({
       ];
       const filed = ruleFiledSql(userId);
       const ownLast = ruleAwaitingSql(new Date(0), new Date(at.getTime() + 1));
+      // Learned habits refine "needs a reply": a sender who usually needs the person counts even
+      // when read, and one who usually doesn't (or a domain the person accepted) never counts.
+      const learned = await learning.applied(userId);
+      // Coalesced so a thread with no sender address is compared, not dropped by `not in`.
+      const sender = sql`lower(trim(coalesce(${mailThreads.from}->>'address', '')))`;
+      const list = (values: string[]) =>
+        sql.join(
+          values.map((value) => sql`${value}`),
+          sql`, `,
+        );
       const [needReply, waiting, filedToday] = await Promise.all([
         countThreads([
           ...inbox,
           sql`not (${filed})`,
           sql`not ${ownLast}`,
-          sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
+          learned.needsYou.length
+            ? sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1 or ${sender} in (${list(learned.needsYou)}))`
+            : sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
+          ...(learned.notNeeded.length ? [sql`${sender} not in (${list(learned.notNeeded)})`] : []),
+          ...(learned.domains.length
+            ? [sql`split_part(${sender}, '@', 2) not in (${list(learned.domains)})`]
+            : []),
         ]),
         countThreads([
           eq(mailThreads.userId, userId),

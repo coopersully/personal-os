@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
+  answerMailLearningInputSchema,
   bulkUpdateMailInputSchema,
   createMailRuleInputSchema,
   idSchema,
@@ -285,6 +286,38 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "Screen mail sender",
     },
     async ({ address, decision }) => apiResult(() => api.screenMailSender(address, decision)),
+  );
+  server.registerTool(
+    "get_mail_learning",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read what Mail has learned about which senders need the user, from plain counts of replies, reply speed, stars, card answers, opened-then-archived and never-opened mail over 180 days. habits are single-sender habits in effect; suggestions are domain-wide rules waiting for the user's yes or no; rules are domain rules the user accepted. Learning never sends mail or changes the provider.",
+      inputSchema: z.object({}),
+      title: "Get mail learning",
+    },
+    async () => apiResult(() => api.getMailLearning()),
+  );
+  server.registerTool(
+    "answer_mail_learning",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Record the user's answer about a learned preference by its key: accept or decline a domain suggestion, remove a habit or accepted rule, or restore to undo an earlier answer. Record only what the user decided; never accept a suggestion on your own.",
+      inputSchema: answerMailLearningInputSchema,
+      title: "Answer mail learning",
+    },
+    async (input) => apiResult(() => api.answerMailLearning(input)),
   );
   server.registerTool(
     "snooze_mail",

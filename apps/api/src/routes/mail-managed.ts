@@ -46,14 +46,15 @@ export function registerManagedMailRoutes(
       ),
     }),
   );
-  app.patch(`${path}/profile`, requireHuman, async (c) =>
-    c.json({
-      profile: await service.updateProfile(
-        principal(c).userId,
-        await parseBody(c, updateManagedMailProfileSchema),
-      ),
-    }),
-  );
+  app.patch(`${path}/profile`, requireHuman, async (c) => {
+    const userId = principal(c).userId;
+    const input = await parseBody(c, updateManagedMailProfileSchema);
+    const profile = await service.updateProfile(userId, input);
+    // Finishing setup seeds learned habits from mail history. The profile is already saved, and
+    // the learning state rebuilds itself on its next read, so a failed seed does not fail setup.
+    if (input.setupComplete) await mail.learning.refresh(userId).catch(() => undefined);
+    return c.json({ profile });
+  });
   app.post(`${path}/lists`, async (c) =>
     c.json(
       {

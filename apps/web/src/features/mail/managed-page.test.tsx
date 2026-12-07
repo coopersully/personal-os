@@ -44,13 +44,11 @@ const decision: ManagedMailDecision = {
 };
 const state: ManagedMailState = {
   profile: {
-    preset: "balanced",
-    flag: "balanced",
-    alerts: "balanced",
-    followUp: "balanced",
+    interrupt: "when_it_cant_wait",
     goal: "",
     instructions: "",
     setupComplete: false,
+    calibration: [],
   },
   lists: [],
   decisions: [decision, { ...decision, threadId: "second", title: "Another meeting" }],
@@ -160,7 +158,7 @@ it("opens chat with the precise decision and snoozes without sending", async () 
   );
   expect(send).not.toHaveBeenCalled();
 });
-it("saves enabled lists, preset, independent controls and instructions together", async () => {
+it("saves enabled lists, the interrupt setting and instructions together", async () => {
   vi.spyOn(api, "getManagedMailHostSetup").mockResolvedValue({
     bootstrap: "Install the routine",
     schedules: [],
@@ -185,18 +183,17 @@ it("saves enabled lists, preset, independent controls and instructions together"
     ],
   });
   const user = userEvent.setup();
-  await user.selectOptions(await screen.findByLabelText("Profile"), "proactive");
-  await user.selectOptions(screen.getByLabelText("Alert me"), "quiet");
+  await user.selectOptions(
+    await screen.findByLabelText("How often should I interrupt you?"),
+    "as_it_happens",
+  );
   await user.type(screen.getByLabelText("Instructions"), "Prefer a short reply.");
   await user.click(screen.getByRole("checkbox", { name: "Waiting for follow-up" }));
   await user.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith({
-      ...state.profile,
-      preset: "proactive",
-      flag: "proactive",
-      alerts: "quiet",
-      followUp: "proactive",
+      interrupt: "as_it_happens",
+      goal: "",
       setupComplete: true,
       enabledListIds: [],
       instructions: "Prefer a short reply.",

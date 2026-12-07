@@ -1,5 +1,11 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { MailThreadSummary, ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
+import type {
+  MailThreadSummary,
+  ManagedMailCalibrationAnswer,
+  ManagedMailInterrupt,
+  ManagedMailProfile,
+  ManagedMailState,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
@@ -128,23 +134,27 @@ function ManagedWorkspace() {
         .catch(() => toast.error("Couldn’t mark this list as read."));
   }, [api, client, list, owner]);
   const installing = params.view === "automation";
-  const [started, setStarted] = useState(false);
-  const [returnToLists, setReturnToLists] = useState(false);
-  const hosts = useMailUpkeep(installing && started);
+  const [step, setStep] = useState<"connect" | "check" | "interrupt">("connect");
+  const [answers, setAnswers] = useState<ManagedMailCalibrationAnswer[]>([]);
+  const [interrupt, setInterrupt] = useState<ManagedMailInterrupt>("when_it_cant_wait");
+  const hosts = useMailUpkeep(installing && step === "connect");
   const installed = hosts.data?.schedules.some((s) => s.state === "active");
-  async function checkHost() {
-    const id = toast.loading("Checking Mail connection…");
-    try {
-      const result = await hosts.refetch({ throwOnError: true });
-      if (result.data?.schedules.some((s) => s.state === "active"))
-        toast.success("Mail upkeep connected", { id });
-      else toast.info("Waiting for your Mail host to register", { id });
-    } catch {
-      toast.error("Couldn’t check the Mail connection.", {
-        id,
-        action: { label: "Retry", onClick: () => void checkHost() },
-      });
-    }
+  // The app notices the agent's registration itself; there is nothing to press.
+  const announced = useRef(false);
+  useEffect(() => {
+    if (!installing || !installed || step !== "connect" || announced.current) return;
+    announced.current = true;
+    toast.success("Agent added", { description: "Next, check a few of its calls." });
+    setStep("check");
+  }, [installed, installing, step]);
+  useEffect(() => {
+    if (state.data) setInterrupt(state.data.profile.interrupt);
+  }, [state.data]);
+  function finishSetup() {
+    void act(async () => {
+      await api.updateManagedMailProfile({ interrupt, calibration: answers, setupComplete: true });
+      router.replace("/mail/decisions");
+    }, "Mail agent ready");
   }
   const setup = settings || state.data?.profile.setupComplete === false;
   const Container = installing ? SetupAvatarMotion : Screen;
@@ -153,21 +163,22 @@ function ManagedWorkspace() {
       <Stack.Screen options={{ title: installing || setup ? "Setup" : list ? "List" : "Lists" }} />
       <Container {...(installing ? {} : { onRefresh: () => confirmMailRead(state.refetch()) })}>
         <View style={{ gap: spacing.sm, ...(installing ? { flex: 1 } : {}) }}>
-          {installing && !started ? (
+          {installing && step === "connect" ? (
             <MailSetupPage
               step={0}
-              title="Inbox upkeep"
-              label="Continue"
-              next={() => setStarted(true)}
+              title="Add an agent"
+              label={installed ? "Continue" : "Waiting for your agent"}
+              disabled={!installed}
+              next={() => setStep("check")}
             >
-              <Section title="What to expect">
+              <Section title="What your agent does">
                 {(
                   [
-                    ["inbox", "Choose what gets flagged and sorted into lists."],
-                    ["reply", "Review draft replies before sending."],
+                    ["inbox", "Flags what needs you and files the rest into lists."],
+                    ["reply", "Drafts replies you approve before anything is sent."],
                     [
                       "comment",
-                      "Chat in Mail. If your agent is away, it replies at the next review.",
+                      "Answers in Mail chat. If it's away, it replies at its next check.",
                     ],
                   ] as const
                 ).map(([icon, label]) => (
@@ -188,51 +199,59 @@ function ManagedWorkspace() {
                   </SectionItem>
                 ))}
               </Section>
-              <Text style={{ color: theme.secondary, fontSize: 15, lineHeight: 21 }}>
-                Connect your existing subscription during setup.
-              </Text>
+              <HostSetup />
             </MailSetupPage>
           ) : installing && !state.data ? (
             <MailSetupPage
-              step={1}
-              title="Preferences"
-              back={() => setStarted(false)}
+              step={step === "check" ? 1 : 2}
+              title="Your agent"
+              back={() => setStep("connect")}
               label="Try again"
               disabled={state.isFetching}
               next={() => void retryMailRead(() => state.refetch())}
             >
               {state.isFetching ? (
-                <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
+                <ActivityIndicator accessibilityLabel="Loading Mail settings" />
               ) : (
                 <SectionNote>
                   {state.error instanceof ApiClientError &&
                   state.error.status === 404 &&
                   state.error.code === "not_found"
-                    ? "Mail upkeep isn’t available on this server yet."
-                    : "Your preferences couldn’t be loaded."}
+                    ? "Mail agents aren’t available on this server yet."
+                    : "Your Mail settings couldn’t be loaded."}
                 </SectionNote>
               )}
             </MailSetupPage>
+          ) : installing && step === "check" ? (
+            <CalibrationStep
+              answers={answers}
+              setAnswers={setAnswers}
+              back={() => setStep("connect")}
+              next={() => setStep("interrupt")}
+            />
+          ) : installing ? (
+            <MailSetupPage
+              step={2}
+              title="Interruptions"
+              back={() => setStep("check")}
+              label="Finish"
+              disabled={busy}
+              next={finishSetup}
+            >
+              <InterruptChoice value={interrupt} onChange={setInterrupt} />
+            </MailSetupPage>
           ) : state.isPending ? (
-            <ActivityIndicator accessibilityLabel="Loading Manage Mail" />
+            <ActivityIndicator accessibilityLabel="Loading Mail settings" />
           ) : !state.data ? (
-            <Section title="Mail setup unavailable">
-              <SectionNote>
-                Your preferences could not be loaded. You can try again here.
-              </SectionNote>
+            <Section title="Mail settings unavailable">
+              <SectionNote>Your settings could not be loaded. You can try again here.</SectionNote>
               <Action
-                label="Retry loading Mail preferences"
+                label="Retry loading Mail settings"
                 onPress={() => void retryMailRead(() => state.refetch())}
               />
             </Section>
           ) : setup ? (
             <ProfileEditor
-              installing={installing}
-              initialStep={returnToLists ? "lists" : "profile"}
-              back={() => {
-                setReturnToLists(false);
-                setStarted(false);
-              }}
               initial={state.data}
               busy={busy}
               forget={(id) =>
@@ -241,33 +260,16 @@ function ManagedWorkspace() {
               save={(profile, ids) =>
                 void act(async () => {
                   await api.updateManagedMailProfile({
-                    ...profile,
+                    interrupt: profile.interrupt,
+                    goal: profile.goal,
+                    instructions: profile.instructions,
                     enabledListIds: ids,
                     setupComplete: true,
                   });
                   setSettings(false);
-                }, "Mail preferences saved")
+                }, "Mail settings saved")
               }
             />
-          ) : installing ? (
-            <MailSetupPage
-              step={3}
-              title="Connect agent"
-              back={() => {
-                setReturnToLists(true);
-                setSettings(true);
-              }}
-              label={installed ? "Open Mail chat" : "Check connection"}
-              next={() => {
-                if (installed) {
-                  router.replace("/mail/chat");
-                  return;
-                }
-                void checkHost();
-              }}
-            >
-              <HostSetup />
-            </MailSetupPage>
           ) : list ? (
             <>
               <Action label="All review lists" onPress={() => setSelected(undefined)} />
@@ -392,154 +394,231 @@ function ManagedWorkspace() {
     </SettingsAccentProvider>
   );
 }
-const levels = ["quiet", "balanced", "proactive"] as const;
-const profiles = [
-  { value: "quiet", label: "Quiet", detail: "Flag explicit requests and missed promises." },
-  { value: "balanced", label: "Balanced", detail: "Flag likely obligations and stalled replies." },
+export const interruptOptions = [
   {
-    value: "proactive",
-    label: "Proactive",
-    detail: "Flag possible concerns and suggest earlier follow-ups.",
+    value: "when_it_cant_wait",
+    label: "Only when it can't wait",
+    detail: "Everything else waits for your daily summary.",
   },
-] as const;
+  {
+    value: "daily",
+    label: "Once a day",
+    detail: "One summary a day, unless a deadline is sooner.",
+  },
+  {
+    value: "as_it_happens",
+    label: "As it happens",
+    detail: "Hear about anything time-sensitive right away.",
+  },
+] as const satisfies readonly { value: ManagedMailInterrupt; label: string; detail: string }[];
+
+function InterruptChoice({
+  value,
+  onChange,
+}: {
+  value: ManagedMailInterrupt;
+  onChange: (value: ManagedMailInterrupt) => void;
+}) {
+  const theme = useTheme();
+  const accent = useSettingsAccent();
+  return (
+    <Section title="How often should I interrupt you?">
+      {interruptOptions.map((option) => (
+        <Pressable
+          key={option.value}
+          accessibilityRole="radio"
+          accessibilityLabel={option.label}
+          accessibilityHint={option.detail}
+          accessibilityState={{ checked: option.value === value }}
+          style={formRow}
+          onPress={() => onChange(option.value)}
+        >
+          <View style={{ flex: 1, gap: spacing.xs }}>
+            <Text style={{ color: theme.ink, fontSize: 17 }}>{option.label}</Text>
+            <SettingDetail>{option.detail}</SettingDetail>
+          </View>
+          {option.value === value && <Icon name="check" color={accent} size={20} />}
+        </Pressable>
+      ))}
+    </Section>
+  );
+}
+
+/**
+ * Setup's middle step: about ten of the person's own recent conversations, each with the flag
+ * the plain rules would give it. A yes or no on each tells the agent where its first guess is
+ * wrong before it interrupts anyone.
+ */
+function CalibrationStep({
+  answers,
+  setAnswers,
+  back,
+  next,
+}: {
+  answers: ManagedMailCalibrationAnswer[];
+  setAnswers: (answers: ManagedMailCalibrationAnswer[]) => void;
+  back: () => void;
+  next: () => void;
+}) {
+  const { owner, api } = useMail();
+  const theme = useTheme();
+  const candidates = useQuery({
+    queryKey: ["mail", owner, "managed-calibration"],
+    queryFn: () => api.getManagedMailCalibration(),
+    enabled: !!owner,
+    staleTime: Number.POSITIVE_INFINITY,
+    meta: { scopedReadFeedback: true },
+  });
+  const cards = candidates.data ?? [];
+  const card = cards.find((c) => !answers.some((a) => a.threadId === c.threadId));
+  const done = cards.length - (card ? cards.indexOf(card) : cards.length);
+  function answer(agreed: boolean) {
+    if (!card) return;
+    setAnswers([
+      ...answers,
+      {
+        threadId: card.threadId,
+        sender: card.sender,
+        wouldFlag: card.wouldFlag,
+        agreed,
+        answeredAt: new Date().toISOString(),
+      },
+    ]);
+  }
+  return (
+    <MailSetupPage
+      step={1}
+      title="Check its calls"
+      back={answers.length ? () => setAnswers(answers.slice(0, -1)) : back}
+      label={card ? "Skip the rest" : "Continue"}
+      disabled={candidates.isPending}
+      next={next}
+    >
+      {candidates.isPending ? (
+        <ActivityIndicator accessibilityLabel="Loading recent mail" />
+      ) : candidates.isError ? (
+        <Section>
+          <SectionNote>Your recent mail couldn’t be loaded. You can skip this step.</SectionNote>
+          <Action
+            label="Try again"
+            onPress={() => void retryMailRead(() => candidates.refetch())}
+          />
+        </Section>
+      ) : !cards.length ? (
+        <SectionNote>
+          No mail from the last two weeks to check. Your agent learns from what you do instead.
+        </SectionNote>
+      ) : card ? (
+        <Section title={`${cards.length - done + 1} of ${cards.length}`}>
+          <SectionItem>
+            <View style={{ gap: spacing.xs, paddingVertical: spacing.md }}>
+              <Text style={{ color: theme.secondary, fontSize: 15 }} numberOfLines={1}>
+                {card.senderName || card.sender}
+              </Text>
+              <Text style={{ color: theme.ink, fontSize: 17, fontWeight: "600" }} numberOfLines={2}>
+                {card.subject || "No subject"}
+              </Text>
+              <Text style={{ color: theme.secondary, fontSize: 15 }} numberOfLines={3}>
+                {card.snippet}
+              </Text>
+            </View>
+          </SectionItem>
+          <SectionItem>
+            <Text
+              accessibilityRole="header"
+              style={{ color: theme.ink, fontSize: 17, paddingVertical: spacing.md }}
+            >
+              {card.wouldFlag
+                ? "I would have flagged this. Right?"
+                : "I would have let this wait. Right?"}
+            </Text>
+          </SectionItem>
+          <Action label="Yes" onPress={() => answer(true)} />
+          <Action label="No" onPress={() => answer(false)} />
+        </Section>
+      ) : (
+        <SectionNote>Thanks. Your agent will start from these answers.</SectionNote>
+      )}
+    </MailSetupPage>
+  );
+}
+
 const inboxGoals = ["Inbox zero", "Prioritize replies", "Stay on top of follow-ups"];
-const choices = {
-  flag: ["Explicit requests", "Likely obligations", "Plausible concerns"],
-  alerts: ["Immediate deadlines", "Time-sensitive consequences", "Early opportunities"],
-  followUp: ["Missed promises", "Stalled conversations", "Before opportunities close"],
-} as const;
 function ProfileEditor({
   initial,
-  initialStep,
-  installing,
-  back,
   busy,
   save,
   forget,
 }: {
-  installing: boolean;
-  back: () => void;
   forget: (id: string) => void;
   initial: ManagedMailState;
-  initialStep: "profile" | "lists";
   busy: boolean;
   save: (profile: ManagedMailProfile, ids: string[]) => void;
 }) {
-  const [step, setStep] = useState(initialStep);
   const [p, setProfile] = useState(initial.profile);
   const [enabled, setEnabled] = useState(
     initial.lists.filter((l) => l.kind !== "custom" && l.enabled).map((l) => l.id),
   );
-  const theme = useTheme();
-  const accent = useSettingsAccent();
   const [customGoal, setCustomGoal] = useState(inboxGoals.includes(p.goal) ? "" : p.goal);
   const [writingGoal, setWritingGoal] = useState(!!p.goal && !inboxGoals.includes(p.goal));
-  const fields = (
+  return (
     <>
-      {(!installing || step === "profile") && (
-        <>
-          <Section title="Review profile">
-            {profiles.map(({ value, label, detail }) => (
-              <Pressable
-                key={value}
-                accessibilityRole="radio"
-                accessibilityLabel={label}
-                accessibilityHint={detail}
-                accessibilityState={{ checked: value === p.preset }}
-                style={formRow}
-                onPress={() =>
-                  setProfile({ ...p, preset: value, flag: value, alerts: value, followUp: value })
-                }
-              >
-                <View style={{ flex: 1, gap: spacing.xs }}>
-                  <Text style={{ color: theme.ink, fontSize: 17 }}>{label}</Text>
-                  <SettingDetail>{detail}</SettingDetail>
-                </View>
-                {value === p.preset && <Icon name="check" color={accent} size={20} />}
-              </Pressable>
-            ))}
-          </Section>
-          <Section title="Review settings">
-            {(["flag", "alerts", "followUp"] as const).map((key) => (
-              <EnumChoice
-                key={key}
-                label={
-                  {
-                    flag: "What gets flagged",
-                    alerts: "When to alert me",
-                    followUp: "When to follow up",
-                  }[key]
-                }
-                value={p[key]}
-                options={levels.map((value, i) => ({ value, label: choices[key][i] as string }))}
-                onChange={(value) => {
-                  const level = levels.find((l) => l === value);
-                  if (level) setProfile({ ...p, [key]: level });
-                }}
-              />
-            ))}
-          </Section>
-          <Section title="Instructions">
-            <EnumChoice
-              label="Inbox goal"
-              icon="target"
-              value={writingGoal ? "custom" : p.goal}
-              options={[
-                { value: "", label: "No goal" },
-                ...inboxGoals.map((goal) => ({ value: goal, label: goal })),
-                { value: "custom", label: "Write my own" },
-              ]}
-              onChange={(value) => {
-                setWritingGoal(value === "custom");
-                setProfile({ ...p, goal: value === "custom" ? customGoal : value });
-              }}
+      <InterruptChoice
+        value={p.interrupt}
+        onChange={(interrupt) => setProfile({ ...p, interrupt })}
+      />
+      <Section title="Instructions">
+        <EnumChoice
+          label="Inbox goal"
+          icon="target"
+          value={writingGoal ? "custom" : p.goal}
+          options={[
+            { value: "", label: "No goal" },
+            ...inboxGoals.map((goal) => ({ value: goal, label: goal })),
+            { value: "custom", label: "Write my own" },
+          ]}
+          onChange={(value) => {
+            setWritingGoal(value === "custom");
+            setProfile({ ...p, goal: value === "custom" ? customGoal : value });
+          }}
+        />
+        {writingGoal && (
+          <Field
+            label="Custom goal"
+            value={p.goal}
+            maxLength={2000}
+            onChangeText={(goal) => {
+              setCustomGoal(goal);
+              setProfile({ ...p, goal });
+            }}
+          />
+        )}
+        <Field
+          label="What should the agent do?"
+          multiline
+          value={p.instructions}
+          maxLength={8000}
+          onChangeText={(instructions) => setProfile({ ...p, instructions })}
+        />
+      </Section>
+      <Section title="Lists">
+        {initial.lists
+          .filter((l) => l.kind !== "custom")
+          .map((l) => (
+            <ToggleRow
+              key={l.id}
+              label={l.title}
+              detail={l.description}
+              value={enabled.includes(l.id)}
+              onChange={(on) =>
+                setEnabled((current) =>
+                  on ? [...current, l.id] : current.filter((id) => id !== l.id),
+                )
+              }
             />
-            {writingGoal && (
-              <Field
-                label="Custom goal"
-                value={p.goal}
-                maxLength={2000}
-                onChangeText={(goal) => {
-                  setCustomGoal(goal);
-                  setProfile({ ...p, goal });
-                }}
-              />
-            )}
-            <Field
-              label="What should the agent do?"
-              multiline
-              value={p.instructions}
-              maxLength={8000}
-              onChangeText={(instructions) => setProfile({ ...p, instructions })}
-            />
-          </Section>
-        </>
-      )}
-      {(!installing || step === "lists") && (
-        <Section title={installing ? undefined : "Starter lists"}>
-          {installing && (
-            <SectionNote>
-              Choose the lists your agent keeps up to date. You can change these later.
-            </SectionNote>
-          )}
-          {initial.lists
-            .filter((l) => l.kind !== "custom")
-            .map((l) => (
-              <ToggleRow
-                key={l.id}
-                label={l.title}
-                detail={l.description}
-                value={enabled.includes(l.id)}
-                onChange={(on) =>
-                  setEnabled((current) =>
-                    on ? [...current, l.id] : current.filter((id) => id !== l.id),
-                  )
-                }
-              />
-            ))}
-        </Section>
-      )}
-      {!installing && !!initial.appliedPreferences?.length && (
+          ))}
+      </Section>
+      {!!initial.appliedPreferences?.length && (
         <Section title="Learned preferences">
           {initial.appliedPreferences.map((preference) => (
             <View key={preference.id}>
@@ -553,30 +632,15 @@ function ProfileEditor({
           ))}
         </Section>
       )}
-      {!installing && <HostSetup />}
-      {!installing && (
-        <SectionItem>
-          <Action
-            disabled={busy}
-            label={initial.profile.setupComplete ? "Save preferences" : "Finish setup"}
-            onPress={() => save(p, enabled)}
-          />
-        </SectionItem>
-      )}
+      <HostSetup />
+      <SectionItem>
+        <Action
+          disabled={busy}
+          label={initial.profile.setupComplete ? "Save settings" : "Finish setup"}
+          onPress={() => save(p, enabled)}
+        />
+      </SectionItem>
     </>
-  );
-  if (!installing) return fields;
-  return (
-    <MailSetupPage
-      step={step === "profile" ? 1 : 2}
-      title={step === "profile" ? "Preferences" : "Starter lists"}
-      back={step === "lists" ? () => setStep("profile") : back}
-      label={step === "profile" ? "Choose lists" : "Connect Mail agent"}
-      disabled={busy}
-      next={() => (step === "profile" ? setStep("lists") : save(p, enabled))}
-    >
-      {fields}
-    </MailSetupPage>
   );
 }
 

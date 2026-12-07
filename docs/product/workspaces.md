@@ -136,24 +136,19 @@ inbox while always preserving account identity, provider capabilities, and sourc
 
 ### Manage Mail
 
-After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail host, the inbox menu offers **Set up inbox upkeep**. Guided setup walks through preferences, starter lists, and registration of a dedicated Mail agent using the owner’s subscription. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
+After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail host, the inbox menu offers **Set up inbox upkeep**. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
 
 Decisions live in their own tab. Users can create a list from the filter row or hold a list to rename it, edit its details, or change who manages it. Turning off agent management preserves membership and reserves edits for the owner.
 
 On iPhone, the conversation view and account selection are independent and together read as a sentence, such as “All conversations across all inboxes.” The native tab bar orders Decisions, Inbox and Chat first, with Compose as a separate action. The Decisions tab brings
 review cards, saved lists, and agent conversations together.
 
-The iPhone setup uses the signup tour’s avatar, aura, and glass Back control on every step. Each title fits on one line. Each profile describes its review behavior beside the choice. The inbox goal can be left empty, chosen from Inbox zero, Prioritize replies, or Stay on top of follow-ups, or written in the person’s own words.
+The iPhone setup uses the signup tour’s avatar, aura, and glass Back control on every step. Each title fits on one line. On the check step, Back undoes the last answer. A calibration answer records the sender, the first guess and whether the person agreed; the agent reads it with the rest of the profile and treats a disagreement as a strong signal. With no recent mail, the step says so and setup continues.
 
-During setup the person chooses Quiet, Balanced (default), or Proactive and can tune three
-independent judgments: what deserves attention, when an alert should interrupt them, and when
-to suggest following up. They can change these settings, their inbox goal, and standing instructions
-later. Seeing more possible concerns need not increase interruptions. Balanced favors a digest for
-ordinary decisions and an early alert when waiting would cost an opportunity. Existing channel,
-privacy, quiet-hour and action permissions still apply.
+The interrupt question has three answers: Only when it can't wait (default), Once a day, and As it happens. Only when it can't wait sends ordinary decisions to the daily digest and interrupts for a consequential change. Once a day keeps everything in the digest unless a deadline falls before it. As it happens interrupts for any time-sensitive change. It replaces the earlier Quiet, Balanced and Proactive profile and its three review levels; existing accounts keep their alert behavior (Quiet becomes Once a day, Balanced becomes Only when it can't wait, Proactive becomes As it happens). The inbox goal and standing instructions are not asked during setup. They stay in Mail settings, where the goal can be left empty, chosen from Inbox zero, Prioritize replies, or Stay on top of follow-ups, or written in the person’s own words. Existing channel, privacy, quiet-hour and action permissions still apply.
 
-Needs action, Waiting for follow-up, and Unsubscribe from are permanent starter lists, all
-selected during setup and individually switchable afterward. A list has a title, description,
+Needs action, Waiting for follow-up, and Unsubscribe from are permanent starter lists. All three
+are on by default, setup does not ask about them, and each can be switched off later in Mail settings. A list has a title, description,
 linked messages, read state, and last meaningful update. Custom lists expire after 30 days by
 default and may be kept permanently. Opening a list acknowledges its current contents; harmless
 maintenance retries do not make it unread. Expiration removes the grouping while retaining the

@@ -1,4 +1,4 @@
-import type { ManagedMailProfile, ManagedMailState } from "@personal-os/domain";
+import type { ManagedMailInterrupt, ManagedMailState } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
@@ -67,8 +67,11 @@ export function ManagedMailPage({
   );
 }
 
-const levels = { quiet: "Quiet", balanced: "Balanced", proactive: "Proactive" } as const;
-const axes = { flag: "Flag emails", alerts: "Alert me", followUp: "Follow up" } as const;
+const interruptions = {
+  when_it_cant_wait: "Only when it can't wait",
+  daily: "Once a day",
+  as_it_happens: "As it happens",
+} as const satisfies Record<ManagedMailInterrupt, string>;
 
 function ManagedMailSetup({ state }: { state: ManagedMailState }) {
   const [profile, setProfile] = useState(state.profile);
@@ -84,7 +87,13 @@ function ManagedMailSetup({ state }: { state: ManagedMailState }) {
       success: "Mail settings saved.",
     },
     mutationFn: () =>
-      api.updateManagedMailProfile({ ...profile, setupComplete: true, enabledListIds: enabled }),
+      api.updateManagedMailProfile({
+        interrupt: profile.interrupt,
+        goal: profile.goal,
+        instructions: profile.instructions,
+        setupComplete: true,
+        enabledListIds: enabled,
+      }),
     onSuccess: () => client.invalidateQueries({ queryKey: managedMailKey }),
   });
   const forget = useFeedbackMutation({
@@ -96,13 +105,6 @@ function ManagedMailSetup({ state }: { state: ManagedMailState }) {
     mutationFn: api.removeManagedMailPreference,
     onSuccess: () => client.invalidateQueries({ queryKey: managedMailKey }),
   });
-  function level(key: "preset" | keyof typeof axes, value: ManagedMailProfile["preset"]) {
-    setProfile((p) =>
-      key === "preset"
-        ? { ...p, preset: value, flag: value, alerts: value, followUp: value }
-        : { ...p, [key]: value },
-    );
-  }
   return (
     <form
       className="grid gap-5"
@@ -112,33 +114,23 @@ function ManagedMailSetup({ state }: { state: ManagedMailState }) {
       }}
     >
       <fieldset disabled={save.isPending} className="grid gap-4">
-        <legend className="mb-2 font-medium">Stewardship profile</legend>
-        {Object.entries({ preset: "Profile", ...axes }).map(([key, label]) => (
-          <label
-            htmlFor={`mail-level-${key}`}
-            key={key}
-            className="flex items-center justify-between gap-3"
+        <legend className="mb-2 font-medium">Mail agent</legend>
+        <label htmlFor="mail-interrupt" className="flex items-center justify-between gap-3">
+          How often should I interrupt you?
+          <NativeSelect
+            id="mail-interrupt"
+            value={profile.interrupt}
+            onChange={(e) =>
+              setProfile({ ...profile, interrupt: e.target.value as ManagedMailInterrupt })
+            }
           >
-            {label}
-            <NativeSelect
-              id={`mail-level-${key}`}
-              aria-label={label}
-              value={profile[key as keyof typeof axes | "preset"]}
-              onChange={(e) =>
-                level(
-                  key as keyof typeof axes | "preset",
-                  e.target.value as ManagedMailProfile["preset"],
-                )
-              }
-            >
-              {Object.entries(levels).map(([value, title]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {title}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-        ))}
+            {Object.entries(interruptions).map(([value, title]) => (
+              <NativeSelectOption key={value} value={value}>
+                {title}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </label>
         <label htmlFor="managed-mail-goal" className="grid gap-1">
           Mail goal
           <Input

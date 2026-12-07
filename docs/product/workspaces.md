@@ -156,6 +156,16 @@ and works with no agent connected. Agents read the same card with `get_mail_send
 list answers with `list_screened_mail_senders` and record the person's answer with
 `screen_mail_sender`.
 
+### Handled for you
+
+The inbox status line answers four things: what needs you, what is waiting, what was handled and
+when Mail was last checked (“3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”). Once
+anything has been handled that day, tapping the line opens the day's recap: receipts and
+newsletters the rules filed, and conversations an agent archived, snoozed or drafted, with counts.
+Each conversation is one tap away and each item has Undo. On a day when nothing was handled there is
+no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
+with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
+
 ### Manage Mail
 
 After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.

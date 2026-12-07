@@ -7,9 +7,11 @@ import type {
   CreateMailRuleInput,
   Mailbox,
   MailDraft,
+  MailHandledKind,
   MailListQuery,
   MailMessage,
   MailNavigationCounts,
+  MailRecap,
   MailRule,
   MailRulePreview,
   MailRuleSummary,
@@ -42,6 +44,12 @@ export type MailApiClient = {
   getMailRuleSummary(): Promise<MailRuleSummary>;
   /** Keeps a conversation out of the plain rules, or lets them file it again. */
   keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
+  /** What was handled without the person since local midnight, each with its Undo key. */
+  getMailRecap(): Promise<MailRecap>;
+  undoMailRecapItem(
+    kind: MailHandledKind,
+    id: string,
+  ): Promise<{ id: string; kind: MailHandledKind; undone: true }>;
   /** The newest new sender waiting for the yes/no card, and how many are waiting. */
   getMailSenderScreening(): Promise<MailSenderScreening>;
   listScreenedMailSenders(): Promise<MailScreenedSender[]>;
@@ -203,6 +211,16 @@ export function createMailApiClient(
     async getMailRuleSummary() {
       const response = await request<{ summary: MailRuleSummary }>("/v1/mail/inbox-summary");
       return response.summary;
+    },
+    async getMailRecap() {
+      const response = await request<{ recap: MailRecap }>("/v1/mail/recap");
+      return response.recap;
+    },
+    async undoMailRecapItem(kind, id) {
+      const response = await request<{
+        result: { id: string; kind: MailHandledKind; undone: true };
+      }>("/v1/mail/recap/undo", { body: JSON.stringify({ id, kind }), method: "POST" });
+      return response.result;
     },
     async getMailSenderScreening() {
       const response = await request<{ screening: MailSenderScreening }>(

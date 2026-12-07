@@ -36,6 +36,20 @@
       "when": 1796599718309,
       "tag": "0172_mail_sender_screens",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796600869046,
+      "tag": "0173_mail_handled_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796607897895,
+      "tag": "0174_mail_handled_action_draft_once",
+      "breakpoints": true
     }
   ]
 }

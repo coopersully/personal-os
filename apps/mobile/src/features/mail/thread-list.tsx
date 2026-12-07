@@ -37,6 +37,7 @@ import {
   MAIL_SELECTION_LIMIT,
   type MailScope,
   mergeMailPages,
+  messageTime,
   scopeTarget,
   scopeTitle,
   snoozeTime,
@@ -44,6 +45,7 @@ import {
 } from "./logic";
 import { NewSenderCard } from "./new-sender-card";
 import { MailReader } from "./reader";
+import { RecapSheet } from "./recap-sheet";
 import { MailRefreshMark } from "./refresh-mark";
 import {
   FILED_VIEW,
@@ -137,6 +139,7 @@ export function MailThreadList({
   const keepInInbox = useKeepInInbox();
   const screening = useMailSenderScreening(ruled);
   const screenSender = useScreenSender();
+  const [recapOpen, setRecapOpen] = useState(false);
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
@@ -478,12 +481,27 @@ export function MailThreadList({
               )}
               {!showLists && heading}
               {ruled && !list && !filedView && !query && ruleSummary.data && (
-                <Text
-                  accessibilityRole="summary"
-                  style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}
+                // With anything handled today, the line opens the recap of it.
+                <Pressable
+                  accessibilityRole={ruleSummary.data.handledToday ? "button" : "summary"}
+                  accessibilityHint={
+                    ruleSummary.data.handledToday
+                      ? "Shows what was handled for you today"
+                      : undefined
+                  }
+                  disabled={!ruleSummary.data.handledToday}
+                  onPress={() => setRecapOpen(true)}
+                  style={{ marginTop: spacing.xs }}
                 >
-                  {mailRuleSummaryLine(ruleSummary.data)}
-                </Text>
+                  <Text style={{ color: t.secondary, fontSize: 13 }}>
+                    {mailRuleSummaryLine(
+                      ruleSummary.data,
+                      ruleSummary.data.checkedAt
+                        ? messageTime(ruleSummary.data.checkedAt)
+                        : undefined,
+                    )}
+                  </Text>
+                </Pressable>
               )}
               {ruled &&
                 !list &&
@@ -734,6 +752,15 @@ export function MailThreadList({
         />
       )}
       {!open && sheet}
+      {recapOpen && (
+        <RecapSheet
+          close={() => setRecapOpen(false)}
+          open={(threadId) => {
+            setRecapOpen(false);
+            void reader.current(threadId).then((thread) => thread && setOpen(thread));
+          }}
+        />
+      )}
       {writing && sender && (
         <MailComposer start={newStart(sender)} close={() => setWriting(false)} />
       )}

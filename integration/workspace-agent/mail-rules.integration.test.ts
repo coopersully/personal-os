@@ -139,7 +139,9 @@ describe("plain Mail rules through MCP", () => {
       4,
     );
     expect(await call("get_mail_rule_summary")).toEqual({
+      checkedAt: null,
       filedToday: 1,
+      handledToday: 1,
       needReply: 1,
       waiting: 2,
     });

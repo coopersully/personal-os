@@ -177,6 +177,17 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
   or Screen out), each with Undo.
 
+### Handled for you
+
+- **Status line.** “3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”. Handled counts
+  what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
+  anything undone. Checked is the latest finished sync of any connected inbox.
+- **Recap.** With anything handled, the line is a button that opens “Handled for you”: one count
+  line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
+  conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
+  deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
+- **Empty day.** With nothing handled the line is plain text and there is no recap.
+
 ### Recurring Manage Mail
 
 The owner shares setup instructions with their external agent. Codex registers its actual routine ID,

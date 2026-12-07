@@ -14,6 +14,7 @@ const publicRoot = join(appRoot, "public");
 const webOnly = new Set([
   "sw.js",
   "about",
+  "manifesto",
   "docs",
   "privacy",
   "terms",
@@ -28,6 +29,7 @@ export async function webPublicEntries(directory = join(webRoot, "public")) {
 }
 
 export async function syncWebPublic() {
+  await import("./build-task-preview.mjs");
   const entries = await webPublicEntries();
   for (const entry of entries) {
     await rm(join(publicRoot, entry), { force: true, recursive: true });
@@ -37,12 +39,22 @@ export async function syncWebPublic() {
     });
   }
   const require = createRequire(join(webRoot, "package.json"));
-  const geist = join(dirname(require.resolve("@fontsource-variable/geist/package.json")), "files");
-  const fonts = join(publicRoot, "fonts", "geist");
-  await rm(fonts, { force: true, recursive: true });
-  await mkdir(dirname(fonts), { recursive: true });
-  await cp(geist, fonts, { dereference: true, recursive: true });
-  return [...entries, "fonts/geist"];
+  // apps/web/src/styles.css imports every Geist face but only Baskervville latin 400 italic.
+  for (const [family, name, used] of [
+    ["geist", "@fontsource-variable/geist", () => true],
+    [
+      "baskervville",
+      "@fontsource/baskervville",
+      (path) => !/\.woff2?$/.test(path) || /latin-400-italic\./.test(path),
+    ],
+  ]) {
+    const files = join(dirname(require.resolve(`${name}/package.json`)), "files");
+    const fonts = join(publicRoot, "fonts", family);
+    await rm(fonts, { force: true, recursive: true });
+    await mkdir(dirname(fonts), { recursive: true });
+    await cp(files, fonts, { dereference: true, filter: used, recursive: true });
+  }
+  return [...entries, "fonts/geist", "fonts/baskervville"];
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

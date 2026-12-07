@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
+import { SidebarProvider } from "@/components/ui/sidebar";
 import { MailSidebar } from "./mail";
 
 const api = vi.hoisted(() => ({ listConnectors: vi.fn(), listMailboxes: vi.fn() }));
@@ -20,7 +21,9 @@ it("retries missing mailboxes even while retained accounts have a failed refresh
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <MailSidebar onNavigate={() => {}} />
+        <SidebarProvider>
+          <MailSidebar onNavigate={() => {}} />
+        </SidebarProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );

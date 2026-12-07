@@ -6,15 +6,22 @@ import { type AddressObject, simpleParser } from "mailparser";
 import nodemailer, { type SendMailOptions } from "nodemailer";
 import { createDAVClient, type DAVCalendar, type DAVCalendarObject, type DAVResponse } from "tsdav";
 import { z } from "zod";
-import { ConnectorError, classifyICloudError } from "./failures.js";
+import {
+  type AppPasswordProviderBrand,
+  ConnectorError,
+  classifyICloudError,
+  ICLOUD_PROVIDER_BRAND,
+} from "./failures.js";
 import { PROVIDER_REQUEST_TIMEOUT_MS } from "./http.js";
 import {
   boundFlatMailAttachments,
   calendarAttachmentProjectionOverflow,
+  MAX_MAIL_HTML_BYTES,
   MAX_MAIL_MIME_PARTS_PER_MESSAGE,
   MAX_MAIL_SOURCE_BYTES,
   redactedProjectionOverflowPartId,
 } from "./mail-attachments.js";
+import { type MailHostLookup, resolveMailServerEndpoint } from "./mail-server.js";
 import type {
   ICloudConnector,
   ICloudCredentials,
@@ -55,13 +62,19 @@ type ICloudConnectorOptions = {
   createSmtpTransport?: (credentials: ICloudCredentials) => {
     close: () => void;
     sendMail: (input: SendMailOptions) => Promise<unknown>;
+    verify?: () => Promise<unknown>;
   };
+  /** Mail failure naming; generic IMAP reuses these mail paths under its own codes. */
+  mailBrand?: AppPasswordProviderBrand;
+  /** Resolver for person-supplied mail servers; tests replace the system resolver. */
+  lookupMailHost?: MailHostLookup;
 };
 
 export function createICloudSmtpTransport(
   credentials: ICloudCredentials,
   endpoint: { host?: string; port?: number } = {},
 ) {
+  if (credentials.smtp) return createMailServerSmtpTransport(credentials, credentials.smtp);
   return nodemailer.createTransport({
     auth: { pass: credentials.appSpecificPassword, user: credentials.email },
     connectionTimeout: PROVIDER_REQUEST_TIMEOUT_MS,
@@ -71,6 +84,28 @@ export function createICloudSmtpTransport(
     requireTLS: true,
     secure: false,
     socketTimeout: 45_000,
+  });
+}
+
+/** SMTP submission to a person-supplied server, pinned to its resolved public address. */
+function createMailServerSmtpTransport(
+  credentials: ICloudCredentials,
+  server: NonNullable<ICloudCredentials["smtp"]>,
+) {
+  const implicitTls = server.security === "tls";
+  return nodemailer.createTransport({
+    auth: {
+      pass: credentials.appSpecificPassword,
+      user: credentials.username ?? credentials.email,
+    },
+    connectionTimeout: PROVIDER_REQUEST_TIMEOUT_MS,
+    greetingTimeout: 10_000,
+    host: server.address ?? server.host,
+    port: server.port,
+    requireTLS: !implicitTls,
+    secure: implicitTls,
+    socketTimeout: 45_000,
+    tls: { servername: server.host },
   });
 }
 
@@ -96,8 +131,27 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       }));
   const imapFactory =
     options.createImapClient ??
-    ((credentials: ICloudCredentials) =>
-      new ImapFlow({
+    ((credentials: ICloudCredentials) => {
+      const server = credentials.imap;
+      if (server) {
+        // A person-supplied server: connect to the pinned address, verify TLS against the name.
+        return new ImapFlow({
+          auth: {
+            pass: credentials.appSpecificPassword,
+            user: credentials.username ?? credentials.email,
+          },
+          connectionTimeout: PROVIDER_REQUEST_TIMEOUT_MS,
+          ...(server.security === "starttls" ? { doSTARTTLS: true } : {}),
+          greetingTimeout: 10_000,
+          host: server.address ?? server.host,
+          logger: false,
+          port: server.port,
+          secure: server.security === "tls",
+          servername: server.host,
+          socketTimeout: 60_000,
+        });
+      }
+      return new ImapFlow({
         auth: { pass: credentials.appSpecificPassword, user: credentials.email },
         connectionTimeout: PROVIDER_REQUEST_TIMEOUT_MS,
         greetingTimeout: 10_000,
@@ -106,8 +160,35 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         port: 993,
         secure: true,
         socketTimeout: 60_000,
-      }));
+      });
+    });
   /* v8 ignore stop */
+  const brand = options.mailBrand ?? ICLOUD_PROVIDER_BRAND;
+  const brandNoun = brand.codePrefix === "icloud" ? "iCloud " : "";
+  const mailError = (error: unknown) => classifyICloudError("mail", error, brand);
+
+  /** Pins person-supplied IMAP and SMTP servers to public addresses before any socket opens. */
+  async function pinned(credentials: ICloudCredentials): Promise<ICloudCredentials> {
+    if (!credentials.imap && !credentials.smtp) return credentials;
+    const resolve = (endpoint: NonNullable<ICloudCredentials["imap"]>) =>
+      resolveMailServerEndpoint(endpoint, {
+        codePrefix: brand.codePrefix,
+        label: brand.label,
+        ...(options.lookupMailHost ? { lookupHost: options.lookupMailHost } : {}),
+      });
+    return {
+      ...credentials,
+      ...(credentials.imap ? { imap: await resolve(credentials.imap) } : {}),
+      ...(credentials.smtp ? { smtp: await resolve(credentials.smtp) } : {}),
+    };
+  }
+  async function imapClient(credentials: ICloudCredentials): Promise<ImapClient> {
+    try {
+      return imapFactory(await pinned(credentials));
+    } catch (error) {
+      throw mailError(error);
+    }
+  }
 
   async function dav(
     credentials: ICloudCredentials,
@@ -142,108 +223,120 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     return calendar;
   }
 
-  return {
-    async downloadMailAttachment(credentials, messageId, attachment, operation) {
-      const attachmentError = (
-        message: string,
-        category: "not_found" | "invalid_response" = "not_found",
-      ) =>
+  const attachmentError = (
+    message: string,
+    category: "not_found" | "invalid_response" = "not_found",
+  ) =>
+    new ConnectorError({
+      category,
+      code: `${brand.codePrefix}_mail_attachment_${category}`,
+      disposition: "operator",
+      message,
+      status: category === "not_found" ? 404 : 502,
+    });
+  async function readMessage(
+    credentials: ICloudCredentials,
+    messageId: string,
+    operation?: ProviderOperationOptions,
+  ) {
+    const match = /^(.*):([0-9]+):([0-9]+)$/.exec(messageId);
+    if (!match) throw attachmentError("Message locator is unavailable.");
+    const client = await imapClient(credentials);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        client.close();
+      } catch {
+        /* Socket already closed. */
+      }
+    };
+    let rejectProvider!: (error: unknown) => void;
+    const providerFailure = new Promise<never>((_resolve, reject) => {
+      rejectProvider = reject;
+    });
+    void providerFailure.catch(() => undefined);
+    // Keep the listener through socket shutdown, which can emit a late error.
+    client.on("error", (error: Error) => {
+      rejectProvider(error);
+      close();
+    });
+    const read = <T>(pending: Promise<T>) => Promise.race([pending, providerFailure]);
+    const abort = () => {
+      rejectProvider(operation?.signal?.reason ?? new Error("Attachment download cancelled."));
+      close();
+    };
+    const timeout = setTimeout(() => {
+      rejectProvider(
         new ConnectorError({
-          category,
-          code: `icloud_mail_attachment_${category}`,
-          disposition: "operator",
-          message,
-          status: category === "not_found" ? 404 : 502,
-        });
-      const match = /^(.*):([0-9]+):([0-9]+)$/.exec(messageId);
+          category: "transport",
+          code: `${brand.codePrefix}_mail_attachment_timeout`,
+          disposition: "retry",
+          message: "Attachment download timed out.",
+          status: 504,
+        }),
+      );
+      close();
+    }, 15_000);
+    operation?.signal?.addEventListener("abort", abort, { once: true });
+    try {
+      throwIfProviderOperationCancelled(operation);
+      await read(client.connect());
+      const lock = await read(client.getMailboxLock(match[1] ?? ""));
+      try {
+        if (!client.mailbox || String(client.mailbox.uidValidity) !== match[2])
+          throw attachmentError("The mailbox changed. Sync Mail and try again.");
+        let message: { source?: Buffer; size?: number } | undefined;
+        await read(
+          (async () => {
+            for await (const fetched of client.fetch(
+              match[3] ?? "",
+              { source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 }, size: true },
+              { uid: true },
+            )) {
+              message = fetched;
+            }
+          })(),
+        );
+        if (!message?.source) throw attachmentError("The message is no longer available.");
+        if (
+          (message.size ?? message.source.length) > MAX_MAIL_SOURCE_BYTES ||
+          message.source.length > MAX_MAIL_SOURCE_BYTES
+        )
+          throw attachmentError("The message exceeds the download limit.", "invalid_response");
+        return await read(simpleParser(message.source));
+      } finally {
+        lock.release();
+      }
+    } catch (error) {
+      if (operation?.signal?.aborted) throw operation.signal.reason;
+      throw mailError(error);
+    } finally {
+      clearTimeout(timeout);
+      operation?.signal?.removeEventListener("abort", abort);
+      close();
+    }
+  }
+  return {
+    async readMailHtml(credentials, messageId, operation) {
+      const { html } = await readMessage(credentials, messageId, operation);
+      return html && Buffer.byteLength(html) <= MAX_MAIL_HTML_BYTES ? html : "";
+    },
+    async downloadMailAttachment(credentials, messageId, attachment, operation) {
       const part = attachment.providerPartId ?? attachment.id;
       const suffix = part.startsWith(`${messageId}:`) ? part.slice(messageId.length + 1) : "";
       const index = /^[0-9]+$/.test(suffix) ? Number(suffix) : -1;
-      if (!match || !Number.isSafeInteger(index) || index < 0)
+      if (!Number.isSafeInteger(index) || index < 0)
         throw attachmentError("Attachment locator is unavailable.");
-      const client = imapFactory(credentials);
-      let closed = false;
-      const close = () => {
-        if (closed) return;
-        closed = true;
-        try {
-          client.close();
-        } catch {
-          /* Socket already closed. */
-        }
-      };
-      let rejectProvider!: (error: unknown) => void;
-      const providerFailure = new Promise<never>((_resolve, reject) => {
-        rejectProvider = reject;
-      });
-      void providerFailure.catch(() => undefined);
-      // Keep the listener through socket shutdown, which can emit a late error.
-      client.on("error", (error: Error) => {
-        rejectProvider(error);
-        close();
-      });
-      const read = <T>(pending: Promise<T>) => Promise.race([pending, providerFailure]);
-      const abort = () => {
-        rejectProvider(operation?.signal?.reason ?? new Error("Attachment download cancelled."));
-        close();
-      };
-      const timeout = setTimeout(() => {
-        rejectProvider(
-          new ConnectorError({
-            category: "transport",
-            code: "icloud_mail_attachment_timeout",
-            disposition: "retry",
-            message: "Attachment download timed out.",
-            status: 504,
-          }),
-        );
-        close();
-      }, 15_000);
-      operation?.signal?.addEventListener("abort", abort, { once: true });
-      try {
-        throwIfProviderOperationCancelled(operation);
-        await read(client.connect());
-        const lock = await read(client.getMailboxLock(match[1] ?? ""));
-        try {
-          if (!client.mailbox || String(client.mailbox.uidValidity) !== match[2])
-            throw attachmentError("The mailbox changed. Sync Mail and try again.");
-          let message: { source?: Buffer; size?: number } | undefined;
-          await read(
-            (async () => {
-              for await (const fetched of client.fetch(
-                match[3] ?? "",
-                { source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 }, size: true },
-                { uid: true },
-              )) {
-                message = fetched;
-              }
-            })(),
-          );
-          if (!message?.source) throw attachmentError("The message is no longer available.");
-          if (
-            (message.size ?? message.source.length) > MAX_MAIL_SOURCE_BYTES ||
-            message.source.length > MAX_MAIL_SOURCE_BYTES
-          )
-            throw attachmentError("The message exceeds the download limit.", "invalid_response");
-          const parsed = await read(simpleParser(message.source));
-          const file = parsed.attachments[index];
-          if (!file) throw attachmentError("The attachment is no longer available.");
-          return file.content;
-        } finally {
-          lock.release();
-        }
-      } catch (error) {
-        if (operation?.signal?.aborted) throw operation.signal.reason;
-        throw providerError("mail", error);
-      } finally {
-        clearTimeout(timeout);
-        operation?.signal?.removeEventListener("abort", abort);
-        close();
-      }
+      const parsed = await readMessage(credentials, messageId, operation);
+      const file = parsed.attachments[index];
+      if (!file) throw attachmentError("The attachment is no longer available.");
+      return file.content;
     },
     async listenForMailChanges(credentials, onChange, operation) {
       throwIfProviderOperationCancelled(operation);
-      const client = imapFactory(credentials);
+      const client = await imapClient(credentials);
       let connected = false;
       let closed = false;
       let settleEvent: (() => void) | undefined;
@@ -283,7 +376,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         await client.mailboxOpen("INBOX");
         await Promise.race([client.idle().then(() => undefined), eventEnd]);
       } catch (error) {
-        if (!operation?.signal?.aborted) failure = providerError("mail", error);
+        if (!operation?.signal?.aborted) failure = mailError(error);
       } finally {
         clearTimeout(sessionTimeout);
         operation?.signal?.removeEventListener("abort", abort);
@@ -297,7 +390,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           try {
             await client.logout();
           } catch (error) {
-            failure ??= providerError("mail", error);
+            failure ??= mailError(error);
           }
         }
       }
@@ -489,7 +582,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     /* v8 ignore start -- IMAP projection edge variants are covered by live provider compatibility tests */
     async syncMail(credentials, _syncToken, operation) {
       throwIfProviderOperationCancelled(operation);
-      const client = imapFactory(credentials);
+      const client = await imapClient(credentials);
       let connected = false;
       const close = () => {
         try {
@@ -518,9 +611,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
             if (!selectedMailbox || selectedMailbox.path !== mailbox.path) {
               throw new ConnectorError({
                 category: "invalid_response",
-                code: "icloud_mailbox_selection_invalid",
+                code: `${brand.codePrefix}_mailbox_selection_invalid`,
                 disposition: "retry",
-                message: "iCloud selected an unexpected mailbox.",
+                message: `${brand.label} selected an unexpected mailbox.`,
                 status: 502,
               });
             }
@@ -550,7 +643,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
               const sourceOverflow =
                 (message.size ?? message.source.length) > MAX_MAIL_SOURCE_BYTES ||
                 message.source.length > MAX_MAIL_SOURCE_BYTES;
-              const parsed = sourceOverflow ? null : await simpleParser(message.source);
+              const parsed = sourceOverflow
+                ? null
+                : await simpleParser(message.source, { skipImageLinks: true });
               const bodyText = parsed?.text?.trim() ?? "";
               const overflowPartId = redactedProjectionOverflowPartId(
                 `${mailbox.path}:${mailboxRevision}:${String(message.uid)}`,
@@ -571,6 +666,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                         ? [calendarAttachmentProjectionOverflow(overflowPartId)]
                         : boundFlatMailAttachments(
                             (parsed?.attachments ?? []).map((attachment, index) => ({
+                              ...(attachment.cid && attachment.cid.length <= 1024
+                                ? { contentId: attachment.cid }
+                                : {}),
                               contentType: attachment.contentType || "application/octet-stream",
                               filename: attachment.filename || `attachment-${index + 1}`,
                               id: `${mailbox.path}:${mailboxRevision}:${String(message.uid)}:${index}`,
@@ -580,6 +678,21 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                             })),
                             overflowPartId,
                           ),
+                    ...(parsed?.html && Buffer.byteLength(parsed.html) <= MAX_MAIL_HTML_BYTES
+                      ? { bodyHtml: parsed.html }
+                      : {}),
+                    ...(parsed
+                      ? {
+                          authenticationResults: rawHeaderValues(
+                            parsed.headerLines,
+                            "authentication-results",
+                          ),
+                          deliveredTo:
+                            rawHeaderValues(parsed.headerLines, "delivered-to")[0]
+                              ?.replace(/^.*<([^>]+)>.*$/, "$1")
+                              .trim() || null,
+                        }
+                      : {}),
                     bodyText,
                     cc: parsed ? parsedAddresses(parsed.cc) : imapAddresses(message.envelope?.cc),
                     from: parsed
@@ -625,7 +738,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         };
       } catch (error) {
         if (operation?.signal?.aborted) throw operation.signal.reason;
-        throw providerError("mail", error);
+        throw mailError(error);
         /* v8 ignore next -- V8 exposes a synthetic finally branch after both paths are tested */
       } finally {
         operation?.signal?.removeEventListener("abort", abort);
@@ -637,10 +750,16 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     /* v8 ignore stop */
     /* v8 ignore start -- SMTP formatting variants are covered by connector contract tests */
     async sendMail(credentials, input) {
+      let smtpCredentials: ICloudCredentials;
+      try {
+        smtpCredentials = await pinned(credentials);
+      } catch (error) {
+        throw mailError(error);
+      }
       const transport = (
         options.createSmtpTransport ??
-        ((smtpCredentials: ICloudCredentials) => createICloudSmtpTransport(smtpCredentials))
-      )(credentials);
+        ((value: ICloudCredentials) => createICloudSmtpTransport(value))
+      )(smtpCredentials);
       try {
         await transport.sendMail({
           ...(input.cc.length
@@ -662,22 +781,50 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           })),
         });
       } catch (error) {
-        throw providerError("mail", error);
+        throw mailError(error);
       } finally {
         transport.close();
       }
     },
 
     /* v8 ignore stop */
+    async verifyMail(credentials) {
+      const resolved = await pinned(credentials).catch((error: unknown) => {
+        throw mailError(error);
+      });
+      const client = imapFactory(resolved);
+      let connected = false;
+      try {
+        await client.connect();
+        connected = true;
+      } catch (error) {
+        throw mailError(error);
+      } finally {
+        if (connected) await client.logout().catch(() => client.close());
+        else client.close();
+      }
+      const transport = (
+        options.createSmtpTransport ??
+        ((value: ICloudCredentials) => createICloudSmtpTransport(value))
+      )(resolved);
+      try {
+        await transport.verify?.();
+      } catch (error) {
+        throw mailError(error);
+      } finally {
+        transport.close();
+      }
+    },
+
     /* v8 ignore start -- IMAP command variants are covered by connector contract tests */
     async updateMailThread(credentials, remoteThreadId, input) {
       const uidSeparator = remoteThreadId.lastIndexOf(":");
       if (uidSeparator < 0) {
         throw new ConnectorError({
           category: "not_found",
-          code: "icloud_message_not_found",
+          code: `${brand.codePrefix}_message_not_found`,
           disposition: "operator",
-          message: "This iCloud message can no longer be updated.",
+          message: `This ${brandNoun}message can no longer be updated.`,
           status: 404,
         });
       }
@@ -695,13 +842,13 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       ) {
         throw new ConnectorError({
           category: "not_found",
-          code: "icloud_message_not_found",
+          code: `${brand.codePrefix}_message_not_found`,
           disposition: "operator",
-          message: "This iCloud message can no longer be updated.",
+          message: `This ${brandNoun}message can no longer be updated.`,
           status: 404,
         });
       }
-      const client = imapFactory(credentials);
+      const client = await imapClient(credentials);
       let connected = false;
       try {
         await client.connect();
@@ -720,9 +867,9 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           ) {
             throw new ConnectorError({
               category: "rejected",
-              code: "icloud_message_revision_conflict",
+              code: `${brand.codePrefix}_message_revision_conflict`,
               disposition: "operator",
-              message: "This iCloud message source revision is no longer current.",
+              message: `This ${brandNoun}message source revision is no longer current.`,
               status: 409,
             });
           }
@@ -744,7 +891,7 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           lock.release();
         }
       } catch (error) {
-        throw providerError("mail", error);
+        throw mailError(error);
       } finally {
         if (connected) await client.logout();
       }
@@ -1051,4 +1198,21 @@ function fetchOptions(operation?: ProviderOperationOptions): {
   fetchOptions?: RequestInit;
 } {
   return operation?.signal ? { fetchOptions: { signal: operation.signal } } : {};
+}
+
+/** Unfolded raw values of a repeatable header, topmost first, bounded. */
+export function rawHeaderValues(
+  lines: ReadonlyArray<{ key: string; line: string }> | undefined,
+  name: string,
+): string[] {
+  return (lines ?? [])
+    .filter((header) => header.key.toLowerCase() === name)
+    .slice(0, 20)
+    .map((header) =>
+      header.line
+        .slice(header.line.indexOf(":") + 1)
+        .replace(/\r?\n[ \t]+/g, " ")
+        .trim()
+        .slice(0, 4_096),
+    );
 }

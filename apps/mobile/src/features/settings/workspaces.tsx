@@ -23,6 +23,8 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
+import { useScreenSender } from "../mail/rules";
+import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsListPublisher, useSettingsResource } from "./data";
@@ -60,6 +62,12 @@ export function guidanceInput(
 }
 const labels: Record<string, string> = {
   includeArchivedInSearch: "Include archived in search",
+  swipeLeft: "Swipe left",
+  swipeRight: "Swipe right",
+  notifyNewMail: "New messages",
+  notifyAgentReply: "Agent replies",
+  notifySummary: "Summary ready",
+  decisionTexts: "Text me about decisions",
   mailConversationLayout: "Conversation layout",
   mailListDensity: "List density",
   mailListWidth: "List width (%)",
@@ -105,6 +113,8 @@ const preferenceIcons: Record<string, IconName> = {
   financeTransactionGroup: "categoryLayers",
 };
 const choices: Record<string, readonly string[]> = {
+  swipeLeft: ["archive", "unread", "snooze", "star", "none"],
+  swipeRight: ["archive", "unread", "snooze", "star", "none"],
   mailConversationLayout: ["split", "single"],
   mailListDensity: ["compact", "comfortable", "expanded"],
   calendarView: ["auto", "day", "week", "month"],
@@ -119,6 +129,13 @@ const choices: Record<string, readonly string[]> = {
   financeTransactionGroup: ["none", "date", "category", "merchant", "direction", "posting"],
 };
 const preferenceGroups = [
+  { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
+  {
+    title: "Mail notifications",
+    keys: ["notifyNewMail", "notifyAgentReply", "notifySummary"],
+    help: "Choose which updates can notify your iPhone.",
+  },
+  { title: "Text messages", keys: ["decisionTexts"] },
   { title: "Search", keys: ["includeArchivedInSearch"] },
   {
     title: "Mail layout on other devices",
@@ -263,11 +280,13 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
           options={choices[key].map((value) => ({
             value,
             label:
-              key === "mailConversationLayout"
-                ? value === "split"
-                  ? "Split view"
-                  : "Single column"
-                : human(value),
+              key.startsWith("swipe") && value === "unread"
+                ? "Read / unread"
+                : key === "mailConversationLayout"
+                  ? value === "split"
+                    ? "Split view"
+                    : "Single column"
+                  : human(value),
           }))}
           onChange={(next) => save(key, next)}
         />
@@ -634,6 +653,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
   return (
     <View style={{ flex: 1 }}>
       <FormBody>
+        {workspace === "mail" && <MailPushSettings />}
         {settings.data ? (
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
@@ -643,7 +663,21 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           />
         )}
         {workspace === "finances" && <FinanceConfigurationSettings />}
-        {workspace === "mail" && <MailRules />}
+        {workspace === "mail" && (
+          <>
+            <Section title="Mail agent">
+              <SettingsRow
+                icon="agent"
+                label="Triage preferences"
+                onPress={() =>
+                  router.push({ pathname: "/mail/managed", params: { view: "setup" } })
+                }
+              />
+            </Section>
+            <MailRules />
+            <ScreenedSenders />
+          </>
+        )}
         {workspace === "calendar" && <CalendarSources />}
         {guidance.data ? (
           <Action
@@ -703,6 +737,40 @@ export function validateGuidancePreferences(
       : calendarProfilePreferencesSchema
     ).parse(preferences);
   return preferences;
+}
+/** Senders answered on the new-sender card. Either answer can be reversed here. */
+function ScreenedSenders() {
+  const senders = useSettingsResource("mail-screened-senders", (api) =>
+    api.listScreenedMailSenders(),
+  );
+  const screen = useScreenSender();
+  return (
+    <Section title="New senders">
+      {senders.data?.map((sender) => (
+        <SettingsActionRow
+          key={sender.address}
+          icon={sender.decision === "blocked" ? "cancel" : "check"}
+          label={`${sender.decision === "blocked" ? "Let in" : "Screen out"} ${sender.address}`}
+          onPress={() =>
+            void screen(
+              sender.address,
+              sender.decision === "blocked" ? "allowed" : "blocked",
+              sender.decision,
+            )
+          }
+        />
+      ))}
+      {!senders.data && (
+        <State
+          loading={senders.isPending}
+          retry={senders.isError ? () => void senders.refetch() : undefined}
+        />
+      )}
+      {senders.data?.length === 0 && (
+        <State empty="Senders you let in or screen out from the inbox appear here." />
+      )}
+    </Section>
+  );
 }
 function MailRules() {
   const rules = useSettingsResource("mail-rules", (api) => api.listMailRules());

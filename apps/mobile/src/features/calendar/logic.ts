@@ -42,7 +42,7 @@ function formattersFor(timeZone: string) {
   }
   return formatters;
 }
-function localMinuteAt(instant: Date, timeZone: string) {
+export function localMinuteAt(instant: Date, timeZone: string) {
   const values = Object.fromEntries(
     formattersFor(timeZone)
       .parts.formatToParts(instant)
@@ -190,6 +190,23 @@ export function timelineHours(layouts: DayEventLayout[]) {
     startHour: Math.min(8, ...layouts.map((layout) => Math.floor(layout.startMinute / 60))),
     endHour: Math.max(18, ...layouts.map((layout) => Math.ceil(layout.endMinute / 60))),
   };
+}
+
+/**
+ * Lines a narrow timeline title may use. It wraps only between words: when the longest word is
+ * wider than the block, it keeps one ellipsized line rather than breaking inside the word. The
+ * width estimate is deliberately generous for 12pt semibold text; unknown widths stay on one line.
+ */
+export function timelineTitleLines(
+  title: string,
+  textWidth: number,
+  blockHeight: number,
+  { lineHeight = 16, charWidth = 7.2, verticalPadding = 8 } = {},
+) {
+  const available = Math.max(1, Math.floor((blockHeight - verticalPadding) / lineHeight));
+  if (available === 1 || textWidth <= 0) return 1;
+  const longest = Math.max(0, ...title.split(/\s+/).map((word) => word.length));
+  return longest * charWidth <= textWidth ? available : 1;
 }
 
 export function formatHour(hour: number) {

@@ -72,6 +72,9 @@ import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { visibleConnectorRefreshInterval } from "../connections/health.js";
 import { type ComposeIntent, FloatingMailComposer } from "./floating-compose.js";
 import { useMailLayoutPreferences } from "./layout-preferences";
+import { AddMessageToList } from "./managed-lists";
+import { managedMailViews } from "./managed-navigation";
+import { ManagedMailPage } from "./managed-page";
 
 export const mailListScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
 export type MailListScope = (typeof mailListScopes)[number];
@@ -207,6 +210,11 @@ function mailDate(value: string, timeZone: string) {
 
 export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
   const [params] = useSearchParams();
+  const hosts = useQuery({
+    queryKey: ["managed-mail-hosts"],
+    queryFn: api.getManagedMailHostSetup,
+  });
+  const active = hosts.data?.schedules.some((schedule) => schedule.state === "active");
   const accounts = useQuery({
     queryFn: api.listConnectors,
     queryKey: ["connectors"],
@@ -249,6 +257,19 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
               />
             </SidebarMenu>
           )}
+          <SidebarMenu>
+            {Object.entries(managedMailViews)
+              .filter(([view]) => view !== "decisions" || active)
+              .map(([view, title]) => (
+                <SidebarMenuItem key={view}>
+                  <SidebarMenuButton asChild isActive={params.get("managed") === view}>
+                    <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
+                      {view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title}
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+          </SidebarMenu>
         </nav>
       </SidebarGroupContent>
     </SidebarGroup>
@@ -257,6 +278,17 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
 
 /* v8 ignore start -- asynchronous view-state variants are covered by browser acceptance tests */
 export function MailPage({ user }: { user: User }) {
+  const [params] = useSearchParams();
+  const view = params.get("managed");
+  return view === "lists" || view === "decisions" || view === "setup" ? (
+    <ManagedMailPage view={view} key={user.id} />
+  ) : (
+    <MailInbox user={user} />
+  );
+}
+
+function MailInbox({ user }: { user: User }) {
+  const { hash } = useLocation();
   const client = useQueryClient();
   const { confirm, confirmation } = useConfirmAction();
   const [params, setParams] = useSearchParams();
@@ -559,6 +591,8 @@ export function MailPage({ user }: { user: User }) {
               {selected ? (
                 <Reader
                   key={selected.id}
+                  allowManagedLists
+                  targetMessage={hash.startsWith("#message-") ? hash.slice("#message-".length) : ""}
                   messages={messages.data ?? []}
                   loadingMessages={messages.isPending}
                   ownAddresses={[
@@ -600,7 +634,7 @@ export function MailPage({ user }: { user: User }) {
   );
 }
 
-function MailDraftList({
+export function MailDraftList({
   drafts,
   openDraft,
   reconcile,
@@ -815,7 +849,7 @@ function MailSecondaryNavigation({
   );
 }
 
-function UnifiedMailDestinations({
+export function UnifiedMailDestinations({
   listScope,
   onNavigate,
   selectedAccountIds,
@@ -843,7 +877,9 @@ function UnifiedMailDestinations({
     queryFn: () => api.getMailNavigationCounts(selectedAccountIds),
     refetchInterval: 60_000,
   });
-  const isMailbox = useLocation().pathname === "/mail";
+  const location = useLocation();
+  const isMailbox =
+    location.pathname === "/mail" && !new URLSearchParams(location.search).has("managed");
   const scopes: Array<{ icon: typeof MailIcon; label: string; value: MailListScope }> = [
     { icon: InboxIcon, label: "Inbox", value: "all" },
     { icon: EyeIcon, label: "Unread", value: "unread" },
@@ -891,7 +927,7 @@ function UnifiedMailDestinations({
   );
 }
 /* v8 ignore stop */
-function ThreadRow({
+export function ThreadRow({
   active,
   density,
   select,
@@ -935,12 +971,16 @@ function ThreadRow({
 }
 export function Reader({
   ownAddresses = [],
+  allowManagedLists = false,
+  targetMessage = "",
   loadingMessages = false,
   messages,
   thread,
   timeZone,
 }: {
   messages: MailMessage[];
+  allowManagedLists?: boolean;
+  targetMessage?: string;
   ownAddresses?: string[];
   loadingMessages?: boolean;
   thread: MailThread;
@@ -975,6 +1015,9 @@ export function Reader({
   const [messagesAbove, setMessagesAbove] = useState(0);
   const previousMessageRef = useRef<HTMLElement | null>(null);
   const historyHeaderRef = useRef<HTMLElement | null>(null);
+  // The message the reader opened at stays at the top until the person moves the reader, so a
+  // later reflow (a larger text size, a taller header, late content) does not leave it behind.
+  const openedAtRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const article = articleRef.current;
     const viewport = article?.closest<HTMLElement>(".mail-reader");
@@ -989,33 +1032,46 @@ export function Reader({
       previousMessageRef.current = above.at(-1) ?? null;
       setMessagesAbove(above.length);
     };
+    const align = (message: HTMLElement) => {
+      viewport.scrollTop +=
+        message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - scrollOffset();
+    };
     const resize = () => {
       article.style.setProperty("--reader-height", `${viewport.clientHeight}px`);
       article.style.setProperty("--reader-history-height", `${scrollOffset()}px`);
       article.style.setProperty("--last-message-height", `${latest?.offsetHeight ?? 0}px`);
+      if (openedAtRef.current?.isConnected) align(openedAtRef.current);
       updateMessagesAbove();
+    };
+    // Only the person's own scrolling releases the opening position.
+    const release = () => {
+      openedAtRef.current = null;
     };
     resize();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
     observer?.observe(viewport);
     if (historyHeaderRef.current) observer?.observe(historyHeaderRef.current);
     if (latest) observer?.observe(latest);
-    if (!loadingMessages && initializedThread.current !== thread.id) {
-      const latest = article.querySelector<HTMLElement>(".mail-reader__message:last-child");
-      if (latest)
-        viewport.scrollTop +=
-          latest.getBoundingClientRect().top -
-          viewport.getBoundingClientRect().top -
-          scrollOffset();
-      initializedThread.current = thread.id;
+    const selection = thread.id + targetMessage;
+    if (!loadingMessages && initializedThread.current !== selection) {
+      const selected =
+        [...article.querySelectorAll<HTMLElement>(".mail-reader__message")].find(
+          (node) => node.id === "message-" + targetMessage,
+        ) ?? latest;
+      openedAtRef.current = selected ?? null;
+      if (selected) align(selected);
+      initializedThread.current = selection;
     }
     updateMessagesAbove();
     viewport.addEventListener("scroll", updateMessagesAbove, { passive: true });
+    const releases = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const event of releases) viewport.addEventListener(event, release, { passive: true });
     return () => {
       observer?.disconnect();
       viewport.removeEventListener("scroll", updateMessagesAbove);
+      for (const event of releases) viewport.removeEventListener(event, release);
     };
-  }, [thread.id, loadingMessages, latestMessageId]);
+  }, [thread.id, loadingMessages, latestMessageId, targetMessage]);
 
   function toggleMessage(messageId: string) {
     setCollapsedMessageIds((current) => {
@@ -1068,6 +1124,7 @@ export function Reader({
         return (
           <section
             className="mail-reader__message"
+            id={"message-" + message.id}
             data-direction={outgoing ? "outgoing" : "incoming"}
             aria-label={`${outgoing ? "Sent by you" : `Received from ${senderName}`}`}
             data-collapsed={collapsed}
@@ -1129,6 +1186,9 @@ export function Reader({
             {!collapsed ? (
               <div className="mail-reader__message-content">
                 <pre>{message.bodyText || "This message has no plain-text body."}</pre>
+                {allowManagedLists && messages.some((item) => item.id === message.id) && (
+                  <AddMessageToList messageId={message.id} />
+                )}
                 <MessageAttachments
                   attachments={message.attachments}
                   load={(attachmentId, signal) =>

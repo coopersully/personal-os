@@ -678,18 +678,30 @@ describe("iCloud connector", () => {
     });
   });
 
-  it("syncs IMAP mailboxes and recent plain-text messages", async () => {
+  it("syncs IMAP mailboxes and both recent MIME body alternatives", async () => {
     const release = vi.fn();
     const raw = Buffer.from(
       [
+        "Delivered-To: Example User <user@example.com>",
+        "Authentication-Results: dkim-verifier.icloud.com;",
+        " dkim=pass header.d=example.com",
+        "Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=example.com",
         "From: Ada <ada@example.com>",
         "To: Example User <user@example.com>",
         "Subject: Hello from iCloud",
         "Date: Wed, 15 Jul 2026 09:00:00 -0400",
         "Message-ID: <message-1@example.com>",
+        'Content-Type: multipart/alternative; boundary="body"',
+        "",
+        "--body",
         "Content-Type: text/plain; charset=utf-8",
         "",
         "Hello Example User.\n\nThis is a test.",
+        "--body",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        "<h1>Hello Example User.</h1><p>This is a test.</p>",
+        "--body--",
       ].join("\r\n"),
     );
     let selectedPath = "INBOX";
@@ -778,8 +790,18 @@ describe("iCloud connector", () => {
       unread: true,
     });
     expect(result.threads[0]?.messages?.[0]).toMatchObject({
+      authenticationResults: [
+        "dkim-verifier.icloud.com; dkim=pass header.d=example.com",
+        "dmarc.icloud.com; dmarc=pass header.from=example.com",
+      ],
+      deliveredTo: "user@example.com",
       providerRevision: "777:2",
+      bodyHtml: "<h1>Hello Example User.</h1><p>This is a test.</p>",
       remoteMessageId: "INBOX:777:2",
+    });
+    expect(result.threads[1]?.messages?.[0]).toMatchObject({
+      authenticationResults: [],
+      deliveredTo: null,
     });
     expect(result.threads[1]).toMatchObject({
       from: { address: "", name: null },
@@ -1415,6 +1437,21 @@ describe("iCloud attachment retrieval", () => {
       }),
     ).rejects.toMatchObject({ category: "not_found" });
     expect(client.connect).not.toHaveBeenCalled();
+  });
+  it("recovers the original HTML by mailbox identity and UID", async () => {
+    const client = imap();
+    client.fetch.mockImplementation(async function* () {
+      yield {
+        source: Buffer.from(
+          "MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<table><tr><td>Original message</td></tr></table>",
+        ),
+      };
+    });
+    const provider = connector(davClient(), client).value;
+    await expect(provider.readMailHtml?.(credentials, "INBOX:10:7")).resolves.toContain("<table>");
+    await expect(provider.readMailHtml?.(credentials, "INBOX:11:7")).rejects.toMatchObject({
+      category: "not_found",
+    });
   });
   it("retrieves the matching UID attachment and closes the socket", async () => {
     const client = imap();

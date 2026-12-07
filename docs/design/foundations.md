@@ -81,7 +81,7 @@ person, hide uncertainty, or narrate ordinary interface mechanics.
 
 ### Voice rules
 
-- Use lowercase interface copy, direct verbs, concrete nouns, and short clauses. Preserve the spelling of user content and editable values.
+- Lead with the decision, action or confirmed result. Cut words that repeat the screen. Preserve the spelling of user content and editable values.
 - Address the person as “you” only when it makes the consequence clearer. Avoid
   repeated second-person phrasing in labels and navigation.
 - Name the object and outcome: **Save budget**, **Reconnect calendar**, **Move 3
@@ -165,8 +165,10 @@ unrelated tools.
 
 ### Typography
 
-- Plus Jakarta Sans is the interface voice. Its approachable geometry should
-  remain readable and quiet at application density.
+- The platform system face is the interface voice on native screens, and Geist is
+  the interface voice on the web. Both remain readable and quiet at application
+  density. Serif display type belongs to the website and campaigns only; see the
+  [brand kit](brand-kit.md).
 - DM Mono is functional notation for compact time, date, count, identifier, or
   source metadata. It is not a decorative display face.
 - Hierarchy comes from role, size, weight, line height, and space together. Do
@@ -198,8 +200,8 @@ unrelated tools.
 ### Product mark and name
 
 - Write the product name as lower-case **nohmi** in product prose and the wordmark.
-- The lowercase wordmark is primary. The compact app mark is the preview’s glass orb on sky
-  blue, with a circular ring and two glossy eyes. Use the avatar alone for brand artwork.
+- The lowercase wordmark is primary. The compact app mark is a white Baskervville Italic n on a gently shaded graphite tile.
+  Follow the [brand kit](brand-kit.md) for artwork and placement.
 - `apps/web/public/icon.svg` is the rounded master and `icon-maskable.svg` is its full-bleed
   counterpart for platform masking. Regenerate the web, PWA, Expo and Tauri raster assets with
   `node scripts/generate-app-mark.mjs`.

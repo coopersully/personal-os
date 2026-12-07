@@ -161,7 +161,7 @@ export async function createMcpWorkspaceFixture(
       client.callTool = async (...args: Parameters<typeof callWithStructuredContent>) => {
         const response = await callWithStructuredContent(...args);
         if (response.structuredContent) {
-          const { _ilo, ...payload } = response.structuredContent as Record<string, unknown>;
+          const { _nohmi, ...payload } = response.structuredContent as Record<string, unknown>;
           // Empty acknowledgments have no records to recover. Every other API
           // payload must remain usable by hosts that expose only text content.
           if (!(Object.keys(payload).length === 1 && payload.ok === true)) {

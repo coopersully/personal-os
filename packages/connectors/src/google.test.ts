@@ -134,6 +134,17 @@ describe("Google Calendar connector", () => {
       calendarAttachmentProjectionOverflow("part:projection-overflow"),
     ]);
 
+    expect(
+      projectGmailAttachments({
+        body: { attachmentId: "inline-logo", size: 20 },
+        filename: "",
+        headers: [{ name: "Content-ID", value: "<logo@example.test>" }],
+        mimeType: "image/png",
+        partId: "1",
+        parts: [],
+      }),
+    ).toMatchObject([{ id: "inline-logo", contentId: "logo@example.test" }]);
+
     const excessiveCalendarParts = {
       body: {},
       filename: "",
@@ -670,6 +681,9 @@ describe("Google Calendar connector", () => {
             labelIds: ["SENT"],
             payload: {
               headers: [
+                { name: "Delivered-To", value: "user@example.com" },
+                { name: "Authentication-Results", value: "mx.google.com; dkim=pass" },
+                { name: "Authentication-Results", value: "mx.google.com; spf=pass" },
                 { name: "Subject", value: "Project update" },
                 { name: "From", value: '"Ada Lovelace" <ada@example.com>' },
                 { name: "To", value: '"Example User" <user@example.com>, other@example.com' },
@@ -677,6 +691,20 @@ describe("Google Calendar connector", () => {
               mimeType: "multipart/alternative",
               parts: [
                 { body: "invalid" },
+                {
+                  body: { data: encoded("Attachment html") },
+                  headers: [{ name: "Content-Disposition", value: "attachment" }],
+                  mimeType: "text/html",
+                },
+                {
+                  body: {
+                    data: Buffer.from("<h1>Caf\xe9 \x93update\x94</h1>", "latin1").toString(
+                      "base64url",
+                    ),
+                  },
+                  headers: [{ name: "Content-Type", value: 'text/html; charset="iso-8859-1"' }],
+                  mimeType: "text/html",
+                },
                 { body: { data: encoded("Plain body") }, headers: [], mimeType: "text/plain" },
                 {
                   body: { attachmentId: "attachment-1", size: 42 },
@@ -727,7 +755,10 @@ describe("Google Calendar connector", () => {
             internalDate: "1783958520000",
             payload: {
               body: { data: encoded("Direct body") },
-              headers: [{ name: "From", value: "direct@example.com" }],
+              headers: [
+                { name: "From", value: "direct@example.com" },
+                { name: "Content-Type", value: "text/plain; charset=unknown-charset" },
+              ],
               mimeType: "text/plain",
             },
           },
@@ -809,8 +840,16 @@ describe("Google Calendar connector", () => {
         size: 84,
       },
     ]);
+    expect(result.value.threads[0]?.messages?.[0]).toMatchObject({
+      authenticationResults: [],
+      deliveredTo: null,
+    });
     expect(result.value.threads[0]?.messages?.[1]).toMatchObject({
+      authenticationResults: ["mx.google.com; dkim=pass", "mx.google.com; spf=pass"],
+      deliveredTo: "user@example.com",
       providerRevision: "history-2",
+      bodyText: "Plain body",
+      bodyHtml: "<h1>Café “update”</h1>",
     });
     expect(result.value.threads[0]?.messages?.[0]?.mailboxIds).toEqual([
       "INBOX",
@@ -977,7 +1016,7 @@ describe("Google Calendar connector", () => {
     }
 
     await expect(
-      google.watchGmail(fresh, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(fresh, "projects/personal-os/topics/gmail-notifications"),
     ).resolves.toMatchObject({
       credentials: fresh,
       value: { expiresAt: "2026-07-13T20:00:00.000Z", historyId: "gmail-history" },
@@ -1003,7 +1042,7 @@ describe("Google Calendar connector", () => {
     ).resolves.toEqual(fresh);
 
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
-      topicName: "projects/ilo/topics/gmail-notifications",
+      topicName: "projects/personal-os/topics/gmail-notifications",
     });
     expect(String(fetch.mock.calls[1]?.[0]).endsWith("/users/me/calendarList/watch")).toBe(true);
     expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({
@@ -1036,12 +1075,12 @@ describe("Google Calendar connector", () => {
     );
     if (!google.watchGmail) throw new Error("Gmail watch capability is missing.");
     await expect(
-      google.watchGmail(expired, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(expired, "projects/personal-os/topics/gmail-notifications"),
     ).resolves.toMatchObject({
       credentials: { accessToken: "watch-access", refreshToken: fresh.refreshToken },
     });
     await expect(
-      google.watchGmail(fresh, "projects/ilo/topics/gmail-notifications"),
+      google.watchGmail(fresh, "projects/personal-os/topics/gmail-notifications"),
     ).rejects.toBeDefined();
   });
 

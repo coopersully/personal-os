@@ -1,7 +1,7 @@
 # Connector Reliability
 
 Provider integration code crosses three independent failure boundaries: the public HTTP edge, the
-provider's network and API, and ilo's durable projection. A connector is complete only when those
+provider's network and API, and nohmi's durable projection. A connector is complete only when those
 boundaries agree in application code, infrastructure, tests, and operations.
 
 This document specializes the repository-wide
@@ -12,8 +12,7 @@ test requirements.
 ## Current production and capability recovery
 
 The current production runtime is the Mac mini / dedicated Colima stack documented in
-[`deploy/mac-mini/README.md`](../../deploy/mac-mini/README.md). AWS-specific controls below describe
-the retained ECS deployment, not evidence that its alarms observe today's production runtime.
+[`deploy/mac-mini/README.md`](../../deploy/mac-mini/README.md).
 The optional [Grafana Cloud package](../../deploy/observability/README.md) supplies container resource
 history, sanitized event logs and public probes once an operator creates a stack and activates it.
 
@@ -47,9 +46,9 @@ accounts already marked reconnect. Reconnect accounts whose credentials are expi
 
 ## Interactive boundary
 
-Production's application load balancer closes an idle request after 60 seconds. Every provider HTTP
-request and initial socket connection uses a 15-second timeout so the API retains time to persist a
-result and send a structured response.
+The Mac Mini's nginx gateway behind Cloudflare Tunnel uses 60-second proxy read and send timeouts.
+Every provider HTTP request and initial socket connection uses a 15-second timeout so the API
+retains time to persist a result and send a structured response.
 
 A connection endpoint or OAuth callback may:
 
@@ -67,7 +66,7 @@ trigger commit together. Connector callbacks do not launch in-memory fire-and-fo
 
 Google and X authorization starts use a random hashed state and S256 PKCE. The encrypted verifier,
 exact redirect URI, selected capabilities, safe return path, and thirty-minute expiry live in one
-durable attempt row before the browser leaves ilo. A callback claims that attempt atomically and is
+durable attempt row before the browser leaves nohmi. A callback claims that attempt atomically and is
 idempotent under provider or browser replay. An authenticated outcome read atomically closes a
 processing claim that outlives its two-minute provider window, so process loss becomes a retryable
 failure instead of leaving the browser pending indefinitely.
@@ -75,7 +74,7 @@ failure instead of leaving the browser pending indefinitely.
 Token exchange uses the redirect URI stored with that authorization attempt. An in-flight callback
 therefore remains valid while a rolling deployment changes the configured URI for new attempts.
 
-Every callback branch returns a `303` to an allowlisted ilo path with cache disabled, a no-referrer
+Every callback branch returns a `303` to an allowlisted nohmi path with cache disabled, a no-referrer
 policy, and either an opaque attempt UUID or the fixed `restart_required` result. Provider error
 text, response bodies, codes, scopes, identities, state, and PKCE material never enter a redirect,
 public response, account description, or log. Authenticated clients can read only the provider,
@@ -89,16 +88,32 @@ eligibility, closed authorization outcome, and initial trigger share one transac
 Enabled notification configuration fails startup unless Gmail's OIDC audience and Calendar's
 webhook URL are the exact HTTPS notification routes on the configured API origin.
 
+Gmail matches a normalized mailbox identity by its current keyed digest. A successful renewal
+persists that digest and clears the superseded digest field so the supported transition release
+can still receive notifications after a rollback. Before enabling the current-only receiver,
+measure active and renewing Gmail subscriptions without the current digest, including rows under
+renewal. The expected count is zero. If the count is higher, keep the transition release serving
+until renewal or authenticated notification populates the missing digests. Verify the serving and
+rollback revisions before switching and recheck the aggregate count after rollout. Real Gmail
+delivery requires an authorized active subscription and is verified separately from HTTP health.
+
 An app-password connector can only validate credentials by contacting the provider. It therefore
 persists a pending account first and performs verification as the first asynchronous sync. A failed
 verification keeps the account available for scheduled repair. Only positive provider
 authentication evidence becomes `reconnect`; socket, TLS, timeout, and unknown Apple failures stay
 automatic retries.
 
+## Mail ingest events
+
+Mail projection writes a durable `mail_ingest_outbox` row in the same transaction that first stores
+a new inbound message, for every mail provider. Other workspaces consume
+`MailMessageIngestedEvent` from that outbox instead of reading Mail tables; see
+[`mail-ingest-events.md`](mail-ingest-events.md).
+
 ## Durable health and scheduling
 
 Every non-local Calendar/Mail account stores a safe failure code/category, recovery owner,
-consecutive failure count, last attempt, and next due time. `sync_error` is short ilo-authored copy;
+consecutive failure count, last attempt, and next due time. `sync_error` is short nohmi-authored copy;
 provider response bodies and unknown exception messages never populate it.
 
 - A successful account is scheduled again five minutes after completion.
@@ -161,6 +176,24 @@ change signals only; they never replace the authoritative five-minute reconcilia
 | iCloud Calendar | `caldav.icloud.com` | HTTPS/CalDAV | TCP 443 |
 | iCloud Mail read and projection | `imap.mail.me.com` | IMAP over TLS | TCP 993 |
 | iCloud Mail authorized draft delivery | `smtp.mail.me.com` | SMTP submission with STARTTLS | TCP 587 |
+| Generic IMAP mail (Fastmail, Yahoo, custom) | Person-supplied public host | IMAP over TLS or required STARTTLS | TCP 993, 143 |
+| Generic IMAP draft delivery | Person-supplied public host | SMTP over TLS or required STARTTLS | TCP 465, 587 |
+
+### Generic IMAP boundary
+
+Generic IMAP reuses the iCloud mail paths (bounded sync, IDLE, flag and move write-through, SMTP
+submission) with the person's own servers and an app password, under `imap_*` failure codes and the
+`imap_mail_idle` subscription kind. Because the host is person-supplied:
+
+- Only IMAP ports 993/143 and SMTP ports 465/587 are accepted, always with TLS or required
+  STARTTLS. Host names only: IP literals and `.local`/`.internal`-style names are rejected.
+- Before every connection the host is resolved once and every answer must be a public unicast
+  address; the socket is pinned to that address while TLS verifies the configured name. A
+  private, loopback, link-local, CGNAT or other reserved answer is a configuration failure.
+- Connect and test sign in to IMAP and SMTP before anything is stored; a rejected login stores
+  nothing. Both routes need a verified email and allow ten attempts per owner per five minutes.
+- Production egress must allow outbound TCP 993, 143, 465 and 587 to arbitrary public hosts.
+  Tests do not prove a given provider's STARTTLS behavior, app-password policy or IDLE support.
 
 The signed-in Mail workspace may submit a durable, human-confirmed plain-text draft. A scoped MCP
 agent may submit an exact observed draft revision only with `mail:write`, `mail:execute` and enabled
@@ -169,22 +202,10 @@ authentication and uses bounded authenticated SMTP submission. Autonomous mainte
 compose or send messages. An ambiguous provider result is never automatically retried and becomes
 a visible reconciliation state; the same explicit execution authority permits agent reconciliation.
 
-Adding or changing a non-HTTPS transport requires the infrastructure change in the same pull
-request. `scripts/check-provider-network-contract.mjs`, run by `pnpm lint`, checks that connector
-timeouts remain below the edge timeout and that iCloud's declared ports exist in the application
-security group.
-
-Production injects both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from SSM Parameter Store as
-ECS secret references, and API boot validation rejects an empty value. Gmail push, Calendar push,
-and iCloud IDLE have independent disabled-by-default Terraform gates; a disabled gate emits none of
-its incomplete runtime values. WAF applies a separate rate boundary to only the two exact Google
-webhook paths and does not bypass managed rules by provider IP.
-
-CloudWatch converts only allowlisted structured fields into aggregate connector metrics. It covers
-sync/configuration failures, active subscription failures and expiry, renewal lag, rejected (not
-duplicate) notifications, durable trigger age, and successful-sync freshness. Stopped
-subscriptions and duplicate deliveries do not alert. Metrics have no account, email, remote
-resource, token, notification-body, or provider-error dimensions.
+For a production transport change, verify egress from the Mac runtime over the exact protocol
+and port. `pnpm lint` checks the shared timeout, iCloud transport settings, and API push guards.
+Google OAuth credentials and provider gates are configured in the private Mac runtime files.
+Use bounded, sanitized connector diagnostics to verify delivery, renewal, and reconciliation.
 
 ## Implementation rules
 

@@ -5,6 +5,8 @@ import type {
   GoogleCredentials,
   ICloudConnector,
   ICloudCredentials,
+  ImapConnector,
+  ImapCredentials,
   MailSyncResult,
   NormalizedRemoteEvent,
   ProviderOperationOptions,
@@ -15,6 +17,7 @@ import type {
 import {
   ConnectorError,
   createICloudConnector,
+  createImapConnector,
   googleGrantedServices,
   googleMailSendGranted,
   MailSendPreAcceptanceError,
@@ -37,6 +40,7 @@ import {
 import type {
   CalendarProvider,
   ConnectICloudInput,
+  ConnectImapInput,
   ConnectorCapabilitySync,
   CreateEventInput,
   MailRuleAction,
@@ -48,6 +52,7 @@ import {
   mailProfilePreferencesSchema,
   mailRuleActionSchema,
   mailRuleActionsMatchRetentionPreferences,
+  mailServerPreset,
   matchesMailRule,
   resolveStoredMailRule,
 } from "@personal-os/domain";
@@ -55,6 +60,7 @@ import {
   and,
   asc,
   eq,
+  getTableColumns,
   inArray,
   isNotNull,
   isNull,
@@ -86,6 +92,12 @@ import {
   reconcileMissingMailCalendarCommitmentMessages,
   recordMailCalendarCommitmentIntakes,
 } from "./mail-calendar-intake.js";
+import {
+  buildMailMessageIngestedEvent,
+  enqueueMailMessageIngested,
+  isInboundMailMessage,
+  mailIngestDedupeKey,
+} from "./mail-ingest-outbox.js";
 import {
   applyMailRuleActionToState,
   classifyMailRuleProviderFailure,
@@ -210,6 +222,11 @@ export type ConnectedEventGateway = {
 };
 
 export type ConnectedMailGateway = {
+  readOriginalBodies?: (
+    userId: string,
+    accountId: string,
+    remoteThreadId: string,
+  ) => Promise<Map<string, string>>;
   downloadAttachment?: (
     userId: string,
     accountId: string,
@@ -318,6 +335,21 @@ export class MailProviderRejectedError extends Error {
   }
 }
 
+type AppPasswordMailConnector = Pick<
+  ICloudConnector,
+  | "downloadMailAttachment"
+  | "listenForMailChanges"
+  | "readMailHtml"
+  | "sendMail"
+  | "syncMail"
+  | "updateMailThread"
+>;
+
+/** The Mail provider a connected account projects as; every non-app-password account is Google. */
+function mailProviderOf(provider: string): "google" | "icloud" | "imap" {
+  return provider === "icloud" || provider === "imap" ? provider : "google";
+}
+
 type ConnectorServiceOptions = {
   db: Database;
   encryptionKey: string;
@@ -328,6 +360,7 @@ type ConnectorServiceOptions = {
   icloud?: ICloudConnector;
   icloudMailIdleConcurrency?: number;
   icloudMailIdleEnabled?: boolean;
+  imap?: ImapConnector;
   log?: (entry: RequestLog) => void;
   now: () => Date;
   observeRecoveryFailure?: (entry: {
@@ -346,10 +379,11 @@ export function createConnectorService({
   google,
   googleCalendarWebhookUrl,
   googleGmailTopicName,
-  googleRedirectUri = "https://api.ilo.invalid/v1/connectors/google/callback",
+  googleRedirectUri = "https://api.nohmi.invalid/v1/connectors/google/callback",
   icloud = createICloudConnector(),
   icloudMailIdleConcurrency,
   icloudMailIdleEnabled,
+  imap = createImapConnector(),
   log,
   now,
   observeRecoveryFailure,
@@ -361,6 +395,7 @@ export function createConnectorService({
     encryptionKey,
     google,
     icloud,
+    imap,
     ...(log ? { log } : {}),
     now,
     ...(googleCalendarWebhookUrl ? { calendarWebhookUrl: googleCalendarWebhookUrl } : {}),
@@ -368,6 +403,37 @@ export function createConnectorService({
     ...(icloudMailIdleConcurrency ? { icloudMailIdleConcurrency } : {}),
     ...(icloudMailIdleEnabled ? { icloudMailIdleEnabled } : {}),
   });
+  /** iCloud and generic IMAP share the app-password IMAP/SMTP mail paths. */
+  async function verifyImap(input: ConnectImapInput): Promise<ImapCredentials> {
+    const credentials: ImapCredentials = {
+      appSpecificPassword: input.appPassword,
+      email: input.email,
+      imap: input.imap,
+      smtp: input.smtp,
+      ...(input.username ? { username: input.username } : {}),
+    };
+    try {
+      await imap.verifyMail(credentials);
+    } catch (error) {
+      if (error instanceof ConnectorError) {
+        throw new AppError(
+          ["rate_limited", "temporary", "transport"].includes(error.category)
+            ? "service_unavailable"
+            : "unprocessable",
+          error.message,
+          { code: error.code },
+        );
+      }
+      throw error;
+    }
+    return credentials;
+  }
+
+  function appPasswordMail(account: { provider: string }): AppPasswordMailConnector | null {
+    if (account.provider === "icloud") return icloud;
+    if (account.provider === "imap") return imap;
+    return null;
+  }
   function syncOperation(): ProviderOperationOptions | undefined {
     if (!shutdown) return undefined;
     const deadlineMs = shutdown.deadlineMs();
@@ -648,6 +714,35 @@ export function createConnectorService({
   };
 
   const mailGateway: ConnectedMailGateway = {
+    async readOriginalBodies(userId, accountId, remoteThreadId) {
+      const account = await getAccount(userId, accountId);
+      const bodies = new Map<string, string>();
+      if (!account.mailEnabled) return bodies;
+      const timeout = 8000;
+      const operation = { signal: AbortSignal.timeout(timeout), deadlineMs: Date.now() + timeout };
+      const appPassword = appPasswordMail(account);
+      if (appPassword?.readMailHtml) {
+        bodies.set(
+          remoteThreadId,
+          await appPassword.readMailHtml(
+            credentials<ICloudCredentials>(account),
+            remoteThreadId,
+            operation,
+          ),
+        );
+        return bodies;
+      }
+      if (account.provider !== "google" || !google.readMailThread) return bodies;
+      const result = await google.readMailThread(
+        credentials<GoogleCredentials>(account),
+        remoteThreadId,
+        operation,
+      );
+      await saveGoogleCredentials(account.id, result.credentials, true);
+      for (const message of result.value?.messages ?? [])
+        bodies.set(message.remoteMessageId, message.bodyHtml ?? "");
+      return bodies;
+    },
     async downloadAttachment(userId, accountId, messageId, attachment, signal) {
       signal?.throwIfAborted();
       const account = await getAccount(userId, accountId);
@@ -678,8 +773,9 @@ export function createConnectorService({
           });
           return result.value;
         }
-        if (account.provider === "icloud" && icloud.downloadMailAttachment)
-          return await icloud.downloadMailAttachment(
+        const appPassword = appPasswordMail(account);
+        if (appPassword?.downloadMailAttachment)
+          return await appPassword.downloadMailAttachment(
             credentials<ICloudCredentials>(account),
             messageId,
             attachment,
@@ -687,10 +783,7 @@ export function createConnectorService({
           );
       } catch (error) {
         if (error instanceof AppError) throw error;
-        const failure = classifyConnectorSyncFailure(
-          error,
-          account.provider === "icloud" ? "icloud" : "google",
-        );
+        const failure = classifyConnectorSyncFailure(error, mailProviderOf(account.provider));
         const code =
           failure.category === "not_found"
             ? "not_found"
@@ -707,7 +800,7 @@ export function createConnectorService({
           durationMs: 0,
           method: "CONNECTOR",
           path: "/internal/connectors/mail/attachment",
-          provider: account.provider === "icloud" ? "icloud" : "google",
+          provider: mailProviderOf(account.provider),
           requestId: randomUUID(),
           status:
             code === "not_found"
@@ -738,7 +831,8 @@ export function createConnectorService({
       try {
         const account = await getAccount(userId, accountId);
         if (!account.mailEnabled || !account.email) return "unavailable";
-        if (account.provider === "icloud") return icloud.sendMail ? "available" : "unavailable";
+        const appPassword = appPasswordMail(account);
+        if (appPassword) return appPassword.sendMail ? "available" : "unavailable";
         if (account.provider !== "google" || !google.sendMail) return "unavailable";
         return googleMailSendGranted(credentials<GoogleCredentials>(account))
           ? "available"
@@ -756,8 +850,9 @@ export function createConnectorService({
         throw new AppError("internal_error", "The connected Mail account has no sender address.");
       }
       const providerInput = { ...input, from: account.email };
-      if (account.provider === "icloud" && icloud.sendMail) {
-        await icloud.sendMail(credentials<ICloudCredentials>(account), providerInput);
+      const appPassword = appPasswordMail(account);
+      if (appPassword?.sendMail) {
+        await appPassword.sendMail(credentials<ICloudCredentials>(account), providerInput);
         return;
       }
       if (account.provider !== "google" || !google.sendMail) {
@@ -800,8 +895,9 @@ export function createConnectorService({
       if (!account.mailEnabled) {
         throw new AppError("invalid_request", "Mail is not enabled for this connected account.");
       }
-      if (account.provider === "icloud" && icloud.updateMailThread) {
-        await icloud.updateMailThread(
+      const appPassword = appPasswordMail(account);
+      if (appPassword?.updateMailThread) {
+        await appPassword.updateMailThread(
           credentials<ICloudCredentials>(account),
           remoteThreadId,
           input,
@@ -925,7 +1021,7 @@ export function createConnectorService({
     let changed = 0;
     let pendingMailState: ConnectorCapabilitySync | undefined;
     let googleMailAttemptStarted = false;
-    const provider = claimedAccount.provider === "icloud" ? "icloud" : "google";
+    const provider = mailProviderOf(claimedAccount.provider);
     const runCapability = async (capability: "calendar" | "mail", work: () => Promise<void>) => {
       const previous = capabilityStates[capability];
       const googleMail = capability === "mail" && provider === "google";
@@ -1138,7 +1234,10 @@ export function createConnectorService({
         },
       });
       const icloudCredentials =
-        account.provider === "icloud" ? credentials<ICloudCredentials>(account) : null;
+        account.provider === "icloud" || account.provider === "imap"
+          ? credentials<ICloudCredentials>(account)
+          : null;
+      const appPasswordMailConnector = appPasswordMail(account);
       let mailCredentialsPersisted = false;
       if (account.calendarEnabled) {
         await runCapability("calendar", async () => {
@@ -1230,8 +1329,12 @@ export function createConnectorService({
             );
             mailCredentialsPersisted = true;
             mail = result.value;
-          } else if (account.provider === "icloud" && icloudCredentials) {
-            mail = await icloud.syncMail(icloudCredentials, account.mailSyncToken, syncOperation());
+          } else if (appPasswordMailConnector?.syncMail && icloudCredentials) {
+            mail = await appPasswordMailConnector.syncMail(
+              icloudCredentials,
+              account.mailSyncToken,
+              syncOperation(),
+            );
           } else {
             throw new ConnectorError({
               category: "configuration",
@@ -1351,7 +1454,7 @@ export function createConnectorService({
         ),
         method: "CONNECTOR",
         path: "/internal/connectors/sync",
-        provider: claimedAccount.provider === "icloud" ? "icloud" : "google",
+        provider: mailProviderOf(claimedAccount.provider),
         requestId,
         status: 200,
       });
@@ -1364,7 +1467,7 @@ export function createConnectorService({
           failureCount: claimedAccount.syncFailureCount,
           method: "CONNECTOR",
           path: `/internal/connectors/${claimedAccount.id}/sync`,
-          provider: claimedAccount.provider === "icloud" ? "icloud" : "google",
+          provider: mailProviderOf(claimedAccount.provider),
           requestId,
           status: 200,
         });
@@ -1377,7 +1480,7 @@ export function createConnectorService({
       const interrupted = shutdown?.signal.aborted === true;
       const waitingForRecovery = !interrupted && blockedCapabilityErrors.has(error);
       const failureCount = claimedAccount.syncFailureCount + (waitingForRecovery ? 0 : 1);
-      const provider = claimedAccount.provider === "icloud" ? "icloud" : "google";
+      const provider = mailProviderOf(claimedAccount.provider);
       const failure: ConnectorSyncFailure = interrupted
         ? {
             category: "temporary",
@@ -2125,7 +2228,7 @@ export function createConnectorService({
     syncClaim: SyncClaim,
     pendingCapabilities?: NonNullable<AccountRow["syncCapabilities"]>,
   ): Promise<{ changed: number; credentials: GoogleCredentials | null }> {
-    const provider = account.provider === "icloud" ? "icloud" : "google";
+    const provider = mailProviderOf(account.provider);
     const mailboxIds = value.mailboxes.map((mailbox) => mailbox.id);
     const sourceProjectionApplied = await db.transaction(async (transaction) => {
       const activeAccount = (
@@ -2155,7 +2258,7 @@ export function createConnectorService({
           .for("update")
           .limit(1);
         if (
-          provider === "icloud" &&
+          provider !== "google" &&
           existingMailbox?.providerRevision &&
           mailbox.providerRevision &&
           existingMailbox.providerRevision !== mailbox.providerRevision
@@ -2234,6 +2337,14 @@ export function createConnectorService({
           );
       }
 
+      const mailboxRoles = new Map(
+        (
+          await transaction
+            .select({ id: mailboxes.remoteMailboxId, role: mailboxes.role })
+            .from(mailboxes)
+            .where(and(eq(mailboxes.accountId, account.id), isNull(mailboxes.deletedAt)))
+        ).map((mailbox) => [mailbox.id, mailbox.role] as const),
+      );
       for (const thread of value.threads) {
         const [storedThread] = await transaction
           .insert(mailThreads)
@@ -2280,6 +2391,7 @@ export function createConnectorService({
             .insert(mailMessages)
             .values({
               attachments: message.attachments,
+              bodyHtml: message.bodyHtml ?? "",
               bodyText: message.bodyText,
               cc: message.cc,
               from: message.from,
@@ -2296,6 +2408,7 @@ export function createConnectorService({
             .onConflictDoUpdate({
               set: {
                 attachments: message.attachments,
+                bodyHtml: message.bodyHtml ?? "",
                 bodyText: message.bodyText,
                 cc: message.cc,
                 from: message.from,
@@ -2310,9 +2423,29 @@ export function createConnectorService({
               },
               target: [mailMessages.threadId, mailMessages.remoteMessageId],
             })
-            .returning();
+            // xmax is zero only for a row this statement inserted, not one it updated.
+            .returning({ ...getTableColumns(mailMessages), inserted: sql<boolean>`(xmax = 0)` });
           if (!storedMessage)
             throw new AppError("internal_error", "The mail message could not be saved.");
+          if (
+            storedMessage.inserted &&
+            isInboundMailMessage({ accountAddress: account.email, mailboxRoles, message })
+          ) {
+            await enqueueMailMessageIngested(transaction, {
+              dedupeKey: mailIngestDedupeKey(message),
+              event: buildMailMessageIngestedEvent({
+                accountAddress: account.email,
+                accountId: account.id,
+                message,
+                messageId: storedMessage.id,
+                ownerId: account.userId,
+                provider,
+                subject: thread.subject,
+                threadId: storedThread.id,
+              }),
+              now: now(),
+            });
+          }
           await recordMailCalendarCommitmentIntakes(transaction, {
             accountId: account.id,
             message: storedMessage,
@@ -4004,6 +4137,67 @@ export function createConnectorService({
         );
         await notifications.enqueue(updatedAccount.id, "initial", now(), transaction);
         return updatedAccount;
+      });
+      return { accountId: account.id, email: account.email, userId };
+    },
+
+    /** Signs in to the person's IMAP and SMTP servers without saving anything. */
+    async testImap(input: ConnectImapInput): Promise<void> {
+      await verifyImap(input);
+    },
+
+    /**
+     * Connects any IMAP/SMTP mailbox with an app password. The login is verified before anything
+     * is stored, then the account syncs through the shared app-password mail path.
+     */
+    async connectImap(userId: string, input: ConnectImapInput) {
+      const credentials = await verifyImap(input);
+      const providerAccountId = `${(input.username ?? input.email).toLowerCase()}@${input.imap.host}`;
+      const label =
+        input.label ?? mailServerPreset(input.preset)?.label ?? input.imap.host.slice(0, 80);
+      const account = await db.transaction(async (transaction) => {
+        const encryptedCredentials = encryptJson(credentials, encryptionKey);
+        const [saved] = await transaction
+          .insert(calendarAccounts)
+          .values({
+            calendarEnabled: false,
+            email: input.email,
+            encryptedCredentials,
+            label,
+            mailEnabled: true,
+            provider: "imap",
+            providerAccountId,
+            syncStatus: "idle",
+            userId,
+          })
+          .onConflictDoUpdate({
+            set: {
+              email: input.email,
+              encryptedCredentials,
+              label,
+              mailEnabled: true,
+              nextSyncAt: now(),
+              syncCapabilities: null,
+              syncClaimId: null,
+              syncError: null,
+              syncErrorCategory: null,
+              syncErrorCode: null,
+              syncFailureCount: 0,
+              syncGeneration: sql`${calendarAccounts.syncGeneration} + 1`,
+              syncRecovery: null,
+              syncStatus: "idle",
+              updatedAt: now(),
+            },
+            target: [
+              calendarAccounts.userId,
+              calendarAccounts.provider,
+              calendarAccounts.providerAccountId,
+            ],
+          })
+          .returning();
+        const stored = requireDatabaseRecord(saved, "The mail account could not be saved.");
+        await notifications.enqueue(stored.id, "initial", now(), transaction);
+        return stored;
       });
       return { accountId: account.id, email: account.email, userId };
     },

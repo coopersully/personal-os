@@ -47,7 +47,7 @@ assignment, also read `docs/engineering/autonomous-development.md` and preserve 
 | Code placement and verification efficiency | `docs/engineering/code-placement.md`, `docs/engineering/verification-efficiency.md` |
 | Acceptance gates, code standards and migration exceptions | `docs/engineering/acceptance-contract.md`, `docs/engineering/code-standards.md` |
 | Public MCP contract | `docs/mcp.md` |
-| Hosted operations | `docs/deployment.md`, `infra/README.md` |
+| Hosted operations | `docs/deployment.md`, `deploy/mac-mini/continuous.md` |
 | Releases | `docs/releasing.md` |
 
 Read only the relevant sections and the repo-local implementation skills for the changed surface.

@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
-import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase } from "@personal-os/database";
+import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { describe, expect, it } from "vitest";
 import { migrationsWithout } from "./test-migrations.js";
@@ -13,7 +13,7 @@ describe.sequential("Finance account-semantics migration recovery", () => {
       .withPassword("personal_os")
       .start();
     const database = createDatabaseClient(container.getConnectionUri());
-    const migrationsFolder = resolve(process.cwd(), "packages/database/migrations");
+    const migrationsFolder = historicalMigrations();
     const textingOnlyMigrations = await migrationsWithout(
       migrationsFolder,
       "nohmi-finance-account-semantics-recovery-",

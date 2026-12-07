@@ -1,7 +1,7 @@
 # Finance MVP specification
 
-> October 18 Finance experience revision: the consolidated [design](../superpowers/specs/2026-10-18-finance-experience-design.md)
-> and [implementation plan](../superpowers/plans/2026-10-18-finance-experience.md) define the target for setup,
+> October 18 Finance experience revision: the consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
+> and [implementation plan](../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting
 > earlier targets below, including ungated setup and agent budget self-approval. This is not a
 > declaration that the redesigned experience has shipped.
@@ -10,8 +10,8 @@
 - Baseline inspected: `origin/main` at `3d3306608c4b6f729d0c93e4e887dae2ba930d2d`, 2026-09-13.
 - Planning owner: the Finance orchestration task; implementation belongs to separate workstream tasks.
 - Tracker: [COO-45](https://linear.app/coopersully/issue/COO-45/plan-and-coordinate-the-complete-finance-mvp).
-- Delivery: [implementation plan](../superpowers/plans/2026-09-13-finance-mvp.md) and
-  [execution prompts](../superpowers/plans/finance-mvp-handoffs.md).
+- Delivery: [implementation plan](../implementation/plans/2026-09-13-finance-mvp.md) and
+  [execution prompts](../implementation/plans/finance-mvp-handoffs.md).
 
 ## 1. Product outcome
 
@@ -70,7 +70,7 @@ Success is a person who can understand their situation, explore choices, and act
 work—not more charts, more questions, or lower spending for its own sake. Every new analytical view
 should name the decision or understanding it supports, its evidence requirements, its unavailable
 state, and how to inspect or correct the underlying records. The
-[Finance experience design](../superpowers/specs/2026-10-18-finance-experience-design.md) turns this
+[Finance experience design](../implementation/specs/2026-10-18-finance-experience-design.md) turns this
 motivation into the current planned views and workflows; it does not establish shipped capability.
 
 ## 2. Accepted constraints and approved release boundary
@@ -152,6 +152,14 @@ debt, investments and net worth as distinct measures. Each carries cutoff, cover
 qualification and missing evidence. Budget remaining is not interchangeable with spendable cash.
 Do not publish definitive spending capacity when material obligations, ownership or source evidence
 are missing. Avoid reserving the same obligation or goal dollar more than once.
+
+Money to spend starts from spending accounts only, decided by one shared rule
+(`classifyFinanceSpendingAccounts`). Checking is spending money. Savings, money market, CD, HSA and
+bank vaults (Plaid subtype "cash management" on a connection that also has checking) are reserves:
+they stay in cash and net worth but never in safe to spend, budget funding or position spendable. A
+cash management account with no checking on its connection is counted and named as an assumption;
+a synced cash account of unknown type is left out and named. Manual cash accounts count as entered,
+and accounts left out of planning stay out.
 
 ### F3 — Establish a realistic plan
 
@@ -282,7 +290,7 @@ immutable snapshot with a superseding review when necessary.
 - External host adapters: connection-bound delivery/continuation only; no copied finance playbooks.
 - Typed API client, web and MCP: the same domain operations; no competing calculations or authority.
 
-See the [contract and ownership plan](../superpowers/plans/2026-09-13-finance-mvp.md). There is one
+See the [contract and ownership plan](../implementation/plans/2026-09-13-finance-mvp.md). There is one
 canonical Finance maintenance lifecycle. The foundation work traces callers and preserves the
 stronger challenge/settlement guarantees while cutting callers over explicitly. Former product
 protocol names require a hard cutover; do not introduce compatibility aliases. Data migration may

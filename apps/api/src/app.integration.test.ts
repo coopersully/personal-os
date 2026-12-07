@@ -18,8 +18,10 @@ import {
   financeAccounts,
   financeProviderItems,
   financeTransactions,
+  mailMessages,
   mailReviews,
   mailRuleWorkItems,
+  mailSenderSignals,
   mailStewardshipQuestions,
   mailThreadDispositions,
   mailThreads,
@@ -28,6 +30,7 @@ import {
   notificationIntents,
   notificationPreferences,
   reminders,
+  sessions,
   taskLists,
   taskProjects,
   textMessages,
@@ -55,7 +58,7 @@ type RequestOptions = {
   rawBody?: string;
 };
 
-describe.sequential("ilo API", () => {
+describe.sequential("Personal OS API", () => {
   it("serves public desktop distribution status without requiring a session", async () => {
     const response = await app.request("/v1/desktop-release");
     expect(response.status).toBe(200);
@@ -174,8 +177,8 @@ describe.sequential("ilo API", () => {
       googleCalendarPushEnabled: true,
       googleCalendarWebhookUrl:
         "https://api.example.com/v1/connectors/google/calendar/notifications",
-      googleGmailPubsubSubscription: "projects/ilo/subscriptions/gmail-push",
-      googleGmailPubsubTopic: "projects/ilo/topics/gmail-push",
+      googleGmailPubsubSubscription: "projects/personal-os/subscriptions/gmail-push",
+      googleGmailPubsubTopic: "projects/personal-os/topics/gmail-push",
       googleGmailPushAudience: "https://api.example.com/v1/connectors/google/gmail/notifications",
       googleGmailPushEnabled: true,
       googleGmailPushServiceAccount: "pubsub@example.iam.gserviceaccount.com",
@@ -3895,6 +3898,36 @@ describe.sequential("ilo API", () => {
       });
     });
 
+    it("a completion retried after a lost acknowledgement applies once and rereads as completed", async () => {
+      // NOH-146: the client contract completes at the revision the person saw, treats a lost
+      // response as unknown, retries with the same revision and reconciles by rereading.
+      const task = await createTask("Lost acknowledgement Task");
+      const first = await taskRequest(`/v1/tasks/${task.id}/complete`, {
+        body: { expectedRevision: task.revision },
+      });
+      // The response is lost in transit; the client never reads it.
+      expect(first.status).toBe(200);
+      const retry = await taskRequest(`/v1/tasks/${task.id}/complete`, {
+        body: { expectedRevision: task.revision },
+      });
+      expect(retry.status).toBe(409);
+      expect((await payload(retry)).error).toMatchObject({
+        code: "conflict",
+        details: { currentRevision: task.revision + 1 },
+      });
+      const reread = await taskRequest(`/v1/tasks/${task.id}`);
+      expect(reread.status).toBe(200);
+      expect((await payload(reread)).task).toMatchObject({
+        lifecycle: "completed",
+        revision: task.revision + 1,
+      });
+      const audits = await database.db
+        .select({ action: auditEvents.action })
+        .from(auditEvents)
+        .where(and(eq(auditEvents.entityId, task.id), eq(auditEvents.action, "task.completed")));
+      expect(audits).toHaveLength(1);
+    });
+
     it("task audit snapshots do not disclose Task intent or container names to audit-only tokens", async () => {
       const secretListName = "Private Client Planning";
       const secretProjectName = "Sensitive Acquisition Outcome";
@@ -4533,7 +4566,7 @@ describe.sequential("ilo API", () => {
     });
   });
 
-  it("returns every connector callback to ilo when persistence fails unexpectedly", async () => {
+  it("returns every connector callback to nohmi when persistence fails unexpectedly", async () => {
     const callbackLogs = vi.fn();
     const failingDatabase = new Proxy(database.db, {
       get(target, property, receiver) {
@@ -4615,25 +4648,28 @@ describe.sequential("ilo API", () => {
       .returning();
     if (!account) throw new Error("Gmail push account was not created.");
     const privacyKey = Buffer.alloc(32, 1).toString("base64");
-    await database.db.insert(connectorSubscriptions).values({
-      accountId: account.id,
-      kind: "gmail_mailbox",
-      provider: "google",
-      providerCursor: "100",
-      remoteIdentityHash: createHmac(
+    const hashMailbox = (email: string) =>
+      createHmac(
         "sha256",
         Buffer.from(
           hkdfSync(
             "sha256",
             Buffer.from(privacyKey, "base64"),
             Buffer.alloc(0),
-            "ilo/connector-notification/remote-identity/v1",
+            "personal-os/connector-notification/remote-identity/v2",
             32,
           ),
         ),
       )
-        .update("push-mailbox@example.com")
-        .digest("hex"),
+        .update(email)
+        .digest("hex");
+    await database.db.insert(connectorSubscriptions).values({
+      accountId: account.id,
+      kind: "gmail_mailbox",
+      provider: "google",
+      providerCursor: "100",
+      remoteIdentityHash: hashMailbox("unknown@example.com"),
+      remoteIdentityHashV2: hashMailbox("push-mailbox@example.com"),
       status: "active",
     });
     const envelope = (emailAddress: string, historyId: string) => ({
@@ -4641,7 +4677,7 @@ describe.sequential("ilo API", () => {
         data: Buffer.from(JSON.stringify({ emailAddress, historyId })).toString("base64"),
         messageId: `message-${historyId}`,
       },
-      subscription: "projects/ilo/subscriptions/gmail-push",
+      subscription: "projects/personal-os/subscriptions/gmail-push",
     });
     logs.mockClear();
 
@@ -4765,7 +4801,7 @@ describe.sequential("ilo API", () => {
               data: Buffer.alloc(8_193).toString("base64"),
               messageId: "oversized-decoded-payload",
             },
-            subscription: "projects/ilo/subscriptions/gmail-push",
+            subscription: "projects/personal-os/subscriptions/gmail-push",
           }),
         )
       ).status,
@@ -5083,7 +5119,6 @@ describe.sequential("ilo API", () => {
       },
       db: database.db,
     });
-    expect((await betaApp.request("/health/ready")).headers.get("x-ilo-drain-protocol")).toBeNull();
     const signUp = (email: string, inviteCode?: string) =>
       betaApp.request("/v1/auth/register", {
         body: JSON.stringify({
@@ -5547,12 +5582,10 @@ describe.sequential("ilo API", () => {
     expect(await payload(live)).toEqual({
       status: "ok",
     });
-    expect(live.headers.get("x-ilo-drain-protocol")).toBeNull();
     const ready = await request("/health/ready", { auth: "none" });
     expect(await payload(ready)).toEqual({
       status: "ready",
     });
-    expect(ready.headers.get("x-ilo-drain-protocol")).toBe("quiesce-v1");
     expect(ready.headers.get("cache-control")).toBe("no-store");
     const openApiDocument = await payload(await request("/openapi.json", { auth: "none" }));
     expect(openApiDocument.servers).toEqual([{ url: "https://api.example.com" }]);
@@ -8530,6 +8563,85 @@ describe.sequential("ilo API", () => {
     ).toBe(200);
   });
 
+  it("seeds learned Mail habits from history when the owner finishes Mail setup", async () => {
+    // Signed in directly: another registration or login would trip the file's shared auth limit.
+    const own = "mail-learning-owner@example.test";
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail learning owner",
+        email: own,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    const userId = user?.id ?? "";
+    const token = `sess_${crypto.randomUUID().replaceAll("-", "")}`;
+    await database.db.insert(sessions).values({
+      expiresAt: new Date("2026-08-13T12:00:00.000Z"),
+      tokenHash: hashToken(token),
+      userId,
+    });
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ email: own, label: "Learning", mailEnabled: true, provider: "google", userId })
+      .returning();
+    for (const [index, day] of [3, 2].entries()) {
+      const receivedAt = new Date(`2026-07-0${day}T12:00:00.000Z`);
+      const [thread] = await database.db
+        .insert(mailThreads)
+        .values({
+          accountId: account?.id ?? "",
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          provider: "google",
+          receivedAt,
+          remoteThreadId: `learning-${index}`,
+          snippet: "Snippet",
+          subject: "Lunch",
+          userId,
+        })
+        .returning();
+      await database.db.insert(mailMessages).values([
+        {
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          receivedAt,
+          remoteMessageId: `learning-${index}-1`,
+          threadId: thread?.id ?? "",
+        },
+        {
+          bodyText: "Reply",
+          from: { address: own, name: null },
+          receivedAt: new Date(receivedAt.getTime() + 600_000),
+          remoteMessageId: `learning-${index}-2`,
+          threadId: thread?.id ?? "",
+        },
+      ]);
+    }
+    const alex = () =>
+      database.db
+        .select()
+        .from(mailSenderSignals)
+        .where(
+          and(
+            eq(mailSenderSignals.userId, userId),
+            eq(mailSenderSignals.address, "alex@learning.example"),
+          ),
+        );
+    const save = (body: object) =>
+      request("/v1/mail/managed/profile", {
+        auth: "none",
+        body,
+        headers: { authorization: `Session ${token}` },
+        method: "PATCH",
+      });
+    expect((await save({ goal: "Inbox zero" })).status).toBe(200);
+    expect(await alex()).toEqual([]);
+    expect((await save({ setupComplete: true })).status).toBe(200);
+    expect(await alex()).toMatchObject([{ conversations: 2, replies: 2, replyMinutes: 10 }]);
+  });
+
   it("rejects HTTP work after runtime quiesce", async () => {
     const lifecycle = createRuntimeLifecycle();
     const drainingApp = createApp({
@@ -8569,7 +8681,7 @@ describe.sequential("ilo API", () => {
     });
   });
 
-  it("issues and rotates ilo MCP OAuth tokens with PKCE", async () => {
+  it("issues and rotates nohmi MCP OAuth tokens with PKCE", async () => {
     const userRegistration = await request("/v1/auth/register", {
       auth: "none",
       body: {

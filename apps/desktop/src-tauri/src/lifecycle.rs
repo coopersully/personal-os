@@ -3,12 +3,29 @@ use crate::{
     transport::{send, ApiRequest},
 };
 use serde_json::{json, Value};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_opener::OpenerExt;
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct StartupVisibility {
+    hidden_by_user: AtomicBool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn should_restore_startup_window(launched_at_login: Option<bool>, hidden_by_user: bool) -> bool {
+    launched_at_login == Some(false) && !hidden_by_user
+}
+
 pub fn show(app: &tauri::AppHandle) {
     #[cfg(target_os = "macos")]
     {
+        if let Some(visibility) = app.try_state::<StartupVisibility>() {
+            visibility.hidden_by_user.store(false, Ordering::Relaxed);
+        }
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         let _ = app.set_dock_visibility(true);
     }
@@ -24,10 +41,16 @@ pub fn hide(app: &tauri::AppHandle) {
     }
     #[cfg(target_os = "macos")]
     {
+        if let Some(visibility) = app.try_state::<StartupVisibility>() {
+            visibility.hidden_by_user.store(true, Ordering::Relaxed);
+        }
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
         let _ = app.set_dock_visibility(false);
     }
 }
+/// Canonical Settings pages the tray menu opens (`/settings?page=…`, NOH-158).
+pub const DESKTOP_SETTINGS_ROUTE: &str = "/settings?page=desktop";
+pub const RITUAL_SETTINGS_ROUTE: &str = "/settings?page=rituals";
 pub fn safe_route(path: &str) -> bool {
     if path.contains(['\\', '#', '\r', '\n']) || path.contains("..") {
         return false;
@@ -52,7 +75,7 @@ pub async fn forward(app: &tauri::AppHandle, value: Value) {
     let _ = app.emit("desktop-action", ());
 }
 pub fn deep_link(app: &tauri::AppHandle, url: url::Url) {
-    if url.scheme() != "ilo" || !url.username().is_empty() || url.password().is_some() {
+    if url.scheme() != "nohmi" || !url.username().is_empty() || url.password().is_some() {
         return;
     }
     let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
@@ -209,6 +232,9 @@ fn menu_starts_interaction(id: &str) -> bool {
     matches!(id, "open" | "settings" | "ritual" | "quick")
 }
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "macos")]
+    app.manage(StartupVisibility::default());
+
     use tauri::{
         menu::{Menu, MenuItem},
         tray::TrayIconBuilder,
@@ -238,7 +264,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     tauri::async_runtime::spawn(async move {
                         forward(
                             &app,
-                            json!({"action":"open","path":"/settings?section=desktop"}),
+                            json!({"action":"open","path":DESKTOP_SETTINGS_ROUTE}),
                         )
                         .await;
                     });
@@ -249,7 +275,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                             show(&app);
                             forward(
                                 &app,
-                                json!({"action":"open","path":"/settings?section=rituals"}),
+                                json!({"action":"open","path":RITUAL_SETTINGS_ROUTE}),
                             )
                             .await;
                         }
@@ -283,6 +309,15 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         app.set_menu(application_menu)?;
     }
     crate::native::initialize(app);
+    #[cfg(target_os = "macos")]
+    let launched_at_login = crate::native::launched_at_login();
+    #[cfg(not(target_os = "macos"))]
+    let launched_at_login = Some(false);
+    if launched_at_login == Some(true) {
+        hide(app);
+    } else {
+        show(app);
+    }
     let deep_app = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
@@ -299,10 +334,25 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     tauri::async_runtime::spawn(async move {
         crate::updates::wait_for_startup(&app).await;
         let settings = app.state::<DesktopState>().settings.lock().await.clone();
-        if let Err(error) =
-            crate::native::call(&app, json!({"op":"configure","settings":settings})).await
-        {
-            let _ = app.emit("desktop-native-error", error);
+        match crate::native::call(&app, json!({"op":"configure","settings":settings})).await {
+            Ok(_) => {
+                #[cfg(target_os = "macos")]
+                {
+                    let foreground_app = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let visibility = foreground_app.state::<StartupVisibility>();
+                        if should_restore_startup_window(
+                            launched_at_login,
+                            visibility.hidden_by_user.load(Ordering::Relaxed),
+                        ) {
+                            show(&foreground_app);
+                        }
+                    });
+                }
+            }
+            Err(error) => {
+                let _ = app.emit("desktop-native-error", error);
+            }
         }
         crate::coordinator::run(app).await;
     });
@@ -311,6 +361,28 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn main_starts_hidden_until_the_launch_mode_is_resolved() {
+        let config: Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+            .expect("valid desktop configuration");
+        let windows = config["app"]["windows"]
+            .as_array()
+            .expect("configured windows");
+        let main = windows
+            .iter()
+            .find(|window| window["label"] == "main")
+            .expect("main window");
+        assert_eq!(main["visible"], false);
+    }
+
+    #[test]
+    fn interactive_startup_raises_window_without_overriding_login_or_user_hide() {
+        assert!(should_restore_startup_window(Some(false), false));
+        assert!(!should_restore_startup_window(Some(true), false));
+        assert!(!should_restore_startup_window(Some(false), true));
+        assert!(!should_restore_startup_window(None, false));
+    }
+
     #[test]
     fn interactive_menu_actions_revoke_startup_install_authority() {
         for id in ["open", "settings", "ritual", "quick"] {
@@ -324,6 +396,14 @@ mod tests {
         assert!(safe_route("/calendar?day=2026-09-08"));
         for path in ["//evil.test", "/settings/../x", "/unknown", "/mail\\evil"] {
             assert!(!safe_route(path));
+        }
+    }
+    #[test]
+    fn tray_settings_routes_are_canonical_and_safe() {
+        for path in [DESKTOP_SETTINGS_ROUTE, RITUAL_SETTINGS_ROUTE] {
+            assert!(safe_route(path));
+            assert!(path.starts_with("/settings?page="));
+            assert!(!path.contains("section="));
         }
     }
 }

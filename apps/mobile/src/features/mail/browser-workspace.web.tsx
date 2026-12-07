@@ -1,25 +1,87 @@
+import { ApiClientError } from "@personal-os/api-client";
+import type { MailDestination } from "@personal-os/client-features/navigation";
 import { mailThreadSummarySchema } from "@personal-os/domain";
-import { useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
+import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { useQuery } from "@tanstack/react-query";
-import { ActivityIndicator, Text, View } from "react-native";
+import { type ReactNode, useEffect, useRef } from "react";
+import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
+import { toast } from "sonner-native";
+import { GlassButton } from "../../components/glass-button";
+import type { IconName } from "../../components/icons";
+import { useSettingsAccent } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
+import {
+  browserMailScope,
+  type MailFolder,
+  type MailLocationChange,
+  mailLocationWith,
+  originatingMailbox,
+  readMailLocation,
+  staleMailThread,
+} from "./browser-state";
 import { MailComposer } from "./composer";
-import { useMail, useMailAccounts } from "./data";
+import { leaveConversation } from "./composer-guard";
+import { useMail, useMailAccounts, useMailConversationLayout } from "./data";
 import { newStart } from "./draft-logic";
-import { inboxScope, type MailScope, mailboxLabel, sortMailboxes } from "./logic";
+import { MailFilterMenu } from "./filter-menu";
+import { InboxControls } from "./inbox-controls";
+import { mailboxLabel, sortMailboxes } from "./logic";
 import { MailboxesScreen } from "./mailboxes";
+import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 
+/** The views the address can name, in the iPhone conversation menu's words and icons. */
+const views = [
+  ["all", "All conversations", "inbox"],
+  ["unread", "Unread", "mail"],
+  ["starred", "Starred", "star"],
+  ["snoozed", "Snoozed", "clock"],
+  ["sent", "Sent", "send"],
+  ["drafts", "Drafts", "edit"],
+] as const satisfies readonly [MailDestination["scope"], string, IconName][];
+
+/** Narrower windows show the list or the reader, as the web reader does at 900px and below. */
+const splitMinimumWidth = 900;
+
+/**
+ * Mail in the browser (NOH-151). The address is the state: accounts, mailbox, list scope, search,
+ * the open conversation and the `layout=desktop` split view all read and write the shared Mail
+ * destination, so reload, back and links reopen the same view. A conversation opened from the
+ * list closes back to that list. The workspace header, sidebar and dock own the account, view,
+ * mailbox and search controls, so this page shows only the list and the reader.
+ */
 export function BrowserMailWorkspace() {
+  const { search } = useRendererLocation();
+  const navigate = useRendererNavigate();
+  const location = readMailLocation(search);
+  // The guard only routes readable addresses here; anything else goes to the default list.
+  const replacement = !location ? "/mail" : location.canonical ? null : location.href;
+  useEffect(() => {
+    if (replacement) navigate(replacement, { replace: true });
+  }, [replacement, navigate]);
+  return location ? <Workspace destination={location.destination} /> : null;
+}
+
+function Workspace({ destination }: { destination: MailDestination }) {
   const t = useTheme();
-  const { search } = useRendererLocation(),
-    navigate = useRendererNavigate();
+  const navigate = useRendererNavigate();
   const { api, owner } = useMail();
   const accounts = useMailAccounts();
-  const p = new URLSearchParams(search);
-  const accountIds = p.getAll("account");
-  const folderId = p.get("mailbox");
-  const threadId = p.get("thread");
+  const conversationLayout = useMailConversationLayout();
+  const { width } = useWindowDimensions();
+  const accent = useSettingsAccent("mail");
+  const { accounts: accountIds, mailbox: folderId, thread: threadId, scope } = destination;
+  // Whether the open conversation was pushed over its list in this view, so closing it goes back.
+  const pushed = useRef(false);
+  const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
+    const move = () => {
+      pushed.current = false;
+      navigate(mailLocationWith(destination, change), options);
+    };
+    // Leaving the open conversation would discard a reply written in it: ask that reply first.
+    if (change.thread !== undefined && change.thread !== threadId) leaveConversation(move);
+    else move();
+  };
   const selected = useQuery({
     queryKey: ["mail", owner, "selected-summary", threadId],
     enabled: !!owner && !!threadId,
@@ -27,123 +89,265 @@ export function BrowserMailWorkspace() {
     gcTime: 0,
     retry: false,
   });
-  const update = (changes: Record<string, string | null>) => {
-    const next = new URLSearchParams(search);
-    for (const [key, value] of Object.entries(changes)) {
-      next.delete(key);
-      if (value) next.set(key, value);
-    }
-    navigate(next.size ? `/mail?${next}` : "/mail");
-  };
-  const folders = (accounts.data ?? []).flatMap((a) =>
-    sortMailboxes(a.mailboxes).map((m) => ({ id: m.id, name: mailboxLabel(m), account: a })),
+  const failure = selected.error;
+  const stale = failure
+    ? staleMailThread(destination, failure instanceof ApiClientError ? failure.status : undefined)
+    : null;
+  const staleHref = stale?.href;
+  const staleNotice = stale?.notice;
+  useEffect(() => {
+    if (!staleHref) return;
+    // A conversation that went away (its last message removed) may still hold a reply: ask it
+    // before the reader unmounts, as any other way out of the conversation does.
+    leaveConversation(() => {
+      if (staleNotice) toast(staleNotice);
+      pushed.current = false;
+      navigate(staleHref, { replace: true });
+    });
+  }, [staleHref, staleNotice, navigate]);
+  const folders: MailFolder[] = (accounts.data ?? []).flatMap((account) =>
+    sortMailboxes(account.mailboxes).map((mailbox) => ({
+      id: mailbox.id,
+      name: mailboxLabel(mailbox),
+      accountId: account.accountId,
+      accountLabel: account.label,
+    })),
   );
-  const folder = folders.find((m) => m.id === folderId);
-  const view = p.get("view");
-  const scope: MailScope = folderId
-    ? {
-        kind: "mailbox",
-        mailboxId: folderId,
-        title: folder?.name ?? "Mailbox",
-        account: folder?.account.label ?? "",
-      }
-    : view === "snoozed" || view === "starred" || view === "sent"
-      ? { kind: view }
-      : p.get("unread") === "1"
-        ? { kind: "unread" }
-        : inboxScope;
-  const options = folders.filter(
-    (m) => !accountIds.length || accountIds.includes(m.account.accountId),
-  );
+  const folder = folders.find((candidate) => candidate.id === folderId);
+  const listScope = browserMailScope(destination, folder);
   const sender =
-    folder?.account.accountId ??
+    folder?.accountId ??
     (folderId
       ? undefined
-      : accounts.data?.find((a) => !accountIds.length || accountIds.includes(a.accountId))
-          ?.accountId);
-  return (
-    <View style={{ flex: 1, minHeight: 0, backgroundColor: t.canvas }}>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-        <label className="sr-only" htmlFor="expo-mail-folder">
-          Mailbox folder
-        </label>
-        <select
-          id="expo-mail-folder"
-          className="max-w-full rounded-md border bg-background p-2 text-sm"
-          value={folderId ?? (view === "drafts" ? "drafts" : scope.kind)}
-          onChange={(e) =>
-            update({
-              mailbox: options.some((m) => m.id === e.target.value) ? e.target.value : null,
-              view: ["snoozed", "starred", "sent", "drafts"].includes(e.target.value)
-                ? e.target.value
-                : null,
-              unread: e.target.value === "unread" ? "1" : null,
-              thread: null,
-            })
-          }
-        >
-          <option value="inbox">All inboxes</option>
-          <option value="unread">Unread</option>
-          <option value="starred">Starred</option>
-          <option value="snoozed">Snoozed</option>
-          <option value="sent">Sent</option>
-          <option value="drafts">Drafts</option>
-          {options.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.account.label} · {m.name}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="ml-auto min-h-10 px-2 text-sm text-muted-foreground"
-          onClick={() => update({ layout: "desktop" })}
-        >
-          Desktop layout
-        </button>
-      </div>
-      {threadId && selected.isPending && (
-        <ActivityIndicator accessibilityLabel="Opening conversation" />
-      )}
-      {threadId && selected.isError && (
-        <View style={{ paddingHorizontal: spacing.page }}>
-          <Text style={{ color: t.secondary }}>Conversation unavailable.</Text>
-          <button type="button" onClick={() => update({ thread: null })}>
-            Return to mailbox
-          </button>
-        </View>
-      )}
-      {view === "drafts" ? (
-        <>
-          {sender && (
-            <button
-              type="button"
-              className="self-end min-h-10 px-4 text-sm"
-              onClick={() => update({ compose: "new" })}
-            >
-              New message
-            </button>
-          )}
-          <MailboxesScreen draftsOnly accountIds={accountIds} search={p.get("q") ?? ""} />
-          {sender && p.get("compose") === "new" && (
-            <MailComposer start={newStart(sender)} close={() => update({ compose: null })} />
-          )}
-        </>
-      ) : (
-        <MailThreadList
-          key={[scope.kind, folderId, ...accountIds].join("/")}
-          scope={scope}
-          browser={{
-            query: p.get("q") ?? "",
-            accountIds,
-            thread: selected.data ?? null,
-            open: (thread) => update({ thread }),
-            writing: p.get("compose") === "new",
-            compose: (open) => update({ compose: open ? "new" : null }),
-            sender,
-          }}
+      : accounts.data?.find(
+          (account) => !accountIds.length || accountIds.includes(account.accountId),
+        )?.accountId);
+  // The address can ask for the split view; otherwise a wide window follows the account's
+  // conversation layout, which defaults to the reader beside the list, as the web reader does.
+  const split =
+    destination.layout === "desktop" ||
+    (width > splitMinimumWidth && conversationLayout === "split");
+  // The iPhone inbox's one filter line: which conversations, across which inboxes. A choice
+  // writes the address, so it survives reload and back like every other Mail control.
+  const allAccounts = accounts.data ?? [];
+  const chosen = allAccounts.filter(
+    (account) => !accountIds.length || accountIds.includes(account.accountId),
+  );
+  const every = !accountIds.length || chosen.length === allAccounts.length;
+  const inboxTitle = every
+    ? "all inboxes"
+    : chosen.length === 1 && chosen[0]
+      ? chosen[0].label
+      : `${chosen.length} inboxes`;
+  const chooseAccounts = (next: string[]) => {
+    const kept = next.length === allAccounts.length ? [] : next;
+    const keepsFolder = !folder || !kept.length || kept.includes(folder.accountId);
+    go({ accounts: kept, thread: null, ...(keepsFolder ? {} : { mailbox: null }) });
+  };
+  const filters: ReactNode = (
+    <View
+      style={{
+        flex: 1,
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        columnGap: 4,
+      }}
+    >
+      <MailFilterMenu
+        title={
+          folder && scope !== "drafts" ? folder.name : (views.find(([v]) => v === scope)?.[1] ?? "")
+        }
+        choices={views.map(([value, name, icon]) => ({
+          id: value,
+          name,
+          icon,
+          checked: scope === value && (!folder || scope === "drafts"),
+          toggle: () => go({ scope: value, mailbox: null, thread: null }),
+        }))}
+      />
+      {/* "across all inboxes" is one phrase: a narrow list wraps before it, never inside it. */}
+      <View
+        style={{
+          flexShrink: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          columnGap: 4,
+        }}
+      >
+        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: t.secondary }}>
+          {chosen.length === 1 && !every ? "in" : "across"}
+        </Text>
+        <MailFilterMenu
+          accounts
+          title={inboxTitle}
+          choices={[
+            {
+              id: "all-inboxes",
+              icon: "inbox",
+              name: "All inboxes",
+              checked: every,
+              toggle: () => chooseAccounts([]),
+            },
+            ...allAccounts.map((account) => {
+              const checked = every || accountIds.includes(account.accountId);
+              const current = every ? allAccounts.map((a) => a.accountId) : [...accountIds];
+              return {
+                id: account.accountId,
+                icon: "profile" as const,
+                name: account.label,
+                checked,
+                // The address cannot name no inbox, so the last chosen one stays.
+                toggle: () =>
+                  checked
+                    ? current.length > 1 &&
+                      chooseAccounts(current.filter((id) => id !== account.accountId))
+                    : chooseAccounts([...current, account.accountId]),
+              };
+            }),
+          ]}
         />
-      )}
+      </View>
     </View>
+  );
+  // The shell publishes where floating actions clear its phone tab bar.
+  const composeAction = (
+    <div
+      style={{
+        position: "absolute",
+        right: 20,
+        bottom: "var(--floating-action-bottom, 16px)",
+        zIndex: 1,
+      }}
+    >
+      <GlassButton
+        size="floating"
+        label="New message"
+        icon="add"
+        tint={accent}
+        onPress={() => go({ compose: "new" })}
+      />
+    </div>
+  );
+  const replyEnds = destination.compose === "reply" ? { compose: null } : {};
+  const open = (thread: string | null) => {
+    if (!thread) return close();
+    if (thread === threadId) return;
+    leaveConversation(() => {
+      const replace = !!threadId;
+      // A reply belongs to the conversation it was opened in.
+      navigate(mailLocationWith(destination, { thread, ...replyEnds }), { replace });
+      if (!replace) pushed.current = true;
+    });
+  };
+  const close = () => leaveConversation(closeConversation);
+  const closeConversation = () => {
+    const history = (globalThis as { history?: { back(): void } }).history;
+    if (pushed.current && history) {
+      pushed.current = false;
+      history.back();
+      return;
+    }
+    navigate(originatingMailbox(destination), { replace: true });
+  };
+  return (
+    <InboxControls.Provider value={{ accountIds: undefined, title: inboxTitle, heading: filters }}>
+      <View style={{ flex: 1, minHeight: 0, backgroundColor: t.canvas }}>
+        {threadId && selected.isPending && (
+          <ActivityIndicator accessibilityLabel="Opening conversation" />
+        )}
+        {threadId && selected.isError && (
+          <View style={{ paddingHorizontal: spacing.page, gap: spacing.xs }}>
+            <Text style={{ color: t.secondary }}>
+              {stale ? (staleNotice ?? "Conversation unavailable.") : "Conversation unavailable."}
+            </Text>
+            {!stale && (
+              <button type="button" onClick={() => void selected.refetch()}>
+                Try again
+              </button>
+            )}
+            <button type="button" onClick={close}>
+              Return to mailbox
+            </button>
+          </View>
+        )}
+        {scope === "drafts" ? (
+          <>
+            {/* The web reader keeps a conversation open beside the drafts list; the split view
+              puts them side by side, as the conversation list does. */}
+            <View
+              accessibilityLabel="Drafts"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                flexDirection: split && selected.data ? "row" : "column",
+              }}
+            >
+              <View style={split && selected.data ? { flex: 1, minWidth: 0 } : undefined}>
+                <View
+                  style={{ minHeight: 44, paddingHorizontal: spacing.page, flexDirection: "row" }}
+                >
+                  {filters}
+                </View>
+                <MailboxesScreen
+                  draftsOnly
+                  accountIds={[...accountIds]}
+                  search={destination.q ?? ""}
+                />
+              </View>
+              {selected.data && (
+                <View style={split ? { flex: 2, minWidth: 0 } : undefined}>
+                  <MailReader
+                    key={selected.data.id}
+                    thread={selected.data}
+                    compose
+                    replying={{
+                      open: destination.compose === "reply",
+                      set: (replying) => go({ compose: replying ? "reply" : null }),
+                    }}
+                    inline
+                    close={close}
+                  />
+                </View>
+              )}
+            </View>
+            {sender && destination.compose !== "new" && composeAction}
+            {sender && destination.compose === "new" && (
+              <MailComposer start={newStart(sender)} close={() => go({ compose: null })} />
+            )}
+          </>
+        ) : (
+          <MailThreadList
+            key={[
+              listScope.kind,
+              folderId,
+              listScope.kind === "mailbox" && listScope.filter,
+              ...accountIds,
+            ].join("/")}
+            scope={listScope}
+            browser={{
+              query: destination.q ?? "",
+              accountIds: [...accountIds],
+              thread: selected.data ?? null,
+              open,
+              step: (thread) =>
+                leaveConversation(() =>
+                  navigate(mailLocationWith(destination, { thread, ...replyEnds }), {
+                    replace: true,
+                  }),
+                ),
+              writing: destination.compose === "new",
+              compose: (writing) => go({ compose: writing ? "new" : null }),
+              replying: destination.compose === "reply",
+              reply: (replying) => go({ compose: replying ? "reply" : null }),
+              sender,
+              split,
+              composeAction,
+            }}
+          />
+        )}
+      </View>
+    </InboxControls.Provider>
   );
 }

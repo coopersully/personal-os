@@ -33,7 +33,7 @@ trigger icon; selection accessories sit at the trailing end. Use the same glyph'
 solid states with workspace color for highlighted/selected identities. Unselected glyphs stay
 neutral. Prefer system interaction behavior wherever available.
 
-Workspace changes communicate a vertical relationship; pages within a workspace communicate a
+Switching workspaces replaces the workspace root. A horizontal back swipe never moves from one workspace to another. Workspace changes communicate a vertical relationship; pages within a workspace communicate a
 horizontal relationship. Animate contents inside stable search/body/tab-bar bounds, not the
 entire shell flying away. Keep transitions brief and responsive to rapid selection; interrupt
 rather than queue them. Respect Reduce Motion, avoid loading flashes and keep existing content
@@ -775,25 +775,88 @@ silent and is taken again at the next chance.
 
 Finance setup is a screen of its own, `/finance-setup`, reached from the "Finish Finance setup" row
 at the top of Overview. The row appears only when a server read of the onboarding says it is not
-complete. While that read is pending or has failed the row is absent and nothing is raised, and setup
-never redirects or blocks the rest of Finance.
+complete. While that read is pending or has failed the row is absent and nothing is raised. The
+first time Finances opens in an app session with setup unfinished, no legacy access and a bank
+linked (source usable, syncing or awaiting ownership), setup opens on its own once; it is always
+skippable with Finish later and never blocks the rest of Finance.
 
-The screen has three parts. The review lists each setup question with Answered (offered only when a
-saved answer exists, which is shown under the row as "Saved answer"), None (only when the question
-allows it) and Not sure, a switch for having reviewed display preferences, and an Automation choice
-of Later or Set up automation now. Save review stores the answers that were reviewed and leaves the
-rest. Finish setup is enabled only when the draft has been saved and the server's readiness has no
-blocker; each blocker is a line of the same copy the web review uses. Setup shows as finished only
-when the server's snapshot has a completion time, and a completion response without one says setup
-is still pending. While the choice is Set up automation now and setup is not complete, a Finance
-automations row opens the automations screen.
+Unfinished setup is a guided flow on the shared setup-tour page, in Finances mint and green. It
+uses only synced accounts and asks yes/no questions with nohmi's answer filled in; a fix edits a
+found value and never creates one from nothing. The steps, each skipped when there is nothing to
+ask, are:
 
-Both writes carry the snapshot's revision and an idempotency key made for that request (operation,
-revision and payload) and kept while the outcome is unknown. A 409 reads the review again and says it
-changed elsewhere. A confirmed rejection gives the server's reason and leaves the draft editable. An
-unknown outcome (no answer, 408 or a server error) locks both writes until Reload setup review
-succeeds; a failed reload keeps the draft and the lock. A background refetch never replaces unsaved
-choices, and a clean review takes a newer snapshot but never an older revision.
+1. Connect your accounts, only when nothing is synced. Two plain promises lead: nohmi never sees
+   the bank login (the person signs in on Plaid's screen) and nohmi can't move money (it has no
+   way to pay, transfer or withdraw). A quiet link opens the Finances chapter of the web guide
+   (`/docs/finances/`). Connect accounts runs Plaid Link.
+2. Your accounts: every synced account with its bank logo (Plaid branding, else initials), name,
+   plain kind ("Bank account · checking", "Credit card", "Vault") and balance. Vaults sit indented
+   under the account they live in. Check each one walks every account whose role isn't confirmed
+   or whose ownership is unknown, fixed for the visit so confirming one doesn't move the list.
+3. One account at a time, nohmi's guess preselected: a single "What is it?" (Checking, Savings,
+   Credit card, Retirement, Investing, Loan, or A vault inside another account). A vault reveals
+   "Inside which account?", guessed as the only checking on the same bank connection. A card asks
+   "What's this card for?" with one category or A mix. Charges are still sorted by what they are; a charge that doesn't fit the card's purpose is raised as a question, never re-sorted (see [card purpose questions](../product/finance-review-backlog.md#card-purpose-questions)). "This money is yours" includes the account
+   in planning and net worth, and records individual ownership when it was unknown; Shared with
+   someone? opens the account to set a share. Notes for nohmi take tap-to-add suggestions or free
+   text. Going on saves through `PATCH /v1/finances/accounts/:id` (`role`, `parentAccountId`,
+   `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
+   field it touched. A confirmed role sets the account's kind and overrides the provider subtype
+   in the draft.
+4. About you, only when nohmi doesn't yet know where the person lives, who their money supports
+   or their home: Where you live comes from the phone's home location and can be edited; Who your
+   money supports is Just me, Me and a partner, or A family (which asks how many people);
+   Your home is Rent, Own or Live with family. Pay, bills and balances come from accounts, so it
+   doesn't ask them. Each answer can be skipped. Continue writes the location and household to the
+   financial profile (`PATCH /v1/finances/profile`) and the home to the payroll profile
+   (`PUT /v1/finances/profile`), in one Sonner toast with a ten-second Undo that restores both.
+5. Goals, only when there are none: "What are you saving for?" with Emergency fund, Pay off debt,
+   Retirement, A home, A big trip, A car, A wedding and Add your own. Each pick needs an amount and
+   takes an optional date; Save goals creates each through `POST /v1/finances/goals`, and Undo
+   removes them. A linked retirement account is noted so nohmi doesn't suggest saving twice. After
+   a partial failure, saving again adds only the goals not yet added.
+6. Keep in mind, only when there are no notes yet: tap-to-add suggestions and free text, saved as
+   financial-profile notes that planning and the agent read. Undo restores the earlier notes.
+
+   These three pages carry "Reading your history · N of 12 months" while the bank syncs, or "Your
+   history · N of 12 months" once it is done, from the draft's `history.months`: the whole months
+   between the earliest synced transaction and today, up to a year. Which of them appear is fixed
+   when setup opens, so answering one doesn't remove it from the steps.
+7. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
+   synced checking balance less bills expected before the next regular payday. Only checking counts
+   as spending money. Savings, money market, CD, HSA and bank vaults (Plaid "cash management" on a
+   connection that also has checking) are reserves. A cash management account with no checking on
+   its connection is counted and shown as an assumption; a cash account of unknown type is left out
+   and shown. Each assumption has Change, which opens the account. When there is no regular payday,
+   no checking balance, no account nohmi can tell is spent from, or more than one currency, it says
+   "Can't tell yet" and why.
+   It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
+   right, skip saves nohmi's answers as they are and goes to the plan.
+8. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
+   Yes, my pay or Not pay, and Fix amount or day.
+9. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+10. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
+   saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
+11. Your plan: Period Monthly (the only period plans support), flexible spending from the average
+   of up to three full months (fixable), and the Balanced style: bills first, then flexible
+   spending, the rest as a buffer. Approve creates and approves that monthly plan. Without steady
+   pay or a full month of spending, or when bills and spending exceed pay, Approve stays disabled
+   and the page says why. An existing plan is kept as it is.
+12. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
+   iOS asks for permission.
+
+Finishing records any unanswered setup question as not known, marks display preferences reviewed
+with automation Later, and completes onboarding. Only the server's completion time opens the
+completion screen: a Finances-green page with a check mark, a short aura animation (none under
+Reduce Motion) and a success haptic, "Finances is set up", the draft's verdict line and chips for
+what was confirmed. Go to Finances opens the workspace; Set up an agent opens Finance automations,
+the optional second part. Household size and location are not setup questions.
+
+Every write uses one Sonner toast from loading to its confirmed outcome and keeps its idempotency
+key while the outcome is unknown. A 409 on the confirm reloads the draft and returns to it. A
+blocker reported after saving answers is a toast naming what to fix, and completion is not shown.
+
+Finished setup keeps the screen's budget and record upkeep below.
 
 Budget offers Prepare budget when no plan exists, which prepares a draft from what has been
 recorded, and Open budget once one does. It says unknown amounts stay unknown and that approval is
@@ -1192,9 +1255,9 @@ again.
 
 Mailboxes lists nohmi's unsent drafts, including ones an agent prepared, with Needs review or Sending beside a draft whose send is not settled. Inbox and mailbox lists offer New message, and a loaded conversation opened from Mail offers Reply and Forward; the conversation opened from Today offers neither. A reply stays in its conversation and goes to the sender, their reply address, or the other party when the latest message is the person's own. A forward is a new message carrying the latest message's text. Messages are plain text, and attachments cannot be added or forwarded because the draft API has no attachment field.
 
-The composer is a full-screen sheet, so a swipe cannot dismiss typed text; Close asks before discarding anything not yet saved. Draft text is held only while a screen shows it, like an open conversation. Save draft creates or updates the draft against the revision it opened with. A draft that changed elsewhere is not overwritten: the toast says so and the typed text stays. A create the API never confirmed may have landed, so the next save reads the drafts first and never adopts a draft for it, because the API gives a create no identity: if a draft that did not exist before now holds exactly this text, nothing is written and the toast sends the person to Drafts to open it; text that has changed since is saved as a new draft, which can leave the interrupted copy in Drafts; if the drafts cannot be read, nothing is written. An interrupted update is treated the same way. A recipient name that holds a comma or semicolon is quoted so it stays one recipient.
+One shared composer writes new messages, replies, forwards and saved drafts (NOH-153). On iPhone it is a native page sheet that a swipe closes only while nothing typed is unsaved and no write is running; otherwise Close asks before discarding anything not yet saved. In the browser it is an inline region (`role="dialog"`, named for what it writes) beside the list or conversation, not an overlay. While it is open the reader's `j`/`k`/Escape keys are held wherever focus is, so a key never moves to another conversation and discards the message; Escape asks the composer to close instead. Opening it moves focus to its first empty field and closing returns focus to the control that had it; the region traps nothing. Opening, stepping to or closing another conversation asks a composer written in the open one first, exactly as Close does, and browser Back that drops `compose=reply` closes that reply the same way; a forward or reply all opened locally is left alone. In the browser a reply lives in the address (`compose=reply` beside `thread`), so reload and back reopen it; leaving that conversation ends it. A new message (`compose=new`) may sit beside an open conversation. Draft text is held only while a screen shows it, like an open conversation. Save draft creates or updates the draft against the revision it opened with. Every create carries the API's create identity (`clientRequestId`); a create the API never confirmed is replayed with that identity and its original text, so the API answers with the draft the first request made (or makes it now) and never a second one; text typed since is then saved onto that draft, and if that save fails the composer keeps editing the settled draft, so a later save never creates another. A replay that answers with text other than what this device asked for means another device changed the draft after the create: that is a conflict like any other, so nothing is written over a revision this device never saw. No draft list is searched to guess which draft a create made. A draft that changed on another device is not overwritten: the toast says so, the typed text stays, and the newer revision becomes the one the next save is made against, so saving again is the decision to replace it and Close still asks first. A draft that was sent from another device in the meantime is shown locked instead. An interrupted update reads its draft back by id before writing again. A recipient name that holds a comma or semicolon is quoted so it stays one recipient. A draft saved on the iPhone opens in the browser's Drafts at the revision the API holds, and vice versa.
 
-Sending takes two deliberate steps. Review and send saves the draft and shows the saved record back: sender, recipients, subject and message. Only Send message on that review sends it, at the revision reviewed; a second tap while one is in flight does nothing. A send is called sent only when the API confirms it. After any failure the draft is read again and its record decides: recorded as sent is reported as sent; a refusal the API vouches for (a 4xx other than 408 without `partialEffect`, or `retrySafe`) with the draft still unsent returns to the draft and says it was not sent; everything else is unconfirmed, including an unsent record after a lost connection, because that request may still reach the provider. An unconfirmed message locks: it shows the message read-only with Check again, which reads the draft's record and sends nothing, and, once the API marks it for review, It was sent and It was not sent, which record what the person found in Sent mail. A draft is marked on the device before its send leaves and unmarked only by a confirmed outcome or a successful check, so neither reopening the draft nor restarting the app lifts the lock; only draft ids are stored, never message text. Stored marks are read back before any mark is written, from every composer entry point, so a write never replaces marks the app has not yet seen. If the mark cannot be stored, nothing is sent; if stored marks cannot be read, drafts stay closed behind Load drafts until they can. When a check finds the draft recorded as unsent, the draft is saved again unchanged before it unlocks: that moves its revision on, so the API refuses an interrupted request that had not yet claimed the draft. It does not stop a send the API had already claimed: if the provider call outlives the API's claim timeout and the person records It was not sent, that message can still be delivered afterwards and a resend would duplicate it. Looking in Sent mail can show a delivery that has already happened; it cannot rule out one that happens afterwards. Closing that gap needs an API change. When the record reads unsent but that save is refused (a disconnected account, a deleted conversation), the locked message also offers Discard draft, which warns that the message may already have been sent, sends nothing and ends the lock once the API confirms the draft is gone. A check that finds the draft no longer exists ends the lock and closes the message. A draft whose earlier send is still unconfirmed is never sent again, even if device storage fails, and marks are written one at a time so a slow earlier write cannot replace a later mark. A sent reply re-reads its open conversation. Nothing is ever sent again automatically, and a locked message offers no send. Each action reports through one Sonner toast and no action-result copy is rendered in the composer; the locked note states the draft's recorded state.
+Sending takes two deliberate steps. Review and send saves the draft and shows the saved record back: sender, recipients, subject and message. Only Send message on that review sends it, at the revision reviewed; a second tap while one is in flight does nothing. A send is called sent only when the API confirms it. After any failure the draft is read again and its record decides: recorded as sent is reported as sent; a refusal the API vouches for (a 4xx other than 408 without `partialEffect`, or `retrySafe`) with the draft still unsent returns to the draft and says it was not sent; everything else is unconfirmed, including an unsent record after a lost connection, because that request may still reach the provider. An unconfirmed message locks: it shows the message read-only with Check again, which reads the draft's record and sends nothing, and, once the API marks it for review, It was sent and It was not sent, which record what the person found in Sent mail. A draft is marked on the device before its send leaves and unmarked only by a confirmed outcome or a successful check, so neither reopening the draft nor restarting the app lifts the lock; only draft ids are stored, never message text. Stored marks are read back before any mark is written, from every composer entry point, so a write never replaces marks the app has not yet seen. If the mark cannot be stored, nothing is sent; if stored marks cannot be read, drafts stay closed behind Load drafts until they can. When a check finds the draft recorded as unsent, the draft is saved again unchanged before it unlocks: that moves its revision on, so the API refuses an interrupted request that had not yet claimed the draft. It does not stop a send the API had already claimed: if the provider call outlives the API's claim timeout and the person records It was not sent, that message can still be delivered afterwards and a resend would duplicate it. Looking in Sent mail can show a delivery that has already happened; it cannot rule out one that happens afterwards. The API narrows that gap: when the earlier call is accepted after the person recorded It was not sent, the API records the draft as sent, and for ten minutes from that earlier claim it refuses a resend as a conflict without `partialEffect` that names `earlier_send_may_still_complete` and `retryAfter`. Nothing was sent by that refused request. When the record reads unsent but that save is refused (a disconnected account, a deleted conversation), the locked message also offers Discard draft, which warns that the message may already have been sent, sends nothing and ends the lock once the API confirms the draft is gone. A check that finds the draft no longer exists ends the lock and closes the message. A draft whose earlier send is still unconfirmed is never sent again, even if device storage fails, and marks are written one at a time so a slow earlier write cannot replace a later mark. A sent reply re-reads its open conversation. Nothing is ever sent again automatically, and a locked message offers no send. Each action reports through one Sonner toast and no action-result copy is rendered in the composer; the locked note states the draft's recorded state.
 
 ### Transparent sticky workspace search
 

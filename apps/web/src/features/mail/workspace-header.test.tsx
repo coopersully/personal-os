@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -15,12 +16,16 @@ it("changes mailbox scope without dropping account or search filters and clears 
       </>
     );
   }
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  client.setQueryData(["managed-mail-hosts"], { schedules: [] });
   render(
-    <MemoryRouter
-      initialEntries={["/mail?account=personal&account=work&q=receipt&thread=old&mailbox=custom"]}
-    >
-      <Header />
-    </MemoryRouter>,
+    <QueryClientProvider client={client}>
+      <MemoryRouter
+        initialEntries={["/mail?account=personal&account=work&q=receipt&thread=old&mailbox=custom"]}
+      >
+        <Header />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Mail view: Mailbox" }));

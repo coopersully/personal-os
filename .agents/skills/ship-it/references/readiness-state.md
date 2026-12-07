@@ -63,8 +63,8 @@ requires source references but does not authenticate their contents; inspect eac
     "verified": true,
     "paginationComplete": true,
     "project": "Nohmi",
-    "directIssueKeys": ["COO-123"],
-    "workMapIssueKeys": ["COO-123"],
+    "directIssueKeys": ["NOH-123"],
+    "workMapIssueKeys": ["NOH-123"],
     "structuredBacklinksComplete": true,
     "statusesCompatible": true
   },
@@ -154,7 +154,7 @@ matrix stage. The Node row remains `Node quality`, which needs every `Node tests
 jobs for each of `desktop-chromium` and `mobile-chromium`. Require every matrix member and never reuse a job across
 stages or fill multiple rows with a shared aggregate. These names must also appear in expected required/selected checks
 with their provider IDs. The evaluator independently requires the current canonical Node/repository/lint names, all eight
-browser members and both native jobs plus classification/Terraform/source aggregate. Removing a
+browser members and both native jobs plus classification and source aggregate. Removing a
 member from both the submitted coverage map and selected inventory cannot establish equivalence.
 Set `localOnlyComplete` only after any additional native/platform or
 issue-specific requirements pass. Record each attempted local failure in `localFailures` with

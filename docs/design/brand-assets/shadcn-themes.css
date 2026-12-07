@@ -1,0 +1,87 @@
+/* Apply data-nohmi-theme="light", "mid", or "dark" to a theme root.
+   Import after your base shadcn tokens. These values are complete CSS colors. */
+[data-nohmi-theme] {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --ui-muted: var(--muted);
+  --control-hover-background: var(--accent);
+  --selection: var(--accent);
+  --selection-foreground: var(--accent-foreground);
+  --sidebar: var(--muted);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+[data-nohmi-theme="light"] {
+  color-scheme: light;
+  --background: #f6f5f1;
+  --foreground: #222321;
+  --card: #fffefa;
+  --primary: #262725;
+  --primary-foreground: #fafaf7;
+  --muted: #eae9e3;
+  --muted-foreground: #54564e;
+  --accent: #dddfd7;
+  --border: #d2d2c9;
+  --input: #81847a;
+  --ring: #535c4f;
+  --destructive: #a03932;
+  --destructive-foreground: #ffffff;
+  --chart-1: #416357;
+  --chart-2: #82533c;
+  --chart-3: #516483;
+  --chart-4: #7a5675;
+  --chart-5: #766427;
+}
+[data-nohmi-theme="mid"] {
+  color-scheme: dark;
+  --background: #3f3f3f;
+  --foreground: #f2f2f3;
+  --card: #464646;
+  --popover: #4f4f50;
+  --sidebar: #464646;
+  --primary: #eeeeef;
+  --primary-foreground: #393939;
+  --muted: #4a4a4b;
+  --muted-foreground: #ceced1;
+  --accent: #545456;
+  --border: #5c5c5e;
+  --input: #919196;
+  --ring: #b6bdff;
+  --destructive: #ffa8b1;
+  --destructive-foreground: #392126;
+  --chart-1: #bdc6ff;
+  --chart-2: #f0bb98;
+  --chart-3: #a9d6bc;
+  --chart-4: #dfb6dc;
+  --chart-5: #e3d399;
+}
+[data-nohmi-theme="dark"] {
+  color-scheme: dark;
+  --background: #20211f;
+  --foreground: #f0efe9;
+  --card: #292b28;
+  --primary: #e9e9e2;
+  --primary-foreground: #232521;
+  --muted: #353731;
+  --muted-foreground: #b9bcb0;
+  --accent: #44483e;
+  --border: #4a4c44;
+  --input: #84887b;
+  --ring: #b6c4ac;
+  --destructive: #f39e91;
+  --destructive-foreground: #30201e;
+  --chart-1: #a5c6ad;
+  --chart-2: #e2ad8b;
+  --chart-3: #a7bde1;
+  --chart-4: #d0a8ca;
+  --chart-5: #d4c079;
+}

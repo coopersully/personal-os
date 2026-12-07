@@ -1,15 +1,33 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { type MailThreadSummary, mailThreadSummarySchema } from "@personal-os/domain";
+import { MAIL_MESSAGE_RESOURCE, resourceQueryMeta } from "@personal-os/client-features/query";
+import {
+  getDefaultWorkspacePreferences,
+  type MailThreadSummary,
+  mailThreadSummarySchema,
+} from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
-import { MAIL_PAGE_SIZE, type MailScope, nextMailPage, planningZone, scopeTarget } from "./logic";
+import { useSettingsResource } from "../settings/data";
+import {
+  MAIL_PAGE_SIZE,
+  type MailScope,
+  mailboxFilterQuery,
+  nextMailPage,
+  planningZone,
+  scopeTarget,
+} from "./logic";
 
 /** Mail reads own their feedback, so the shared read-error toast stays out of the way. */
 const meta = { scopedReadFeedback: true };
+/**
+ * Message bodies, recipients and findings that quote them declare the shared memory-only
+ * policy, so no persister writes them and nothing keeps them once the reader closes.
+ */
+export const messageMeta = { ...meta, ...resourceQueryMeta(MAIL_MESSAGE_RESOURCE) };
 
 /** One read settles and throws when it failed, so pull-to-refresh can report it once. */
 export async function confirmMailRead(read: Promise<{ isError: boolean }>) {
@@ -24,7 +42,10 @@ export async function retryMailRead(read: () => Promise<{ isError: boolean }>) {
     await confirmMailRead(read());
     toast.success("Mail loaded", { id });
   } catch {
-    toast.error("Couldn’t load mail. Check your connection and try again.", { id });
+    toast.error("Couldn’t load mail.", {
+      id,
+      action: { label: "Retry", onClick: () => void retryMailRead(read) },
+    });
   }
 }
 
@@ -38,11 +59,30 @@ export function useMail() {
   };
 }
 
+export function useMailUpkeep(poll = false) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "managed-hosts"],
+    queryFn: () => api.getManagedMailHostSetup(),
+    enabled: !!owner,
+    refetchInterval: poll ? 5000 : false,
+    meta: { scopedReadFeedback: true },
+  });
+}
+
 /**
  * Body-free thread summaries for one scope. Search runs on the server so it covers mail that has
  * not been paged in; typing is debounced and each search keeps its own pages.
  */
-export function useMailThreads(scope: MailScope, search: string, accountIds: string[] = []) {
+export function useMailThreads(
+  scope: MailScope,
+  search: string,
+  accountIds: string[] = [],
+  enabled = true,
+  listId?: string,
+  /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
+  rules?: "sorted" | "filed",
+) {
   const { api, owner } = useMail();
   const typed = search.trim();
   const [query, setQuery] = useState(typed);
@@ -58,23 +98,44 @@ export function useMailThreads(scope: MailScope, search: string, accountIds: str
       "summaries",
       target,
       query,
-      ...(accountIds.length ? [accountIds] : []),
+      ...(accountIds.length || !enabled ? [accountIds] : []),
+      ...(listId ? [{ listId }] : []),
+      ...(rules ? [{ rules }] : []),
+      ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
+      ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
     meta,
-    enabled: !!owner,
+    enabled: !!owner && enabled,
     initialPageParam: undefined as ReturnType<typeof nextMailPage>,
-    queryFn: ({ pageParam }) =>
-      api.listMailThreadSummaries({
+    queryFn: async ({ pageParam }) => {
+      const pagination = {
+        limit: MAIL_PAGE_SIZE,
+        ...(listId ? { listId } : {}),
+        ...(rules ? { rules } : {}),
+        ...(query ? { query } : {}),
+        ...pageParam,
+      };
+      if (scope.kind === "scheduled") {
+        const pages = await Promise.all(
+          scope.mailboxIds.map((mailboxId) =>
+            api.listMailThreadSummaries({ mailboxId, ...pagination }),
+          ),
+        );
+        // Each mailbox uses the same descending (time, id) cursor. Keep one combined page.
+        return [...new Map(pages.flat().map((row) => [row.id, row])).values()]
+          .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id.localeCompare(a.id))
+          .slice(0, MAIL_PAGE_SIZE);
+      }
+      return api.listMailThreadSummaries({
         ...(scope.kind === "mailbox"
-          ? { mailboxId: scope.mailboxId }
-          : scope.kind === "inbox" || scope.kind === "sent"
+          ? { mailboxId: scope.mailboxId, ...mailboxFilterQuery(scope.filter) }
+          : scope.kind !== "starred" && scope.kind !== "snoozed" && scope.kind !== "unread"
             ? { mailboxRole: scope.kind }
             : { [scope.kind]: true }),
         ...(accountIds.length && scope.kind !== "mailbox" ? { accountIds } : {}),
-        limit: MAIL_PAGE_SIZE,
-        ...(query ? { query } : {}),
-        ...pageParam,
-      }),
+        ...pagination,
+      });
+    },
     getNextPageParam: nextMailPage,
   });
   // Covers the typing pause and the server read, so a search never looks idle while in flight.
@@ -102,22 +163,11 @@ export function useMailMessages(threadId: string) {
   const { api, owner } = useMail();
   return useQuery({
     queryKey: ["mail", owner, "messages", threadId],
-    meta,
+    meta: messageMeta,
     enabled: !!owner,
-    queryFn: () => api.listMailMessages(threadId),
-    gcTime: 0,
-    staleTime: 0,
-  });
-}
-
-/** Open Mail attention items, as Today reads them. `enabled` keeps other mailboxes from asking. */
-export function useMailAttention(enabled = true) {
-  const { api, owner } = useMail();
-  return useQuery({
-    queryKey: ["mail", owner, "attention"],
-    meta,
-    enabled: enabled && !!owner,
-    queryFn: () => api.listAttentionItems({ domain: "mail", status: "open", limit: 100 }),
+    queryFn: () => api.listMailMessages(threadId, "rich"),
+    gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
+    staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
   });
 }
 
@@ -141,7 +191,7 @@ export function useMailStewardship(threadId: string) {
   const queryKey = ["mail", owner, "stewardship", threadId];
   const query = useQuery({
     queryKey,
-    meta,
+    meta: messageMeta,
     enabled: !!owner,
     queryFn: () => api.getMailThreadStewardship(threadId),
     gcTime: 0,
@@ -222,5 +272,26 @@ export function useMailRevalidation() {
       });
       return () => listener.remove();
     }, [client, owner]),
+  );
+}
+
+export const managedMailKey = (owner?: string) => ["mail", owner, "managed"] as const;
+
+/**
+ * The account's Mail conversation layout, shared with Settings: `split` keeps the reader beside
+ * the list on a wide screen and `single` shows one at a time. A failed or pending read uses the
+ * product default.
+ */
+export function useMailConversationLayout() {
+  const settings = useSettingsResource(
+    "workspace-mail",
+    (api) => api.getWorkspaceSettings("mail"),
+    true,
+    true,
+  );
+  const preferences = settings.data?.workspace === "mail" ? settings.data.preferences : undefined;
+  return (
+    preferences?.mailConversationLayout ??
+    getDefaultWorkspacePreferences("mail").mailConversationLayout
   );
 }

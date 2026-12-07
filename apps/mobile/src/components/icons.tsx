@@ -6,6 +6,7 @@ export const icons = {
   agent: require("../../assets/navigation/Agent.png"),
   notification: require("../../assets/navigation/Notification.png"),
   refresh: require("../../assets/navigation/Refresh.png"),
+  hand: require("../../assets/navigation/Hand.png"),
   reply: require("../../assets/navigation/Reply.png"),
   project: require("../../assets/navigation/Project.png"),
   search: require("../../assets/navigation/Search.png"),
@@ -60,10 +61,13 @@ export const icons = {
   archive: require("../../assets/navigation/Archive.png"),
   profile: require("../../assets/navigation/User.png"),
   disconnected: require("../../assets/navigation/LinkOff.png"),
+  showPassword: require("../../assets/navigation/Eye.png"),
+  hidePassword: require("../../assets/navigation/EyeOff.png"),
 } satisfies Record<string, ImageSourcePropType>;
 
 export type IconName = keyof typeof icons;
 export const selectedIcons = {
+  hand: require("../../assets/navigation/HandFilled.png"),
   agent: require("../../assets/navigation/AgentFilled.png"),
   notification: require("../../assets/navigation/NotificationFilled.png"),
   project: require("../../assets/navigation/ProjectFilled.png"),

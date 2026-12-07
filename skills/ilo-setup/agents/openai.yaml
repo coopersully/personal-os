@@ -1,4 +1,0 @@
-interface:
-  display_name: "nohmi Guided Setup"
-  short_description: "Set up nohmi preferences and safe automations"
-  default_prompt: "Use $ilo-setup to inspect my connected nohmi domains and run the shortest useful setup interview."

@@ -12,9 +12,14 @@
   subtracted), at most 12 months back. `GET /v1/finances/budget/rollover` returns a close; carry-in
   adds to a category's remaining amount in budget status; the monthly maintenance assessment
   reports the settings and carried amounts. Pace weeks start on the check-in day.
+- Spending is spread over a category's lines: bills, then flexible, then set-asides, and any
+  overspend stays on the flexible line as its overrun. A set-aside named for a bill ("<bill>
+  set-aside") is met by that bill's payments (its merchant, within its amount tolerance), with or
+  without a category, and takes no other spending. If the rollover can't be read, budget room
+  leaves carry out and says so in its assumptions.
 - iPhone Settings › Finances edits the settings with silent autosave and Sonner errors; Finance
-  setup's How it works page reads them. The per-category Budget card on iPhone does not show
-  carry-in yet. Verified with unit and PostgreSQL integration tests only; not observed in
+  setup's How it works page reads them. The iPhone Budget overview and category card show carry-in
+  as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
 ## 2026-12-06 — Mail learns what needs you (NOH-244)

@@ -3503,7 +3503,7 @@ it("adds carried-over money to a carried line and leaves a reset line at its lim
     mount(<FinancePlanScreen />);
     expect(await screen.findByText("$525.00 left")).toBeTruthy();
     expect(screen.getByText("$100.00 of $625.00")).toBeTruthy();
-    expect(screen.getByText("Includes $25.00 carried over from October")).toBeTruthy();
+    expect(screen.getByText("Includes $25.00 carried over")).toBeTruthy();
     expect(screen.getByText("$150.00 left")).toBeTruthy();
     expect(screen.getByText("$50.00 of $200.00")).toBeTruthy();
     expect(screen.getAllByText(/carried over/)).toHaveLength(1);
@@ -3524,9 +3524,7 @@ it("states a category's carried-over room on its budget page", async () => {
     { budget: categoryBudget, spent: 42, remaining: 558 },
   ]);
   mount(<BudgetCategoryRoute />);
-  expect(
-    await screen.findByText("$583.00 left · includes $25.00 carried over from October"),
-  ).toBeTruthy();
+  expect(await screen.findByText("$583.00 left · includes $25.00 carried over")).toBeTruthy();
 });
 
 it("shows no carry on a budget page for a category that reset", async () => {

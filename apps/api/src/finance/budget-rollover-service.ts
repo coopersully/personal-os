@@ -3,11 +3,14 @@ import {
   financeBudgetAllocations,
   financeBudgetVersions,
   financeGoals,
+  financeRecurringObligations,
   financesWorkspaceSettings,
+  financeTransactions,
   users,
 } from "@personal-os/database";
 import {
   type FinanceBudgetRolloverRead,
+  type FinanceRolloverBillPayment,
   type FinanceRolloverChainMonth,
   finalDayOfMonth,
   financeBudgetRolloverReadSchema,
@@ -15,6 +18,8 @@ import {
   financeRolloverLineClass,
   financeRolloverLineIdentity,
   financeRolloverSettings,
+  financeSetupBillTolerance,
+  financeSetupChargeIsBill,
   projectFinanceRolloverChain,
   resolveWorkspaceSettings,
 } from "@personal-os/domain";
@@ -39,6 +44,65 @@ export async function readFinanceRolloverSettings(reader: Reader, userId: string
     .from(financesWorkspaceSettings)
     .where(eq(financesWorkspaceSettings.userId, userId));
   return financeRolloverSettings(resolveWorkspaceSettings("finances", row).preferences);
+}
+
+/**
+ * The bill each set-aside line is for. Setup names a set-aside "<bill name> set-aside", so a line
+ * is linked to the open bill with that name; a line that names no bill stays unlinked and is met
+ * by its category's spending instead.
+ */
+async function setAsideBills(tx: Reader, userId: string, keys: readonly string[]) {
+  const linked = new Map<
+    string,
+    {
+      merchant: string;
+      merchantId: string | null;
+      expectedAmountCents: number;
+      amountToleranceCents: number;
+    }
+  >();
+  if (!keys.length) return linked;
+  const bills = await tx
+    .select()
+    .from(financeRecurringObligations)
+    .where(eq(financeRecurringObligations.userId, userId));
+  for (const key of new Set(keys)) {
+    const name = key.toLowerCase().replace(/ set-aside$/, "");
+    const bill = bills.find(
+      (row) => row.status !== "cancelled" && row.displayName.toLowerCase() === name,
+    );
+    if (bill && name !== key.toLowerCase())
+      linked.set(key, {
+        merchant: bill.merchant,
+        merchantId: bill.merchantId,
+        expectedAmountCents: bill.expectedAmount,
+        amountToleranceCents: bill.amountTolerance,
+      });
+  }
+  return linked;
+}
+
+/** The merchant of each charge, for matching charges to the bills they pay. */
+async function chargeMerchants(tx: Reader, userId: string, ids: readonly string[]) {
+  const merchants = new Map<string, { merchant: string; merchantId: string | null }>();
+  for (let start = 0; start < ids.length; start += 1_000) {
+    const rows = await tx
+      .select({
+        id: financeTransactions.id,
+        merchant: financeTransactions.merchant,
+        merchantId: financeTransactions.merchantId,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          inArray(financeTransactions.id, [...new Set(ids.slice(start, start + 1_000))]),
+        ),
+      );
+    for (const row of rows)
+      merchants.set(row.id, { merchant: row.merchant, merchantId: row.merchantId });
+  }
+  return merchants;
 }
 
 /**
@@ -128,6 +192,8 @@ export async function readFinanceBudgetRollover(input: {
     for (let month = first; month < currentMonth; month = shiftFinanceMonth(month, 1))
       chainMonths.push(month);
   const spendingByMonth = new Map<string, Map<string | null, number>>();
+  const billPaymentsByMonth = new Map<string, Map<string, FinanceRolloverBillPayment[]>>();
+  const linkedKeys = new Set<string>();
   let evidence: FinanceBudgetRolloverRead["evidence"] = { coverage: "none", freshness: null };
   const last = chainMonths.at(-1);
   if (first && last) {
@@ -153,8 +219,40 @@ export async function readFinanceBudgetRollover(input: {
       coverage: spending.snapshot.coverage,
       freshness: spending.source.freshness,
     };
+    const billFor = await setAsideBills(
+      tx,
+      userId,
+      allocations.filter((row) => row.setAside).map((row) => row.allocationKey),
+    );
+    for (const key of billFor.keys()) linkedKeys.add(key);
+    const merchants = await chargeMerchants(
+      tx,
+      userId,
+      // Only a charge near some bill's amount can be its payment.
+      spending.snapshot.contributions
+        .filter((row) =>
+          [...billFor.values()].some(
+            (bill) =>
+              Math.abs(row.netCents - bill.expectedAmountCents) <= financeSetupBillTolerance(bill),
+          ),
+        )
+        .map((row) => row.transactionId),
+    );
     for (const contribution of spending.snapshot.contributions) {
       const month = contribution.date.slice(0, 7);
+      const charge = merchants.get(contribution.transactionId);
+      if (charge)
+        for (const [key, bill] of billFor) {
+          if (!financeSetupChargeIsBill(bill, { ...charge, amountCents: contribution.netCents }))
+            continue;
+          const payments = billPaymentsByMonth.get(month) ?? new Map();
+          payments.set(key, [
+            ...(payments.get(key) ?? []),
+            { categoryId: contribution.categoryId, cents: contribution.netCents },
+          ]);
+          billPaymentsByMonth.set(month, payments);
+          break;
+        }
       const totals = spendingByMonth.get(month) ?? new Map<string | null, number>();
       totals.set(
         contribution.categoryId,
@@ -170,6 +268,13 @@ export async function readFinanceBudgetRollover(input: {
       budget: version ? { id: version.id, version: version.version } : null,
       lines: version ? linesFor(version.id) : null,
       spendingByCategory: spendingByMonth.get(month) ?? new Map(),
+      billPayments: version
+        ? new Map(
+            linesFor(version.id)
+              .filter((line) => line.setAside && linkedKeys.has(line.key))
+              .map((line) => [line.key, billPaymentsByMonth.get(month)?.get(line.key) ?? []]),
+          )
+        : new Map(),
     };
   });
   const chain = projectFinanceRolloverChain({ months, settings, activeGoalIds });

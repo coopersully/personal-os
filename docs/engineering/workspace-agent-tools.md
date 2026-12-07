@@ -6819,7 +6819,7 @@ Read an exact preview available to this authorization. The owner can approve it 
 
 ## get_finance_budget_status
 
-Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from last month under the owner's rollover settings; carried money is room on that line, not extra cash.
+Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from earlier months under the owner's rollover settings; carried money is room on that line, not extra cash.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

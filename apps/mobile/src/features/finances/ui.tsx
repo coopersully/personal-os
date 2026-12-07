@@ -10,7 +10,7 @@ import {
 } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -271,7 +271,7 @@ export function ReadState({
   const retry = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
-    toast.loading("Refreshing finance data…", { id: toastId });
+    actionToast("Refreshing finance data…").loading({ id: toastId });
     try {
       const current = latest.current;
       const result = await (current.isFetchNextPageError && current.fetchNextPage
@@ -279,10 +279,10 @@ export function ReadState({
         : current.refetch());
       if (!readHosts.has(toastId)) return;
       if (result.isError) throw new Error("Read failed");
-      toast.success("Finance data refreshed", { id: toastId });
+      actionToast("Finance data refreshed").success({ id: toastId });
     } catch {
       if (readHosts.has(toastId))
-        toast.error("Couldn’t refresh finance data", {
+        actionToast("Couldn’t refresh finance data").error({
           id: toastId,
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
@@ -299,20 +299,20 @@ export function ReadState({
       if (!hosts.size) {
         readHosts.delete(toastId);
         readNotices.delete(toastId);
-        toast.dismiss(toastId);
+        dismissToast(toastId);
       }
     };
   }, [toastId, retry]);
   useEffect(() => {
     if (query.isError && query.error && !busy.current && readNotices.get(toastId) !== query.error) {
       readNotices.set(toastId, query.error);
-      toast.error("Couldn’t load finance data", {
+      actionToast("Couldn’t load finance data").error({
         id: toastId,
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });
     } else if (!query.isError && readNotices.has(toastId) && !busy.current) {
       readNotices.delete(toastId);
-      toast.dismiss(toastId);
+      dismissToast(toastId);
     }
   }, [query.isError, query.error, toastId]);
   if (query.configurationMissing)

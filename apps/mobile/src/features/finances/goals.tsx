@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Action, Actions } from "../../components/forms/form-rows";
 import type { RowAction } from "../../components/row-action-button";
@@ -104,25 +104,25 @@ function GoalActions({ goal }: { goal: FinanceGoal }) {
     busy.current = true;
     setPending(true);
     const copy = lifecycleCopy[operation];
-    const id = toast.loading(copy.loading);
+    const id = actionToast(copy.loading).loading();
     const input = { operation, goalId: goal.id, expectedVersion: goal.version };
     const payload = JSON.stringify(input);
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: randomUUID() };
     const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
     try {
       const result = await api.manageFinanceGoal({ ...input, idempotencyKey: attempt.current.key });
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       attempt.current = null;
       if (result.outcome !== "completed") {
         // The shown goal may be stale: the next attempt needs its latest version.
         await refresh();
-        if (active.current !== owner) return void toast.dismiss(id);
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (active.current !== owner) return void dismissToast(id);
+        if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
         return;
       }
       if (operation === "remove") {
-        toast.success(copy.done, { id });
+        actionToast(copy.done).success({ id });
         // A removed goal has no page to stay on.
         router.back();
         void refresh();
@@ -131,21 +131,20 @@ function GoalActions({ goal }: { goal: FinanceGoal }) {
       // The actions stay disabled until the new version is on screen, so a second press
       // cannot send the version this change just replaced.
       await refresh();
-      if (active.current !== owner) return void toast.dismiss(id);
-      toast.success(copy.done, { id });
+      if (active.current !== owner) return void dismissToast(id);
+      actionToast(copy.done).success({ id });
     } catch (error) {
       if (confirmedRejection(error)) attempt.current = null;
       // Rejected or unknown, the shown goal may be stale: re-read it before the next attempt.
       await refresh();
-      if (active.current !== owner) return void toast.dismiss(id);
-      toast.error(
+      if (active.current !== owner) return void dismissToast(id);
+      actionToast(
         error instanceof ApiClientError && error.status === 409
           ? "This goal changed elsewhere. Review the latest version before trying again."
           : confirmedRejection(error)
             ? `Couldn’t ${copy.verb} this goal. Nothing was changed.`
             : `Couldn’t confirm the goal was changed. Check its status before trying again.`,
-        { id },
-      );
+      ).error({ id });
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

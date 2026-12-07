@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
@@ -12,6 +12,7 @@ import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
   appliedTransaction,
+  financeUndo,
   financeWriteFailure,
   rejectionReason,
   revisionConflict,
@@ -59,7 +60,7 @@ export function TransactionCategory({
     if (!categoryId && !canApprove) return;
     busy.current = true;
     setPending(true);
-    const toastId = toast.loading("Saving category…");
+    const toastId = actionToast("Saving category…").loading();
     try {
       let saved: FinanceTransaction | null;
       if (review) {
@@ -84,7 +85,7 @@ export function TransactionCategory({
         );
       }
       if (active.current !== owner) {
-        toast.dismiss(toastId);
+        dismissToast(toastId);
         return;
       }
       if (saved) {
@@ -93,30 +94,55 @@ export function TransactionCategory({
           client.setQueryData<FinanceReviewCase[]>(["finances", owner, "reviews"], (rows) =>
             rows?.filter((entry) => entry.id !== review.id),
           );
-        toast.success(split && !categoryId ? "Splits approved" : "Category updated", {
-          id: toastId,
-        });
-      } else toast.info("This transaction still needs review", { id: toastId });
+        const previous = item.category;
+        // Only a plain recategorization has a faithful inverse: a resolved review stays resolved,
+        // and a category chosen over splits replaced their parts.
+        if (!review && previous && !split) {
+          const restored = saved;
+          confirmWithUndo(
+            "Category updated",
+            { id: toastId },
+            {
+              current: () => active.current === owner,
+              revert: () =>
+                financeUndo(async () => {
+                  const back = appliedTransaction<FinanceTransaction>(
+                    await api.updateFinanceTransaction(item.id, {
+                      category: previous,
+                      expectedTransactionUpdatedAt: restored.updatedAt,
+                    }),
+                  );
+                  void client.invalidateQueries({ queryKey: ["finances", owner] });
+                  return !!back;
+                }),
+            },
+          );
+        } else
+          actionToast(split && !categoryId ? "Splits approved" : "Category updated").success({
+            id: toastId,
+          });
+      } else actionToast("Still needs review").info({ id: toastId });
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
-      if (active.current !== owner) return void toast.dismiss(toastId);
+      if (active.current !== owner) return void dismissToast(toastId);
       const failure = financeWriteFailure(error);
-      toast.error(
-        failure === "unknown"
-          ? "Couldn’t confirm the category. Refreshing the transaction before you try again."
-          : failure === "revoked"
-            ? revokedAccess
-            : failure === "conflict" && revisionConflict(error)
-              ? "This transaction changed since it was shown. Nothing was changed; showing the latest version."
-              : failure === "gone"
-                ? review
-                  ? "This review was already resolved or is no longer open. Nothing was changed."
-                  : "This transaction is no longer available. Nothing was changed."
-                : // Any other refusal, including another guard's conflict such as reimbursement
-                  // evidence, keeps the server's reason: a reread alone cannot resolve it.
-                  `Couldn’t save the category. Nothing was changed.${rejectionReason(error as Error)}`,
-        { id: toastId },
-      );
+      actionToast("Couldn’t save category").error({
+        id: toastId,
+        description:
+          failure === "unknown"
+            ? "Couldn’t confirm the category. Refreshing the transaction before you try again."
+            : failure === "revoked"
+              ? revokedAccess
+              : failure === "conflict" && revisionConflict(error)
+                ? "This transaction changed since it was shown. Nothing was changed; showing the latest version."
+                : failure === "gone"
+                  ? review
+                    ? "This review was already resolved or is no longer open. Nothing was changed."
+                    : "This transaction is no longer available. Nothing was changed."
+                  : // Any other refusal, including another guard's conflict such as reimbursement
+                    // evidence, keeps the server's reason: a reread alone cannot resolve it.
+                    `Nothing was changed.${rejectionReason(error as Error)}`,
+      });
       // Whatever the cause, what is on screen may be out of date. After an unknown outcome the
       // control stays locked until the transaction is read again, so a second tap cannot send a
       // duplicate decision for a review that may already be resolved.

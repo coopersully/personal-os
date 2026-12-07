@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { Section, ToggleRow } from "../tasks/ui";
 import { createFinancePush, financePushPayload } from "./finance-push";
@@ -97,7 +97,9 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     const reportSyncFailure = () => {
       if (!current() || (consent === false && !mailConsent) || reportedSyncFailure) return;
       reportedSyncFailure = true;
-      toast.error("Couldn’t sync iPhone notifications. Open Notifications settings to retry.", {
+      actionToast(
+        "Couldn’t sync iPhone notifications. Open Notifications settings to retry.",
+      ).error({
         id: "finance-push-sync",
       });
     };
@@ -185,7 +187,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
             void Notifications.clearLastNotificationResponseAsync().catch(() => {});
         })
         .catch(() => {
-          if (current()) toast.error("Couldn’t open this notification.");
+          if (current()) actionToast("Couldn’t open this notification.").error();
         });
     };
     const replayResponse = async () => {
@@ -222,28 +224,26 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     const name = channel === "mail" ? "Mail" : "Finance";
     if (!controller || pending) return;
     setPending(true);
-    const id = toast.loading(
+    const id = actionToast(
       value ? `Enabling ${name} notifications…` : `Disabling ${name} notifications…`,
-    );
+    ).loading();
     void controller
       .change(value, channel)
       .then(() => {
         if (session.epoch() === epoch)
-          toast.success(
+          actionToast(
             value
               ? `${name} notifications enabled. iOS controls delivery.`
               : `${name} notifications disabled.`,
-            { id },
-          );
-        else toast.dismiss(id);
+          ).success({ id });
+        else dismissToast(id);
       })
       .catch((error: unknown) => {
         if (session.epoch() === epoch)
-          toast.error(
+          actionToast(
             error instanceof Error ? error.message : "Couldn’t update Finance notifications.",
-            { id },
-          );
-        else toast.dismiss(id);
+          ).error({ id });
+        else dismissToast(id);
       })
       .finally(() => {
         if (session.epoch() === epoch) setPending(false);

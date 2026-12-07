@@ -2,7 +2,7 @@ import type { createApiClient } from "@personal-os/api-client";
 import type { UpdateUserInput } from "@personal-os/domain";
 import { type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
 import { errorMessage } from "../tasks/data";
@@ -51,19 +51,20 @@ export function useSettingsAction() {
     busy.current = true;
     setPending(true);
     const captured = scope;
-    const id = success ? toast.loading(loadingLabel) : undefined;
+    const id = success ? actionToast(loadingLabel).loading() : undefined;
     try {
       const result = await action(session.api());
       if (captured.owner !== current.current.owner || captured.epoch !== session.epoch()) {
-        if (id) toast.dismiss(id);
+        if (id) dismissToast(id);
         return { ok: false };
       }
-      if (success) toast.success(typeof success === "function" ? success(result) : success, { id });
+      if (success)
+        actionToast(typeof success === "function" ? success(result) : success).success({ id });
       return { ok: true, value: result };
     } catch (error) {
       if (captured.owner === current.current.owner && captured.epoch === session.epoch())
-        toast.error(errorMessage(error), { id });
-      else if (id) toast.dismiss(id);
+        actionToast(errorMessage(error)).error({ id });
+      else if (id) dismissToast(id);
       return { ok: false };
     } finally {
       busy.current = false;

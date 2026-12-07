@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Share, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
   Action,
@@ -110,14 +110,14 @@ function ManagedWorkspace() {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    const id = toast.loading("Saving Mail changes…");
+    const id = actionToast("Saving Mail changes…").loading();
     try {
       await operation();
       await client.invalidateQueries({ queryKey: ["mail", owner] });
       await client.invalidateQueries({ queryKey: ["decisions", owner] });
-      toast.success(success, { id });
+      actionToast(success).success({ id });
     } catch {
-      toast.error("Couldn’t confirm the Mail change. Refresh and try again.", { id });
+      actionToast("Couldn’t confirm the Mail change. Refresh and try again.").error({ id });
     } finally {
       lock.current = false;
       setBusy(false);
@@ -132,7 +132,7 @@ function ManagedWorkspace() {
       void api
         .markManagedMailListRead(list.id, true, list.updatedAt)
         .then(() => client.invalidateQueries({ queryKey: managedMailKey(owner) }))
-        .catch(() => toast.error("Couldn’t mark this list as read."));
+        .catch(() => actionToast("Couldn’t mark this list as read.").error());
   }, [api, client, list, owner]);
   const installing = params.view === "automation";
   const [step, setStep] = useState<"connect" | "check" | "interrupt">("connect");
@@ -145,7 +145,7 @@ function ManagedWorkspace() {
   useEffect(() => {
     if (!installing || !installed || step !== "connect" || announced.current) return;
     announced.current = true;
-    toast.success("Agent added", { description: "Next, check a few of its calls." });
+    actionToast("Agent added").success({ description: "Next, check a few of its calls." });
     setStep("check");
   }, [installed, installing, step]);
   useEffect(() => {
@@ -668,17 +668,19 @@ function HostSetup() {
                 <Action
                   label="Disconnect this agent"
                   onPress={() => {
-                    const id = toast.loading("Disconnecting Mail agent…");
+                    const id = actionToast("Disconnecting Mail agent…").loading();
                     void api
                       .cancelManagedMailHost(s.id, s.version)
                       .then(async () => {
                         await q.refetch();
-                        toast.success("Mail agent disconnected", { id });
+                        actionToast("Mail agent disconnected").success({ id });
                       })
                       .catch(() =>
-                        toast.error("Couldn’t disconnect this agent. Refresh and try again.", {
-                          id,
-                        }),
+                        actionToast("Couldn’t disconnect this agent. Refresh and try again.").error(
+                          {
+                            id,
+                          },
+                        ),
                       );
                   }}
                 />
@@ -694,7 +696,7 @@ function HostSetup() {
             label="Share Mail setup instructions"
             onPress={() =>
               void Share.share({ message: q.data.bootstrap }).catch(() =>
-                toast.error("Couldn’t share instructions."),
+                actionToast("Couldn’t share instructions.").error(),
               )
             }
           />

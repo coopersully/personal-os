@@ -2,12 +2,12 @@ import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, TextInput } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
 import { useFinance } from "./data";
-import { appliedTransaction } from "./mutations";
+import { appliedTransaction, financeUndo } from "./mutations";
 import { FinanceRow } from "./ui";
 
 export function TransactionNotes({ item }: { item: FinanceTransaction }) {
@@ -42,34 +42,59 @@ export function TransactionNotes({ item }: { item: FinanceTransaction }) {
     if (!owner || !draft || busy.current || submitted) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving note…");
+    const id = actionToast("Saving note…").loading();
     try {
       const result = await api.updateFinanceTransaction(item.id, {
         notes: draft.notes.trim() || null,
         expectedTransactionUpdatedAt: draft.revision,
       });
       if (active.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       const saved = appliedTransaction<FinanceTransaction>(result);
       if (saved) {
         client.setQueryData(["finances", owner, "transaction", item.id], { data: saved });
         setDraft(null);
-        toast.success("Note updated", { id });
+        const previous = draft.baseNotes;
+        confirmWithUndo(
+          "Note updated",
+          { id },
+          {
+            current: () => active.current === owner,
+            revert: () =>
+              financeUndo(async () => {
+                const restored = appliedTransaction<FinanceTransaction>(
+                  await api.updateFinanceTransaction(item.id, {
+                    notes: previous,
+                    expectedTransactionUpdatedAt: saved.updatedAt,
+                  }),
+                );
+                void client.invalidateQueries({ queryKey: ["finances", owner] });
+                if (restored)
+                  client.setQueryData(["finances", owner, "transaction", item.id], {
+                    data: restored,
+                  });
+                return !!restored;
+              }),
+          },
+        );
         void client.invalidateQueries({ queryKey: ["finances", owner] });
       } else {
         setSubmitted(true);
-        toast.info("Submitted for review. The note has not changed.", { id });
+        actionToast("Note submitted").info({
+          id,
+          description: "It waits for review; the note hasn’t changed.",
+        });
       }
     } catch {
       if (active.current === owner) {
         void client.invalidateQueries({ queryKey: ["finances", owner, "transaction", item.id] });
-        toast.error(
-          "Couldn’t confirm the save. Your note is still here; check the transaction before retrying.",
-          { id },
-        );
-      } else toast.dismiss(id);
+        actionToast("Couldn’t save note").error({
+          id,
+          description: "Your note is still here. Check the transaction before retrying.",
+        });
+      } else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

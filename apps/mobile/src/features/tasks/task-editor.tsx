@@ -17,7 +17,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
 import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
@@ -112,8 +112,8 @@ export function TaskEditorRecord({
   useEffect(() => {
     if (!record.isError || record.errorUpdatedAt === reported.current) return;
     reported.current = record.errorUpdatedAt;
-    if (!recovery) return void toast.error(errorMessage(record.error));
-    toast.error(recovery.notice);
+    if (!recovery) return void actionToast(errorMessage(record.error)).error();
+    actionToast(recovery.notice).error();
     leaveRef.current(recovery.href);
   }, [record.isError, record.errorUpdatedAt, record.error, recovery]);
   if (params.id && (openedRecord !== recordIdentity || !record.data))

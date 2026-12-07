@@ -17,6 +17,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   owner: "owner",
+  epoch: 1,
   timezone: "UTC" as string | undefined,
   read: vi.fn(),
   thread: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock("../auth/context", () => ({
   useAuth: () => ({
     state: { user: { id: h.owner, planningTimezone: h.timezone } },
     session: {
+      epoch: () => h.epoch,
       api: () => ({
         getDailyBrief: h.read,
         getTodayDashboard: h.read,
@@ -113,6 +115,7 @@ function mount() {
 beforeEach(() => {
   vi.clearAllMocks();
   h.owner = "owner";
+  h.epoch = 1;
   h.timezone = "UTC";
   h.read.mockReset().mockResolvedValue({});
 });
@@ -379,12 +382,60 @@ it("submits versioned card and review preferences and reloads after a stale morn
   h.read.mockResolvedValue({ date, revision: 8 });
   fireEvent.click(screen.getByRole("button", { name: "Morning at seven" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("latest layout"), {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save Today", {
       id: "refresh",
+      description: expect.stringContaining("latest layout"),
     }),
   );
   expect(h.updateMorningTime).toHaveBeenLastCalledWith({ date, revision: 7, morningHour: 7 });
   expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("8");
   expect(screen.queryByText("Dashboard preference saved")).toBeNull();
   expect(screen.queryByText(/latest layout/)).toBeNull();
+});
+
+it("offers a ten-second Undo for a Today setting and restores it against the saved revision", async () => {
+  const date = "2026-11-25";
+  h.read.mockResolvedValue({ date, revision: 5, weeklyReviewEnabled: true, morningHour: 8 });
+  h.updatePreference
+    .mockResolvedValueOnce({ date, revision: 6, weeklyReviewEnabled: false, morningHour: 8 })
+    .mockResolvedValueOnce({ date, revision: 7, weeklyReviewEnabled: true, morningHour: 8 });
+  mount();
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("5"));
+  fireEvent.click(screen.getByRole("button", { name: "Disable Sunday review" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith(
+      "Today setting saved",
+      expect.objectContaining({ id: "refresh", duration: 10_000 }),
+    ),
+  );
+  const undo = h.success.mock.calls.at(-1)?.[1] as { action: { label: string; onClick(): void } };
+  expect(undo.action.label).toBe("Undo");
+  undo.action.onClick();
+  undo.action.onClick();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Undo", {
+      id: "refresh",
+      description: "Change undone.",
+    }),
+  );
+  // One restore, written against the revision the save produced.
+  expect(h.updatePreference).toHaveBeenCalledTimes(2);
+  expect(h.updatePreference).toHaveBeenLastCalledWith({
+    date,
+    revision: 6,
+    weeklyReviewEnabled: true,
+  });
+  expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("7");
+});
+
+it("gives a Today card action no Undo, since the automatic placement cannot be restored", async () => {
+  const date = "2026-11-25";
+  h.read.mockResolvedValue({ date, revision: 5 });
+  h.updatePreference.mockResolvedValueOnce({ date, revision: 6 });
+  mount();
+  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("5"));
+  fireEvent.click(screen.getByRole("button", { name: "Show Weather" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Today layout saved", { id: "refresh" }),
+  );
 });

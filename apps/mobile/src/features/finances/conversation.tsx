@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { agentMessageText } from "../../components/agent-message-text";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme } from "../../theme";
@@ -77,7 +77,7 @@ export function Conversation({ target }: { target?: string } = {}) {
     enabled: !!owner && !!target,
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
-      const feedback = toast.loading("Loading source message…");
+      const feedback = actionToast("Loading source message…").loading();
       try {
         const context = await api.getFinanceConversationMessageContext(target ?? "");
         if (
@@ -85,10 +85,10 @@ export function Conversation({ target }: { target?: string } = {}) {
           !context.messages.some((message) => message.id === target)
         )
           throw new Error("Source message unavailable");
-        toast.success("Source message loaded", { id: feedback });
+        actionToast("Source message loaded").success({ id: feedback });
         return context;
       } catch (error) {
-        toast.error("Couldn’t load source message", {
+        actionToast("Couldn’t load source message").error({
           id: feedback,
           description:
             error instanceof ApiClientError && error.status === 404

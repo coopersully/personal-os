@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -25,11 +25,11 @@ export function WeeklyCheckIn() {
   async function carryForward(kind: "tasks" | "reminders") {
     if (!review || saving) return;
     setSaving(true);
-    const id = toast.loading("Creating follow-up…");
+    const id = actionToast("Creating follow-up…").loading();
     try {
       const { task } = await session.api().acceptWeeklyFollowUp(review.periodStart, kind);
       await client.invalidateQueries({ queryKey: ["tasks"] });
-      toast.success("Follow-up ready", {
+      actionToast("Follow-up ready").success({
         id,
         action: {
           label: "Open",
@@ -38,7 +38,7 @@ export function WeeklyCheckIn() {
         },
       });
     } catch {
-      toast.error("Couldn’t create the follow-up. Try again.", { id });
+      actionToast("Couldn’t create the follow-up. Try again.").error({ id });
     } finally {
       setSaving(false);
     }

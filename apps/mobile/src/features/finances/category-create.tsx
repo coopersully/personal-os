@@ -2,7 +2,7 @@ import type { FinanceCategory } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { TextInput } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
@@ -47,32 +47,31 @@ export function CategoryCreate({
       (item) => categoryLabel(item.name).trim().toLowerCase() === trimmed.toLowerCase(),
     );
     if (existing) {
-      toast.info(`“${categoryLabel(existing.name)}” already exists. It is now selected.`);
+      actionToast(`“${categoryLabel(existing.name)}” already exists. It is now selected.`).info();
       setName(null);
       onCreated(existing);
       return;
     }
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Adding category…");
+    const id = actionToast("Adding category…").loading();
     try {
       const category = await api.createFinanceCategory({ name: trimmed });
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       client.setQueryData<FinanceCategory[]>(["finances", owner, "categories"], (rows) =>
         rows && !rows.some((item) => item.id === category.id) ? [...rows, category] : rows,
       );
       void client.invalidateQueries({ queryKey: ["finances", owner, "categories"] });
-      toast.success(`Category “${categoryLabel(category.name)}” added`, { id });
+      actionToast(`Category “${categoryLabel(category.name)}” added`).success({ id });
       setName(null);
       onCreated(category);
     } catch (error) {
-      if (active.current !== owner) return void toast.dismiss(id);
-      toast.error(
+      if (active.current !== owner) return void dismissToast(id);
+      actionToast(
         confirmedRejection(error)
           ? "Couldn’t add this category. Check the name and try again."
           : "Couldn’t confirm the category was added. Adding it again will not create a duplicate.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

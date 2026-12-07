@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useFinance, useFinanceRead } from "./data";
@@ -35,15 +35,15 @@ export function LedgerChecks() {
     if (busy.current) return;
     busy.current = true;
     setRunning(true);
-    const id = toast.loading("Running ledger checks…");
+    const id = actionToast("Running ledger checks…").loading();
     try {
       const results = await Promise.all([health.refetch(), alerts.refetch()]);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (results.some((result) => result.isError))
-        toast.error("Couldn’t run the ledger checks. The figures shown may be out of date.", {
+        actionToast("Couldn’t run the ledger checks. The figures shown may be out of date.").error({
           id,
         });
-      else toast.success("Ledger checks updated", { id });
+      else actionToast("Ledger checks updated").success({ id });
     } finally {
       busy.current = false;
       if (active.current) setRunning(false);
@@ -54,28 +54,29 @@ export function LedgerChecks() {
     if (!owner || busy.current) return;
     busy.current = true;
     setDeciding(alert.id);
-    const id = toast.loading("Updating alert…");
+    const id = actionToast("Updating alert…").loading();
     try {
       const outcome = await api.resolveFinanceAlert(alert.id, { action, rationale: null });
       const saved = appliedRecord<FinanceAlert>(outcome);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (saved?.status === (action === "dismiss" ? "dismissed" : "resolved"))
-        toast.success(action === "dismiss" ? "Alert dismissed" : "Alert resolved", { id });
+        actionToast(action === "dismiss" ? "Alert dismissed" : "Alert resolved").success({ id });
       else if (!saved && outcome.status === "needs_input")
-        toast.info("Not applied. nohmi needs an answer from you before this change can go ahead.", {
+        actionToast(
+          "Not applied. nohmi needs an answer from you before this change can go ahead.",
+        ).info({
           id,
         });
-      else toast.info("Not applied. This change is waiting for review.", { id });
+      else actionToast("Not applied. This change is waiting for review.").info({ id });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         error instanceof ApiClientError && error.status === 404
           ? "This alert is no longer available. Nothing was changed."
           : confirmedRejection(error)
             ? "Couldn’t update this alert. Nothing was changed."
             : "Couldn’t confirm the change. Check your alerts before trying again.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       // Applied, rejected or unknown, the list is read again rather than assumed.
       void client.invalidateQueries({ queryKey: ["finances", owner, "alerts"] });

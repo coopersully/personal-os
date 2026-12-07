@@ -522,7 +522,10 @@ it("saves explicit edits with the original revision and only reports confirmed s
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Transaction updated", { id: "save" }),
+    expect(h.success).toHaveBeenCalledWith(
+      "Transaction updated",
+      expect.objectContaining({ id: "save", duration: 10_000 }),
+    ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledWith(transaction.id, {
     notes: "Dinner with Maya.",
@@ -968,8 +971,9 @@ it("keeps a draft on stale-revision conflicts and reports recovery through Sonne
   fireEvent.change(await screen.findByLabelText("Notes"), { target: { value: "Keep this draft" } });
   fireEvent.click(screen.getByLabelText("Save changes"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("changed elsewhere"), {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save transaction", {
       id: "save",
+      description: expect.stringContaining("changed elsewhere"),
     }),
   );
   expect(screen.getByLabelText("Notes")).toHaveValue("Keep this draft");
@@ -2535,9 +2539,7 @@ it("keeps category attention after an unconfirmed approval", async () => {
   h.api.resolveFinanceReview.mockResolvedValue({ applied: false, transaction: null });
   mount(<FinanceTransactionScreen />);
   fireEvent.click(await screen.findByRole("button", { name: "Approve category" }));
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("This transaction still needs review", expect.anything()),
-  );
+  await waitFor(() => expect(h.info).toHaveBeenCalledWith("Still needs review", expect.anything()));
   expect(screen.getByRole("button", { name: /Category.*Travel/ })).toBeTruthy();
 });
 
@@ -2675,10 +2677,10 @@ it("locks an inline note submitted for review without claiming it saved", async 
   });
   fireEvent.click(screen.getByRole("button", { name: "Save note" }));
   await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith(
-      "Submitted for review. The note has not changed.",
-      expect.anything(),
-    ),
+    expect(h.info).toHaveBeenCalledWith("Note submitted", {
+      id: expect.anything(),
+      description: "It waits for review; the note hasn’t changed.",
+    }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Save note" })).toHaveProperty("disabled", true);
@@ -3341,10 +3343,11 @@ it("retains a transaction's review on failed categorization and reports recovery
   fireEvent.click(await screen.findByRole("button", { name: /^Category/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm the category. Refreshing the transaction before you try again.",
-      expect.anything(),
-    ),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t save category", {
+      id: expect.anything(),
+      description:
+        "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+    }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(

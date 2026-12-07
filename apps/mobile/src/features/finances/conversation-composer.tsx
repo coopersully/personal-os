@@ -3,7 +3,7 @@ import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon } from "./category-presentation";
@@ -62,7 +62,7 @@ export function ConversationComposer() {
     const current = attempt.current;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Sending message…");
+    const id = actionToast("Sending message…").loading();
     try {
       await api.sendFinanceConversationMessage({
         text: current.text,
@@ -73,20 +73,22 @@ export function ConversationComposer() {
           : [],
       });
       if (active.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       setText("");
       if (current.transactionId) removeAttachment();
       attempt.current = null;
-      toast.success("Message sent", { id });
+      actionToast("Message sent").success({ id });
       void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
     } catch {
       if (active.current === owner)
-        toast.error("Couldn’t confirm delivery. Your draft is saved here; try sending again.", {
+        actionToast(
+          "Couldn’t confirm delivery. Your draft is saved here; try sending again.",
+        ).error({
           id,
         });
-      else toast.dismiss(id);
+      else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

@@ -9,7 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
@@ -334,66 +334,60 @@ function CorrectionForm({
     lock.current = true;
     setPending(true);
     const retrying = uncertain;
-    const id = toast.loading("Saving reimbursement correction…");
+    const id = actionToast("Saving reimbursement correction…").loading();
     try {
       const response = await api.reconcileFinanceReimbursement(request);
       const saved = appliedRecord<FinanceReimbursement>(response);
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       setUncertain(false);
       if (saved?.id !== snapshot.id) {
         setSubmitted(true);
-        toast.info(
+        actionToast(
           "status" in response && response.status === "needs_input"
             ? "Not applied. nohmi needs an answer from you before this correction can go ahead."
             : "Submitted for review. The correction has not been applied.",
-          { id },
-        );
+        ).info({ id });
         return;
       }
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success("Reimbursement correction saved", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Reimbursement correction saved").success({ id });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       const conflict = error instanceof ApiClientError && error.status === 409;
       if (conflict && retrying && /already in progress/i.test(error.message)) {
         // The first send is still running on the server; its outcome stays unknown.
-        toast.error(
+        actionToast(
           "The earlier attempt is still being processed. Wait a moment, then retry the same correction.",
-          { id },
-        );
+        ).error({ id });
       } else if (conflict && retrying && /previously failed/i.test(error.message)) {
         // The server recorded the first send as failed and retired its key: nothing was
         // saved, and the same draft can go again as a new request.
         attempt.current = null;
         setUncertain(false);
-        toast.error(
+        actionToast(
           "Nothing was saved. The earlier attempt failed on the server. Save again to send your draft as a new correction.",
-          { id },
-        );
+        ).error({ id });
       } else if (retrying && confirmedRejection(error)) {
         // Refusing the retry says nothing about the first send, which may have been saved.
-        toast.error(
+        actionToast(
           "This retry was refused, so the earlier attempt is still unconfirmed. Check the reimbursement before sending anything else.",
-          { id },
-        );
+        ).error({ id });
       } else if (confirmedRejection(error)) {
         attempt.current = null;
         setUncertain(false);
-        toast.error(
+        actionToast(
           conflict
             ? "Nothing was saved. This reimbursement changed. Close and reopen it to see the latest; your draft is still here."
             : "Couldn’t save this correction. Nothing was changed; your draft is still here.",
-          { id },
-        );
+        ).error({ id });
       } else {
         setUncertain(true);
-        toast.error(
+        actionToast(
           "Couldn’t confirm the correction. Retry to send the same correction again; it will not be applied twice.",
-          { id },
-        );
+        ).error({ id });
       }
       void refresh();
     } finally {

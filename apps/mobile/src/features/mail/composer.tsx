@@ -2,7 +2,7 @@ import type { MailDraft } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import {
   Action,
@@ -155,7 +155,7 @@ export function MailComposer({
   };
   const reviewDraft = () => {
     const problem = sendProblem(form);
-    if (problem) return void toast.error(problem);
+    if (problem) return void actionToast(problem).error();
     // Review shows the saved record, so what is confirmed is what is sent.
     if (draft && !dirty) return setReviewing(true);
     void save().then((record) => {
@@ -164,7 +164,7 @@ export function MailComposer({
   };
   const saveDraft = () => {
     const problem = saveProblem(form);
-    if (problem) toast.error(problem);
+    if (problem) actionToast(problem).error();
     else void save();
   };
   // A review or a locked message shows the saved record, sender included, not the form.

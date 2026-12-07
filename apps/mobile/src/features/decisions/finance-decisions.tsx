@@ -12,7 +12,7 @@ import type { ManagedMailDecision, WorkspaceDecisionRef } from "@personal-os/dom
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
@@ -114,7 +114,7 @@ function DecisionQueue({
   const unavailable = missingRoute || (managed.isPending && legacyHost);
   useEffect(() => {
     if (managed.isError && !unavailable)
-      toast.error("Couldn’t load Mail decisions.", {
+      actionToast("Couldn’t load Mail decisions.").error({
         id: `managed-mail-load-${owner}`,
         action: { label: "Retry", onClick: () => void managed.refetch() },
       });
@@ -146,10 +146,10 @@ function DecisionQueue({
   };
   useEffect(() => {
     if (!sourceFailure.signature) {
-      toast.dismiss(`decisions-sources-${owner}`);
+      dismissToast(`decisions-sources-${owner}`);
       return;
     }
-    toast.error(sourceFailure.message, {
+    actionToast(sourceFailure.message).error({
       id: `decisions-sources-${owner}`,
       ...(sourceFailure.retryable.length
         ? { action: { label: "Retry", onClick: () => retrySources.current() } }
@@ -234,7 +234,7 @@ function DecisionQueue({
   async function defer(card: Decision) {
     if (deferring || !deferrals.data) return;
     setDeferring(true);
-    const id = toast.loading("Scheduling reminder…");
+    const id = actionToast("Scheduling reminder…").loading();
     try {
       await api.deferWorkspaceDecision({
         workspace: card.workspace,
@@ -243,9 +243,9 @@ function DecisionQueue({
         date: deferrals.data.date,
       });
       await refresh();
-      toast.success("Hidden until tomorrow", { id });
+      actionToast("Hidden until tomorrow").success({ id });
     } catch {
-      toast.error("Couldn’t confirm the reminder. Refresh and try again.", { id });
+      actionToast("Couldn’t confirm the reminder. Refresh and try again.").error({ id });
       void refresh();
     } finally {
       setDeferring(false);
@@ -465,7 +465,7 @@ function DecisionCard({
     if (!owner || busy.current || (side === "accept" && !canAccept)) return "unconfirmed" as const;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Saving decision…");
+    const id = actionToast("Saving decision…").loading();
     try {
       const outcome =
         card.workspace === "finances"
@@ -474,11 +474,11 @@ function DecisionCard({
             ? await applyMailDecision(api, card.rule, preview.data, side)
             : await applyScheduleDecision(api, card, side);
       if (scope.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return outcome;
       }
       if (outcome === "applied")
-        toast.success(
+        actionToast(
           side === "decline"
             ? "Proposal declined"
             : rule
@@ -486,11 +486,10 @@ function DecisionCard({
               : "schedule" in card
                 ? "Schedule updated"
                 : "Category accepted",
-          { id },
-        );
+        ).success({ id });
       else if (outcome === "stale")
-        toast.info("The decision changed. Check the latest proposal.", { id });
-      else toast.error("Couldn’t confirm this decision. You can retry.", { id });
+        actionToast("The decision changed. Check the latest proposal.").info({ id });
+      else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
       await refresh();
       return outcome;
     } finally {

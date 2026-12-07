@@ -11,7 +11,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { toast } from "sonner-native";
 import { useAuth } from "../features/auth/context";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
@@ -20,6 +19,7 @@ import { useTaskSearch } from "../features/tasks/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion, workspaceOrder } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor, workspaces } from "../theme";
+import { actionToast, dismissToast } from "./action-toast";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 import { WorkspacePicker } from "./workspace-picker";
@@ -42,12 +42,12 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const logout = async () => {
     if (signingOut) return;
     setSigningOut(true);
-    const id = toast.loading("Signing out…");
+    const id = actionToast("Signing out…").loading();
     try {
       await session.logout();
-      toast.dismiss(id);
+      dismissToast(id);
     } catch {
-      toast.error("Couldn’t sign out. Check your connection and try again.", { id });
+      actionToast("Couldn’t sign out. Check your connection and try again.").error({ id });
     } finally {
       setSigningOut(false);
     }

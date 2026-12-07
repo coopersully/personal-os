@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
@@ -78,7 +78,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
     if (lock.current || !edited || invalid || cents === undefined || !asOf) return;
     lock.current = true;
     setPending(true);
-    const id = toast.loading("Recording goal progress…");
+    const id = actionToast("Recording goal progress…").loading();
     const statement = {
       goalId: snapshot.id,
       expectedVersion: snapshot.version,
@@ -94,29 +94,28 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
         ...statement,
         idempotencyKey: attempt.current.key,
       });
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       attempt.current = null;
       if (result.outcome !== "completed") {
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
         void refresh();
         return;
       }
       await refresh();
-      if (!current()) return void toast.dismiss(id);
-      toast.success("Goal progress confirmed", { id });
+      if (!current()) return void dismissToast(id);
+      actionToast("Goal progress confirmed").success({ id });
       router.back();
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
+      if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
-      toast.error(
+      actionToast(
         error instanceof ApiClientError && error.status === 409
           ? "This goal changed elsewhere. Close and reopen it to confirm progress for the latest version."
           : confirmedRejection(error)
             ? "Couldn’t record this progress. Check the amount, currency and date; your entries are still here."
             : "Couldn’t confirm the progress was recorded. Your entries are still here. Check the goal before retrying.",
-        { id },
-      );
+      ).error({ id });
       // Rejected or unknown, the cached goal may be stale: reopening must show the latest.
       void refresh();
     } finally {

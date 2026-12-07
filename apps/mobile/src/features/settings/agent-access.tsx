@@ -5,7 +5,7 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import {
   Field,
   Section,
@@ -135,7 +135,7 @@ export function AgentExecutionPolicy() {
     const failedAt = policy.errorUpdatedAt ?? 0;
     if (failedAt === ownedError.current || failedAt === reportedError.current) return;
     reportedError.current = failedAt;
-    toast.error(errorMessage(policy.error));
+    actionToast(errorMessage(policy.error)).error();
   }, [policy.error, policy.errorUpdatedAt]);
   // A save whose outcome is unknown (timeout, lost connection, server fault) keeps the
   // attempted value on screen and blocks further changes until an explicit refresh shows what

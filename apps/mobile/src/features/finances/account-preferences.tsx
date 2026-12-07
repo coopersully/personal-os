@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
@@ -11,6 +11,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useTheme } from "../../theme";
 import { useFinance } from "./data";
+import { financeUndo } from "./mutations";
 import { financeLabel } from "./presentation";
 
 export function AccountPreferences({ account }: { account: FinanceAccount }) {
@@ -33,13 +34,15 @@ export function AccountPreferences({ account }: { account: FinanceAccount }) {
   }, [owner]);
   const invalid =
     !share.trim() || !Number.isFinite(Number(share)) || Number(share) <= 0 || Number(share) > 100;
-  async function save(fields: Partial<UpdateFinanceAccountInput>) {
+  async function save(
+    fields: Partial<Pick<FinanceAccount, "ownershipType" | "ownershipShare" | "includeInPlanning">>,
+  ) {
     if (!owner || busy.current) return;
     const payload = JSON.stringify({ ...fields, expectedUpdatedAt: account.updatedAt });
     if (attempt.current?.payload !== payload) attempt.current = { payload, key: randomUUID() };
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Updating account…");
+    const id = actionToast("Updating account…").loading();
     try {
       const result = await api.updateFinanceAccount(account.id, {
         ...fields,
@@ -47,24 +50,48 @@ export function AccountPreferences({ account }: { account: FinanceAccount }) {
         idempotencyKey: attempt.current.key,
       });
       if (active.current !== owner) {
-        toast.dismiss(id);
+        dismissToast(id);
         return;
       }
       if (result.outcome !== "completed") {
         attempt.current = null;
-        if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-        else toast.info(result.communication.headline, { id });
+        if (result.outcome === "failed") actionToast(result.communication.headline).error({ id });
+        else actionToast(result.communication.headline).info({ id });
         void client.invalidateQueries({ queryKey: ["finances", owner] });
         return;
       }
       attempt.current = null;
       setJoint(false);
-      toast.success("Account updated", { id });
+      const saved = result.data;
+      // Each preference field is a plain account value, so the prior account restores it exactly.
+      const inverse = Object.fromEntries(
+        Object.keys(fields).map((key) => [key, account[key as keyof typeof fields]]),
+      ) as Partial<UpdateFinanceAccountInput>;
+      confirmWithUndo(
+        "Account updated",
+        { id },
+        {
+          current: () => active.current === owner,
+          revert: () =>
+            financeUndo(async () => {
+              const back = await api.updateFinanceAccount(account.id, {
+                ...inverse,
+                expectedUpdatedAt: saved.updatedAt,
+                idempotencyKey: randomUUID(),
+              });
+              void client.invalidateQueries({ queryKey: ["finances", owner] });
+              return back.outcome === "completed";
+            }),
+        },
+      );
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch {
       if (active.current === owner)
-        toast.error("Couldn’t confirm the change. Check the account before retrying.", { id });
-      else toast.dismiss(id);
+        actionToast("Couldn’t update account").error({
+          id,
+          description: "Couldn’t confirm the change. Check the account before retrying.",
+        });
+      else dismissToast(id);
     } finally {
       busy.current = false;
       if (active.current === owner) setPending(false);

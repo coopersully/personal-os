@@ -22,7 +22,7 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
@@ -424,16 +424,16 @@ export function useEventWrites() {
       markIdle = resolve;
     });
     setPending(true);
-    const id = toast.loading(copy.pending);
+    const id = actionToast(copy.pending).loading();
     try {
       const value = await send(session.api());
       if (!current(captured)) {
-        toast.dismiss(id);
+        dismissToast(id);
         return { ok: false, reason: "rejected" };
       }
       refresh(captured, settle(value, captured));
       let used = false;
-      toast.success(copy.done, {
+      actionToast(copy.done).success({
         id,
         ...(undo && {
           duration: 10_000,
@@ -450,25 +450,24 @@ export function useEventWrites() {
       return { ok: true, value };
     } catch (error) {
       if (!current(captured)) {
-        toast.dismiss(id);
+        dismissToast(id);
         return { ok: false, reason: "rejected" };
       }
       if (error instanceof NothingSent) {
-        toast.error(error.message, { id });
+        actionToast(error.message).error({ id });
         return { ok: false, reason: "unchecked" };
       }
       const reason = eventWriteFailure(error, action);
       if (reason !== "rejected") refresh(captured);
       if (createdAtProvider(error)) {
-        toast.error(
+        actionToast(
           copy.landed ??
             "Your calendar provider has this event, but nohmi couldn’t record it yet. It will appear after the next sync.",
-          { id },
-        );
+        ).error({ id });
         return { ok: false, reason: "landed" };
       }
       if (reason === "landed" || reason === "partial") {
-        toast.error((reason === "partial" ? copy.partial : copy.landed) ?? copy.unconfirmed, {
+        actionToast((reason === "partial" ? copy.partial : copy.landed) ?? copy.unconfirmed).error({
           id,
         });
         return { ok: false, reason };
@@ -478,7 +477,7 @@ export function useEventWrites() {
         reason === "uncertain"
           ? copy.unconfirmed
           : (reason === "conflict" && copy.conflict) || errorMessage(error);
-      toast.error(message, {
+      actionToast(message).error({
         id,
         ...(retry &&
           reason === "rejected" && {

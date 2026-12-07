@@ -14,7 +14,7 @@ import {
 import type { Task } from "@personal-os/domain";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { refreshDueAlerts } from "../notifications/events";
 import { errorMessage, refreshTaskReads, useTaskApi } from "./data";
 import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
@@ -72,19 +72,19 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
 
   async function undo(started: TaskQueryScope, task: Task) {
     if (!live(started)) return;
-    const id = toast.loading("Reopening task…");
+    const id = actionToast("Reopening task…").loading();
     try {
       const reopened = await api.reopenTask(task.id, { expectedRevision: task.revision });
-      if (!live(started)) return void toast.dismiss(id);
+      if (!live(started)) return void dismissToast(id);
       await applyCompletionPlan(client, {
         set: { queryKey: taskQueryKeys.detail(started, task.id), task: reopened },
         remove: [],
         invalidate: [taskQueryKeys.root],
       });
-      toast.success("Task reopened", { id });
+      actionToast("Task reopened").success({ id });
     } catch (error) {
-      if (!live(started)) return void toast.dismiss(id);
-      toast.error("Couldn’t reopen this task", { id, description: errorMessage(error) });
+      if (!live(started)) return void dismissToast(id);
+      actionToast("Couldn’t reopen this task").error({ id, description: errorMessage(error) });
     } finally {
       if (live(started)) await refreshProjections(client, started);
     }
@@ -96,7 +96,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
     lock.current = true;
     setPending(true);
     const prior = unresolved.current.get(target.id);
-    const id = toast.loading(taskCompletionLoadingTitle(!!prior));
+    const id = actionToast(taskCompletionLoadingTitle(!!prior)).loading();
     let result: TaskCompletionResult;
     try {
       result = prior
@@ -108,7 +108,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
     try {
       // A response for a replaced account never reaches the next account's cache or toasts.
       if (!live(started)) {
-        toast.dismiss(id);
+        dismissToast(id);
         return { kind: "abandoned" };
       }
       if (result.kind === "unknown")
@@ -140,7 +140,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
         description: errorMessage(error),
       }),
     });
-    if (notice.tone === "dismiss") return void toast.dismiss(id);
+    if (notice.tone === "dismiss") return void dismissToast(id);
     let used = false;
     const run = () => {
       if (notice.action?.kind === "undo" && result.kind === "completed") {
@@ -152,7 +152,7 @@ export function useTaskCompletion({ origin }: { origin: TaskDestinationOrigin })
         void complete(result.task);
       else void complete(target);
     };
-    toast[notice.tone](notice.title, {
+    actionToast(notice.title)[notice.tone]({
       id,
       ...(notice.description ? { description: notice.description } : {}),
       ...(notice.action?.kind === "undo" ? { duration: TASK_COMPLETION_UNDO_MS } : {}),

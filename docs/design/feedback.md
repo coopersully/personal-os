@@ -222,6 +222,32 @@ uncertain disconnect, refresh its state before offering another action.
   revocations that return “not found” on a repeat also require uncertainty
   guidance; the HTTP verb alone does not establish a safe retry.
 
+## Undo
+
+AGENTS.md requires a ten-second Undo on an Expo Sonner result whenever the confirmed change has a
+faithful inverse. In Expo, `confirmWithUndo` in `apps/mobile/src/components/action-toast.ts` owns
+the action and these rules:
+
+- **Faithful inverse only.** Offer Undo only when one write restores exactly the prior state: the
+  previous note, category, date, morning time or account preference. Do not offer it when the
+  change resolved a review, replaced split parts, chose a value over an empty original the API
+  cannot write back, or overrode an automatic Today placement. Those results confirm with a plain
+  success toast.
+- **Revision.** Capture the prior values before the save and write them against the revision the
+  save returned (`expectedTransactionUpdatedAt`, `expectedUpdatedAt` or the Today `revision`).
+  If the record moved on, the server refuses with a conflict: say “It changed again since.
+  Nothing was undone.” and never overwrite the newer edit.
+- **Session.** Undo runs only for the signed-in owner and session epoch that made the change.
+  After a sign-out or account switch the action does nothing, and a result that arrives afterwards
+  only dismisses the toast.
+- **Batch.** One Undo restores the whole save it confirms: every field one editor save changed,
+  in one write. It runs at most once; a second tap does nothing.
+- **Feedback.** The Undo action updates the same toast: “Restoring the previous version…”, then
+  “Change undone.” only after the write is confirmed, or an error that says whether anything changed.
+
+Undo for task completion predates this helper and follows the same rules in
+`apps/mobile/src/features/tasks/task-completion.ts`.
+
 ## Review rubric
 
 A feedback change passes only when every applicable check passes:

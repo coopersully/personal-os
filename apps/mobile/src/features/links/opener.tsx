@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import { type MailThreadSummary, mailThreadSummarySchema } from "@personal-os/domain";
 import { router, useRootNavigationState } from "expo-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { MailReader } from "../mail/reader";
 import { pendingLink, subscribeToLinks, takeLink } from "./pending";
@@ -23,7 +23,7 @@ export function LinkOpener() {
   useEffect(
     () => () => {
       request.current += 1;
-      toast.dismiss(feedback);
+      dismissToast(feedback);
     },
     [],
   );
@@ -34,29 +34,28 @@ export function LinkOpener() {
     const mine = request.current;
     setConversation(null);
     if (link.kind === "screen") {
-      toast.dismiss(feedback);
+      dismissToast(feedback);
       router.push(link.href);
     } else if (link.kind === "unsupported") {
-      toast.error("This link can’t be opened in nohmi.", { id: feedback });
+      actionToast("This link can’t be opened in nohmi.").error({ id: feedback });
     } else {
-      toast.loading("Opening conversation…", { id: feedback });
+      actionToast("Opening conversation…").loading({ id: feedback });
       session
         .api()
         .getMailThread(link.id)
         .then((thread) => {
           const summary = mailThreadSummarySchema.parse(thread);
           if (mine !== request.current) return;
-          toast.dismiss(feedback);
+          dismissToast(feedback);
           setConversation(summary);
         })
         .catch((error: unknown) => {
           if (mine !== request.current) return;
-          toast.error(
+          actionToast(
             error instanceof ApiClientError && error.status === 404
               ? "This conversation is no longer available."
               : "Couldn’t open this conversation. Check your connection and try again.",
-            { id: feedback },
-          );
+          ).error({ id: feedback });
         });
     }
   }, [ready, link, session]);

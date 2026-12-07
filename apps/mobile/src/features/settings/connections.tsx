@@ -4,7 +4,7 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { AppState, Linking, Modal, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
@@ -593,7 +593,9 @@ function ICloudForm({
                   calendar: useCalendar,
                 });
                 if (!parsed.success) {
-                  toast.error(parsed.error.issues[0]?.message ?? "Check your iCloud credentials.");
+                  actionToast(
+                    parsed.error.issues[0]?.message ?? "Check your iCloud credentials.",
+                  ).error();
                   return;
                 }
                 void action

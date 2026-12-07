@@ -3,8 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { toast } from "sonner-native";
-import { actionToast } from "../../components/action-toast";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
@@ -63,17 +62,17 @@ export function RecapSheet({
   }
   async function send(item: MailRecapItem) {
     const copy = undoCopy[item.kind];
-    const id = toast.loading("Undoing");
+    const id = actionToast("Undoing").loading();
     try {
       await api.undoMailRecapItem(item.kind, item.id);
     } catch (error) {
-      toast.dismiss(id);
+      dismissToast(id);
       actionToast(copy.failed).error(
         error instanceof Error && error.message ? error.message : "Nothing changed. Try again.",
       );
       return;
     }
-    toast.success(copy.done, { id });
+    actionToast(copy.done).success({ id });
     await cache.invalidateQueries({ queryKey: ["mail", owner] });
   }
   const items = recap.data?.items ?? [];

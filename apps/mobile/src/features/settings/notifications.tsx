@@ -3,7 +3,7 @@ import { defaultNotificationPreferences, notificationPreferencesSchema } from "@
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { FormSave } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
@@ -118,7 +118,7 @@ function NotificationPolicy({
   const savePolicy = () => {
     const parsed = notificationPreferencesSchema.safeParse(draft);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Check notification preferences.");
+      actionToast(parsed.error.issues[0]?.message ?? "Check notification preferences.").error();
       return;
     }
     void action

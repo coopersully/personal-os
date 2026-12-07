@@ -11,7 +11,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Wordmark } from "../../components/wordmark";
 import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "../auth/auth-field";
@@ -97,12 +97,12 @@ export function AccountRecovery({ retry }: { retry: () => Promise<void> }) {
     if (running.current) return;
     running.current = true;
     setBusy(true);
-    const id = toast.loading("Reconnecting to your account…");
+    const id = actionToast("Reconnecting to your account…").loading();
     try {
       await retry();
-      toast.dismiss(id);
+      dismissToast(id);
     } catch {
-      toast.error("Couldn’t reconnect to your account.", {
+      actionToast("Couldn’t reconnect to your account.").error({
         id,
         duration: Number.POSITIVE_INFINITY,
       });
@@ -162,13 +162,13 @@ export function VerifyEmailScreen({ token, session }: { token: string; session: 
   const confirm = async () => {
     if (busy) return;
     setBusy(true);
-    const id = toast.loading("Confirming your email…");
+    const id = actionToast("Confirming your email…").loading();
     try {
       await session.confirmEmail(token);
-      toast.success("Email confirmed", { id });
+      actionToast("Email confirmed").success({ id });
       router.replace("/today");
     } catch (error) {
-      toast.error("Couldn’t confirm your email", {
+      actionToast("Couldn’t confirm your email").error({
         id,
         description: failure(error, "Check your connection and try again."),
       });
@@ -217,15 +217,15 @@ export function ResetPasswordScreen({
     if (weakness(password)) return passwordInput.current?.focus();
     if (mismatch(password, confirmation)) return confirmationInput.current?.focus();
     setBusy(true);
-    const id = toast.loading("Resetting your password…");
+    const id = actionToast("Resetting your password…").loading();
     try {
       await session.resetPassword(token, password);
       setPassword("");
       setConfirmation("");
-      toast.success("Password reset", { id, description: "Sign in with your new password." });
+      actionToast("Password reset").success({ id, description: "Sign in with your new password." });
       router.replace("/login");
     } catch (error) {
-      toast.error("Couldn’t reset your password", {
+      actionToast("Couldn’t reset your password").error({
         id,
         description: failure(error, "Check your connection and try again."),
       });
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   button: {
     minHeight: 50,
     // Shared buttons use pill radii (docs/design/system.md).
-    borderRadius: 25,
+    borderRadius: radius.pill,
     justifyContent: "center",
     alignItems: "center",
     marginTop: spacing.sm,

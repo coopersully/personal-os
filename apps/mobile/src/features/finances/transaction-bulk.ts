@@ -1,6 +1,6 @@
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { categoryLabel } from "./category-presentation";
 import { useFinance } from "./data";
 import {
@@ -39,7 +39,7 @@ export function useBulkCategorize(onSettled: () => void) {
     if (!owner || busy.current || !records.length || records.length > selectionLimit) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading(`Categorizing ${count(records.length)}…`);
+    const id = actionToast(`Categorizing ${count(records.length)}…`).loading();
     const name = categoryLabel(category.name);
     try {
       const response = await api.applyFinanceCategorizations({
@@ -52,14 +52,13 @@ export function useBulkCategorize(onSettled: () => void) {
           rationale: "Categorized by the user in Transactions.",
         })),
       });
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       if (!Array.isArray(response) && response.status !== "applied") {
-        toast.info(
+        actionToast(
           response.status === "needs_input"
             ? "More input is needed. No categories were changed."
             : "Submitted for review. No categories were changed.",
-          { id },
-        );
+        ).info({ id });
         return;
       }
       const tally = tallyCategorizations(
@@ -67,17 +66,17 @@ export function useBulkCategorize(onSettled: () => void) {
         Array.isArray(response) ? response : response.result,
       );
       if (tally.applied === records.length)
-        toast.success(`${count(tally.applied)} categorized as ${name}`, { id });
+        actionToast(`${count(tally.applied)} categorized as ${name}`).success({ id });
       else {
         const message = `${tally.applied} of ${records.length} categorized as ${name}: ${describeTally(tally)}.`;
         // Sent to review is an outcome, not a fault; anything else needs a second look.
-        if (tally.changed || tally.failed || tally.unconfirmed) toast.error(message, { id });
-        else toast.info(message, { id });
+        if (tally.changed || tally.failed || tally.unconfirmed) actionToast(message).error({ id });
+        else actionToast(message).info({ id });
       }
     } catch (error) {
-      if (active.current !== owner) return void toast.dismiss(id);
+      if (active.current !== owner) return void dismissToast(id);
       const failure = financeWriteFailure(error);
-      toast.error(
+      actionToast(
         failure === "revoked"
           ? revokedAccess
           : failure === "conflict" && revisionConflict(error)
@@ -85,8 +84,7 @@ export function useBulkCategorize(onSettled: () => void) {
             : confirmedRejection(error)
               ? `Couldn’t categorize these transactions. Nothing was changed.${failure === "conflict" ? rejectionReason(error) : ""}`
               : "Couldn’t confirm the categories were saved. Check the reloaded transactions before trying again.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       busy.current = false;
       if (active.current === owner) {

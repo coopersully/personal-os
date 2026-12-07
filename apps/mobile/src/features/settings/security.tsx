@@ -3,7 +3,7 @@ import { createInvitationInputSchema } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -338,7 +338,9 @@ function Security({
                       expiresInDays: /^\d+$/.test(expiry) ? Number(expiry) : Number.NaN,
                     });
                     if (!parsed.success) {
-                      toast.error(parsed.error.issues[0]?.message ?? "Check invitation details.");
+                      actionToast(
+                        parsed.error.issues[0]?.message ?? "Check invitation details.",
+                      ).error();
                       return;
                     }
                     void action.run(async (api) => {

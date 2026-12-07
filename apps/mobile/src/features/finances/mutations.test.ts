@@ -4,6 +4,7 @@ import {
   appliedTransaction,
   confirmedRejection,
   describeTally,
+  financeUndo,
   financeWriteFailure,
   localToday,
   matchesAttempt,
@@ -159,4 +160,14 @@ it("treats a conflict as a revision change only when it reports the current revi
     ),
   ).toBe(false);
   expect(revisionConflict(new Error("offline"))).toBe(false);
+});
+
+it("classifies a Finance Undo by what its write proves", async () => {
+  const conflict = new ApiClientError({ code: "conflict", message: "Changed", status: 409 });
+  const denied = new ApiClientError({ code: "forbidden", message: "No", status: 403 });
+  await expect(financeUndo(async () => true)).resolves.toBe("undone");
+  await expect(financeUndo(async () => false)).resolves.toBe("failed");
+  await expect(financeUndo(() => Promise.reject(conflict))).resolves.toBe("changed");
+  await expect(financeUndo(() => Promise.reject(denied))).resolves.toBe("failed");
+  await expect(financeUndo(() => Promise.reject(new Error("offline")))).resolves.toBe("failed");
 });

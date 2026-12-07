@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
@@ -43,21 +43,21 @@ function SetupBudget() {
     if (busy.current) return;
     busy.current = true;
     setPending(true);
-    const id = toast.loading("Preparing budget…");
+    const id = actionToast("Preparing budget…").loading();
     try {
       const result = await api.setupFinances({ operation: "prepare_budget" });
-      if (!current()) return void toast.dismiss(id);
-      if (result.outcome === "completed") toast.success("Budget draft prepared", { id });
-      else if (result.outcome === "failed") toast.error(result.communication.headline, { id });
-      else toast.info(result.communication.headline, { id });
+      if (!current()) return void dismissToast(id);
+      if (result.outcome === "completed") actionToast("Budget draft prepared").success({ id });
+      else if (result.outcome === "failed")
+        actionToast(result.communication.headline).error({ id });
+      else actionToast(result.communication.headline).info({ id });
     } catch (error) {
-      if (!current()) return void toast.dismiss(id);
-      toast.error(
+      if (!current()) return void dismissToast(id);
+      actionToast(
         confirmedRejection(error)
           ? `Budget not prepared.${rejectionReason(error)}`
           : "Couldn’t confirm the budget was prepared. Check Plan before trying again.",
-        { id },
-      );
+      ).error({ id });
     } finally {
       busy.current = false;
       if (current()) setPending(false);

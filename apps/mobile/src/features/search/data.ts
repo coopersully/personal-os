@@ -2,7 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { SearchableWorkspace, WorkspaceSearchResult } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { nameList, searchFailureMessage } from "./failure";
 
@@ -149,7 +149,7 @@ export function useWorkspaceSearch(
   const failure = failed.map((slot) => `${slot.workspace}:${slot.failedAt}`).join(" ");
   const message = searchFailureMessage(failed);
   useEffect(() => {
-    if (failure && message) toast.error(message, { id: feedback });
+    if (failure && message) actionToast(message).error({ id: feedback });
   }, [failure, message]);
   return {
     groups,
@@ -157,12 +157,12 @@ export function useWorkspaceSearch(
     includeArchived: slots.every((slot) => slot.includeArchived),
     /** Failed workspaces are asked again in order, for the same one-at-a-time reason. */
     retry: async () => {
-      toast.loading("Searching again…", { id: feedback });
+      actionToast("Searching again…").loading({ id: feedback });
       let again = false;
       for (const slot of slots)
         if (slot.failed && !slot.denied) again = (await slot.refetch()).isError || again;
       // A workspace that failed again replaces this toast with the failure above.
-      if (!again) toast.success("Search updated", { id: feedback });
+      if (!again) actionToast("Search updated").success({ id: feedback });
     },
   };
 }

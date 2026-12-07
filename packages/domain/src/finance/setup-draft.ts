@@ -155,11 +155,50 @@ export const financeSetupDraftSchema = z
               .strict(),
           )
           .max(200),
+        /**
+         * Bills that come every 3 months or once a year, so the budget sets a share aside each
+         * month instead of being surprised when one lands. Included in `billsMonthlyCents`; their
+         * charges are left out of the category bill weights so they aren't counted twice.
+         */
+        setAsides: z
+          .array(
+            z
+              .object({
+                billId: idSchema,
+                name: z.string().min(1).max(240),
+                cadence: z.enum(["quarterly", "yearly"]),
+                amountCents: centsSchema,
+                nextDate: isoDateSchema.nullable(),
+                monthlyCents: centsSchema,
+                /** The category of its latest charge, when one is in the spending window. */
+                categoryId: idSchema.nullable(),
+              })
+              .strict(),
+          )
+          .max(200),
       })
       .strict(),
   })
   .strict();
 export type FinanceSetupDraft = z.infer<typeof financeSetupDraftSchema>;
+export type FinanceSetupSetAside = FinanceSetupDraft["plan"]["setAsides"][number];
+
+/** How many days before a month ends setup suggests starting the budget next month instead. */
+export const financeSetupLateMonthDays = 7;
+
+/**
+ * The months a budget made in setup can start, and the one suggested: this month, unless setup
+ * happens in its last seven days, when most of it has already been spent.
+ */
+export function financeSetupBudgetStart(asOf: string) {
+  const [year, month, day] = asOf.split("-").map(Number) as [number, number, number];
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const thisMonth = asOf.slice(0, 7);
+  const next = new Date(Date.UTC(year, month, 1));
+  const nextMonth = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+  const late = day > lastDay - financeSetupLateMonthDays;
+  return { thisMonth, nextMonth, suggested: late ? nextMonth : thisMonth, late };
+}
 export const financeSetupDraftResponseSchema = z
   .object({ draft: financeSetupDraftSchema })
   .strict();
@@ -549,6 +588,36 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
     Boolean(row.merchantId && billMerchantIds.has(row.merchantId)) ||
     billMerchants.has(merchantKey(row.merchant));
+  const setAsideRows = keptObligations.filter(
+    (row) => row.cadence === "quarterly" || row.cadence === "yearly",
+  );
+  const chargesOf = (row: (typeof keptObligations)[number]) =>
+    input.expenses.filter(
+      (expense) =>
+        (row.merchantId !== null && expense.merchantId === row.merchantId) ||
+        merchantKey(expense.merchant) === merchantKey(row.merchant),
+    );
+  const setAsideCharges = new Set(setAsideRows.flatMap((row) => chargesOf(row).map((e) => e.id)));
+  const setAsides = setAsideRows
+    .map((row) => {
+      const latest = chargesOf(row)
+        .filter((expense) => expense.categoryId)
+        .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))[0];
+      return {
+        billId: row.id,
+        name: row.displayName,
+        cadence: row.cadence as "quarterly" | "yearly",
+        amountCents: row.expectedAmountCents,
+        nextDate: row.nextExpectedDate,
+        monthlyCents: financeSetupMonthlyCents(row.expectedAmountCents, row.cadence) ?? 0,
+        categoryId: latest?.categoryId ?? null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (a.nextDate ?? "9999").localeCompare(b.nextDate ?? "9999") || a.name.localeCompare(b.name),
+    )
+    .slice(0, 200);
   const basis = input.expenses.filter(
     (row) => !row.notSpending && fullMonths.includes(monthStart(row.date)),
   );
@@ -563,6 +632,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       bills: 0,
       flexible: 0,
     };
+    // A set-aside's charge is budgeted on its own line, never in its category's bills.
+    if (setAsideCharges.has(row.id)) continue;
     if (isBill(row)) entry.bills += row.amountCents;
     else entry.flexible += row.amountCents;
     byCategory.set(row.categoryId, entry);
@@ -622,6 +693,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         : null,
       basisMonths: fullMonths.length,
       categories,
+      setAsides,
     },
   };
 }

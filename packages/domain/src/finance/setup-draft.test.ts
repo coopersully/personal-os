@@ -3,6 +3,7 @@ import {
   addFinanceSetupBillInputSchema,
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
+  financeSetupBudgetStart,
   financeSetupDraftSchema,
   financeSetupMonthlyCents,
   financeSetupNextDateAfter,
@@ -81,6 +82,7 @@ describe("projectFinanceSetupDraft", () => {
       flexibleMonthlyCents: null,
       basisMonths: 0,
       categories: [],
+      setAsides: [],
     });
   });
 
@@ -281,6 +283,104 @@ describe("projectFinanceSetupDraft", () => {
       { categoryId: id(81), name: "Housing", billsMonthlyCents: 43_000, flexibleMonthlyCents: 0 },
       { categoryId: id(80), name: "Groceries", billsMonthlyCents: 0, flexibleMonthlyCents: 13_333 },
     ]);
+  });
+
+  it("sets aside a share of yearly and quarterly bills each month instead of counting them as category bills", () => {
+    const insurance = {
+      ...rent,
+      id: id(22),
+      displayName: "Car insurance",
+      merchant: "GEICO",
+      merchantId: null,
+      cadence: "yearly" as const,
+      expectedAmountCents: 120_000,
+      nextExpectedDate: "2027-03-14",
+    };
+    const water = {
+      ...insurance,
+      id: id(23),
+      displayName: "Water",
+      merchant: "CITY WATER",
+      cadence: "quarterly" as const,
+      expectedAmountCents: 9_000,
+      nextExpectedDate: "2027-01-10",
+    };
+    const charge = (
+      n: number,
+      date: string,
+      merchant: string,
+      amountCents: number,
+      categoryId: string,
+      categoryName: string,
+    ) => ({
+      id: id(200 + n),
+      date,
+      amountCents,
+      merchant,
+      merchantId: null,
+      categoryId,
+      categoryName,
+      notSpending: false,
+    });
+    const draft = financeSetupDraftSchema.parse(
+      projectFinanceSetupDraft(
+        base({
+          obligations: [rent, insurance, water],
+          expenses: [
+            charge(1, "2026-09-01", "Grocer", 30_000, id(80), "Groceries"),
+            charge(2, "2026-10-10", "CITY WATER #22", 9_000, id(82), "Utilities"),
+            charge(3, "2026-11-01", "LANDLORD", 120_000, id(81), "Housing"),
+          ],
+        }),
+      ),
+    );
+    // Rent, plus a twelfth of the insurance and a third of the water bill.
+    expect(draft.plan.billsMonthlyCents).toBe(120_000 + 10_000 + 3_000);
+    expect(draft.plan.setAsides).toEqual([
+      {
+        billId: id(23),
+        name: "Water",
+        cadence: "quarterly",
+        amountCents: 9_000,
+        nextDate: "2027-01-10",
+        monthlyCents: 3_000,
+        categoryId: id(82),
+      },
+      {
+        billId: id(22),
+        name: "Car insurance",
+        cadence: "yearly",
+        amountCents: 120_000,
+        nextDate: "2027-03-14",
+        monthlyCents: 10_000,
+        // No charge in the window, so no category is guessed.
+        categoryId: null,
+      },
+    ]);
+    // The water charge is budgeted on its own line, not as a Utilities bill.
+    expect(draft.plan.categories.map((row) => row.name)).toEqual(["Housing", "Groceries"]);
+  });
+
+  it("suggests starting next month in the last seven days of a month", () => {
+    expect(financeSetupBudgetStart("2026-12-06")).toEqual({
+      thisMonth: "2026-12",
+      nextMonth: "2027-01",
+      suggested: "2026-12",
+      late: false,
+    });
+    expect(financeSetupBudgetStart("2026-12-24")).toMatchObject({
+      suggested: "2026-12",
+      late: false,
+    });
+    expect(financeSetupBudgetStart("2026-12-25")).toMatchObject({
+      suggested: "2027-01",
+      late: true,
+    });
+    expect(financeSetupBudgetStart("2027-02-22")).toMatchObject({
+      suggested: "2027-03",
+      late: true,
+    });
+    expect(financeSetupBudgetStart("2027-02-21")).toMatchObject({ suggested: "2027-02" });
   });
 
   it("only counts months that history fully covers", () => {

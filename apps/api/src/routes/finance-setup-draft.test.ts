@@ -22,6 +22,7 @@ const draft: FinanceSetupDraft = {
     flexibleMonthlyCents: null,
     basisMonths: 0,
     categories: [],
+    setAsides: [],
   },
 };
 function fixture(scopes: AccessScope[] = ["finances:read", "finances:write"]) {

@@ -7,6 +7,7 @@ import {
   type FinanceSetupBill,
   type FinanceSetupDraft,
   type FinanceSetupPay,
+  financeSetupBudgetStart,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -40,6 +41,7 @@ import {
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
 import {
+  Chips,
   Choice,
   card,
   financeSetupAccent,
@@ -49,6 +51,7 @@ import {
   Line,
   Page,
   type PageProps,
+  Question,
   Stack,
   TextButton,
   YesNo,
@@ -182,6 +185,8 @@ export function FinanceSetupFlow() {
   const [bills, setBills] = useState<Decisions>({});
   const [addingBill, setAddingBill] = useState(false);
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
+  /** The month the budget starts; unset means setup's suggestion. */
+  const [startChoice, setStartChoice] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState<FinanceSetupDraft | null>(null);
   const [approved, setApproved] = useState(false);
   /** Whether to go on with a budget the person made with Claude, or set it aside for nohmi's. */
@@ -575,11 +580,13 @@ export function FinanceSetupFlow() {
     );
   }
 
-  const month = draft.asOf.slice(0, 7);
+  const start = financeSetupBudgetStart(draft.asOf);
+  const month = startChoice ?? start.suggested;
   const goalList = goals.data?.outcome === "completed" ? goals.data.data : [];
+  const options = { start: month, notes: known.profile?.preferences.notes ?? [] };
   const flexibleCents = flexible === undefined ? draft.plan.flexibleMonthlyCents : flexible;
   const numbers = planNumbers(draft, flexibleCents);
-  const drafted = numbers ? budgetLines(draft, numbers, goalList) : null;
+  const drafted = numbers ? budgetLines(draft, numbers, goalList, options) : null;
   const saved = budget.data?.data ?? null;
   const fromClaude =
     saved?.status === "proposed" &&
@@ -618,6 +625,8 @@ export function FinanceSetupFlow() {
         setFlexible={setFlexible}
         lines={drafted}
         month={month}
+        start={start}
+        setMonth={setStartChoice}
         existing={
           saved && !(saved.status === "proposed" && saved.createdByActorType === "agent")
             ? saved.status
@@ -643,7 +652,7 @@ export function FinanceSetupFlow() {
         common={common}
         lines={chosen.lines}
         buffer={chosen.buffer}
-        month={month}
+        month={claude === "continue" && fromClaude ? fromClaude.effectiveFrom : month}
         skip={() => void skipBudget()}
         approve={() =>
           void run(async () => {
@@ -691,10 +700,10 @@ export function FinanceSetupFlow() {
 
   async function approvePlan(source: FinanceSetupDraft, flexibleCents: number | null) {
     const plan = planNumbers(source, flexibleCents);
-    const lines = plan ? budgetLines(source, plan, goalList) : null;
+    const lines = plan ? budgetLines(source, plan, goalList, options) : null;
     if (!plan || !lines) return false;
     const input = {
-      effectiveFrom: source.asOf.slice(0, 7),
+      effectiveFrom: month,
       status: "proposed" as const,
       name: "Monthly plan",
       rationale: "Set up from your confirmed pay, bills, average spending and goals.",
@@ -705,7 +714,7 @@ export function FinanceSetupFlow() {
           : "Flexible spending is the amount you set during setup.",
       ],
       resources: [{ key: "Pay", kind: "income" as const, amount: plan.income / 100 }],
-      allocations: budgetAllocations(lines.lines, lines.buffer),
+      allocations: budgetAllocations(lines.lines, lines.buffer, lines.bufferReason),
     };
     const slot = `${owner}:plan:${JSON.stringify(input)}`;
     const id = toast.loading("Approving your budget…");
@@ -777,6 +786,8 @@ function PlanStep({
   setFlexible,
   lines,
   month,
+  start,
+  setMonth,
   existing,
   next,
   skip,
@@ -787,6 +798,8 @@ function PlanStep({
   setFlexible: (value: number | null) => void;
   lines: ReturnType<typeof budgetLines>;
   month: string;
+  start: ReturnType<typeof financeSetupBudgetStart>;
+  setMonth: (month: string) => void;
   existing: FinanceBudgetVersion["status"] | null;
   next: () => void;
   skip: () => void;
@@ -806,10 +819,12 @@ function PlanStep({
     );
   const shortfall =
     income !== null && flexible !== null ? draft.plan.billsMonthlyCents + flexible - income : null;
-  const monthLabel = new Date(`${month}-15T12:00:00Z`).toLocaleDateString(undefined, {
-    month: "long",
-    timeZone: "UTC",
-  });
+  const label = (value: string) =>
+    new Date(`${value}-15T12:00:00Z`).toLocaleDateString(undefined, {
+      month: "long",
+      timeZone: "UTC",
+    });
+  const monthLabel = label(month);
   return (
     <Page
       {...common}
@@ -821,6 +836,23 @@ function PlanStep({
       disabled={common.disabled || !lines}
     >
       <Lead>{`Your budget for ${monthLabel}`}</Lead>
+      <Question
+        title="Start with"
+        detail={
+          start.late
+            ? `${label(start.thisMonth)} is almost over, so nohmi suggests starting in ${label(start.nextMonth)}.`
+            : `You can also start in ${label(start.nextMonth)}.`
+        }
+      >
+        <Chips
+          options={[
+            { key: start.thisMonth, label: `This month, ${label(start.thisMonth)}` },
+            { key: start.nextMonth, label: `Next month, ${label(start.nextMonth)}` },
+          ]}
+          selected={month}
+          onSelect={setMonth}
+        />
+      </Question>
       <Stack>
         <EditableAmount
           title="Flexible spending"
@@ -837,7 +869,12 @@ function PlanStep({
         />
       </Stack>
       {lines ? (
-        <BudgetGroups lines={lines.lines} buffer={lines.buffer} currency={currency} />
+        <BudgetGroups
+          lines={lines.lines}
+          buffer={lines.buffer}
+          bufferReason={lines.bufferReason}
+          currency={currency}
+        />
       ) : planNumbers(draft, flexible) ? (
         <Hint>
           Can’t tell yet: nohmi needs categorized spending to split your budget. Skip for now; you

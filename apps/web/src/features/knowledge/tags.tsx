@@ -119,14 +119,22 @@ export function ManageTags({
   onChanged: () => void;
 }) {
   const id = useId();
-  const [from, setFrom] = useState("");
+  // Undefined follows the first tag in the index; "" means the person must choose again.
+  const [from, setFrom] = useState<string | undefined>(undefined);
   const [into, setInto] = useState("");
   const index = tags.data;
-  const source = from || index?.tags[0]?.name || "";
+  // A refresh that drops the chosen tag clears the choice instead of letting the select show a
+  // different tag than the one a merge would send. The destination draft stays.
+  if (from && index && !index.tags.some((tag) => tag.name === from)) setFrom("");
+  const source = from ?? index?.tags[0]?.name ?? "";
 
   function merge() {
     const target = normalizeKnowledgeTag(into);
-    if (!source || target === null) {
+    if (!source) {
+      actions.notifyError("Choose a tag to merge.");
+      return;
+    }
+    if (target === null) {
       actions.notifyError("Enter a tag name with letters or numbers.");
       return;
     }
@@ -136,7 +144,7 @@ export function ManageTags({
       request: () =>
         api.mergeKnowledgeTags({ from: source, into: target, mutationKey: crypto.randomUUID() }),
       complete: () => {
-        setFrom("");
+        setFrom(undefined);
         setInto("");
         onChanged();
         return { message: "Tag merged." };
@@ -200,6 +208,11 @@ export function ManageTags({
               onChange={(event) => setFrom(event.target.value)}
               className="w-full"
             >
+              {source ? null : (
+                <NativeSelectOption value="" disabled>
+                  Choose a tag
+                </NativeSelectOption>
+              )}
               {index?.tags.map((tag) => (
                 <NativeSelectOption key={tag.name} value={tag.name}>
                   {`${tag.name} (${tag.count})`}
@@ -217,7 +230,7 @@ export function ManageTags({
               onChange={(event) => setInto(event.target.value)}
             />
           </Field>
-          <Button type="submit" className="w-fit" disabled={actions.busy || !source}>
+          <Button type="submit" className="w-fit" disabled={actions.busy}>
             Merge tag
           </Button>
         </form>

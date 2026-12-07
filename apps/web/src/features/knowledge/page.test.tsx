@@ -952,6 +952,40 @@ it("merge_and_undo_tag", async () => {
   expect(first?.[0].mutationKey).not.toBe(second?.[0].mutationKey);
 });
 
+it("asks for a new tag when the chosen one leaves the index before merging", async () => {
+  vi.mocked(api.listKnowledgeTags)
+    .mockResolvedValueOnce(tagIndex)
+    .mockResolvedValue({ tags: [{ name: "family", count: 2 }], aliases: [] });
+  const { client } = mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Manage tags" }));
+  const dialog = await screen.findByRole("dialog", { name: "Manage tags" });
+  const from = await within(dialog).findByLabelText("Tag");
+  await within(dialog).findByRole("option", { name: "communication (1)" });
+  fireEvent.change(from, { target: { value: "communication" } });
+  const into = within(dialog).getByLabelText("Rename or merge into");
+  fireEvent.change(into, { target: { value: "talk" } });
+  // A refresh drops the chosen tag; the select never falls back to another one.
+  await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+  await waitFor(() =>
+    expect(within(dialog).queryByRole("option", { name: "communication (1)" })).toBeNull(),
+  );
+  expect(from).toHaveValue("");
+  expect(within(dialog).getByRole("option", { name: "Choose a tag" })).toBeInTheDocument();
+  expect(into).toHaveValue("talk");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Merge tag" }));
+  await expectToastOnly("Choose a tag to merge.");
+  expect(api.mergeKnowledgeTags).not.toHaveBeenCalled();
+  fireEvent.change(from, { target: { value: "family" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Merge tag" }));
+  await waitFor(() =>
+    expect(api.mergeKnowledgeTags).toHaveBeenCalledWith({
+      from: "family",
+      into: "talk",
+      mutationKey: uuid,
+    }),
+  );
+});
+
 it("rejects a tag merge without a valid target and reports a failed merge", async () => {
   vi.mocked(api.mergeKnowledgeTags).mockRejectedValue(
     new ApiClientError({

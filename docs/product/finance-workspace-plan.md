@@ -142,8 +142,8 @@ Limits today: closes are recomputed, not stored, so a later recategorization cha
 close; carry matches a line by its goal, else by its key, and carry with no matching line gives
 way first and then joins the leftover; within one category, spending fills bills, then flexible
 lines, then set-asides. Leftover "to savings" and carry are budget accounting only: nohmi does not
-move money. The category limit view (`/v1/finances/budgets/status`, the iPhone Budget card's
-per-category rows) does not include carry-in.
+move money. The category limit API (`/v1/finances/budgets/status`) does not include carry-in: the
+iPhone adds it from the rollover read, and the web budget view does not show it yet.
 
 ## 3. Current state and the completion gap
 

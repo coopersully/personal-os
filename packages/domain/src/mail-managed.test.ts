@@ -55,4 +55,10 @@ describe("Mail interrupt setting", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("leaves calibration out of a save that does not mention it", () => {
+    expect(updateManagedMailProfileSchema.parse({ interrupt: "daily" })).toEqual({
+      interrupt: "daily",
+    });
+  });
 });

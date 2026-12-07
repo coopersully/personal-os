@@ -14,7 +14,11 @@ import {
   nativePushEvents,
   users,
 } from "@personal-os/database";
-import { createManagedMailListSchema, upsertManagedMailDecisionSchema } from "@personal-os/domain";
+import {
+  createManagedMailListSchema,
+  updateManagedMailProfileSchema,
+  upsertManagedMailDecisionSchema,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq, sql } from "drizzle-orm";
 import type { ConnectedMailGateway } from "./connector-service.js";
@@ -834,9 +838,18 @@ describe.sequential("managed Mail", () => {
       remoteMailboxIds: ["inbox"],
       ...extra,
     });
+    // A second address the owner reads Mail at is theirs too, even on another account's thread.
+    await client.db.insert(calendarAccounts).values({
+      userId: owner.userId,
+      provider: "google",
+      label: "Work",
+      email: "Owner.Work@example.com",
+      mailEnabled: true,
+    });
     await client.db
       .insert(mailThreads)
       .values([
+        thread("owner.work@example.com", 1, { unread: true }),
         thread("person.one@example.test", 1, { unread: true }),
         thread("person.one@example.test", 2, { unread: true }),
         thread("noreply@shop.example.test", 1, { unread: true }),
@@ -851,12 +864,32 @@ describe.sequential("managed Mail", () => {
       expect.arrayContaining(["person.one@example.test", "noreply@shop.example.test"]),
     );
     expect(senders).not.toContain("owner@example.com");
+    expect(senders).not.toContain("owner.work@example.com");
     expect(senders).not.toContain("old.friend@example.test");
     expect(senders).not.toContain("archived@example.test");
     expect(candidates.length).toBeLessThanOrEqual(10);
     expect(candidates.find((c) => c.sender === "person.one@example.test")?.wouldFlag).toBe(true);
     expect(candidates.find((c) => c.sender === "noreply@shop.example.test")?.wouldFlag).toBe(false);
     expect(await service.managed.calibration(other.userId)).toEqual([]);
+  });
+  it("keeps saved setup answers when a later save changes only another setting", async () => {
+    // Parse exactly as the PATCH route does, so a schema default cannot slip in.
+    const save = (body: unknown) =>
+      service.managed.updateProfile(other.userId, updateManagedMailProfileSchema.parse(body));
+    const answer = {
+      threadId: randomUUID(),
+      sender: "person@example.test",
+      wouldFlag: true,
+      agreed: false,
+      answeredAt: current.toISOString(),
+    };
+    await save({ calibration: [answer] });
+    expect((await save({ interrupt: "as_it_happens" })).calibration).toEqual([answer]);
+    expect((await service.managed.state(other.userId)).profile).toMatchObject({
+      interrupt: "as_it_happens",
+      calibration: [answer],
+    });
+    expect((await save({ calibration: [] })).calibration).toEqual([]);
   });
   it("rewrites a profile saved before the interrupt setting with the migration", async () => {
     const [legacy] = await client.db

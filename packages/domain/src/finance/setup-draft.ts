@@ -278,6 +278,13 @@ export interface FinanceSetupDraftInput {
     kind: "bill" | "savings" | "subscription";
     cadence: z.infer<typeof financeSetupBillCadenceSchema>;
     expectedAmountCents: number;
+    /** How far a charge may differ from the expected amount and still be this bill. */
+    amountToleranceCents?: number;
+    /**
+     * The category of the bill's latest categorized charge over a longer history than
+     * `expenses`, for a quarterly or yearly bill that may not have been charged in that window.
+     */
+    historyCategoryId?: string | null;
     nextExpectedDate: string | null;
     status: "active" | "cancelled" | "needs_review" | "paused";
   }[];
@@ -383,6 +390,36 @@ const monthlyFactor: Record<string, number | null> = {
 const stepDays: Record<string, number | null> = { weekly: 7, biweekly: 14 };
 
 /** A merchant name with case, punctuation and store or reference numbers taken out. */
+/** How far a charge may differ from a bill's expected amount and still be that bill. */
+export function financeSetupBillTolerance(bill: {
+  expectedAmountCents: number;
+  amountToleranceCents?: number;
+}): number {
+  return bill.amountToleranceCents ?? Math.max(300, Math.round(bill.expectedAmountCents * 0.08));
+}
+
+/**
+ * True when a charge is a payment of the bill: the bill's merchant, near the bill's own amount.
+ * The merchant's other charges (an everyday Amazon order beside a Prime bill) are not.
+ */
+export function financeSetupChargeIsBill(
+  bill: {
+    merchant: string;
+    merchantId: string | null;
+    expectedAmountCents: number;
+    amountToleranceCents?: number;
+  },
+  charge: { merchant: string; merchantId: string | null; amountCents: number },
+): boolean {
+  const sameMerchant =
+    (bill.merchantId !== null && charge.merchantId === bill.merchantId) ||
+    merchantKey(charge.merchant) === merchantKey(bill.merchant);
+  return (
+    sameMerchant &&
+    Math.abs(charge.amountCents - bill.expectedAmountCents) <= financeSetupBillTolerance(bill)
+  );
+}
+
 const merchantKey = (merchant: string) =>
   merchant
     .toLowerCase()
@@ -548,10 +585,20 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,
   );
-  const billMerchantIds = new Set(
-    keptObligations.map((row) => row.merchantId).filter((id): id is string => id !== null),
-  );
-  const billMerchants = new Set(keptObligations.map((row) => merchantKey(row.merchant)));
+  // A charge is a bill payment only when it is near the bill's amount. A merchant also used for
+  // everyday spending (Amazon, Venmo) keeps its other charges in flexible spending.
+  const billAmounts = new Map<string, { expected: number; tolerance: number }[]>();
+  for (const row of keptObligations) {
+    const amount = {
+      expected: row.expectedAmountCents,
+      tolerance: financeSetupBillTolerance(row),
+    };
+    for (const key of [
+      row.merchantId ? `id:${row.merchantId}` : null,
+      `name:${merchantKey(row.merchant)}`,
+    ])
+      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), amount]);
+  }
   const currentMonth = monthStart(input.asOf);
   const earliest = input.expenses.map((row) => row.date).sort()[0];
   const fullMonths: string[] = [];
@@ -562,17 +609,15 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       fullMonths.push(start);
     }
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
-    Boolean(row.merchantId && billMerchantIds.has(row.merchantId)) ||
-    billMerchants.has(merchantKey(row.merchant));
+    [
+      ...(row.merchantId ? (billAmounts.get(`id:${row.merchantId}`) ?? []) : []),
+      ...(billAmounts.get(`name:${merchantKey(row.merchant)}`) ?? []),
+    ].some((bill) => Math.abs(row.amountCents - bill.expected) <= bill.tolerance);
   const setAsideRows = keptObligations.filter(
     (row) => row.cadence === "quarterly" || row.cadence === "yearly",
   );
   const chargesOf = (row: (typeof keptObligations)[number]) =>
-    input.expenses.filter(
-      (expense) =>
-        (row.merchantId !== null && expense.merchantId === row.merchantId) ||
-        merchantKey(expense.merchant) === merchantKey(row.merchant),
-    );
+    input.expenses.filter((expense) => financeSetupChargeIsBill(row, expense));
   const setAsideCharges = new Set(setAsideRows.flatMap((row) => chargesOf(row).map((e) => e.id)));
   const setAsides = setAsideRows
     .map((row) => {
@@ -586,7 +631,9 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         amountCents: row.expectedAmountCents,
         nextDate: row.nextExpectedDate,
         monthlyCents: financeSetupMonthlyCents(row.expectedAmountCents, row.cadence) ?? 0,
-        categoryId: latest?.categoryId ?? null,
+        // A yearly bill seldom has a charge in the spending window, so fall back to the
+        // category its charges had over the bill's longer history.
+        categoryId: latest?.categoryId ?? row.historyCategoryId ?? null,
       };
     })
     .sort(

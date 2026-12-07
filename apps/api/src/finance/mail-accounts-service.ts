@@ -14,6 +14,7 @@ import {
   financeMailSearchQuery,
   financeMailSenderAddress,
   findFinanceMailAccount,
+  mailProviderAuthentication,
 } from "@personal-os/domain";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
@@ -150,7 +151,13 @@ export function createFinanceMailAccountsService({
       const found = collapseFinds(
         searched.flatMap((result) =>
           result.messages.flatMap((message) => {
-            const evidence = findFinanceMailAccount(message);
+            const evidence = findFinanceMailAccount({
+              ...message,
+              authentication: mailProviderAuthentication(
+                result.provider,
+                message.authenticationResults,
+              ),
+            });
             const receivedAt = new Date(message.receivedAt);
             return evidence && !Number.isNaN(receivedAt.getTime())
               ? [

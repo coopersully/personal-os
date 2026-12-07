@@ -471,6 +471,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         subject: gmailHeader(message, "subject"),
         receivedAt: new Date(Number(message.internalDate ?? 0)).toISOString(),
         text: gmailBodies(message.payload).bodyText.slice(0, MAIL_SEARCH_TEXT_LIMIT),
+        authenticationResults: gmailHeaders(message, "authentication-results"),
       });
     }
     return { credentials: current, value: messages };

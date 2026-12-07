@@ -1596,6 +1596,10 @@ describe("Gmail search", () => {
         payload: {
           mimeType: "multipart/alternative",
           headers: [
+            {
+              name: "Authentication-Results",
+              value: "mx.google.com; dmarc=pass header.from=chase.com",
+            },
             { name: "From", value: "Chase <alerts@chase.com>" },
             { name: "Subject", value: "Your statement" },
           ],
@@ -1636,6 +1640,7 @@ describe("Gmail search", () => {
         subject: "Your statement",
         receivedAt: "2026-07-01T12:00:00.000Z",
         text: "Card ending in 4821",
+        authenticationResults: ["mx.google.com; dmarc=pass header.from=chase.com"],
       },
       {
         remoteMessageId: "m3",
@@ -1644,6 +1649,7 @@ describe("Gmail search", () => {
         subject: "",
         receivedAt: "1970-01-01T00:00:00.000Z",
         text: "",
+        authenticationResults: [],
       },
     ]);
   });

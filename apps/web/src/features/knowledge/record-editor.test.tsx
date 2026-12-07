@@ -123,6 +123,11 @@ it("asks to shorten content over the size limit", () => {
   save();
   expect(screen.getByText("Reduce the size of this memory.")).toBeVisible();
   expect(onInvalid).toHaveBeenCalled();
+  // The size correction is announced by the control that receives focus.
+  const type = screen.getByLabelText("Memory type", { exact: true });
+  expect(type).toHaveFocus();
+  expect(type).toHaveAttribute("aria-invalid", "true");
+  expect(type).toHaveAccessibleDescription("Reduce the size of this memory.");
 });
 
 it("lists a decision's evidence with its claim fields", () => {

@@ -222,6 +222,7 @@ function MemorySelect({
   change,
   disabled,
   label,
+  error,
 }: {
   id: string;
   value: string;
@@ -229,6 +230,8 @@ function MemorySelect({
   change: (value: string) => void;
   disabled: boolean;
   label?: (value: string) => string;
+  /** The id of this control's visible error, when it has one. */
+  error?: string | undefined;
 }) {
   return (
     <NativeSelect
@@ -236,6 +239,8 @@ function MemorySelect({
       value={value}
       onChange={(event) => change(event.target.value)}
       disabled={disabled}
+      aria-invalid={Boolean(error)}
+      aria-describedby={error}
       className="w-full"
     >
       {choices.map((choice) => (
@@ -481,13 +486,17 @@ export function RecordEditor({
             value={kind}
             choices={memoryKinds}
             disabled={disabled}
+            // The size correction belongs to the whole content; this control receives its focus.
+            error={errors.content ? `${id}-type-error` : undefined}
             change={(entry) => {
               setKind(entry as Kind);
               setDraft(fieldDraft());
               setMarked([]);
             }}
           />
-          {errors.content ? <FieldError>{errors.content}</FieldError> : null}
+          {errors.content ? (
+            <FieldError id={`${id}-type-error`}>{errors.content}</FieldError>
+          ) : null}
         </Field>
         {contentFields[kind].map(({ name, label, choices, multi }) => {
           const inputId = `${id}-${name}`;
@@ -502,6 +511,7 @@ export function RecordEditor({
                   choices={choices}
                   change={(value) => change(name, value)}
                   disabled={disabled}
+                  error={errors[name] ? `${inputId}-error` : undefined}
                 />
               ) : (
                 <InputControl

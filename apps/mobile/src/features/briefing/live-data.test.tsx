@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 
-import { ApiClientError } from "@personal-os/api-client";
+import type {
+  TodayGlance,
+  TodayGlanceChecklistItem,
+  TodayGlanceItem,
+  TodayGlanceSource,
+} from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useTodayData } from "./live-data";
+import { openGlancePath, useTodayData } from "./live-data";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -15,23 +20,28 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
+
+type Action = { label: string; onClick: () => void };
+type ToastOptions = { id?: string; description?: string; duration?: number; action?: Action };
 const h = vi.hoisted(() => ({
   owner: "owner",
-  timezone: "UTC" as string | undefined,
-  read: vi.fn(),
-  thread: vi.fn(),
-  updatePreference: vi.fn(),
-  updateMorningTime: vi.fn(),
-  error: vi.fn(),
-  success: vi.fn(),
-  loading: vi.fn(() => "refresh"),
-  dismiss: vi.fn(),
+  api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  toast: {
+    loading: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    success: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    error: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    info: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    dismiss: vi.fn(),
+  },
+  push: vi.fn(),
+  offer: vi.fn(),
   remove: vi.fn(),
   listener: undefined as undefined | ((state: string) => void),
 }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
+    router: { push: h.push },
     useFocusEffect: (callback: () => undefined | (() => void)) => useEffect(callback, [callback]),
   };
 });
@@ -43,59 +53,134 @@ vi.mock("react-native", () => ({
     },
   },
 }));
-vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
+vi.mock("../links/pending", () => ({ offerLink: h.offer }));
+vi.mock("../auth/origin", () => ({
+  mobileApiOrigin: "https://api.example.test",
+  mobileAppOrigin: "https://app.example.test",
+}));
 vi.mock("../auth/context", () => ({
+  mobileAppOrigin: "https://app.example.test",
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { user: { id: h.owner, planningTimezone: h.timezone } },
-    session: {
-      api: () => ({
-        getDailyBrief: h.read,
-        getTodayDashboard: h.read,
-        updateTodayPreference: h.updatePreference,
-        updateMorningTime: h.updateMorningTime,
-        listGoals: h.read,
-        listTaskWorkspace: h.read,
-        getFinanceSpending: h.read,
-        getFinanceBudgetStatus: h.read,
-        listFinanceRecurringOccurrences: h.read,
-        listFinanceActivity: h.read,
-        listEvents: h.read,
-        listCalendars: h.read,
-        listMailThreadSummaries: h.read,
-        getMailSetupContext: () => h.read().then(() => ({ accounts: [] })),
-        getMailThread: h.thread,
-      }),
-    },
+    state: { status: "signedIn", user: { id: h.owner, planningTimezone: "UTC" } },
+    session: { api: () => h.api },
   }),
 }));
+
+const taskId = "00000000-0000-4000-8000-000000000001";
+const reminderId = "00000000-0000-4000-8000-000000000002";
+const sources: TodayGlanceSource[] = [
+  { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" },
+  { workspace: "mail", coverage: "failed", checkedAt: null },
+];
+function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
+  return {
+    version: 1,
+    verdict: { kind: "stale", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+    needsYou: [],
+    checklist: [],
+    nextEvent: null,
+    money: null,
+    handledCount: 0,
+    sources,
+    agentConnected: false,
+    timeZone: "UTC",
+    generatedAt: "2026-12-07T06:10:00Z",
+    ...overrides,
+  };
+}
+function checklistItem(kind: "task" | "reminder", done = false): TodayGlanceChecklistItem {
+  const recordId = kind === "task" ? taskId : reminderId;
+  return {
+    id: `${kind}:${recordId}`,
+    recordId,
+    kind,
+    title: kind === "task" ? "Water plants" : "Take vitamins",
+    done,
+    path: `/tasks?${kind}=${recordId}`,
+  };
+}
+const decision: TodayGlanceItem = {
+  id: "decision:calendar:proposal",
+  workspace: "calendar",
+  kind: "decision",
+  recordId: "00000000-0000-4000-8000-000000000003",
+  title: "Dentist",
+  context: "Move to Tue 3:00 PM?",
+  urgency: "decision",
+  at: null,
+  path: "/reviews",
+  action: "yes_no",
+  reason: "Clears your morning",
+};
+
+let current = glance();
+/** In-memory Tasks and reminder records with the server's compare-and-set writes. */
+function server() {
+  let task = { id: taskId, title: "Water plants", lifecycle: "open", revision: 3 };
+  let reminder = { id: reminderId, completedAt: null as string | null, updatedAt: "v1" };
+  h.api = {
+    getTodayGlance: vi.fn(async () => current),
+    getTask: vi.fn(async () => ({ ...task })),
+    completeTask: vi.fn(async (_id: string, input: { expectedRevision: number }) => {
+      if (input.expectedRevision !== task.revision) throw new Error("conflict");
+      task = { ...task, lifecycle: "completed", revision: task.revision + 1 };
+      return { ...task };
+    }),
+    reopenTask: vi.fn(async (_id: string, input: { expectedRevision: number }) => {
+      if (input.expectedRevision !== task.revision) throw new Error("conflict");
+      task = { ...task, lifecycle: "open", revision: task.revision + 1 };
+      return { ...task };
+    }),
+    getReminder: vi.fn(async () => ({ ...reminder })),
+    completeReminder: vi.fn(async (_id: string, completed: boolean, updatedAt: string) => {
+      if (updatedAt !== reminder.updatedAt) throw new Error("conflict");
+      reminder = {
+        ...reminder,
+        completedAt: completed ? "now" : null,
+        updatedAt: `${reminder.updatedAt}+`,
+      };
+      return { ...reminder };
+    }),
+    answerScheduleProposal: vi.fn(async () => ({})),
+    getScheduleProposal: vi.fn(async () => ({ status: "accepted" })),
+  };
+}
+
 function Consumer() {
   const data = useTodayData();
-  const [opened, setOpened] = useState("");
+  const [pulled, setPulled] = useState("");
   return (
     <>
-      <span>{opened}</span>
-      <output aria-label="Dashboard revision">{data.board.data?.revision}</output>
-      <button type="button" onClick={() => void data.saveCard("weather", "show")}>
-        Show Weather
+      <span>{data.glance ? "Loaded" : "Waiting"}</span>
+      <span>{pulled}</span>
+      <button type="button" onClick={() => void data.toggleChecklist(checklistItem("task"))}>
+        Check task
       </button>
-      <button type="button" onClick={() => void data.saveWeeklyPreference(false)}>
-        Disable Sunday review
+      <button type="button" onClick={() => void data.toggleChecklist(checklistItem("task", true))}>
+        Uncheck task
       </button>
-      <button type="button" onClick={() => void data.saveMorningHour(7)}>
-        Morning at seven
+      <button type="button" onClick={() => void data.toggleChecklist(checklistItem("reminder"))}>
+        Check reminder
       </button>
       <button
         type="button"
         onClick={() =>
-          void data.readMailThread("thread").then((thread) => setOpened(JSON.stringify(thread)))
+          void data.pull().then(
+            () => setPulled("pulled"),
+            () => setPulled("pull failed"),
+          )
         }
       >
-        Open mail
+        Pull
       </button>
-      <span>{data.loading ? "Loading" : "Loaded"}</span>
-      <button type="button" onClick={() => void data.refresh()}>
-        Refresh
+      <button type="button" onClick={() => void data.retrySource("mail")}>
+        Retry mail
+      </button>
+      <button type="button" onClick={() => void data.decide(decision, "accept")}>
+        Yes
       </button>
     </>
   );
@@ -110,281 +195,156 @@ function mount() {
     </QueryClientProvider>,
   );
 }
+const lastAction = (mock: ReturnType<typeof vi.fn>) =>
+  (mock.mock.lastCall?.[1] as ToastOptions | undefined)?.action;
+const withUndo = (duration: number) =>
+  expect.objectContaining({ duration, action: expect.objectContaining({ label: "Undo" }) });
+
 beforeEach(() => {
   vi.clearAllMocks();
   h.owner = "owner";
-  h.timezone = "UTC";
-  h.read.mockReset().mockResolvedValue({});
+  current = glance();
+  server();
 });
 afterEach(() => {
   cleanup();
   for (const client of clients.splice(0)) client.clear();
 });
-it("updates one refresh toast, leaves results mounted and retries partial errors through Sonner", async () => {
+
+it("checks a daily-checklist task through the Tasks completion contract with a ten-second Undo", async () => {
   mount();
   await screen.findByText("Loaded");
-  fireEvent.click(screen.getByText("Refresh"));
+  const reads = h.api.getTodayGlance.mock.calls.length;
+  fireEvent.click(screen.getByText("Check task"));
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Today refreshed", { id: "today-read-owner" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Task completed", withUndo(10_000)),
   );
-  expect(screen.queryByText("Today refreshed")).toBeNull();
-  h.read.mockRejectedValue(new Error("offline"));
-  fireEvent.click(screen.getByText("Refresh"));
+  expect(h.api.getTask).toHaveBeenCalledWith(taskId);
+  expect(h.api.completeTask).toHaveBeenCalledWith(taskId, { expectedRevision: 3 });
+  await waitFor(() => expect(h.api.getTodayGlance.mock.calls.length).toBeGreaterThan(reads));
+  act(() => lastAction(h.toast.success)?.onClick());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("Try again"), {
-      id: "today-read-owner",
-      action: { label: "Retry", onClick: expect.any(Function) },
-    }),
+    expect(h.api.reopenTask).toHaveBeenCalledWith(taskId, { expectedRevision: 4 }),
   );
-  expect(h.error).toHaveBeenCalledOnce();
-  expect(h.loading).toHaveBeenLastCalledWith("Refreshing Today…", { id: "today-read-owner" });
-  const options = h.error.mock.calls[0]?.[1] as { action: { onClick: () => void } };
-  h.read.mockResolvedValue({});
-  h.success.mockClear();
-  h.dismiss.mockClear();
-  act(() => options.action.onClick());
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Today refreshed", { id: "today-read-owner" }),
+    expect(h.toast.success).toHaveBeenLastCalledWith("Task reopened", { id: "toast-1" }),
   );
-  expect(screen.getByText("Loaded")).toBeVisible();
-  expect(h.dismiss).not.toHaveBeenCalled();
-  expect(screen.queryByText(/couldn’t refresh/)).toBeNull();
+  // Action feedback lives in Sonner only.
+  expect(screen.queryByText(/Task completed|Task reopened/)).toBeNull();
 });
-it("refreshes on foreground, releases its listener, and does not query without a planning timezone", async () => {
-  const view = mount();
+
+it("reopens a checked task and completes a reminder in place, each with Undo", async () => {
+  mount();
   await screen.findByText("Loaded");
-  h.read.mockClear();
-  act(() => h.listener?.("inactive"));
-  expect(h.read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Uncheck task"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo(10_000)),
+  );
+  expect(h.api.reopenTask).toHaveBeenCalledWith(taskId, { expectedRevision: 3 });
+  act(() => lastAction(h.toast.success)?.onClick());
+  await waitFor(() =>
+    expect(h.api.completeTask).toHaveBeenCalledWith(taskId, { expectedRevision: 4 }),
+  );
+  await waitFor(() => expect(h.toast.success).toHaveBeenLastCalledWith("Action undone", { id: "toast-1" }));
+
+  fireEvent.click(screen.getByText("Check reminder"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Reminder completed", withUndo(10_000)),
+  );
+  expect(h.api.completeReminder).toHaveBeenCalledWith(reminderId, true, "v1");
+  act(() => lastAction(h.toast.success)?.onClick());
+  await waitFor(() =>
+    expect(h.api.completeReminder).toHaveBeenLastCalledWith(reminderId, false, "v1+"),
+  );
+  expect(screen.queryByText(/Reminder completed|Task reopened/)).toBeNull();
+});
+
+it("pulls without loading or success toasts and rejects so the refresh control raises one error", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  fireEvent.click(screen.getByText("Pull"));
+  await screen.findByText("pulled");
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  fireEvent.click(screen.getByText("Pull"));
+  await screen.findByText("pull failed");
+  expect(h.toast.loading).not.toHaveBeenCalled();
+  expect(h.toast.success).not.toHaveBeenCalled();
+  // The refresh control reports the pull's failure; no second background notice is raised.
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("keeps cached data on a background failure with one retryable notice, cleared on recovery", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
   await act(async () => h.listener?.("active"));
-  expect(h.read).toHaveBeenCalledTimes(14);
-  view.unmount();
-  expect(h.remove).toHaveBeenCalledOnce();
-  h.read.mockClear();
-  h.timezone = undefined;
-  mount();
-  expect(h.read).not.toHaveBeenCalled();
-});
-
-it("keeps one retryable background-read notice and replaces it through manual recovery", async () => {
-  h.read.mockRejectedValue(new Error("offline"));
-  mount();
-  await screen.findByText("Loaded");
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Some of Today couldn’t refresh.", {
-      id: "today-read-owner",
-      action: { label: "Retry", onClick: expect.any(Function) },
-    }),
-  );
-  expect(h.error).toHaveBeenCalledOnce();
-  const options = h.error.mock.calls[0]?.[1] as { action: { onClick: () => void } };
-  h.read.mockResolvedValue({});
-  act(() => options.action.onClick());
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Today refreshed", { id: "today-read-owner" }),
-  );
-  expect(h.loading).toHaveBeenCalledWith("Refreshing Today…", { id: "today-read-owner" });
-  expect(h.error).toHaveBeenCalledOnce();
-  expect(screen.queryByText(/couldn’t refresh/)).toBeNull();
-});
-it("clears a background failure after foreground recovery without announcing background success", async () => {
-  h.read.mockRejectedValue(new Error("offline"));
-  mount();
-  await screen.findByText("Loaded");
-  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  h.dismiss.mockClear();
-  h.read.mockResolvedValue({});
-  await act(async () => h.listener?.("active"));
-  await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("today-read-owner"));
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.loading).not.toHaveBeenCalled();
-});
-
-it.each([
-  "owner change",
-  "unmount",
-])("does not announce an obsolete manual refresh after %s", async (transition) => {
-  const view = mount();
-  await screen.findByText("Loaded");
-  let finish!: (value: object) => void;
-  h.read.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  fireEvent.click(screen.getByText("Refresh"));
-  expect(h.loading).toHaveBeenCalledWith("Refreshing Today…", { id: "today-read-owner" });
-  if (transition === "owner change") {
-    h.owner = "new-owner";
-    h.read.mockResolvedValue({});
-    const client = clients[0];
-    if (!client) throw new Error("Query client missing");
-    view.rerender(
-      <QueryClientProvider client={client}>
-        <Consumer />
-      </QueryClientProvider>,
-    );
-    await screen.findByText("Loaded");
-  } else view.unmount();
-  expect(h.dismiss).toHaveBeenCalledWith("today-read-owner");
-  h.success.mockClear();
-  h.error.mockClear();
-  await act(async () => finish({}));
-  expect(h.success).not.toHaveBeenCalled();
-  expect(h.error).not.toHaveBeenCalled();
-  if (transition === "owner change") {
-    fireEvent.click(screen.getByText("Refresh"));
-    await waitFor(() =>
-      expect(h.success).toHaveBeenCalledWith("Today refreshed", { id: "today-read-new-owner" }),
-    );
-  }
-});
-
-const thread = {
-  accountId: "00000000-0000-4000-8000-000000000001",
-  bodyText: "Private body",
-  from: { address: "maya@example.com", name: "Maya" },
-  id: "00000000-0000-4000-8000-000000000002",
-  mailboxIds: [],
-  messageCount: 1,
-  provider: "google",
-  receivedAt: "2026-11-09T08:00:00.000Z",
-  remoteThreadId: "remote",
-  snippet: "Fare",
-  starred: false,
-  subject: "Fare approval",
-  to: [{ address: "me@example.com", name: null }],
-  unread: true,
-  updatedAt: "2026-11-09T08:00:00.000Z",
-};
-it("reads Calendar and Mail for the account's day and resolves a conversation without its body", async () => {
-  h.thread.mockResolvedValue(thread);
-  mount();
-  await screen.findByText("Loaded");
-  expect(h.read).toHaveBeenCalledWith({
-    from: expect.stringMatching(/T00:00:00/),
-    to: expect.stringMatching(/T00:00:00/),
-  });
-  expect(h.read).toHaveBeenCalledWith({ mailboxRole: "inbox", unread: true, limit: 20 });
-  fireEvent.click(screen.getByText("Open mail"));
-  expect(h.loading).toHaveBeenCalledWith("Opening conversation…", { id: "today-mail-open-owner" });
-  expect(await screen.findByText(/Fare approval/)).toBeVisible();
-  expect(h.thread).toHaveBeenCalledWith("thread");
-  expect(screen.queryByText(/Private body|remote|me@example.com/)).toBeNull();
-  expect(h.dismiss).toHaveBeenCalledWith("today-mail-open-owner");
-  expect(h.success).not.toHaveBeenCalled();
-});
-it("reports a conversation that cannot be opened through one Sonner toast and no inline copy", async () => {
-  h.thread.mockRejectedValue(new Error("offline"));
-  mount();
-  await screen.findByText("Loaded");
-  fireEvent.click(screen.getByText("Open mail"));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t open this conversation. Check your connection and try again.",
-      { id: "today-mail-open-owner" },
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Today couldn’t refresh.",
+      expect.objectContaining({ id: "today-glance-owner", action: expect.any(Object) }),
     ),
   );
-  expect(await screen.findByText("null")).toBeVisible();
-  expect(h.error).toHaveBeenCalledOnce();
-  expect(screen.queryByText(/Couldn’t open/)).toBeNull();
-});
-it("drops a conversation that resolves after the account changes", async () => {
-  let finish!: (value: object) => void;
-  h.thread.mockReturnValueOnce(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  const view = mount();
-  await screen.findByText("Loaded");
-  fireEvent.click(screen.getByText("Open mail"));
-  h.owner = "new-owner";
-  const client = clients[0];
-  if (!client) throw new Error("Query client missing");
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Consumer />
-    </QueryClientProvider>,
-  );
-  h.dismiss.mockClear();
-  await act(async () => finish(thread));
-  expect(await screen.findByText("null")).toBeVisible();
-  expect(h.dismiss).toHaveBeenCalledWith("today-mail-open-owner");
-  expect(h.error).not.toHaveBeenCalled();
-});
-it("clears the opening toast without an error when a read fails after the account changes", async () => {
-  let fail!: (error: Error) => void;
-  h.thread.mockReturnValueOnce(
-    new Promise((_resolve, reject) => {
-      fail = reject;
-    }),
-  );
-  const view = mount();
-  await screen.findByText("Loaded");
-  fireEvent.click(screen.getByText("Open mail"));
-  h.owner = "new-owner";
-  const client = clients[0];
-  if (!client) throw new Error("Query client missing");
-  view.rerender(
-    <QueryClientProvider client={client}>
-      <Consumer />
-    </QueryClientProvider>,
-  );
-  await act(async () => fail(new Error("offline")));
-  expect(await screen.findByText("null")).toBeVisible();
-  expect(h.dismiss).toHaveBeenCalledWith("today-mail-open-owner");
-  expect(h.error).not.toHaveBeenCalled();
-});
-it("says a conversation is gone instead of blaming the connection when the thread no longer exists", async () => {
-  h.thread.mockRejectedValue(
-    new ApiClientError({ code: "not_found", status: 404, message: "Not found" }),
-  );
-  mount();
-  await screen.findByText("Loaded");
-  fireEvent.click(screen.getByText("Open mail"));
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("This conversation is no longer available.", {
-      id: "today-mail-open-owner",
-    }),
-  );
-  expect(h.error).toHaveBeenCalledOnce();
-  expect(screen.queryByText(/no longer available/)).toBeNull();
+  expect(screen.getByText("Loaded")).toBeVisible();
+  await act(async () => h.listener?.("active"));
+  expect(h.toast.error).toHaveBeenCalledOnce();
+  h.api.getTodayGlance.mockResolvedValue(current);
+  act(() => lastAction(h.toast.error)?.onClick());
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("today-glance-owner"));
+  expect(h.toast.success).not.toHaveBeenCalled();
 });
 
-it("submits versioned card and review preferences and reloads after a stale morning-time write", async () => {
-  const date = "2026-11-25";
-  h.read.mockResolvedValue({ date, revision: 5 });
-  h.updatePreference
-    .mockResolvedValueOnce({ date, revision: 6 })
-    .mockResolvedValueOnce({ date, revision: 7 });
-  h.updateMorningTime.mockRejectedValueOnce(Error("conflict"));
+it("retries a failed source through one Sonner lifecycle and points to Settings when still failing", async () => {
   mount();
-  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("5"));
-  fireEvent.click(screen.getByRole("button", { name: "Show Weather" }));
-  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("6"));
-  expect(h.updatePreference).toHaveBeenLastCalledWith({
-    date,
-    revision: 5,
-    card: "weather",
-    action: "show",
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Disable Sunday review" }));
-  await waitFor(() => expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("7"));
-  expect(h.updatePreference).toHaveBeenLastCalledWith({
-    date,
-    revision: 6,
-    weeklyReviewEnabled: false,
-  });
-  h.read.mockResolvedValue({ date, revision: 8 });
-  fireEvent.click(screen.getByRole("button", { name: "Morning at seven" }));
+  await screen.findByText("Loaded");
+  fireEvent.click(screen.getByText("Retry mail"));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(expect.stringContaining("latest layout"), {
-      id: "refresh",
-    }),
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Mail still couldn’t be checked",
+      expect.objectContaining({
+        id: "toast-1",
+        action: expect.objectContaining({ label: "Settings" }),
+      }),
+    ),
   );
-  expect(h.updateMorningTime).toHaveBeenLastCalledWith({ date, revision: 7, morningHour: 7 });
-  expect(screen.getByLabelText("Dashboard revision")).toHaveTextContent("8");
-  expect(screen.queryByText("Dashboard preference saved")).toBeNull();
-  expect(screen.queryByText(/latest layout/)).toBeNull();
+  expect(h.toast.loading).toHaveBeenCalledWith("Checking Mail…");
+  act(() => lastAction(h.toast.error)?.onClick());
+  expect(h.push).toHaveBeenCalledWith("/settings/mail");
+  current = glance({
+    sources: [{ workspace: "mail", coverage: "covered", checkedAt: "2026-12-07T06:20:00Z" }],
+  });
+  fireEvent.click(screen.getByText("Retry mail"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Mail checked", { id: "toast-1" }),
+  );
+});
+
+it("answers an agent decision through the schedule-proposal API", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  fireEvent.click(screen.getByText("Yes"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
+  );
+  expect(h.api.answerScheduleProposal).toHaveBeenCalledWith(
+    "calendar",
+    decision.recordId,
+    "accept",
+  );
+});
+
+it("opens record paths through the native link contract and workspace paths by route", () => {
+  openGlancePath(`/tasks?task=${taskId}`);
+  expect(h.offer).toHaveBeenLastCalledWith({
+    kind: "screen",
+    href: expect.objectContaining({ pathname: "/task-editor" }),
+  });
+  openGlancePath(`/calendar?event=${taskId}`);
+  expect(h.offer).toHaveBeenLastCalledWith({
+    kind: "screen",
+    href: { pathname: "/calendar-event", params: { id: taskId } },
+  });
+  openGlancePath("/mail?thread=thread-1");
+  expect(h.offer).toHaveBeenLastCalledWith({ kind: "conversation", id: "thread-1" });
+  openGlancePath("/finances");
+  expect(h.push).toHaveBeenLastCalledWith("/finances");
 });

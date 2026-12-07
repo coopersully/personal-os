@@ -10,7 +10,6 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
-import * as SecureStore from "expo-secure-store";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Share, View } from "react-native";
 import { toast } from "sonner-native";
@@ -29,22 +28,8 @@ import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls"
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { DaySelection } from "./day-selection";
+import { ritualDeviceId } from "./device";
 
-let devicePromise: Promise<string> | undefined;
-function deviceId() {
-  if (!devicePromise)
-    devicePromise = (async () => {
-      const stored = await SecureStore.getItemAsync("ritual-settings-device");
-      if (stored) return stored;
-      const id = randomUUID();
-      await SecureStore.setItemAsync("ritual-settings-device", id);
-      return id;
-    })().catch((error) => {
-      devicePromise = undefined;
-      throw error;
-    });
-  return devicePromise;
-}
 function initialDraft(kind: "morning" | "night", definition?: RitualDefinition) {
   return {
     kind,
@@ -312,7 +297,7 @@ function RitualEditor({
             timeZone: state.user?.planningTimezone,
             expectedRevision: revision,
             requestId: randomUUID(),
-            deviceId: await deviceId(),
+            deviceId: await ritualDeviceId(),
           }),
         };
       }

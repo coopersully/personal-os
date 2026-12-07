@@ -40,12 +40,8 @@ type Target = Pick<Task, "id" | "revision">;
 /** Undo stays available for ten seconds, per the Expo feedback rules. */
 export const TASK_COMPLETION_UNDO_MS = 10_000;
 
-/** Today's task projections for one account; counts live under the shared `["tasks"]` root. */
-const todayKeys = (accountId: string) => [
-  ["today", accountId, "tasks"],
-  ["today", accountId, "overdue"],
-  ["today", accountId, "brief"],
-];
+/** Today's glance for one account; counts live under the shared `["tasks"]` root. */
+const todayKeys = (accountId: string) => [["today", accountId, "glance"]];
 
 async function refreshProjections(client: QueryClient, scope: TaskQueryScope) {
   refreshDueAlerts();

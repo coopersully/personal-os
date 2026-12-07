@@ -1263,6 +1263,35 @@ it("keeps a later revision when using the latest memory after an older review", 
   expect(within(detail).getByText(/revision 5/)).toBeVisible();
 });
 
+for (const choice of ["Use latest memory", "Keep editing"]) {
+  it(`never reinstalls a reviewed memory over a denial not yet rendered (${choice})`, async () => {
+    const latest = { ...record, revision: 4, content: preference("plain") };
+    vi.mocked(api.updateKnowledge).mockRejectedValueOnce(conflict());
+    vi.mocked(api.getKnowledge).mockResolvedValueOnce(record).mockResolvedValue(latest);
+    const { client } = mount();
+    await openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+    expect(await screen.findByText("Current revision 4")).toBeVisible();
+    const detailQuery = client
+      .getQueryCache()
+      .findAll({ queryKey: ["memory"] })
+      .find((query) => query.queryKey.at(-2) === "record" && query.queryKey.at(-1) === id);
+    if (!detailQuery) throw new Error("Missing detail query");
+    // A refetch is denied, and the person clicks before React renders the denial.
+    detailQuery.setState({
+      status: "error",
+      fetchStatus: "idle",
+      error: new ApiClientError({ status: 404, code: "not_found", message: "Gone" }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: choice }));
+    await waitFor(() => expect(screen.queryByText("Current revision 4")).not.toBeInTheDocument());
+    expect(detailQuery.state.status).toBe("error");
+    expect(screen.queryByText("plain")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Value", { exact: true })).not.toBeInTheDocument();
+  });
+}
+
 it("keeps another writer's tags when editing continues after a conflict", async () => {
   const latest = { ...record, revision: 4, tags: ["communication", "travel"] };
   vi.mocked(api.updateKnowledge)

@@ -629,6 +629,15 @@ export function MemoryRecordDetail({
     return observed.sort((left, right) => right.revision - left.revision)[0];
   }
 
+  /**
+   * The detail read has lost access, read at click time: a denial React has not rendered yet
+   * must not be overwritten by a cached revision.
+   */
+  function detailDenied() {
+    const error = cache.getQueryState(detailKey)?.error;
+    return [401, 403, 404].includes(memoryErrorStatus(error) ?? 0);
+  }
+
   function identity(target: KnowledgeRecord) {
     return {
       recordId: target.id,
@@ -968,6 +977,10 @@ export function MemoryRecordDetail({
                   variant="secondary"
                   disabled={actions.busy}
                   onClick={() => {
+                    if (detailDenied()) {
+                      setConflict(null);
+                      return;
+                    }
                     // A later revision arrived during the review: review that one instead.
                     const newer = newerThanReviewed(reviewed);
                     if (newer) {
@@ -987,7 +1000,7 @@ export function MemoryRecordDetail({
                 variant={reviewed ? "default" : "secondary"}
                 disabled={actions.busy}
                 onClick={() => {
-                  if (reviewed) {
+                  if (reviewed && !detailDenied()) {
                     const latest = newerThanReviewed(reviewed) ?? reviewed;
                     cache.setQueryData(detailKey, latest);
                     setLocalRecord(latest);

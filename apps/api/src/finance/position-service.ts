@@ -164,10 +164,14 @@ export function createFinancePositionService(input: { db: Database; now: () => D
             reasons.push("stale_evidence");
           const projection = {
             balance: row.balance,
+            connectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
             currencyCode: row.currencyCode,
             id: row.id,
             includeInPlanning: row.includeInPlanning,
             kind: row.kind,
+            name: row.name,
+            provider: row.provider,
+            providerSubtype: row.providerSubtype,
             ownershipShareBps: row.ownershipShareBps,
             ownershipType: row.ownershipType,
             reasons,

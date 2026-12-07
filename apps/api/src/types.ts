@@ -16,6 +16,7 @@ import type {
   ConnectorSubscriptionKind,
   ConnectorSyncRecovery,
   ConnectorSyncTriggerReason,
+  MailMessageIngestedConsumer,
 } from "@personal-os/domain";
 import type { AppConfig } from "./config.js";
 import type { EmailDelivery } from "./email-delivery.js";
@@ -38,6 +39,8 @@ export type AppDependencies = {
   google?: GoogleConnector;
   icloud?: ICloudConnector;
   log?: (entry: RequestLog) => void;
+  /** In-process reactions to newly ingested inbound mail, delivered from the durable outbox. */
+  mailIngestConsumers?: readonly MailMessageIngestedConsumer[];
   now?: () => Date;
   plaid?: PlaidConnector;
   runtimeLifecycle?: RuntimeLifecycle;
@@ -95,6 +98,8 @@ export type RequestLog = TransportDiagnostics & {
     | "finance_approved_batch_failed"
     | "finance_receipt_mail_search_failed"
     | "mail_rule_work_dispatch_failed"
+    | "mail_ingest_delivery_failed"
+    | "mail_ingest_delivery_retry"
     | "finance_configuration_section_failed"
     | "finance_onboarding_chat_unavailable"
     | "workspace_review_search_source_failed"
@@ -115,7 +120,7 @@ export type RequestLog = TransportDiagnostics & {
   nextSyncAt?: string | null;
   notificationDisposition?: "accepted" | "duplicate" | "rejected" | undefined;
   path: string;
-  provider?: Extract<CalendarProvider, "google" | "icloud"> | "plaid" | "x";
+  provider?: Extract<CalendarProvider, "google" | "icloud"> | "imap" | "plaid" | "x";
   renewalLagMs?: number | undefined;
   requestId: string;
   status: number;

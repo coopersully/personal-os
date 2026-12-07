@@ -190,6 +190,14 @@ qualification and missing evidence. Budget remaining is not interchangeable with
 Do not publish definitive spending capacity when material obligations, ownership or source evidence
 are missing. Avoid reserving the same obligation or goal dollar more than once.
 
+Money to spend starts from spending accounts only, decided by one shared rule
+(`classifyFinanceSpendingAccounts`). Checking is spending money. Savings, money market, CD, HSA and
+bank vaults (Plaid subtype "cash management" on a connection that also has checking) are reserves:
+they stay in cash and net worth but never in safe to spend, budget funding or position spendable. A
+cash management account with no checking on its connection is counted and named as an assumption;
+a synced cash account of unknown type is left out and named. Manual cash accounts count as entered,
+and accounts left out of planning stay out.
+
 ### F3 — Establish a realistic plan
 
 Progressively ask about income reliability, bills and timing, debt obligations, reserves, goals and

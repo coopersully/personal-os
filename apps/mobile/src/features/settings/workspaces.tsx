@@ -24,6 +24,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
+import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
@@ -783,6 +784,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
               />
             </Section>
             <MailRules />
+            <ScreenedSenders />
           </>
         )}
         {workspace === "calendar" && <CalendarSources />}
@@ -844,6 +846,40 @@ export function validateGuidancePreferences(
       : calendarProfilePreferencesSchema
     ).parse(preferences);
   return preferences;
+}
+/** Senders answered on the new-sender card. Either answer can be reversed here. */
+function ScreenedSenders() {
+  const senders = useSettingsResource("mail-screened-senders", (api) =>
+    api.listScreenedMailSenders(),
+  );
+  const screen = useScreenSender();
+  return (
+    <Section title="New senders">
+      {senders.data?.map((sender) => (
+        <SettingsActionRow
+          key={sender.address}
+          icon={sender.decision === "blocked" ? "cancel" : "check"}
+          label={`${sender.decision === "blocked" ? "Let in" : "Screen out"} ${sender.address}`}
+          onPress={() =>
+            void screen(
+              sender.address,
+              sender.decision === "blocked" ? "allowed" : "blocked",
+              sender.decision,
+            )
+          }
+        />
+      ))}
+      {!senders.data && (
+        <State
+          loading={senders.isPending}
+          retry={senders.isError ? () => void senders.refetch() : undefined}
+        />
+      )}
+      {senders.data?.length === 0 && (
+        <State empty="Senders you let in or screen out from the inbox appear here." />
+      )}
+    </Section>
+  );
 }
 function MailRules() {
   const rules = useSettingsResource("mail-rules", (api) => api.listMailRules());

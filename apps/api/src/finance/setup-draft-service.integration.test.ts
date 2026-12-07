@@ -75,7 +75,7 @@ describe.sequential("Finance setup draft", () => {
         .then((rows) => required(rows[0]));
     const checking = await account({});
     // A bank vault on the same connection is a reserve and must not raise the number.
-    await account({
+    const vault = await account({
       name: "Travel vault",
       providerSubtype: "cash management",
       providerAccountId: "vault-1",
@@ -168,7 +168,7 @@ describe.sequential("Finance setup draft", () => {
       requestId: "setup-draft",
     });
     const service = createFinanceSetupDraftService({ db, now: () => now });
-    return { owner, checking, manual, stream, rent, gym, context, service };
+    return { owner, checking, manual, stream, rent, gym, vault, context, service };
   }
 
   it("reads only synced facts and estimates what is left until payday", async () => {
@@ -230,7 +230,8 @@ describe.sequential("Finance setup draft", () => {
     expect(profile).toMatchObject({
       incomeStability: "stable",
       expectedMonthlyTakeHome: 455_000,
-      liquidReserves: 250_000,
+      // The vault on the checking connection is the reserve; checking is spending money.
+      liquidReserves: 600_000,
     });
     expect(profile?.planning).toMatchObject({
       recurringIncome: { amountCents: 455_000, nextDate: "2026-12-11" },
@@ -250,6 +251,32 @@ describe.sequential("Finance setup draft", () => {
     );
     const replay = await f.service.confirmFinanceSetupDraft(input, f.context);
     expect(replay.profileVersion).toBe(1);
+  });
+
+  it("fills liquid reserves from reserve accounts only once, never over an earlier answer", async () => {
+    const f = await fixture();
+    const confirm = () =>
+      f.service.confirmFinanceSetupDraft(
+        { idempotencyKey: `setup-${crypto.randomUUID()}`, pay: [], bills: [] },
+        f.context,
+      );
+    await confirm();
+    await database.db
+      .update(financeAccounts)
+      .set({ balance: 700_000 })
+      .where(eq(financeAccounts.id, f.vault.id));
+    expect((await confirm()).profileVersion).toBe(2);
+    const versions = await database.db
+      .select({
+        version: financeProfileVersions.version,
+        reserves: financeProfileVersions.liquidReserves,
+      })
+      .from(financeProfileVersions)
+      .where(eq(financeProfileVersions.userId, f.owner.id));
+    expect(versions.sort((a, b) => a.version - b.version)).toEqual([
+      { version: 1, reserves: 600_000 },
+      { version: 2, reserves: 600_000 },
+    ]);
   });
 
   it("refuses answers to items that changed since they were shown", async () => {

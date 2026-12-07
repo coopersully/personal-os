@@ -1273,8 +1273,10 @@ function normalizeMailThread(
   const receivedAt = new Date(Number(last.internalDate ?? 0));
   const messages = thread.messages.map((message) => ({
     attachments: projectGmailAttachments(message.payload),
+    authenticationResults: gmailHeaders(message, "authentication-results"),
     ...gmailBodies(message.payload),
     cc: splitAddresses(gmailHeader(message, "cc")),
+    deliveredTo: gmailHeader(message, "delivered-to").trim() || null,
     from: parseMailAddress(gmailHeader(message, "from")),
     mailboxIds: message.labelIds,
     messageId: gmailHeader(message, "message-id") || null,
@@ -1368,6 +1370,14 @@ export function projectGmailAttachments(part: z.infer<typeof gmailPartSchema>) {
 
 function gmailHeader(message: z.infer<typeof gmailMessageSchema>, name: string): string {
   return message.payload.headers.find((header) => header.name.toLowerCase() === name)?.value ?? "";
+}
+
+/** Every value of a repeatable header, in the provider's order (topmost first), bounded. */
+function gmailHeaders(message: z.infer<typeof gmailMessageSchema>, name: string): string[] {
+  return message.payload.headers
+    .filter((header) => header.name.toLowerCase() === name)
+    .slice(0, 20)
+    .map((header) => header.value.slice(0, 4_096));
 }
 
 function splitMessageReferences(value: string): string[] {

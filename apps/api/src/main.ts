@@ -70,6 +70,7 @@ const scheduler = setInterval(() => {
     });
   });
   runtimeLifecycle.startBackgroundTask("scheduled-mail-maintenance", dispatchMailMaintenance);
+  runtimeLifecycle.startBackgroundTask("scheduled-mail-ingest-outbox", dispatchMailIngestOutbox);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-sync", dispatchFinanceSync);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-maintenance", dispatchFinanceMaintenance);
   runtimeLifecycle.startBackgroundTask("scheduled-finance-backfill", dispatchFinanceBackfill);
@@ -143,6 +144,13 @@ async function dispatchFinanceSync(): Promise<void> {
 
 async function dispatchFinanceMaintenance(): Promise<void> {
   await app.dispatchDueFinanceMaintenance();
+}
+
+async function dispatchMailIngestOutbox(): Promise<void> {
+  await app.dispatchMailIngestOutbox().catch((error: unknown) => {
+    process.stderr.write(`[personal-os] Mail ingest outbox dispatch failed: ${String(error)}\n`);
+    throw new Error("Mail ingest outbox dispatch failed.");
+  });
 }
 
 async function dispatchMailMaintenance(): Promise<void> {

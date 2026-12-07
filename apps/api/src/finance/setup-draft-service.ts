@@ -21,6 +21,7 @@ import {
   financeSetupMonthlyCents,
   financeSetupNextDateAfter,
   financeSetupPlanningSchema,
+  financeSetupReserveCents,
   localDateAt,
   localDateToIso,
   projectFinanceSetupDraft,
@@ -66,6 +67,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
   }
 
   async function readDraft(tx: Reader, userId: string): Promise<FinanceSetupDraft> {
+    return (await readSetup(tx, userId)).draft;
+  }
+
+  /** The draft, plus the reserve balance its accounts show, from one read. */
+  async function readSetup(
+    tx: Reader,
+    userId: string,
+  ): Promise<{ draft: FinanceSetupDraft; reserveCents: number | null }> {
     const asOf = await today(tx, userId);
     const [streams, obligations, accounts] = await Promise.all([
       tx.select().from(financeIncomeStreams).where(eq(financeIncomeStreams.userId, userId)),
@@ -168,7 +177,21 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           .where(eq(financeCategories.userId, userId))
       ).map((row) => [row.id, row.name]),
     );
-    return projectFinanceSetupDraft({
+    const setupAccounts = synced.map((account) => ({
+      id: account.id,
+      kind: account.kind,
+      providerType: account.providerType ?? null,
+      providerSubtype: account.providerSubtype ?? null,
+      connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+      confirmedRole: account.confirmedRole,
+      name: account.name,
+      connected: account.status === "connected",
+      syncCurrent: account.syncState === "current",
+      includeInPlanning: account.includeInPlanning,
+      balanceCents: account.balance,
+      currencyCode: account.currencyCode,
+    }));
+    const draft = projectFinanceSetupDraft({
       asOf,
       incomeStreams: streams.map((row) => ({
         id: row.id,
@@ -192,20 +215,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         nextExpectedDate: row.nextExpectedDate,
         status: row.status,
       })),
-      accounts: synced.map((account) => ({
-        id: account.id,
-        kind: account.kind,
-        providerType: account.providerType ?? null,
-        providerSubtype: account.providerSubtype ?? null,
-        connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-        confirmedRole: account.confirmedRole,
-        name: account.name,
-        connected: account.status === "connected",
-        syncCurrent: account.syncState === "current",
-        includeInPlanning: account.includeInPlanning,
-        balanceCents: account.balance,
-        currencyCode: account.currencyCode,
-      })),
+      accounts: setupAccounts,
       expenses: rows
         .filter((row) => row.direction === "expense" && !row.pending)
         .map((row) => ({
@@ -221,6 +231,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       notSpending,
       earliestTransactionDate: earliest?.date ?? null,
     });
+    return { draft, reserveCents: financeSetupReserveCents(setupAccounts) };
   }
 
   return {
@@ -568,7 +579,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             );
           }
 
-          const draft = await readDraft(tx, userId);
+          const { draft, reserveCents } = await readSetup(tx, userId);
           const keptPay = draft.pay.filter((row) =>
             input.pay.some((decision) => decision.id === row.id && decision.keep),
           );
@@ -604,7 +615,6 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           const priorPlanning = prior?.planning
             ? financeSetupPlanningSchema.parse(prior.planning)
             : null;
-          const cash = draft.verdict.state === "estimate" ? draft.verdict.balanceCents : null;
           const changes = {
             ...(keptPay.length
               ? {
@@ -613,7 +623,10 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 }
               : {}),
             ...(monthlyIncome !== null ? { expectedMonthlyTakeHome: monthlyIncome / 100 } : {}),
-            ...(cash !== null && cash >= 0 ? { liquidReserves: cash / 100 } : {}),
+            // Reserves are savings-like accounts, never checking, and never overwrite an answer.
+            ...(reserveCents !== null && reserveCents >= 0 && prior?.liquidReserves == null
+              ? { liquidReserves: reserveCents / 100 }
+              : {}),
             planning: financeSetupPlanningSchema.parse({
               ...(priorPlanning ?? {}),
               recurringIncome:

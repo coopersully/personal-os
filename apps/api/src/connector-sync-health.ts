@@ -4,8 +4,8 @@ import {
   transportDiagnostics,
 } from "@personal-os/connectors";
 import type {
-  CalendarProvider,
   ConnectedAccountHealth,
+  ConnectorAccountProvider,
   ConnectorCapabilities,
   ConnectorFailureCategory,
   ConnectorSyncRecovery,
@@ -13,7 +13,9 @@ import type {
 } from "@personal-os/domain";
 import { AppError } from "./errors.js";
 
-type ExternalConnectorProvider = Extract<CalendarProvider, "google" | "icloud"> | "plaid";
+type ExternalConnectorProvider =
+  | Extract<ConnectorAccountProvider, "google" | "icloud" | "imap">
+  | "plaid";
 
 export type ConnectorSyncFailure = TransportDiagnostics & {
   category: ConnectorFailureCategory;
@@ -175,6 +177,9 @@ function safeConnectorMessage(
   recovery: ConnectorSyncRecovery,
 ): string {
   const label = providerLabel(provider);
+  if (recovery === "reconnect" && category === "configuration") {
+    return `${label} settings need attention. Update the connection to resume syncing.`;
+  }
   if (recovery === "reconnect") {
     return `${label} authorization is no longer valid. Reconnect to resume syncing.`;
   }
@@ -196,6 +201,7 @@ function safeConnectorMessage(
 function providerLabel(provider: ExternalConnectorProvider): string {
   if (provider === "google") return "Google";
   if (provider === "plaid") return "Plaid";
+  if (provider === "imap") return "The mail server";
   return "iCloud";
 }
 

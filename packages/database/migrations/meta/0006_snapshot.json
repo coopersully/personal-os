@@ -1,6 +1,6 @@
 {
-  "id": "4014172f-0e22-432a-869c-557483e348c0",
-  "prevId": "d817ed97-fc3e-4777-8836-8cc58bffd04c",
+  "id": "763e33af-1d92-43c4-b6d0-3c98d021193d",
+  "prevId": "d590c314-392d-4590-bc89-35798f47569a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3897,30 +3897,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "confirmed_role": {
-          "name": "confirmed_role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "parent_account_id": {
-          "name": "parent_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "purpose_category_id": {
-          "name": "purpose_category_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "include_in_planning": {
           "name": "include_in_planning",
           "type": "boolean",
@@ -4229,22 +4205,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "finance_accounts_parent_account_id_idx": {
-          "name": "finance_accounts_parent_account_id_idx",
-          "columns": [
-            {
-              "expression": "parent_account_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_accounts\".\"parent_account_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -4259,32 +4219,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_accounts_parent_account_id_finance_accounts_id_fk": {
-          "name": "finance_accounts_parent_account_id_finance_accounts_id_fk",
-          "tableFrom": "finance_accounts",
-          "tableTo": "finance_accounts",
-          "columnsFrom": [
-            "parent_account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "finance_accounts_purpose_category_id_finance_categories_id_fk": {
-          "name": "finance_accounts_purpose_category_id_finance_categories_id_fk",
-          "tableFrom": "finance_accounts",
-          "tableTo": "finance_categories",
-          "columnsFrom": [
-            "purpose_category_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "finance_accounts_provider_item_record_id_finance_provider_items_id_fk": {
@@ -4316,18 +4250,6 @@
         "finance_accounts_currency_code_check": {
           "name": "finance_accounts_currency_code_check",
           "value": "\"finance_accounts\".\"currency_code\" IS NULL OR \"finance_accounts\".\"currency_code\" ~ '^[A-Z]{3}$'"
-        },
-        "finance_accounts_confirmed_role_check": {
-          "name": "finance_accounts_confirmed_role_check",
-          "value": "\"finance_accounts\".\"confirmed_role\" IS NULL OR \"finance_accounts\".\"confirmed_role\" IN ('checking', 'savings', 'credit_card', 'retirement', 'investment', 'loan', 'vault', 'other')"
-        },
-        "finance_accounts_parent_account_check": {
-          "name": "finance_accounts_parent_account_check",
-          "value": "\"finance_accounts\".\"parent_account_id\" IS NULL OR (\"finance_accounts\".\"confirmed_role\" = 'vault' AND \"finance_accounts\".\"parent_account_id\" <> \"finance_accounts\".\"id\")"
-        },
-        "finance_accounts_notes_check": {
-          "name": "finance_accounts_notes_check",
-          "value": "\"finance_accounts\".\"notes\" IS NULL OR char_length(\"finance_accounts\".\"notes\") BETWEEN 1 AND 2000"
         },
         "finance_accounts_kind_source_check": {
           "name": "finance_accounts_kind_source_check",
@@ -5407,19 +5329,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "line_group": {
-          "name": "line_group",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "set_aside": {
-          "name": "set_aside",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "category_id": {
           "name": "category_id",
           "type": "uuid",
@@ -5567,16 +5476,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "finance_budget_allocations_line_group_check": {
-          "name": "finance_budget_allocations_line_group_check",
-          "value": "\"finance_budget_allocations\".\"line_group\" IS NULL OR \"finance_budget_allocations\".\"line_group\" IN ('fixed', 'flexible', 'saving')"
-        },
-        "finance_budget_allocations_set_aside_check": {
-          "name": "finance_budget_allocations_set_aside_check",
-          "value": "NOT \"finance_budget_allocations\".\"set_aside\" OR \"finance_budget_allocations\".\"kind\" = 'spending'"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.finance_budget_baseline_qualifications": {
@@ -12520,375 +12420,6 @@
         "finance_ledger_challenges_state_check": {
           "name": "finance_ledger_challenges_state_check",
           "value": "\"finance_ledger_challenges\".\"state\" IN ('prepared', 'submitted', 'resolved')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.finance_mail_account_finds": {
-      "name": "finance_mail_account_finds",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mail_account_id": {
-          "name": "mail_account_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "find_key": {
-          "name": "find_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "institution_key": {
-          "name": "institution_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "institution": {
-          "name": "institution",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last4": {
-          "name": "last4",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sender": {
-          "name": "sender",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "remote_thread_id": {
-          "name": "remote_thread_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "received_at": {
-          "name": "received_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "answer": {
-          "name": "answer",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answered_at": {
-          "name": "answered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "finance_mail_account_finds_user_key_idx": {
-          "name": "finance_mail_account_finds_user_key_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "find_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_mail_account_finds_user_id_users_id_fk": {
-          "name": "finance_mail_account_finds_user_id_users_id_fk",
-          "tableFrom": "finance_mail_account_finds",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_mail_account_finds_mail_account_id_calendar_accounts_id_fk": {
-          "name": "finance_mail_account_finds_mail_account_id_calendar_accounts_id_fk",
-          "tableFrom": "finance_mail_account_finds",
-          "tableTo": "calendar_accounts",
-          "columnsFrom": [
-            "mail_account_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_mail_account_finds_revision_check": {
-          "name": "finance_mail_account_finds_revision_check",
-          "value": "\"finance_mail_account_finds\".\"revision\" > 0"
-        },
-        "finance_mail_account_finds_kind_check": {
-          "name": "finance_mail_account_finds_kind_check",
-          "value": "\"finance_mail_account_finds\".\"kind\" IN ('account', 'checking', 'credit_card', 'investment', 'loan', 'savings')"
-        },
-        "finance_mail_account_finds_answer_check": {
-          "name": "finance_mail_account_finds_answer_check",
-          "value": "\"finance_mail_account_finds\".\"answer\" IS NULL OR \"finance_mail_account_finds\".\"answer\" IN ('closed', 'connected', 'not_mine')"
-        },
-        "finance_mail_account_finds_last4_check": {
-          "name": "finance_mail_account_finds_last4_check",
-          "value": "\"finance_mail_account_finds\".\"last4\" IS NULL OR \"finance_mail_account_finds\".\"last4\" ~ '^[0-9]{4}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.finance_mail_scan_runs": {
-      "name": "finance_mail_scan_runs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mailboxes": {
-          "name": "mailboxes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "found": {
-          "name": "found",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lease_claim_id": {
-          "name": "lease_claim_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_expires_at": {
-          "name": "lease_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "finance_mail_scan_runs_open_user_idx": {
-          "name": "finance_mail_scan_runs_open_user_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"finance_mail_scan_runs\".\"status\" IN ('queued', 'running')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_mail_scan_runs_due_idx": {
-          "name": "finance_mail_scan_runs_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lease_expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"finance_mail_scan_runs\".\"status\" IN ('queued', 'running')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_mail_scan_runs_user_created_idx": {
-          "name": "finance_mail_scan_runs_user_created_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_mail_scan_runs_user_id_users_id_fk": {
-          "name": "finance_mail_scan_runs_user_id_users_id_fk",
-          "tableFrom": "finance_mail_scan_runs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_mail_scan_runs_status_check": {
-          "name": "finance_mail_scan_runs_status_check",
-          "value": "\"finance_mail_scan_runs\".\"status\" IN ('queued', 'running', 'done', 'failed')"
-        },
-        "finance_mail_scan_runs_lease_check": {
-          "name": "finance_mail_scan_runs_lease_check",
-          "value": "(\"finance_mail_scan_runs\".\"status\" = 'running') = (\"finance_mail_scan_runs\".\"lease_claim_id\" IS NOT NULL AND \"finance_mail_scan_runs\".\"lease_expires_at\" IS NOT NULL) AND (\"finance_mail_scan_runs\".\"lease_claim_id\" IS NULL) = (\"finance_mail_scan_runs\".\"lease_expires_at\" IS NULL)"
-        },
-        "finance_mail_scan_runs_finished_check": {
-          "name": "finance_mail_scan_runs_finished_check",
-          "value": "(\"finance_mail_scan_runs\".\"status\" IN ('done', 'failed')) = (\"finance_mail_scan_runs\".\"finished_at\" IS NOT NULL)"
-        },
-        "finance_mail_scan_runs_found_check": {
-          "name": "finance_mail_scan_runs_found_check",
-          "value": "\"finance_mail_scan_runs\".\"found\" >= 0"
-        },
-        "finance_mail_scan_runs_mailboxes_check": {
-          "name": "finance_mail_scan_runs_mailboxes_check",
-          "value": "jsonb_typeof(\"finance_mail_scan_runs\".\"mailboxes\") = 'array' AND jsonb_array_length(\"finance_mail_scan_runs\".\"mailboxes\") <= 20"
         }
       },
       "isRLSEnabled": false
@@ -20589,54 +20120,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'week'"
-        },
-        "finance_rollover_flexible": {
-          "name": "finance_rollover_flexible",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'reset'"
-        },
-        "finance_rollover_goals": {
-          "name": "finance_rollover_goals",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'carry_over'"
-        },
-        "finance_rollover_set_asides": {
-          "name": "finance_rollover_set_asides",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'carry_over'"
-        },
-        "finance_rollover_leftover": {
-          "name": "finance_rollover_leftover",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'savings'"
-        },
-        "finance_rollover_leftover_goal_id": {
-          "name": "finance_rollover_leftover_goal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finance_rollover_overrun": {
-          "name": "finance_rollover_overrun",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'lowest_priority_first'"
-        },
-        "finance_check_in_day": {
-          "name": "finance_check_in_day",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'sunday'"
         }
       },
       "indexes": {},
@@ -20690,22 +20173,6 @@
         "finances_transaction_group_check": {
           "name": "finances_transaction_group_check",
           "value": "\"finances_workspace_settings\".\"finance_transaction_group\" IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')"
-        },
-        "finances_rollover_modes_check": {
-          "name": "finances_rollover_modes_check",
-          "value": "\"finances_workspace_settings\".\"finance_rollover_flexible\" IN ('reset','carry_over') AND \"finances_workspace_settings\".\"finance_rollover_goals\" IN ('reset','carry_over') AND \"finances_workspace_settings\".\"finance_rollover_set_asides\" IN ('reset','carry_over')"
-        },
-        "finances_rollover_leftover_check": {
-          "name": "finances_rollover_leftover_check",
-          "value": "\"finances_workspace_settings\".\"finance_rollover_leftover\" IN ('savings','goal')"
-        },
-        "finances_rollover_overrun_check": {
-          "name": "finances_rollover_overrun_check",
-          "value": "\"finances_workspace_settings\".\"finance_rollover_overrun\" IN ('lowest_priority_first','protect_goals')"
-        },
-        "finances_check_in_day_check": {
-          "name": "finances_check_in_day_check",
-          "value": "\"finances_workspace_settings\".\"finance_check_in_day\" IN ('sunday','monday','tuesday','wednesday','thursday','friday','saturday')"
         }
       },
       "isRLSEnabled": false
@@ -22802,6 +22269,158 @@
       },
       "isRLSEnabled": false
     },
+    "public.mail_handled_actions": {
+      "name": "mail_handled_actions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "draft_id": {
+          "name": "draft_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "before": {
+          "name": "before",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "handled_at": {
+          "name": "handled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "undone_at": {
+          "name": "undone_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "mail_handled_actions_user_time_idx": {
+          "name": "mail_handled_actions_user_time_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "handled_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "mail_handled_actions_draft_idx": {
+          "name": "mail_handled_actions_draft_idx",
+          "columns": [
+            {
+              "expression": "draft_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"mail_handled_actions\".\"draft_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mail_handled_actions_user_id_users_id_fk": {
+          "name": "mail_handled_actions_user_id_users_id_fk",
+          "tableFrom": "mail_handled_actions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mail_handled_actions_thread_id_mail_threads_id_fk": {
+          "name": "mail_handled_actions_thread_id_mail_threads_id_fk",
+          "tableFrom": "mail_handled_actions",
+          "tableTo": "mail_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mail_handled_actions_draft_id_mail_drafts_id_fk": {
+          "name": "mail_handled_actions_draft_id_mail_drafts_id_fk",
+          "tableFrom": "mail_handled_actions",
+          "tableTo": "mail_drafts",
+          "columnsFrom": [
+            "draft_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mail_handled_actions_kind_check": {
+          "name": "mail_handled_actions_kind_check",
+          "value": "\"mail_handled_actions\".\"kind\" in ('archived', 'snoozed', 'drafted')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.mail_messages": {
       "name": "mail_messages",
       "schema": "",
@@ -23419,6 +23038,80 @@
           "value": "\"mail_reviews\".\"open_question_count\" >= 0 AND (\"mail_reviews\".\"profile_version\" IS NULL OR \"mail_reviews\".\"profile_version\" > 0)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.mail_rule_overrides": {
+      "name": "mail_rule_overrides",
+      "schema": "",
+      "columns": {
+        "thread_id": {
+          "name": "thread_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kept_at": {
+          "name": "kept_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "mail_rule_overrides_user_idx": {
+          "name": "mail_rule_overrides_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "mail_rule_overrides_thread_id_mail_threads_id_fk": {
+          "name": "mail_rule_overrides_thread_id_mail_threads_id_fk",
+          "tableFrom": "mail_rule_overrides",
+          "tableTo": "mail_threads",
+          "columnsFrom": [
+            "thread_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mail_rule_overrides_user_id_users_id_fk": {
+          "name": "mail_rule_overrides_user_id_users_id_fk",
+          "tableFrom": "mail_rule_overrides",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.mail_rule_proposals": {
@@ -24192,6 +23885,70 @@
         "mail_rules_exact_match_confidence_check": {
           "name": "mail_rules_exact_match_confidence_check",
           "value": "\"mail_rules\".\"confidence_threshold_basis_points\" IS NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.mail_sender_screens": {
+      "name": "mail_sender_screens",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decision": {
+          "name": "decision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mail_sender_screens_user_id_users_id_fk": {
+          "name": "mail_sender_screens_user_id_users_id_fk",
+          "tableFrom": "mail_sender_screens",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "mail_sender_screens_user_id_address_pk": {
+          "name": "mail_sender_screens_user_id_address_pk",
+          "columns": [
+            "user_id",
+            "address"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mail_sender_screens_decision_check": {
+          "name": "mail_sender_screens_decision_check",
+          "value": "\"mail_sender_screens\".\"decision\" in ('allowed', 'blocked')"
         }
       },
       "isRLSEnabled": false

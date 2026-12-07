@@ -3,7 +3,7 @@
 ## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
 
 - Finance setup's Missed accounts page no longer searches Mail inside the request. Migration
-  `0174_finance_mail_scan_runs` adds a durable, leased look per person with per-mailbox progress
+  `0182_finance_mail_scan_runs` adds a durable, leased look per person with per-mailbox progress
   and resume cursors; the API scheduler works it every 30 seconds and a crashed pass resumes
   when its lease expires. A failed mailbox doesn't fail the others.
 - Gmail reads only From, Subject and Date for each match and opens a body only from a known
@@ -20,7 +20,7 @@
 - Finance preferences gain rollover settings: flexible lines reset and goal lines and set-asides
   carry over by default, leftover goes to savings or a chosen goal, overrun gives way lowest
   priority first (or never touches goals), and a weekly check-in day (Sunday by default).
-  Migration `0173_finance_budget_rollover` adds the columns with CHECKs and an explicit
+  Migration `0181_finance_budget_rollover` adds the columns with CHECKs and an explicit
   `set_aside` marker on budget allocations, which Finance setup and the MCP budget tools set.
 - `projectFinanceRollover` closes a month and accounts for every cent; the API rebuilds closes on
   read from each month's approved budget and observed spending (pending counted, refunds
@@ -31,6 +31,104 @@
   setup's How it works page reads them. The per-category Budget card on iPhone does not show
   carry-in yet. Verified with unit and PostgreSQL integration tests only; not observed in
   production.
+
+## 2026-12-06 — Mail learns what needs you (NOH-244)
+
+[NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median
+reply time, stars, setup and decision-card answers, opened-then-archived and never-opened mail into
+`mail_sender_signals`, and stores the person's answers in `mail_learning_choices` (migration 0175).
+Finishing Mail setup seeds the counts; `GET /v1/mail/learning` rebuilds them when older than a day.
+Single-sender habits adjust the inbox's “need a reply” count without asking and can be removed with
+Undo in the Expo Mail settings. Domain-wide rules are suggested from three senders and apply only
+after a yes. The decision card's **Not this kind** dismisses it and mutes that kind from that sender.
+New routes `GET /v1/mail/learning` and `POST /v1/mail/learning/answer` back the MCP tools
+`get_mail_learning` and `answer_mail_learning`.
+
+- Verified with an MCP-through-PostgreSQL integration test, an HTTP test of seeding at setup, the
+  managed Mail service test and Expo Mail and Decisions tests. Not yet verified on a device or at
+  production mail volumes.
+
+## 2026-12-06 — Mail shows what was handled for you (NOH-245)
+
+[NOH-245](https://linear.app/nohmi/issue/NOH-245) extends the Expo inbox status line to what needs
+you, what is waiting, what was handled today and when Mail was last checked. When anything was
+handled, the line opens a recap of receipts and newsletters the rules filed and conversations an
+agent archived, snoozed or drafted, each with Undo. Agent actions are recorded in
+`mail_handled_actions` (migration 0173) when an agent removes a conversation from the inbox, snoozes
+it or creates a draft. New routes `GET /v1/mail/recap` and `POST /v1/mail/recap/undo` back the MCP
+tools `get_mail_recap` and `undo_mail_recap_item`; `GET /v1/mail/inbox-summary` adds
+`handledToday` and `checkedAt`.
+
+- Verified with an MCP-through-PostgreSQL integration test (including a provider archive undo
+  through a mocked Gmail boundary) and the Expo Mail screen tests. The recap is not sent by text
+  or push. Not yet verified on a device.
+
+## 2026-12-06 — Mail asks about new senders (NOH-242)
+
+[NOH-242](https://linear.app/nohmi/issue/NOH-242) adds the new-sender card to the Expo app's
+sorted inbox. The first mail from a person the user has never written to, whose first message is
+within fourteen days, asks “Let them into your inbox?”. No hides that sender from the sorted and
+Filed views without deleting mail; Settings → Mail → New senders reverses either answer. Answers
+live in `mail_sender_screens` (migration 0172). New routes `GET /v1/mail/senders/screening`,
+`GET /v1/mail/senders/screened` and `PUT /v1/mail/senders/screen` back the MCP tools
+`get_mail_sender_screening`, `list_screened_mail_senders` and `screen_mail_sender`.
+
+- Verified with an MCP-through-PostgreSQL integration test and Expo Mail and Settings tests. Not
+  yet verified on a device; the web app's inbox does not apply screening.
+
+## 2026-12-06 — Mail sorts the inbox by plain rules (NOH-241)
+
+[NOH-241](https://linear.app/nohmi/issue/NOH-241) sorts the Expo app's main inbox with rules that
+need no agent. Receipts and newsletters (machine-style senders and Gmail Promotions/Updates) move to
+a Filed chip; conversations the person answered last return after three quiet days, up to fourteen.
+A status line counts conversations that need a reply, waiting conversations and mail filed today.
+Move to inbox keeps a filed conversation in the inbox, with a ten-second Undo, stored in the new
+`mail_rule_overrides` table (migration 0171). The thread list takes an opt-in `rules` parameter, so
+the web app, MCP `list_mail` without it and provider mailboxes are unchanged. New API routes
+`GET /v1/mail/inbox-summary` and `POST /v1/mail/threads/:id/keep-in-inbox` back the MCP tools
+`get_mail_rule_summary` and `keep_mail_in_inbox`.
+
+- Verified with an MCP-through-PostgreSQL integration test and the Expo Mail screen tests. Not yet
+  verified on a device or against production mail volumes.
+
+## 2026-12-06 — Mail says “add an agent” (NOH-246)
+
+[NOH-246](https://linear.app/nohmi/issue/NOH-246) replaces person-facing “inbox upkeep”, “host”
+and “Manage Mail” copy in the Expo and web Mail screens, the shared chat-queue notice and the
+owner-facing Mail agent errors with “agent” wording. The entry point reads “Add an agent”. New
+registrations are labeled “Mail agent”; existing ones keep their stored label. Internal
+identifiers, routes, MCP tool names and agent instructions are unchanged. A source scan test
+keeps the retired words out of Mail screen text.
+
+## 2026-12-06 — Mail agent setup: connect, check, one question (NOH-243)
+
+[NOH-243](https://linear.app/nohmi/issue/NOH-243) reorders Mail agent setup on the Expo app.
+Setup now detects the agent's registration itself, then shows up to ten yes/no cards from the
+person's last two weeks of inbox mail, then asks one question, “How often should I interrupt you?”.
+It finishes on Decisions. The Quiet/Balanced/Proactive profile and its three review levels are
+gone from the profile, API and agent instructions. Migration 0170 rewrites stored profiles to the
+equivalent interrupt setting from the old alert level, and reads also accept the old shape. The
+starter lists screen is removed; new accounts keep all three lists on. Calibration answers are
+saved on the profile and readable by agents through `get_managed_mail_state`.
+
+- Verified with unit and PostgreSQL integration tests and the Expo Mail screen tests. Not yet
+  verified on a device or against production data; the migration has not run in production.
+
+## 2026-12-05 — Generic IMAP mail (branch implementation)
+
+- Settings can connect Fastmail, Yahoo or any IMAP/SMTP mailbox with an app password, on web and
+  iPhone. A connection test and the connect action sign in to both servers first and report through
+  Sonner. Accounts are Mail-only and reuse the iCloud sync, IDLE push and send paths; inbound mail
+  emits `MailMessageIngestedEvent` with provider `imap`. Boundary:
+  [`connector-reliability.md`](../engineering/connector-reliability.md#generic-imap-boundary).
+
+## 2026-12-05 — Mail ingest events (branch implementation)
+
+- Mail sync commits one `mail_ingest_outbox` row with each newly projected inbound message for
+  Google and iCloud (and later providers), carrying `MailMessageIngestedEvent` v1 with parsed
+  DKIM/SPF/DMARC verdicts. A scheduled pass delivers it at least once to registered consumers.
+- No consumer is registered yet; rows wait up to 30 days for one. Contract:
+  [`mail-ingest-events.md`](../engineering/mail-ingest-events.md).
 
 ## 2026-11-27 — Local Expo workstation candidate
 

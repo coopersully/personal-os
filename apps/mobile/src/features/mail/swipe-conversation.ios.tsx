@@ -59,7 +59,7 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
             overflow: "hidden",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: action.id === "archive" ? "#ba2944" : "#235ec5",
+            backgroundColor: action.destructive || action.id === "archive" ? "#ba2944" : "#235ec5",
           }}
         >
           <Icon name={action.icon} color="#ffffff" size={22} />

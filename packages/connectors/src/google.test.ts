@@ -681,6 +681,9 @@ describe("Google Calendar connector", () => {
             labelIds: ["SENT"],
             payload: {
               headers: [
+                { name: "Delivered-To", value: "user@example.com" },
+                { name: "Authentication-Results", value: "mx.google.com; dkim=pass" },
+                { name: "Authentication-Results", value: "mx.google.com; spf=pass" },
                 { name: "Subject", value: "Project update" },
                 { name: "From", value: '"Ada Lovelace" <ada@example.com>' },
                 { name: "To", value: '"Example User" <user@example.com>, other@example.com' },
@@ -837,7 +840,13 @@ describe("Google Calendar connector", () => {
         size: 84,
       },
     ]);
+    expect(result.value.threads[0]?.messages?.[0]).toMatchObject({
+      authenticationResults: [],
+      deliveredTo: null,
+    });
     expect(result.value.threads[0]?.messages?.[1]).toMatchObject({
+      authenticationResults: ["mx.google.com; dkim=pass", "mx.google.com; spf=pass"],
+      deliveredTo: "user@example.com",
       providerRevision: "history-2",
       bodyText: "Plain body",
       bodyHtml: "<h1>Café “update”</h1>",

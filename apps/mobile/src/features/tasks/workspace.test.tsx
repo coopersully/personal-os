@@ -11,6 +11,9 @@ import { formatTargetDate } from "./presentation";
 import { TaskListScreen } from "./task-list";
 
 vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
+vi.mock("expo-audio", () => ({
+  createAudioPlayer: () => ({ seekTo: async () => undefined, play: () => undefined }),
+}));
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => undefined),
   ImpactFeedbackStyle: { Light: "light" },
@@ -320,6 +323,8 @@ it("completes one task through the shared contract and reverses only its confirm
   );
   // The row's check and haptic stand in for the loading toast; one result toast carries Undo.
   expect(h.loading).not.toHaveBeenCalledWith("Completing task…");
+  const Haptics = await import("expo-haptics");
+  expect(Haptics.impactAsync).toHaveBeenCalledOnce();
   expect(h.completeTask).toHaveBeenCalledExactlyOnceWith("one", { expectedRevision: 1 });
   const options = h.success.mock.calls[0][1];
   await act(async () => options.action.onClick());

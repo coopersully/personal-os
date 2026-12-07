@@ -831,18 +831,50 @@ ask, are:
    no checking balance, no account nohmi can tell is spent from, or more than one currency, it says
    "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
-   right, skip saves nohmi's answers as they are and goes to the plan.
+   right, skip saves nohmi's answers as they are and goes to How your budget works.
 8. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
    Yes, my pay or Not pay, and Fix amount or day.
 9. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+   The page appears whenever a bank is synced, with "No bills found yet." when there are none.
+   Add another one (a grey row with a chevron) searches the person's own settled spending from
+   linked accounts over the last year, one row per merchant with its latest charge. Tapping one asks
+   how often it repeats (every week, 2 weeks, month, 3 months or year) and shows the amount, the
+   next date, the category and how many earlier charges were found. Add bill calls
+   `POST /v1/finances/setup/draft/bills` with the charge and cadence; the server takes the amount
+   from the latest settled charge, steps the next date forward from it, and saves a bill the person
+   made (`source: user`, active). Earlier charges from the same merchant (merchant identity, or the
+   name without store and reference numbers) count as that bill in the budget split. A merchant that
+   is already a bill is refused; one the person removed is brought back instead of added twice. One
+   Sonner toast runs from "Adding …" to "Added … as a bill" with a ten-second Undo, which cancels the
+   bill again (`PATCH /v1/finances/recurring/:id`). Moving on saves the bills again with the new one.
 10. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
-11. Your plan: Period Monthly (the only period plans support), flexible spending from the average
-   of up to three full months (fixable), and the Balanced style: bills first, then flexible
-   spending, the rest as a buffer. Approve creates and approves that monthly plan. Without steady
-   pay or a full month of spending, or when bills and spending exceed pay, Approve stays disabled
-   and the page says why. An existing plan is kept as it is.
-12. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
+11. How your budget works: every dollar gets a job (pay = fixed + flexible + saving, the rest is a
+   buffer), flexible left over resets each month, and what's saved toward goals stays saved. It
+   never borrows from next month. These describe how budgets work today; none is a setting yet.
+12. Your budget for <month>: monthly, with flexible spending from the average of up to three full
+   months (fixable). Lines are grouped Fixed (confirmed bills, by category), Flexible (that amount
+   split by how the person spends in each category; resets monthly) and Goals (carry over). Each
+   active goal with a date gets what it needs each month to reach its target, highest priority
+   first, capped by what's left; the line's reason says when it's short. The rest is the buffer.
+   Every line carries its reason and group (`description`, `group` on the allocation). Without
+   steady pay or a full month of spending, when bills and spending exceed pay, or with no
+   categorized spending to split by, Looks good stays disabled and the page says why. An existing
+   budget is kept as it is.
+   Continue with Claude opens the person's own Claude (`claude.ai/new`) with a prompt to read their
+   finances through the nohmi connector and propose a budget with `create_finance_budget`, without
+   approving it. When the app returns to the front, setup reads the newest budget again. A proposed
+   budget created by an agent while onboarding is incomplete shows "It looks like you already made a
+   budget. Continue?" with its Fixed, Flexible and Goals totals; Start over sets it aside for
+   nohmi's draft.
+13. What nohmi can track for you: categorized lines are tracked from the charges nohmi sorts into
+   them, goals from the progress the person confirms, and a line with no category is flagged as one
+   nohmi can't follow. Approve budget creates and approves nohmi's draft, or approves the Claude
+   version as it is. Skip for now leaves the budget unapproved.
+14. What nohmi does: on its own it syncs charges and balances and sorts charges it's sure about; it
+   asks first for budget changes and new rules; it never moves money, pays bills or signs in to the
+   bank. Change opens Finances settings.
+15. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
    iOS asks for permission.
 
 Finishing records any unanswered setup question as not known, marks display preferences reviewed

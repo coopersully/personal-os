@@ -1,4 +1,6 @@
 import type {
+  AddFinanceSetupBillInput,
+  AddFinanceSetupBillResult,
   AnswerFinanceReviewInput,
   ApplyFinanceCategorizationsInput,
   ApproveFinanceBudgetInput,
@@ -148,6 +150,8 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  addFinanceSetupBillInputSchema,
+  addFinanceSetupBillResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
   type FinanceProviderSourceAdmissionInput,
@@ -266,6 +270,14 @@ export function createFinanceApi(request: FinanceRequest) {
         await request("/v1/finances/setup/draft/confirm", {
           method: "POST",
           body: JSON.stringify(confirmFinanceSetupDraftInputSchema.parse(input)),
+        }),
+      );
+    },
+    async addFinanceSetupBill(input: AddFinanceSetupBillInput): Promise<AddFinanceSetupBillResult> {
+      return addFinanceSetupBillResultSchema.parse(
+        await request("/v1/finances/setup/draft/bills", {
+          method: "POST",
+          body: JSON.stringify(addFinanceSetupBillInputSchema.parse(input)),
         }),
       );
     },

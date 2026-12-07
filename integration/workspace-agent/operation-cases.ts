@@ -12,6 +12,11 @@ export const workspaceApiExceptions = {
     reason:
       "Only the owner confirms or fixes what nohmi found during setup. Agents change pay and bills through their own reviewed tools.",
   },
+  addFinanceSetupBill: {
+    kind: "owner_interaction",
+    reason:
+      "The owner adds a repeating charge setup missed from their own transactions. Agents add and change bills through the reviewed recurring tools.",
+  },
   updateManagedMailProfile: {
     kind: "owner_consent",
     reason:

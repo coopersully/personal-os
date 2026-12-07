@@ -1,6 +1,8 @@
 import {
   deriveFinanceOnboardingReadiness,
   type FinanceOnboardingBlocker,
+  type FinanceProfile,
+  type FinanceProfileVersion,
   type FinanceSetupBill,
   type FinanceSetupDraft,
   type FinanceSetupPay,
@@ -19,6 +21,7 @@ import { amountCents, useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
+import { type AboutKnown, AboutYouStep, aboutAsks, GoalsStep, KeepInMindStep } from "./setup-about";
 import { AccountStep, AccountsFoundStep, ConnectAccountsStep } from "./setup-accounts";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import {
@@ -42,6 +45,9 @@ type Step =
   | "connect"
   | "found"
   | `account:${string}`
+  | "about"
+  | "goals"
+  | "keep"
   | "draft"
   | "pay"
   | "bills"
@@ -96,6 +102,9 @@ export function FinanceSetupFlow() {
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const budget = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
+  const profile = useFinanceRead(["financial-profile"], (api) => api.getFinancialProfile());
+  const payroll = useFinanceRead(["payroll-profile"], (api) => api.getFinanceProfile());
+  const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
   const [step, setStep] = useState<Step | null>(null);
   /**
    * The accounts this visit walks through, fixed once they first load so confirming one doesn't
@@ -113,6 +122,40 @@ export function FinanceSetupFlow() {
   useEffect(() => {
     if (toWalk.length) setWalk((before) => [...before, ...toWalk.map((account) => account.id)]);
   }, [toWalk.map, toWalk.length]);
+  /**
+   * The About you, goals and keep-in-mind asks this visit shows, fixed once what nohmi knows has
+   * loaded so answering one doesn't remove it from the steps. A failed read skips that ask.
+   */
+  const [asks, setAsks] = useState<ReturnType<typeof aboutAsks> | null>(null);
+  const settled = [profile, payroll, goals].every((query) => query.isSuccess || query.isError);
+  // Versions this visit saved, until a refetch catches up with them.
+  const [savedProfile, setSavedProfile] = useState<FinanceProfileVersion | null>(null);
+  const [savedPayroll, setSavedPayroll] = useState<FinanceProfile | null>(null);
+  const readProfile = profile.data?.outcome === "completed" ? (profile.data.data ?? null) : null;
+  const readPayroll = payroll.data ?? null;
+  const known: AboutKnown = {
+    profile:
+      savedProfile && savedProfile.version > (readProfile?.version ?? 0)
+        ? savedProfile
+        : readProfile,
+    payroll:
+      savedPayroll && savedPayroll.updatedAt > (readPayroll?.updatedAt ?? "")
+        ? savedPayroll
+        : readPayroll,
+    goals: goals.data?.outcome === "completed" ? goals.data.data : [],
+    remember: (saved) => {
+      if (saved.profile) setSavedProfile(saved.profile);
+      if (saved.payroll) setSavedPayroll(saved.payroll);
+    },
+  };
+  if (!asks && settled) {
+    const wanted = aboutAsks(known);
+    setAsks({
+      about: wanted.about && profile.isSuccess && payroll.isSuccess,
+      goals: wanted.goals && goals.isSuccess,
+      keep: wanted.keep && profile.isSuccess,
+    });
+  }
   const [pay, setPay] = useState<Decisions>({});
   const [bills, setBills] = useState<Decisions>({});
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
@@ -125,7 +168,7 @@ export function FinanceSetupFlow() {
   const draft = confirmed ?? draftQuery.data;
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
-  if (!draft || !onboarding.data || !accounts.data) {
+  if (!draft || !onboarding.data || !accounts.data || !asks) {
     const failed = draftQuery.isError || onboarding.isError || accounts.isError;
     return (
       <Page
@@ -158,6 +201,9 @@ export function FinanceSetupFlow() {
     ...(!synced.length && draft.source === "none" ? (["connect"] as const) : []),
     ...(walked.length ? (["found"] as const) : []),
     ...walked.map((account) => `account:${account.id}` as const),
+    ...(asks.about ? (["about"] as const) : []),
+    ...(asks.goals ? (["goals"] as const) : []),
+    ...(asks.keep ? (["keep"] as const) : []),
     "draft",
     ...(draft.pay.length ? (["pay"] as const) : []),
     ...(draft.bills.length ? (["bills"] as const) : []),
@@ -355,6 +401,16 @@ export function FinanceSetupFlow() {
         />
       );
   }
+
+  const reading = { months: draft.history.months, syncing: draft.source === "syncing" };
+  if (active === "about")
+    return <AboutYouStep common={common} known={known} {...reading} next={() => go(1)} />;
+  if (active === "goals")
+    return (
+      <GoalsStep common={common} known={known} accounts={synced} {...reading} next={() => go(1)} />
+    );
+  if (active === "keep")
+    return <KeepInMindStep common={common} known={known} {...reading} next={() => go(1)} />;
 
   if (active === "draft")
     return (

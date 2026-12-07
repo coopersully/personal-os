@@ -94,10 +94,18 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
 ]);
 export type FinanceSetupVerdict = z.infer<typeof financeSetupVerdictSchema>;
 
+/** Setup reads, and reports on, up to this many months of history. */
+export const financeSetupHistoryMonths = 12;
+
 export const financeSetupDraftSchema = z.object({
   asOf: isoDateSchema,
   currencyCode: z.string().nullable(),
   source: z.enum(["none", "syncing", "ready"]),
+  /**
+   * How much of the last year nohmi has read: whole months between the earliest synced
+   * transaction and today, at most 12. Zero before any transaction arrives.
+   */
+  history: z.object({ months: z.number().int().min(0).max(financeSetupHistoryMonths) }),
   verdict: financeSetupVerdictSchema,
   pay: z.array(financeSetupPaySchema),
   bills: z.array(financeSetupBillSchema),
@@ -237,6 +245,16 @@ export interface FinanceSetupDraftInput {
     notSpending: boolean;
   }[];
   notSpending: readonly z.infer<typeof financeSetupNotSpendingSchema>[];
+  /** The earliest transaction date on a synced, planning-included account, if any. */
+  earliestTransactionDate?: string | null;
+}
+
+/** Whole calendar months from `from` to `to` (ISO dates), counting a month once its day passes. */
+export function wholeMonthsBetween(from: string, to: string): number {
+  const [fy, fm, fd] = from.split("-").map(Number) as [number, number, number];
+  const [ty, tm, td] = to.split("-").map(Number) as [number, number, number];
+  const months = (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0);
+  return Math.max(0, months);
 }
 
 const steadyConfidence = 9_000;
@@ -501,6 +519,14 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     asOf: input.asOf,
     currencyCode,
     source,
+    history: {
+      months: input.earliestTransactionDate
+        ? Math.min(
+            financeSetupHistoryMonths,
+            wholeMonthsBetween(input.earliestTransactionDate, input.asOf),
+          )
+        : 0,
+    },
     verdict,
     pay,
     bills,

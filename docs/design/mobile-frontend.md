@@ -803,7 +803,26 @@ ask, are:
    `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
    field it touched. A confirmed role sets the account's kind and overrides the provider subtype
    in the draft.
-4. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
+4. About you, only when nohmi doesn't yet know where the person lives, who their money supports
+   or their home: Where you live comes from the phone's home location and can be edited; Who your
+   money supports is Just me, Me and a partner, or A family (which asks how many people);
+   Your home is Rent, Own or Live with family. Pay, bills and balances come from accounts, so it
+   doesn't ask them. Each answer can be skipped. Continue writes the location and household to the
+   financial profile (`PATCH /v1/finances/profile`) and the home to the payroll profile
+   (`PUT /v1/finances/profile`), in one Sonner toast with a ten-second Undo that restores both.
+5. Goals, only when there are none: "What are you saving for?" with Emergency fund, Pay off debt,
+   Retirement, A home, A big trip, A car, A wedding and Add your own. Each pick needs an amount and
+   takes an optional date; Save goals creates each through `POST /v1/finances/goals`, and Undo
+   removes them. A linked retirement account is noted so nohmi doesn't suggest saving twice. After
+   a partial failure, saving again adds only the goals not yet added.
+6. Keep in mind, only when there are no notes yet: tap-to-add suggestions and free text, saved as
+   financial-profile notes that planning and the agent read. Undo restores the earlier notes.
+
+   These three pages carry "Reading your history · N of 12 months" while the bank syncs, or "Your
+   history · N of 12 months" once it is done, from the draft's `history.months`: the whole months
+   between the earliest synced transaction and today, up to a year. Which of them appear is fixed
+   when setup opens, so answering one doesn't remove it from the steps.
+7. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
    synced checking balance less bills expected before the next regular payday. Only checking counts
    as spending money. Savings, money market, CD, HSA and bank vaults (Plaid "cash management" on a
    connection that also has checking) are reserves. A cash management account with no checking on
@@ -813,17 +832,17 @@ ask, are:
    "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
    right, skip saves nohmi's answers as they are and goes to the plan.
-5. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
+8. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
    Yes, my pay or Not pay, and Fix amount or day.
-6. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
-7. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
+9. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+10. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
-8. Your plan: Period Monthly (the only period plans support), flexible spending from the average
+11. Your plan: Period Monthly (the only period plans support), flexible spending from the average
    of up to three full months (fixable), and the Balanced style: bills first, then flexible
    spending, the rest as a buffer. Approve creates and approves that monthly plan. Without steady
    pay or a full month of spending, or when bills and spending exceed pay, Approve stays disabled
    and the page says why. An existing plan is kept as it is.
-9. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
+12. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
    iOS asks for permission.
 
 Finishing records any unanswered setup question as not known, marks display preferences reviewed

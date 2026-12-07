@@ -442,18 +442,17 @@ export function BudgetGroups({
   const money = (cents: number) => formatMoney(cents / 100, currency);
   const groups = [
     { group: "fixed", label: "Fixed" },
-    { group: "flexible", label: "Flexible", note: "resets monthly" },
-    { group: "saving", label: "Goals", note: "carry over" },
+    { group: "flexible", label: "Flexible" },
+    { group: "saving", label: "Goals" },
   ] as const;
   return (
     <>
-      {groups.map(({ group, label, ...rest }) => {
+      {groups.map(({ group, label }) => {
         const rows = lines.filter((line) => line.group === group);
         if (!rows.length) return null;
-        const note = "note" in rest ? ` · ${rest.note}` : "";
         return (
           <View key={group} style={{ gap: spacing.sm }}>
-            <Kicker>{`${label} · ${money(sum(rows))}${note}`}</Kicker>
+            <Kicker>{`${label} · ${money(sum(rows))}`}</Kicker>
             <Stack>
               {rows.map((line) => (
                 <Line

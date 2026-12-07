@@ -197,7 +197,7 @@ const preferenceGroups = [
       "financeRolloverLeftover",
       "financeRolloverOverrun",
     ],
-    help: "How each month closes. Carried money adds to that line next month. Anything else left over goes to savings or a goal you pick. When a month runs over, the buffer gives way first, then flexible lines, then goals from low to high priority. Bills and set-asides never give way, and nohmi never borrows from next month.",
+    help: "How each month closes. Carried money adds to that line next month. Anything else left over goes to savings or a goal you pick. When a month runs over, the buffer gives way first, then flexible lines, then goals from low to high priority unless you protect them. Bills and set-asides never give way, and nohmi never borrows from next month.",
   },
   {
     title: "Weekly check-in",

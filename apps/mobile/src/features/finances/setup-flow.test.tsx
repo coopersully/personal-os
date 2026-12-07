@@ -465,7 +465,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
 
   expect(screen.getByText("$1,500.00 a month")).toBeTruthy();
   screen.getByText("Fixed · $1,240.00");
-  screen.getByText("Flexible · $1,500.00 · resets monthly");
+  screen.getByText("Flexible · $1,500.00");
   expect(screen.getAllByText("Your average over 3 months")).toHaveLength(3);
   press("Looks good");
   await screen.findByText("What nohmi can track for you");

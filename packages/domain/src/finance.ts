@@ -6,6 +6,7 @@ import { financeAccountRoleSchema } from "./finance/account-role.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/account-role.js";
+export * from "./finance/mail-accounts.js";
 export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
 
@@ -1519,6 +1520,7 @@ export * from "./finance/playbook.js";
 export * from "./finance/presentation.js";
 export * from "./finance/profile.js";
 export * from "./finance/reporting.js";
+export * from "./finance/rollover.js";
 export * from "./finance/workflow-contracts.js";
 
 export const createFinanceCategoryInputSchema = z.strictObject({

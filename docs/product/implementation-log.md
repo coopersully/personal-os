@@ -1,5 +1,42 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
+
+- Finance setup's Missed accounts page no longer searches Mail inside the request. Migration
+  `0182_finance_mail_scan_runs` adds a durable, leased look per person with per-mailbox progress
+  and resume cursors; the API scheduler works it every 30 seconds and a crashed pass resumes
+  when its lease expires. A failed mailbox doesn't fail the others.
+- Gmail reads only From, Subject and Date for each match and opens a body only from a known
+  bank's domain; iCloud also searches by sender domain and reads envelopes first. Each mailbox
+  stops at 2,000 headers or 300 bodies over the last year. The known list gains reviewed large
+  US credit unions, and a person's own Plaid-linked banks count for them by their website's
+  domain. Forwarded statements still aren't read.
+- iPhone shows per-mailbox progress, finds as they arrive and one Sonner error per failed
+  mailbox, and lets setup continue while the look runs. Verified with unit, connector and
+  PostgreSQL integration tests only; not observed against real Gmail or iCloud.
+
+## 2026-12-07 — Budget rollover settings (NOH-256, not merged)
+
+- Finance preferences gain rollover settings: flexible lines reset and goal lines and set-asides
+  carry over by default, leftover goes to savings or a chosen goal, overrun gives way lowest
+  priority first (or never touches goals), and a weekly check-in day (Sunday by default).
+  Migration `0181_finance_budget_rollover` adds the columns with CHECKs and an explicit
+  `set_aside` marker on budget allocations, which Finance setup and the MCP budget tools set.
+- `projectFinanceRollover` closes a month and accounts for every cent; the API rebuilds closes on
+  read from each month's approved budget and observed spending (pending counted, refunds
+  subtracted), at most 12 months back. `GET /v1/finances/budget/rollover` returns a close; carry-in
+  adds to a category's remaining amount in budget status; the monthly maintenance assessment
+  reports the settings and carried amounts. Pace weeks start on the check-in day.
+- Spending is spread over a category's lines: bills, then flexible, then set-asides, and any
+  overspend stays on the flexible line as its overrun. A set-aside named for a bill ("<bill>
+  set-aside") is met by that bill's payments (its merchant, within its amount tolerance), with or
+  without a category, and takes no other spending. If the rollover can't be read, budget room
+  leaves carry out and says so in its assumptions.
+- iPhone Settings › Finances edits the settings with silent autosave and Sonner errors; Finance
+  setup's How it works page reads them. The iPhone Budget overview and category card show carry-in
+  as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
+  production.
+
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 
 [NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median

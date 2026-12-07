@@ -1577,3 +1577,160 @@ describe("Gmail resumable quota batches", () => {
     expect(fetched.filter((id) => id === "thread-0")).toHaveLength(2);
   });
 });
+
+describe("Gmail look through Mail", () => {
+  const body = (text: string) => Buffer.from(text).toString("base64url");
+  const metadata = (id: string, from: string, subject: string) => ({
+    id,
+    threadId: `t-${id}`,
+    internalDate: String(Date.parse("2026-07-01T12:00:00.000Z")),
+    payload: {
+      headers: [
+        { name: "From", value: from },
+        { name: "Subject", value: subject },
+      ],
+    },
+  });
+  const full = (id: string, text: string) => ({
+    id,
+    threadId: `t-${id}`,
+    internalDate: String(Date.parse("2026-07-01T12:00:00.000Z")),
+    payload: {
+      mimeType: "text/plain",
+      headers: [
+        { name: "From", value: "Chase <alerts@chase.com>" },
+        {
+          name: "Authentication-Results",
+          value: "mx.google.com; dmarc=pass header.from=chase.com",
+        },
+      ],
+      body: { data: body(text) },
+      parts: [],
+    },
+  });
+  /** Answers by URL, since a page reads several messages at once. */
+  function routed(routes: Record<string, () => Response>) {
+    return vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const key =
+        url.pathname === "/token"
+          ? "token"
+          : url.pathname.endsWith("/messages")
+            ? `list:${url.searchParams.get("pageToken") ?? ""}`
+            : `${url.pathname.split("/").at(-1)}:${url.searchParams.get("format")}`;
+      const route = routes[key];
+      if (!route) throw new Error(`Unexpected request ${key}`);
+      return route();
+    });
+  }
+
+  it("reads senders and subjects first and opens a body only for a sender it accepts", async () => {
+    const fetch = routed({
+      "list:page-2": () =>
+        response({
+          messages: [
+            { id: "m1", threadId: "t-m1" },
+            { id: "m2", threadId: "t-m2" },
+            { id: "m3", threadId: "t-m3" },
+          ],
+          nextPageToken: "page-3",
+          resultSizeEstimate: 1_200,
+        }),
+      "m1:metadata": () =>
+        response(metadata("m1", "Chase <alerts@chase.com>", "Your statement is ready")),
+      "m2:metadata": () => response(metadata("m2", "friend@example.com", "Statement of intent")),
+      "m3:metadata": () => response({ error: { code: 404 } }, 404),
+      "m1:full": () => response(full("m1", "Card ending in 4821")),
+    });
+    const open = vi.fn((header: { from: string }) => header.from.includes("@chase.com"));
+    const result = await connector(fetch).scanMailPage?.(fresh, {
+      gmailQuery: "newer_than:1y statement",
+      pageToken: "page-2",
+      pageSize: 3,
+      maxBodies: 10,
+      open,
+    });
+    const listed = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(listed.searchParams.get("q")).toBe("newer_than:1y statement");
+    expect(listed.searchParams.get("maxResults")).toBe("3");
+    const metadataUrl = new URL(
+      String(fetch.mock.calls.find(([url]) => String(url).includes("m1?format=metadata"))?.[0]),
+    );
+    expect(metadataUrl.searchParams.getAll("metadataHeaders")).toEqual([
+      "From",
+      "Subject",
+      "Date",
+      "Authentication-Results",
+    ]);
+    // The stranger's body is never requested; only metadata was read for it.
+    const requested = fetch.mock.calls.map(([url]) => String(url));
+    expect(requested.filter((url) => url.includes("format=full"))).toEqual([
+      expect.stringContaining("/messages/m1?format=full"),
+    ]);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(result?.value).toEqual({
+      examined: 3,
+      total: 1_200,
+      cursor: "page-3",
+      opened: [
+        {
+          remoteMessageId: "m1",
+          remoteThreadId: "t-m1",
+          from: "Chase <alerts@chase.com>",
+          subject: "Your statement is ready",
+          receivedAt: "2026-07-01T12:00:00.000Z",
+          text: "Card ending in 4821",
+          authenticationResults: ["mx.google.com; dmarc=pass header.from=chase.com"],
+        },
+      ],
+    });
+  });
+
+  it("stops at the body budget, ends without a page token and refreshes once per batch", async () => {
+    const fetch = routed({
+      token: () => response({ access_token: "renewed", expires_in: 3_600 }),
+      "list:": () =>
+        response({
+          messages: [
+            { id: "a", threadId: "t-a" },
+            { id: "b", threadId: "t-b" },
+          ],
+        }),
+      "a:metadata": () => response(metadata("a", "alerts@chase.com", "Statement")),
+      "b:metadata": () => response(metadata("b", "alerts@chase.com", "Statement")),
+      "a:full": () => response({ error: { code: 404 } }, 404),
+    });
+    const persisted: GoogleCredentials[] = [];
+    const result = await connector(fetch).scanMailPage?.(
+      expired,
+      { gmailQuery: "q", pageToken: null, pageSize: 500, maxBodies: 1, open: () => true },
+      {
+        persistGoogleCredentials: async (value) => {
+          persisted.push(value);
+          return value;
+        },
+      },
+    );
+    const listed = fetch.mock.calls.find(([url]) =>
+      String(url).endsWith("/messages?q=q&maxResults=100"),
+    );
+    expect(listed).toBeDefined();
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes("/token"))).toHaveLength(1);
+    expect(persisted).toEqual([expect.objectContaining({ accessToken: "renewed" })]);
+    expect(result?.credentials.accessToken).toBe("renewed");
+    expect(result?.value).toEqual({ examined: 2, total: null, cursor: null, opened: [] });
+  });
+
+  it("reports a provider failure instead of a partial page", async () => {
+    const fetch = routed({ "list:": () => response({ error: { code: 429 } }, 429) });
+    await expect(
+      connector(fetch).scanMailPage?.(fresh, {
+        gmailQuery: "q",
+        pageToken: null,
+        pageSize: 10,
+        maxBodies: 10,
+        open: () => true,
+      }),
+    ).rejects.toBeInstanceOf(ConnectorError);
+  });
+});

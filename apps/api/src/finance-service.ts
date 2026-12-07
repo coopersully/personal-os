@@ -95,6 +95,7 @@ import type {
 import {
   classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
+  financeCheckInDayIndex,
   financeDomainProfileSchema,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
@@ -148,6 +149,7 @@ import {
   requireActiveBudgetAuthority,
 } from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
+import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
 import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
 import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
@@ -420,11 +422,12 @@ export function daysInCalendarMonth(month: string) {
   return new Date(Date.UTC(year ?? 0, monthNumber ?? 0, 0)).getUTCDate();
 }
 
-export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string) {
+/** Pace dates; a week starts on the person's check-in day (0 = Sunday). */
+export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string, weekStartsOn = 0) {
   const month = today.slice(0, 7);
   const start =
     period === "week"
-      ? dateAfter(today, -new Date(`${today}T12:00:00Z`).getUTCDay())
+      ? dateAfter(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() - weekStartsOn + 7) % 7))
       : period === "month"
         ? `${month}-01`
         : `${today.slice(0, 4)}-01-01`;
@@ -9577,7 +9580,8 @@ export function createFinanceService({
       period: FinanceBudgetPacePeriod,
     ): Promise<FinanceBudgetPace> {
       const today = now().toISOString().slice(0, 10);
-      const dates = budgetPaceDates(period, today);
+      const { checkInDay } = await readFinanceRolloverSettings(db, userId);
+      const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
       const months = new Set(dates.map((date) => date.slice(0, 7)));
       const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
       const settled = await settledCardPayments(userId, startDate, today);

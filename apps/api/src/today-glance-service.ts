@@ -115,11 +115,12 @@ const workspaceScopes: Record<TodayGlanceWorkspace, readonly AccessScope[]> = {
   finances: ["finances:read"],
 };
 
-const failingHealth = new Set<ConnectionHealthState>([
-  "reconnect",
-  "service_attention",
-  "retrying",
-]);
+/**
+ * Health that means the source cannot be read until something changes. `retrying` is left out on
+ * purpose: a brief provider error keeps the last good result while it is still fresh, and the
+ * staleness limit turns it into "Last checked" once that result is too old.
+ */
+const failingHealth = new Set<ConnectionHealthState>(["reconnect", "service_attention"]);
 
 /**
  * Builds Today's glance from each workspace's own services. Today owns no records: every row

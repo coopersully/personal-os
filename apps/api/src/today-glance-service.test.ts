@@ -327,12 +327,14 @@ describe("createTodayGlanceService", () => {
     expect(result.verdict).toEqual({ count: 0, kind: "stale", lastCheckedAt: old });
   });
 
-  it("maps finance reconnection, blocked sync and old bank data to honest coverage", async () => {
+  it("maps finance reconnection, blocked sync, retries and old bank data to honest coverage", async () => {
     const recent = "2026-12-07T06:00:00.000Z";
     const cases = [
       [[financeAccount("needs_reauth", recent)], "failed"],
       [[financeAccount("connected", recent, "blocked")], "failed"],
-      [[financeAccount("connected", recent, "retrying")], "failed"],
+      // A brief retry keeps a fresh last result; only an old one stops the verdict.
+      [[financeAccount("connected", recent, "retrying")], "covered"],
+      [[financeAccount("connected", "2026-12-05T00:00:00.000Z", "retrying")], "stale"],
       [[financeAccount("connected", "2026-12-05T00:00:00.000Z")], "stale"],
       [[financeAccount("connected", null)], "stale"],
       [[financeAccount("manual", null)], "covered"],

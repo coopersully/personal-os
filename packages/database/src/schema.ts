@@ -1542,12 +1542,20 @@ export const mailHandledActions = pgTable(
     draftId: uuid("draft_id").references(() => mailDrafts.id, { onDelete: "set null" }),
     kind: text("kind").$type<"archived" | "snoozed" | "drafted">().notNull(),
     actorId: text("actor_id"),
-    before: jsonb("before").$type<{ mailboxIds?: string[] }>().notNull().default({}),
+    /** Archive: the mailboxes before. Snooze: the snooze end the agent set, to undo only its own. */
+    before: jsonb("before")
+      .$type<{ mailboxIds?: string[]; snoozedUntil?: string }>()
+      .notNull()
+      .default({}),
     handledAt: timestamp("handled_at", { withTimezone: true }).notNull(),
     undoneAt: timestamp("undone_at", { withTimezone: true }),
   },
   (table) => [
     index("mail_handled_actions_user_time_idx").on(table.userId, table.handledAt),
+    // A draft appears in the recap once, however often its create is retried.
+    uniqueIndex("mail_handled_actions_draft_idx")
+      .on(table.draftId)
+      .where(sql`${table.draftId} is not null`),
     check(
       "mail_handled_actions_kind_check",
       sql`${table.kind} in ('archived', 'snoozed', 'drafted')`,

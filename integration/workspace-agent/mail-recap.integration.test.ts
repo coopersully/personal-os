@@ -1,4 +1,10 @@
-import { calendarAccounts, mailboxes, mailDrafts, mailThreads } from "@personal-os/database";
+import {
+  calendarAccounts,
+  mailboxes,
+  mailDrafts,
+  mailSnoozes,
+  mailThreads,
+} from "@personal-os/database";
 import { eq } from "drizzle-orm";
 import { encryptJson } from "../../apps/api/src/security.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
@@ -167,5 +173,146 @@ describe("the daily handled-for-you Mail recap through MCP", () => {
       arguments: { id: item("archived")?.id, kind: "archived" },
     });
     expect(foreign.isError).toBe(true);
+  });
+
+  it("undoes only what the agent did, leaving later changes by the person in place", async () => {
+    const { client } = await f.connectAgent(["mail:read", "mail:write"]);
+    async function call(name: string, args: Record<string, unknown> = {}) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError, JSON.stringify(result)).not.toBe(true);
+      return (result.structuredContent as { result: unknown }).result;
+    }
+    async function refused(name: string, args: Record<string, unknown>) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBe(true);
+      return JSON.stringify(result.content);
+    }
+    const [account] = await f.db
+      .insert(calendarAccounts)
+      .values({
+        email: "later@example.test",
+        encryptedCredentials: encryptJson(credentials, f.config.encryptionKey),
+        label: "Later",
+        mailEnabled: true,
+        provider: "google",
+        userId: f.owner.id,
+      })
+      .returning();
+    if (!account) throw Error("Missing account");
+    await f.db.insert(mailboxes).values([
+      {
+        accountId: account.id,
+        name: "Inbox",
+        provider: "google",
+        remoteMailboxId: "INBOX",
+        role: "inbox",
+        userId: f.owner.id,
+      },
+      {
+        accountId: account.id,
+        name: "Projects",
+        provider: "google",
+        remoteMailboxId: "Label_1",
+        role: "custom",
+        userId: f.owner.id,
+      },
+    ]);
+    async function thread(key: string) {
+      const [row] = await f.db
+        .insert(mailThreads)
+        .values({
+          accountId: account?.id ?? "",
+          bodyText: "",
+          from: { address: "pat@friend.example", name: null },
+          provider: "google",
+          receivedAt: new Date("2026-10-11T08:00:00Z"),
+          remoteMailboxIds: ["INBOX"],
+          remoteThreadId: key,
+          snippet: "",
+          subject: key,
+          userId: f.owner.id,
+        })
+        .returning();
+      if (!row) throw Error("Missing thread");
+      return row;
+    }
+    /** The person changes the conversation's labels at the provider after the agent's archive. */
+    async function personMoves(id: string, remoteMailboxIds: string[]) {
+      await f.db
+        .update(mailThreads)
+        .set({ remoteMailboxIds, updatedAt: new Date("2026-10-11T14:30:00Z") })
+        .where(eq(mailThreads.id, id));
+    }
+    const labeled = await thread("Labeled later");
+    const trashed = await thread("Trashed later");
+    const resnoozed = await thread("Snoozed twice");
+    for (const row of [labeled, trashed])
+      await call("update_mail", {
+        expectedUpdatedAt: row.updatedAt.toISOString(),
+        id: row.id,
+        mailboxIds: [],
+      });
+    await call("snooze_mail", { id: resnoozed.id, until: "2026-10-12T15:00:00Z" });
+    await call("snooze_mail", { id: resnoozed.id, until: "2026-10-13T15:00:00Z" });
+    const draft = (await call("create_mail_draft", {
+      accountId: account.id,
+      body: "Draft body",
+      subject: "Sent before Undo",
+      to: [{ address: "pat@friend.example", name: null }],
+    })) as { id: string };
+
+    const recap = (await call("get_mail_recap")) as {
+      items: { id: string; kind: string; subject: string }[];
+    };
+    const item = (subject: string) => {
+      const found = recap.items.find((entry) => entry.subject === subject);
+      if (!found) throw Error(`Missing ${subject}`);
+      return { id: found.id, kind: found.kind };
+    };
+    // A second snooze of the same conversation moves the agent's item, not adds another.
+    expect(recap.items.filter((entry) => entry.subject === "Snoozed twice")).toHaveLength(1);
+
+    // A label the person added after the archive survives Undo; only the inbox comes back.
+    await personMoves(labeled.id, ["Label_1"]);
+    await call("undo_mail_recap_item", item("Labeled later"));
+    expect(
+      (await f.db.query.mailThreads.findFirst({ where: eq(mailThreads.id, labeled.id) }))
+        ?.remoteMailboxIds,
+    ).toEqual(expect.arrayContaining(["Label_1", "INBOX"]));
+    expect(updateMailThread).toHaveBeenLastCalledWith(
+      expect.anything(),
+      "Labeled later",
+      expect.objectContaining({ addMailboxIds: ["INBOX"], removeMailboxIds: [] }),
+    );
+
+    // A conversation the person trashed since stays in Trash.
+    await personMoves(trashed.id, ["TRASH"]);
+    expect(await refused("undo_mail_recap_item", item("Trashed later"))).toContain("Trash");
+    expect(
+      (await f.db.query.mailThreads.findFirst({ where: eq(mailThreads.id, trashed.id) }))
+        ?.remoteMailboxIds,
+    ).toEqual(["TRASH"]);
+
+    // A snooze the person set after the agent's stays when the agent's is undone.
+    const later = new Date("2026-10-20T15:00:00Z");
+    await f.db
+      .update(mailSnoozes)
+      .set({ until: later })
+      .where(eq(mailSnoozes.threadId, resnoozed.id));
+    expect(await refused("undo_mail_recap_item", item("Snoozed twice"))).toContain("snoozed again");
+    expect(
+      (await f.db.query.mailSnoozes.findFirst({ where: eq(mailSnoozes.threadId, resnoozed.id) }))
+        ?.until,
+    ).toEqual(later);
+
+    // A draft that was sent can't be undone into a deletion.
+    await f.db
+      .update(mailDrafts)
+      .set({ sendStatus: "sent", sentAt: new Date("2026-10-11T14:35:00Z") })
+      .where(eq(mailDrafts.id, draft.id));
+    expect(await refused("undo_mail_recap_item", item("Sent before Undo"))).toContain(
+      "already sent",
+    );
+    expect(await f.db.select().from(mailDrafts).where(eq(mailDrafts.id, draft.id))).toHaveLength(1);
   });
 });

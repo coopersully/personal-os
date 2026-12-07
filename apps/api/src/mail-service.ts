@@ -612,6 +612,74 @@ export function createMailService({
     )} and ${ruleLiveSql()})`;
   }
 
+  /**
+   * Undoes an agent's archive by adding back only the inbox mailboxes it took the thread out of.
+   * Labels or folders the person changed since stay as they are, and a conversation moved to
+   * Trash or Spam since is not pulled back out.
+   */
+  async function restoreArchivedInbox(
+    userId: string,
+    threadId: string,
+    archivedFrom: readonly string[],
+    context: MutationContext,
+  ) {
+    const [thread] = await db
+      .select({
+        accountId: mailThreads.accountId,
+        remoteMailboxIds: mailThreads.remoteMailboxIds,
+        updatedAt: mailThreads.updatedAt,
+      })
+      .from(mailThreads)
+      .where(
+        and(
+          eq(mailThreads.id, threadId),
+          eq(mailThreads.userId, userId),
+          isNull(mailThreads.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
+    const accountMailboxes = await db
+      .select({
+        id: mailboxes.id,
+        remoteMailboxId: mailboxes.remoteMailboxId,
+        role: mailboxes.role,
+      })
+      .from(mailboxes)
+      .where(
+        and(
+          eq(mailboxes.userId, userId),
+          eq(mailboxes.accountId, thread.accountId),
+          isNull(mailboxes.deletedAt),
+        ),
+      );
+    const current = accountMailboxes.filter((mailbox) =>
+      thread.remoteMailboxIds.includes(mailbox.remoteMailboxId),
+    );
+    if (
+      thread.remoteMailboxIds.some((id) => id === "TRASH" || id === "SPAM") ||
+      current.some((mailbox) => mailbox.role === "trash" || mailbox.role === "spam")
+    )
+      throw new AppError(
+        "conflict",
+        "This conversation was moved to Trash or Spam since, so it stays there.",
+      );
+    const inboxes = accountMailboxes.filter(
+      (mailbox) => mailbox.role === "inbox" && archivedFrom.includes(mailbox.id),
+    );
+    if (inboxes.every((inbox) => current.includes(inbox))) return;
+    await applyThreadUpdate(
+      userId,
+      threadId,
+      {
+        expectedUpdatedAt: thread.updatedAt.toISOString(),
+        mailboxIds: [...new Set([...current, ...inboxes].map((mailbox) => mailbox.id))],
+      },
+      context.principal,
+      context.requestId,
+    );
+  }
+
   /** The thread's sender, as screening stores it: trimmed and lowercased. */
   const screenedSenderSql = sql`lower(trim(${mailThreads.from}->>'address'))`;
   /** The thread is not from a sender the person screened out. */
@@ -887,28 +955,38 @@ export function createMailService({
         .limit(1);
       if (!action) throw new AppError("not_found", "That handled item was not found.");
       if (!action.undoneAt) {
-        if (action.kind === "snoozed" && action.threadId)
-          await this.unsnoozeThread(userId, action.threadId);
-        if (action.kind === "drafted" && action.draftId)
-          await this.deleteDraft(userId, action.draftId);
-        if (action.kind === "archived" && action.threadId) {
-          const [thread] = await db
-            .select({ updatedAt: mailThreads.updatedAt })
-            .from(mailThreads)
-            .where(and(eq(mailThreads.id, action.threadId), eq(mailThreads.userId, userId)))
+        if (action.kind === "snoozed" && action.threadId) {
+          // Only the agent's own snooze ends; one the person set since is theirs to keep.
+          const [snooze] = await db
+            .select({ until: mailSnoozes.until })
+            .from(mailSnoozes)
+            .where(and(eq(mailSnoozes.threadId, action.threadId), eq(mailSnoozes.userId, userId)))
             .limit(1);
-          if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
-          await applyThreadUpdate(
+          const agents = action.before.snoozedUntil;
+          if (snooze && agents && snooze.until.toISOString() !== agents)
+            throw new AppError(
+              "conflict",
+              "This conversation was snoozed again since, so that snooze stays.",
+            );
+          if (snooze) await this.unsnoozeThread(userId, action.threadId);
+        }
+        if (action.kind === "drafted" && action.draftId) {
+          const [draft] = await db
+            .select({ sendStatus: mailDrafts.sendStatus })
+            .from(mailDrafts)
+            .where(and(eq(mailDrafts.id, action.draftId), eq(mailDrafts.userId, userId)))
+            .limit(1);
+          if (draft && draft.sendStatus !== "draft")
+            throw new AppError("conflict", "That draft was already sent, so it can’t be undone.");
+          if (draft) await this.deleteDraft(userId, action.draftId);
+        }
+        if (action.kind === "archived" && action.threadId)
+          await restoreArchivedInbox(
             userId,
             action.threadId,
-            {
-              expectedUpdatedAt: thread.updatedAt.toISOString(),
-              mailboxIds: action.before.mailboxIds ?? [],
-            },
-            context.principal,
-            context.requestId,
+            action.before.mailboxIds ?? [],
+            context,
           );
-        }
         await db
           .update(mailHandledActions)
           .set({ undoneAt: now() })
@@ -1187,23 +1265,19 @@ export function createMailService({
         }
         return settled;
       });
-      // A retried create returns the same draft; it is recorded for the recap only once.
-      if (actor?.actorType === "agent") {
-        const [recorded] = await db
-          .select({ id: mailHandledActions.id })
-          .from(mailHandledActions)
-          .where(eq(mailHandledActions.draftId, created.id))
-          .limit(1);
-        if (!recorded)
-          await db.insert(mailHandledActions).values({
+      // A retried create returns the same draft; the unique draft index records it only once.
+      if (actor?.actorType === "agent")
+        await db
+          .insert(mailHandledActions)
+          .values({
             actorId: actor.actorId,
             draftId: created.id,
             handledAt: now(),
             kind: "drafted",
             threadId: created.threadId,
             userId,
-          });
-      }
+          })
+          .onConflictDoNothing();
       return serializeMailDraft(created, now());
     },
 
@@ -1669,9 +1743,26 @@ export function createMailService({
           .insert(mailSnoozes)
           .values({ threadId, until, userId })
           .onConflictDoUpdate({ target: mailSnoozes.threadId, set: { until, updatedAt: now() } });
-        if (actor?.actorType === "agent")
+        if (actor?.actorType !== "agent") return;
+        // A re-snooze moves the agent's open recap item instead of adding a second one, and
+        // remembers the end it set so Undo never clears a snooze the person set later.
+        const before = { snoozedUntil: until.toISOString() };
+        const [open] = await transaction
+          .update(mailHandledActions)
+          .set({ actorId: actor.actorId, before, handledAt: now() })
+          .where(
+            and(
+              eq(mailHandledActions.userId, userId),
+              eq(mailHandledActions.threadId, threadId),
+              eq(mailHandledActions.kind, "snoozed"),
+              isNull(mailHandledActions.undoneAt),
+            ),
+          )
+          .returning({ id: mailHandledActions.id });
+        if (!open)
           await transaction.insert(mailHandledActions).values({
             actorId: actor.actorId,
+            before,
             handledAt: now(),
             kind: "snoozed",
             threadId,

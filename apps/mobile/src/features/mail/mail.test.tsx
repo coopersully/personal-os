@@ -2303,6 +2303,61 @@ it("opens today's recap from the status line and undoes one item with Sonner", a
   expect(screen.queryByText("Moved back to inbox")).toBeNull();
 });
 
+it("takes one recap Undo at a time and reports a conflict with Sonner", async () => {
+  h.ruleSummary.mockResolvedValue({
+    needReply: 0,
+    waiting: 0,
+    filedToday: 0,
+    handledToday: 1,
+    checkedAt: null,
+  });
+  h.recap.mockResolvedValue({
+    since: "2026-11-09T05:00:00.000Z",
+    counts: { filed: 0, archived: 0, snoozed: 0, drafted: 1 },
+    items: [
+      {
+        id: "action-2",
+        kind: "drafted",
+        threadId: "one",
+        subject: "Board packet",
+        from: null,
+        at: "2026-11-09T13:00:00.000Z",
+        undone: false,
+      },
+    ],
+  });
+  let fail: (error: Error) => void = () => {};
+  h.undoRecap.mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /1 handled today/ }));
+  const undo = await screen.findByRole("button", { name: "Undo drafted Board packet" });
+  fireEvent.click(undo);
+  fireEvent.click(undo);
+  await waitFor(() => expect(undo).toHaveProperty("disabled", true));
+  expect(h.undoRecap).toHaveBeenCalledTimes(1);
+  fail(new Error("That draft was already sent, so it can’t be undone."));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t delete the draft", {
+      description: "That draft was already sent, so it can’t be undone.",
+    }),
+  );
+  await waitFor(() => expect(undo).toHaveProperty("disabled", false));
+  expect(screen.queryByText("That draft was already sent, so it can’t be undone.")).toBeNull();
+});
+
 it("keeps the status line plain when nothing was handled today", async () => {
   h.ruleSummary.mockResolvedValue({
     needReply: 0,

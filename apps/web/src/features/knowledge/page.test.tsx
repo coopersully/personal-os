@@ -627,6 +627,27 @@ it("trash_confirmation_states_backup_and_agent_limits_and_lists_linked", async (
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
+it("hides a linked memory's cached text when a refresh loses access to it", async () => {
+  const linking: KnowledgeRecord = { ...record, relatedRecordIds: [linkedId] };
+  const linked: KnowledgeRecord = { ...record, id: linkedId, content: preference("partner") };
+  let linkedReadable = true;
+  vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) => {
+    if (requested !== linkedId) return linking;
+    if (linkedReadable) return linked;
+    throw new ApiClientError({ status: 403, code: "forbidden", message: "Hidden" });
+  });
+  const { client } = mount();
+  const detail = await openRecord();
+  fireEvent.click(await within(detail).findByRole("button", { name: "Move to Trash" }));
+  const confirmation = await screen.findByRole("dialog", { name: "Move to Trash?" });
+  const links = within(confirmation).getByRole("region", { name: "Memories this one links to" });
+  expect(await within(links).findByText("partner")).toBeVisible();
+  linkedReadable = false;
+  await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+  expect(await within(links).findByText("A memory you can't open")).toBeVisible();
+  expect(within(links).queryByText("partner")).not.toBeInTheDocument();
+});
+
 it("says when nothing links to a memory before trashing it, and can cancel", async () => {
   mount();
   const detail = await openRecord();

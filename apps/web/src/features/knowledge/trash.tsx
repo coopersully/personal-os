@@ -108,7 +108,10 @@ export function TrashConfirmation({
             <ul className="flex flex-col gap-1">
               {ids.map((id, index) => {
                 const link = links[index];
-                const label = linkLabel(link?.data);
+                // A refresh that loses access keeps TanStack's earlier data: never show it. A
+                // deleted memory still reads successfully, as a tombstone, and keeps its label.
+                const accessLost = [401, 403, 404].includes(memoryErrorStatus(link?.error) ?? 0);
+                const label = accessLost ? null : linkLabel(link?.data);
                 return (
                   <li key={id} className="flex min-w-0 flex-col">
                     {link?.isPending ? <Spinner aria-label="Loading a linked memory" /> : null}

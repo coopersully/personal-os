@@ -2074,6 +2074,17 @@ it("shows an inference's uncertainty and partial history, and retries history", 
     "Some revisions are unavailable because their sources are unavailable.",
   );
   expect(replacement).not.toBe(notice);
+  // The modal dialog keeps keyboard focus inside it, so it offers the same retry in place.
+  vi.setSystemTime(today.getTime() + 2000);
+  vi.mocked(api.getKnowledgeHistory).mockResolvedValue(page([inference]));
+  fireEvent.click(within(history).getByRole("button", { name: "Retry history" }));
+  await waitFor(() => expect(api.getKnowledgeHistory).toHaveBeenCalledTimes(4));
+  await waitFor(() =>
+    expect(
+      screen.queryByText("Some revisions are unavailable because their sources are unavailable."),
+    ).not.toBeInTheDocument(),
+  );
+  expect(within(history).queryByRole("button", { name: "Retry history" })).not.toBeInTheDocument();
 });
 
 it("starts a new download when memory changes between pages", async () => {

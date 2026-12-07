@@ -431,7 +431,9 @@ function MemoryHistory({
             </li>
           ))}
       </ol>
-      {history.isError && !history.data ? (
+      {/* The modal dialog keeps keyboard focus away from the toast, so partial history also
+          offers its retry here. */}
+      {(history.isError && !history.data) || partialReadAt !== undefined ? (
         <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
           Retry history
         </Button>

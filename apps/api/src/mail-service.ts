@@ -810,42 +810,49 @@ export function createMailService({
   }
 
   const learning = createMailLearningService(db, now);
+  /**
+   * Mail's plain "needs a reply" rule, shared by the status line and the Today glance. Learned
+   * habits refine it: a sender who usually needs the person counts even when read, and one who
+   * usually doesn't (or a domain the person accepted) never counts. Screened-out senders stay out.
+   */
+  async function needReplyRule(userId: string, at: Date) {
+    const inbox = [
+      ...(await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery)),
+      notBlockedSql(userId),
+    ];
+    const filed = ruleFiledSql(userId);
+    const ownLast = ruleAwaitingSql(new Date(0), new Date(at.getTime() + 1));
+    const learned = await learning.applied(userId);
+    // Coalesced so a thread with no sender address is compared, not dropped by `not in`.
+    const sender = sql`lower(trim(coalesce(${mailThreads.from}->>'address', '')))`;
+    const list = (values: string[]) =>
+      sql.join(
+        values.map((value) => sql`${value}`),
+        sql`, `,
+      );
+    const needReply = [
+      ...inbox,
+      sql`not (${filed})`,
+      sql`not ${ownLast}`,
+      learned.needsYou.length
+        ? sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1 or ${sender} in (${list(learned.needsYou)}))`
+        : sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
+      ...(learned.notNeeded.length ? [sql`${sender} not in (${list(learned.notNeeded)})`] : []),
+      ...(learned.domains.length
+        ? [sql`split_part(${sender}, '@', 2) not in (${list(learned.domains)})`]
+        : []),
+    ];
+    return { filed, inbox, needReply };
+  }
   return {
     managed: createManagedMailService(db, now),
     learning,
     /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
     async ruleSummary(userId: string): Promise<MailRuleSummary> {
       const at = now();
-      // Screened-out senders stay out of the counts, as they stay out of the rule views.
-      const inbox = [
-        ...(await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery)),
-        notBlockedSql(userId),
-      ];
-      const filed = ruleFiledSql(userId);
-      const ownLast = ruleAwaitingSql(new Date(0), new Date(at.getTime() + 1));
-      // Learned habits refine "needs a reply": a sender who usually needs the person counts even
-      // when read, and one who usually doesn't (or a domain the person accepted) never counts.
-      const learned = await learning.applied(userId);
-      // Coalesced so a thread with no sender address is compared, not dropped by `not in`.
-      const sender = sql`lower(trim(coalesce(${mailThreads.from}->>'address', '')))`;
-      const list = (values: string[]) =>
-        sql.join(
-          values.map((value) => sql`${value}`),
-          sql`, `,
-        );
+      const { filed, inbox, needReply: needReplyConditions } = await needReplyRule(userId, at);
       const [needReply, waiting, filedToday] = await Promise.all([
-        countThreads([
-          ...inbox,
-          sql`not (${filed})`,
-          sql`not ${ownLast}`,
-          learned.needsYou.length
-            ? sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1 or ${sender} in (${list(learned.needsYou)}))`
-            : sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
-          ...(learned.notNeeded.length ? [sql`${sender} not in (${list(learned.notNeeded)})`] : []),
-          ...(learned.domains.length
-            ? [sql`split_part(${sender}, '@', 2) not in (${list(learned.domains)})`]
-            : []),
-        ]),
+        countThreads(needReplyConditions),
         countThreads([
           eq(mailThreads.userId, userId),
           isNull(mailThreads.deletedAt),
@@ -886,6 +893,40 @@ export function createMailService({
         needReply,
         waiting,
       };
+    },
+    /**
+     * The conversations behind the status line's "need a reply" count, longest waiting first,
+     * with the title of an open agent decision card when one exists. Today's glance reads these.
+     */
+    async needsReplyThreads(userId: string, limit: number) {
+      const { needReply } = await needReplyRule(userId, now());
+      const rows = await db
+        .select({
+          from: mailThreads.from,
+          id: mailThreads.id,
+          // Raw names: inside a select list Drizzle renders bare column names, so the subquery
+          // names the outer thread explicitly.
+          openDecisionTitle: sql<string | null>`(
+            select c.card->>'title' from managed_mail_decisions c
+            where c.thread_id = mail_threads.id
+              and c.user_id = ${userId}
+              and c.card->>'state' = 'open'
+            limit 1
+          )`,
+          receivedAt: mailThreads.receivedAt,
+          subject: mailThreads.subject,
+        })
+        .from(mailThreads)
+        .where(and(...needReply))
+        .orderBy(asc(mailThreads.receivedAt), asc(mailThreads.id))
+        .limit(limit);
+      return rows.map((row) => ({
+        from: { address: row.from.address, name: row.from.name?.trim() || null },
+        id: row.id,
+        openDecisionTitle: row.openDecisionTitle,
+        receivedAt: row.receivedAt.toISOString(),
+        subject: row.subject,
+      }));
     },
     /**
      * Everything handled without the person since local midnight: receipts and newsletters the

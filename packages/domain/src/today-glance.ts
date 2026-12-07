@@ -118,7 +118,11 @@ export type TodayGlanceMoney = z.infer<typeof todayGlanceMoneySchema>;
 export const todayGlanceVerdictSchema = z.object({
   kind: z.enum(["needs_you", "clear", "stale", "not_set_up"]),
   count: z.int().nonnegative(),
-  /** The oldest checked-at among connected sources, for the stale line. */
+  /**
+   * The oldest checked-at among connected sources. When stale, the oldest among the stale or
+   * failed sources (falling back to all connected sources when none of those has checked yet),
+   * so "Last checked 6:10" names the data that is actually behind.
+   */
   lastCheckedAt: isoDateTimeSchema.nullable(),
 });
 export type TodayGlanceVerdict = z.infer<typeof todayGlanceVerdictSchema>;
@@ -177,16 +181,31 @@ export function todayGlanceVerdict(
   const connected = sources.filter(
     (source) => source.coverage !== "not_connected" && source.coverage !== "no_access",
   );
-  const checked = connected
-    .map((source) => source.checkedAt)
-    .filter((value): value is string => value !== null)
-    .sort((left, right) => Date.parse(left) - Date.parse(right));
-  const lastCheckedAt = checked[0] ?? null;
   if (connected.length === 0) return { kind: "not_set_up", count, lastCheckedAt: null };
-  if (connected.some((source) => source.coverage !== "covered")) {
-    return { kind: "stale", count, lastCheckedAt };
+  const lagging = connected.filter((source) => source.coverage !== "covered");
+  if (lagging.length > 0) {
+    // The stale line names the source holding the verdict back, not a covered one whose longer
+    // freshness window (bank data refreshes daily) would show an older, irrelevant time.
+    return {
+      kind: "stale",
+      count,
+      lastCheckedAt: oldestCheckedAt(lagging) ?? oldestCheckedAt(connected),
+    };
   }
-  return { kind: count > 0 ? "needs_you" : "clear", count, lastCheckedAt };
+  return {
+    kind: count > 0 ? "needs_you" : "clear",
+    count,
+    lastCheckedAt: oldestCheckedAt(connected),
+  };
+}
+
+function oldestCheckedAt(sources: readonly TodayGlanceSource[]): string | null {
+  return (
+    sources
+      .map((source) => source.checkedAt)
+      .filter((value): value is string => value !== null)
+      .sort((left, right) => Date.parse(left) - Date.parse(right))[0] ?? null
+  );
 }
 
 /** The one-line verdict every surface shows or speaks, in the person's time zone. */

@@ -1,5 +1,36 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Today glance: server endpoint and MCP tool
+
+`GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the
+shared Today glance from the [briefing contract](master-design.md#today-briefing-contract-decided-december-7-2026)
+(`packages/domain/src/today-glance.ts`): a verdict, at most five needs-you rows, up to three
+checklist items, the next event, a money line, a handled count and per-source coverage. The API
+client exposes `getTodayGlance()`. No client uses it yet; Today, widgets, the morning notification
+and Siri still read their existing sources.
+
+- Rows: open tasks and reminders overdue or due later today (`overdue`, `timed_today`; Tasks has no
+  date-only due yet, so `due_today` comes only from Mail), and Mail conversations from the existing
+  plain "need a reply" rule, longest waiting first. Finance reviews do not contribute rows yet.
+- With an agent connected, pending schedule proposals become yes/no `decision` rows and Mail rows
+  carry the open decision card's title as the reason. Without one, reasons are null and no decision
+  rows appear. Managed Mail cards, Finance decisions and Mail rule proposals are not decision rows
+  yet.
+- Coverage: Tasks and the nohmi calendar are local and always covered. Provider calendars, Mail
+  accounts and linked bank accounts are `failed` when a connection needs reconnection, operator
+  attention or is retrying, and `stale` when the oldest last successful sync is older than 6 hours
+  (Calendar), 2 hours (Mail) or 36 hours (Finances). A source the caller cannot read is
+  `no_access` and contributes nothing; a source that cannot be read is `failed` and logged as
+  `today_glance_source_failed`.
+- The checklist is a seam (`todayChecklistSeam`) over tasks and reminders due or reserved today
+  until the Tasks daily checklist API lands. `leaveBy` is always null: events carry no travel
+  estimate. The money line sums this month's category budgets. `handledCount` is Mail's handled
+  today (rule-filed mail plus agent archives, snoozes and drafts); other agent actions are not
+  counted yet.
+- Verified with domain unit tests for ordering, verdict and caps, service unit tests with fakes,
+  an API client test and an MCP server test. Not verified against PostgreSQL, on a device or in
+  production.
+
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 
 [NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median

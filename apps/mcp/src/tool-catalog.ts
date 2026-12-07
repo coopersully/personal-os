@@ -426,6 +426,7 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
   get_today_dashboard: read("today", ["today:read"]),
+  get_today_glance: read("today", ["today:read"]),
   propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),
   publish_today_dashboard: write("today", ["today:read", "today:publish"], {
     policy: "approved_rule",

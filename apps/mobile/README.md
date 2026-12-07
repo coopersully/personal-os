@@ -63,10 +63,19 @@ the Apple developer portal and archive again.
 
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
 Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
-Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
-the Mac widget's copy, so both platforms decode the glance the same way.
+Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` and `TodayGlance.swift`
+there are symlinks to the Mac package's copies, so both platforms decode each glance the same way
+and `swift test` in `apps/desktop/macos` covers their decoding and wording.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
-must be registered by the app. Mail may use at most its two phrases.
+must be registered by the app. `NohmiShortcuts.swift` is the one provider: Mail's two phrases and
+Today's three; `src/features/widgets/app-shortcuts.test.ts` holds it to exactly those.
+
+The Today widget (lock screen inline and rectangular, home small and medium) reads
+`GET /v1/today/glance`. "Show titles on lock screen" (Settings › Widgets & Siri) is written to the
+App Group by `src/features/widgets/today-widget-settings.ios.ts`; off, widgets and Siri give counts
+only while the iPhone is locked. iOS does not let an app create personal automations, so the
+briefing automations (alarm stops, CarPlay connects) are explained in that screen and run the
+"Play my nohmi briefing" shortcut the person adds themselves.
 
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`

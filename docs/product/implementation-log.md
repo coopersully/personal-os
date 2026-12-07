@@ -1,5 +1,30 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — iPhone Today widgets and three Today Siri phrases
+
+The shared iPhone widget target gains a Today widget: Lock Screen inline ("2 need you · next 3:00")
+and rectangular, Home Screen small and medium. It reads `GET /v1/today/glance` with the session the
+app already shares with Mail's widget, caches the last glance per signed-in identity in the App
+Group and refuses other glance versions. A stale verdict shows "Last checked 6:10"; the widget never
+overrides the server's coverage. A locked iPhone shows counts only unless "Show titles on lock
+screen" (Settings › Widgets & Siri, stored in the App Group) is on; Home Screen titles are
+privacy-sensitive under the same setting. The medium widget checks off a task or reminder and
+answers a yes/no schedule decision in place (iOS 17 interactive widgets), then reloads. Taps open
+`personal-os://<path>`; the app maps record paths through the same table as web record links.
+
+The app registers three more App Shortcuts, for five in all: "What needs me today in nohmi?",
+"Play my nohmi briefing" and "Add to nohmi" (Siri asks what to add; it lands in the Tasks inbox).
+Shortcuts also gets Get Today briefing, Get needs-you count and Start check-in, which opens
+`personal-os://today?ritual=due` for the ritual card that has not shipped yet. Siri reads only.
+iOS cannot create personal automations for an app, so the alarm and CarPlay briefing automations
+are explained in Settings, not created. The ritual Live Activity waits for the iPhone ritual card.
+
+- Verified by Swift unit tests for decoding, verdict wording, lock-screen redaction and the cache
+  (Mac package), iOS 17 simulator type-checks of the widget and app-shortcut sources, and focused
+  mobile tests for the phrase list, the App Group setting, the settings screen and link routing.
+  Not built with Xcode, not run on a simulator or device, not on TestFlight. Tracking issue to file
+  (Nohmi Linear write access missing).
+
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 
 `GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the

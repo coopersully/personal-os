@@ -1,9 +1,9 @@
 import AppIntents
 import UIKit
 
-// Mail's two Siri phrases, built into the app itself (plugins/with-app-shortcuts.cjs): App
-// Shortcuts can only be registered by an app, not by its widgets. Mail may use at most these two
-// phrases; register no others. Nothing is ever sent by voice.
+// Mail's two Siri intents, built into the app itself (plugins/with-app-shortcuts.cjs): App
+// Shortcuts can only be registered by an app, not by its widgets. Their phrases live with every
+// other phrase in NohmiShortcuts.swift; Mail may use at most two. Nothing is ever sent by voice.
 
 struct WhatNeedsMeIntent: AppIntent {
   static var title: LocalizedStringResource = "What needs me?"
@@ -66,16 +66,5 @@ struct DraftReplyIntent: AppIntent {
   func perform() async throws -> some IntentResult {
     await UIApplication.shared.open(mailThreadURL(person.id))
     return .result()
-  }
-}
-
-struct NohmiShortcuts: AppShortcutsProvider {
-  static var appShortcuts: [AppShortcut] {
-    AppShortcut(
-      intent: WhatNeedsMeIntent(), phrases: ["What needs me in \(.applicationName)?"],
-      shortTitle: "What needs me?", systemImageName: "tray")
-    AppShortcut(
-      intent: DraftReplyIntent(), phrases: ["Draft a reply to \(\.$person) in \(.applicationName)"],
-      shortTitle: "Draft a reply", systemImageName: "arrowshape.turn.up.left")
   }
 }

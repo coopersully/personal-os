@@ -28,6 +28,19 @@ pub fn daily_brief(response: &Value) -> Result<&Value, String> {
         .filter(|b| b["timeZone"].is_string() && b["generatedAt"].is_string())
         .ok_or("The server returned an invalid daily brief".into())
 }
+/// The Today glance (`/v1/today/glance`, version 1) for the widget and menu bar. Any other version
+/// is left out rather than handed to a native decoder that cannot read it.
+pub fn today_glance(response: &Value) -> Option<Value> {
+    response
+        .get("glance")
+        .filter(|glance| {
+            glance["version"] == 1
+                && glance["verdict"]["kind"].is_string()
+                && glance["timeZone"].is_string()
+                && glance["generatedAt"].is_string()
+        })
+        .cloned()
+}
 fn finance_summary(response: &Value) -> Option<String> {
     let budgets = response["budgets"].as_array()?;
     if budgets.is_empty() {
@@ -195,6 +208,9 @@ pub fn snapshot(
 }
 pub async fn run(app: tauri::AppHandle) {
     let mut last: Option<Value> = None;
+    // The last glance per account. A failed glance read keeps it, and the Mac shows it as
+    // "Last checked" once it ages, instead of dropping the briefing from the menu bar.
+    let mut last_glance: Option<(String, Value)> = None;
     let mut delay = 1u64;
     loop {
         let state = app.state::<DesktopState>();
@@ -248,7 +264,17 @@ pub async fn run(app: tauri::AppHandle) {
             } else {
                 None
             };
-            let value = snapshot(
+            let glance = match get(&app, &settings.server_url, "/v1/today/glance").await {
+                Ok(response) => today_glance(&response),
+                Err(_) => None,
+            }
+            .or_else(|| {
+                last_glance
+                    .as_ref()
+                    .filter(|(owner, _)| owner == account)
+                    .map(|(_, glance)| glance.clone())
+            });
+            let mut value = snapshot(
                 brief,
                 account,
                 &settings.server_url,
@@ -256,6 +282,10 @@ pub async fn run(app: tauri::AppHandle) {
                 &upcoming,
                 &calendar_emails,
             );
+            if let Some(ref glance) = glance {
+                value["todayGlance"] = glance.clone();
+            }
+            last_glance = glance.map(|glance| (account.to_string(), glance));
             let publication = state.settings.lock().await;
             if state.generation.load(Ordering::SeqCst) != generation {
                 return Err("Account changed".into());
@@ -316,6 +346,20 @@ pub async fn run(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn today_glance_requires_version_one() {
+        let glance = json!({"version":1,"verdict":{"kind":"clear","count":0,"lastCheckedAt":null},
+            "timeZone":"America/New_York","generatedAt":"2026-12-07T14:58:00Z","future":true});
+        assert_eq!(
+            today_glance(&json!({ "glance": glance })).unwrap()["future"],
+            true
+        );
+        let mut newer = glance.clone();
+        newer["version"] = json!(2);
+        assert!(today_glance(&json!({ "glance": newer })).is_none());
+        assert!(today_glance(&glance).is_none());
+        assert!(today_glance(&json!({"glance":{"version":1}})).is_none());
+    }
     #[test]
     fn requires_real_api_envelope() {
         let response =

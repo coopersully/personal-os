@@ -53,6 +53,7 @@ it("reads and confirms the guided setup draft through validated owner-free endpo
     asOf: "2026-12-06",
     currencyCode: "USD",
     source: "ready",
+    history: { months: 0 },
     verdict: { state: "unknown", reason: "no_payday" },
     pay: [],
     bills: [],

@@ -3978,6 +3978,8 @@ export const financeBudgetAllocations = pgTable(
     kind: text("kind").$type<"buffer" | "debt" | "goal" | "savings" | "spending">().notNull(),
     amount: integer("amount_cents").notNull(),
     description: text("description"),
+    /** Which part of the budget the line belongs to; null for lines made before groups. */
+    lineGroup: text("line_group").$type<"fixed" | "flexible" | "saving">(),
     categoryId: uuid("category_id").references(() => financeCategories.id, {
       onDelete: "set null",
     }),
@@ -3994,6 +3996,10 @@ export const financeBudgetAllocations = pgTable(
       table.allocationKey,
     ),
     index("finance_budget_allocations_user_idx").on(table.userId),
+    check(
+      "finance_budget_allocations_line_group_check",
+      sql`${table.lineGroup} IS NULL OR ${table.lineGroup} IN ('fixed', 'flexible', 'saving')`,
+    ),
   ],
 );
 

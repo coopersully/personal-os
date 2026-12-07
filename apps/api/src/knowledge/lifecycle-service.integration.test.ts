@@ -815,6 +815,7 @@ describe("knowledge lifecycle", () => {
       recordId: proposal.recordId,
       expectedRevision: 1,
       keep: "proposed",
+      expectedTargetRevision: 1,
       mutationKey: randomUUID(),
     });
     expect(await records().get(human, { id: before.recordId })).toMatchObject({
@@ -863,12 +864,95 @@ describe("knowledge lifecycle", () => {
         ...pending,
         action: "resolve_conflict",
         keep: "proposed",
+        expectedTargetRevision: 1,
         mutationKey: randomUUID(),
       }),
     ).toMatchObject({ record: { status: "active" } });
     expect(await records().get(human, { id: held.recordId })).toMatchObject({
       status: "superseded",
     });
+  });
+
+  it("refuses a resolution decided against an earlier revision of the original", async () => {
+    const { human, agent } = await fixture();
+    const held = await save(human, input("Tuesday"));
+    const proposal = await lifecycle().mutate(agent, {
+      action: "revise",
+      recordId: held.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: input("Wednesday").content,
+    });
+    // The person compared revision 1, then the original moved to revision 2.
+    await lifecycle().mutate(human, {
+      action: "set_sensitivity",
+      recordId: held.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      sensitivity: "sensitive",
+    });
+    for (const keep of ["proposed", "current"] as const)
+      await expect(
+        lifecycle().mutate(human, {
+          action: "resolve_conflict",
+          recordId: proposal.recordId,
+          expectedRevision: 1,
+          keep,
+          expectedTargetRevision: 1,
+          mutationKey: randomUUID(),
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        details: { current: { id: held.recordId, revision: 2 } },
+      });
+    // Nothing was superseded or retired.
+    expect(await records().get(human, { id: held.recordId })).toMatchObject({
+      revision: 2,
+      status: "active",
+      conflictRecordIds: [proposal.recordId],
+    });
+    expect(await records().get(human, { id: proposal.recordId })).toMatchObject({
+      revision: 1,
+      status: "proposed",
+      proposalTargetId: held.recordId,
+    });
+    // A decision against the revision the person now sees applies.
+    expect(
+      await lifecycle().mutate(human, {
+        action: "resolve_conflict",
+        recordId: proposal.recordId,
+        expectedRevision: 1,
+        keep: "proposed",
+        expectedTargetRevision: 2,
+        mutationKey: randomUUID(),
+      }),
+    ).toMatchObject({ record: { status: "active" } });
+    expect(await records().get(human, { id: held.recordId })).toMatchObject({
+      revision: 3,
+      status: "superseded",
+      supersededBy: proposal.recordId,
+    });
+  });
+
+  it("names a proposal's target apart from other claims that disagree", async () => {
+    const { human, agent } = await fixture();
+    const held = await save(human, input("Tuesday"));
+    const proposal = await lifecycle().mutate(agent, {
+      action: "revise",
+      recordId: held.recordId,
+      expectedRevision: 1,
+      mutationKey: randomUUID(),
+      content: input("Wednesday").content,
+    });
+    // Another record makes the same claim with a third value: a conflict, not the target.
+    const rival = await save(agent, input("Friday", { evidence: [] }));
+    const read = (id: string) => records().get(human, { id });
+    expect(await read(proposal.recordId)).toMatchObject({
+      conflictRecordIds: [held.recordId, rival.recordId].sort(),
+      proposalTargetId: held.recordId,
+    });
+    expect(await read(held.recordId)).toMatchObject({ proposalTargetId: null });
+    expect(await read(rival.recordId)).toMatchObject({ proposalTargetId: null });
   });
 
   it("refuses to accept a second proposal once another replaced the original", async () => {
@@ -889,6 +973,7 @@ describe("knowledge lifecycle", () => {
       recordId: first.recordId,
       expectedRevision: 1,
       keep: "proposed",
+      expectedTargetRevision: 1,
       mutationKey: randomUUID(),
     });
     await expect(
@@ -897,6 +982,8 @@ describe("knowledge lifecycle", () => {
         recordId: second.recordId,
         expectedRevision: 1,
         keep: "proposed",
+        // The person reviewed the original as superseded by the first proposal.
+        expectedTargetRevision: 2,
         mutationKey: randomUUID(),
       }),
     ).rejects.toMatchObject({ status: 409 });
@@ -911,6 +998,7 @@ describe("knowledge lifecycle", () => {
         recordId: second.recordId,
         expectedRevision: 1,
         keep: "current",
+        expectedTargetRevision: 2,
         mutationKey: randomUUID(),
       }),
     ).toMatchObject({ record: { status: "superseded" } });

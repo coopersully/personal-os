@@ -1,5 +1,5 @@
 {
-  "id": "a4c0128a-7425-4428-9fc5-bade65baa62d",
+  "id": "faf02b72-9f73-4985-8fb0-41dae3d7eb48",
   "prevId": "ae605a99-f8a6-41d1-ab0e-f4f7392b6897",
   "version": "7",
   "dialect": "postgresql",
@@ -5407,6 +5407,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "line_group": {
+          "name": "line_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "category_id": {
           "name": "category_id",
           "type": "uuid",
@@ -5554,7 +5560,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "finance_budget_allocations_line_group_check": {
+          "name": "finance_budget_allocations_line_group_check",
+          "value": "\"finance_budget_allocations\".\"line_group\" IS NULL OR \"finance_budget_allocations\".\"line_group\" IN ('fixed', 'flexible', 'saving')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_budget_baseline_qualifications": {
@@ -11670,66 +11681,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_glance_verdicts": {
-      "name": "finance_glance_verdicts",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "previous_state": {
-          "name": "previous_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_glance_verdicts_user_id_users_id_fk": {
-          "name": "finance_glance_verdicts_user_id_users_id_fk",
-          "tableFrom": "finance_glance_verdicts",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_glance_verdicts_state_check": {
-          "name": "finance_glance_verdicts_state_check",
-          "value": "\"finance_glance_verdicts\".\"state\" IN ('okay', 'heads_up', 'cant_tell', 'not_set_up')"
-        },
-        "finance_glance_verdicts_previous_state_check": {
-          "name": "finance_glance_verdicts_previous_state_check",
-          "value": "\"finance_glance_verdicts\".\"previous_state\" IS NULL OR (\"finance_glance_verdicts\".\"previous_state\" IN ('okay', 'heads_up', 'cant_tell', 'not_set_up') AND \"finance_glance_verdicts\".\"previous_state\" <> \"finance_glance_verdicts\".\"state\")"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.finance_goals": {
@@ -20189,12 +20140,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "finance_glance_category_ids": {
-          "name": "finance_glance_category_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": false
-        },
         "finance_transaction_view": {
           "name": "finance_transaction_view",
           "type": "text",
@@ -20317,10 +20262,6 @@
         "finances_transaction_group_check": {
           "name": "finances_transaction_group_check",
           "value": "\"finances_workspace_settings\".\"finance_transaction_group\" IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')"
-        },
-        "finances_glance_category_ids_check": {
-          "name": "finances_glance_category_ids_check",
-          "value": "\"finances_workspace_settings\".\"finance_glance_category_ids\" IS NULL OR cardinality(\"finances_workspace_settings\".\"finance_glance_category_ids\") <= 4"
         }
       },
       "isRLSEnabled": false

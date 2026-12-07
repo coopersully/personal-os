@@ -1,4 +1,3 @@
-import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import * as Haptics from "expo-haptics";
 import { type PropsWithChildren, useEffect } from "react";
 import Animated, {
@@ -11,8 +10,8 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import tick from "../../assets/sounds/complete.wav";
 import { motion } from "../theme";
+import { playTick } from "./completion-sound";
 
 /**
  * Completion feedback, the same every time (docs/design/plans/design-cohesion-audit.md):
@@ -25,19 +24,9 @@ export function completionHaptic() {
   playTick();
 }
 
-// One short, soft tick (scripts/generate-completion-sound.py). expo-audio's default audio mode
-// respects the silent switch, so there is no in-app sound setting.
-let player: AudioPlayer | null | undefined;
-function playTick() {
-  try {
-    player ??= createAudioPlayer(tick);
-    player.volume = 0.6;
-    void player.seekTo(0);
-    player.play();
-  } catch {
-    // Sound is a courtesy; a device or browser that can't play it still gets the haptic.
-    player = null;
-  }
+/** A selection tick when a swipe crosses its commit point, so the person knows before letting go. */
+export function thresholdHaptic() {
+  void Haptics.selectionAsync().catch(() => undefined);
 }
 
 /** The press-and-fill motion of a completion circle; it springs only when it becomes checked. */

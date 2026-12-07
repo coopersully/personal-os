@@ -8,6 +8,12 @@ import type {
 import { afterEach, expect, it, vi } from "vitest";
 import { SwipeConversation } from "./swipe-conversation.ios";
 
+vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
+vi.mock("expo-haptics", () => ({
+  impactAsync: vi.fn(async () => undefined),
+  selectionAsync: vi.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

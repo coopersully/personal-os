@@ -11,9 +11,6 @@ import { formatTargetDate } from "./presentation";
 import { TaskListScreen } from "./task-list";
 
 vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
-vi.mock("expo-audio", () => ({
-  createAudioPlayer: () => ({ seekTo: async () => undefined, play: () => undefined }),
-}));
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => undefined),
   ImpactFeedbackStyle: { Light: "light" },

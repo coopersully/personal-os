@@ -14,6 +14,7 @@ import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useS
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { CardHeaderActions } from "../../components/card-header-actions";
+import { completionHaptic, thresholdHaptic } from "../../components/completion";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { useTheme, withAlpha, workspaceColor } from "../../theme";
@@ -454,6 +455,8 @@ function DecisionCard({
     busy = useRef(false);
   const [drag] = useState(() => new Animated.Value(0)),
     width = useRef(300);
+  // Whether the drag is past the commit point, so the threshold haptic fires once per crossing.
+  const armed = useRef(false);
   const scope = useRef(owner);
   useEffect(() => {
     scope.current = owner;
@@ -513,16 +516,28 @@ function DecisionCard({
       : {}),
     run,
   }));
-  const restore = () => Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+  const restore = () => {
+    armed.current = false;
+    Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+  };
+  const commitAt = () => Math.min(100, width.current * 0.28);
   const pan = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
       !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-    onPanResponderMove: (_, g) => drag.setValue(g.dx),
+    onPanResponderMove: (_, g) => {
+      drag.setValue(g.dx);
+      const past = Math.abs(g.dx) >= commitAt() && (g.dx < 0 || canAccept);
+      if (past !== armed.current) {
+        armed.current = past;
+        if (past) thresholdHaptic();
+      }
+    },
     onPanResponderTerminate: restore,
     onPanResponderRelease: (_, g) => {
-      if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || (g.dx > 0 && !canAccept))
-        return restore();
+      if (Math.abs(g.dx) < commitAt() || (g.dx > 0 && !canAccept)) return restore();
+      armed.current = false;
       const side = g.dx > 0 ? "accept" : "decline";
+      if (side === "accept") completionHaptic();
       Animated.timing(drag, {
         toValue: Math.sign(g.dx) * (width.current + 32),
         duration: 180,

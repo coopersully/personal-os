@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Animated, Text, View } from "react-native";
+import { completionHaptic, thresholdHaptic } from "../../components/completion";
 import { Icon } from "../../components/icons";
 import { useStablePan } from "../../navigation/use-stable-pan";
 import { useTheme } from "../../theme";
@@ -9,6 +10,7 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
   const t = useTheme();
   const offset = useRef(new Animated.Value(0)).current;
   const [direction, setDirection] = useState(0);
+  const armed = useRef(false);
   const actionFor = (dx: number) =>
     actions.find(
       (a) =>
@@ -32,13 +34,29 @@ export function SwipeConversation({ actions, selecting, children, swipe }: Swipe
       const dx = actionFor(g.dx) ? g.dx : 0;
       setDirection(Math.sign(dx));
       offset.setValue(Math.max(-120, Math.min(120, dx)));
+      const past = Math.abs(dx) >= 72;
+      if (past !== armed.current) {
+        armed.current = past;
+        if (past) thresholdHaptic();
+      }
     },
     onPanResponderRelease: (_, g) => {
-      if (!selecting && Math.abs(g.dx) >= 72 && Math.abs(g.dx) > Math.abs(g.dy))
-        actionFor(g.dx)?.onPress();
+      armed.current = false;
+      const chosen =
+        !selecting && Math.abs(g.dx) >= 72 && Math.abs(g.dx) > Math.abs(g.dy)
+          ? actionFor(g.dx)
+          : undefined;
+      if (chosen) {
+        // Clearing a conversation out of the inbox gets the same feel as checking off a task.
+        if (chosen.id === "archive" || chosen.id === "done") completionHaptic();
+        chosen.onPress();
+      }
       reset();
     },
-    onPanResponderTerminate: reset,
+    onPanResponderTerminate: () => {
+      armed.current = false;
+      reset();
+    },
   });
   const action = direction ? actionFor(direction) : undefined;
   return (

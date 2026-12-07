@@ -10,6 +10,12 @@ import {
   WorkspaceDecisions,
 } from "./finance-decisions";
 
+vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
+vi.mock("expo-haptics", () => ({
+  impactAsync: vi.fn(async () => undefined),
+  selectionAsync: vi.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
 vi.mock("./inbox-review", () => ({ InboxReview: () => <div>Inbox review</div> }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");

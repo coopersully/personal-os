@@ -202,6 +202,63 @@ Failure UX: expired OAuth, app-password rejection, partial capability grant, uns
 
 ### 6.2 Today: the daily operating surface
 
+#### Today briefing contract (decided December 7, 2026)
+
+Cooper settled Today's target on December 7, 2026. This contract supersedes the
+manager-composed card dashboard, card catalog and schedule timeline described later in
+this section wherever they conflict; those passages remain as background until the
+briefing replaces them. This is target scope. The [implementation log](implementation-log.md)
+records what has shipped.
+
+- **Question.** Today answers “what needs me today, and is everything else fine?”
+- **Ownership.** Today is a home screen that owns no records. It owns only the briefing
+  order, the morning and evening rituals and the morning notification. Every row links
+  to its workspace record; checking a task in place writes to Tasks.
+- **Shape.** Today opens on a one-line verdict (“2 things need you” or “You're clear”),
+  then **needs you**, **coming up** and **handled for you**. “Needs you” shows at most five
+  items across workspaces. Up to three Tasks daily-checklist items appear and can be
+  checked in place.
+- **No timeline.** Today shows only the next event with its leave-by time and links to
+  Calendar. Web Today is rebuilt to match the iPhone briefing.
+- **Honest coverage.** Every source shows when it was last checked. An unconnected or
+  failed source is never counted as clear. When a result is stale, Today shows
+  “Last checked 6:10” instead of a verdict.
+- **Ordering without an agent.** Fixed rules: overdue, then timed today, then due today.
+  Mail rows use Mail's plain rules. Cross-workspace ranking with a reason per row, the
+  single yes/no decision stack and ritual pre-fill appear only after an agent is added
+  and stay hidden before.
+- **Morning notification.** One notification every day, including quiet days
+  (“You're clear”), with an off switch and a time. The default is 7:30, prefilled from
+  wake time when nohmi knows it.
+- **One glance payload.** A single shared payload feeds widgets, the morning
+  notification, the Mac menu bar and Siri: verdict, top five items, next event with
+  leave-by, money line, handled count, and per-source checked-at time and coverage
+  state. It is built before any of those surfaces.
+- **Widgets.** First iPhone widgets: lock screen inline and rectangular, home screen
+  small and medium. Large and circular come later. The medium widget can check off a
+  task or answer a yes/no without opening the app. A locked phone (widgets and Siri)
+  shows counts only; titles are an opt-in setting. On Mac, the existing “Today at a
+  Glance” widget becomes verdict-first and a menu bar count drops down the briefing. The
+  “Tasks & Reminders Today” widget is unchanged.
+- **Siri.** Three phrases, each containing “nohmi”: “What needs me today in nohmi?”
+  (speaks the verdict and up to three items without opening the app), “Play my nohmi
+  briefing” (about 20 seconds) and “Add to nohmi: …” (app-wide capture, which lands in
+  the Tasks inbox when there is no agent). Shortcuts actions: Get Today briefing, Get
+  needs-you count and Start check-in. Siri reads only; there is no yes/no by voice yet.
+  Setup offers two one-tap automations: speak the briefing when the morning alarm
+  stops, and when CarPlay connects on a weekday morning.
+- **Setup.** Setup happens on the real briefing the first time the person lands on
+  Today after any one workspace is set up: (a) “Here's your day”, with unconnected
+  workspaces as one-tap rows such as “Add Mail” at the bottom; (b) “Send your morning
+  briefing at 7:30?” with yes or change time; (c) “Want a one-minute morning check-in?”
+  with default steps, yes or no, then the same for evening; (d) a “You're set up”
+  finish screen like Finances, offering the widget walkthrough and “add an agent”. No
+  typing. If abandoned, the briefing stays at 7:30 and rituals stay off. After an agent
+  is added: connect the agent first, then ask “Is this the right order for today?” on
+  the real briefing. Skip the interrupt question if another workspace already asked it.
+
+#### Earlier manager-composed dashboard (superseded where it conflicts)
+
 In the target experience, the manager composes Today at a Glance each morning. Through
 MCP it can inspect available card types and their current contents, select and order
 cards, and leave notes explaining what matters across workspaces. Cards include the
@@ -376,7 +433,15 @@ Knowledge rather than a separate top-level workspace.
 
 #### Morning and evening rituals
 
-Enabled rituals also present automatically inside the signed-in browser application. A due,
+**Target (decided December 7, 2026).** A due ritual rests as a card everywhere: browser,
+macOS and iPhone. It never covers the screen and never expands by itself; the person opens it
+when ready. Remove the full-screen takeover, the 30-second skip hold and streak warnings. Skip
+is one ordinary confirmation. Streaks and history may remain as quiet information. Only the
+cross-workspace rituals (morning and evening) live in Today. Sunday planning belongs to Tasks
+and the payday stack to Finances; Today shows their card only when it is due. After the card
+ships, a due ritual on iPhone shows as a Live Activity instead of a notification.
+
+**Current implementation, until the card ships.** Enabled rituals also present automatically inside the signed-in browser application. A due,
 unexpired, unsnoozed occurrence opens the shared checklist in a full-viewport ritual surface on
 desktop and mobile. Full previews use the same screen-filling presentation. The illustrated sky
 fills the surface behind a centered, readable checklist card; snooze and skip confirmations share
@@ -437,7 +502,7 @@ Queued local completions update the current day and remain labeled as waiting to
 cached weekly progress when offline advancement changes the current occurrence.
 
 
-“Skip for Today” first shows this ritual's applied skip count over the last 72 hours and warns
+Current implementation, replaced by the one-confirmation skip above: “Skip for Today” first shows this ritual's applied skip count over the last 72 hours and warns
 when a streak will end. Require a continuous 30-second pointer or keyboard hold, with a visible
 countdown and progress fill, before submitting the skip. Release, pointer exit/cancellation,
 focus loss, tab visibility changes, or leaving confirmation resets the hold. The hold is an

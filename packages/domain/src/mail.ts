@@ -13,7 +13,7 @@ import type { AgentMutationPolicy } from "./feature-contracts.js";
 
 export const MAIL_RULE_EXECUTION_LIMIT_PER_RUN = 6;
 
-export const mailProviderSchema = z.enum(["google", "icloud"]);
+export const mailProviderSchema = z.enum(["google", "icloud", "imap"]);
 export type MailProvider = z.infer<typeof mailProviderSchema>;
 
 export const mailboxRoleSchema = z.enum([
@@ -129,6 +129,11 @@ export const mailThreadSchema = z.object({
   snippet: z.string(),
   /** When nohmi's snooze ends. Present only on conversations listed as snoozed. */
   snoozedUntil: isoDateTimeSchema.optional(),
+  /**
+   * Present on the rule-sorted inbox when the plain rules brought the conversation back because
+   * nobody answered the person. Archiving cannot dismiss it, so clients offer Snooze instead.
+   */
+  ruleReturned: z.literal(true).optional(),
   starred: z.boolean(),
   subject: z.string(),
   to: z.array(mailAddressSchema),
@@ -249,6 +254,12 @@ export const mailListQuerySchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  /**
+   * Applies the plain Mail rules to the inbox: `sorted` hides receipts and newsletters and brings
+   * back unanswered threads; `filed` lists only what the rules filed. Clients that omit both see
+   * the provider inbox unchanged.
+   */
+  rules: z.enum(["sorted", "filed"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type MailListQuery = z.infer<typeof mailListQuerySchema>;
@@ -686,6 +697,100 @@ export const connectICloudInputSchema = z
     message: "Select at least one iCloud service",
   });
 export type ConnectICloudInput = z.infer<typeof connectICloudInputSchema>;
+
+/**
+ * Mail server transport. `tls` opens an encrypted socket (IMAP 993, SMTP 465); `starttls`
+ * upgrades before authentication and refuses a server that cannot (IMAP 143, SMTP 587).
+ * Plaintext authentication is never offered.
+ */
+export const mailServerSecuritySchema = z.enum(["tls", "starttls"]);
+export type MailServerSecurity = z.infer<typeof mailServerSecuritySchema>;
+
+/** Standard IMAP and SMTP submission ports; others are refused so a host cannot be probed. */
+export const IMAP_PORTS = [993, 143] as const;
+export const SMTP_PORTS = [465, 587] as const;
+
+const mailServerHostSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(253)
+  .refine(
+    (value) =>
+      /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/.test(value) &&
+      !/^[0-9.]+$/.test(value) &&
+      !/\.(local|localhost|internal|home|lan|test|invalid|example)$/.test(value) &&
+      value !== "localhost",
+    { message: "Enter the mail server's public host name." },
+  );
+
+export const mailServerEndpointSchema = z.object({
+  host: mailServerHostSchema,
+  port: z.number().int(),
+  security: mailServerSecuritySchema,
+});
+export type MailServerEndpoint = z.infer<typeof mailServerEndpointSchema>;
+
+export const mailServerPresetIdSchema = z.enum(["fastmail", "yahoo", "custom"]);
+export type MailServerPresetId = z.infer<typeof mailServerPresetIdSchema>;
+
+export type MailServerPreset = {
+  id: Exclude<MailServerPresetId, "custom">;
+  label: string;
+  imap: MailServerEndpoint;
+  smtp: MailServerEndpoint;
+  /** Where the person creates the app password the server requires. */
+  appPasswordHelpUrl: string;
+};
+
+export const MAIL_SERVER_PRESETS: readonly MailServerPreset[] = [
+  {
+    appPasswordHelpUrl: "https://www.fastmail.help/hc/en-us/articles/360058752854",
+    id: "fastmail",
+    imap: { host: "imap.fastmail.com", port: 993, security: "tls" },
+    label: "Fastmail",
+    smtp: { host: "smtp.fastmail.com", port: 465, security: "tls" },
+  },
+  {
+    appPasswordHelpUrl: "https://help.yahoo.com/kb/SLN15241.html",
+    id: "yahoo",
+    imap: { host: "imap.mail.yahoo.com", port: 993, security: "tls" },
+    label: "Yahoo Mail",
+    smtp: { host: "smtp.mail.yahoo.com", port: 465, security: "tls" },
+  },
+];
+
+export function mailServerPreset(id: MailServerPresetId): MailServerPreset | null {
+  return MAIL_SERVER_PRESETS.find((preset) => preset.id === id) ?? null;
+}
+
+export const connectImapInputSchema = z
+  .object({
+    appPassword: z.string().min(1).max(256),
+    email: z.email().transform((value) => value.toLowerCase()),
+    imap: mailServerEndpointSchema,
+    label: z.string().trim().min(1).max(80).optional(),
+    preset: mailServerPresetIdSchema.default("custom"),
+    smtp: mailServerEndpointSchema,
+    /** Login name when it differs from the address. */
+    username: z.string().trim().min(1).max(320).optional(),
+  })
+  .superRefine((value, context) => {
+    if (!(IMAP_PORTS as readonly number[]).includes(value.imap.port))
+      context.addIssue({
+        code: "custom",
+        message: "Use IMAP port 993 (TLS) or 143 (STARTTLS).",
+        path: ["imap", "port"],
+      });
+    if (!(SMTP_PORTS as readonly number[]).includes(value.smtp.port))
+      context.addIssue({
+        code: "custom",
+        message: "Use SMTP port 465 (TLS) or 587 (STARTTLS).",
+        path: ["smtp", "port"],
+      });
+  });
+export type ConnectImapInput = z.infer<typeof connectImapInputSchema>;
 
 /** Full destination totals, independent of the bounded conversation page. */
 export type MailNavigationCounts = Record<

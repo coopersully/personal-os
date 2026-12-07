@@ -557,6 +557,14 @@ describe("month grid", () => {
     expect(navigate).toHaveBeenLastCalledWith("/calendar?view=month&date=2026-12-01");
     expect(screen.queryByRole("button", { name: /weekends/ })).toBeNull();
   });
+
+  it("shares any width among all seven columns so a phone shows Sunday to Saturday", () => {
+    grid("Month", "view=month&date=2026-11-17");
+    const cells = screen.getByLabelText("Tuesday, November 17").parentElement as HTMLElement;
+    const weekdays = cells.previousElementSibling as HTMLElement;
+    for (const row of [weekdays, cells])
+      expect(row.style.gridTemplateColumns).toBe("repeat(7, minmax(0, 1fr))");
+  });
 });
 
 it("shows loading before the first read arrives", () => {

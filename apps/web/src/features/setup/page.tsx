@@ -5,10 +5,11 @@ import type {
   FinanceAccount,
   User,
 } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { BRAND_NAME } from "@/brand";
 import { CheckboxCardGroup } from "@/components/checkbox-card-group";
 import {
@@ -30,7 +31,6 @@ import {
   ResponsiveDialogHeader,
   ResponsiveDialogTitle,
 } from "@/components/responsive-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -47,6 +47,7 @@ import { workspaceIdentities } from "@/components/workspace-identity";
 import { api } from "../../api.js";
 import { FeedbackForm } from "../../components/feedback-form.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
+import { classifyMutationError } from "../../lib/feedback.js";
 import { useFeedbackMutation } from "../../lib/use-feedback-mutation.js";
 import { ConnectionAuthorizationOutcome } from "../connections/authorization-outcome.js";
 import { BankAccount } from "../finances/bank-account";
@@ -164,19 +165,40 @@ export function SetupPage({ user }: { user: User }) {
       });
     }
   };
-  const checkVerification = useFeedbackMutation({
-    feedback: { action: "check email verification", safeToRetry: true, form: false },
+  // One toast follows the check from loading to its outcome. "Still waiting" is a confirmed
+  // result rather than a failure of the request, so it owns the toast instead of the shared hook.
+  const checkVerification = useMutation({
     mutationFn: api.getMe,
-    onSuccess: (nextUser) => {
+    onMutate: () => toast.loading("Checking your email…"),
+    onSuccess: (nextUser, _variables, toastId) => {
       if (nextUser.emailVerified) {
+        toast.success("Email verified", { id: toastId });
         progress("google");
       } else {
         queryClient.setQueryData(["me"], nextUser);
+        toast.error("Still waiting for verification", {
+          id: toastId,
+          description: "Open the link in your inbox, then check again.",
+        });
       }
+    },
+    onError: (error, _variables, toastId) => {
+      toast.error(
+        classifyMutationError(error, { action: "check email verification", safeToRetry: true })
+          .message,
+        { ...(toastId === undefined ? {} : { id: toastId }), duration: Number.POSITIVE_INFINITY },
+      );
     },
   });
   const resendVerification = useFeedbackMutation({
-    feedback: { action: "send a confirmation email", safeToRetry: false, form: false },
+    feedback: {
+      action: "send a confirmation email",
+      safeToRetry: false,
+      form: false,
+      pending: "Sending another email…",
+      success: "Email sent",
+      successDescription: `Open the link sent to ${user.email}.`,
+    },
     mutationFn: api.resendEmailVerification,
   });
   const steps = setupSteps(selectedWorkspaces, user.emailVerified);
@@ -258,13 +280,9 @@ export function SetupPage({ user }: { user: User }) {
         ) : null}
         {currentStep === "verify_email" ? (
           <VerifyEmailStep
-            checkFailed={
-              checkVerification.isSuccess && checkVerification.data.emailVerified === false
-            }
             email={user.email}
             resend={() => resendVerification.mutate()}
             resendPending={resendVerification.isPending}
-            resendSucceeded={resendVerification.isSuccess}
           />
         ) : null}
         {currentStep === "google" ? (
@@ -305,7 +323,6 @@ export function SetupPage({ user }: { user: User }) {
           />
         ) : null}
         <MutationFeedback feedback={save.feedback} />
-        <MutationFeedback feedback={checkVerification.feedback} />
         <MutationFeedback feedback={resendVerification.feedback} />
       </div>
     </SetupFrame>
@@ -371,17 +388,13 @@ function WorkspacesStep({
 }
 
 function VerifyEmailStep({
-  checkFailed,
   email,
   resend,
   resendPending,
-  resendSucceeded,
 }: {
-  checkFailed: boolean;
   email: string;
   resend: () => void;
   resendPending: boolean;
-  resendSucceeded: boolean;
 }) {
   return (
     <div className="setup-step">
@@ -404,16 +417,8 @@ function VerifyEmailStep({
           <Button disabled={resendPending} onClick={resend} variant="outline">
             {resendPending ? "Sending" : "Send another email"}
           </Button>
-          {resendSucceeded ? <span className="setup-note">Email sent.</span> : null}
         </CardFooter>
       </Card>
-      {checkFailed ? (
-        <Alert>
-          <ShieldCheckIcon />
-          <AlertTitle>Still waiting for verification</AlertTitle>
-          <AlertDescription>Open the link in your inbox, then check again.</AlertDescription>
-        </Alert>
-      ) : null}
     </div>
   );
 }
@@ -796,7 +801,7 @@ function ReadyStep({
       </ItemGroup>
       <div className="setup-ready-actions">
         <Button className="w-full" disabled={pending} onClick={complete} size="lg">
-          Today at a Glance
+          open today
         </Button>
         <Button
           className="w-full"
@@ -805,7 +810,7 @@ function ReadyStep({
           size="lg"
           variant="secondary"
         >
-          Connect an Agent
+          connect an agent
         </Button>
       </div>
     </div>

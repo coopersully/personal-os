@@ -46,7 +46,7 @@ function rewriteSpecifier(originModulePath, moduleName) {
 
 // The web UI is a web-only dependency. Expo Router's native route context still includes
 // `.web.tsx` route files, so keep the DOM web UI out of native bundles entirely.
-const webOnlyModules = new Set(["@personal-os/web/expo-host"]);
+const webOnlyModules = new Set(["@personal-os/web/expo-host", "@personal-os/web/renderer"]);
 
 // Web exports tree-shake the production graph (scripts/export-app.mjs). Two kinds of package
 // source do not survive it, so the web bundle takes another build of the same version:

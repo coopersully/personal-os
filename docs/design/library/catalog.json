@@ -871,16 +871,10 @@
     "chooseInstead": "Use the task workspace for delivery once the commitment has been captured.",
     "sources": [
       {
-        "path": "apps/web/src/features/mail/thread-stewardship.tsx",
-        "label": "ThreadStewardship"
-      },
-      {
         "path": "apps/web/src/features/mail/stewardship-page.tsx",
         "label": "MailStewardshipPage"
       }
-    ],
-    "storyFile": "docs/design/library/stories/mail.stories.jsx",
-    "variants": ["Stewardship"]
+    ]
   },
   {
     "id": "workspace-mail-scopes",
@@ -2045,10 +2039,6 @@
       {
         "path": "apps/web/src/features/finances/configuration-collections.tsx",
         "label": "FinanceConfigurationCollections"
-      },
-      {
-        "path": "apps/web/src/features/finances/profile-editor.tsx",
-        "label": "FinanceProfileEditor"
       },
       {
         "path": "apps/web/src/features/finances/settings.tsx",

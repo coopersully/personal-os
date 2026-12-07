@@ -1,5 +1,5 @@
 import { calendarDefaultView, compactCalendarWidth } from "@personal-os/client-features/calendar";
-import { useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
+import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
 import {
   browserCalendarDay,

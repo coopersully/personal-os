@@ -107,18 +107,6 @@ const cases = [
     }),
   ],
   [
-    "UI package",
-    ["packages/ui/src/index.tsx"],
-    scope({
-      node: true,
-      browser: true,
-      desktop: true,
-      containers: true,
-      // The Expo project hosts the shared web UI on its web target.
-      changed_packages: ["@personal-os/mobile", "@personal-os/ui", "@personal-os/web"],
-    }),
-  ],
-  [
     "web app",
     ["apps/web/src/app.tsx"],
     scope({

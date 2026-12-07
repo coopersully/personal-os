@@ -807,7 +807,7 @@ ask, are:
    `POST /v1/finances/setup/mail-accounts/scan` searches the last year of each connected mailbox
    through the provider's own search (Gmail query; iCloud subject search in the inbox and archive)
    for statements and alerts from known banks and card issuers. Marketing is ignored, and an email
-   only counts when its sender's domain, or a known name in its subject, is the institution. Only the
+   only counts when it comes from the institution's own domain; a bank named by anyone else is not. Only the
    institution, kind, last four digits, sender address and email reference are kept, never the
    message. A find a linked account covers (same institution and last four, or no digits to compare)
    is left out. Each card offers Link it (Plaid; a linked bank answers its own find), Not mine and

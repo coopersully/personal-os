@@ -36,14 +36,19 @@ describe("reading an email for an account", () => {
     ).toMatchObject({ institution: "Ally", kind: "savings", last4: null });
   });
 
-  it("finds a known bank named in the subject of a forwarded statement", () => {
-    expect(
-      findFinanceMailAccount({
-        from: "me@example.com",
-        subject: "Fwd: Your Capital One statement",
-        text: "Minimum payment due. Card ending 7710.",
-      }),
-    ).toMatchObject({ institution: "Capital One", kind: "credit_card", last4: "7710" });
+  it("never takes a bank named in the subject of mail it didn't send", () => {
+    for (const from of [
+      "me@example.com",
+      "Chase <alerts@chase.com.example.net>",
+      "evil@notchase.com",
+    ])
+      expect(
+        findFinanceMailAccount({
+          from,
+          subject: "Fwd: Your Chase statement",
+          text: "Minimum payment due. Card ending 7710.",
+        }),
+      ).toBeNull();
   });
 
   it("never reads marketing, unknown senders or plain mail as an account", () => {
@@ -92,6 +97,22 @@ describe("reading an email for an account", () => {
         text: "Brokerage account ****5566",
       }),
     ).toMatchObject({ last4: "5566", kind: "investment" });
+    for (const text of [
+      "Statement period ending 2026-12-31.",
+      "Statement period ending 12/31/2026.",
+      "Your balance ending in 2026-11 was paid.",
+      "Posted Dec 31 ... 2025 activity",
+    ])
+      expect(
+        findFinanceMailAccount({ from: "alerts@discover.com", subject: "Statement", text }),
+      ).toMatchObject({ last4: null });
+    expect(
+      findFinanceMailAccount({
+        from: "alerts@discover.com",
+        subject: "Statement",
+        text: "Card ending: 7710",
+      }),
+    ).toMatchObject({ last4: "7710" });
   });
 });
 

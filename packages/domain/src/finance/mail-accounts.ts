@@ -65,8 +65,9 @@ export const answerFinanceMailAccountResultSchema = z
 type Institution = { key: string; name: string; domains: readonly string[]; names: RegExp };
 
 /**
- * Banks and card issuers nohmi recognises. A sender or a name in the subject must match one;
- * mail from anyone else is never read as an account, so nothing is guessed.
+ * Banks and card issuers nohmi recognises, by the domains they send from. Mail from any other
+ * sender is never read as an account, even when it names a bank, so a forwarded email, a
+ * newsletter or a stranger can't create one.
  */
 export const financeMailInstitutions: readonly Institution[] = [
   { key: "chase", name: "Chase", domains: ["chase.com"], names: /\bchase\b/i },
@@ -133,12 +134,6 @@ export const financeMailInstitutions: readonly Institution[] = [
   },
   { key: "usaa", name: "USAA", domains: ["usaa.com"], names: /\busaa\b/i },
   { key: "citizens", name: "Citizens", domains: ["citizensbank.com"], names: /\bcitizens bank\b/i },
-  {
-    key: "amazon_store_card",
-    name: "Amazon Store Card",
-    domains: [],
-    names: /\bamazon store card\b/i,
-  },
 ];
 
 const statementOrAlert =
@@ -163,9 +158,16 @@ export function financeMailInstitutionFor(name: string): string | null {
   return financeMailInstitutions.find((row) => row.names.test(name))?.key ?? null;
 }
 
+/**
+ * Where an email gives an account's last four digits. Each needs "ending in", "card/account
+ * ending", "last 4" or a mask before the digits, and digits followed by a dash or slash are a
+ * date, so "period ending 2026-12-31" is never read as an account.
+ */
 const lastFourPatterns = [
-  /\b(?:ending(?: in)?|last (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?)\s*(?:is|:|#|-)?\s*(?:[x*•.]+\s*)?(\d{4})\b/i,
-  /(?:[x*•]{2,}|\.{3,})\s*-?\s*(\d{4})\b/i,
+  /\bending\s+in\s*(?:[:#-]\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
+  /\b(?:card|account)\s+ending\s*(?:[:#-]\s*)?(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
+  /\blast (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?\s*(?:is|:|#|-)?\s*(?:[x*•]+\s*)?(\d{4})(?![\d/-])/i,
+  /[x*•]{2,}\s*-?\s*(\d{4})(?![\d/-])/i,
 ];
 
 function lastFour(text: string): string | null {
@@ -208,8 +210,7 @@ export type FinanceMailAccountEvidence = {
 };
 
 /**
- * Reads one email for a bank or card account: the institution from the sender (or a known name in
- * the subject), and the kind and last four digits from the statement or alert itself. Returns
+ * Reads one email for a bank or card account: the institution from the sender's domain, and the kind and last four digits from the statement or alert itself. Returns
  * `null` for anything that isn't clearly a statement or alert from a known institution.
  */
 export function findFinanceMailAccount(message: {
@@ -222,10 +223,7 @@ export function findFinanceMailAccount(message: {
   const body = plain(message.text).slice(0, 20_000);
   const content = `${subject} ${body}`;
   if (!statementOrAlert.test(content)) return null;
-  const institution =
-    bySender(message.from) ??
-    financeMailInstitutions.find((row) => row.names.test(subject)) ??
-    null;
+  const institution = bySender(message.from);
   if (!institution) return null;
   return {
     institutionKey: institution.key,

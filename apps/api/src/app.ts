@@ -12,6 +12,7 @@ import {
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
+  connectImapInputSchema,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
@@ -76,6 +77,7 @@ import { createFinanceOpeningPositionService } from "./finance/opening-position-
 import { createFinancePositionService } from "./finance/position-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
+import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
 import { createFinanceSmsPort } from "./finance/sms-answer-port.js";
 import { createFinanceSmsApprovalService } from "./finance/sms-approval-service.js";
 import { createFinanceSmsContextDispatcher } from "./finance/sms-context-dispatcher.js";
@@ -109,6 +111,7 @@ import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
 import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { createManagedMailHostService } from "./mail-host-service.js";
+import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail-ingest-outbox.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
 import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
 import { createMailService } from "./mail-service.js";
@@ -138,6 +141,7 @@ import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conv
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
+import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -213,6 +217,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     userRowsScanned: number;
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
+  dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
@@ -327,6 +332,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     maxRequests: dependencies.config.authRateLimitMaxRequests ?? 20,
     now: () => now().getTime(),
     windowMs: (dependencies.config.authRateLimitWindowSeconds ?? 300) * 1_000,
+  });
+  // Each IMAP test or connect dials a person-supplied server; bound how often one owner can.
+  const mailServerRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 10,
+    now: () => now().getTime(),
+    windowMs: 5 * 60_000,
   });
   const auth = createAuthService({
     db: dependencies.db,
@@ -1397,6 +1408,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   app.use("/v1/connectors/google/start", requireVerifiedEmail);
   app.use("/v1/connectors/icloud", requireVerifiedEmail);
+  const rateLimitMailServer: MiddlewareHandler<AppEnv> = async (context, next) => {
+    const result = mailServerRateLimiter.check(context.get("principal").userId);
+    if (!result.allowed) {
+      context.header("retry-after", String(result.retryAfterSeconds));
+      throw new AppError(
+        "rate_limited",
+        "Too many mail server checks. Try again in a few minutes.",
+      );
+    }
+    await next();
+  };
+  for (const path of ["/v1/connectors/imap", "/v1/connectors/imap/test"]) {
+    app.use(path, requireVerifiedEmail);
+    app.use(path, rateLimitMailServer);
+  }
   app.use("/v1/x-bookmarks", authenticate);
   app.use("/v1/x-bookmarks/*", authenticate);
   app.use("/v1/desktop/activity", authenticate, requireHuman);
@@ -1556,6 +1582,17 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       context.get("principal").userId,
       await parseBody(context, connectICloudInputSchema),
       context.get("requestId"),
+    );
+    return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
+  });
+  app.post("/v1/connectors/imap/test", async (context) => {
+    await connectors.testImap(await parseBody(context, connectImapInputSchema));
+    return context.json({ ok: true });
+  });
+  app.post("/v1/connectors/imap", async (context) => {
+    const result = await connectors.connectImap(
+      context.get("principal").userId,
+      await parseBody(context, connectImapInputSchema),
     );
     return context.json({ account: { accountId: result.accountId, email: result.email } }, 201);
   });
@@ -1766,6 +1803,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         requestId: context.get("requestId"),
       }),
   });
+  registerFinanceSetupDraftRoutes({
+    app,
+    setup: createFinanceSetupDraftService({ db: dependencies.db, now }),
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
   registerFinanceActivityRoutes({ app, activity: financeActivity });
 
   registerReminderRoutes({ app, mutationContext, reminders });
@@ -1905,6 +1952,25 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           status: 500,
         });
         throw error;
+      });
+    },
+    async dispatchMailIngestOutbox() {
+      const signal = dependencies.runtimeLifecycle?.signal;
+      return drainMailIngestOutbox({
+        consumers: dependencies.mailIngestConsumers ?? [],
+        db: dependencies.db,
+        log: (entry) =>
+          dependencies.log?.({
+            code: entry.code,
+            durationMs: 0,
+            event: entry.code,
+            method: "SCHEDULER",
+            path: "/internal/mail/ingest-outbox/dispatch",
+            requestId: randomUUID(),
+            status: 500,
+          }),
+        now,
+        ...(signal ? { signal } : {}),
       });
     },
     async dispatchDueMailMaintenance() {

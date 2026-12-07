@@ -273,6 +273,8 @@ vi.mock("react-native", () => {
     ),
   };
 });
+// The guided setup flow has its own suite; Overview only needs its entry card.
+vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, tabBar }: PropsWithChildren<{ tabBar?: boolean }>) => (
     <main data-tab-bar={String(!!tabBar)}>{children}</main>
@@ -416,6 +418,14 @@ it("shows real amounts and source qualifications without a duplicate review read
   expect(await screen.findByText("$42.00")).toBeTruthy();
   expect(tabBar()).toBe("true");
   expect(screen.getByText("Partial total")).toBeTruthy();
+  // Web Overview's same-named metric is posted-only; this basis must stay visible, not only in
+  // the explanation sheet, and must match the request it labels.
+  expect(screen.getByText("Your share · includes pending · refunds subtracted")).toBeTruthy();
+  expect(h.api.getFinanceSpending).toHaveBeenCalledWith(
+    expect.objectContaining({
+      scope: expect.objectContaining({ includePending: true, subtractRefunds: true }),
+    }),
+  );
   expect(screen.queryByText(/Your share of spending/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "About spent this month" }));
   expect(screen.getByText(/Your share of spending/)).toBeTruthy();
@@ -3511,7 +3521,7 @@ it.each([
     ],
   });
   mount(<FinanceAccountScreen />);
-  await screen.findByText("••4321");
+  await screen.findByText("Bank account · ••4321");
   expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
   if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
 });

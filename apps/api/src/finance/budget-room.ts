@@ -1,10 +1,12 @@
-import type {
-  FinanceBudgetBaselineQualificationRead,
-  FinanceBudgetPlanContext,
-  FinanceBudgetVersion,
-  FinanceCashflowProjectionView,
-  FinancePositionEvidence,
-  FinanceSpendingDashboard,
+import {
+  classifyFinanceSpendingAccounts,
+  type FinanceBudgetBaselineQualificationRead,
+  type FinanceBudgetPlanContext,
+  type FinanceBudgetVersion,
+  type FinanceCashflowProjectionView,
+  type FinancePositionEvidence,
+  type FinanceSpendingDashboard,
+  financeSpendingAssumptionText,
 } from "@personal-os/domain";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
 import { positionRevision } from "./position.js";
@@ -21,6 +23,8 @@ export type BudgetRoomSources = {
   position: FinancePositionEvidence | null;
   cashflow: FinanceCashflowProjectionView | null;
   fundingAccountIds: string[];
+  /** Plain sentences for guesses about which accounts fund the room. */
+  fundingAssumptions?: string[];
   readUnavailableReasons?: string[];
 };
 export type BudgetCategoryRoom = {
@@ -50,6 +54,31 @@ export type BudgetRoom = {
     payday: FinanceCashflowProjectionView["projection"] | null;
   };
 };
+/**
+ * Spending accounts in the budget scope fund the room; savings and vaults do not. Every planning
+ * cash account is passed so a vault in scope still sees the checking account on its connection.
+ */
+export function budgetRoomFunding(
+  accounts: readonly {
+    id: string;
+    name: string;
+    kind: string;
+    provider: string;
+    providerSubtype: string | null;
+    connectionId: string | null;
+    includeInPlanning: boolean;
+  }[],
+  scopeAccountIds: readonly string[],
+) {
+  const inScope = new Set(scopeAccountIds);
+  const split = classifyFinanceSpendingAccounts(accounts);
+  return {
+    accountIds: split.spendingIds.filter((id) => inScope.has(id)),
+    assumptions: split.assumptions
+      .filter((row) => inScope.has(row.accountId))
+      .map(financeSpendingAssumptionText),
+  };
+}
 const sameIds = (a: string[], b: string[]) =>
   a.length === b.length &&
   new Set(a).size === a.length &&
@@ -265,6 +294,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       forecast?.status === "estimated"
         ? [
             ...forecast.assumptions,
+            ...(input.fundingAssumptions ?? []),
             "Future cashflow is estimated, not permission to spend.",
             "Category estimates share the same funding and must not be added together.",
           ]

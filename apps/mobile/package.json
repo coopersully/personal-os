@@ -69,6 +69,7 @@
     "native:generate": "expo prebuild --platform ios",
     "upload": "node scripts/ios-build.mjs upload",
     "icons": "tsx scripts/generate-navigation-icons.mjs && tsx scripts/generate-enum-menu-icons.mjs",
+    "wordmark": "tsx scripts/generate-wordmark.mjs",
     "export:web": "node scripts/export-app.mjs --platform web"
   },
   "private": true

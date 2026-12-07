@@ -1,10 +1,13 @@
+import {
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
+} from "@personal-os/client-features/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { PanelLeftIcon, SparklesIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { mailDecisionChatEvent } from "@/features/mail/decision-chat";
 import { LiveConversation } from "@/features/texting/conversation";
 import { DemoConversation } from "@/features/texting/demo-conversation";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -58,7 +61,7 @@ export function AgentChatPane({
     window.addEventListener(mailDecisionChatEvent, reveal);
     return () => {
       window.removeEventListener(mailDecisionChatEvent, reveal);
-      delete window.nohmiMailDecisionChat;
+      delete window[mailDecisionChatGlobal];
     };
   }, []);
   const toggle = () => {

@@ -21,6 +21,7 @@ import {
   type ManagedMailDecision,
   type ManagedMailProfile,
   managedMailMuteKey,
+  normalizeManagedMailProfile,
   notificationPreferencesSchema,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from "drizzle-orm";
@@ -54,7 +55,10 @@ export function mailNoticeTier(
   if (card.urgency !== "urgent") return "digest";
   const deadline = card.deadlineAt && Date.parse(card.deadlineAt);
   if (deadline && deadline > now.getTime() && deadline <= digest.getTime()) return "urgent";
-  return profile.alerts === "proactive" || (profile.alerts === "balanced" && card.consequential)
+  // A deadline before the next digest always interrupts: waiting would miss it.
+  // Otherwise the person's interrupt setting decides.
+  return profile.interrupt === "as_it_happens" ||
+    (profile.interrupt === "when_it_cant_wait" && card.consequential)
     ? "urgent"
     : "digest";
 }
@@ -222,7 +226,12 @@ export function createManagedMailNoticeDispatcher(options: {
               record &&
               policy &&
               profile &&
-              mailNoticeTier(record.card, profile.profile, now(), policy.digest);
+              mailNoticeTier(
+                record.card,
+                normalizeManagedMailProfile(profile.profile),
+                now(),
+                policy.digest,
+              );
             if (
               !record ||
               latest?.id !== record.card.sourceMessageId ||
@@ -241,7 +250,13 @@ export function createManagedMailNoticeDispatcher(options: {
                 .set({ state: "suppressed" })
                 .where(eq(managedMailNotices.id, row.id));
             } else if (actionKey(record.card, tier) !== row.actionKey) {
-              await syncManagedMailNotice(tx, userId, record.card, profile.profile, now());
+              await syncManagedMailNotice(
+                tx,
+                userId,
+                record.card,
+                normalizeManagedMailProfile(profile.profile),
+                now(),
+              );
             } else if (isNotificationQuietAt(policy.prefs, now(), policy.zone)) {
               await tx
                 .update(managedMailNotices)

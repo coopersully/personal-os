@@ -235,7 +235,7 @@ test("settings support field search, ritual history, and resumable setup replay"
   await expect(page.getByRole("heading", { name: /What should nohmi help with/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: /What should nohmi help with/ })).toBeVisible();
-  await page.getByRole("button", { name: "Exit Setup" }).click();
+  await page.getByRole("button", { name: "exit setup" }).click();
   await expect(page.getByRole("heading", { name: "Setup", level: 1 })).toBeVisible();
   await page.goto("/today");
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();

@@ -194,10 +194,7 @@ describe.sequential("durable SMS handoff notices", () => {
       mailEnabled: true,
     });
     const profile = managedMailProfileSchema.parse({
-      preset: "balanced",
-      alerts: "balanced",
-      flag: "balanced",
-      followUp: "balanced",
+      interrupt: "when_it_cant_wait",
       goal: "",
       instructions: "",
       setupComplete: true,

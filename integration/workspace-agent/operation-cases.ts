@@ -2,10 +2,25 @@
  * A missing ordinary operation must get an adapter; it cannot be waived by the inventory test.
  */
 export const workspaceApiExceptions = {
+  getFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "The setup draft drives the owner's guided confirmation screens. Agents read the same pay, bills and accounts through the guided setup and recurring tools.",
+  },
+  confirmFinanceSetupDraft: {
+    kind: "owner_interaction",
+    reason:
+      "Only the owner confirms or fixes what nohmi found during setup. Agents change pay and bills through their own reviewed tools.",
+  },
   updateManagedMailProfile: {
     kind: "owner_consent",
     reason:
       "The owner chooses Mail goals, enabled lists, setup completion, and notification preferences.",
+  },
+  getManagedMailCalibration: {
+    kind: "owner_interaction",
+    reason:
+      "The setup check shows the owner recent conversations to confirm or correct; agents read the saved answers through get_managed_mail_state.",
   },
   cancelManagedMailHost: {
     kind: "owner_consent",

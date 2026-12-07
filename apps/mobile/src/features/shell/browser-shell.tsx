@@ -1,20 +1,34 @@
 import type { User } from "@personal-os/domain";
-import { RendererContext } from "@personal-os/web/expo-host";
-import { type Href, router, useGlobalSearchParams, usePathname } from "expo-router";
-import { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RendererContext } from "@personal-os/web/renderer";
+import { type QueryClient, QueryClientContext, QueryClientProvider } from "@tanstack/react-query";
+import { type Href, router, useUnstableGlobalHref } from "expo-router";
+import {
+  type PropsWithChildren,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { actionToast } from "../../components/action-toast";
 import { AppToaster } from "../../components/app-toaster";
-import { type ExpoDispatch, expoHref } from "../../navigation/dispatch";
+import type { ExpoDispatch } from "../../navigation/dispatch";
+import { loadedWebHost, loadWebHost, type WebHostModule } from "../../navigation/web-host-loader";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { SessionContext } from "../auth/context";
 import type { SessionState } from "../auth/session";
+import { ManagerConversation } from "../manager/conversation";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { MobileDataProvider } from "../tasks/data";
 import { type BrowserSession, browserApiOrigin, createBrowserSession } from "./browser-session";
 import { useDocumentTheme } from "./document-theme";
-import { shellGate, shellOwns, type WrittenLocation } from "./gate";
-import { handOff } from "./handoff";
+import { shellGate, type WrittenLocation } from "./gate";
+import { ManagerPaneProvider } from "./manager-pane";
+import { shellNavigate } from "./navigate";
 import {
   AccountRecovery,
   ResetPasswordScreen,
@@ -26,57 +40,141 @@ import { ShellFrame } from "./shell-frame";
 
 const entryNoticeTitle = "Open link";
 
-/** The location Expo Router shows, with its query, re-read whenever either changes. */
-function useShellLocation(): WrittenLocation {
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
-  const search = useMemo(() => {
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(params)) {
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (item !== undefined) query.append(key, item);
-      }
-    }
-    const text = query.toString();
-    return text ? `?${text}` : "";
-  }, [params]);
-  return { pathname, search, hash: window.location.hash };
+/** The web host's own cache; opaque here, cleared whenever the account it served ends. */
+export type WebCache = { clear(): void };
+
+/** The location Expo Router shows (path, query and fragment), without route path params. */
+export function useShellLocation(): WrittenLocation {
+  const href = useUnstableGlobalHref();
+  return useMemo(() => {
+    const url = new URL(href || "/", "https://nohmi.invalid");
+    return { pathname: url.pathname, search: url.search, hash: url.hash };
+  }, [href]);
+}
+
+const written = ({ pathname, search, hash = "" }: WrittenLocation) => `${pathname}${search}${hash}`;
+const navigate = (href: string, { replace }: { replace: boolean }) =>
+  shellNavigate(href, { replace });
+
+type WebHostProps = Omit<Parameters<WebHostModule["ExpoWebHost"]>[0], "queryClient"> & {
+  cache: RefObject<WebCache | null>;
+};
+
+function LoadedWebHost({ host, cache, ...props }: WebHostProps & { host: WebHostModule }) {
+  const [client] = useState(() => {
+    cache.current ??= host.createWebQueryClient();
+    return cache.current;
+  });
+  return <host.ExpoWebHost {...props} queryClient={client} />;
+}
+
+/**
+ * The web host, loaded on first use only (NOH-140 step 4): the web shell and every web-only page
+ * stay out of the Expo route bundles. It follows Expo Router's location and hands every
+ * navigation back to it, so one history serves both, and it keeps one web cache per account.
+ * While it loads (usually already started for a web entry) the session spinner stays up. This
+ * is deliberately not a Suspense fallback: React would hold the reveal back for its 300 ms
+ * fallback throttle even after the chunk arrived. A failed load reaches the error boundary.
+ */
+function WebHost(props: WebHostProps) {
+  const [host, setHost] = useState(loadedWebHost);
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    if (host) return;
+    let current = true;
+    loadWebHost().then(
+      (loaded) => current && setHost(() => loaded),
+      (error: unknown) => current && setFailure(() => error),
+    );
+    return () => {
+      current = false;
+    };
+  }, [host]);
+  if (failure) throw failure;
+  return host ? <LoadedWebHost host={host} {...props} /> : <SessionChecking />;
+}
+
+/** The account's Expo cache when one is mounted above (signed in), else null. */
+function useOptionalQueryClient(): QueryClient | null {
+  return useContext(QueryClientContext) ?? null;
+}
+
+/**
+ * A location Expo does not own, rendered by the web host under Expo Router's history. Signed in,
+ * the web host's manager pane shows the same Expo conversation (and draft) as the shell's.
+ */
+export function WebFallback({
+  cache,
+  signedOut,
+}: {
+  cache: RefObject<WebCache | null>;
+  signedOut: () => void;
+}) {
+  const location = useShellLocation();
+  const pathname = location.pathname.replace(/\/+$/, "") || "/";
+  const mobileClient = useOptionalQueryClient();
+  const workspace = useMemo(
+    () => ({
+      // Expo routes render in the shell, never inside the web host.
+      owns: () => false,
+      pathname,
+      wrap: (_user: User, content: ReactNode) => content,
+      render: () => null,
+      manager: () =>
+        mobileClient ? (
+          <QueryClientProvider client={mobileClient}>
+            <ManagerConversation embedded />
+          </QueryClientProvider>
+        ) : null,
+      onSignedOut: signedOut,
+      enter: (href: string) => shellNavigate(href, { replace: true }),
+    }),
+    [pathname, mobileClient, signedOut],
+  );
+  return (
+    <WebHost
+      cache={cache}
+      workspace={workspace}
+      router={{ location: written(location), navigate }}
+    />
+  );
 }
 
 /**
  * Web components and renderer hooks that Expo routes still use read Expo's location through a
- * controlled router; their navigations go through Expo Router, or hand off to the web host.
+ * controlled router; their navigations go through Expo Router like every other.
  */
 function ShellRenderer({ children }: PropsWithChildren) {
-  const { pathname, search } = useShellLocation();
-  const navigate = useCallback((href: string, { replace }: { replace: boolean }) => {
-    if (!shellOwns(new URL(href, "https://nohmi.invalid"))) {
-      handOff(href, { push: !replace });
-      return;
-    }
-    const target = expoHref(href) as Href;
-    if (replace) router.replace(target);
-    else router.push(target);
-  }, []);
+  const location = useShellLocation();
   return (
-    <RendererContext location={`${pathname}${search}`} navigate={navigate}>
+    <RendererContext location={`${location.pathname}${location.search}`} navigate={navigate}>
       {children}
     </RendererContext>
   );
 }
 
-/** The signed-in account: its cache, theme, motion and frame. Keyed by account id. */
+/**
+ * The signed-in account: its cache, theme, manager pane and either the Expo frame or the web
+ * host. Keyed by account id, so the account's caches live exactly as long as it does, and moving
+ * between an Expo route and a web page keeps them.
+ */
 function ShellAccount({
   user,
+  mode,
   blocked,
   retry,
   notice,
+  cache,
+  signedOut,
   children,
 }: PropsWithChildren<{
   user: User;
+  mode: "app" | "web";
   blocked: boolean;
   retry: () => Promise<void>;
   notice: () => string | undefined;
+  cache: RefObject<WebCache | null>;
+  signedOut: () => void;
 }>) {
   useDocumentTheme(user.theme);
   useEffect(() => {
@@ -86,11 +184,17 @@ function ShellAccount({
   }, [notice]);
   return (
     <MobileDataProvider>
-      <WorkspaceMotion>
-        <ShellFrame>
-          <ShellRenderer>{children}</ShellRenderer>
-        </ShellFrame>
-      </WorkspaceMotion>
+      <ManagerPaneProvider>
+        {mode === "app" ? (
+          <WorkspaceMotion>
+            <ShellFrame>
+              <ShellRenderer>{children}</ShellRenderer>
+            </ShellFrame>
+          </WorkspaceMotion>
+        ) : (
+          <WebFallback cache={cache} signedOut={signedOut} />
+        )}
+      </ManagerPaneProvider>
       {blocked ? <AccountRecovery retry={retry} /> : null}
     </MobileDataProvider>
   );
@@ -107,6 +211,7 @@ function ShellGateView({
   blocked,
   setBlocked,
   notice,
+  cache,
   children,
 }: PropsWithChildren<{
   state: SessionState;
@@ -114,15 +219,26 @@ function ShellGateView({
   blocked: boolean;
   setBlocked: (blocked: boolean) => void;
   notice: () => string | undefined;
+  cache: RefObject<WebCache | null>;
 }>) {
   const location = useShellLocation();
   const gate = shellGate(state, location);
-  const target = gate.kind === "redirect" || gate.kind === "handoff" ? gate.href : undefined;
+  const target = gate.kind === "redirect" ? gate.href : undefined;
   useEffect(() => {
-    if (!target) return;
-    if (gate.kind === "handoff") handOff(target);
-    else router.replace(target as Href);
-  }, [gate.kind, target]);
+    if (target) router.replace(target as Href);
+  }, [target]);
+  // The web host decided the account ended (its own 401, or its sign-out): learn it here too.
+  const signedOut = useCallback(() => void session.restore().catch(() => {}), [session]);
+  const signedOutOnWeb = useRef(false);
+  useEffect(() => {
+    // Leaving a public web page (landing, registration) after signing in there: re-read the
+    // account so the shell opens it rather than asking the visitor to sign in again.
+    if (gate.kind === "web") signedOutOnWeb.current = state.status === "signedOut";
+    else if (signedOutOnWeb.current) {
+      signedOutOnWeb.current = false;
+      void session.restore().catch(() => {});
+    }
+  }, [gate.kind, state.status, session]);
   switch (gate.kind) {
     case "token":
       return (
@@ -144,13 +260,18 @@ function ShellGateView({
           <ShellSignIn />
         </>
       );
+    case "web":
     case "app":
+      if (state.status !== "signedIn") return <WebFallback cache={cache} signedOut={signedOut} />;
       return (
         <ShellAccount
-          key={gate.user.id}
-          user={gate.user}
+          key={state.user.id}
+          user={state.user}
+          mode={gate.kind}
           blocked={blocked}
           notice={notice}
+          cache={cache}
+          signedOut={signedOut}
           retry={async () => {
             await session.revalidate();
             setBlocked(false);
@@ -165,9 +286,10 @@ function ShellGateView({
 }
 
 /**
- * The Expo-native browser shell (NOH-140 steps 1–2): the session gates, document theme,
- * themed toaster and signed-out reset of the web shell, with the rail, app bar and dock drawn
- * in React Native Web. It renders Expo routes only; anything else is handed to the web host.
+ * The Expo-native browser shell (NOH-140): the session gates, document theme, themed toaster and
+ * signed-out reset of the web shell, with the rail, app bar, dock and docked manager drawn in
+ * React Native Web. Expo Router owns the history; a location Expo does not own renders in the web
+ * host, loaded on demand.
  */
 export function ExpoBrowserShell({
   entry,
@@ -175,15 +297,26 @@ export function ExpoBrowserShell({
 }: PropsWithChildren<{ entry?: ExpoDispatch | undefined }>) {
   const [state, setState] = useState<SessionState>({ status: "checking", user: null });
   const [blocked, setBlocked] = useState(false);
+  const cache = useRef<WebCache | null>(null);
+  const account = useRef<string | null>(null);
   const [session] = useState(() =>
     createBrowserSession({
       origin: browserApiOrigin(),
       onChange: (next) => {
-        // Leaving an account resets what it left behind: its manager draft and recovery state.
-        if (next.status === "signedOut") {
-          resetManagerDraft();
-          setBlocked(false);
+        // Leaving an account resets what it left behind: its manager draft, recovery state and
+        // the web host's cache, so another account never sees the previous one's web reads.
+        const owner = next.status === "signedIn" ? next.user.id : null;
+        if (next.status === "signedOut" || (owner !== null && owner !== account.current)) {
+          if (next.status === "signedOut") {
+            resetManagerDraft();
+            setBlocked(false);
+          }
+          if (account.current !== null || next.status === "signedOut") {
+            cache.current?.clear();
+            cache.current = null;
+          }
         }
+        if (next.status === "signedIn" || next.status === "signedOut") account.current = owner;
         setState(next);
       },
     }),
@@ -196,6 +329,8 @@ export function ExpoBrowserShell({
   });
   useEffect(() => {
     if (entry?.replace) router.replace(entry.href as Href);
+    // A web-only entry loads the web host while the session check runs.
+    if (entry && entry.owner !== "expo") void loadWebHost().catch(() => {});
   }, [entry]);
   useEffect(() => {
     // A failed check leaves the state `unavailable`, which shows account recovery.
@@ -224,6 +359,7 @@ export function ExpoBrowserShell({
           blocked={blocked}
           setBlocked={setBlocked}
           notice={notice}
+          cache={cache}
         >
           {children}
         </ShellGateView>

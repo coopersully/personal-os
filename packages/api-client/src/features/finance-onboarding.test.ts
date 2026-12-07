@@ -65,6 +65,7 @@ it("reads and confirms the guided setup draft through validated owner-free endpo
       flexibleMonthlyCents: null,
       basisMonths: 0,
       categories: [],
+      setAsides: [],
     },
   };
   const request = vi.fn().mockResolvedValueOnce({ draft });
@@ -104,6 +105,7 @@ it("adds a setup bill from a charge and validates the result", async () => {
       flexibleMonthlyCents: null,
       basisMonths: 0,
       categories: [],
+      setAsides: [],
     },
   };
   const bill = {

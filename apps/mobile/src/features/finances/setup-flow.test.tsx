@@ -210,6 +210,7 @@ const draft: FinanceSetupDraft = {
         flexibleMonthlyCents: 50_000,
       },
     ],
+    setAsides: [],
   },
 };
 const snapshot: FinanceOnboardingSnapshot = {
@@ -1603,5 +1604,136 @@ it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", a
     ),
   );
   await waitFor(() => expect(h.api.getFinanceMailAccounts.mock.calls.length).toBe(reads + 1));
+  expectNoInlineResult();
+});
+
+const withSetAside: FinanceSetupDraft = {
+  ...draft,
+  plan: {
+    ...draft.plan,
+    billsMonthlyCents: 134_000,
+    categories: [
+      ...draft.plan.categories,
+      { categoryId: id(23), name: "Dining", billsMonthlyCents: 0, flexibleMonthlyCents: 50_000 },
+    ],
+    setAsides: [
+      {
+        billId: id(30),
+        name: "Car insurance",
+        cadence: "yearly",
+        amountCents: 120_000,
+        nextDate: "2027-03-14",
+        monthlyCents: 10_000,
+        categoryId: null,
+      },
+    ],
+  },
+};
+
+it("sets yearly bills aside monthly and changes lines only by what the person asked to keep in mind", () => {
+  const numbers = { income: 433_333, bills: 134_000, flexible: 200_000, buffer: 99_333 };
+  const plain = budgetLines(withSetAside, numbers, []);
+  expect(plain?.lines.map(({ key, group, cents }) => ({ key, group, cents }))).toEqual([
+    { key: "Car insurance set-aside", group: "fixed", cents: 10_000 },
+    // The rest of the bills are spread as before; the set-aside isn't counted twice.
+    { key: "Housing", group: "fixed", cents: 120_000 },
+    { key: "Fitness bills", group: "fixed", cents: 4_000 },
+    { key: "Groceries", group: "flexible", cents: 100_000 },
+    { key: "Fitness", group: "flexible", cents: 50_000 },
+    { key: "Dining", group: "flexible", cents: 50_000 },
+  ]);
+  expect(plain?.lines[0]?.reason).toBe(
+    "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready.",
+  );
+  expect(plain?.lines[0]?.categoryId).toBeUndefined();
+  expect(plain?.buffer).toBe(99_333);
+  expect(plain?.bufferReason).toBe("What’s left after bills, spending and goals");
+
+  const noted = budgetLines(withSetAside, numbers, [], {
+    notes: ["I overspend on food delivery", " i forget yearly renewals ", "My income changes"],
+  });
+  expect(noted?.lines[0]?.reason).toBe(
+    "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
+  );
+  // Only delivery and dining lose 10%; it goes to the buffer, so the plan still balances.
+  expect(noted?.lines.find((line) => line.key === "Dining")).toMatchObject({
+    cents: 45_000,
+    reason:
+      "Your share of the flexible amount you set was $500.00. You said you overspend on food delivery, so this is 10% less; the rest goes to goals or the buffer.",
+  });
+  expect(noted?.lines.find((line) => line.key === "Groceries")?.cents).toBe(100_000);
+  expect(noted?.buffer).toBe(104_333);
+  expect(noted?.bufferReason).toBe(
+    "What’s left after bills, spending and goals. You said your income changes, so keep this as a cushion.",
+  );
+  // A note nohmi has no rule for changes nothing.
+  expect(budgetLines(withSetAside, numbers, [], { notes: ["Dining out is fine"] })).toEqual(plain);
+});
+
+it("paces goals from the month the budget starts", () => {
+  const trip = {
+    id: id(80),
+    name: "A big trip",
+    status: "active",
+    priority: "medium",
+    currentAmount: 0,
+    targetAmount: 3000,
+    deadline: "2027-09-01",
+    version: 1,
+  } as FinanceGoal;
+  const numbers = { income: 433_333, bills: 124_000, flexible: 150_000, buffer: 159_333 };
+  expect(budgetLines(draft, numbers, [trip])?.lines.at(-1)?.cents).toBe(33_334);
+  expect(budgetLines(draft, numbers, [trip], { start: "2027-01" })?.lines.at(-1)?.cents).toBe(
+    37_500,
+  );
+});
+
+it("suggests next month late in a month, lets the person pick, and starts the budget then", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...withSetAside, asOf: "2026-12-28" });
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({
+    draft: { ...withSetAside, asOf: "2026-12-28" },
+    profileVersion: 1,
+  });
+  h.api.createFinanceBudget.mockResolvedValue(result({ id: id(60), version: 1 }));
+  h.api.approveFinanceBudget.mockResolvedValue(result({ id: id(60), status: "active" }));
+  mount();
+  await screen.findByText("Draft");
+  press("Looks right, skip");
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("Your budget for January");
+  screen.getByText("December is almost over, so nohmi suggests starting in January.");
+  expect(screen.getByRole("radio", { name: "Next month, January" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  screen.getByText("Car insurance set-aside");
+  screen.getByText(
+    "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "This month, December" }));
+  await screen.findByText("Your budget for December");
+  fireEvent.click(screen.getByRole("radio", { name: "Next month, January" }));
+  await screen.findByText("Your budget for January");
+  press("Looks good");
+  await screen.findByText("What nohmi can track for you");
+  press("Approve budget");
+  await waitFor(() =>
+    expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        effectiveFrom: "2027-01",
+        allocations: expect.arrayContaining([
+          {
+            key: "Car insurance set-aside",
+            kind: "spending",
+            amount: 100,
+            description:
+              "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
+            group: "fixed",
+          },
+        ]),
+      }),
+    ),
+  );
   expectNoInlineResult();
 });

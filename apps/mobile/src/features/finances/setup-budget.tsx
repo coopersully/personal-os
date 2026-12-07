@@ -87,19 +87,46 @@ export function goalMonthlyCents(goal: FinanceGoal, asOf: string) {
   return Math.ceil(remaining / months);
 }
 
+/** Keep-in-mind answers from setup that change the budget, each by a rule its reason states. */
+export const budgetNotes = {
+  delivery: "I overspend on food delivery",
+  renewals: "I forget yearly renewals",
+  income: "My income changes",
+} as const;
+/** The share taken off delivery and dining when the person says they overspend there. */
+export const deliveryTrim = 0.1;
+const deliveryCategory = /\b(dining|restaurants?|food delivery|delivery|take-?out|fast food)\b/i;
+const said = (notes: readonly string[], note: string) =>
+  notes.some((value) => value.trim().toLowerCase() === note.toLowerCase());
+
+export type BudgetOptions = {
+  /** The month the budget starts, YYYY-MM; goals are paced from its first day. */
+  start?: string;
+  /** What the person asked nohmi to keep in mind. */
+  notes?: readonly string[];
+};
+
 /**
- * The budget's lines: bills as fixed lines and the flexible amount split by how the person spends
- * in each category, then goals funded in priority order from what's left. Whatever remains is the
- * buffer. Null when a non-zero total has no categorized spending to split it by.
+ * The budget's lines: yearly and quarterly bills as monthly set-asides, the other bills as fixed
+ * lines and the flexible amount split by how the person spends in each category, then goals funded
+ * in priority order from what's left. Whatever remains is the buffer. A keep-in-mind answer only
+ * changes a line by a stated rule, and the line's reason says so. Null when a non-zero total has
+ * no categorized spending to split it by.
  */
 export function budgetLines(
   draft: FinanceSetupDraft,
   numbers: PlanNumbers,
   goals: readonly FinanceGoal[],
+  { start, notes = [] }: BudgetOptions = {},
 ) {
   const rows = draft.plan.categories;
-  const bills = spread(
+  const setAsides = draft.plan.setAsides.filter((row) => row.monthlyCents > 0);
+  const setAsideCents = Math.min(
     numbers.bills,
+    setAsides.reduce((total, row) => total + row.monthlyCents, 0),
+  );
+  const bills = spread(
+    numbers.bills - setAsideCents,
     rows.map((row) => row.billsMonthlyCents),
   );
   const flexible = spread(
@@ -114,6 +141,21 @@ export function budgetLines(
       ? `Your average over ${basis} ${basis === 1 ? "month" : "months"}`
       : "Your share of the flexible amount you set";
   const lines: BudgetLine[] = [];
+  const renewals = said(notes, budgetNotes.renewals);
+  for (const row of setAsides)
+    lines.push({
+      key: `${row.name} set-aside`,
+      name: `${row.name} set-aside`,
+      group: "fixed",
+      cents: row.monthlyCents,
+      reason: [
+        `${formatMoney(row.amountCents / 100, currency)} ${row.cadence === "yearly" ? "a year" : "every 3 months"}${row.nextDate ? `, next due ${monthName(row.nextDate)}` : ""}. Set aside each month so it’s ready.`,
+        renewals ? "You said you forget yearly renewals." : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      ...(row.categoryId ? { categoryId: row.categoryId } : {}),
+    });
   rows.forEach((row, index) => {
     const cents = bills[index] ?? 0;
     if (cents > 0)
@@ -130,22 +172,30 @@ export function budgetLines(
         categoryId: row.categoryId,
       });
   });
+  const delivery = said(notes, budgetNotes.delivery);
+  let trimmed = 0;
   rows.forEach((row, index) => {
-    const cents = flexible[index] ?? 0;
-    if (cents > 0)
-      lines.push({
-        key: row.name,
-        name: row.name,
-        group: "flexible",
-        cents,
-        reason: flexibleReason,
-        categoryId: row.categoryId,
-      });
+    const average = flexible[index] ?? 0;
+    if (average <= 0) return;
+    const cut =
+      delivery && deliveryCategory.test(row.name) ? Math.round(average * deliveryTrim) : 0;
+    trimmed += cut;
+    lines.push({
+      key: row.name,
+      name: row.name,
+      group: "flexible",
+      cents: average - cut,
+      reason: cut
+        ? `${flexibleReason} was ${formatMoney(average / 100, currency)}. You said you overspend on food delivery, so this is ${Math.round(deliveryTrim * 100)}% less; the rest goes to goals or the buffer.`
+        : flexibleReason,
+      categoryId: row.categoryId,
+    });
   });
-  let left = numbers.buffer;
+  // What a keep-in-mind answer took off a line goes to goals first, then the buffer.
+  let left = numbers.buffer + trimmed;
   const funded = goals
     .flatMap((goal) => {
-      const need = goalMonthlyCents(goal, draft.asOf);
+      const need = goalMonthlyCents(goal, start ? `${start}-01` : draft.asOf);
       return need === null ? [] : [{ goal, need }];
     })
     .sort(
@@ -177,11 +227,20 @@ export function budgetLines(
     taken.add(key);
     line.key = key;
   }
-  return { lines, buffer: left };
+  const bufferReason = said(notes, budgetNotes.income)
+    ? "What’s left after bills, spending and goals. You said your income changes, so keep this as a cushion."
+    : defaultBufferReason;
+  return { lines, buffer: left, bufferReason };
 }
 
+const defaultBufferReason = "What’s left after bills, spending and goals";
+
 /** The budget allocations for these lines, each with its reason and group. */
-export function budgetAllocations(lines: readonly BudgetLine[], buffer: number) {
+export function budgetAllocations(
+  lines: readonly BudgetLine[],
+  buffer: number,
+  bufferReason: string = defaultBufferReason,
+) {
   return [
     ...lines.map((line) =>
       line.goalId
@@ -208,7 +267,7 @@ export function budgetAllocations(lines: readonly BudgetLine[], buffer: number) 
             key: "Buffer",
             kind: "buffer" as const,
             amount: buffer / 100,
-            description: "What’s left after bills, spending and goals",
+            description: bufferReason,
           },
         ]
       : []),
@@ -228,11 +287,15 @@ export function groupOf(allocation: FinanceBudgetAllocation): FinanceBudgetLineG
 export function versionLines(version: FinanceBudgetVersion) {
   const lines: BudgetLine[] = [];
   let buffer = 0;
+  let bufferReason = defaultBufferReason;
   for (const allocation of version.allocations) {
     const group = groupOf(allocation);
     const cents = Math.round(allocation.amount * 100);
-    if (!group) buffer += cents;
-    else
+    if (!group) {
+      buffer += cents;
+      if (allocation.kind === "buffer" && allocation.description)
+        bufferReason = allocation.description;
+    } else
       lines.push({
         key: allocation.key,
         name: allocation.key,
@@ -247,7 +310,7 @@ export function versionLines(version: FinanceBudgetVersion) {
           : {}),
       });
   }
-  return { lines, buffer };
+  return { lines, buffer, bufferReason };
 }
 
 const sum = (lines: readonly BudgetLine[]) => lines.reduce((total, line) => total + line.cents, 0);
@@ -287,10 +350,12 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
 export function BudgetGroups({
   lines,
   buffer,
+  bufferReason = defaultBufferReason,
   currency,
 }: {
   lines: readonly BudgetLine[];
   buffer: number;
+  bufferReason?: string;
   currency: string | null;
 }) {
   const money = (cents: number) => formatMoney(cents / 100, currency);
@@ -323,11 +388,7 @@ export function BudgetGroups({
       })}
       {buffer > 0 && (
         <Stack>
-          <Line
-            title="Buffer"
-            detail="What’s left after bills, spending and goals"
-            value={money(buffer)}
-          />
+          <Line title="Buffer" detail={bufferReason} value={money(buffer)} />
         </Stack>
       )}
     </>

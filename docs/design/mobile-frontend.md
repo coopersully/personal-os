@@ -869,7 +869,18 @@ ask, are:
    split by how the person spends in each category; resets monthly) and Goals (carry over). Each
    active goal with a date gets what it needs each month to reach its target, highest priority
    first, capped by what's left; the line's reason says when it's short. The rest is the buffer.
-   Every line carries its reason and group (`description`, `group` on the allocation). Without
+   Every line carries its reason and group (`description`, `group` on the allocation).
+   Start with: This month or Next month; in the last seven days of a month Next month is chosen and
+   the page says why (`financeSetupBudgetStart`). The budget's `effectiveFrom` is that month, and
+   goals are paced from its first day. Bills every 3 months or once a year become a Fixed
+   "<name> set-aside" line of a third or a twelfth of the bill, with the amount and next due month
+   as its reason (`plan.setAsides` on the draft); their charges are left out of category bills so
+   they aren't counted twice, and a set-aside with no recent charge has no category rather than a
+   guessed one. Keep-in-mind presets change lines only by a stated rule, named in the reason:
+   "I overspend on food delivery" takes 10% off flexible Dining, Restaurants, Delivery, Takeout or
+   Fast food lines and moves it to goals or the buffer; "I forget yearly renewals" is named on
+   set-aside lines; "My income changes" makes the buffer's reason a cushion. Other notes, and
+   anything written in, change nothing. Without
    steady pay or a full month of spending, when bills and spending exceed pay, or with no
    categorized spending to split by, Looks good stays disabled and the page says why. An existing
    budget is kept as it is.

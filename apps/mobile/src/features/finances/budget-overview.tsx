@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
+import { carriedRemaining, combineReads, useBudgetCarry } from "./budget-carry";
 import { budgetPace, categoryIcon, categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead, useMonthSpending } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
@@ -11,13 +12,23 @@ import { spendingMonth } from "./spending-math";
 import { Card, Copy, ReadState } from "./ui";
 
 /** Each track compares spending with that category's own limit, not the whole plan. */
-function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
+function CategoryProgress({
+  item,
+  carried,
+  fromMonth,
+}: {
+  item: FinanceBudgetStatus;
+  /** Dollars last month's close carried into this category; zero when it reset. */
+  carried: number;
+  fromMonth: string;
+}) {
   const t = useTheme();
-  const valid =
-    Number.isFinite(item.spent) && Number.isFinite(item.budget.limit) && item.budget.limit > 0;
-  const percent = valid ? Math.max(0, (item.spent / item.budget.limit) * 100) : 0;
+  const room = item.budget.limit + carried;
+  const remaining = carriedRemaining(item.budget.limit, carried, item.spent);
+  const valid = Number.isFinite(item.spent) && Number.isFinite(room) && room > 0;
+  const percent = valid ? Math.max(0, (item.spent / room) * 100) : 0;
   const { timezone } = useFinance();
-  const pace = budgetPace(item.spent, item.budget.limit, timezone);
+  const pace = budgetPace(item.spent, room, timezone);
   const over = pace === "over";
   const color = over ? t.destructive : pace === "high" ? t.warning : workspaceColor(t, "finances");
   return (
@@ -55,7 +66,7 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
             fontVariant: ["tabular-nums"],
           }}
         >
-          {formatMoney(Math.abs(item.remaining), "USD")} {over ? "over" : "left"}
+          {formatMoney(Math.abs(remaining), "USD")} {over ? "over" : "left"}
         </Text>
       </View>
       <View
@@ -66,7 +77,7 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
           max: 100,
           now: Math.min(100, Math.round(percent)),
           text: valid
-            ? `${formatMoney(item.spent, "USD")} of ${formatMoney(item.budget.limit, "USD")}; ${Math.round(percent)}% used${over ? "; over limit" : pace === "high" ? "; pacing high" : ""}`
+            ? `${formatMoney(item.spent, "USD")} of ${formatMoney(room, "USD")}; ${Math.round(percent)}% used${over ? "; over limit" : pace === "high" ? "; pacing high" : ""}`
             : "Spending unavailable",
         }}
         style={{ height: 10, borderRadius: 5, backgroundColor: t.line, overflow: "hidden" }}
@@ -81,9 +92,14 @@ function CategoryProgress({ item }: { item: FinanceBudgetStatus }) {
         />
       </View>
       <Text style={{ color: t.secondary, fontSize: 14, fontVariant: ["tabular-nums"] }}>
-        {formatMoney(item.spent, "USD")} of {formatMoney(item.budget.limit, "USD")}
+        {formatMoney(item.spent, "USD")} of {formatMoney(room, "USD")}
         {pace === "high" ? " · Pacing high" : ""}
       </Text>
+      {carried > 0 ? (
+        <Text style={{ color: t.secondary, fontSize: 13 }}>
+          Includes {formatMoney(carried, "USD")} carried over from {fromMonth}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -98,6 +114,7 @@ export function BudgetOverview() {
     (api) => api.getFinanceBudgetStatus(month),
     !!month,
   );
+  const carry = useBudgetCarry(month);
   const spending = useMonthSpending();
   const budget = plan.data?.data;
   const baseline = spending.data?.monthlyBudget;
@@ -215,9 +232,18 @@ export function BudgetOverview() {
         )}
       </ReadState>
       <View style={{ gap: spacing.lg, marginTop: spacing.sm }}>
-        <ReadState query={{ ...limits, configurationMissing: !timezone }}>
+        <ReadState
+          query={{ ...combineReads(limits, carry.reads), configurationMissing: !timezone }}
+        >
           {limits.data?.length ? (
-            limits.data.map((item) => <CategoryProgress key={item.budget.id} item={item} />)
+            limits.data.map((item) => (
+              <CategoryProgress
+                key={item.budget.id}
+                item={item}
+                carried={carry.carriedFor(item.budget.category)}
+                fromMonth={carry.fromMonth}
+              />
+            ))
           ) : (
             <Copy secondary>No category limits set for this month.</Copy>
           )}

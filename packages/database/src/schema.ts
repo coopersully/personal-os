@@ -3803,6 +3803,8 @@ export const financeBudgetAllocations = pgTable(
     description: text("description"),
     /** Which part of the budget the line belongs to; null for lines made before groups. */
     lineGroup: text("line_group").$type<"fixed" | "flexible" | "saving">(),
+    /** A monthly set-aside for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: boolean("set_aside").notNull().default(false),
     categoryId: uuid("category_id").references(() => financeCategories.id, {
       onDelete: "set null",
     }),
@@ -3822,6 +3824,10 @@ export const financeBudgetAllocations = pgTable(
     check(
       "finance_budget_allocations_line_group_check",
       sql`${table.lineGroup} IS NULL OR ${table.lineGroup} IN ('fixed', 'flexible', 'saving')`,
+    ),
+    check(
+      "finance_budget_allocations_set_aside_check",
+      sql`NOT ${table.setAside} OR ${table.kind} = 'spending'`,
     ),
   ],
 );
@@ -6037,6 +6043,16 @@ export const financesWorkspaceSettings = pgTable(
       .notNull()
       .default(true),
     financeSpendingPeriod: text("finance_spending_period").notNull().default("week"),
+    financeRolloverFlexible: text("finance_rollover_flexible").notNull().default("reset"),
+    financeRolloverGoals: text("finance_rollover_goals").notNull().default("carry_over"),
+    financeRolloverSetAsides: text("finance_rollover_set_asides").notNull().default("carry_over"),
+    financeRolloverLeftover: text("finance_rollover_leftover").notNull().default("savings"),
+    // No foreign key: a removed goal stays chosen and month close falls back to savings.
+    financeRolloverLeftoverGoalId: uuid("finance_rollover_leftover_goal_id"),
+    financeRolloverOverrun: text("finance_rollover_overrun")
+      .notNull()
+      .default("lowest_priority_first"),
+    financeCheckInDay: text("finance_check_in_day").notNull().default("sunday"),
   },
   (table) => [
     check("finances_workspace_settings_revision_check", sql`${table.revision} > 0`),
@@ -6067,6 +6083,22 @@ export const financesWorkspaceSettings = pgTable(
     check(
       "finances_transaction_group_check",
       sql`${table.financeTransactionGroup} IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')`,
+    ),
+    check(
+      "finances_rollover_modes_check",
+      sql`${table.financeRolloverFlexible} IN ('reset','carry_over') AND ${table.financeRolloverGoals} IN ('reset','carry_over') AND ${table.financeRolloverSetAsides} IN ('reset','carry_over')`,
+    ),
+    check(
+      "finances_rollover_leftover_check",
+      sql`${table.financeRolloverLeftover} IN ('savings','goal')`,
+    ),
+    check(
+      "finances_rollover_overrun_check",
+      sql`${table.financeRolloverOverrun} IN ('lowest_priority_first','protect_goals')`,
+    ),
+    check(
+      "finances_check_in_day_check",
+      sql`${table.financeCheckInDay} IN ('sunday','monday','tuesday','wednesday','thursday','friday','saturday')`,
     ),
   ],
 );

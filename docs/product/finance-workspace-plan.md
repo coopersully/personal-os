@@ -106,7 +106,44 @@ aggregates. A joint account is not authority to disclose another person's record
 
 Budget automation prepares proposals for human approval, including reallocations of existing
 resources. New borrowing, reserve withdrawals, increased assumed income, or reduced protected
-priorities must remain explicit in those proposals. Monthly rollovers and different budget modes remain later product work.
+priorities must remain explicit in those proposals. Different budget modes remain later product
+work.
+
+### Monthly rollover
+
+Target: each month closes by the person's own settings, and every screen promises only what that
+close does. The settings, with their defaults:
+
+- Flexible spending lines start fresh each month (option: carry over).
+- Goal lines and monthly set-asides for yearly or quarterly bills carry over (option: start
+  fresh). A set-aside is a spending line marked `setAside`, not a name pattern.
+- Anything else left over goes to savings, or to a goal the person picks. A picked goal that is
+  gone or no longer active falls back to savings, and the close says so.
+- When a month runs over, lines give way lowest priority first: the buffer, then flexible lines,
+  then goal lines from low to high priority. Fixed bills, set-asides, debt payments and savings
+  without a goal never give way. "Protect goals" keeps goal lines out of it. Nothing is borrowed
+  from next month: overrun left uncovered is reported as uncovered. Spending in a category no line
+  budgets counts as overrun, listed in the close as "Unbudgeted spending".
+- A weekly check-in day (default Sunday) starts the weekly budget pace.
+
+Spending for a close uses the same basis as "Spent this month": the person's share, pending charges
+counted, refunds subtracted.
+
+Shipped in NOH-256 (not yet released): the settings are Finance workspace preferences
+(`financeRollover*`, `financeCheckInDay`) on iPhone Settings › Finances and
+`update_finance_settings`. `projectFinanceRollover` in `packages/domain` closes one month;
+`GET /v1/finances/budget/rollover?month=YYYY-MM` rebuilds closes on each read from the approved
+budget of each month (up to 12 months back, from the earliest one) and observed spending, and
+reports what carried into this month. Carry-in is added to a category's remaining amount in
+budget status (`get_finance_budget_status`) and on the iPhone Budget card and category page, which
+say how much carried over and from which month. The monthly maintenance assessment reports the
+settings and carried amounts instead of `carryover: none`. Pace weeks start on the check-in day.
+Limits today: closes are recomputed, not stored, so a later recategorization changes an earlier
+close; carry matches a line by its goal, else by its key, and carry with no matching line gives
+way first and then joins the leftover; within one category, spending fills bills, then flexible
+lines, then set-asides. Leftover "to savings" and carry are budget accounting only: nohmi does not
+move money. The category limit view (`/v1/finances/budgets/status`, the iPhone Budget card's
+per-category rows) does not include carry-in.
 
 ## 3. Current state and the completion gap
 

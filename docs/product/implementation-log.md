@@ -1,5 +1,22 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Budget rollover settings (NOH-256, not merged)
+
+- Finance preferences gain rollover settings: flexible lines reset and goal lines and set-asides
+  carry over by default, leftover goes to savings or a chosen goal, overrun gives way lowest
+  priority first (or never touches goals), and a weekly check-in day (Sunday by default).
+  Migration `0173_finance_budget_rollover` adds the columns with CHECKs and an explicit
+  `set_aside` marker on budget allocations, which Finance setup and the MCP budget tools set.
+- `projectFinanceRollover` closes a month and accounts for every cent; the API rebuilds closes on
+  read from each month's approved budget and observed spending (pending counted, refunds
+  subtracted), at most 12 months back. `GET /v1/finances/budget/rollover` returns a close; carry-in
+  adds to a category's remaining amount in budget status; the monthly maintenance assessment
+  reports the settings and carried amounts. Pace weeks start on the check-in day.
+- iPhone Settings › Finances edits the settings with silent autosave and Sonner errors; Finance
+  setup's How it works page reads them. The per-category Budget card on iPhone does not show
+  carry-in yet. Verified with unit and PostgreSQL integration tests only; not observed in
+  production.
+
 ## 2026-11-27 — Local Expo workstation candidate
 
 [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)

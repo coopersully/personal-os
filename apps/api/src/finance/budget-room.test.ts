@@ -315,6 +315,25 @@ describe("Qualified category room", () => {
       estimatedUsableCents: -500,
     });
   });
+  it("adds money carried over from last month to what's left and says so", () => {
+    const input = fixture();
+    const before = projectFinanceBudgetRoom(input).revision;
+    input.carriedInByCategory = new Map([[id(4), 2500]]);
+    const room = projectFinanceBudgetRoom(input);
+    expect(room.categories[0]).toMatchObject({
+      budgetCents: 10000,
+      carriedInCents: 2500,
+      observedCents: 1000,
+      observedRemainingCents: 11500,
+    });
+    expect(room.revision).not.toBe(before);
+    expect(budgetRoomCommunication(room).optionalDetails[0]).toContain(
+      "including $25.00 carried over from last month",
+    );
+    // No carry keeps the revision earlier reads produced.
+    input.carriedInByCategory = new Map();
+    expect(projectFinanceBudgetRoom(input).revision).toBe(before);
+  });
   it("binds each actual producer revision and owner into the read snapshot", () => {
     const input = fixture();
     const old = projectFinanceBudgetRoom(input).revision;

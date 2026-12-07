@@ -25,6 +25,7 @@ import {
 } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
+import { carriedInByCategory, readFinanceBudgetRollover } from "./budget-rollover-service.js";
 import { type BudgetRoomSources, projectFinanceBudgetRoom } from "./budget-room.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinancePositionService } from "./position-service.js";
@@ -149,6 +150,10 @@ export async function readFinanceBudgetRoom(input: {
     tx,
     qualification,
     scoped.ledger,
+  );
+  // Last month's close by the person's rollover settings; carried money adds to what's left.
+  sources.carriedInByCategory = carriedInByCategory(
+    await readFinanceBudgetRollover({ db, tx, userId, asOf, accountIds: scope.accountIds }),
   );
   sources.position = await createFinancePositionService({ db, now }).readPosition(
     userId,

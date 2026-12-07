@@ -8,11 +8,13 @@ import type {
   FinanceProfileVersion,
   FinanceSetupDraft,
 } from "@personal-os/domain";
+import { workspacePreferenceSchemas } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { chargeGroups } from "./setup-add-bill";
+import { budgetRuleRows } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
@@ -69,6 +71,7 @@ const h = vi.hoisted(() => ({
     getFinanceMailAccounts: vi.fn(),
     scanFinanceMailAccounts: vi.fn(),
     answerFinanceMailAccount: vi.fn(),
+    getWorkspaceSettings: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -336,6 +339,11 @@ beforeEach(() => {
   h.api.saveFinanceOnboardingAnswers.mockResolvedValue(saved);
   h.api.completeFinanceOnboarding.mockResolvedValue(done);
   h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: false, finds: [] });
+  h.api.getWorkspaceSettings.mockResolvedValue({
+    workspace: "finances",
+    revision: 0,
+    preferences: workspacePreferenceSchemas.finances.parse({}),
+  });
 });
 afterEach(() => {
   cleanup();
@@ -399,7 +407,14 @@ it("accepts nohmi's draft as is and goes straight to the budget", async () => {
   await screen.findByText("Draft");
   press("Looks right, skip");
   await screen.findByText("How your budget works");
-  screen.getByText("Never borrows from next month.");
+  // The rules read the person's own rollover settings, here the defaults.
+  await screen.findByText("Starts fresh each month");
+  screen.getByText("What you’ve saved stays saved");
+  screen.getByText("Yearly and quarterly bills keep building");
+  screen.getByText("Goes to savings at month end");
+  screen.getByText("Sunday");
+  screen.getByText("Never borrows from next month. Bills and set-asides never cover an overspend.");
+  screen.getByText("Change any of these in Settings › Finances.");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
     idempotencyKey: expect.any(String),
     pay: [{ id: id(1), revision: 1, keep: true }],
@@ -1584,6 +1599,61 @@ const withSetAside: FinanceSetupDraft = {
   },
 };
 
+it("describes the rules by the person's own rollover settings", () => {
+  const trip = { ...knownGoal, id: id(77), name: "Trip", status: "active" as const };
+  const rows = budgetRuleRows(
+    workspacePreferenceSchemas.finances.parse({
+      financeRolloverFlexible: "carry_over",
+      financeRolloverGoals: "reset",
+      financeRolloverSetAsides: "reset",
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: trip.id,
+      financeRolloverOverrun: "protect_goals",
+      financeCheckInDay: "friday",
+    }),
+    [trip],
+  );
+  expect(rows.map(({ title, value }) => [title, value])).toEqual([
+    ["Flexible left over", "Carries over"],
+    ["Goals", "Reset"],
+    ["Set-asides", "Reset"],
+    ["Everything else left over", "Trip"],
+    ["If a month runs over", "Goals safe"],
+    ["Weekly check-in", "Friday"],
+  ]);
+  expect(rows[0]?.detail).toBe("Adds to the same line next month");
+  expect(rows[4]?.detail).toBe("Buffer, then flexible lines. Goals are never touched.");
+  // A goal that's gone falls back to savings and says so.
+  const gone = budgetRuleRows(
+    workspacePreferenceSchemas.finances.parse({
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: id(78),
+    }),
+    [trip],
+  )[3];
+  expect(gone).toEqual({
+    title: "Everything else left over",
+    detail: "Your goal is gone, so it goes to savings for now",
+    value: "Savings",
+  });
+});
+
+it("says when the rollover settings didn't load, with Sonner only", async () => {
+  h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
+  mount();
+  await screen.findByText("Draft");
+  press("Looks right, skip");
+  await screen.findByText("How your budget works");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Your rollover settings didn’t load",
+      expect.objectContaining({ id: "budget-rules" }),
+    ),
+  );
+  expect(screen.queryByText("Starts fresh each month")).toBeNull();
+  expectNoInlineResult();
+});
+
 it("sets yearly bills aside monthly and changes lines only by what the person asked to keep in mind", () => {
   const numbers = { income: 433_333, bills: 134_000, flexible: 200_000, buffer: 99_333 };
   const plain = budgetLines(withSetAside, numbers, []);
@@ -1684,6 +1754,7 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
             description:
               "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
             group: "fixed",
+            setAside: true,
           },
         ]),
       }),

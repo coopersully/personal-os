@@ -1517,6 +1517,7 @@ export * from "./finance/playbook.js";
 export * from "./finance/presentation.js";
 export * from "./finance/profile.js";
 export * from "./finance/reporting.js";
+export * from "./finance/rollover.js";
 export * from "./finance/workflow-contracts.js";
 
 export const createFinanceCategoryInputSchema = z.strictObject({

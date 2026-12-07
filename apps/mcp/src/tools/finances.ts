@@ -120,7 +120,17 @@ const line = {
   key: z.string().min(1),
 };
 const allocation = z.discriminatedUnion("kind", [
-  z.object({ ...line, categoryId: id, kind: z.literal("spending") }),
+  z.object({
+    ...line,
+    categoryId: id,
+    kind: z.literal("spending"),
+    setAside: z
+      .boolean()
+      .optional()
+      .describe(
+        "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+      ),
+  }),
   z.object({ ...line, accountId: id, kind: z.literal("debt") }),
   z.object({ ...line, goalId: id, kind: z.literal("goal") }),
   z.object({ ...line, goalId: id.optional(), kind: z.literal("savings") }),
@@ -888,7 +898,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice.",
+        "Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from last month under the owner's rollover settings; carried money is room on that line, not extra cash.",
       inputSchema: {},
       title: "Get Finance budget status",
     },

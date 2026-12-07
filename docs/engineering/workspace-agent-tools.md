@@ -3215,44 +3215,78 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "categoryId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
               },
-              "key": {
-                "type": "string",
-                "minLength": 1
-              },
               "kind": {
                 "type": "string",
                 "const": "spending"
+              },
+              "setAside": {
+                "description": "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+                "type": "boolean"
               }
             },
             "required": [
               "amount",
-              "categoryId",
               "key",
+              "categoryId",
               "kind"
             ]
           },
           {
             "type": "object",
             "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "accountId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "amount": {
-                "type": "number",
-                "minimum": 0
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3260,9 +3294,9 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
               }
             },
             "required": [
-              "accountId",
               "amount",
               "key",
+              "accountId",
               "kind"
             ]
           },
@@ -3273,15 +3307,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3290,8 +3339,8 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
             },
             "required": [
               "amount",
-              "goalId",
               "key",
+              "goalId",
               "kind"
             ]
           },
@@ -3302,15 +3351,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3329,6 +3393,21 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
               "amount": {
                 "type": "number",
                 "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
               },
               "key": {
                 "type": "string",
@@ -6545,7 +6624,7 @@ Read the exact qualified monthly Finance budget baseline or why qualification is
 
 ## get_finance_budget_pace
 
-Read budget pace for week, month, or year with actual spending and period boundaries. Requires finances:read.
+Read budget pace for week, month, or year with actual spending and period boundaries. A week starts on the owner's check-in day (financeCheckInDay in finance settings). Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -6703,7 +6782,7 @@ Read an exact preview available to this authorization. The owner can approve it 
 
 ## get_finance_budget_status
 
-Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice.
+Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from last month under the owner's rollover settings; carried money is room on that line, not extra cash.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -16283,44 +16362,78 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "categoryId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
               },
-              "key": {
-                "type": "string",
-                "minLength": 1
-              },
               "kind": {
                 "type": "string",
                 "const": "spending"
+              },
+              "setAside": {
+                "description": "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+                "type": "boolean"
               }
             },
             "required": [
               "amount",
-              "categoryId",
               "key",
+              "categoryId",
               "kind"
             ]
           },
           {
             "type": "object",
             "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "accountId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "amount": {
-                "type": "number",
-                "minimum": 0
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16328,9 +16441,9 @@ Create a balanced successor budget version after priorities or evidence change. 
               }
             },
             "required": [
-              "accountId",
               "amount",
               "key",
+              "accountId",
               "kind"
             ]
           },
@@ -16341,15 +16454,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16358,8 +16486,8 @@ Create a balanced successor budget version after priorities or evidence change. 
             },
             "required": [
               "amount",
-              "goalId",
               "key",
+              "goalId",
               "kind"
             ]
           },
@@ -16370,15 +16498,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16397,6 +16540,21 @@ Create a balanced successor budget version after priorities or evidence change. 
               "amount": {
                 "type": "number",
                 "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
               },
               "key": {
                 "type": "string",
@@ -20879,7 +21037,7 @@ Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-
 
 ## update_finance_settings
 
-Patch only supplied finances preferences using the observed expectedRevision. Omitted fields are retained; null and empty selections retain their documented meanings. Agents require finances:write, finances:execute and enabled review bypass.
+Patch only supplied finances preferences using the observed expectedRevision. Omitted fields are retained; null and empty selections retain their documented meanings. The financeRollover* fields decide how each month closes (what carries over, where leftover goes, which lines give way to an overrun) and financeCheckInDay starts pace weeks; change them only on the owner's instruction. Agents require finances:write, finances:execute and enabled review bypass.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write, finances:execute.
@@ -21015,6 +21173,65 @@ Patch only supplied finances preferences using the observed expectedRevision. Om
             {
               "type": "null"
             }
+          ]
+        },
+        "financeRolloverFlexible": {
+          "type": "string",
+          "enum": [
+            "reset",
+            "carry_over"
+          ]
+        },
+        "financeRolloverGoals": {
+          "type": "string",
+          "enum": [
+            "reset",
+            "carry_over"
+          ]
+        },
+        "financeRolloverSetAsides": {
+          "type": "string",
+          "enum": [
+            "reset",
+            "carry_over"
+          ]
+        },
+        "financeRolloverLeftover": {
+          "type": "string",
+          "enum": [
+            "savings",
+            "goal"
+          ]
+        },
+        "financeRolloverLeftoverGoalId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "financeRolloverOverrun": {
+          "type": "string",
+          "enum": [
+            "lowest_priority_first",
+            "protect_goals"
+          ]
+        },
+        "financeCheckInDay": {
+          "type": "string",
+          "enum": [
+            "sunday",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday"
           ]
         }
       },

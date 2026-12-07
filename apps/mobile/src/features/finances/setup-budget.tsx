@@ -4,13 +4,15 @@ import type {
   FinanceBudgetVersion,
   FinanceGoal,
   FinanceSetupDraft,
+  FinancesWorkspacePreferences,
 } from "@personal-os/domain";
 import { router } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Linking, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
+import { useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
 import {
   financeSetupAccent,
@@ -35,6 +37,8 @@ export type BudgetLine = {
   reason: string;
   categoryId?: string;
   goalId?: string;
+  /** A monthly set-aside for a yearly or quarterly bill. */
+  setAside?: boolean;
 };
 
 /** Monthly cents for the plan, or null when pay is unknown or does not cover it. */
@@ -147,6 +151,7 @@ export function budgetLines(
       key: `${row.name} set-aside`,
       name: `${row.name} set-aside`,
       group: "fixed",
+      setAside: true,
       cents: row.monthlyCents,
       reason: [
         `${formatMoney(row.amountCents / 100, currency)} ${row.cadence === "yearly" ? "a year" : "every 3 months"}${row.nextDate ? `, next due ${monthName(row.nextDate)}` : ""}. Set aside each month so it’s ready.`,
@@ -259,6 +264,7 @@ export function budgetAllocations(
             amount: line.cents / 100,
             description: line.reason,
             group: line.group,
+            ...(line.setAside ? { setAside: true } : {}),
           },
     ),
     ...(buffer > 0
@@ -305,6 +311,7 @@ export function versionLines(version: FinanceBudgetVersion) {
         ...(allocation.kind === "spending" && allocation.categoryId
           ? { categoryId: allocation.categoryId }
           : {}),
+        ...(allocation.kind === "spending" && allocation.setAside ? { setAside: true } : {}),
         ...((allocation.kind === "goal" || allocation.kind === "savings") && allocation.goalId
           ? { goalId: allocation.goalId }
           : {}),
@@ -327,8 +334,78 @@ function Kicker({ children }: { children: ReactNode }) {
   );
 }
 
-/** How the budget behaves. Every row is how nohmi budgets today; none is a setting yet. */
+/** The rules rows for the person's rollover settings, in the words setup shows them. */
+export function budgetRuleRows(
+  preferences: FinancesWorkspacePreferences,
+  goals: readonly FinanceGoal[] = [],
+) {
+  const carries = (mode: string) => mode === "carry_over";
+  const goal = goals.find(
+    (row) => row.id === preferences.financeRolloverLeftoverGoalId && row.status === "active",
+  );
+  const leftoverToGoal = preferences.financeRolloverLeftover === "goal";
+  const day = preferences.financeCheckInDay;
+  return [
+    {
+      title: "Flexible left over",
+      detail: carries(preferences.financeRolloverFlexible)
+        ? "Adds to the same line next month"
+        : "Starts fresh each month",
+      value: carries(preferences.financeRolloverFlexible) ? "Carries over" : "Resets",
+    },
+    {
+      title: "Goals",
+      detail: carries(preferences.financeRolloverGoals)
+        ? "What you’ve saved stays saved"
+        : "Unspent goal money joins the rest left over",
+      value: carries(preferences.financeRolloverGoals) ? "Carry over" : "Reset",
+    },
+    {
+      title: "Set-asides",
+      detail: carries(preferences.financeRolloverSetAsides)
+        ? "Yearly and quarterly bills keep building"
+        : "Start fresh each month",
+      value: carries(preferences.financeRolloverSetAsides) ? "Carry over" : "Reset",
+    },
+    {
+      title: "Everything else left over",
+      detail: leftoverToGoal
+        ? goal
+          ? "Goes to your goal at month end"
+          : "Your goal is gone, so it goes to savings for now"
+        : "Goes to savings at month end",
+      value: goal && leftoverToGoal ? goal.name : "Savings",
+    },
+    {
+      title: "If a month runs over",
+      detail:
+        preferences.financeRolloverOverrun === "protect_goals"
+          ? "Buffer, then flexible lines. Goals are never touched."
+          : "Buffer, then flexible lines, then goals from low to high priority",
+      value: preferences.financeRolloverOverrun === "protect_goals" ? "Goals safe" : "Lowest first",
+    },
+    {
+      title: "Weekly check-in",
+      detail: "Your weekly pace starts this day",
+      value: `${day.slice(0, 1).toUpperCase()}${day.slice(1)}`,
+    },
+  ];
+}
+
+/** How the budget behaves, from the person's own rollover settings. */
 export function BudgetRulesStep({ common, next }: { common: Common; next: () => void }) {
+  const settings = useFinanceRead(["workspace-settings"], (api) =>
+    api.getWorkspaceSettings("finances"),
+  );
+  const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
+  const { isError, refetch } = settings;
+  useEffect(() => {
+    if (!isError) return;
+    toast.error("Your rollover settings didn’t load", {
+      id: "budget-rules",
+      action: { label: "Try again", onClick: () => void refetch() },
+    });
+  }, [isError, refetch]);
   return (
     <Page {...common} title="How it works" next={next} nextLabel="Next">
       <Lead>How your budget works</Lead>
@@ -338,10 +415,14 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
           detail="Pay = fixed + flexible + saving. What’s left is your buffer."
           value="On"
         />
-        <Line title="Flexible left over" detail="Starts fresh each month" value="Resets" />
-        <Line title="Goals" detail="What you’ve saved stays saved" value="Carry over" />
+        {settings.data &&
+          budgetRuleRows(
+            settings.data.preferences,
+            goals.data?.outcome === "completed" ? goals.data.data : [],
+          ).map((row) => <Line key={row.title} {...row} />)}
       </Stack>
-      <Hint>Never borrows from next month.</Hint>
+      <Hint>Never borrows from next month. Bills and set-asides never cover an overspend.</Hint>
+      <Hint>Change any of these in Settings › Finances.</Hint>
     </Page>
   );
 }

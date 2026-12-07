@@ -11,6 +11,7 @@ import {
   financeRecurringObligations,
   financeReimbursementMatches,
   financeReimbursements,
+  financesWorkspaceSettings,
   financeTransactionAllocations,
   financeTransactionCoverage,
   financeTransactionRelationships,
@@ -951,5 +952,110 @@ describe.sequential("Canonical budget status category room", () => {
     expect(room.sources.positionRevision).toBeNull();
     expect(room.reasons).toContain("ledger_bound_exceeded");
     expect(room.categories[0]?.observedCents).toBeNull();
+  });
+  async function closedOctober(f: RoomFixture) {
+    const plan = required(
+      (
+        await database.db
+          .insert(financeBudgetPlans)
+          .values({ userId: f.owner.id, name: "October" })
+          .returning()
+      )[0],
+    );
+    const october = required(
+      (
+        await database.db
+          .insert(financeBudgetVersions)
+          .values({
+            userId: f.owner.id,
+            planId: plan.id,
+            version: 1,
+            effectiveFrom: "2026-10",
+            status: "retired",
+            approvedAt: new Date("2026-10-01T12:00:00Z"),
+            approvedByActorType: "user",
+            approvedByActorId: f.owner.id,
+            expectedResources: 10000,
+            allocatedTotal: 10000,
+            balanceDelta: 0,
+            resources: [{ key: "income", kind: "income", amount: 10000 }],
+            rationale: "Synthetic October budget",
+          })
+          .returning()
+      )[0],
+    );
+    await database.db.insert(financeBudgetAllocations).values([
+      {
+        userId: f.owner.id,
+        budgetVersionId: october.id,
+        allocationKey: "food",
+        kind: "spending",
+        lineGroup: "flexible",
+        categoryId: f.category.id,
+        amount: 6000,
+      },
+      {
+        userId: f.owner.id,
+        budgetVersionId: october.id,
+        allocationKey: "Buffer",
+        kind: "buffer",
+        amount: 4000,
+      },
+    ]);
+    await transaction(f, { amount: 2500, transactionDate: "2026-10-15" });
+    await transaction(f, { amount: 1000, transactionDate: "2026-11-01" });
+    return october;
+  }
+  it("closes last month by the owner's rollover settings and carries into this month's room", async () => {
+    const f = await qualifiedFixture();
+    const october = await closedOctober(f);
+    const service = createProfileBudgetService({ db: database.db, now: () => now });
+    // Defaults: flexible lines start fresh, so October's unspent food goes to savings.
+    const reset = await service.getFinanceBudgetRollover(f.owner.id);
+    expect(reset.month).toBe("2026-10");
+    expect(reset.settings.flexible).toBe("reset");
+    expect(reset.close).toMatchObject({
+      state: "closed",
+      budget: { id: october.id, version: 1 },
+      close: {
+        uncoveredCents: 0,
+        carryOutCents: 0,
+        leftover: { destination: "savings", cents: 7500, fellBack: false },
+      },
+    });
+    expect(reset.carriedIntoCurrent.lines).toEqual([]);
+    expect((await readRoom(f)).categories[0]).toMatchObject({
+      carriedInCents: 0,
+      observedCents: 1000,
+      observedRemainingCents: 9000,
+    });
+
+    await database.db.insert(financesWorkspaceSettings).values({
+      userId: f.owner.id,
+      revision: 1,
+      financeRolloverFlexible: "carry_over",
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: crypto.randomUUID(),
+    });
+    const carried = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
+    expect(carried.close?.close).toMatchObject({
+      carryOutCents: 3500,
+      // The chosen goal doesn't exist, so leftover went to savings and says so.
+      leftover: { destination: "savings", goalId: null, cents: 4000, fellBack: true },
+    });
+    expect(carried.carriedIntoCurrent).toMatchObject({
+      budget: { id: f.budget.id },
+      lines: [{ key: "food", lineClass: "flexible", categoryId: f.category.id, cents: 3500 }],
+      unplacedCents: 0,
+    });
+    expect((await readRoom(f)).categories[0]).toMatchObject({
+      budgetCents: 10000,
+      carriedInCents: 3500,
+      observedCents: 1000,
+      observedRemainingCents: 12500,
+    });
+    await expect(service.getFinanceBudgetRollover(f.owner.id, "2026-11")).rejects.toMatchObject({
+      code: "invalid_request",
+    });
   });
 });

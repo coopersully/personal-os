@@ -113,6 +113,7 @@ const h = vi.hoisted(() => ({
     executeFinanceReviewBatch: vi.fn(),
     getFinanceContextualQuestion: vi.fn(),
     getFinanceBudgetStatus: vi.fn().mockResolvedValue([]),
+    getFinanceBudgetRollover: vi.fn(),
     getFinanceConversationReadiness: vi.fn().mockResolvedValue({ canSend: true }),
     sendFinanceConversationMessage: vi.fn().mockResolvedValue({ id: "sent" }),
     listFinanceGoals: vi.fn(),
@@ -368,6 +369,7 @@ beforeEach(() => {
   h.api.listDecisionDeferrals.mockImplementation(async () => ({ date: date(), deferred: [] }));
   h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], total: 0, nextCursor: null });
   h.api.getFinanceBudgetStatus.mockResolvedValue([]);
+  h.api.getFinanceBudgetRollover.mockResolvedValue(rolloverRead("2026-11", []));
   h.owner = "owner-a";
   h.timezone = "America/New_York";
   h.params = { id: "transaction-1" };
@@ -1571,6 +1573,22 @@ it.each([
   expect(screen.getByText("Partial total")).toBeTruthy();
 });
 
+function rolloverRead(
+  currentMonth: string,
+  lines: { key: string; categoryId: string; lineClass: string; cents: number }[],
+) {
+  return {
+    currentMonth,
+    month: "2026-10",
+    close: null,
+    months: [],
+    carriedIntoCurrent: {
+      budget: null,
+      unplacedCents: 0,
+      lines: lines.map((line) => ({ ...line, identity: `line:${line.key}`, goalId: null })),
+    },
+  };
+}
 const categoryBudget = {
   id: "budget-1",
   category: "Groceries",
@@ -3452,6 +3470,71 @@ it("marks high-paced categories and preserves invalid legacy limits for correcti
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("adds carried-over money to a carried line and leaves a reset line at its limit", async () => {
+  vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
+  try {
+    h.api.getFinanceBudgetRollover.mockResolvedValue(
+      rolloverRead("2026-11", [
+        { key: "groceries", categoryId: "cat-groceries", lineClass: "flexible", cents: 2500 },
+      ]),
+    );
+    h.api.getFinanceCategories.mockResolvedValue([
+      { id: "cat-groceries", name: "Groceries" },
+      { id: "cat-dining", name: "Dining" },
+    ]);
+    h.api.getFinanceBudgetStatus.mockResolvedValue([
+      { budget: categoryBudget, spent: 100, remaining: 500 },
+      {
+        budget: { ...categoryBudget, id: "dining", category: "Dining", limit: 200 },
+        spent: 50,
+        remaining: 150,
+      },
+    ]);
+    mount(<FinancePlanScreen />);
+    expect(await screen.findByText("$525.00 left")).toBeTruthy();
+    expect(screen.getByText("$100.00 of $625.00")).toBeTruthy();
+    expect(screen.getByText("Includes $25.00 carried over from October")).toBeTruthy();
+    expect(screen.getByText("$150.00 left")).toBeTruthy();
+    expect(screen.getByText("$50.00 of $200.00")).toBeTruthy();
+    expect(screen.getAllByText(/carried over/)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("states a category's carried-over room on its budget page", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetRollover.mockResolvedValue(
+    rolloverRead("2026-11", [
+      { key: "groceries", categoryId: "cat-groceries", lineClass: "flexible", cents: 2500 },
+    ]),
+  );
+  h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-groceries", name: "Groceries" }]);
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  expect(
+    await screen.findByText("$583.00 left · includes $25.00 carried over from October"),
+  ).toBeTruthy();
+});
+
+it("shows no carry on a budget page for a category that reset", async () => {
+  h.params = { id: categoryBudget.id, month: categoryBudget.month };
+  h.api.getFinanceBudgetRollover.mockResolvedValue(
+    rolloverRead("2026-11", [
+      { key: "dining", categoryId: "cat-dining", lineClass: "flexible", cents: 2500 },
+    ]),
+  );
+  h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-dining", name: "Dining" }]);
+  h.api.getFinanceBudgetStatus.mockResolvedValue([
+    { budget: categoryBudget, spent: 42, remaining: 558 },
+  ]);
+  mount(<BudgetCategoryRoute />);
+  await screen.findByText("Monthly limit");
+  expect(screen.queryByText(/carried over/)).toBeNull();
 });
 
 it("does not submit a budget write if its screen closes while checking the current revision", async () => {

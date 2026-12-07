@@ -10,6 +10,7 @@ import {
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAttentionSnapshotSchema,
+  financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
   financeBudgetStartPreviewSchema,
   financeConversationAgentCardInputSchema,
@@ -249,6 +250,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
+          io: "input",
+        }),
         ConfirmFinanceOpeningStatement: z.toJSONSchema(confirmFinanceOpeningStatementInputSchema, {
           io: "input",
         }),
@@ -550,6 +554,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           200,
           true,
         ),
+      },
+      "/v1/finances/budget/rollover": {
+        get: {
+          ...workspaceOperation(
+            "A closed month by the owner's rollover settings: each line's carry, overrun coverage in give-way order, uncovered overrun (never borrowed from next month), the leftover destination and what carried into this month",
+            "FinanceBudgetRollover",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
       },
       "/v1/finances/opening-position": {
         get: {

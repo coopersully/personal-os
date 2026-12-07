@@ -14,7 +14,13 @@ const h = vi.hoisted(() => ({
   fail: false,
   error: vi.fn(),
 }));
-vi.mock("expo-constants", () => ({ default: { get expoConfig() { return { ios: h.ios }; } } }));
+vi.mock("expo-constants", () => ({
+  default: {
+    get expoConfig() {
+      return { ios: h.ios };
+    },
+  },
+}));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("../tasks/ui", () => ({ Section: () => null, ToggleRow: () => null }));
 vi.mock("@bacons/apple-targets", () => ({

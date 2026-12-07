@@ -141,10 +141,17 @@ function contentDraft(kind: Kind, draft: Record<string, string>, original?: Memo
   if (kind === "fact" || kind === "preference") {
     const type = draft.valueType ?? "string";
     const raw = draft.value ?? "";
+    // Only whole-number text converts: Number("1.0000000000000001") is 1, which would hide the
+    // fraction from the schema. Anything else stays text, which the integer schema rejects.
+    const whole = raw.trim();
     value.value = {
       type,
       value:
-        type === "integer" && raw.trim() ? Number(raw) : type === "boolean" ? raw !== "false" : raw,
+        type === "integer" && /^-?\d+$/.test(whole)
+          ? Number(whole)
+          : type === "boolean"
+            ? raw !== "false"
+            : raw,
     };
   }
   if (kind === "decision" || kind === "inference")

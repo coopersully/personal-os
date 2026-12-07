@@ -161,3 +161,23 @@ it("flags a value that does not match its type", () => {
   expect(screen.getByLabelText("Value", { exact: true })).toHaveAttribute("aria-invalid", "true");
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("rejects a fractional whole number that rounds to an integer", () => {
+  const { onSave, save, fill } = setup();
+  fill("Fact", "age");
+  fill("Value type", "integer");
+  fill("Value", "1.0000000000000001");
+  fill("Tags", "profile");
+  save();
+  expect(screen.getByLabelText("Value", { exact: true })).toHaveAttribute("aria-invalid", "true");
+  expect(onSave).not.toHaveBeenCalled();
+  fill("Value", " -3 ");
+  save();
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      content: expect.objectContaining({
+        value: expect.objectContaining({ value: { type: "integer", value: -3 } }),
+      }),
+    }),
+  );
+});

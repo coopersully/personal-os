@@ -2074,6 +2074,66 @@ it("offers no resolution from a live memory whose proposal is in Trash", async (
   expect(within(panel).queryByRole("button", { name: "Keep mine" })).not.toBeInTheDocument();
 });
 
+it("offers only Keep mine when the proposal's target was superseded", async () => {
+  const mine: KnowledgeRecord = {
+    ...record,
+    status: "superseded",
+    supersededBy: linkedId,
+    conflictRecordIds: [proposalId],
+  };
+  const proposal: KnowledgeRecord = {
+    ...record,
+    id: proposalId,
+    revision: 1,
+    status: "proposed",
+    content: preference("detailed"),
+    proposalTargetId: id,
+    conflictRecordIds: [id],
+  };
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([proposal]));
+  vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) =>
+    requested === proposalId ? proposal : mine,
+  );
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Agent proposal/ }));
+  const detail = await screen.findByRole("dialog", { name: "Communication style" });
+  const panel = await within(detail).findByRole("region", { name: "Conflict" });
+  expect(await within(panel).findByRole("button", { name: "Keep mine" })).toBeEnabled();
+  for (const name of ["Take the agent's", "Edit and keep mine"])
+    expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+});
+
+it("hides the other memory and its resolution when a refresh loses access to it", async () => {
+  const mine: KnowledgeRecord = { ...record, conflictRecordIds: [proposalId] };
+  const proposal: KnowledgeRecord = {
+    ...record,
+    id: proposalId,
+    revision: 1,
+    status: "proposed",
+    content: preference("detailed"),
+    proposalTargetId: id,
+    conflictRecordIds: [id],
+  };
+  let mineReadable = true;
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([proposal]));
+  vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) => {
+    if (requested === proposalId) return proposal;
+    if (mineReadable) return mine;
+    throw new ApiClientError({ status: 404, code: "not_found", message: "Gone" });
+  });
+  const { client } = mount();
+  fireEvent.click(await screen.findByRole("button", { name: /Agent proposal/ }));
+  const detail = await screen.findByRole("dialog", { name: "Communication style" });
+  const panel = await within(detail).findByRole("region", { name: "Conflict" });
+  expect(await within(panel).findByText("concise")).toBeVisible();
+  mineReadable = false;
+  await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+  await waitFor(() => expect(within(panel).queryByText("concise")).not.toBeInTheDocument());
+  for (const name of ["Keep mine", "Take the agent's", "Edit and keep mine"])
+    expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+  expect(within(panel).getByRole("button", { name: "Open conflicting memory 1" })).toBeVisible();
+});
+
 it("always lets the person turn Core off, except on a disputed memory", async () => {
   const sensitiveCore = { ...record, core: true, sensitivity: "sensitive" as const };
   vi.mocked(api.getKnowledge).mockResolvedValue(sensitiveCore);

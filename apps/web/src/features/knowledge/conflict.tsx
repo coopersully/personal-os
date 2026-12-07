@@ -4,7 +4,7 @@ import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { type MemoryActions, readableMemory } from "./actions";
+import { type MemoryActions, memoryErrorStatus, readableMemory } from "./actions";
 import {
   memoryAuthor,
   memoryContent,
@@ -78,7 +78,9 @@ export function ConflictPanel({
       <h3 className="font-medium">Conflict</h3>
       {record.conflictRecordIds.map((id, index) => {
         const query = others[index];
-        const other = query?.data;
+        // A refresh that loses access keeps TanStack's earlier data: never show it, or act on it.
+        const accessLost = [401, 403, 404].includes(memoryErrorStatus(query?.error) ?? 0);
+        const other = accessLost ? undefined : query?.data;
         const proposal = !other
           ? null
           : proposes(record, other)
@@ -89,6 +91,9 @@ export function ConflictPanel({
         const mine = proposal === record ? other : record;
         // A comparison still showing the previous read waits for the refreshed one.
         const settled = !query?.isPlaceholderData;
+        // A superseded memory can still be kept, which retires the proposal, but it can no
+        // longer take the agent's content or be edited.
+        const replaceable = mine?.status !== "superseded";
         return (
           <div key={id} className="flex flex-col gap-2">
             {query ? <QueryFeedback query={query} title="Couldn’t load the other memory." /> : null}
@@ -108,22 +113,26 @@ export function ConflictPanel({
                     >
                       Keep mine
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={actions.busy}
-                      onClick={() => resolve(proposal, mine, "proposed")}
-                    >
-                      Take the agent's
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={actions.busy}
-                      onClick={() => editMine(proposal, mine)}
-                    >
-                      Edit and keep mine
-                    </Button>
+                    {replaceable ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={actions.busy}
+                          onClick={() => resolve(proposal, mine, "proposed")}
+                        >
+                          Take the agent's
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={actions.busy}
+                          onClick={() => editMine(proposal, mine)}
+                        >
+                          Edit and keep mine
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 ) : null}
               </>

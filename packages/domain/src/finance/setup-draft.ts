@@ -241,6 +241,8 @@ export interface FinanceSetupDraftInput {
     kind: "bill" | "savings" | "subscription";
     cadence: z.infer<typeof financeSetupBillCadenceSchema>;
     expectedAmountCents: number;
+    /** How far a charge may differ from the expected amount and still be this bill. */
+    amountToleranceCents?: number;
     nextExpectedDate: string | null;
     status: "active" | "cancelled" | "needs_review" | "paused";
   }[];
@@ -511,10 +513,21 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,
   );
-  const billMerchantIds = new Set(
-    keptObligations.map((row) => row.merchantId).filter((id): id is string => id !== null),
-  );
-  const billMerchants = new Set(keptObligations.map((row) => merchantKey(row.merchant)));
+  // A charge is a bill payment only when it is near the bill's amount. A merchant also used for
+  // everyday spending (Amazon, Venmo) keeps its other charges in flexible spending.
+  const billAmounts = new Map<string, { expected: number; tolerance: number }[]>();
+  for (const row of keptObligations) {
+    const amount = {
+      expected: row.expectedAmountCents,
+      tolerance:
+        row.amountToleranceCents ?? Math.max(300, Math.round(row.expectedAmountCents * 0.08)),
+    };
+    for (const key of [
+      row.merchantId ? `id:${row.merchantId}` : null,
+      `name:${merchantKey(row.merchant)}`,
+    ])
+      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), amount]);
+  }
   const currentMonth = monthStart(input.asOf);
   const earliest = input.expenses.map((row) => row.date).sort()[0];
   const fullMonths: string[] = [];
@@ -525,8 +538,10 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       fullMonths.push(start);
     }
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
-    Boolean(row.merchantId && billMerchantIds.has(row.merchantId)) ||
-    billMerchants.has(merchantKey(row.merchant));
+    [
+      ...(row.merchantId ? (billAmounts.get(`id:${row.merchantId}`) ?? []) : []),
+      ...(billAmounts.get(`name:${merchantKey(row.merchant)}`) ?? []),
+    ].some((bill) => Math.abs(row.amountCents - bill.expected) <= bill.tolerance);
   const basis = input.expenses.filter(
     (row) => !row.notSpending && fullMonths.includes(monthStart(row.date)),
   );

@@ -914,6 +914,7 @@ it("finds a budget made with Claude on return and approves that one", async () =
     status: "proposed",
     profileVersionId: id(8),
     createdByActorType: "agent",
+    effectiveFrom: "2026-12",
     createdAt: "2026-12-06T21:12:00.000Z",
     allocations: [
       { key: "Rent", kind: "spending", categoryId: id(20), amount: 1200, group: "fixed" },
@@ -955,6 +956,7 @@ it("continues a budget made with Claude without making another", async () => {
       status: "proposed",
       profileVersionId: id(8),
       createdByActorType: "agent",
+      effectiveFrom: "2026-12",
       createdAt: "2026-12-06T21:12:00.000Z",
       allocations: [
         { key: "Rent", kind: "spending", categoryId: id(20), amount: 1200, group: "fixed" },
@@ -974,6 +976,7 @@ it("continues a budget made with Claude without making another", async () => {
   await screen.findByText("It looks like you already made a budget. Continue?");
   press("Continue");
   await screen.findByText("What nohmi can track for you");
+  screen.getByText("Approving makes this your budget from December. Change it any time from Plan.");
   screen.getByText("Rent");
   screen.getByText("Has no category, so nohmi can’t follow it from bank data");
   press("Approve budget");
@@ -988,6 +991,30 @@ it("continues a budget made with Claude without making another", async () => {
   });
   expect(h.success).toHaveBeenCalledWith("Your budget is approved", { id: "feedback" });
   expectNoInlineResult();
+});
+
+it("ignores an agent's proposal for another month", async () => {
+  h.api.getFinanceBudget.mockResolvedValue(
+    result({
+      id: id(61),
+      version: 1,
+      status: "proposed",
+      profileVersionId: id(8),
+      createdByActorType: "agent",
+      effectiveFrom: "2026-10",
+      createdAt: "2026-10-02T09:00:00.000Z",
+      allocations: [
+        { key: "Rent", kind: "spending", categoryId: id(20), amount: 1200, group: "fixed" },
+      ],
+    }),
+  );
+  mount();
+  await screen.findByText("Draft");
+  press("Looks right, skip");
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("Your budget for December");
+  expect(screen.queryByText("It looks like you already made a budget. Continue?")).toBeNull();
 });
 
 it("won't approve a budget it can't split into categories", async () => {

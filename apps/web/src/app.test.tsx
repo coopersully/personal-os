@@ -3594,7 +3594,7 @@ describe("Personal OS web app", () => {
       name: "Account utility navigation",
     });
     expect(within(sidebar).queryByRole("link", { name: "Invitations" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Invitations" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open People & invitations" })).toBeInTheDocument();
     view.unmount();
 
     Object.defineProperty(window, "matchMedia", {
@@ -10849,12 +10849,18 @@ describe("Personal OS web app", () => {
     ]);
     const browser = userEvent.setup();
     setup("/settings?page=security&subpage=invitations");
-    const row = within(await screen.findByRole("group", { name: /Jamie/ }));
+    expect(await screen.findByRole("table", { name: "People" })).toBeInTheDocument();
+    await browser.click(screen.getByRole("button", { name: "Manage Jamie" }));
+    const row = within(await screen.findByRole("dialog", { name: "Jamie" }));
     await browser.click(row.getByRole("button", { name: "Make admin" }));
+    const confirmation = within(
+      await screen.findByRole("dialog", { name: "Make Jamie an admin?" }),
+    );
+    await browser.click(confirmation.getByRole("button", { name: "Make admin" }));
     await waitFor(() =>
       expect(mocks.changeManagedUser).toHaveBeenCalledWith(secondId, { kind: "promote" }),
     );
-    await browser.click(row.getByRole("checkbox", { name: "finances" }));
+    await browser.click(row.getByRole("switch", { name: "Finances" }));
     await waitFor(() =>
       expect(mocks.changeManagedUser).toHaveBeenCalledWith(secondId, {
         kind: "visibility",
@@ -10911,6 +10917,7 @@ describe("Personal OS web app", () => {
     const browser = userEvent.setup();
     setup("/settings?page=security&subpage=invitations");
 
+    await browser.click(await screen.findByRole("tab", { name: "Invitations" }));
     expect(
       await screen.findByRole("heading", { name: "Invitations", level: 2 }),
     ).toBeInTheDocument();
@@ -10918,18 +10925,16 @@ describe("Personal OS web app", () => {
     expect(screen.getByText(/Redeemed/)).toBeInTheDocument();
     expect(screen.getByText("Expires in 14 days")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "New invitation" }));
-    await browser.type(screen.getByLabelText("Friend’s email (optional)"), "friend@example.com");
+    await browser.type(screen.getByLabelText("Recipient email (optional)"), "friend@example.com");
     await browser.click(screen.getByLabelText("Expires after"));
     await browser.click(await screen.findByRole("menuitemradio", { name: "30 days" }));
     await browser.click(screen.getByRole("button", { name: "Create invitation" }));
-    expect(await screen.findByText("Invitation ready")).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "Invitation code" })).toBeInTheDocument();
     expect(mocks.createInvitation).toHaveBeenCalledWith({
       email: "friend@example.com",
       expiresInDays: 30,
     });
-    await browser.click(
-      screen.getByRole("button", { name: "Email invitation to friend@example.com" }),
-    );
+    await browser.click(screen.getByRole("button", { name: "Email invitation" }));
     expect(mocks.sendInvitation).toHaveBeenCalledWith("invite-code");
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
     await browser.click(screen.getByRole("button", { name: "Copy code" }));
@@ -10942,6 +10947,7 @@ describe("Personal OS web app", () => {
     mocks.listInvitations.mockRejectedValueOnce(new Error("Invitations unavailable"));
     const invitationError = vi.spyOn(toast, "error");
     const unavailable = setup("/settings?page=security&subpage=invitations");
+    await browser.click(await screen.findByRole("tab", { name: "Invitations" }));
     try {
       await recoverRead();
       expect(
@@ -10964,6 +10970,7 @@ describe("Personal OS web app", () => {
         }),
     );
     const createFailure = setup("/settings?page=security&subpage=invitations");
+    await browser.click(await screen.findByRole("tab", { name: "Invitations" }));
     await browser.click(await screen.findByRole("button", { name: "New invitation" }));
     await browser.click(await screen.findByRole("button", { name: "Create invitation" }));
     expect(screen.getByRole("button", { name: "Creating invitation…" })).toBeDisabled();

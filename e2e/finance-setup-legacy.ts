@@ -54,7 +54,9 @@ export async function prepareFinanceLegacyMigrationFixture(
         generalSetupOnly: persona.generalSetupOnly,
       })) {
         // This writer runs against the archived schema before current user columns exist.
-        const { rows: [owner] } = await database.pool.query<{id:string}>(
+        const {
+          rows: [owner],
+        } = await database.pool.query<{ id: string }>(
           `insert into users (email, password_hash, display_name, planning_timezone,
              setup_status, setup_current_step, setup_selected_workspaces, setup_completed_at)
            values ($1, $2, $3, 'America/New_York', 'complete', 'ready', '["tasks"]'::jsonb, now())

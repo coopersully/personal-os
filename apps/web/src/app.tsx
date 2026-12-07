@@ -1,5 +1,7 @@
 import { ConnectedAccount } from "@/components/connected-account";
+import { type DataColumn, DataTable } from "@/components/data-table";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DemoDecisions } from "@/features/reviews/demo-decisions";
 import { settingsPath } from "@/features/settings/settings-routes";
 import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
@@ -227,9 +229,7 @@ import { SidebarItemMeta } from "@/components/sidebar-item-meta";
 import { TodayWorkspaceIcon, todayWeatherIcon } from "@/components/today-workspace-icon";
 import {
   Alert as ShadcnAlert,
-  AlertAction as ShadcnAlertAction,
   AlertDescription as ShadcnAlertDescription,
-  AlertTitle as ShadcnAlertTitle,
 } from "@/components/ui/alert";
 import { Badge as ShadcnBadge } from "@/components/ui/badge";
 import { Button as ShadcnButton } from "@/components/ui/button";
@@ -1789,6 +1789,7 @@ function AuthenticatedApp({ user }: { user: User }) {
         </WorkspaceLayout>
         {!isMessageView && shellPathname !== "/finances/chat" && (
           <AgentChatPane
+            preferOverlay={sectionOwner === "settings" && activeSettingsSection === "invitations"}
             workspace={sectionOwner}
             triggerTarget={chatTriggerTarget}
             content={
@@ -6122,7 +6123,7 @@ const secondarySettings: Array<{
   { icon: PlugIcon, id: "agent-connections", label: "Connected Agents", parent: "connections" },
   { icon: ShieldCheckIcon, id: "workspace-access", label: "Workspace Access", parent: "security" },
   { icon: LockIcon, id: "sessions", label: "Signed-In Devices", parent: "security" },
-  { icon: UserIcon, id: "invitations", label: "Invitations", parent: "security" },
+  { icon: UserIcon, id: "invitations", label: "People & invitations", parent: "security" },
 ];
 const settingsNavigation: Array<{
   items: Array<{ icon: Icon; id: SettingsSectionId; label: string }>;
@@ -6475,7 +6476,7 @@ function SettingsPageContent({
               ...(user.canManageInvitations
                 ? [
                     {
-                      label: "Invitations",
+                      label: "People & invitations",
                       description: "Invite people, promote admins, and choose visible workspaces.",
                       section: "invitations",
                     },
@@ -6514,12 +6515,7 @@ function SettingsPageContent({
       ) : null}
       {section === "profile" ? <ProfileSettings user={user} /> : null}
       {section === "setup" ? <SetupSettings user={user} /> : null}
-      {section === "invitations" ? (
-        <div className="settings-stack">
-          <InvitationsSettings />
-          {user.emailVerified && <UserAdministration ownerId={user.id} />}
-        </div>
-      ) : null}
+      {section === "invitations" ? <AdministrationSettings key={user.id} user={user} /> : null}
       {section === "sessions" ? <SessionsSettings /> : null}
       {section === "texting" ? (
         <>
@@ -8475,12 +8471,45 @@ function HomeLocationField({
   );
 }
 
-function InvitationsSettings() {
+type NewInvitation = Pick<Invitation, "email"> & { code: string };
+function AdministrationSettings({ user }: { user: User }) {
+  const [latest, setLatest] = useState<NewInvitation | null>(null);
+  return (
+    <Tabs defaultValue={user.emailVerified ? "people" : "invitations"} className="min-w-0 gap-4">
+      <TabsList aria-label="People and invitations">
+        {user.emailVerified && <TabsTrigger value="people">People</TabsTrigger>}
+        <TabsTrigger value="invitations">Invitations</TabsTrigger>
+      </TabsList>
+      {user.emailVerified && (
+        <TabsContent className="min-w-0" value="people">
+          <UserAdministration ownerId={user.id} />
+        </TabsContent>
+      )}
+      <TabsContent className="min-w-0" value="invitations">
+        <InvitationsSettings ownerId={user.id} latest={latest} onCreate={setLatest} />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function InvitationsSettings({
+  ownerId,
+  latest,
+  onCreate,
+}: {
+  ownerId: string;
+  latest: NewInvitation | null;
+  onCreate: (invite: NewInvitation) => void;
+}) {
+  const [detail, setDetail] = useState<Invitation | null>(null);
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
-  const invitations = useQuery({ queryFn: api.listInvitations, queryKey: ["invitations"] });
-  const [latestCode, setLatestCode] = useState<string | null>(null);
-  const [recipient, setRecipient] = useState<string | null>(null);
+  const invitations = useQuery({
+    queryFn: api.listInvitations,
+    queryKey: ["invitations", ownerId],
+  });
+  const latestCode = latest?.code;
+  const recipient = latest?.email;
   const send = useFeedbackMutation({
     feedback: {
       action: "send this invitation",
@@ -8498,9 +8527,8 @@ function InvitationsSettings() {
       }),
     onSuccess: (invitation) => {
       setCreating(false);
-      setLatestCode(invitation.code);
-      setRecipient(invitation.email);
-      void queryClient.invalidateQueries({ queryKey: ["invitations"] });
+      onCreate(invitation);
+      void queryClient.invalidateQueries({ queryKey: ["invitations", ownerId] });
     },
   });
   const copyLatestCode = async () => {
@@ -8558,7 +8586,7 @@ function InvitationsSettings() {
               >
                 <ResponsiveDialogBody>
                   <ShadcnFieldGroup className="form-grid">
-                    <EmailField id="invite-email" label="Friend’s email (optional)" name="email" />
+                    <EmailField id="invite-email" label="Recipient email (optional)" name="email" />
                     <ShadcnField>
                       <ShadcnFieldLabel htmlFor="invite-expiry">Expires after</ShadcnFieldLabel>
                       <ShadcnNativeSelect defaultValue="14" id="invite-expiry" name="expiresInDays">
@@ -8586,27 +8614,27 @@ function InvitationsSettings() {
             </DialogContent>
           </Dialog>
           {latestCode ? (
-            <ShadcnAlert>
-              <CircleCheckIcon />
-              <ShadcnAlertTitle>Invitation ready</ShadcnAlertTitle>
-              <ShadcnAlertDescription>
-                Share this code privately: <code>{latestCode}</code>
-              </ShadcnAlertDescription>
-              <ShadcnAlertAction>
+            <ShadcnFieldSet className="min-w-0 gap-3 rounded-md border p-4">
+              <ShadcnFieldLegend>Invitation code</ShadcnFieldLegend>
+              <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                {recipient && <p className="text-sm text-muted-foreground">{recipient}</p>}
+                <code className="select-all">{latestCode}</code>
+              </div>
+              <div className="flex flex-wrap gap-2">
                 {recipient && (
                   <ShadcnButton
                     disabled={send.isPending}
                     onClick={() => send.mutate(latestCode)}
                     type="button"
                   >
-                    Email invitation to {recipient}
+                    Email invitation
                   </ShadcnButton>
                 )}
                 <ShadcnButton onClick={() => void copyLatestCode()} type="button" variant="outline">
                   Copy code
                 </ShadcnButton>
-              </ShadcnAlertAction>
-            </ShadcnAlert>
+              </div>
+            </ShadcnFieldSet>
           ) : null}
           {invitations.isLoading ? <DataViewLoading label="Loading invitations" /> : null}
           {invitations.data?.length === 0 && !invitations.isError ? (
@@ -8616,35 +8644,66 @@ function InvitationsSettings() {
             />
           ) : null}
           {invitations.data?.length ? (
-            <ShadcnFieldGroup>
-              {invitations.data.map((invitation) => (
-                <InvitationRow invitation={invitation} key={invitation.id} />
-              ))}
-            </ShadcnFieldGroup>
+            <DataTable
+              label="Invitations"
+              rows={invitations.data}
+              columns={invitationColumns}
+              rowId={(invite) => invite.id}
+              rowLabel={(invite) => `View invitation for ${invite.email ?? "any recipient"}`}
+              onOpen={setDetail}
+              storageKey={`admin-invitations:${ownerId}`}
+              fileName="invitations.csv"
+            />
           ) : null}
         </>
       ) : null}
+      <Dialog
+        open={!!detail}
+        onOpenChange={(open) => {
+          if (!open) setDetail(null);
+        }}
+      >
+        {detail && (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Invitation details</DialogTitle>
+              <DialogDescription className="break-all">
+                {detail.email ?? "Any recipient"}
+              </DialogDescription>
+            </DialogHeader>
+            <ResponsiveDialogBody>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                <dt>Status</dt>
+                <dd>{invitationStatus(detail)}</dd>
+                <dt>Created</dt>
+                <dd>{new Date(detail.createdAt).toLocaleString()}</dd>
+                <dt>Expires</dt>
+                <dd>{new Date(detail.expiresAt).toLocaleString()}</dd>
+              </dl>
+            </ResponsiveDialogBody>
+          </DialogContent>
+        )}
+      </Dialog>
     </SettingsSection>
   );
 }
 
-function InvitationRow({ invitation }: { invitation: Invitation }) {
-  const expired = new Date(invitation.expiresAt).getTime() <= Date.now();
-  return (
-    <div className="settings-navigation-row flex min-w-0 items-center justify-between gap-6 text-sm">
-      <span className="min-w-0 truncate font-medium">
-        {invitation.email ?? "Unassigned invitation"}
-      </span>
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {invitation.redeemedAt
-          ? `Redeemed ${formatRelative(invitation.redeemedAt)}`
-          : expired
-            ? "Expired"
-            : `Expires ${formatRelative(invitation.expiresAt)}`}
-      </span>
-    </div>
-  );
+function invitationStatus(invite: Invitation) {
+  if (invite.redeemedAt) return `Redeemed ${formatRelativeTime(invite.redeemedAt)}`;
+  return new Date(invite.expiresAt).getTime() <= Date.now()
+    ? "Expired"
+    : `Expires ${formatRelativeTime(invite.expiresAt)}`;
 }
+const invitationColumns: DataColumn<Invitation>[] = [
+  {
+    id: "recipient",
+    label: "Recipient",
+    primary: true,
+    width: 230,
+    value: (invite) => invite.email ?? "Any recipient",
+  },
+  { id: "status", label: "Status", width: 155, value: invitationStatus },
+];
 
 function SessionsSettings() {
   const { confirm, confirmation } = useConfirmAction();

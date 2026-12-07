@@ -32,6 +32,7 @@ export function AgentChatPane({
   workspace,
   content,
   triggerTarget,
+  preferOverlay = false,
   userId,
   timeZone,
   demo,
@@ -39,11 +40,12 @@ export function AgentChatPane({
   workspace?: string;
   content?: ReactNode;
   triggerTarget: HTMLElement | null;
+  preferOverlay?: boolean;
   userId: string;
   timeZone: string;
   demo: boolean;
 }) {
-  const compact = useMediaQuery("(max-width: 900px)");
+  const compact = useMediaQuery(preferOverlay ? "(max-width: 1199px)" : "(max-width: 900px)");
   const [open, setOpen] = useState(false);
   const preferenceKey = workspace === "finances" ? "finance-chat-hidden" : "agent-chat-hidden";
   const [collapsed, setCollapsed] = useState(() => {

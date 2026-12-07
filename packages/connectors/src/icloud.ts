@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CreateEventInput, MailAddress, UpdateEventInput } from "@personal-os/domain";
 import ICAL from "ical.js";
-import { ImapFlow } from "imapflow";
+import { ImapFlow, type SearchObject } from "imapflow";
 import { type AddressObject, simpleParser } from "mailparser";
 import nodemailer, { type SendMailOptions } from "nodemailer";
 import { createDAVClient, type DAVCalendar, type DAVCalendarObject, type DAVResponse } from "tsdav";
@@ -16,6 +16,7 @@ import { PROVIDER_REQUEST_TIMEOUT_MS } from "./http.js";
 import {
   boundFlatMailAttachments,
   calendarAttachmentProjectionOverflow,
+  MAIL_SEARCH_TEXT_LIMIT,
   MAX_MAIL_HTML_BYTES,
   MAX_MAIL_MIME_PARTS_PER_MESSAGE,
   MAX_MAIL_SOURCE_BYTES,
@@ -25,6 +26,7 @@ import { type MailHostLookup, resolveMailServerEndpoint } from "./mail-server.js
 import type {
   ICloudConnector,
   ICloudCredentials,
+  MailSearchMessage,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
   ProviderOperationOptions,
@@ -51,7 +53,8 @@ type ImapClient = Pick<
   | "mailbox"
   | "on"
   | "removeListener"
->;
+> &
+  Partial<Pick<ImapFlow, "search">>;
 
 type ICloudConnectorOptions = {
   createDavClient?: (
@@ -580,6 +583,97 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
     },
 
     /* v8 ignore start -- IMAP projection edge variants are covered by live provider compatibility tests */
+    /** Searches the inbox and archive by subject and date, then reads each match's text. */
+    async searchMail(credentials, query, operation) {
+      throwIfProviderOperationCancelled(operation);
+      const client = imapFactory(credentials);
+      const close = () => {
+        try {
+          client.close();
+        } catch {
+          // A failed or already-destroyed socket must not escape abort dispatch.
+        }
+      };
+      const abort = () => close();
+      operation?.signal?.addEventListener("abort", abort, { once: true });
+      client.on("error", () => close());
+      try {
+        await client.connect();
+        throwIfProviderOperationCancelled(operation);
+        const listed = await client.list();
+        const searched = listed.filter(
+          (mailbox) =>
+            !mailbox.flags.has("\\Noselect") &&
+            (mailbox.path.toUpperCase() === "INBOX" || mailbox.specialUse === "\\Archive"),
+        );
+        const found: Array<MailSearchMessage & { order: number }> = [];
+        for (const mailbox of searched) {
+          throwIfProviderOperationCancelled(operation);
+          const lock = await client.getMailboxLock(mailbox.path);
+          try {
+            const validity = client.mailbox ? String(client.mailbox.uidValidity) : "0";
+            const [only] = query.subjects;
+            const criteria: SearchObject =
+              query.subjects.length === 1 && only
+                ? { since: query.since, subject: only }
+                : { since: query.since, or: query.subjects.map((subject) => ({ subject })) };
+            const uids = (await client.search?.(criteria, { uid: true })) || [];
+            const newest = [...uids].sort((a, b) => b - a).slice(0, query.limit);
+            if (!newest.length) continue;
+            for await (const message of client.fetch(
+              newest.join(","),
+              {
+                envelope: true,
+                internalDate: true,
+                source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 },
+                threadId: true,
+                uid: true,
+              },
+              { uid: true },
+            )) {
+              throwIfProviderOperationCancelled(operation);
+              if (!message.source || message.source.length > MAX_MAIL_SOURCE_BYTES) continue;
+              const parsed = await simpleParser(message.source, { skipImageLinks: true });
+              const sender = message.envelope?.from?.[0];
+              const date = message.internalDate ? new Date(message.internalDate) : new Date(0);
+              const id = `${mailbox.path}:${validity}:${message.uid}`;
+              found.push({
+                remoteMessageId: id,
+                remoteThreadId: message.threadId ?? id,
+                from: sender
+                  ? sender.name
+                    ? `${sender.name} <${sender.address ?? ""}>`
+                    : (sender.address ?? "")
+                  : "",
+                subject: message.envelope?.subject ?? parsed.subject ?? "",
+                receivedAt: date.toISOString(),
+                text: (parsed.text || (typeof parsed.html === "string" ? parsed.html : "")).slice(
+                  0,
+                  MAIL_SEARCH_TEXT_LIMIT,
+                ),
+                authenticationResults: rawHeaderValues(
+                  parsed.headerLines,
+                  "authentication-results",
+                ),
+                order: date.getTime(),
+              });
+            }
+          } finally {
+            lock.release();
+          }
+        }
+        return found
+          .sort((a, b) => b.order - a.order)
+          .slice(0, query.limit)
+          .map(({ order: _order, ...message }) => message);
+      } catch (error) {
+        if (operation?.signal?.aborted) throw operation.signal.reason;
+        throw providerError("mail", error);
+      } finally {
+        operation?.signal?.removeEventListener("abort", abort);
+        close();
+      }
+    },
     async syncMail(credentials, _syncToken, operation) {
       throwIfProviderOperationCancelled(operation);
       const client = await imapClient(credentials);

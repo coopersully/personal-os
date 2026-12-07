@@ -4216,6 +4216,54 @@ export const financeRecurringObligations = pgTable(
   ],
 );
 
+/**
+ * Bank and card accounts found in connected Mail that aren't linked yet. Only the institution,
+ * the kind of account, the last four digits and a reference to the email are kept, with the
+ * person's answer: connected, not mine or closed. One row per institution and last four.
+ */
+export const financeMailAccountFinds = pgTable(
+  "finance_mail_account_finds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mailAccountId: uuid("mail_account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    findKey: text("find_key").notNull(),
+    institutionKey: text("institution_key").notNull(),
+    institution: text("institution").notNull(),
+    kind: text("kind")
+      .$type<"account" | "checking" | "credit_card" | "investment" | "loan" | "savings">()
+      .notNull(),
+    last4: text("last4"),
+    sender: text("sender").notNull(),
+    remoteThreadId: text("remote_thread_id").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    answer: text("answer").$type<"closed" | "connected" | "not_mine">(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    check("finance_mail_account_finds_revision_check", sql`${table.revision} > 0`),
+    check(
+      "finance_mail_account_finds_kind_check",
+      sql`${table.kind} IN ('account', 'checking', 'credit_card', 'investment', 'loan', 'savings')`,
+    ),
+    check(
+      "finance_mail_account_finds_answer_check",
+      sql`${table.answer} IS NULL OR ${table.answer} IN ('closed', 'connected', 'not_mine')`,
+    ),
+    check(
+      "finance_mail_account_finds_last4_check",
+      sql`${table.last4} IS NULL OR ${table.last4} ~ '^[0-9]{4}$'`,
+    ),
+    uniqueIndex("finance_mail_account_finds_user_key_idx").on(table.userId, table.findKey),
+  ],
+);
+
 /** Explicit user evidence, immutable except for owner-account erasure. No implicit backfill. */
 export const financePlanningEvidence = pgTable(
   "finance_planning_evidence",

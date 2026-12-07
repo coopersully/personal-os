@@ -1567,3 +1567,125 @@ describe("iCloud attachment retrieval", () => {
     ).rejects.toThrow("download limit");
   });
 });
+
+describe("iCloud mail search", () => {
+  it("searches the inbox and archive by subject and date and reads each match, newest first", async () => {
+    let selected = "";
+    const search = vi.fn(async () => (selected === "INBOX" ? [3, 9] : [4]));
+    const source = (subject: string, text: string) =>
+      Buffer.from(
+        `Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=chase.com\r\nFrom: Bank <alerts@chase.com>\r\nSubject: ${subject}\r\n\r\n${text}`,
+      );
+    const fetch = vi.fn(async function* (range: string) {
+      if (selected === "INBOX") {
+        expect(range).toBe("9,3");
+        yield {
+          uid: 9,
+          threadId: "thread-9",
+          internalDate: new Date("2026-11-09T12:00:00.000Z"),
+          envelope: {
+            subject: "Statement",
+            from: [{ name: "Chase", address: "alerts@chase.com" }],
+          },
+          source: source("Statement", "Card ending in 9911"),
+        };
+        yield {
+          uid: 3,
+          internalDate: new Date("2026-10-01T12:00:00.000Z"),
+          envelope: { from: [{ address: "no-reply@ally.com" }] },
+          source: source("Your eStatement", "Savings"),
+        };
+      } else {
+        yield {
+          uid: 4,
+          internalDate: new Date("2026-11-01T12:00:00.000Z"),
+          envelope: { subject: "Old alert" },
+          source: source("Old alert", "Account ending 1234"),
+        };
+      }
+    });
+    const imap = {
+      close: vi.fn(),
+      connect: vi.fn(async () => {}),
+      on: vi.fn(),
+      search,
+      fetch,
+      get mailbox() {
+        return { path: selected, uidValidity: 5n };
+      },
+      getMailboxLock: vi.fn(async (path: string) => {
+        selected = path;
+        return { release: vi.fn() };
+      }),
+      list: vi.fn(async () => [
+        { flags: new Set<string>(), path: "INBOX" },
+        { flags: new Set<string>(), path: "Archive", specialUse: "\\Archive" },
+        { flags: new Set<string>(), path: "Sent Messages", specialUse: "\\Sent" },
+        { flags: new Set(["\\Noselect"]), path: "INBOX" },
+      ]),
+    };
+    const since = new Date("2025-12-06T00:00:00.000Z");
+    const found = await connector(davClient(), imap).value.searchMail?.(credentials, {
+      gmailQuery: "unused",
+      since,
+      subjects: ["statement", "alert"],
+      limit: 2,
+    });
+    expect(search).toHaveBeenCalledWith(
+      { since, or: [{ subject: "statement" }, { subject: "alert" }] },
+      { uid: true },
+    );
+    expect(imap.getMailboxLock).toHaveBeenCalledTimes(2);
+    expect(found).toEqual([
+      {
+        remoteMessageId: "INBOX:5:9",
+        remoteThreadId: "thread-9",
+        from: "Chase <alerts@chase.com>",
+        subject: "Statement",
+        receivedAt: "2026-11-09T12:00:00.000Z",
+        text: "Card ending in 9911",
+        authenticationResults: ["dmarc.icloud.com; dmarc=pass header.from=chase.com"],
+      },
+      expect.objectContaining({
+        remoteMessageId: "Archive:5:4",
+        remoteThreadId: "Archive:5:4",
+        from: "",
+        subject: "Old alert",
+      }),
+    ]);
+    expect(imap.close).toHaveBeenCalled();
+  });
+
+  it("searches one subject directly and reports a provider failure as a mail error", async () => {
+    const search = vi.fn(async () => false as const);
+    const imap = {
+      close: vi.fn(),
+      connect: vi.fn(async () => {}),
+      on: vi.fn(),
+      search,
+      fetch: vi.fn(),
+      mailbox: { path: "INBOX", uidValidity: 5n },
+      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+      list: vi.fn(async () => [{ flags: new Set<string>(), path: "INBOX" }]),
+    };
+    const since = new Date("2025-12-06T00:00:00.000Z");
+    await expect(
+      connector(davClient(), imap).value.searchMail?.(credentials, {
+        gmailQuery: "unused",
+        since,
+        subjects: ["statement"],
+        limit: 5,
+      }),
+    ).resolves.toEqual([]);
+    expect(search).toHaveBeenCalledWith({ since, subject: "statement" }, { uid: true });
+    imap.connect.mockRejectedValueOnce(new Error("Authentication failed"));
+    await expect(
+      connector(davClient(), imap).value.searchMail?.(credentials, {
+        gmailQuery: "unused",
+        since,
+        subjects: ["statement"],
+        limit: 5,
+      }),
+    ).rejects.toBeInstanceOf(Error);
+  });
+});

@@ -7,6 +7,8 @@ import type {
   ICloudCredentials,
   ImapConnector,
   ImapCredentials,
+  MailSearchMessage,
+  MailSearchQuery,
   MailSyncResult,
   NormalizedRemoteEvent,
   ProviderOperationOptions,
@@ -221,7 +223,18 @@ export type ConnectedEventGateway = {
   ) => Promise<NormalizedRemoteEvent>;
 };
 
+/** One connected mailbox's search results, or why it couldn't be searched. */
+export type MailSearchByAccount = {
+  mailAccountId: string;
+  /** Whose Authentication-Results stamp the messages carry. */
+  provider: "google" | "icloud";
+  messages: MailSearchMessage[];
+  failed: boolean;
+};
+
 export type ConnectedMailGateway = {
+  /** Searches every connected mailbox once; a mailbox that fails is reported, not thrown. */
+  searchConnectedMail?: (userId: string, query: MailSearchQuery) => Promise<MailSearchByAccount[]>;
   readOriginalBodies?: (
     userId: string,
     accountId: string,
@@ -714,6 +727,82 @@ export function createConnectorService({
   };
 
   const mailGateway: ConnectedMailGateway = {
+    async searchConnectedMail(userId, query) {
+      const accounts = await db
+        .select()
+        .from(calendarAccounts)
+        .where(
+          and(
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.mailEnabled, true),
+            ne(calendarAccounts.provider, "local"),
+          ),
+        );
+      const results: MailSearchByAccount[] = [];
+      for (const row of accounts) {
+        if (!row.encryptedCredentials) continue;
+        const account = { ...row, encryptedCredentials: row.encryptedCredentials };
+        const timeout = 45_000;
+        const operation = {
+          signal: AbortSignal.timeout(timeout),
+          deadlineMs: Date.now() + timeout,
+        };
+        try {
+          if (account.provider === "icloud") {
+            if (!icloud.searchMail) continue;
+            results.push({
+              mailAccountId: account.id,
+              provider: "icloud",
+              messages: await icloud.searchMail(
+                credentials<ICloudCredentials>(account),
+                query,
+                operation,
+              ),
+              failed: false,
+            });
+            continue;
+          }
+          // Generic IMAP has no search here, and no stamp nohmi could trust if it did.
+          if (account.provider !== "google" || !google.searchMail) continue;
+          const result = await google.searchMail(
+            credentials<GoogleCredentials>(account),
+            query,
+            operation,
+          );
+          await saveGoogleCredentials(account.id, result.credentials, true);
+          results.push({
+            mailAccountId: account.id,
+            provider: "google",
+            messages: result.value,
+            failed: false,
+          });
+        } catch (error) {
+          const failure = classifyConnectorSyncFailure(
+            error,
+            account.provider === "icloud" ? "icloud" : "google",
+          );
+          log?.({
+            event: "mail_search_failed",
+            accountId: account.id,
+            category: failure.category,
+            disposition: failure.recovery,
+            durationMs: 0,
+            method: "CONNECTOR",
+            path: "/internal/connectors/mail/search",
+            provider: account.provider === "icloud" ? "icloud" : "google",
+            requestId: randomUUID(),
+            status: 503,
+          });
+          results.push({
+            mailAccountId: account.id,
+            provider: account.provider === "icloud" ? "icloud" : "google",
+            messages: [],
+            failed: true,
+          });
+        }
+      }
+      return results;
+    },
     async readOriginalBodies(userId, accountId, remoteThreadId) {
       const account = await getAccount(userId, accountId);
       const bodies = new Map<string, string>();

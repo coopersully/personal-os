@@ -85,6 +85,13 @@
       "when": 1796657139789,
       "tag": "0179_finance_budget_line_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796658242105,
+      "tag": "0180_finance_mail_account_finds",
+      "breakpoints": true
     }
   ]
 }

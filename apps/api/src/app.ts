@@ -68,6 +68,7 @@ import { createFinanceConversationEvidenceService } from "./finance/conversation
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
 import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
@@ -142,6 +143,7 @@ import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conver
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
+import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -1806,6 +1808,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerFinanceSetupDraftRoutes({
     app,
     setup: createFinanceSetupDraftService({ db: dependencies.db, now }),
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
+  registerFinanceSetupMailAccountRoutes({
+    app,
+    mailAccounts: createFinanceMailAccountsService({
+      db: dependencies.db,
+      now,
+      gateway: connectors.mailGateway,
+    }),
     authorize: (context) =>
       loadFinanceAuthorization({
         db: dependencies.db,

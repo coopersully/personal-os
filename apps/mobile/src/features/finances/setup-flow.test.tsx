@@ -2,6 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type {
   FinanceGoal,
+  FinanceMailAccountFind,
   FinanceOnboardingSnapshot,
   FinanceProfile,
   FinanceProfileVersion,
@@ -65,6 +66,9 @@ const h = vi.hoisted(() => ({
     listFinanceTransactions: vi.fn(),
     addFinanceSetupBill: vi.fn(),
     updateFinanceRecurringObligation: vi.fn(),
+    getFinanceMailAccounts: vi.fn(),
+    scanFinanceMailAccounts: vi.fn(),
+    answerFinanceMailAccount: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -330,6 +334,7 @@ beforeEach(() => {
   h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft, profileVersion: 1 });
   h.api.saveFinanceOnboardingAnswers.mockResolvedValue(saved);
   h.api.completeFinanceOnboarding.mockResolvedValue(done);
+  h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: false, finds: [] });
 });
 afterEach(() => {
   cleanup();
@@ -1454,5 +1459,149 @@ it("says when Undo of an added bill wasn't confirmed, and when a search finds no
       id: "feedback",
     }),
   );
+  expectNoInlineResult();
+});
+
+const mailFind = (n: number, overrides: Partial<FinanceMailAccountFind> = {}) => ({
+  id: id(n),
+  revision: 1,
+  institution: "Chase",
+  kind: "credit_card" as const,
+  last4: "9911",
+  sender: "alerts@chase.com",
+  receivedAt: "2026-11-09T12:00:00.000Z",
+  mailAccountId: id(90),
+  answer: null,
+  ...overrides,
+});
+
+it("looks in Mail for missed accounts, links one and marks another with an Undo", async () => {
+  const card = mailFind(80);
+  const savings = mailFind(81, {
+    institution: "Ally",
+    kind: "savings",
+    last4: null,
+    sender: "no-reply@ally.com",
+  });
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [card, savings],
+  });
+  let finish: (value: unknown) => void = () => {};
+  h.api.scanFinanceMailAccounts.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  mount();
+  await screen.findByText("Looking in Mail…");
+  expect(button("Continue").disabled).toBe(true);
+  finish({ mailConnected: true, finds: [card, savings] });
+  await screen.findByText("Your Mail has 2 accounts that aren’t linked.");
+  screen.getByText("Chase ••9911");
+  screen.getByText("Credit card · from alerts@chase.com on Nov 9");
+
+  // Linking a bank answers its own find: the list is read again after Plaid.
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({ mailConnected: true, finds: [savings] });
+  fireEvent.click(screen.getAllByRole("button", { name: "Link it" })[0] as HTMLElement);
+  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  expect(h.link).toHaveBeenCalledWith();
+  expect(h.api.answerFinanceMailAccount).not.toHaveBeenCalled();
+
+  h.api.answerFinanceMailAccount.mockResolvedValueOnce({
+    find: { ...savings, revision: 2, answer: "closed" },
+  });
+  press("Closed");
+  await screen.findByText("Nothing missing.");
+  expect(h.api.answerFinanceMailAccount).toHaveBeenCalledWith(id(81), {
+    revision: 1,
+    answer: "closed",
+  });
+  const [message, options] = h.success.mock.calls.at(-1) as unknown as [
+    string,
+    { duration: number; action: { label: string; onClick: () => void } },
+  ];
+  expect(message).toBe("Noted: Ally savings is closed");
+  expect(options).toMatchObject({ id: "feedback", duration: 10_000, action: { label: "Undo" } });
+
+  h.api.answerFinanceMailAccount.mockResolvedValueOnce({ find: { ...savings, revision: 3 } });
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [{ ...savings, revision: 3 }],
+  });
+  options.action.onClick();
+  options.action.onClick();
+  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  expect(h.api.answerFinanceMailAccount).toHaveBeenLastCalledWith(id(81), {
+    revision: 2,
+    answer: null,
+  });
+  expect(h.api.answerFinanceMailAccount).toHaveBeenCalledTimes(2);
+  expect(h.success).toHaveBeenLastCalledWith("Ally savings is back on the list", {
+    id: "feedback",
+  });
+
+  press("Done");
+  await screen.findByText("Draft");
+  expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
+  expectNoInlineResult();
+});
+
+it("offers a retry or a skip when Mail can't be searched, and skips the page without Mail", async () => {
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({ mailConnected: true, finds: [] });
+  h.api.scanFinanceMailAccounts
+    .mockRejectedValueOnce(rejection(503, "Couldn’t search Mail right now."))
+    .mockResolvedValueOnce({ mailConnected: true, finds: [] });
+  mount();
+  await screen.findByText("Look in Mail for accounts you haven’t linked?");
+  expect(h.error).toHaveBeenCalledWith(
+    "Couldn’t look in Mail. Check your connection and try again.",
+  );
+  press("Try again");
+  await screen.findByText("Nothing missing.");
+  press("Continue");
+  await screen.findByText("Draft");
+  expectNoInlineResult();
+  cleanup();
+
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [mailFind(80)],
+  });
+  h.api.scanFinanceMailAccounts.mockRejectedValueOnce(rejection(409, "Busy."));
+  mount();
+  await screen.findByText("Look in Mail for accounts you haven’t linked?");
+  expect(h.error).toHaveBeenLastCalledWith("Couldn’t look in Mail. Busy.");
+  press("Skip");
+  await screen.findByText("Draft");
+  cleanup();
+
+  // Without a connected mailbox, setup never searches Mail.
+  mount();
+  await screen.findByText("Draft");
+  expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", async () => {
+  const card = mailFind(80);
+  h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: true, finds: [card] });
+  h.api.scanFinanceMailAccounts.mockResolvedValue({ mailConnected: true, finds: [card] });
+  h.api.answerFinanceMailAccount
+    .mockRejectedValueOnce(new TypeError("Network request failed"))
+    .mockRejectedValueOnce(rejection(409, "This changed since it was shown. Check again."));
+  mount();
+  await screen.findByText("Chase ••9911");
+  press("Not mine");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t confirm this was saved. Try again.", {
+      id: "feedback",
+    }),
+  );
+  screen.getByText("Chase ••9911");
+  const reads = h.api.getFinanceMailAccounts.mock.calls.length;
+  press("Not mine");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith(
+      "Not saved. This changed since it was shown. Check again.",
+      { id: "feedback" },
+    ),
+  );
+  await waitFor(() => expect(h.api.getFinanceMailAccounts.mock.calls.length).toBe(reads + 1));
   expectNoInlineResult();
 });

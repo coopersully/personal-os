@@ -1,6 +1,7 @@
 import type {
   AddFinanceSetupBillInput,
   AddFinanceSetupBillResult,
+  AnswerFinanceMailAccountInput,
   AnswerFinanceReviewInput,
   ApplyFinanceCategorizationsInput,
   ApproveFinanceBudgetInput,
@@ -72,6 +73,8 @@ import type {
   FinanceLedgerChallenge,
   FinanceLedgerChallengePage,
   FinanceLedgerHealth,
+  FinanceMailAccountFind,
+  FinanceMailAccounts,
   FinanceMaintenanceHistoryQuery,
   FinanceMaintenanceInput,
   FinanceMaintenancePayload,
@@ -152,6 +155,8 @@ import type {
 import {
   addFinanceSetupBillInputSchema,
   addFinanceSetupBillResultSchema,
+  answerFinanceMailAccountInputSchema,
+  answerFinanceMailAccountResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
   type FinanceProviderSourceAdmissionInput,
@@ -160,6 +165,7 @@ import {
   financeBudgetBaselineReviewSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
+  financeMailAccountsSchema,
   financeOnboardingSnapshotSchema,
   financePeriodReviewSchema,
   financeProviderSourceAdmissionInputSchema,
@@ -270,6 +276,25 @@ export function createFinanceApi(request: FinanceRequest) {
         await request("/v1/finances/setup/draft/confirm", {
           method: "POST",
           body: JSON.stringify(confirmFinanceSetupDraftInputSchema.parse(input)),
+        }),
+      );
+    },
+    async getFinanceMailAccounts(): Promise<FinanceMailAccounts> {
+      return financeMailAccountsSchema.parse(await request("/v1/finances/setup/mail-accounts"));
+    },
+    async scanFinanceMailAccounts(): Promise<FinanceMailAccounts> {
+      return financeMailAccountsSchema.parse(
+        await request("/v1/finances/setup/mail-accounts/scan", { method: "POST", body: "{}" }),
+      );
+    },
+    async answerFinanceMailAccount(
+      id: string,
+      input: AnswerFinanceMailAccountInput,
+    ): Promise<{ find: FinanceMailAccountFind }> {
+      return answerFinanceMailAccountResultSchema.parse(
+        await request(`/v1/finances/setup/mail-accounts/${encodeURIComponent(id)}/answer`, {
+          method: "POST",
+          body: JSON.stringify(answerFinanceMailAccountInputSchema.parse(input)),
         }),
       );
     },

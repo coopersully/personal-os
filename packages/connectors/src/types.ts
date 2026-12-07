@@ -203,6 +203,29 @@ export type SyncResult = CredentialResult<{
   reset: boolean;
 }>;
 
+/** One email a provider search returned, with its text. Callers read it and keep nothing. */
+export type MailSearchMessage = {
+  remoteMessageId: string;
+  remoteThreadId: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+  text: string;
+  /** Raw Authentication-Results header values, topmost first, so a caller can check the sender. */
+  authenticationResults: string[];
+};
+
+/**
+ * A bounded provider search: Gmail runs `gmailQuery`; IMAP searches the inbox and archive for
+ * messages since `since` whose subject contains any of `subjects`. Newest first, at most `limit`.
+ */
+export type MailSearchQuery = {
+  gmailQuery: string;
+  since: Date;
+  subjects: readonly string[];
+  limit: number;
+};
+
 export type MailSyncResult = CredentialResult<{
   /** More work, or a quota cooldown, remains; this pass does not establish freshness. */
   continuation?: { notBefore: string; deferred?: boolean };
@@ -302,6 +325,11 @@ export type GoogleConnector = {
     remoteThreadId: string,
     operation?: ProviderOperationOptions,
   ) => Promise<CredentialResult<NormalizedRemoteMailThread | null>>;
+  searchMail?: (
+    credentials: GoogleCredentials,
+    query: MailSearchQuery,
+    operation?: ProviderOperationOptions,
+  ) => Promise<CredentialResult<MailSearchMessage[]>>;
   getMailThreadState?: (
     credentials: GoogleCredentials,
     remoteThreadId: string,
@@ -366,6 +394,11 @@ export type GoogleConnector = {
 };
 
 export type ICloudConnector = {
+  searchMail?: (
+    credentials: ICloudCredentials,
+    query: MailSearchQuery,
+    operation?: ProviderOperationOptions,
+  ) => Promise<MailSearchMessage[]>;
   readMailHtml?: (
     credentials: ICloudCredentials,
     messageId: string,

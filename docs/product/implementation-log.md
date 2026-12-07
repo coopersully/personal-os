@@ -1,5 +1,21 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — One Mail glance for widgets and Siri
+
+`GET /v1/mail/glance` (`mail:read`) returns one small, versioned answer for widgets and voice: up to
+six conversations that need a reply (sender, subject, waiting since, an agent's open-card reason and
+whether an unsent draft exists), up to six people the person is waiting on, the next new sender,
+counts for need a reply, waiting, new senders and handled today, and when Mail last checked. Both
+lists are longest waiting first. It reuses the inbox status line's plain rules and learned habits,
+so its counts match the status line. An optional `accountIds` filter covers only those accounts and
+is refused when it names none of the owner's Mail accounts. The schema lives in
+`packages/domain/src/mail-glance.ts` (`version: 1`); the typed client method is `getMailGlance` and
+the MCP tool is `get_mail_glance`.
+
+- Verified with an MCP-through-PostgreSQL integration test (ordering, agent reason, draft ready,
+  account filter, owner isolation, parity with `get_mail_rule_summary`) and domain unit tests. No
+  widget or Siri action reads it yet; tracking issue to file (Nohmi Linear write access missing).
+
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 
 [NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median

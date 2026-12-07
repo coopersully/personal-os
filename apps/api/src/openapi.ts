@@ -2167,6 +2167,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/mail/glance": {
+        get: {
+          security,
+          parameters: [queryParameter("accountIds", { type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Versioned widget and voice glance: who needs a reply, who you are waiting on, the next new sender and handled today",
+            },
+          },
+        },
+      },
       "/v1/mail/recap": {
         get: {
           security,

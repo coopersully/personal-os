@@ -258,7 +258,9 @@ enum CalendarTodayLoader {
       throw Failure.signedOut
     }
     // A cached answer from an earlier day says nothing about today.
-    let cached = cache?.read(identity: identity).filter { $0.date == localDate($0.timeZone) }
+    let cached = cache?.read(identity: identity).flatMap {
+      $0.date == localDate($0.timeZone) ? $0 : nil
+    }
     let credentials: MailWidgetSession.Credentials
     switch MailWidgetSession.read() {
     case .signedIn(let value): credentials = value

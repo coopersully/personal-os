@@ -1,9 +1,12 @@
-// Builds native/app-shortcuts into the app target. App Shortcuts (Mail's two Siri phrases) must be
+// Builds native/app-shortcuts into the app target. App Shortcuts (Mail's and Calendar's Siri phrases) must be
 // registered by the app itself; the widget extension cannot declare them.
 const path = require("node:path");
 const { IOSConfig, withXcodeProject } = require("expo/config-plugins");
 
-const sources = ["native/app-shortcuts/MailShortcuts.swift"];
+const sources = [
+  "native/app-shortcuts/MailShortcuts.swift",
+  "native/app-shortcuts/CalendarShortcuts.swift",
+];
 
 module.exports = function withAppShortcuts(config) {
   return withXcodeProject(config, (next) => {

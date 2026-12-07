@@ -122,8 +122,8 @@ export async function readFinanceBudgetRoom(input: {
       return projectFinanceBudgetRoom(sources);
     }
   }
-  // Only spending accounts fund the room. Reserves (savings, vaults) stay out; every planning
-  // cash account is read so a vault can see the checking account on its connection.
+  // Only spending accounts fund the room. Reserves (savings, vaults) stay out; every cash
+  // account is read, planning or not, so a vault can see the checking account on its connection.
   const accounts = await tx
     .select({
       id: financeAccounts.id,
@@ -133,15 +133,10 @@ export async function readFinanceBudgetRoom(input: {
       providerSubtype: financeAccounts.providerSubtype,
       providerItemRecordId: financeAccounts.providerItemRecordId,
       providerItemId: financeAccounts.providerItemId,
+      includeInPlanning: financeAccounts.includeInPlanning,
     })
     .from(financeAccounts)
-    .where(
-      and(
-        eq(financeAccounts.userId, userId),
-        eq(financeAccounts.kind, "cash"),
-        eq(financeAccounts.includeInPlanning, true),
-      ),
-    );
+    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.kind, "cash")));
   const funding = budgetRoomFunding(
     accounts.map(({ providerItemRecordId, providerItemId, ...row }) => ({
       ...row,

@@ -17,6 +17,7 @@ function fixture(): BudgetRoomSources {
     balance: 20000,
     currencyCode: "USD",
     includeInPlanning: true,
+    provider: "manual",
     kind: "cash" as const,
     ownershipType: "individual" as const,
     ownershipShareBps: 10000,
@@ -393,7 +394,16 @@ describe("budget room funding", () => {
     name: string,
     providerSubtype: string | null,
     connectionId: string | null = "item-sofi",
-  ) => ({ id: id(n), name, kind: "cash", provider: "plaid", providerSubtype, connectionId });
+    includeInPlanning = true,
+  ) => ({
+    id: id(n),
+    name,
+    kind: "cash",
+    provider: "plaid",
+    providerSubtype,
+    connectionId,
+    includeInPlanning,
+  });
   it("is funded by checking, not the vaults or savings on the same budget scope", () => {
     const accounts = [
       cash(1, "Checking", "checking"),
@@ -411,6 +421,17 @@ describe("budget room funding", () => {
       budgetRoomFunding(
         [cash(1, "Checking", "checking"), cash(2, "Emergency vault", "cash management")],
         [id(2)],
+      ),
+    ).toEqual({ accountIds: [], assumptions: [] });
+  });
+  it("keeps a vault out when its checking account is excluded from planning", () => {
+    expect(
+      budgetRoomFunding(
+        [
+          cash(1, "Checking", "checking", "item-sofi", false),
+          cash(2, "Emergency vault", "cash management"),
+        ],
+        [id(1), id(2)],
       ),
     ).toEqual({ accountIds: [], assumptions: [] });
   });

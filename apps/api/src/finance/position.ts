@@ -15,7 +15,8 @@ export type PositionAccount = RecognitionInput["accounts"][number] & {
   balance: number | null;
   /** Spending-account inputs; see classifyFinanceSpendingAccounts. */
   name?: string | null;
-  provider?: string;
+  /** "manual" for accounts the person entered; any other value is a synced provider. */
+  provider: string;
   providerSubtype?: string | null;
   connectionId?: string | null;
   reasons: FinanceMoneyFactReasonCode[];
@@ -116,7 +117,7 @@ export function buildFinancePosition(input: PositionInput) {
       id: account.id,
       name: account.name ?? null,
       kind: account.kind,
-      provider: account.provider ?? "manual",
+      provider: account.provider,
       providerSubtype: account.providerSubtype ?? null,
       connectionId: account.connectionId ?? null,
       includeInPlanning: account.includeInPlanning,

@@ -82,6 +82,15 @@ describe("classifyFinanceSpendingAccounts", () => {
     ).toEqual({ spendingIds: ["manual"], reserveIds: [], assumptions: [] });
   });
 
+  it("keeps a vault in reserve when its checking is excluded from planning", () => {
+    expect(
+      classifyFinanceSpendingAccounts([
+        { ...synced("checking", "checking"), includeInPlanning: false },
+        synced("vault", "cash management"),
+      ]),
+    ).toEqual({ spendingIds: [], reserveIds: ["vault"], assumptions: [] });
+  });
+
   it("says each guess in one plain sentence", () => {
     expect(
       financeSpendingAssumptionText({

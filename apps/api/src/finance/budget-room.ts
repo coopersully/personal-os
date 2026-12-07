@@ -66,6 +66,7 @@ export function budgetRoomFunding(
     provider: string;
     providerSubtype: string | null;
     connectionId: string | null;
+    includeInPlanning: boolean;
   }[],
   scopeAccountIds: readonly string[],
 ) {

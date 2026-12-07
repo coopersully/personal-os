@@ -57,14 +57,17 @@ export function financeAccountBalances(
       .filter((group) => group.accountIds.filter((id) => includedIds.has(id)).length > 1)
       .flatMap((group) => group.accountIds),
   );
+  // Every account is classified so a vault sees its connection's checking even when that
+  // checking is left out of planning; only planning accounts land in either list.
   const split = classifyFinanceSpendingAccounts(
-    included.map((account) => ({
+    accounts.map((account) => ({
       id: account.id,
       name: account.name,
       kind: account.kind,
       provider: account.provider,
       providerSubtype: account.providerSubtype,
       connectionId: account.providerConnectionId ?? null,
+      includeInPlanning: account.includeInPlanning,
     })),
   );
   const metric = (

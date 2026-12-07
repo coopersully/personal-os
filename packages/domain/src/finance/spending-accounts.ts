@@ -9,7 +9,9 @@
  *   reserve when its connection also has checking; alone, it is counted and named.
  * - A synced cash account of unknown type is left out and named; it never silently counts.
  * - A manual cash account counts as the person entered it.
- * - Accounts left out of planning, and accounts whose kind is not cash, are not considered.
+ * - Accounts left out of planning, and accounts whose kind is not cash, are not placed in either
+ *   list. A checking account left out of planning still marks its connection as having
+ *   checking, so its vault stays a reserve.
  */
 export type FinanceSpendingAccountInput = {
   id: string;
@@ -48,17 +50,24 @@ export function normalizeFinanceProviderSubtype(value: string | null | undefined
 export function classifyFinanceSpendingAccounts(
   accounts: readonly FinanceSpendingAccountInput[],
 ): FinanceSpendingAccounts {
-  const cash = accounts
-    .filter((account) => account.kind === "cash" && account.includeInPlanning !== false)
+  const allCash = accounts
+    .filter((account) => account.kind === "cash")
     .map((account) => ({
       account,
       subtype: normalizeFinanceProviderSubtype(account.providerSubtype),
     }));
+  // Whether a connection has checking is a fact about the bank, not about planning choices.
   const checkingConnections = new Set(
-    cash
-      .filter((row) => row.subtype === "checking" && row.account.connectionId)
+    allCash
+      .filter(
+        (row) =>
+          row.subtype === "checking" &&
+          row.account.provider !== "manual" &&
+          row.account.connectionId,
+      )
       .map((row) => row.account.connectionId),
   );
+  const cash = allCash.filter((row) => row.account.includeInPlanning !== false);
   const spendingIds: string[] = [];
   const reserveIds: string[] = [];
   const assumptions: FinanceSpendingAccountAssumption[] = [];

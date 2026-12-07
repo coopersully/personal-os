@@ -1,4 +1,4 @@
-import { type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
+import { type MailDraft, type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -96,12 +96,18 @@ export function MailThreadList({
   const {
     mailSearch = "",
     mailThread,
+    mailDraft,
     notification,
+    reply,
     summary,
   } = useLocalSearchParams<{
     mailSearch?: string;
     mailThread?: string;
+    /** A saved draft on `mailThread` to open for review (Siri's "Draft a reply to…"). */
+    mailDraft?: string;
     notification?: string;
+    /** Opens a reply to `mailThread` (the "Waiting on" widget's nudge). */
+    reply?: string;
     summary?: string;
   }>();
   const controls = useContext(InboxControls);
@@ -148,22 +154,36 @@ export function MailThreadList({
   const triage = useMailTriage();
   const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
+  /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
+  const [nativeReplying, setNativeReplying] = useState<{ draft?: MailDraft } | null>(null);
   const readThread = useMailThreadRead();
   const reader = useRef(readThread);
   reader.current = readThread;
+  const listDrafts = useRef(() => api.listMailDrafts());
+  listDrafts.current = () => api.listMailDrafts();
   useEffect(() => {
     if (!showLists || !notification || !mailThread) return;
     let active = true;
-    void reader.current(mailThread).then((thread) => {
+    void Promise.all([
+      reader.current(mailThread),
+      // A draft that no longer exists (sent or deleted) opens the conversation alone.
+      mailDraft
+        ? listDrafts.current().then(
+            (drafts) => drafts.find((d) => d.id === mailDraft && d.threadId === mailThread),
+            () => undefined,
+          )
+        : undefined,
+    ]).then(([thread, draft]) => {
       if (active) {
         setNativeOpen(thread);
-        router.setParams({ notification: "", mailThread: "" });
+        setNativeReplying(draft ? { draft } : reply ? {} : null);
+        router.setParams({ notification: "", mailThread: "", mailDraft: "", reply: "" });
       }
     });
     return () => {
       active = false;
     };
-  }, [mailThread, notification, showLists]);
+  }, [mailDraft, mailThread, notification, reply, showLists]);
   const [nativeWriting, setNativeWriting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
@@ -172,8 +192,12 @@ export function MailThreadList({
   const opened = browser ? browser.thread : nativeOpened;
   const writing = browser ? browser.writing : nativeWriting;
   const setWriting = browser?.compose ?? setNativeWriting;
-  const setOpen = (thread: MailThreadSummary | null) =>
-    browser ? browser.open(thread?.id ?? null) : setNativeOpen(thread);
+  const setOpen = (thread: MailThreadSummary | null) => {
+    if (browser) return browser.open(thread?.id ?? null);
+    // A reply a deep link asked for belongs to the conversation it opened.
+    setNativeReplying(null);
+    setNativeOpen(thread);
+  };
   const snoozed =
     scope.kind === "snoozed" || (scope.kind === "mailbox" && scope.filter === "snoozed");
   const rows = emptyFilter
@@ -748,7 +772,17 @@ export function MailThreadList({
           compose
           {...(browser?.reply
             ? { replying: { open: !!browser.replying, set: browser.reply } }
-            : {})}
+            : nativeReplying
+              ? {
+                  replying: {
+                    open: true,
+                    ...(nativeReplying.draft ? { draft: nativeReplying.draft } : {}),
+                    set: (next: boolean) => {
+                      if (!next) setNativeReplying(null);
+                    },
+                  },
+                }
+              : {})}
           inline={!!browser}
           sheet={sheet}
           close={() => setOpen(null)}

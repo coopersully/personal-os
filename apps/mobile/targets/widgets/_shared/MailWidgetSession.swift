@@ -99,8 +99,9 @@ func canonicalWidgetOrigin(_ raw: String) -> String? {
   return "\(scheme)://\(c.percentEncodedHost ?? host)\(c.port.map { ":\($0)" } ?? "")"
 }
 
-/// Opens a thread in the app: the same route Mail notifications use.
-func mailThreadURL(_ threadId: String) -> URL {
+/// Opens a thread in the app: the same route Mail notifications use. `reply` opens a reply to it,
+/// and `draft` a saved draft on it, for review; the app never sends from a link.
+func mailThreadURL(_ threadId: String, reply: Bool = false, draft: String? = nil) -> URL {
   var c = URLComponents()
   c.scheme = "personal-os"
   c.host = "mail"
@@ -108,6 +109,8 @@ func mailThreadURL(_ threadId: String) -> URL {
     URLQueryItem(name: "mailThread", value: threadId),
     URLQueryItem(name: "notification", value: "widget"),
   ]
+  if reply { c.queryItems?.append(URLQueryItem(name: "reply", value: "1")) }
+  if let draft { c.queryItems?.append(URLQueryItem(name: "mailDraft", value: draft)) }
   return c.url ?? URL(string: "personal-os://mail")!
 }
 let mailInboxURL = URL(string: "personal-os://mail")!
@@ -181,6 +184,19 @@ enum MailGlanceLoader {
     case .locked: throw NativeError.message("Unlock your iPhone to answer")
     case .signedOut: throw NativeError.message("Open nohmi and sign in")
     case .unavailable: throw NativeError.message("Open nohmi to finish setting up widgets")
+    }
+  }
+
+  /// A request with the shared session, for the app's Siri intents.
+  static func authorized(path: String, method: String = "GET", body: Data? = nil) async throws
+    -> Data
+  {
+    switch MailWidgetSession.read() {
+    case .signedIn(let credentials):
+      return try await send(credentials, path: path, method: method, body: body)
+    case .locked: throw NativeError.message("Unlock your iPhone to continue")
+    case .signedOut: throw Failure.signedOut
+    case .unavailable: throw NativeError.message("Open nohmi to finish setting up")
     }
   }
 

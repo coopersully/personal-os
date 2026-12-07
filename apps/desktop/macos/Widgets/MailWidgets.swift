@@ -340,6 +340,15 @@ enum MailWidgetBackend {
   static var mailAccent: Color { DesignTokens.Role.workspaceMail }
   static var mailURL: URL { widgetRoute("/mail") }
   static func threadURL(_ threadId: String) -> URL { widgetRoute(mailThreadPath(threadId)) }
+  /// Opens a reply on the thread, as the web app's `compose=reply` does; nothing is sent.
+  static func nudgeURL(_ threadId: String) -> URL {
+    var c = URLComponents()
+    c.path = "/mail"
+    c.queryItems = [
+      URLQueryItem(name: "thread", value: threadId), URLQueryItem(name: "compose", value: "reply"),
+    ]
+    return widgetRoute(c.string ?? "/mail")
+  }
   static var identity: String? { SharedSnapshotStore.read()?.identity }
   static var answers: MailScreenAnswerStore? {
     SharedSnapshotStore.container.map(MailScreenAnswerStore.init)

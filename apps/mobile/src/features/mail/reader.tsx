@@ -1,4 +1,4 @@
-import type { MailAddress, MailThreadSummary } from "@personal-os/domain";
+import type { MailAddress, MailDraft, MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
 import { router } from "expo-router";
 import { type ComponentRef, type ReactNode, useEffect, useRef, useState } from "react";
@@ -35,6 +35,7 @@ import {
 } from "./data";
 import {
   type ComposeStart,
+  draftStart,
   forwardStart,
   mailtoStart,
   replyAllStart,
@@ -64,7 +65,7 @@ type ReaderProps = {
    * A reply held in the address, as the browser does: `open` opens the reply composer once the
    * conversation and the person's own address are known, and closing it calls `set(false)`.
    */
-  replying?: { open: boolean; set: (open: boolean) => void };
+  replying?: { open: boolean; set: (open: boolean) => void; draft?: MailDraft };
   inline?: boolean;
   sheet?: ReactNode;
   close: () => void;
@@ -126,6 +127,8 @@ function ConversationReader({
   const replyOpened = useRef(false);
   const addressReply = useRef(false);
   const replyRequested = !!replying?.open;
+  // A saved draft to review opens as itself rather than as a new reply.
+  const replyDraft = replying?.draft;
   useEffect(() => {
     if (!replyRequested) {
       replyOpened.current = false;
@@ -140,8 +143,8 @@ function ConversationReader({
     if (replyOpened.current || !compose || !loaded?.length || !own) return;
     replyOpened.current = true;
     addressReply.current = true;
-    setComposing(replyStart(thread, loaded, own));
-  }, [replyRequested, compose, loaded, own, thread]);
+    setComposing(replyDraft ? draftStart(replyDraft) : replyStart(thread, loaded, own));
+  }, [replyRequested, replyDraft, compose, loaded, own, thread]);
   const closeComposer = () => {
     addressReply.current = false;
     setComposing(null);

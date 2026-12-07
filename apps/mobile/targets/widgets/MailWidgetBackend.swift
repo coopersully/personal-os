@@ -5,6 +5,8 @@ enum MailWidgetBackend {
   static var mailAccent: Color { Color("MailAccent") }
   static var mailURL: URL { mailInboxURL }
   static func threadURL(_ threadId: String) -> URL { mailThreadURL(threadId) }
+  /// Opens a reply on the thread for review; nothing is sent.
+  static func nudgeURL(_ threadId: String) -> URL { mailThreadURL(threadId, reply: true) }
   static var identity: String? { MailWidgetSession.identity }
   static var answers: MailScreenAnswerStore? {
     MailWidgetSession.appGroup

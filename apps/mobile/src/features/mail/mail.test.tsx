@@ -39,7 +39,9 @@ const h = vi.hoisted(() => ({
     mailSearch?: string;
     view?: string;
     mailThread?: string;
+    mailDraft?: string;
     notification?: string;
+    reply?: string;
     summary?: string;
   },
   setParams: vi.fn(),
@@ -3133,7 +3135,12 @@ it.each([
     ),
   );
   await waitFor(() =>
-    expect(h.setParams).toHaveBeenCalledWith({ notification: "", mailThread: "" }),
+    expect(h.setParams).toHaveBeenCalledWith({
+      notification: "",
+      mailThread: "",
+      mailDraft: "",
+      reply: "",
+    }),
   );
   expect(h.getThread).toHaveBeenCalledExactlyOnceWith(id);
   if (outcome === "available") {
@@ -3146,6 +3153,83 @@ it.each([
       });
     else expect(h.toast.error).not.toHaveBeenCalled();
   }
+});
+
+it.each([
+  { link: "a nudge", params: { reply: "1" }, body: "", subject: "Re: From widget" },
+  {
+    link: "Siri's saved draft",
+    params: { mailDraft: "draft-9" },
+    body: "Happy to sign Friday.",
+    subject: "Re: Lease",
+  },
+  { link: "a draft that was already sent", params: { mailDraft: "gone" }, body: null, subject: "" },
+])("opens $link from a widget or Siri link on its conversation", async ({
+  params,
+  body,
+  subject,
+}) => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  h.params = { notification: "widget", mailThread: id, ...params };
+  // A reply needs the person's own address on the conversation's account.
+  h.accounts.mockResolvedValue({
+    accounts: [
+      ...accounts,
+      {
+        accountId: "10000000-0000-4000-8000-000000000002",
+        label: "Home",
+        email: "me@example.test",
+        mailboxes: [],
+      } as unknown as MailSetupAccount,
+    ],
+  });
+  h.getThread.mockResolvedValueOnce(
+    summary(id, {
+      accountId: "10000000-0000-4000-8000-000000000002",
+      subject: "From widget",
+      mailboxIds: [],
+    }),
+  );
+  h.drafts.mockResolvedValue([
+    {
+      accountId: "personal",
+      body: "Happy to sign Friday.",
+      cc: [],
+      createdAt: "2026-12-07T10:00:00.000Z",
+      id: "draft-9",
+      reconciliationState: "none",
+      sendClaimedAt: null,
+      sendStatus: "draft",
+      sentAt: null,
+      subject: "Re: Lease",
+      threadId: id,
+      to: [{ address: "sender@example.test", name: null }],
+      updatedAt: "2026-12-07T10:00:00.000Z",
+    },
+  ]);
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
+  const message = () =>
+    screen.queryByRole("textbox", { name: "Message" }) as HTMLTextAreaElement | null;
+  if (body === null) {
+    // Only the conversation opens; nothing is composed on the person's behalf.
+    await waitFor(() => expect(h.setParams).toHaveBeenCalled());
+    expect(message()).toBeNull();
+    return;
+  }
+  await waitFor(() => expect(message()).toBeTruthy());
+  expect(message()?.value).toBe(body);
+  expect((screen.getByRole("textbox", { name: "Subject" }) as HTMLInputElement).value).toBe(
+    subject,
+  );
 });
 
 it.each([

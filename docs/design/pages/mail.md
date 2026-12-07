@@ -219,9 +219,15 @@ clients that do not ask for rules see the provider inbox unchanged.
   with No and Yes. After an answer, the widget shows "Let Jacob in" or "Screened out Jacob" with
   Undo for ten minutes. Screening out deletes nothing. With nobody waiting it says
   "No new senders."
+- **Waiting on** (Mac and iPhone small and medium). People the person wrote to and is waiting to
+  hear back from, longest wait first: name, subject, how long. Tapping a row opens that
+  conversation with a reply started, so a nudge is one tap away. Nothing is sent from the widget.
+  An empty widget says "You're not waiting on anyone."
 - **Siri.** "What needs me in nohmi?" answers with names and how long, without opening the app.
-  "Draft a reply to … in nohmi" is Mail's only other phrase. Siri never sends mail. Before Mail's
-  first sync, Siri never says that nothing needs the person.
+  "Draft a reply to … in nohmi" is Mail's only other phrase. It saves a nohmi draft on that
+  conversation, reusing an unsent one if there is one, and opens it for review. When an agent can
+  write drafts, it fills this one in. Siri never sends mail. Before Mail's first sync, Siri never
+  says that nothing needs the person.
 - **Not for now.** No Spotlight or Siri indexing of mail, no "watch this thread" Live Activity and
   no unread-count widget. A Mac menu bar item comes later.
 

@@ -3210,6 +3210,7 @@ export const financeReviewCases = pgTable(
       .$type<
         | "ambiguous_merchant"
         | "amount_changed"
+        | "card_purpose_mismatch"
         | "low_confidence"
         | "one_time"
         | "possible_duplicate"
@@ -3223,6 +3224,7 @@ export const financeReviewCases = pgTable(
     reasonCode: text("reason_code")
       .$type<
         | "budget_variance"
+        | "card_purpose_mismatch"
         | "category_ambiguity"
         | "merchant_identity"
         | "missing_provenance"

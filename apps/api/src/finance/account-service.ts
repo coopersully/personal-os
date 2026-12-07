@@ -28,6 +28,7 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { accountMatchesQuery, summarizeFinanceAccounts } from "./account-semantics.js";
+import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
@@ -595,6 +596,17 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               "conflict",
               "This account changed. Reload it before saving your changes.",
             );
+          // A new, changed or cleared purpose (or role) reconciles the card's questions: charges
+          // that don't fit are asked about, and questions that no longer apply are withdrawn.
+          if (
+            updated.purposeCategoryId !== before.purposeCategoryId ||
+            updated.confirmedRole !== before.confirmedRole
+          )
+            await reconcileCardPurposeReviews(tx, {
+              accountIds: [updated.id],
+              now: now(),
+              userId: context.userId,
+            });
           const [serialized] = await serializeFinanceAccountRows(
             tx,
             [updated],

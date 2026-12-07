@@ -122,6 +122,7 @@ import {
   like,
   lt,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -146,6 +147,7 @@ import {
 } from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
 import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
+import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
@@ -2945,6 +2947,8 @@ export function createFinanceService({
           eq(financeReviewCases.transactionId, transactionId),
           eq(financeReviewCases.userId, userId),
           inArray(financeReviewCases.status, ["deferred", "open"]),
+          // A card-purpose question is its own case; never repurpose it.
+          ne(financeReviewCases.reason, cardPurposeReviewReason),
         ),
       )
       .orderBy(desc(financeReviewCases.updatedAt))
@@ -4987,6 +4991,7 @@ export function createFinanceService({
       const reviewReasons: FinanceGuidedSetupContext["reviewSummary"]["reasons"] = {
         ambiguous_merchant: 0,
         amount_changed: 0,
+        card_purpose_mismatch: 0,
         low_confidence: 0,
         one_time: 0,
         possible_duplicate: 0,
@@ -8412,12 +8417,18 @@ export function createFinanceService({
                 "The finance review case changed before the decision was applied.",
               );
             if (
-              !["ambiguous_merchant", "low_confidence", "unknown_merchant"].includes(
-                target.reason,
-              ) ||
-              !["category_ambiguity", "merchant_identity", "missing_provenance"].includes(
-                target.reasonCode,
-              )
+              ![
+                "ambiguous_merchant",
+                "card_purpose_mismatch",
+                "low_confidence",
+                "unknown_merchant",
+              ].includes(target.reason) ||
+              ![
+                "card_purpose_mismatch",
+                "category_ambiguity",
+                "merchant_identity",
+                "missing_provenance",
+              ].includes(target.reasonCode)
             )
               throw new AppError(
                 "invalid_request",

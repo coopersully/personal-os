@@ -11,6 +11,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useMail } from "./data";
+import { FILED_VIEW } from "./rules";
 
 type Editor = { mode: "create" | "edit" | "rename"; list?: ManagedMailList };
 type Menu = { list: ManagedMailList; x: number; y: number };
@@ -138,10 +139,13 @@ export function MailListEditor({
 
 export function MailListFilters({
   lists,
+  filed = false,
   selected,
   choose,
 }: {
   lists: ManagedMailList[];
+  /** Offers the Filed chip, which lists what the plain inbox rules filed. */
+  filed?: boolean;
   selected?: string | undefined;
   choose: (id: string) => void;
 }) {
@@ -160,8 +164,9 @@ export function MailListFilters({
         animated: true,
       });
   }, [selected]);
-  function chip(list?: ManagedMailList) {
+  function chip(list?: ManagedMailList | { id: string; title: string; builtIn: true }) {
     const id = list?.id ?? "";
+    const editable = !!list && !("builtIn" in list);
     const active = id === (selected ?? "");
     return (
       <Pressable
@@ -177,9 +182,9 @@ export function MailListFilters({
         accessibilityRole="button"
         accessibilityLabel={list?.title ?? "All"}
         accessibilityState={{ selected: active }}
-        accessibilityHint={list ? "Touch and hold for list options" : undefined}
+        accessibilityHint={editable ? "Touch and hold for list options" : undefined}
         onLongPress={
-          list
+          list && !("builtIn" in list)
             ? (e) => setMenu({ list, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })
             : undefined
         }
@@ -242,7 +247,8 @@ export function MailListFilters({
         contentContainerStyle={{ gap: 8, alignItems: "center" }}
       >
         {chip()}
-        {lists.map(chip)}
+        {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}
+        {lists.map((list) => chip(list))}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="New list"

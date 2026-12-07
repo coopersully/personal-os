@@ -1,4 +1,4 @@
-import type { MailThreadSummary } from "@personal-os/domain";
+import { type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -37,13 +37,23 @@ import {
   MAIL_SELECTION_LIMIT,
   type MailScope,
   mergeMailPages,
+  messageTime,
   scopeTarget,
   scopeTitle,
   snoozeTime,
   withMailChanges,
 } from "./logic";
+import { NewSenderCard } from "./new-sender-card";
 import { MailReader } from "./reader";
+import { RecapSheet } from "./recap-sheet";
 import { MailRefreshMark } from "./refresh-mark";
+import {
+  FILED_VIEW,
+  useKeepInInbox,
+  useMailRuleSummary,
+  useMailSenderScreening,
+  useScreenSender,
+} from "./rules";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -75,6 +85,8 @@ export function MailThreadList({
     sender?: string | undefined;
     /** The desktop split view: the list stays beside the reader. */
     split?: boolean;
+    /** The floating new-message action the browser places over the list. */
+    composeAction?: React.ReactNode;
     /** Moves the reader to another listed conversation without leaving the list. */
     step?: (id: string) => void;
   };
@@ -113,6 +125,9 @@ export function MailThreadList({
       .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
   const [chosenList, chooseList] = useState<string>();
   const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
+  // The main inbox applies the plain rules; the Filed chip lists what they took out.
+  const ruled = showLists && scope.kind === "inbox";
+  const filedView = ruled && chosenList === FILED_VIEW;
   const emptyFilter = inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
@@ -120,7 +135,13 @@ export function MailThreadList({
     browser?.accountIds ?? inboxFilter,
     !emptyFilter,
     list?.id,
+    ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
   );
+  const ruleSummary = useMailRuleSummary(ruled);
+  const keepInInbox = useKeepInInbox();
+  const screening = useMailSenderScreening(ruled);
+  const screenSender = useScreenSender();
+  const [recapOpen, setRecapOpen] = useState(false);
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
@@ -222,8 +243,22 @@ export function MailThreadList({
   // How many selected conversations an action would change; its control names that number.
   const able = (action: Exclude<BulkAction, "snooze">) =>
     picked.filter((thread) => triage.allows(action, thread)).length;
-  const actions = (thread: MailThreadSummary, onLeave?: () => void) =>
-    triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) });
+  const actions = (thread: MailThreadSummary, onLeave?: () => void) => [
+    ...(filedView
+      ? [
+          {
+            id: "keep",
+            label: "Move to inbox",
+            icon: "inbox" as const,
+            onPress: () => {
+              onLeave?.();
+              void keepInInbox(thread);
+            },
+          },
+        ]
+      : []),
+    ...triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) }),
+  ];
   const sheet = snoozing && (
     <SnoozeSheet
       count={snoozing === "selection" ? picked.length : 1}
@@ -306,7 +341,15 @@ export function MailThreadList({
     },
   ];
   const heading = (
-    <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+    <View
+      style={{
+        minHeight: 44,
+        flexDirection: "row",
+        // A browser filter line that wraps keeps the inbox menu beside its first line.
+        alignItems: browser ? "flex-start" : "center",
+        gap: spacing.md,
+      }}
+    >
       {!onBack && controls ? (
         <View style={{ flex: 1, minWidth: 0, minHeight: 44 }}>{controls.heading}</View>
       ) : (
@@ -326,7 +369,7 @@ export function MailThreadList({
               ? [
                   {
                     id: "summary",
-                    label: installed ? "Show summary" : "Set up inbox upkeep",
+                    label: installed ? "Show summary" : "Add an agent",
                     icon: "history" as const,
 
                     onPress: openStatus,
@@ -349,71 +392,15 @@ export function MailThreadList({
         />
       )}
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
-      {sender && browser ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Compose a message"
-          style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-          onPress={() => setWriting(true)}
-        >
-          <Icon name="edit" size={22} color={t.ink} />
-        </Pressable>
-      ) : (
-        !controls &&
-        sender && (
-          <SettingsAccentProvider workspace="mail">
-            <Action label="New message" onPress={() => setWriting(true)} />
-          </SettingsAccentProvider>
-        )
+      {!controls && sender && (
+        <SettingsAccentProvider workspace="mail">
+          <Action label="New message" onPress={() => setWriting(true)} />
+        </SettingsAccentProvider>
       )}
     </View>
   );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas, flexDirection: split ? "row" : "column" }}>
-      {showLists && (
-        <View
-          pointerEvents={statusOpen ? "none" : "auto"}
-          accessibilityElementsHidden={statusOpen}
-          importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
-          style={{
-            paddingTop: inset,
-            paddingHorizontal: spacing.page,
-          }}
-        >
-          {selecting ? (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
-              <GlassSurface style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}>
-                {tools.map((action) => (
-                  <RowActionButton
-                    key={action.id}
-                    placement="header"
-                    action={{ ...action, disabled: triage.pending || !!action.disabled }}
-                  />
-                ))}
-              </GlassSurface>
-            </View>
-          ) : (
-            heading
-          )}
-          {!selecting && (
-            <MailListFilters
-              lists={lists}
-              selected={list?.id}
-              choose={(id) => {
-                chooseList(id);
-                setSelected([]);
-              }}
-            />
-          )}
-        </View>
-      )}
       <View
         style={
           split
@@ -421,6 +408,53 @@ export function MailThreadList({
             : { flex: 1 }
         }
       >
+        {showLists && !(browser && open && !split) && (
+          <View
+            pointerEvents={statusOpen ? "none" : "auto"}
+            accessibilityElementsHidden={statusOpen}
+            importantForAccessibility={statusOpen ? "no-hide-descendants" : "auto"}
+            style={{
+              paddingTop: inset,
+              paddingHorizontal: spacing.page,
+            }}
+          >
+            {selecting ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <Text style={{ color: t.ink, flexShrink: 1 }}>{picked.length} selected</Text>
+                <GlassSurface
+                  style={{ flexDirection: "row", borderRadius: 22, overflow: "hidden" }}
+                >
+                  {tools.map((action) => (
+                    <RowActionButton
+                      key={action.id}
+                      placement="header"
+                      action={{ ...action, disabled: triage.pending || !!action.disabled }}
+                    />
+                  ))}
+                </GlassSurface>
+              </View>
+            ) : (
+              heading
+            )}
+            {!selecting && (
+              <MailListFilters
+                lists={lists}
+                filed={ruled}
+                selected={filedView ? FILED_VIEW : list?.id}
+                choose={(id) => {
+                  chooseList(id);
+                  setSelected([]);
+                }}
+              />
+            )}
+          </View>
+        )}
         <FlatList
           style={browser && open && !split ? { display: "none" } : undefined}
           data={rows}
@@ -445,7 +479,48 @@ export function MailThreadList({
                   onPress={onBack}
                 />
               )}
-              {!showLists && heading}
+              {/* In the browser the workspace header names the mailbox and holds search. */}
+              {!showLists && !browser && heading}
+              {ruled && !list && !filedView && !query && ruleSummary.data && (
+                // With anything handled today, the line opens the recap of it.
+                <Pressable
+                  accessibilityRole={ruleSummary.data.handledToday ? "button" : "summary"}
+                  accessibilityHint={
+                    ruleSummary.data.handledToday
+                      ? "Shows what was handled for you today"
+                      : undefined
+                  }
+                  disabled={!ruleSummary.data.handledToday}
+                  onPress={() => setRecapOpen(true)}
+                  style={{ marginTop: spacing.xs }}
+                >
+                  <Text style={{ color: t.secondary, fontSize: 13 }}>
+                    {mailRuleSummaryLine(
+                      ruleSummary.data,
+                      ruleSummary.data.checkedAt
+                        ? messageTime(ruleSummary.data.checkedAt)
+                        : undefined,
+                    )}
+                  </Text>
+                </Pressable>
+              )}
+              {ruled &&
+                !list &&
+                !filedView &&
+                !query &&
+                !selecting &&
+                screening.data?.next &&
+                !screenSender.busy(screening.data.next.address) && (
+                  <NewSenderCard
+                    key={screening.data.next.address}
+                    sender={screening.data.next}
+                    pending={screening.data.pending}
+                    answer={(decision) => {
+                      const address = screening.data?.next?.address;
+                      if (address) void screenSender(address, decision);
+                    }}
+                  />
+                )}
               {!list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
@@ -630,6 +705,8 @@ export function MailThreadList({
             ) : undefined
           }
         />
+        {/* The browser composes from a floating action over its list, as the iPhone docks it. */}
+        {sender && !writing && (!open || split) && browser?.composeAction}
       </View>
       {showLists && installed && summary && latestStatus ? (
         <StatusHistory latest={latestStatus} close={() => router.setParams({ summary: "" })} />
@@ -678,6 +755,15 @@ export function MailThreadList({
         />
       )}
       {!open && sheet}
+      {recapOpen && (
+        <RecapSheet
+          close={() => setRecapOpen(false)}
+          open={(threadId) => {
+            setRecapOpen(false);
+            void reader.current(threadId).then((thread) => thread && setOpen(thread));
+          }}
+        />
+      )}
       {writing && sender && (
         <MailComposer start={newStart(sender)} close={() => setWriting(false)} />
       )}

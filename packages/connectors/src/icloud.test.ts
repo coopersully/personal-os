@@ -682,6 +682,10 @@ describe("iCloud connector", () => {
     const release = vi.fn();
     const raw = Buffer.from(
       [
+        "Delivered-To: Example User <user@example.com>",
+        "Authentication-Results: dkim-verifier.icloud.com;",
+        " dkim=pass header.d=example.com",
+        "Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=example.com",
         "From: Ada <ada@example.com>",
         "To: Example User <user@example.com>",
         "Subject: Hello from iCloud",
@@ -786,9 +790,18 @@ describe("iCloud connector", () => {
       unread: true,
     });
     expect(result.threads[0]?.messages?.[0]).toMatchObject({
+      authenticationResults: [
+        "dkim-verifier.icloud.com; dkim=pass header.d=example.com",
+        "dmarc.icloud.com; dmarc=pass header.from=example.com",
+      ],
+      deliveredTo: "user@example.com",
       providerRevision: "777:2",
       bodyHtml: "<h1>Hello Example User.</h1><p>This is a test.</p>",
       remoteMessageId: "INBOX:777:2",
+    });
+    expect(result.threads[1]?.messages?.[0]).toMatchObject({
+      authenticationResults: [],
+      deliveredTo: null,
     });
     expect(result.threads[1]).toMatchObject({
       from: { address: "", name: null },

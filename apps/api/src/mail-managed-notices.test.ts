@@ -1,4 +1,8 @@
-import { managedMailDecisionSchema, managedMailProfileSchema } from "@personal-os/domain";
+import {
+  managedMailDecisionSchema,
+  managedMailProfileSchema,
+  normalizeManagedMailProfile,
+} from "@personal-os/domain";
 import { expect, it } from "vitest";
 import { mailDigestTime, mailNoticeTier } from "./mail-managed-notices.js";
 
@@ -6,10 +10,7 @@ const now = new Date("2026-12-02T18:00:00Z");
 const digest = mailDigestTime(now, "America/New_York", 8);
 const profile = managedMailProfileSchema.parse({
   setupComplete: true,
-  preset: "balanced",
-  flag: "balanced",
-  alerts: "balanced",
-  followUp: "balanced",
+  interrupt: "when_it_cant_wait",
   goal: "",
   instructions: "",
 });
@@ -33,22 +34,18 @@ const card = managedMailDecisionSchema.parse({
   candidates: [],
 });
 
-it("puts ordinary decisions in the digest and regulates interruptions independently of flagging", () => {
+it("puts ordinary decisions in the digest and lets the interrupt setting decide the rest", () => {
   expect(mailNoticeTier({ ...card, urgency: "digest" }, profile, now, digest)).toBe("digest");
-  expect(mailNoticeTier(card, { ...profile, alerts: "quiet" }, now, digest)).toBe("urgent");
+  // A deadline before the next digest interrupts even when the person chose once a day.
+  expect(mailNoticeTier(card, { ...profile, interrupt: "daily" }, now, digest)).toBe("urgent");
   expect(
-    mailNoticeTier(
-      { ...card, deadlineAt: null },
-      { ...profile, alerts: "quiet", flag: "proactive" },
-      now,
-      digest,
-    ),
+    mailNoticeTier({ ...card, deadlineAt: null }, { ...profile, interrupt: "daily" }, now, digest),
   ).toBe("digest");
   expect(mailNoticeTier({ ...card, deadlineAt: null }, profile, now, digest)).toBe("urgent");
   expect(
     mailNoticeTier(
       { ...card, deadlineAt: null, consequential: false },
-      { ...profile, alerts: "proactive" },
+      { ...profile, interrupt: "as_it_happens" },
       now,
       digest,
     ),
@@ -66,6 +63,33 @@ it("puts ordinary decisions in the digest and regulates interruptions independen
     ),
   ).toBe("silent");
   expect(mailNoticeTier(card, { ...profile, setupComplete: false }, now, digest)).toBe("silent");
+  expect(
+    mailNoticeTier({ ...card, deadlineAt: null, consequential: false }, profile, now, digest),
+  ).toBe("digest");
+});
+it("reads a profile saved before the interrupt setting with the same delivery", () => {
+  const legacy = (alerts: string) =>
+    normalizeManagedMailProfile({
+      preset: "balanced",
+      flag: "proactive",
+      alerts,
+      followUp: "quiet",
+      goal: "Inbox zero",
+      instructions: "",
+      setupComplete: true,
+    });
+  expect(legacy("quiet").interrupt).toBe("daily");
+  expect(legacy("balanced").interrupt).toBe("when_it_cant_wait");
+  expect(legacy("proactive")).toEqual({
+    interrupt: "as_it_happens",
+    goal: "Inbox zero",
+    instructions: "",
+    setupComplete: true,
+    calibration: [],
+  });
+  const quiet = { ...card, deadlineAt: null };
+  expect(mailNoticeTier(quiet, legacy("quiet"), now, digest)).toBe("digest");
+  expect(mailNoticeTier(quiet, legacy("balanced"), now, digest)).toBe("urgent");
 });
 it("keeps the morning digest at the local hour across daylight saving changes", () => {
   expect(

@@ -278,8 +278,11 @@ it("shows_stated_inferred_and_sensitive_labels", async () => {
 });
 
 it("resolve_conflict_keep_mine_and_take_agents", async () => {
-  const mine: KnowledgeRecord = { ...record, conflictRecordIds: [proposalId] };
-  const proposal: KnowledgeRecord = {
+  // Each choice settles its own pending proposal: Keep mine retires the first, and a second,
+  // independent proposal is then taken.
+  const secondProposalId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  let mine: KnowledgeRecord = { ...record, conflictRecordIds: [proposalId] };
+  let proposal: KnowledgeRecord = {
     ...record,
     id: proposalId,
     revision: 1,
@@ -291,13 +294,25 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
     acceptance: null,
     conflictRecordIds: [id],
   };
-  vi.mocked(api.searchKnowledge).mockResolvedValue(page([mine, proposal]));
+  const second: KnowledgeRecord = {
+    ...proposal,
+    id: secondProposalId,
+    revision: 1,
+    content: preference("brief"),
+  };
+  vi.mocked(api.searchKnowledge).mockImplementation(async () =>
+    page(proposal.status === "proposed" ? [mine, proposal] : [mine, second]),
+  );
   vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) =>
-    requested === proposalId ? proposal : mine,
+    requested === proposalId ? proposal : requested === secondProposalId ? second : mine,
   );
   vi.mocked(api.updateKnowledge)
-    .mockResolvedValueOnce(readable({ ...proposal, status: "superseded", revision: 2 }))
-    .mockResolvedValueOnce(readable({ ...proposal, status: "active", revision: 2 }));
+    .mockImplementationOnce(async () => {
+      proposal = { ...proposal, status: "superseded", revision: 2, conflictRecordIds: [] };
+      mine = { ...mine, conflictRecordIds: [secondProposalId] };
+      return readable(proposal);
+    })
+    .mockResolvedValueOnce(readable({ ...second, status: "active", revision: 2 }));
   mount();
   selectTab("Conflicts");
   const proposalRow = await screen.findByRole("button", { name: /Agent proposal/ });
@@ -327,17 +342,19 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
     }),
   );
   await expectToastOnly("Kept your version.");
+  expect(screen.queryByRole("button", { name: /Communication style.*detailed/ })).toBeNull();
 
   fireEvent.click(
     await screen.findByRole("button", { name: /Communication style.*concise.*Conflict/i }),
   );
   const original = await screen.findByRole("dialog", { name: "Communication style" });
   const originalPanel = await within(original).findByRole("region", { name: "Conflict" });
+  expect(await within(originalPanel).findByText("brief")).toBeVisible();
   fireEvent.click(await within(originalPanel).findByRole("button", { name: "Take the agent's" }));
   await waitFor(() =>
     expect(api.updateKnowledge).toHaveBeenLastCalledWith({
       action: "resolve_conflict",
-      recordId: proposalId,
+      recordId: secondProposalId,
       expectedRevision: 1,
       keep: "proposed",
       expectedTargetRevision: 3,
@@ -345,8 +362,8 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
     }),
   );
   await expectToastOnly("Took the agent's version.");
-  const [first, second] = vi.mocked(api.updateKnowledge).mock.calls;
-  expect(first?.[0].mutationKey).not.toBe(second?.[0].mutationKey);
+  const [first, next] = vi.mocked(api.updateKnowledge).mock.calls;
+  expect(first?.[0].mutationKey).not.toBe(next?.[0].mutationKey);
 });
 
 it("edit_and_keep_mine_resolves_then_edits_from_the_agents_proposal", async () => {

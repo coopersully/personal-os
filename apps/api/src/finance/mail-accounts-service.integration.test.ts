@@ -26,6 +26,10 @@ const message = (n: number, from: string, subject: string, text: string, day = 1
   subject,
   text,
   receivedAt: `2026-11-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+  // Gmail's own stamp: DMARC passed for the From domain.
+  authenticationResults: [
+    `mx.google.com; dmarc=pass header.from=${/@([^>\s]+)/.exec(from)?.[1] ?? ""}`,
+  ],
 });
 
 describe.sequential("Finance accounts found in Mail", () => {
@@ -107,6 +111,7 @@ describe.sequential("Finance accounts found in Mail", () => {
     const f = await fixture((mailAccountId) => [
       {
         mailAccountId,
+        provider: "google" as const,
         failed: false,
         messages: [
           // Linked already: Chase ending 4821.
@@ -145,10 +150,37 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect(Object.keys(stored ?? {})).not.toContain("text");
   });
 
+  it("ignores bank mail its provider didn't authenticate as the bank", async () => {
+    const statement = message(1, "Chase <alerts@chase.com>", "Statement", "Card ending in 5150");
+    const f = await fixture((mailAccountId) => [
+      {
+        mailAccountId,
+        provider: "google" as const,
+        failed: false,
+        messages: [
+          { ...statement, authenticationResults: [] },
+          {
+            ...statement,
+            remoteMessageId: "message-2",
+            authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+          },
+          {
+            ...statement,
+            remoteMessageId: "message-3",
+            // Written by the sender, not stamped by Gmail.
+            authenticationResults: ["mx.evil.example; dmarc=pass header.from=chase.com"],
+          },
+        ],
+      },
+    ]);
+    expect((await f.service.scanFinanceMailAccounts(f.context)).finds).toEqual([]);
+  });
+
   it("keeps an answer through later scans and offers Undo by taking it back", async () => {
     const f = await fixture((mailAccountId) => [
       {
         mailAccountId,
+        provider: "google" as const,
         failed: false,
         messages: [message(1, "alerts@discover.com", "Statement", "Card ending 7710")],
       },
@@ -191,7 +223,9 @@ describe.sequential("Finance accounts found in Mail", () => {
   });
 
   it("says when Mail couldn't be searched and when no mailbox is connected", async () => {
-    const f = await fixture((mailAccountId) => [{ mailAccountId, failed: true, messages: [] }]);
+    const f = await fixture((mailAccountId) => [
+      { mailAccountId, provider: "google" as const, failed: true, messages: [] },
+    ]);
     await expect(f.service.scanFinanceMailAccounts(f.context)).rejects.toMatchObject({
       code: "service_unavailable",
     });

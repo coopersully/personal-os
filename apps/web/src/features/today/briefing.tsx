@@ -71,7 +71,7 @@ export function TodayBriefing({ glance }: { glance: TodayGlance }) {
     : glance.needsYou.filter((item) => item.kind !== "decision");
   const calendar = glance.sources.find((source) => source.workspace === "calendar");
   return (
-    <div className="today-briefing" data-page="today">
+    <section aria-label="Today briefing" className="today-briefing" data-page="today">
       <h2 className="today-briefing__verdict" data-verdict={glance.verdict.kind}>
         {todayGlanceVerdictLine(glance.verdict, timeZone)}
       </h2>
@@ -156,7 +156,7 @@ export function TodayBriefing({ glance }: { glance: TodayGlance }) {
           ))}
         </ul>
       </section>
-    </div>
+    </section>
   );
 }
 
@@ -168,7 +168,13 @@ function NeedsYouRow({ agentConnected, item }: { agentConnected: boolean; item: 
     item.action === "yes_no" &&
     (item.workspace === "tasks" || item.workspace === "calendar");
   return (
-    <Item data-urgency={item.urgency} data-workspace={item.workspace} size="sm" variant="outline">
+    <Item
+      data-urgency={item.urgency}
+      data-workspace={item.workspace}
+      role="listitem"
+      size="sm"
+      variant="outline"
+    >
       <ItemMedia>
         <WorkspaceIcon size="sm" workspace={item.workspace} />
       </ItemMedia>
@@ -223,7 +229,7 @@ function CompleteControl({
 function ChecklistRow({ item }: { item: TodayGlanceChecklistItem }) {
   const record = useTodayRecordToggle();
   return (
-    <Item data-done={item.done} size="sm" variant="outline">
+    <Item data-done={item.done} role="listitem" size="sm" variant="outline">
       <ItemMedia>
         <Checkbox
           aria-label={item.done ? `Mark ${item.title} not done` : `Complete ${item.title}`}

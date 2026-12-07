@@ -7,7 +7,7 @@ for (const width of [320, 390, 1100]) {
     await page.getByLabel("Email").fill("demo+full@nohmi.test");
     await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
     await page.getByRole("button", { name: "Log in" }).click();
-    await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
     for (const route of ["/tasks", "/calendar", "/mail", "/finances/spending"]) {
       await page.goto(route);
       const header = page.getByRole("navigation", { name: "Top navigation", exact: true });

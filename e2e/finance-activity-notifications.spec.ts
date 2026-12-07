@@ -77,7 +77,7 @@ test("Activity separates transport evidence from financial history with keyboard
   await page.getByLabel("Email").fill(demo.email);
   await page.getByLabel("Password", { exact: true }).fill(demo.password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
 
   const notificationRead = await page.request.get(
     "/v1/finances/activity?type=notification_delivery",

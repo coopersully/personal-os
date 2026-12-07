@@ -46,6 +46,12 @@ Coverage
 | Ritual | A resting card. Never full screen, never opens itself, skip is one confirmation, no streak warnings. |
 | Web | Same briefing and order as iPhone. |
 
+**Web implementation (branch, stacked on the glance endpoint).** Web Today renders this
+briefing from the shared glance: verdict, needs you, checklist, coming up, handled count and
+coverage. The schedule timeline, all-day strip and “up next” queue are removed from web Today.
+Not yet on web: the due ritual card, the expandable handled list, and setup on the real briefing.
+The sections below describe the removed schedule-first layout until they are rewritten.
+
 **Setup on the real briefing** (first visit after any one workspace is set up): “Here's your
 day” with unconnected workspaces as one-tap rows at the bottom → “Send your morning briefing at
 7:30?” → morning check-in yes/no → evening check-in yes/no → “You're set up” with the widget

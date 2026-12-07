@@ -33,7 +33,7 @@ test("the repository QA fixture login exposes representative workspace data", as
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
 
   await page.goto(`/calendar?follow=0&view=${test.info().project.use.isMobile ? "day" : "week"}`);
   await expect(page.getByText("Product strategy review", { exact: true })).toBeVisible();
@@ -139,7 +139,7 @@ test("desktop navigation fills the viewport while long content scrolls independe
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const settingsPath = "/v1/workspaces/calendar/settings";
   const originalResponse = await page.request.get(settingsPath);
   expect(originalResponse.ok()).toBeTruthy();
@@ -497,7 +497,7 @@ test("a person and an agent share one reminder and calendar surface", async ({
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Hi, E2E." })).toBeVisible();
   await page.getByRole("button", { name: "Exit setup" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const applicationSidebar = page.getByRole("complementary", {
     name: "Today Sidebar",
   });
@@ -535,40 +535,21 @@ test("a person and an agent share one reminder and calendar surface", async ({
   await page.getByRole("combobox", { name: "Search Calendar" }).fill("new event");
   await page.getByRole("option", { name: /New event/ }).click();
   await page.getByLabel("Event", { exact: true }).fill(eventTitle);
-  await page.getByLabel("Starts").fill(`${planningDate}T00:01`);
+  // Today's briefing shows only the next event that starts later today.
+  await page.getByLabel("Starts").fill(`${planningDate}T23:58`);
   await page.getByLabel("Ends").fill(`${planningDate}T23:59`);
   await page.getByLabel("Location").fill("Desktop overlay");
   await page.getByRole("dialog").getByRole("button", { name: "Create event" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await returnToApp();
   await expect(page.getByText(eventTitle)).toBeVisible();
-  if (mobile) await page.getByRole("button", { name: "Expand schedule" }).click();
-  const todayEvent = page
-    .locator(".today-schedule .calendar-timeline-event")
-    .filter({ hasText: eventTitle });
+  const comingUp = page.getByRole("region", { name: "Coming up" });
+  const todayEvent = comingUp.getByRole("link").filter({ hasText: eventTitle });
   await expect(todayEvent).toBeVisible();
+  await expect(todayEvent).toContainText("Starts");
   await expect(todayEvent).toContainText("Desktop overlay");
-  const todayEventLayout = await todayEvent.evaluate((action) => {
-    const actionStyle = getComputedStyle(action);
-    const bounds = action.getBoundingClientRect();
-    const timeline = action.closest(".calendar-timeline")?.getBoundingClientRect();
-    if (!timeline) throw new Error("Today event is missing its shared Calendar timeline.");
-    return {
-      flexDirection: actionStyle.flexDirection,
-      paddingBottom: actionStyle.paddingBottom,
-      paddingLeft: actionStyle.paddingLeft,
-      paddingRight: actionStyle.paddingRight,
-      paddingTop: actionStyle.paddingTop,
-      textAlign: actionStyle.textAlign,
-      withinTimeline: bounds.left >= timeline.left && bounds.right <= timeline.right,
-    };
-  });
-  expect(todayEventLayout.paddingLeft).toBe(todayEventLayout.paddingRight);
-  expect(todayEventLayout.paddingTop).toBe(todayEventLayout.paddingBottom);
-  expect(Number.parseFloat(todayEventLayout.paddingTop)).toBeGreaterThan(0);
-  expect(todayEventLayout.flexDirection).toBe("column");
-  expect(todayEventLayout.textAlign).toBe("left");
-  expect(todayEventLayout.withinTimeline).toBe(true);
+  await expect(todayEvent).toHaveAttribute("href", /^\/calendar\?event=/);
+  await expect(page.locator(".calendar-timeline")).toHaveCount(0);
   await openWorkspace("Calendar");
   if ((page.viewportSize()?.width ?? 0) < 768)
     await page.getByRole("button", { name: "Search Calendar", exact: true }).click();
@@ -581,9 +562,9 @@ test("a person and an agent share one reminder and calendar surface", async ({
   await page.getByRole("dialog").getByRole("button", { name: "Create event" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await returnToApp();
-  if (mobile) await page.getByRole("button", { name: "Expand schedule" }).click();
-  await expect(page.getByText(allDayTitle)).toBeVisible();
-  await expect(page.getByRole("button", { name: `All day ${allDayTitle}.` })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
+  // The briefing has no all-day strip; all-day occasions stay in Calendar.
+  await expect(page.getByText(allDayTitle)).toHaveCount(0);
   const todayLayout = await page.evaluate(() => ({
     documentWidth: document.documentElement.scrollWidth,
     viewportWidth: window.innerWidth,
@@ -597,11 +578,6 @@ test("a person and an agent share one reminder and calendar surface", async ({
   expect(todayLayout.viewportWidth).toBeLessThanOrEqual(viewportWidth + 1);
 
   if (mobile) {
-    const eventAction = todayEvent;
-    await eventAction.tap();
-    await expect(page.getByRole("menuitem", { name: "View Event in Calendar" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(eventAction).toBeFocused();
     const switcher = page.getByRole("button", { name: "Switch workspace" });
     const target = await switcher.boundingBox();
     expect(target?.width).toBeGreaterThanOrEqual(24);
@@ -991,7 +967,7 @@ test("feedback keeps corrections in context and action failures in toasts", asyn
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/setup$/);
   await page.getByRole("button", { name: "Exit setup" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   await page.goto("/settings?page=profile");
   const end = page.getByLabel("Day end");
   await setSettingTime(page, "Day start", "9:00 AM");
@@ -1058,7 +1034,7 @@ test("Mail sync recovery remains reachable in constrained headers", async ({ pag
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
   const failedId = "22222222-2222-4222-8222-222222222222";
   await page.route("**/v1/connectors", async (route) => {
     const response = await route.fetch();

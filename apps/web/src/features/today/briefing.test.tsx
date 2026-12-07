@@ -1,0 +1,397 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import type { TodayGlance, TodayGlanceItem, TodayGlanceSource } from "@personal-os/domain";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { PropsWithChildren } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { TodayBriefing, TodayPage } from "./briefing";
+
+type ToastOptions = { id?: string; action?: { label: string; onClick: () => void } };
+const h = vi.hoisted(() => ({
+  api: {} as Record<string, unknown>,
+  toast: {
+    loading: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    success: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    error: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    dismiss: vi.fn(),
+  },
+}));
+vi.mock("sonner", () => ({ toast: h.toast }));
+vi.mock("@/api", () => ({
+  api: new Proxy({}, { get: (_target, key: string) => h.api[key] }),
+  errorMessage: (error: Error) => error.message,
+}));
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const covered = (workspace: TodayGlanceSource["workspace"]): TodayGlanceSource => ({
+  workspace,
+  coverage: "covered",
+  checkedAt: "2026-12-07T14:10:00.000Z",
+});
+
+function row(n: number, overrides: Partial<TodayGlanceItem> = {}): TodayGlanceItem {
+  return {
+    id: `task:${uuid(n)}`,
+    workspace: "tasks",
+    kind: "task",
+    recordId: uuid(n),
+    title: `Task ${n}`,
+    context: "Due 3:00 PM",
+    urgency: "timed_today",
+    at: "2026-12-07T21:00:00.000Z",
+    path: `/tasks?task=${uuid(n)}`,
+    action: "complete",
+    reason: null,
+    ...overrides,
+  };
+}
+
+function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
+  return {
+    version: 1,
+    verdict: { kind: "needs_you", count: 2, lastCheckedAt: "2026-12-07T14:10:00.000Z" },
+    needsYou: [row(1), row(2)],
+    checklist: [],
+    nextEvent: null,
+    money: null,
+    handledCount: 0,
+    sources: [covered("tasks"), covered("calendar"), covered("mail"), covered("finances")],
+    agentConnected: false,
+    timeZone: "UTC",
+    generatedAt: "2026-12-07T14:12:00.000Z",
+    ...overrides,
+  };
+}
+
+let queryClient: QueryClient;
+function Wrapper({ children }: PropsWithChildren) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/today"]}>{children}</MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+const show = (value: TodayGlance) => render(<TodayBriefing glance={value} />, { wrapper: Wrapper });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.api = {};
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient.setQueryDefaults(["me"], { staleTime: Number.POSITIVE_INFINITY });
+  queryClient.setQueryData(["me"], { id: "user-a" });
+});
+
+describe("verdict", () => {
+  it("opens on the server's verdict line", () => {
+    show(glance());
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("2 things need you");
+  });
+
+  it("says clear only when the server says clear", () => {
+    show(glance({ verdict: { kind: "clear", count: 0, lastCheckedAt: null }, needsYou: [] }));
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("You're clear");
+    expect(screen.queryByRole("list", { name: "Needs you" })).not.toBeInTheDocument();
+  });
+
+  it("replaces the verdict with the last check time when a source is stale", () => {
+    show(
+      glance({
+        verdict: { kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00.000Z" },
+        needsYou: [row(1)],
+        sources: [
+          covered("tasks"),
+          { workspace: "mail", coverage: "stale", checkedAt: "2026-12-07T06:10:00.000Z" },
+        ],
+      }),
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Last checked 6:10");
+    expect(screen.queryByText(/You're clear|need you/)).not.toBeInTheDocument();
+    // Items already known still show under a stale verdict.
+    expect(screen.getByRole("link", { name: "Task 1" })).toBeInTheDocument();
+  });
+
+  it("asks for setup when no workspace is connected", () => {
+    show(glance({ verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null }, needsYou: [] }));
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Set up a workspace to start your briefing",
+    );
+  });
+});
+
+describe("needs you", () => {
+  it("shows at most five rows with title, one context line, workspace identity and record link", () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => row(n));
+    rows[1] = row(2, {
+      workspace: "mail",
+      kind: "mail_thread",
+      action: "open",
+      title: "Lease renewal",
+      context: "From Dana · waiting 2 days",
+      path: `/mail?thread=${uuid(2)}`,
+    });
+    show(glance({ verdict: { kind: "needs_you", count: 9, lastCheckedAt: null }, needsYou: rows }));
+    const list = screen.getByRole("list", { name: "Needs you" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("9 things need you");
+    const mail = within(list).getByRole("link", { name: "Lease renewal" });
+    expect(mail).toHaveAttribute("href", `/mail?thread=${uuid(2)}`);
+    const mailRow = mail.closest("[data-workspace]");
+    expect(mailRow).toHaveAttribute("data-workspace", "mail");
+    expect(within(mailRow as HTMLElement).getByText("From Dana · waiting 2 days")).toBeVisible();
+    // Open-only rows have no completion control.
+    expect(screen.queryByRole("checkbox", { name: "Complete Lease renewal" })).toBeNull();
+  });
+
+  it("completes a task in place through Tasks with one Sonner toast and Undo", async () => {
+    const task = { id: uuid(1), revision: 3, lifecycle: "open" };
+    h.api.getTask = vi.fn(async () => task);
+    h.api.completeTask = vi.fn(async () => ({ ...task, lifecycle: "completed", revision: 4 }));
+    h.api.reopenTask = vi.fn(async () => ({ ...task, revision: 5 }));
+    show(glance());
+    await userEvent.click(screen.getByRole("checkbox", { name: "Complete Task 1" }));
+    await waitFor(() =>
+      expect(h.api.completeTask).toHaveBeenCalledWith(uuid(1), { expectedRevision: 3 }),
+    );
+    expect(h.toast.loading).toHaveBeenCalledWith("Completing task…");
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith(
+        "Task completed.",
+        expect.objectContaining({
+          id: "toast-1",
+          action: expect.objectContaining({ label: "Undo" }),
+        }),
+      ),
+    );
+    expect(screen.queryByText(/Task completed/)).not.toBeInTheDocument();
+  });
+
+  it("completes a reminder in place and offers Undo", async () => {
+    h.api.completeReminder = vi.fn(async () => ({}));
+    show(
+      glance({
+        needsYou: [
+          row(7, { kind: "reminder", title: "Call the bank", path: `/tasks?reminder=${uuid(7)}` }),
+        ],
+      }),
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: "Complete Call the bank" }));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith(
+        "Reminder completed.",
+        expect.objectContaining({ id: "toast-1" }),
+      ),
+    );
+    expect(h.api.completeReminder).toHaveBeenCalledWith(uuid(7), true);
+    const undo = h.toast.success.mock.calls[0]?.[1]?.action;
+    expect(undo?.label).toBe("Undo");
+    undo?.onClick();
+    await waitFor(() => expect(h.api.completeReminder).toHaveBeenLastCalledWith(uuid(7), false));
+    expect(screen.queryByText(/Reminder completed/)).not.toBeInTheDocument();
+  });
+});
+
+describe("daily checklist", () => {
+  const checklist: TodayGlance["checklist"] = [
+    {
+      id: `checklist:${uuid(11)}`,
+      recordId: uuid(11),
+      kind: "task",
+      title: "Stretch",
+      done: false,
+      path: `/tasks?task=${uuid(11)}`,
+    },
+    {
+      id: `checklist:${uuid(12)}`,
+      recordId: uuid(12),
+      kind: "task",
+      title: "Water plants",
+      done: true,
+      path: `/tasks?task=${uuid(12)}`,
+    },
+  ];
+
+  it("checks an item in place by writing to Tasks", async () => {
+    h.api.getTask = vi.fn(async (id: string) => ({ id, revision: 1, lifecycle: "open" }));
+    h.api.completeTask = vi.fn(async (id: string) => ({ id, revision: 2, lifecycle: "completed" }));
+    show(glance({ checklist }));
+    const list = screen.getByRole("list", { name: "Daily checklist" });
+    expect(
+      within(list).getByRole("checkbox", { name: "Mark Water plants not done" }),
+    ).toBeChecked();
+    await userEvent.click(within(list).getByRole("checkbox", { name: "Complete Stretch" }));
+    await waitFor(() =>
+      expect(h.api.completeTask).toHaveBeenCalledWith(uuid(11), { expectedRevision: 1 }),
+    );
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Task completed.", expect.anything()),
+    );
+    expect(screen.queryByText(/Task completed/)).not.toBeInTheDocument();
+  });
+
+  it("unchecks a done item by reopening it in Tasks", async () => {
+    h.api.getTask = vi.fn(async (id: string) => ({ id, revision: 6, lifecycle: "completed" }));
+    h.api.reopenTask = vi.fn(async (id: string) => ({ id, revision: 7, lifecycle: "open" }));
+    show(glance({ checklist }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Mark Water plants not done" }));
+    await waitFor(() =>
+      expect(h.api.reopenTask).toHaveBeenCalledWith(uuid(12), { expectedRevision: 6 }),
+    );
+    expect(h.toast.loading).toHaveBeenCalledWith("Reopening task…");
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Task reopened.", { id: "toast-1" }),
+    );
+  });
+
+  it("reports a failed check through Sonner only", async () => {
+    h.api.getTask = vi.fn(async (id: string) => ({ id, revision: 1, lifecycle: "open" }));
+    h.api.completeTask = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    show(glance({ checklist }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Complete Stretch" }));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couldn’t/)).not.toBeInTheDocument();
+  });
+});
+
+describe("coming up", () => {
+  it("shows only the next event with its leave-by time and links to Calendar", () => {
+    show(
+      glance({
+        nextEvent: {
+          recordId: uuid(30),
+          title: "Dentist",
+          startsAt: "2026-12-07T16:00:00.000Z",
+          endsAt: "2026-12-07T17:00:00.000Z",
+          location: "Main St",
+          leaveBy: "2026-12-07T15:35:00.000Z",
+          path: `/calendar?event=${uuid(30)}`,
+        },
+      }),
+    );
+    const link = screen.getByRole("link", { name: /Dentist/ });
+    expect(link).toHaveAttribute("href", `/calendar?event=${uuid(30)}`);
+    expect(link).toHaveTextContent("Leave by 3:35 PM · Main St");
+    expect(screen.queryByRole("region", { name: "Today's calendar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "All-day occasions" })).not.toBeInTheDocument();
+    expect(document.querySelector(".today-timeline")).toBeNull();
+  });
+
+  it("shows the start time when there is no travel estimate", () => {
+    show(
+      glance({
+        nextEvent: {
+          recordId: uuid(31),
+          title: "Standup",
+          startsAt: "2026-12-07T16:00:00.000Z",
+          endsAt: "2026-12-07T16:15:00.000Z",
+          location: null,
+          leaveBy: null,
+          path: `/calendar?event=${uuid(31)}`,
+        },
+      }),
+    );
+    expect(screen.getByRole("link", { name: /Standup/ })).toHaveTextContent("Starts 4:00 PM");
+  });
+
+  it("never calls an unconnected calendar empty", () => {
+    show(
+      glance({
+        sources: [
+          covered("tasks"),
+          { workspace: "calendar", coverage: "not_connected", checkedAt: null },
+        ],
+      }),
+    );
+    expect(screen.queryByRole("heading", { name: "Coming up" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing else on your calendar/)).not.toBeInTheDocument();
+  });
+});
+
+describe("handled and coverage", () => {
+  it("shows the handled count and a coverage row per source with honest states", () => {
+    show(
+      glance({
+        handledCount: 4,
+        sources: [
+          covered("tasks"),
+          { workspace: "calendar", coverage: "failed", checkedAt: "2026-12-07T05:00:00.000Z" },
+          { workspace: "mail", coverage: "not_connected", checkedAt: null },
+          { workspace: "finances", coverage: "stale", checkedAt: "2026-12-07T06:10:00.000Z" },
+        ],
+      }),
+    );
+    expect(screen.getByRole("link", { name: "4 things handled today" })).toHaveAttribute(
+      "href",
+      "/activity",
+    );
+    const coverage = screen.getByRole("region", { name: "Coverage" });
+    const rows = within(coverage).getAllByRole("listitem");
+    expect(rows.map((item) => item.textContent?.trim())).toEqual([
+      "TasksChecked 2:10",
+      "CalendarCouldn’t checkReconnect Calendar",
+      "MailNot connectedAdd Mail",
+      "FinancesLast checked 6:10",
+    ]);
+    expect(within(coverage).getByRole("link", { name: "Add Mail" })).toHaveAttribute(
+      "href",
+      "/settings?page=connections",
+    );
+    // An unconnected or failed source never reads as clear.
+    expect(within(coverage).queryByText(/clear/i)).not.toBeInTheDocument();
+  });
+
+  it("hides the handled section when nothing was handled", () => {
+    show(glance());
+    expect(screen.queryByRole("heading", { name: "Handled for you" })).not.toBeInTheDocument();
+  });
+});
+
+describe("agent-only parts", () => {
+  const decision = row(40, {
+    id: `decision:calendar:${uuid(40)}`,
+    workspace: "calendar",
+    kind: "decision",
+    title: "Move focus block",
+    context: "Move to Tue 9:00 AM?",
+    urgency: "decision",
+    action: "yes_no",
+    path: "/reviews",
+    reason: "Your morning is free",
+  });
+  const reasoned = row(41, { reason: "Due before your 4pm meeting" });
+
+  it("stays hidden without an agent", () => {
+    show(glance({ needsYou: [reasoned, decision] }));
+    expect(screen.queryByText("Due before your 4pm meeting")).not.toBeInTheDocument();
+    expect(screen.queryByText("Move focus block")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Yes,/ })).not.toBeInTheDocument();
+  });
+
+  it("shows reasons and answers a decision yes/no through schedule proposals", async () => {
+    h.api.answerScheduleProposal = vi.fn(async () => ({}));
+    show(glance({ agentConnected: true, needsYou: [reasoned, decision] }));
+    expect(screen.getByText("Due before your 4pm meeting")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Yes, Move focus block" }));
+    await waitFor(() =>
+      expect(h.api.answerScheduleProposal).toHaveBeenCalledWith("calendar", uuid(40), "accept"),
+    );
+    expect(h.toast.loading).toHaveBeenCalledWith("Saving your answer…");
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Schedule updated.", { id: "toast-1" }),
+    );
+    expect(screen.queryByText(/Schedule updated/)).not.toBeInTheDocument();
+  });
+});
+
+describe("TodayPage", () => {
+  it("loads the glance from the API", async () => {
+    h.api.getTodayGlance = vi.fn(async () => glance({ handledCount: 1 }));
+    render(<TodayPage />, { wrapper: Wrapper });
+    expect(await screen.findByRole("heading", { level: 2 })).toHaveTextContent("2 things need you");
+    expect(screen.getByRole("link", { name: "1 thing handled today" })).toBeInTheDocument();
+  });
+});

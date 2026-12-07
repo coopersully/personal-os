@@ -21,7 +21,7 @@ async function expectToday(page: Page) {
   // Vite renders the web Today; both Expo builds render the shared Expo Today route.
   await expect(
     renderer === "vite"
-      ? page.getByRole("heading", { name: "up next" })
+      ? page.getByRole("region", { name: "Today briefing" })
       : page.getByRole("button", { name: "Cards", exact: true }).first(),
   ).toBeVisible({ timeout: 30_000 });
 }

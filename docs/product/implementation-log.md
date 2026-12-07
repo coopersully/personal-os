@@ -1,5 +1,33 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Web Today rebuilt as the verdict-first briefing (branch implementation)
+
+Web Today (`apps/web/src/features/today/briefing.tsx`) now renders the
+[briefing contract](master-design.md#today-briefing-contract-decided-december-7-2026) from
+`GET /v1/today/glance` alone; it does not re-derive the verdict, order or coverage. Stacked on the
+glance endpoint (PR 505); not merged.
+
+- Shown: the verdict line (including “Last checked 6:10” when stale), at most five needs-you rows
+  (title, one context line, workspace icon, link to the record), the daily checklist, the next
+  event with leave-by (start time when null) linking to Calendar, a “handled today” count linking
+  to Activity, and a coverage row per source (“Checked 6:10”, “Last checked”, “Couldn’t check” with
+  a reconnect link, “Not connected” with an “Add Mail”-style link). An unconnected calendar shows no
+  “Coming up” section rather than an empty one.
+- In place: needs-you tasks and reminders complete with a checkbox; checklist items check and
+  uncheck. Tasks go through the shared compare-and-set completion, which now optionally offers
+  Undo (reopening the exact completed revision); reminders offer Undo. Feedback is one Sonner
+  toast from loading to result, with no inline copy.
+- With an agent connected, per-row reasons show and decision rows answer yes/no through the
+  existing schedule-proposal answer API. Without one, both stay hidden.
+- Removed from web Today: the schedule timeline, all-day strip, conditions card, the “up next”
+  commitment queue with its range filters and pagination, and the local demo card dashboard.
+- Seams: the checklist still comes from the glance seam until the Tasks daily checklist lands
+  (draft PR 470). The due ritual card is not rendered on Today yet; the resting ritual card is
+  being rebuilt separately. The money line is not shown. “Handled for you” is a count, not an
+  expandable list.
+- Verified with component unit tests and updated app tests; e2e specs were updated to the
+  briefing but not run locally. Not verified in a browser against a live API or in production.
+
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 
 `GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the

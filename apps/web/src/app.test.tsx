@@ -26,9 +26,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import {
   App,
-  airQualityDescription,
   formatTimelineTimeRange,
-  formatWeatherFreshness,
   overlapOrbitPoint,
   overlapPinOffset,
   positionTimelineEvents,
@@ -105,28 +103,6 @@ describe("todayTimelineDensity", () => {
   });
 });
 
-describe("airQualityDescription", () => {
-  it.each([
-    [null, "Unavailable"],
-    [42, "Good"],
-    [59, "Moderate"],
-    [125, "Sensitive groups"],
-    [175, "Unhealthy"],
-    [250, "Very unhealthy"],
-    [350, "Hazardous"],
-  ])("describes AQI %s as %s", (aqi, expected) => {
-    expect(airQualityDescription(aqi)).toBe(expected);
-  });
-});
-
-describe("formatWeatherFreshness", () => {
-  it("uses compact elapsed-time copy", () => {
-    const reference = new Date("2026-07-13T12:00:00.000Z").getTime();
-    expect(formatWeatherFreshness("2026-07-13T11:57:00.000Z", reference)).toBe("3min ago");
-    expect(formatWeatherFreshness("2026-07-13T10:30:00.000Z", reference)).toBe("1hr ago");
-    expect(formatWeatherFreshness("2026-07-12T10:30:00.000Z", reference)).toBe("1d ago");
-  });
-});
 const capacity = {
   availableMinutes: 240,
   busyMinutes: 0,
@@ -497,6 +473,7 @@ const mocks = vi.hoisted(() => ({
   deleteMailDraft: vi.fn(),
   disconnectTexting: vi.fn(),
   getDailyBrief: vi.fn(),
+  getTodayGlance: vi.fn(),
   getCalendarStatus: vi.fn(),
   getAgentConnectionGuide: vi.fn(),
   getAssistantSetupStatus: vi.fn(),
@@ -861,6 +838,33 @@ function defaults() {
     nextCursor: null,
   });
   mocks.listTaskProjects.mockResolvedValue({ items: [launchTaskProject], nextCursor: null });
+  mocks.getTodayGlance.mockResolvedValue({
+    version: 1,
+    verdict: { kind: "needs_you", count: 1, lastCheckedAt: now },
+    needsYou: [
+      {
+        id: `task:${task.id}`,
+        workspace: "tasks",
+        kind: "task",
+        recordId: task.id,
+        title: task.title,
+        context: "Due today",
+        urgency: "due_today",
+        at: null,
+        path: `/tasks?task=${task.id}`,
+        action: "complete",
+        reason: null,
+      },
+    ],
+    checklist: [],
+    nextEvent: null,
+    money: null,
+    handledCount: 0,
+    sources: [{ workspace: "tasks", coverage: "covered", checkedAt: now }],
+    agentConnected: false,
+    timeZone: "UTC",
+    generatedAt: now,
+  });
   mocks.getDailyBrief.mockResolvedValue({
     allDay: [allDayEvent],
     anytime: [
@@ -1943,7 +1947,7 @@ describe("Personal OS web app", () => {
   it("leaves automatic desktop ritual delivery to the native shell", async () => {
     mocks.isTauri.mockReturnValue(true);
     setup("/today");
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
   });
   it("keeps the landing page on screen while the session check is still running", () => {
@@ -1980,7 +1984,7 @@ describe("Personal OS web app", () => {
     "/forgot-password",
   ])("redirects an already authenticated visitor from %s to Today", async (path) => {
     const view = setup(path);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(view.location.value).toBe("/today");
   });
 
@@ -2191,7 +2195,7 @@ describe("Personal OS web app", () => {
     try {
       const view = setup();
       const browser = userEvent.setup();
-      await screen.findByRole("heading", { name: "up next" });
+      await screen.findByRole("region", { name: "Today briefing" });
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       await browser.click(screen.getByRole("link", { name: "Mail" }));
       if (result === "pending") {
@@ -2200,7 +2204,7 @@ describe("Personal OS web app", () => {
         );
       }
       await browser.click(screen.getByRole("link", { name: "Today at a Glance" }));
-      await screen.findByRole("heading", { name: "up next" });
+      await screen.findByRole("region", { name: "Today briefing" });
       expect(getCurrentPosition).toHaveBeenCalledTimes(1);
       if (result !== "denied")
         expect(mocks.getWeather).toHaveBeenCalledWith({ latitude: 40.7, longitude: -74 });
@@ -2239,7 +2243,7 @@ describe("Personal OS web app", () => {
     });
     try {
       const view = setup("/today");
-      await screen.findByRole("heading", { name: "up next" });
+      await screen.findByRole("region", { name: "Today briefing" });
       expect(getCurrentPosition).toHaveBeenCalled();
       view.unmount();
     } finally {
@@ -2448,7 +2452,7 @@ describe("Personal OS web app", () => {
     await browser.type(screen.getByLabelText("Password"), "LocalTestOnly123!");
     await browser.type(screen.getByLabelText("Confirm password"), "LocalTestOnly123!");
     await browser.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.register).toHaveBeenCalledWith(
       expect.objectContaining({
         displayName: "Test User",
@@ -2851,7 +2855,7 @@ describe("Personal OS web app", () => {
       ),
     );
     expect(
-      await screen.findByRole("heading", { name: "up next" }, { timeout: 5_000 }),
+      await screen.findByRole("region", { name: "Today briefing" }, { timeout: 5_000 }),
     ).toBeInTheDocument();
   }, 15_000);
 
@@ -3100,7 +3104,7 @@ describe("Personal OS web app", () => {
         token: "verification-token",
       }),
     );
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     await findToast("Email confirmed");
     expectNoInlineResult(/Your email is confirmed/);
     verification.unmount();
@@ -3128,11 +3132,11 @@ describe("Personal OS web app", () => {
 
   it.each(["verifyEmail", "resetPassword"])("ignores an empty %s token", async (parameter) => {
     const landing = setup(`/?${parameter}=`);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(landing.location.value).toBe("/today");
     landing.unmount();
     const login = setup(`/login?${parameter}=`);
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(login.location.value).toBe("/today");
   });
 
@@ -3235,7 +3239,7 @@ describe("Personal OS web app", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     view.unmount();
   });
 
@@ -3259,7 +3263,7 @@ describe("Personal OS web app", () => {
   it("keeps desktop workspaces directly reachable beside contextual navigation", async () => {
     setup();
     const browser = userEvent.setup();
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     const rail = screen.getByRole("navigation", { name: "Workspace navigation" });
     expect(
       within(rail)
@@ -3599,7 +3603,7 @@ describe("Personal OS web app", () => {
   it("keeps Today free of contextual navigation beside the desktop rail", async () => {
     setup("/today");
 
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     expect(screen.queryByRole("complementary", { name: "Today Sidebar" })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("navigation", { name: "Workspace sections" }),
@@ -3660,7 +3664,7 @@ describe("Personal OS web app", () => {
     };
     setup("/today", expo);
     expect(await screen.findByRole("heading", { name: "Published daily board" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "up next" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Today briefing" })).toBeNull();
     await browser.type(
       screen.getByRole("textbox", { name: "Manager draft" }),
       "Check tomorrow’s calendar",
@@ -3735,7 +3739,7 @@ describe("Personal OS web app", () => {
   it("moves workspace pages in the same direction as the menu selection", async () => {
     const view = setup();
     const browser = userEvent.setup();
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
 
     await browser.click(
       within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
@@ -6303,7 +6307,7 @@ describe("Personal OS web app", () => {
     // Today no longer reads Tasks or Mail for sidebar badges; the workspace
     // switcher owns those live counts and loads them only when it opens.
     const today = setup("/today");
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     expect(mocks.listTasks).not.toHaveBeenCalled();
     expect(mocks.listMailboxes).not.toHaveBeenCalled();
     today.unmount();
@@ -7001,7 +7005,7 @@ describe("Personal OS web app", () => {
     expect(screen.queryByText("Next commitment")).not.toBeInTheDocument();
     expect(screen.queryByText("Later today")).not.toBeInTheDocument();
     expect(screen.queryByText("Decision queue")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     const todayQueue = screen.getByRole("complementary", { name: "up next" });
     expect(within(todayQueue).getByRole("button", { name: "Commitment type" })).toBeVisible();
     expect(within(todayQueue).queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
@@ -7068,7 +7072,7 @@ describe("Personal OS web app", () => {
 
   it("does not fetch completed history on Today", async () => {
     setup();
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.listReminders).not.toHaveBeenCalledWith({ completed: true, limit: 100 });
   });
 
@@ -9231,7 +9235,7 @@ describe("Personal OS web app", () => {
     ]);
     const view = setup();
     const browser = userEvent.setup();
-    await screen.findByRole("heading", { name: "up next" });
+    await screen.findByRole("region", { name: "Today briefing" });
     await browser.click(
       within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("link", {
         name: "Tasks",
@@ -10178,7 +10182,7 @@ describe("Personal OS web app", () => {
           for (const query of current.queries) {
             expect(query).toMatchObject({ status: "success", fetchStatus: "idle", hasData: true });
           }
-          expect(screen.getByRole("heading", { name: "up next" })).toBeInTheDocument();
+          expect(screen.getByRole("region", { name: "Today briefing" })).toBeInTheDocument();
         },
         {
           timeout: 5_000,
@@ -12074,7 +12078,7 @@ describe("Personal OS web app", () => {
     expect(password).toHaveValue("LocalTestOnly123!");
     expect(screen.queryByText("private registration error")).not.toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Today briefing" })).toBeInTheDocument();
     expect(mocks.register).toHaveBeenCalledTimes(2);
   });
 

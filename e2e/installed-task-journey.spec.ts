@@ -45,7 +45,7 @@ function reader(page: Page): JourneyRead {
 /** Today's open row for the journey task, in whichever renderer is under test. */
 function todayRow(page: Page, title: string) {
   return renderer === "vite"
-    ? page.getByRole("button", { name: `Open ${title}`, exact: true })
+    ? page.getByRole("list", { name: "Needs you" }).getByRole("link", { name: title, exact: true })
     : page
         .locator(".expo-workspace-content")
         .getByRole("button", { name: `Open task: ${title}`, exact: true });
@@ -67,13 +67,14 @@ test("Today → task → complete → return records one completion seen by a se
 
   const row = todayRow(page, title);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.click();
   if (renderer === "vite") {
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("Task", { exact: true })).toHaveValue(title);
-    await dialog.getByRole("button", { name: "Complete task", exact: true }).click();
-    await expect(dialog).toBeHidden();
+    // The web briefing completes a needs-you task in place through Tasks.
+    await page
+      .getByRole("list", { name: "Needs you" })
+      .getByRole("checkbox", { name: `Complete ${title}`, exact: true })
+      .click();
   } else {
+    await row.click();
     await expect(page).toHaveURL(/\/task-editor\?/);
     const workspace = page.locator(".expo-workspace-content");
     await expect(workspace.getByLabel("Title", { exact: true })).toHaveValue(title, {
@@ -121,8 +122,8 @@ test("Today → task → complete → return records one completion seen by a se
     const reread = await assertSingleCompletion(reader(peer), before);
     expect(reread.task).toEqual(final.task);
     await expect(
-      peer.getByRole(renderer === "vite" ? "heading" : "button", {
-        name: renderer === "vite" ? "up next" : "Refresh Today",
+      peer.getByRole(renderer === "vite" ? "region" : "button", {
+        name: renderer === "vite" ? "Today briefing" : "Refresh Today",
       }),
     ).toBeVisible({ timeout: 30_000 });
     await expect(todayRow(peer, title)).toHaveCount(0);

@@ -1469,6 +1469,52 @@ it("leaves a first-load conflict to Retry instead of reloading on its own", asyn
   expect(api.searchKnowledge).toHaveBeenCalledTimes(2);
 });
 
+it("keeps an Add memory draft when a continuation conflict withdraws the list", async () => {
+  let rejectContinuation!: (error: unknown) => void;
+  vi.mocked(api.searchKnowledge)
+    .mockResolvedValueOnce(page([record], { nextCursor: "old-list" }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectContinuation = reject;
+        }),
+    )
+    .mockResolvedValue(page([], { epoch: 4 }));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Load more memories" }));
+  await waitFor(() => expect(api.searchKnowledge).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  const editor = await screen.findByRole("dialog", { name: "Add memory" });
+  fireEvent.change(within(editor).getByLabelText("Fact"), { target: { value: "home_city" } });
+  await act(async () => rejectContinuation(invalidCursor()));
+  await expectToastOnly("This memory page expired or changed. Reloading saved memory.");
+  // The disclosed rows are withdrawn; the unsaved draft is not.
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: rowName, hidden: true })).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("dialog", { name: "Add memory" })).toBeVisible();
+  expect(within(editor).getByLabelText("Fact")).toHaveValue("home_city");
+});
+
+it("withdraws an open memory when the list refresh after an action conflicts", async () => {
+  const disputed: KnowledgeRecord = { ...record, revision: 4, status: "disputed" };
+  vi.mocked(api.searchKnowledge)
+    .mockResolvedValueOnce(page([record]))
+    .mockRejectedValueOnce(invalidCursor())
+    .mockResolvedValue(page([], { epoch: 4 }));
+  // The refreshed detail read stays pending, so only the action's result is on screen.
+  vi.mocked(api.getKnowledge)
+    .mockResolvedValueOnce(record)
+    .mockImplementation(() => new Promise(() => {}));
+  vi.mocked(api.updateKnowledge).mockResolvedValue(readable(disputed));
+  mount();
+  const detail = await openRecord();
+  fireEvent.click(await within(detail).findByRole("button", { name: "Dispute memory" }));
+  await expectToastOnly("This memory page expired or changed. Reloading saved memory.");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(await screen.findByText("No matching memory")).toBeVisible();
+});
+
 it("loads the next page of memory", async () => {
   const second = { ...record, id: linkedId, content: preference("second page") };
   vi.mocked(api.searchKnowledge)

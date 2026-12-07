@@ -95,11 +95,12 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
     return () => cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch] });
   }, [cache, ownerId, session.epoch]);
 
+  // Withdraws fetched memory and everything showing it. Add memory shows nothing fetched, so an
+  // open new-memory editor and its unsaved draft stay.
   const clearContent = useCallback(() => {
     cache.removeQueries({ queryKey: [...memoryKey, ownerId, session.epoch, "content"] });
     setGeneration((value) => value + 1);
     setSelection(null);
-    setAdding(false);
     setManagingTags(false);
     setSearchText("");
     setFilters((previous) => ({ ...previous, text: undefined }));
@@ -107,11 +108,14 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
   }, [cache, ownerId, session.epoch]);
 
   // A read conflict can mean previously disclosed records were withdrawn. The tag index is
-  // refreshed with every list, so it alone never counts as content to withdraw.
+  // refreshed with every list, so it alone never counts as content to withdraw. An open memory
+  // can show a record no cached read holds (an action's result while its refresh is pending).
   const contentKey = [...sessionKey, "content"];
+  const detailShown = useRef(false);
   const actions = useMemoryActions(session, {
     canPublish: () => true,
     showsContent: () =>
+      detailShown.current ||
       cache
         .getQueriesData({ queryKey: contentKey })
         .some(([key, data]) => data !== undefined && key[contentKey.length + 1] !== "tags"),
@@ -499,6 +503,7 @@ function OwnerMemory({ session, ownerId }: { session: PreferenceSession; ownerId
           restoreFocus={focusInvoker}
           openRecord={(id, mode, content) => openRecord(id, { mode, content })}
           onChanged={refresh}
+          shown={detailShown}
         />
       ) : null}
       {confirmation}

@@ -10,7 +10,15 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { ArchiveIcon, HistoryIcon, TrashIcon } from "@/components/icons";
@@ -471,6 +479,7 @@ export function MemoryRecordDetail({
   restoreFocus,
   openRecord,
   onChanged,
+  shown,
 }: {
   selection: Selection;
   queryKey: readonly unknown[];
@@ -479,6 +488,8 @@ export function MemoryRecordDetail({
   restoreFocus: () => void;
   openRecord: OpenRecord;
   onChanged: () => void;
+  /** Set while this dialog shows a record, so a conflicting read can withdraw it. */
+  shown?: RefObject<boolean>;
 }) {
   const { id } = selection;
   const cache = useQueryClient();
@@ -508,6 +519,14 @@ export function MemoryRecordDetail({
   const record = accessLost ? undefined : (fetched ?? localRecord ?? detail.data);
   // Editors work on the revision the person started from, never a later refresh.
   if (mode === "edit" && !draftRecord && record) setDraftRecord(record);
+  const showsRecord = Boolean(record || draftRecord);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    shown.current = showsRecord;
+    return () => {
+      shown.current = false;
+    };
+  }, [shown, showsRecord]);
 
   const summary = record && memorySummary(memoryContent(record));
   const trashed = Boolean(record?.trashedAt);

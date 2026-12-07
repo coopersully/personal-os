@@ -83,6 +83,31 @@ describe("mail ingest outbox helpers", () => {
     });
   });
 
+  it("leaves generic IMAP unknown unless its server's authserv-id is configured", () => {
+    const build = (authservIds?: string[]) =>
+      buildMailMessageIngestedEvent({
+        accountAddress: null,
+        accountId: "00000000-0000-4000-8000-000000000001",
+        ...(authservIds ? { authservIds } : {}),
+        message: {
+          authenticationResults: ["mx.fastmail.example; dkim=pass; spf=pass; dmarc=pass"],
+          bodyText: "Hi",
+          cc: [],
+          from: { address: "a@example.com", name: null },
+          receivedAt: new Date("2026-12-05T00:00:00.000Z"),
+          remoteMessageId: "imap-1",
+          to: [],
+        },
+        messageId: "00000000-0000-4000-8000-000000000002",
+        ownerId: "00000000-0000-4000-8000-000000000003",
+        provider: "imap",
+        subject: "Hi",
+        threadId: "00000000-0000-4000-8000-000000000004",
+      }).authentication;
+    expect(build()).toEqual({ dkim: "unknown", dmarc: "unknown", spf: "unknown" });
+    expect(build(["fastmail.example"])).toEqual({ dkim: "pass", dmarc: "pass", spf: "pass" });
+  });
+
   it("bounds provider values so a malformed message never blocks projection", () => {
     const event = buildMailMessageIngestedEvent({
       accountAddress: "me@example.com",

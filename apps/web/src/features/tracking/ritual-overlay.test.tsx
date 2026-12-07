@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { RitualState } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
 import * as ritualBridge from "../desktop/ritual-bridge.js";
 import { RitualChecklist, RitualOverlay } from "./ritual-overlay.js";
@@ -31,26 +31,26 @@ const state = {
   snoozeCount: 2,
 } as unknown as RitualState;
 afterEach(cleanup);
-it("keeps snooze and skip beside completion in the ritual card", () => {
-  render(<RitualChecklist state={state} saveResponse={vi.fn()} act={vi.fn()} />);
+it("keeps minimize and skip beside completion and offers no snooze", () => {
+  const minimize = vi.fn();
+  render(
+    <RitualChecklist state={state} saveResponse={vi.fn()} act={vi.fn()} onMinimize={minimize} />,
+  );
   const done = screen.getByRole("button", { name: "Done" });
   const footer = done.closest('[data-slot="card-footer"]');
-  expect(footer).toContainElement(screen.getByRole("button", { name: "Snooze" }));
+  expect(footer).toContainElement(screen.getByRole("button", { name: "Minimize" }));
   expect(footer).toContainElement(screen.getByRole("button", { name: "Skip for Today" }));
+  expect(screen.queryByRole("button", { name: /snooze/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+  expect(minimize).toHaveBeenCalledTimes(1);
 });
 
-it("autosaves text and shows counted snooze confirmation", async () => {
+it("autosaves text after a short pause", async () => {
   const response = vi.fn().mockImplementation(async (stepId, input) => ({
     ...state,
     current: { ...state.current!, revision: 2, responses: [{ ...input, stepId }] },
   }));
-  const action = vi.fn().mockResolvedValue({
-    outcome: "confirmation_required",
-    count: 2,
-    challengeId: "challenge",
-    state,
-  });
-  render(<RitualChecklist state={state} saveResponse={response} act={action} />);
+  render(<RitualChecklist state={state} saveResponse={response} act={vi.fn()} />);
   fireEvent.change(screen.getByRole("textbox", { name: "Journal" }), {
     target: { value: "Today" },
   });
@@ -61,54 +61,7 @@ it("autosaves text and shows counted snooze confirmation", async () => {
       expect.objectContaining({ submitted: true, value: "Today" }),
     ),
   );
-  await waitFor(() => expect(screen.getByRole("button", { name: "Snooze" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Snooze" }));
-  expect(await screen.findByText(/2 times in the last 3 days/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-  await waitFor(() =>
-    expect(action).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "cancel_snooze", challengeId: "challenge" }),
-    ),
-  );
-});
-
-it("confirms unavailable history explicitly and preserves the displayed local count", async () => {
-  const action = vi
-    .fn()
-    .mockResolvedValueOnce({
-      outcome: "confirmation_required",
-      count: 1,
-      challengeId: "offline",
-      historyUnavailable: true,
-      state,
-    })
-    .mockResolvedValueOnce({ outcome: "applied", state });
-  render(
-    <RitualChecklist
-      state={{ ...state, syncStatus: "queued" }}
-      saveResponse={vi.fn()}
-      act={action}
-    />,
-  );
-  expect(screen.getByText(/Saved on this Mac/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Snooze" }));
-  expect(await screen.findByText(/history is unavailable/)).toHaveTextContent("1 snoozes");
-  expect(screen.queryByRole("region", { name: "Ritual progress" })).not.toBeInTheDocument();
-  expect(screen.queryByText(/Saved on this Mac/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Snooze 10 minutes" }));
-  await waitFor(() =>
-    expect(action).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        kind: "confirm_snooze",
-        challengeId: "offline",
-        displayedCount: 1,
-        historyUnavailable: true,
-      }),
-    ),
-  );
-  await waitFor(() =>
-    expect(screen.queryByRole("region", { name: "Confirm snooze" })).not.toBeInTheDocument(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Skip for Today" })).toBeEnabled());
 });
 
 it("keeps unsaved text after failure and enables explicit completion only after all answers save", async () => {
@@ -157,35 +110,28 @@ it("keeps unsaved text after failure and enables explicit completion only after 
   expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: "complete" }));
 });
 
-it("Escape cancels the pending confirmation and a rejected skip explains the conflict", async () => {
+it("skips after exactly one ordinary confirmation and reports a conflict through Sonner", async () => {
   const action = vi
     .fn()
-    .mockResolvedValueOnce({
-      outcome: "confirmation_required",
-      count: 2,
-      challengeId: "escape",
-      state,
-    })
-    .mockResolvedValueOnce({ outcome: "applied", state })
-    .mockResolvedValueOnce({ outcome: "conflict", state });
-  render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
-  fireEvent.click(screen.getByRole("button", { name: "Snooze" }));
-  await screen.findByRole("region", { name: "Confirm snooze" });
-  fireEvent.keyDown(window, { key: "Escape" });
-  await waitFor(() =>
-    expect(screen.queryByRole("region", { name: "Confirm snooze" })).not.toBeInTheDocument(),
-  );
-  expect(action).toHaveBeenLastCalledWith(
-    expect.objectContaining({ kind: "cancel_snooze", challengeId: "escape" }),
+    .mockResolvedValueOnce({ outcome: "conflict", state })
+    .mockResolvedValueOnce({ outcome: "applied", state });
+  render(
+    <RitualChecklist
+      state={{ ...state, streakCount: 12, skipCount: 2 }}
+      saveResponse={vi.fn()}
+      act={action}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
-  expect(action).toHaveBeenCalledTimes(2);
-  vi.useFakeTimers();
-  fireEvent.keyDown(screen.getByRole("button", { name: "Hold to skip today" }), { key: " " });
-  await act(async () => {
-    vi.advanceTimersByTime(30000);
-  });
-  vi.useRealTimers();
+  const dialog = await screen.findByRole("dialog", { name: "Skip today’s ritual?" });
+  expect(dialog).toHaveTextContent("Today is recorded as skipped.");
+  // No streak warning, skip count or hold: one ordinary Confirm/Cancel decision.
+  expect(dialog).not.toHaveTextContent(/streak|in a row|last 3 days|hold/i);
+  expect(screen.queryByRole("button", { name: /hold to skip/i })).not.toBeInTheDocument();
+  expect(action).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Skip for Today" }));
+  await waitFor(() => expect(action).toHaveBeenCalledTimes(1));
+  expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: "skip" }));
   await waitFor(() =>
     expect(toast.error).toHaveBeenCalledWith(
       "This ritual changed. Please try again.",
@@ -193,6 +139,18 @@ it("Escape cancels the pending confirmation and a rejected skip explains the con
     ),
   );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText("This ritual changed. Please try again.")).not.toBeInTheDocument();
+});
+
+it("cancelling the skip confirmation records nothing", async () => {
+  const action = vi.fn();
+  render(<RitualChecklist state={state} saveResponse={vi.fn()} act={action} />);
+  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
+  const dialog = await screen.findByRole("dialog", { name: "Skip today’s ritual?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
+  expect(action).not.toHaveBeenCalled();
 });
 
 it("adopts a newer remote correction without resubmitting an already saved local answer", async () => {
@@ -209,7 +167,7 @@ it("adopts a newer remote correction without resubmitting an already saved local
   fireEvent.change(screen.getByRole("textbox", { name: "Journal" }), {
     target: { value: "Local answer" },
   });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Snooze" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Skip for Today" })).toBeEnabled());
   expect(response).toHaveBeenCalledTimes(1);
   const remote = {
     ...saved,
@@ -295,7 +253,7 @@ it("does not retry a failed draft at the same revision, but resumes after a newe
     "journal",
     expect.objectContaining({ value: "Unsaved answer", expectedRevision: 2 }),
   );
-  await waitFor(() => expect(screen.getByRole("button", { name: "Snooze" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Skip for Today" })).toBeEnabled());
 });
 
 it("retries readiness while preserving its visible error across successful state polling", async () => {
@@ -465,24 +423,16 @@ it.each([
   }
 });
 
-it("shows the current ritual streak and lets users back out of skipping", () => {
-  const action = vi.fn();
+it("keeps the streak as quiet information without warning copy", () => {
   render(
     <RitualChecklist
       state={{ ...state, streakCount: 12, skipCount: 1 }}
       saveResponse={vi.fn()}
-      act={action}
+      act={vi.fn()}
     />,
   );
   expect(screen.getByRole("button", { name: "12-day morning streak" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
-  expect(screen.getByRole("heading", { name: "12-day current streak" })).toBeInTheDocument();
-  expect(screen.getByText(/1 time in the last 3 days/)).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Ritual progress" })).not.toBeInTheDocument();
-  expect(screen.queryByText("Saved to your account")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-  expect(screen.getByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
-  expect(action).not.toHaveBeenCalled();
+  expect(document.body).not.toHaveTextContent(/ends your|will end|last 3 days|in a row/i);
 });
 
 it("keeps the weekly completion strip alongside the streak and hides it in previews", () => {
@@ -561,88 +511,63 @@ it("keeps failed answers retryable and permits discarding only local drafts to r
   await screen.findByRole("button", { name: "Retry saving" });
   expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("Keep this answer");
   expect(screen.queryByText("Saving")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Snooze" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Skip for Today" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Retry saving" }));
   await waitFor(() => expect(response).toHaveBeenCalledTimes(2));
   fireEvent.click(await screen.findByRole("button", { name: "Discard unsaved changes" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Snooze" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Skip for Today" })).toBeEnabled());
   expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("");
 });
 
-it("uses shared cards for snooze and skip while preserving the sky, logo, and saved answers", async () => {
-  const answered = {
-    ...state,
-    current: {
-      ...state.current!,
-      responses: [{ stepId: "journal", value: "Keep this answer", submitted: true }],
-    },
-  } as RitualState;
-  const action = vi
-    .fn()
-    .mockResolvedValueOnce({
-      outcome: "confirmation_required",
-      count: 2,
-      challengeId: "cards",
-      state: answered,
-    })
-    .mockResolvedValueOnce({ outcome: "applied", state: answered });
-  const view = render(<RitualChecklist state={answered} saveResponse={vi.fn()} act={action} />);
-  const logo = view.container.querySelector(".ritual-logo");
-  const sky = view.container.querySelector("canvas");
-  const questions = screen.getByRole("region", { name: "Ritual questions" });
-  expect(questions).toHaveClass("ritual-card", "ritual-screen");
-  fireEvent.click(screen.getByRole("button", { name: "Snooze" }));
-  const snooze = await screen.findByRole("region", { name: "Confirm snooze" });
-  expect(snooze).toHaveAttribute("data-slot", "card");
-  expect(snooze).toHaveClass("ritual-card", "ritual-screen");
-  expect(snooze.querySelector('[data-slot="card-content"]')).toContainElement(
-    screen.getByRole("button", { name: "Snooze 10 minutes" }),
-  );
-  expect(view.container.querySelector(".ritual-logo")).toBe(logo);
-  expect(view.container.querySelector("canvas")).toBe(sky);
-  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-  await screen.findByRole("region", { name: "Ritual questions" });
-  expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("Keep this answer");
-  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
-  const skip = screen.getByRole("region", { name: "Confirm skip" });
-  expect(skip).toHaveAttribute("data-slot", "card");
-  expect(skip).toHaveClass("ritual-card", "ritual-screen");
-  expect(skip.querySelector('[data-slot="card-content"]')).toContainElement(
-    screen.getByRole("button", { name: "Hold to skip today" }),
-  );
-  expect(view.container.querySelector(".ritual-logo")).toBe(logo);
-  expect(view.container.querySelector("canvas")).toBe(sky);
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("Keep this answer");
-  expect(action).toHaveBeenCalledTimes(2);
+it("rests a due desktop ritual as a card that opens and minimizes only when asked", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
+  const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(undefined);
+  const resize = vi.spyOn(ritualBridge, "setRitualExpanded").mockResolvedValue(undefined);
+  const view = render(<RitualOverlay />);
+  const open = await screen.findByRole("button", { name: "Open morning ritual" });
+  expect(screen.queryByRole("checkbox", { name: "Brush teeth" })).not.toBeInTheDocument();
+  expect(view.container.querySelector(".ritual-ready-card--docked")).not.toBeNull();
+  // Polling never opens the card by itself.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  expect(resize).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  await waitFor(() => expect(resize).toHaveBeenCalledWith("occ", true));
+  expect(await screen.findByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+  await waitFor(() => expect(resize).toHaveBeenLastCalledWith("occ", false));
+  expect(await screen.findByRole("button", { name: "Open morning ritual" })).toBeInTheDocument();
+  view.unmount();
+  read.mockRestore();
+  ready.mockRestore();
+  resize.mockRestore();
 });
 
-it("preserves an active skip hold through authoritative revision and history updates", async () => {
-  const action = vi.fn().mockResolvedValue({ outcome: "applied", state });
-  const response = vi.fn();
-  const view = render(<RitualChecklist state={state} saveResponse={response} act={action} />);
-  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
-  vi.useFakeTimers();
-  try {
-    const hold = screen.getByRole("button", { name: "Hold to skip today" });
-    fireEvent.keyDown(hold, { key: " " });
-    act(() => vi.advanceTimersByTime(15000));
-    view.rerender(
-      <RitualChecklist
-        state={{ ...state, current: { ...state.current!, revision: 2 }, skipCount: 3 }}
-        saveResponse={response}
-        act={action}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Hold to skip today" })).toBe(hold);
-    expect(screen.getByText("Hold to skip · 15s")).toBeInTheDocument();
-    expect(screen.getByText(/3 times in the last 3 days/)).toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTime(15000));
-    expect(action).toHaveBeenCalledTimes(1);
-    expect(action).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "skip", expectedRevision: 2 }),
-    );
-  } finally {
-    vi.useRealTimers();
-  }
+it("reports a failed open through Sonner and keeps the resting card", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
+  const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(undefined);
+  const resize = vi
+    .spyOn(ritualBridge, "setRitualExpanded")
+    .mockRejectedValue(new Error("Ritual window unavailable"));
+  const view = render(<RitualOverlay />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning ritual" }));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("open this ritual"),
+      expect.anything(),
+    ),
+  );
+  expect(screen.getByRole("button", { name: "Open morning ritual" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  view.unmount();
+  read.mockRestore();
+  ready.mockRestore();
+  resize.mockRestore();
 });

@@ -54,6 +54,10 @@ export const showRitualPreview = (state: RitualState | null, completed = false) 
 export const ritualContentReady = (occurrenceId: string) =>
   invoke("ritual_ready", { occurrenceId });
 
+/** Grows the desktop ritual window from its resting card into the checklist, or back. */
+export const setRitualExpanded = (occurrenceId: string, expanded: boolean) =>
+  invoke("ritual_set_expanded", { occurrenceId, expanded });
+
 /** Decorative RGBA only: no document/screen capture, answers or credentials cross this bridge. */
 export async function publishRitualSkyFrame(
   occurrenceId: string,

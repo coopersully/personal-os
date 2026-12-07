@@ -1,5 +1,22 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Rituals rest as a card on web and macOS (NOH-59, draft PR, not merged)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) replaces the ritual takeover in the browser and the
+macOS app. A due ritual rests as a card and never opens by itself. In the browser the card sits over
+the current page on a blurred copy of the ritual sky, moves between eight anchors by drag or arrow
+keys, and opens into a full-viewport dashboard with today's schedule, tasks and the ritual steps;
+Minimize or Escape returns to the card. On macOS the card has its own small floating window in the
+lower-right corner of the primary display, with no backdrop on any display and no focus stealing;
+opening it grows the window into the checklist. Snooze, the 30-second skip hold, the 72-hour
+snooze/skip counts and streak warnings are gone from both. Skip is one ordinary Confirm/Cancel
+dialog that still records the skip. Streak and the seven-day strip remain as quiet information.
+Server ritual actions are unchanged.
+
+- Verified with web unit tests, native Swift ritual tests and the desktop shell's Rust ritual tests,
+  as listed in the PR. The updated ritual Playwright spec was not run. Not verified on a Mac running
+  the installed app, on multiple displays or Spaces, or with VoiceOver.
+
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 
 [NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median

@@ -271,10 +271,12 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
         .transparent(true)
         .always_on_top(!cfg!(target_os = "macos"))
         .skip_taskbar(true)
+        // A due ritual rests as a card; it never takes focus from the person's work.
+        .focused(false)
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
-        // Native preparation fits this hidden webview to the system primary display.
+        // Native preparation places this hidden webview as a resting card on the primary display.
         // AppKit owns subsequent display changes without remounting the checklist.
         #[cfg(target_os = "macos")]
         let window_address = window.ns_window().map_err(|e| e.to_string())? as usize;
@@ -578,17 +580,50 @@ pub async fn ritual_ready(
     let address = window.ns_window().map_err(|e| e.to_string())? as usize;
     #[cfg(not(target_os = "macos"))]
     let address = 0usize;
-    window.set_focus().map_err(|e| e.to_string())?;
+    // A preview was asked for, so it opens at once; a due ritual waits as a card until opened.
+    let expanded = runtime.preview.lock().await.is_some();
     let styled = crate::native::call(
         &app,
-        json!({"op":"ritual_style_checklist","windowAddress":address,"animate":true,"kind":kind}),
+        json!({"op":"ritual_style_checklist","windowAddress":address,"animate":true,"kind":kind,"expanded":expanded}),
     )
     .await?;
+    if expanded {
+        window.set_focus().map_err(|e| e.to_string())?;
+    }
     if styled["prepared"] != true {
         hide(&app).await;
         return Err("Ritual checklist unavailable; retrying presentation".into());
     }
     *runtime.ready.lock().await = Some(occurrence_id);
+    Ok(())
+}
+/// Opens the resting ritual card into the checklist, or minimizes it back, at the person's request.
+#[tauri::command]
+pub async fn ritual_set_expanded(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    occurrence_id: String,
+    expanded: bool,
+) -> Result<(), String> {
+    if window.label() != "ritual" {
+        return Err("Invalid ritual window".into());
+    }
+    let runtime = app.state::<RitualRuntime>();
+    let _lock = runtime.lock.lock().await;
+    if runtime.ready.lock().await.as_deref() != Some(occurrence_id.as_str()) {
+        return Err("Ritual changed".into());
+    }
+    let styled = crate::native::call(
+        &app,
+        json!({"op":"ritual_style_checklist","expanded":expanded}),
+    )
+    .await?;
+    if styled["prepared"] != true {
+        return Err("Ritual window unavailable".into());
+    }
+    if expanded {
+        window.set_focus().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 // Only the ready checklist can project decorative pixels for its current occurrence.

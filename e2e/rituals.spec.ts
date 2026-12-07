@@ -241,7 +241,9 @@ test("settings support field search, ritual history, and resumable setup replay"
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
 });
 
-test("ritual skipping requires a continuous hold and shows streak impact", async ({ page }) => {
+test("the desktop ritual rests as a card and skips with one ordinary confirmation", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const state = {
       definitions: [],
@@ -274,8 +276,13 @@ test("ritual skipping requires a continuous hold and shows streak impact", async
     };
     Object.assign(window, {
       __TAURI_INTERNALS__: {
-        invoke: async (command: string, args?: { body?: { kind?: string } }) => {
+        invoke: async (
+          command: string,
+          args?: { body?: { kind?: string }; expanded?: boolean },
+        ) => {
           if (command === "ritual_state") return structuredClone(state);
+          if (command === "ritual_set_expanded")
+            localStorage.setItem("ritual-test-expanded", String(args?.expanded));
           if (command === "ritual_mutate" && args?.body?.kind === "skip") {
             state.current.status = "skipped";
             localStorage.setItem("ritual-test-skipped", "true");
@@ -287,6 +294,16 @@ test("ritual skipping requires a continuous hold and shows streak impact", async
     });
   });
   await page.goto("/#ritual");
+  // A due ritual rests as a card and never opens by itself.
+  const card = page.getByRole("button", { name: "Open morning ritual" });
+  await expect(card).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Brush teeth" })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("ritual-test-expanded"))).toBeNull();
+  await card.click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("ritual-test-expanded")))
+    .toBe("true");
+  await expect(page.getByRole("button", { name: "Snooze" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "1-day morning streak" })).toBeVisible();
   const week = page.getByRole("region", { name: "Past 7 ritual days" });
   await expect(week).toBeVisible();
@@ -308,23 +325,12 @@ test("ritual skipping requires a continuous hold and shows streak impact", async
   });
   if (viewport) await page.setViewportSize(viewport);
   await page.getByRole("button", { name: "Skip for Today" }).click();
-  await expect(page.getByText(/1 time in the last 3 days/)).toBeVisible();
-  await expect(page.getByText(/end your 1-day streak/)).toBeVisible();
-  await page.clock.install();
-  const button = page.getByRole("button", { name: "Hold to skip today" });
-  await button.focus();
-  await page.keyboard.down("Space");
-  await page.clock.runFor(29000);
-  await expect(button).toHaveText("Hold to skip · 1s");
-  await page.keyboard.up("Space");
-  await expect(button).toHaveText("Hold to skip · 30s");
+  const skip = page.getByRole("dialog", { name: "Skip today’s ritual?" });
+  await expect(skip).toContainText("Today is recorded as skipped.");
+  await expect(skip).not.toContainText(/streak|in a row|last 3 days/i);
+  await expect(page.getByRole("button", { name: /Hold to skip/ })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("ritual-test-skipped"))).toBeNull();
-  const box = await button.boundingBox();
-  if (!box) throw new Error("Missing hold button");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.clock.runFor(30000);
-  await page.mouse.up();
+  await skip.getByRole("button", { name: "Skip for Today" }).click();
   await expect(page.getByText("You’re up to date.")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("ritual-test-skipped"))).toBe("true");
 });
@@ -367,8 +373,27 @@ test("browser rituals preserve the current page and save real answers and option
     });
     expect(saved.ok()).toBe(true);
     const ritual = page.getByRole("dialog", { name: "Morning ritual", exact: true });
-    await expect(ritual).toBeVisible({ timeout: 15000 });
+    const card = page.getByRole("button", { name: "Open morning ritual" });
+    await expect(card).toBeVisible({ timeout: 15000 });
     await applyProductionStyles(page);
+    // The ritual rests as a card: the page behind it stays usable and nothing is modal.
+    await expect(ritual).toHaveCount(0);
+    await expect(page.getByText("Your morning ritual is ready")).toBeVisible();
+    await search.fill("calendars");
+    await search.fill("calendar");
+    const resting = page.locator(".ritual-ready-card");
+    await expect(resting).toHaveAttribute("data-anchor", "4");
+    await card.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(resting).toHaveAttribute("data-anchor", "5");
+    await page.keyboard.press("ArrowRight");
+    await expect(resting).toHaveAttribute("data-anchor", "4");
+    await page.screenshot({
+      path: test.info().outputPath("browser-ritual-card.png"),
+      animations: "disabled",
+    });
+    await card.click();
+    await expect(ritual).toBeVisible();
     await expect
       .poll(async () => {
         const bounds = await ritual.boundingBox();
@@ -384,17 +409,26 @@ test("browser rituals preserve the current page and save real answers and option
       })
       .toBe(true);
     await expect(ritual.getByRole("button", { name: "0-day morning streak" })).toBeVisible();
+    await expect(ritual.getByRole("heading", { name: "Schedule" })).toBeVisible();
+    await expect(ritual.getByRole("heading", { name: "Tasks and reminders" })).toBeVisible();
+    await expect(ritual.getByRole("button", { name: "Snooze" })).toHaveCount(0);
     await page.keyboard.press("Control+k");
     await expect(page.getByRole("dialog")).toHaveCount(1);
-    await expect(ritual).toBeVisible();
+    // Escape and Minimize both return to the card instead of trapping the person.
     await page.keyboard.press("Escape");
+    await expect(ritual).toHaveCount(0);
+    await expect(card).toBeFocused();
+    await page.keyboard.press("Enter");
     await expect(ritual).toBeVisible();
+    await ritual.getByRole("button", { name: "Minimize" }).click();
+    await expect(ritual).toHaveCount(0);
+    await card.click();
     await ritual.getByRole("button", { name: "Skip for Today" }).click();
-    await expect(ritual.getByRole("region", { name: "Confirm skip" })).toBeVisible();
-    await expect(ritual.getByRole("region", { name: "Ritual progress" })).toHaveCount(0);
-    await expect(ritual.getByText("Saved to your account", { exact: true })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(ritual.getByRole("region", { name: "Confirm skip" })).toHaveCount(0);
+    const skip = page.getByRole("dialog", { name: "Skip today’s ritual?" });
+    await expect(skip).toBeVisible();
+    await expect(page.getByRole("button", { name: /Hold to skip/ })).toHaveCount(0);
+    await skip.getByRole("button", { name: "Cancel" }).click();
+    await expect(skip).toHaveCount(0);
     await expect(ritual.getByRole("region", { name: "Past 7 ritual days" })).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath("browser-ritual.png"),
@@ -428,7 +462,7 @@ test("browser rituals preserve the current page and save real answers and option
   }
 });
 
-test("browser snooze survives reload and another client can settle the same ritual", async ({
+test("a minimized browser ritual survives reload, another client can settle it, and skip takes one confirmation", async ({
   page,
   cleanup,
 }) => {
@@ -459,51 +493,32 @@ test("browser snooze survives reload and another client can settle the same ritu
     });
     expect(saved.ok()).toBe(true);
     const ritual = page.getByRole("dialog", { name: "Evening ritual", exact: true });
-    await expect(ritual).toBeVisible({ timeout: 15000 });
-    await expect
-      .poll(async () => {
-        const bounds = await ritual.boundingBox();
-        const viewport = page.viewportSize();
-        return (
-          !!bounds &&
-          !!viewport &&
-          Math.abs(bounds.x) <= 1 &&
-          Math.abs(bounds.y) <= 1 &&
-          Math.abs(bounds.width - viewport.width) <= 1 &&
-          Math.abs(bounds.height - viewport.height) <= 1
-        );
-      })
-      .toBe(true);
+    const card = page.getByRole("button", { name: "Open evening ritual" });
+    await expect(card).toBeVisible({ timeout: 15000 });
     await applyProductionStyles(page);
     for (const size of [
       { width: 1440, height: 1000 },
       { width: 320, height: 568 },
     ]) {
       await page.setViewportSize(size);
-      for (const name of ["Snooze", "Skip for Today"]) {
-        const escapeButton = ritual.getByRole("button", { name, exact: true });
-        await expect(
-          ritual.locator(".ritual-card").getByRole("button", { name, exact: true }),
-        ).toHaveCount(1);
-        await expect(escapeButton).toBeInViewport({ ratio: 1 });
-        await escapeButton.click({ trial: true });
+      await expect(card).toBeInViewport({ ratio: 1 });
+      await card.click();
+      for (const name of ["Minimize", "Skip for Today"]) {
+        const control = ritual.getByRole("button", { name, exact: true });
+        await control.scrollIntoViewIfNeeded();
+        await control.click({ trial: true });
       }
+      await ritual.getByRole("button", { name: "Minimize", exact: true }).click();
+      await expect(ritual).toHaveCount(0);
     }
-    await ritual.getByRole("button", { name: "Snooze", exact: true }).click();
-    await expect
-      .poll(async () => {
-        const response = await page.request.get("/v1/rituals/current");
-        expect(response.ok()).toBe(true);
-        const state = await response.json();
-        return Date.parse(state.current?.snoozedUntil) > Date.parse(state.serverNow);
-      })
-      .toBe(true);
-    await expect(ritual).toHaveCount(0);
+    // Minimizing is local presentation: the occurrence stays pending and is never snoozed.
     await page.reload();
     await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
+    await expect(card).toBeVisible({ timeout: 15000 });
     await expect(ritual).toHaveCount(0);
     const current = await (await page.request.get("/v1/rituals/current")).json();
-    expect(Date.parse(current.current.snoozedUntil)).toBeGreaterThan(Date.parse(current.serverNow));
+    expect(current.current.status).toBe("pending");
+    expect(current.current.snoozedUntil).toBeNull();
     const complete = await page.request.post(
       `/v1/rituals/occurrences/${current.current.id}/actions`,
       {
@@ -521,5 +536,35 @@ test("browser snooze survives reload and another client can settle the same ritu
     await page.reload();
     await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
     await expect(ritual).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    // A fresh occurrence is skipped with one ordinary confirmation.
+    await page.request.delete("/v1/rituals/night/data");
+    const again = await page.request.put("/v1/rituals/night", {
+      data: {
+        requestId: crypto.randomUUID(),
+        deviceId: "browser-acceptance",
+        expectedRevision: 0,
+        kind: "night",
+        title: "Browser evening",
+        enabled: true,
+        time: "00:01",
+        timeZone: (await (await page.request.get("/v1/me")).json()).user.planningTimezone,
+        steps: [{ id: "reflect", label: "Evening reflection", kind: "checkbox", optional: true }],
+      },
+    });
+    expect(again.ok()).toBe(true);
+    await page.reload();
+    await expect(card).toBeVisible({ timeout: 15000 });
+    await card.click();
+    await ritual.getByRole("button", { name: "Skip for Today" }).click();
+    await page
+      .getByRole("dialog", { name: "Skip today’s ritual?" })
+      .getByRole("button", { name: "Skip for Today" })
+      .click();
+    await expect(ritual).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    expect((await (await page.request.get("/v1/rituals/current")).json()).current.status).toBe(
+      "skipped",
+    );
   }
 });

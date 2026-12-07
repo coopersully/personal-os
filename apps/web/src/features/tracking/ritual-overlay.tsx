@@ -15,6 +15,7 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
+import { useConfirmAction } from "../../components/confirm-action.js";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -42,16 +43,20 @@ import {
   readRitualState,
   ritualContentReady,
   ritualDeviceId,
+  setRitualExpanded,
   showRitualPreview,
   submitRitualAction,
   submitRitualResponse,
 } from "../desktop/ritual-bridge.js";
 import { RitualCardHeader } from "./ritual-card-header.js";
 import { RitualCompletionWeek } from "./ritual-completion-week.js";
-import { RitualEscapeSummary } from "./ritual-escape-summary.js";
 import { RitualPreviewChecklist } from "./ritual-preview.js";
-import { RitualSkipConfirmation } from "./ritual-skip-confirmation.js";
-import { RitualWeatherSky } from "./ritual-weather-sky.js";
+import { RitualReadyCard } from "./ritual-ready-card.js";
+import { RitualWeatherSky, useRitualWeather } from "./ritual-weather-sky.js";
+/**
+ * The macOS ritual window. A due ritual rests as a small card in its own window; it opens into the
+ * checklist only when the person asks, and Minimize returns it to the card.
+ */
 export function RitualOverlay() {
   const [state, setState] = useState<RitualState | null>(null);
   const [readyId, setReadyId] = useState<string | null>(null);
@@ -93,6 +98,31 @@ export function RitualOverlay() {
     };
   }, [occurrenceId, readyId]);
   const [error, setError] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const resizeToast = useId();
+  const card = useRef<HTMLButtonElement>(null);
+  const resting =
+    !state?.preview &&
+    !!state?.current &&
+    state.current.status === "pending" &&
+    expanded !== occurrenceId;
+  const weather = useRitualWeather(resting);
+  async function expand(next: boolean) {
+    if (!occurrenceId) return;
+    try {
+      await setRitualExpanded(occurrenceId, next);
+      setExpanded(next ? occurrenceId : null);
+      if (!next) requestAnimationFrame(() => card.current?.focus({ preventScroll: true }));
+    } catch (e) {
+      toast.error(
+        classifyMutationError(e, {
+          action: next ? "open this ritual" : "minimize this ritual",
+          safeToRetry: true,
+        }).message,
+        { id: resizeToast },
+      );
+    }
+  }
   useEffect(() => {
     let active = true;
     const refresh = () =>
@@ -142,10 +172,22 @@ export function RitualOverlay() {
             initialState={state}
             onClose={() => void showRitualPreview(null)}
           />
+        ) : resting && state.current ? (
+          <RitualReadyCard
+            ref={card}
+            docked
+            occurrence={state.current}
+            weather={weather}
+            now={Date.now()}
+            dueCount={undefined}
+            nextEvent={undefined}
+            onOpen={() => void expand(true)}
+          />
         ) : state ? (
           <RitualChecklist
             key={state.current?.id ?? "empty"}
             state={state}
+            onMinimize={() => void expand(false)}
             saveResponse={(stepId, input) => submitRitualResponse(state.current!.id, stepId, input)}
             act={(input) => submitRitualAction(state.current!.id, input)}
           />
@@ -159,10 +201,16 @@ export function RitualChecklist({
   saveResponse,
   act,
   preview = false,
+  panel = false,
+  onMinimize,
   onPreviewDateChange,
 }: {
   state: RitualState;
   preview?: boolean;
+  /** One panel of the browser dashboard: the dashboard owns the sky and the Minimize action. */
+  panel?: boolean;
+  /** Returns an opened ritual to its resting card; the ritual stays due. */
+  onMinimize?: (() => void) | undefined;
   onPreviewDateChange?: ((date: string) => void) | undefined;
   saveResponse: (stepId: string, input: RitualResponseInput) => Promise<RitualState>;
   act: (input: RitualActionInput) => Promise<RitualActionResult>;
@@ -170,16 +218,11 @@ export function RitualChecklist({
   const [state, setState] = useState(external);
   const [busy, setBusy] = useState(false);
   const [hasFailedSave, setHasFailedSave] = useState(false);
-  const [confirmSkip, setConfirmSkip] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
+  const { confirm, confirmation } = useConfirmAction();
   const actionToast = useId();
   const completionHint = useId();
   const showError = (message: string) => toast.error(message, { id: actionToast });
-  const [challenge, setChallenge] = useState<{
-    count: number;
-    id: string;
-    unavailable?: boolean | undefined;
-  } | null>(null);
   const [remindLater, setRemindLater] = useState(false);
   const [reminderTime, setReminderTime] = useState(() =>
     external.current ? defaultRitualReminderTime(external.current.definition) : "12:00",
@@ -201,14 +244,7 @@ export function RitualChecklist({
   const occurrence = state.current;
   const questionsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (
-      !occurrence?.id ||
-      !occurrence.scheduledLocalDate ||
-      challenge ||
-      confirmSkip ||
-      confirmComplete
-    )
-      return;
+    if (!occurrence?.id || !occurrence.scheduledLocalDate || confirmComplete) return;
     const frame = window.requestAnimationFrame(() => {
       questionsRef.current
         ?.querySelector<HTMLElement>(
@@ -217,7 +253,7 @@ export function RitualChecklist({
         ?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [occurrence?.id, occurrence?.scheduledLocalDate, challenge, confirmSkip, confirmComplete]);
+  }, [occurrence?.id, occurrence?.scheduledLocalDate, confirmComplete]);
   const draftDate = useRef(occurrence?.scheduledLocalDate);
   useEffect(() => {
     if (draftDate.current === occurrence?.scheduledLocalDate) return;
@@ -304,16 +340,8 @@ export function RitualChecklist({
               )!,
             }
           : {}),
-        ...(challenge
-          ? {
-              challengeId: challenge.id,
-              displayedCount: challenge.count,
-              historyUnavailable: challenge.unavailable ?? false,
-            }
-          : {}),
       });
       setState(result.state);
-      setConfirmSkip(false);
       if (result.outcome === "applied") setConfirmComplete(false);
       if (requestingReminders && !preview && result.outcome === "applied") {
         const followUp = result.state.current?.optionalFollowUp;
@@ -326,16 +354,7 @@ export function RitualChecklist({
         else
           showError("Ritual complete, but reminders could not be confirmed. Check ritual history.");
       }
-      if (result.outcome === "confirmation_required")
-        setChallenge({
-          count: result.count,
-          id: result.challengeId,
-          unavailable: result.historyUnavailable,
-        });
-      else {
-        setChallenge(null);
-        if (result.outcome === "conflict") showError("This ritual changed. Please try again.");
-      }
+      if (result.outcome === "conflict") showError("This ritual changed. Please try again.");
     } catch (e) {
       showError(
         classifyMutationError(e, {
@@ -383,17 +402,6 @@ export function RitualChecklist({
     return () => clearTimeout(timer);
   }, [texts, busy, occurrence]);
   useEffect(() => {
-    if (!challenge) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) {
-        event.preventDefault();
-        void escapeRef.current("cancel_snooze");
-      }
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [challenge, busy]);
-  useEffect(() => {
     if (!confirmComplete) return;
     const back = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) {
@@ -439,7 +447,7 @@ export function RitualChecklist({
     );
   const ready =
     requirementsMet && !dirty && !busy && (!remindLater || !optional.length || !!reminderAt);
-  const mainScreen = !challenge && !confirmSkip && !confirmComplete;
+  const mainScreen = !confirmComplete;
   const actions = (
     <section
       aria-label="Ritual actions"
@@ -475,69 +483,68 @@ export function RitualChecklist({
           </p>
         </div>
       ) : null}
-      {!challenge && !confirmSkip ? (
-        <>
-          <Button
-            aria-label={preview ? "Close Preview" : "Done"}
-            aria-describedby={preview ? undefined : completionHint}
-            className="relative h-auto w-full flex-col gap-1 overflow-hidden py-3"
-            disabled={!preview && !ready}
-            onClick={() => {
-              if (preview) {
-                void escapeAction("skip");
-                return;
-              }
-              if (!ready) return;
-              if (optional.length && !confirmComplete) setConfirmComplete(true);
-              else void escapeAction("complete");
-            }}
+      <Button
+        aria-label={preview ? "Close Preview" : "Done"}
+        aria-describedby={preview ? undefined : completionHint}
+        className="relative h-auto w-full flex-col gap-1 overflow-hidden py-3"
+        disabled={!preview && !ready}
+        onClick={() => {
+          if (preview) {
+            void escapeAction("skip");
+            return;
+          }
+          if (!ready) return;
+          if (optional.length && !confirmComplete) setConfirmComplete(true);
+          else void escapeAction("complete");
+        }}
+      >
+        {!preview ? (
+          <span
+            aria-hidden="true"
+            className="ritual-button-progress"
+            style={{ width: `${required.length ? (complete / required.length) * 100 : 100}%` }}
+          />
+        ) : null}
+        <span className="relative inline-flex items-center gap-2">
+          {!preview && !requirementsMet ? <LockIcon aria-hidden="true" className="size-4" /> : null}
+          {preview ? "Close Preview" : "Done"}
+        </span>
+        {!preview ? (
+          <span
+            id={completionHint}
+            className="relative text-xs font-normal text-primary-foreground/70"
           >
-            {!preview ? (
-              <span
-                aria-hidden="true"
-                className="ritual-button-progress"
-                style={{ width: `${required.length ? (complete / required.length) * 100 : 100}%` }}
-              />
-            ) : null}
-            <span className="relative inline-flex items-center gap-2">
-              {!preview && !requirementsMet ? (
-                <LockIcon aria-hidden="true" className="size-4" />
-              ) : null}
-              {preview ? "Close Preview" : "Done"}
-            </span>
-            {!preview ? (
-              <span
-                id={completionHint}
-                className="relative text-xs font-normal text-primary-foreground/70"
-              >
-                {requirementsMet
-                  ? `${complete} required completed · ${optionalComplete} optional completed`
-                  : `${required.length - complete} required left`}
-              </span>
-            ) : null}
-          </Button>
-          {confirmComplete ? (
-            <Button variant="ghost" disabled={busy} onClick={() => setConfirmComplete(false)}>
-              Go back
-            </Button>
-          ) : null}
-        </>
+            {requirementsMet
+              ? `${complete} required completed · ${optionalComplete} optional completed`
+              : `${required.length - complete} required left`}
+          </span>
+        ) : null}
+      </Button>
+      {confirmComplete ? (
+        <Button variant="ghost" disabled={busy} onClick={() => setConfirmComplete(false)}>
+          Go back
+        </Button>
       ) : null}
       {!preview && mainScreen ? (
         <div className="flex w-full gap-2">
+          {onMinimize && !panel ? (
+            <Button variant="secondary" className="flex-1" disabled={busy} onClick={onMinimize}>
+              Minimize
+            </Button>
+          ) : null}
           <Button
-            variant="secondary"
+            variant={panel ? "ghost" : "secondary"}
             className="flex-1"
             disabled={busy || dirty}
-            onClick={() => void escapeAction("snooze")}
-          >
-            Snooze
-          </Button>
-          <Button
-            variant="secondary"
-            className="flex-1"
-            disabled={busy || dirty}
-            onClick={() => setConfirmSkip(true)}
+            onClick={() =>
+              confirm({
+                intent: "default",
+                title: "Skip today’s ritual?",
+                description: "Today is recorded as skipped.",
+                actionLabel: "Skip for Today",
+                onConfirm: () => void escapeRef.current("skip"),
+              })
+            }
           >
             Skip for Today
           </Button>
@@ -546,10 +553,12 @@ export function RitualChecklist({
     </section>
   );
   const presentation = (
-    <div className="ritual-presentation">
-      <div className="ritual-logo">
-        <PersonalOsBrandMark symbol />
-      </div>
+    <div className={panel ? "ritual-presentation ritual-panel" : "ritual-presentation"}>
+      {panel ? null : (
+        <div className="ritual-logo">
+          <PersonalOsBrandMark symbol />
+        </div>
+      )}
       <h1 className="sr-only">{occurrence.definition.title}</h1>
       {!preview && mainScreen ? (
         <TooltipProvider>
@@ -592,44 +601,7 @@ export function RitualChecklist({
           </section>
         </TooltipProvider>
       ) : null}
-      {confirmSkip ? (
-        <RitualSkipConfirmation
-          key={occurrence.id}
-          count={state.syncStatus === "saved" ? state.skipCount : undefined}
-          streak={state.streakCount}
-          busy={busy}
-          onConfirm={() => void escapeAction("skip")}
-          onCancel={() => setConfirmSkip(false)}
-        />
-      ) : challenge ? (
-        <Card
-          key="snooze"
-          className="ritual-card ritual-screen"
-          role="region"
-          aria-label="Confirm snooze"
-        >
-          <CardContent className="ritual-scroll flex min-h-0 flex-col items-center gap-7 overflow-y-auto text-center">
-            <RitualEscapeSummary streak={state.streakCount}>
-              {challenge.unavailable
-                ? `Recent snooze history is unavailable. This device has recorded ${challenge.count} snoozes in the last 3 days.`
-                : `You’ve snoozed your ${occurrence.definition.kind === "night" ? "evening" : "morning"} ritual ${challenge.count} times in the last 3 days.`}{" "}
-              Snooze another 10 minutes, or go back to continue your ritual now.
-            </RitualEscapeSummary>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button
-                variant="secondary"
-                disabled={busy}
-                onClick={() => void escapeAction("confirm_snooze")}
-              >
-                Snooze 10 minutes
-              </Button>
-              <Button disabled={busy} onClick={() => void escapeAction("cancel_snooze")}>
-                Go back
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      ) : confirmComplete ? (
+      {confirmComplete ? (
         <section
           aria-label="Finish optional steps"
           className="ritual-follow-up flex w-full flex-col gap-4 text-left"
@@ -825,6 +797,13 @@ export function RitualChecklist({
       ) : null}
     </div>
   );
+  if (panel)
+    return (
+      <>
+        {presentation}
+        {confirmation}
+      </>
+    );
   return (
     <>
       <RitualWeatherSky
@@ -834,6 +813,7 @@ export function RitualChecklist({
         timeZone={occurrence.timeZone}
       />
       {presentation}
+      {confirmation}
     </>
   );
 }

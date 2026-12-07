@@ -130,7 +130,7 @@ final class NativeCompanion {
       guard let value=object["value"] as? [String:Any] else {throw NativeError.message("Missing ritual storage")}
       try RitualStore.write(string("identity"),value);return ["ok":true]
     case "ritual_style_checklist":
-      let prepared = RitualBackdrop.shared.styleChecklist(windowAddress: (object["windowAddress"] as? NSNumber)?.uint64Value, prepare: object["prepare"] as? Bool == true, animate: object["animate"] as? Bool == true, kind: object["kind"] as? String ?? "morning"); return ["ok":true,"prepared":prepared]
+      let prepared = RitualBackdrop.shared.styleChecklist(windowAddress: (object["windowAddress"] as? NSNumber)?.uint64Value, prepare: object["prepare"] as? Bool == true, animate: object["animate"] as? Bool == true, kind: object["kind"] as? String ?? "morning", expand: object["expanded"] as? Bool); return ["ok":true,"prepared":prepared,"expanded":RitualBackdrop.shared.expanded]
     case "ritual_background_frame":
       guard let width = object["width"] as? Int, let height = object["height"] as? Int,
         let pixels = object["pixels"] as? String, let dark = object["dark"] as? Bool else { throw NativeError.message("Invalid ritual sky frame") }

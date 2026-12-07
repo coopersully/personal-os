@@ -361,8 +361,8 @@ function RitualForm({
             }
             description={
               kind === "morning"
-                ? "Start your day with intention. At your chosen time, the ritual covers your screen and guides you through your steps before you continue. You can snooze or skip when needed."
-                : "Wind down and prepare for tomorrow. At your chosen time, the ritual covers your screen for a moment of reflection and your evening steps. You can snooze or skip when needed."
+                ? "Start your day with intention. From your chosen time, a ritual card waits for you and opens into your steps when you are ready. You can minimize or skip it."
+                : "Wind down and prepare for tomorrow. From your chosen time, a ritual card waits for you and opens into your evening steps when you are ready. You can minimize or skip it."
             }
           >
             <FieldGroup>

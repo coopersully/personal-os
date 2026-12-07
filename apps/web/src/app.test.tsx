@@ -10246,7 +10246,7 @@ describe("Personal OS web app", () => {
     await waitFor(() => expect(syncingView.container.querySelector(".spin")).toBeInTheDocument());
     resolveSync({ changed: 1, pending: false, nextSyncAt: null });
     syncingView.unmount();
-  }, 30_000);
+  }, 15_000);
 
   it("renders the empty branches and catches mutation failures", async () => {
     mocks.getDailyBrief.mockResolvedValue({
@@ -11825,7 +11825,7 @@ describe("Personal OS web app", () => {
         imageUrls: pins.map((pin) => pin.imageUrl),
       }),
     );
-  }, 30_000);
+  }, 10_000);
 
   it("verifies, displays, and disconnects agent texting", async () => {
     mocks.getTextingConnection

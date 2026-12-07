@@ -13,6 +13,9 @@ import type {
   MailRule,
   MailRulePreview,
   MailRuleSummary,
+  MailScreenedSender,
+  MailSenderDecision,
+  MailSenderScreening,
   MailSetupContext,
   MailSummaryQuery,
   MailThread,
@@ -39,6 +42,14 @@ export type MailApiClient = {
   getMailRuleSummary(): Promise<MailRuleSummary>;
   /** Keeps a conversation out of the plain rules, or lets them file it again. */
   keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
+  /** The newest new sender waiting for the yes/no card, and how many are waiting. */
+  getMailSenderScreening(): Promise<MailSenderScreening>;
+  listScreenedMailSenders(): Promise<MailScreenedSender[]>;
+  /** Lets a sender in, screens them out, or (null) clears the answer. */
+  screenMailSender(
+    address: string,
+    decision: MailSenderDecision | null,
+  ): Promise<{ address: string; decision: MailSenderDecision | null }>;
   downloadMailAttachment(
     messageId: string,
     attachmentId: string,
@@ -192,6 +203,27 @@ export function createMailApiClient(
     async getMailRuleSummary() {
       const response = await request<{ summary: MailRuleSummary }>("/v1/mail/inbox-summary");
       return response.summary;
+    },
+    async getMailSenderScreening() {
+      const response = await request<{ screening: MailSenderScreening }>(
+        "/v1/mail/senders/screening",
+      );
+      return response.screening;
+    },
+    async listScreenedMailSenders() {
+      const response = await request<{ senders: MailScreenedSender[] }>(
+        "/v1/mail/senders/screened",
+      );
+      return response.senders;
+    },
+    async screenMailSender(address, decision) {
+      const response = await request<{
+        result: { address: string; decision: MailSenderDecision | null };
+      }>("/v1/mail/senders/screen", {
+        body: JSON.stringify({ address, decision }),
+        method: "PUT",
+      });
+      return response.result;
     },
     async keepMailInInbox(id, kept) {
       const response = await request<{ result: { kept: boolean } }>(

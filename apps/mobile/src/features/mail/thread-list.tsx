@@ -42,9 +42,16 @@ import {
   snoozeTime,
   withMailChanges,
 } from "./logic";
+import { NewSenderCard } from "./new-sender-card";
 import { MailReader } from "./reader";
 import { MailRefreshMark } from "./refresh-mark";
-import { FILED_VIEW, useKeepInInbox, useMailRuleSummary } from "./rules";
+import {
+  FILED_VIEW,
+  useKeepInInbox,
+  useMailRuleSummary,
+  useMailSenderScreening,
+  useScreenSender,
+} from "./rules";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -128,6 +135,8 @@ export function MailThreadList({
   );
   const ruleSummary = useMailRuleSummary(ruled);
   const keepInInbox = useKeepInInbox();
+  const screening = useMailSenderScreening(ruled);
+  const screenSender = useScreenSender();
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
@@ -476,6 +485,23 @@ export function MailThreadList({
                   {mailRuleSummaryLine(ruleSummary.data)}
                 </Text>
               )}
+              {ruled &&
+                !list &&
+                !filedView &&
+                !query &&
+                !selecting &&
+                screening.data?.next &&
+                !screenSender.busy(screening.data.next.address) && (
+                  <NewSenderCard
+                    key={screening.data.next.address}
+                    sender={screening.data.next}
+                    pending={screening.data.pending}
+                    answer={(decision) => {
+                      const address = screening.data?.next?.address;
+                      if (address) void screenSender(address, decision);
+                    }}
+                  />
+                )}
               {!list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>

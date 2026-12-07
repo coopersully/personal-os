@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Mail asks about new senders (NOH-242)
+
+[NOH-242](https://linear.app/nohmi/issue/NOH-242) adds the new-sender card to the Expo app's
+sorted inbox. The first mail from a person the user has never written to, whose first message is
+within fourteen days, asks “Let them into your inbox?”. No hides that sender from the sorted and
+Filed views without deleting mail; Settings → Mail → New senders reverses either answer. Answers
+live in `mail_sender_screens` (migration 0172). New routes `GET /v1/mail/senders/screening`,
+`GET /v1/mail/senders/screened` and `PUT /v1/mail/senders/screen` back the MCP tools
+`get_mail_sender_screening`, `list_screened_mail_senders` and `screen_mail_sender`.
+
+- Verified with an MCP-through-PostgreSQL integration test and Expo Mail and Settings tests. Not
+  yet verified on a device; the web app's inbox does not apply screening.
+
 ## 2026-12-06 — Mail sorts the inbox by plain rules (NOH-241)
 
 [NOH-241](https://linear.app/nohmi/issue/NOH-241) sorts the Expo app's main inbox with rules that

@@ -163,6 +163,20 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
 Rules change only nohmi's view. The provider's labels and folders, search, other mailboxes and
 clients that do not ask for rules see the provider inbox unchanged.
 
+### New-sender card
+
+- **When.** The newest inbox conversation from a person (not a machine-style address) whose first
+  message arrived in the last fourteen days, whom the person has never written to from any
+  connected account, and who has not been answered. One card at a time, at the top of the sorted
+  inbox; hidden in lists, the Filed view, search and selection.
+- **Card.** “New sender” (or “New sender · 3 waiting”), the sender's name and address, the subject,
+  then “Let them into your inbox?” with No and Yes. Swipe right lets them in; swipe left screens
+  them out.
+- **Feedback.** One Sonner toast with a ten-second Undo that clears the answer and brings the card
+  back. Screening out says the mail stays out of the inbox; nothing is deleted.
+- **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
+  or Screen out), each with Undo.
+
 ### Recurring Manage Mail
 
 The owner shares setup instructions with their external agent. Codex registers its actual routine ID,

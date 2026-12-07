@@ -9,6 +9,7 @@ import {
   type FinanceToolResult,
   financeAccountRoleSchema,
   financeBudgetBaselineQualificationQuerySchema,
+  financeBudgetLineGroupSchema,
   financeCashflowProjectionQuerySchema,
   financeConversationAcknowledgmentInputSchema,
   financeConversationEvidenceReadInputSchema,
@@ -103,32 +104,27 @@ export async function financeApiResult<T>(operation: () => Promise<FinanceToolRe
   }
 }
 
+/** Fields every budget line shares: its amount, name, reason and which part of the budget it is in. */
+const line = {
+  amount: z.number().nonnegative(),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Why the line is this amount, in plain words the person will read."),
+  group: financeBudgetLineGroupSchema
+    .optional()
+    .describe("fixed for bills, flexible for everyday spending, saving for goals and set-asides."),
+  key: z.string().min(1),
+};
 const allocation = z.discriminatedUnion("kind", [
-  z.object({
-    amount: z.number().nonnegative(),
-    categoryId: id,
-    key: z.string().min(1),
-    kind: z.literal("spending"),
-  }),
-  z.object({
-    accountId: id,
-    amount: z.number().nonnegative(),
-    key: z.string().min(1),
-    kind: z.literal("debt"),
-  }),
-  z.object({
-    amount: z.number().nonnegative(),
-    goalId: id,
-    key: z.string().min(1),
-    kind: z.literal("goal"),
-  }),
-  z.object({
-    amount: z.number().nonnegative(),
-    goalId: id.optional(),
-    key: z.string().min(1),
-    kind: z.literal("savings"),
-  }),
-  z.object({ amount: z.number().nonnegative(), key: z.string().min(1), kind: z.literal("buffer") }),
+  z.object({ ...line, categoryId: id, kind: z.literal("spending") }),
+  z.object({ ...line, accountId: id, kind: z.literal("debt") }),
+  z.object({ ...line, goalId: id, kind: z.literal("goal") }),
+  z.object({ ...line, goalId: id.optional(), kind: z.literal("savings") }),
+  z.object({ ...line, kind: z.literal("buffer") }),
 ]);
 const resource = z.object({
   amount: z.number().nonnegative(),

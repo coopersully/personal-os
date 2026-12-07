@@ -1,5 +1,6 @@
 import {
   deriveFinanceOnboardingReadiness,
+  type FinanceBudgetVersion,
   type FinanceOnboardingBlocker,
   type FinanceProfile,
   type FinanceProfileVersion,
@@ -11,7 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
@@ -23,6 +24,18 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { type AboutKnown, AboutYouStep, aboutAsks, GoalsStep, KeepInMindStep } from "./setup-about";
 import { AccountStep, AccountsFoundStep, ConnectAccountsStep } from "./setup-accounts";
+import {
+  BudgetGroups,
+  BudgetRulesStep,
+  budgetAllocations,
+  budgetLines,
+  ClaudeBudgetStep,
+  ContinueWithClaude,
+  DoesStep,
+  planNumbers,
+  TrackStep,
+  versionLines,
+} from "./setup-budget";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import {
   Choice,
@@ -39,6 +52,7 @@ import {
   YesNo,
 } from "./setup-pieces";
 
+export { budgetLines, goalMonthlyCents, planNumbers } from "./setup-budget";
 export { financeSetupAccent, financeSetupPrimary } from "./setup-pieces";
 
 type Step =
@@ -52,7 +66,10 @@ type Step =
   | "pay"
   | "bills"
   | "moves"
+  | "rules"
   | "plan"
+  | "track"
+  | "does"
   | "notify";
 type Decision = { keep: boolean; amountCents?: number; nextDate?: string };
 type Decisions = Record<string, Decision>;
@@ -161,6 +178,16 @@ export function FinanceSetupFlow() {
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
   const [confirmed, setConfirmed] = useState<FinanceSetupDraft | null>(null);
   const [approved, setApproved] = useState(false);
+  /** Whether to go on with a budget the person made with Claude, or set it aside for nohmi's. */
+  const [claude, setClaude] = useState<"continue" | "start_over" | null>(null);
+  // Coming back from Claude: look for the budget it proposed.
+  const refetchBudget = budget.refetch;
+  useEffect(() => {
+    const listener = AppState.addEventListener("change", (next) => {
+      if (next === "active") void refetchBudget();
+    });
+    return () => listener.remove();
+  }, [refetchBudget]);
   const [finished, setFinished] = useState<FinishedSummary | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -208,7 +235,10 @@ export function FinanceSetupFlow() {
     ...(draft.pay.length ? (["pay"] as const) : []),
     ...(draft.bills.length ? (["bills"] as const) : []),
     ...(draft.notSpending.items.length ? (["moves"] as const) : []),
+    "rules",
     "plan",
+    "track",
+    "does",
     ...(push && !push.enabled ? (["notify"] as const) : []),
   ];
   const active = step && steps.includes(step) ? step : (steps[0] as Step);
@@ -296,9 +326,9 @@ export function FinanceSetupFlow() {
   async function confirmAndGo(target: Step) {
     if (confirmed || (await confirm(draft as FinanceSetupDraft))) setStep(target);
   }
-  /** The step after this one; the plan is always built from saved answers. */
+  /** The step after this one; the budget is always built from saved answers. */
   const forward = () =>
-    steps[index + 1] === "plan" ? void run(() => confirmAndGo("plan")) : go(1);
+    steps[index + 1] === "rules" ? void run(() => confirmAndGo("rules")) : go(1);
 
   async function finish() {
     const id = toast.loading("Finishing setup…");
@@ -417,7 +447,7 @@ export function FinanceSetupFlow() {
       <Page
         {...common}
         title="Finances"
-        secondary={() => void run(() => confirmAndGo("plan"))}
+        secondary={() => void run(() => confirmAndGo("rules"))}
         secondaryLabel="Looks right, skip"
         next={forward}
         nextLabel="Check these"
@@ -482,7 +512,7 @@ export function FinanceSetupFlow() {
       <Page
         {...common}
         title="Not spending"
-        next={() => void run(() => confirmAndGo(steps[index + 1] ?? "plan"))}
+        next={() => void run(() => confirmAndGo(steps[index + 1] ?? "rules"))}
         nextLabel="Correct"
       >
         <Lead>{`nohmi won’t count ${parts.join(", ")} as spending. Correct?`}</Lead>
@@ -501,32 +531,97 @@ export function FinanceSetupFlow() {
     );
   }
 
-  if (active === "plan")
+  const month = draft.asOf.slice(0, 7);
+  const goalList = goals.data?.outcome === "completed" ? goals.data.data : [];
+  const flexibleCents = flexible === undefined ? draft.plan.flexibleMonthlyCents : flexible;
+  const numbers = planNumbers(draft, flexibleCents);
+  const drafted = numbers ? budgetLines(draft, numbers, goalList) : null;
+  const saved = budget.data?.data ?? null;
+  // Only an agent's proposal for this setup month resumes here; an older or later month's
+  // proposal is not the budget this setup is about. (Budget versions don't say which agent
+  // proposed them, so any agent's proposal for the month qualifies.)
+  const fromClaude =
+    saved?.status === "proposed" &&
+    saved.createdByActorType === "agent" &&
+    saved.effectiveFrom === month &&
+    onboarding.data.completedAt === null &&
+    claude !== "start_over"
+      ? saved
+      : null;
+  /** Confirms the draft if it isn't yet, then moves on without approving a budget. */
+  const skipBudget = () =>
+    run(async () => {
+      if (confirmed || (await confirm(draft as FinanceSetupDraft))) setStep("does");
+    });
+
+  if (active === "rules") return <BudgetRulesStep common={common} next={() => go(1)} />;
+
+  const chosen = claude === "continue" && fromClaude ? versionLines(fromClaude) : drafted;
+  // Without lines to track (the plan changed underneath), show the plan instead.
+  if (active === "plan" || (active === "track" && !chosen)) {
+    if (fromClaude)
+      return (
+        <ClaudeBudgetStep
+          common={common}
+          version={fromClaude}
+          currency={draft.currencyCode}
+          startOver={() => setClaude("start_over")}
+          next={() => {
+            setClaude("continue");
+            setStep("track");
+          }}
+        />
+      );
     return (
       <PlanStep
         common={common}
         draft={draft}
-        flexible={flexible === undefined ? draft.plan.flexibleMonthlyCents : flexible}
+        flexible={flexibleCents}
         setFlexible={setFlexible}
-        existing={budget.data?.data ? budget.data.data.status : null}
+        lines={drafted}
+        month={month}
+        existing={
+          saved && !(saved.status === "proposed" && saved.createdByActorType === "agent")
+            ? saved.status
+            : null
+        }
+        next={() => {
+          setClaude(null);
+          setStep("track");
+        }}
+        skip={() => void skipBudget()}
+      />
+    );
+  }
+
+  if (active === "track" && chosen) {
+    return (
+      <TrackStep
+        common={common}
+        lines={chosen.lines}
+        buffer={chosen.buffer}
+        month={claude === "continue" && fromClaude ? fromClaude.effectiveFrom : month}
+        skip={() => void skipBudget()}
         approve={() =>
-          run(async () => {
+          void run(async () => {
             const latest = confirmed ?? (await confirm(draft));
             if (!latest) return;
-            const ok = await approvePlan(latest, flexible ?? latest.plan.flexibleMonthlyCents);
+            const ok =
+              claude === "continue" && fromClaude
+                ? await approveVersion(fromClaude, toast.loading("Approving your budget…"))
+                : await approvePlan(latest, flexibleCents);
             if (ok) {
               setApproved(true);
-              await afterPlan();
+              setStep("does");
             }
-          })
-        }
-        skip={() =>
-          run(async () => {
-            if (confirmed || (await confirm(draft))) await afterPlan();
           })
         }
       />
     );
+  }
+
+  if (active === "does")
+    return <DoesStep common={common} next={() => void run(() => afterPlan())} />;
 
   return (
     <Page
@@ -553,14 +648,13 @@ export function FinanceSetupFlow() {
 
   async function approvePlan(source: FinanceSetupDraft, flexibleCents: number | null) {
     const plan = planNumbers(source, flexibleCents);
-    const split = plan ? planAllocations(source, plan) : null;
-    if (!plan || !split) return false;
-    const month = source.asOf.slice(0, 7);
+    const lines = plan ? budgetLines(source, plan, goalList) : null;
+    if (!plan || !lines) return false;
     const input = {
-      effectiveFrom: month,
+      effectiveFrom: source.asOf.slice(0, 7),
       status: "proposed" as const,
       name: "Monthly plan",
-      rationale: "Set up from your confirmed pay, bills and average spending.",
+      rationale: "Set up from your confirmed pay, bills, average spending and goals.",
       assumptions: [
         "Pay is the steady pay you confirmed during setup.",
         source.plan.basisMonths
@@ -568,20 +662,10 @@ export function FinanceSetupFlow() {
           : "Flexible spending is the amount you set during setup.",
       ],
       resources: [{ key: "Pay", kind: "income" as const, amount: plan.income / 100 }],
-      allocations: [
-        ...split.map((row) => ({
-          key: row.name,
-          kind: "spending" as const,
-          categoryId: row.categoryId,
-          amount: row.cents / 100,
-        })),
-        ...(plan.buffer > 0
-          ? [{ key: "Buffer", kind: "buffer" as const, amount: plan.buffer / 100 }]
-          : []),
-      ],
+      allocations: budgetAllocations(lines.lines, lines.buffer),
     };
     const slot = `${owner}:plan:${JSON.stringify(input)}`;
-    const id = toast.loading("Approving your plan…");
+    const id = toast.loading("Approving your budget…");
     try {
       const created = await api.createFinanceBudget({ ...input, idempotencyKey: keyFor(slot) });
       if (created.outcome !== "completed" || !created.data) {
@@ -590,11 +674,19 @@ export function FinanceSetupFlow() {
           toast.dismiss(id);
           return false;
         }
-        toast.error(created.communication.headline || "Your plan wasn’t saved.", { id });
+        toast.error(created.communication.headline || "Your budget wasn’t saved.", { id });
         return false;
       }
       keys.current.delete(slot);
-      const version = created.data;
+      return await approveVersion(created.data, id);
+    } catch (error) {
+      return failedApproval(error, id);
+    }
+  }
+
+  /** Approves one saved budget version, updating the toast `id` to the confirmed outcome. */
+  async function approveVersion(version: FinanceBudgetVersion, id: string | number) {
+    try {
       const approveSlot = `${owner}:approve:${version.id}`;
       const result = await api.approveFinanceBudget({
         budgetVersionId: version.id,
@@ -610,81 +702,29 @@ export function FinanceSetupFlow() {
       }
       void client.invalidateQueries({ queryKey: ["finances", owner] });
       if (result.data?.status !== "active" || result.data.id !== version.id) {
-        toast.error("Your plan was saved but not approved. Approve it from Plan.", { id });
+        toast.error("Your budget was saved but not approved. Approve it from Plan.", { id });
         return false;
       }
-      toast.success("Your plan is approved", { id });
+      toast.success("Your budget is approved", { id });
       return true;
     } catch (error) {
-      if (!current()) {
-        toast.dismiss(id);
-        return false;
-      }
-      toast.error(
-        confirmedRejection(error)
-          ? `Plan not approved.${rejectionReason(error)}`
-          : "Couldn’t confirm your plan was approved. Check Plan before trying again.",
-        { id },
-      );
-      return false;
+      return failedApproval(error, id);
     }
   }
-}
 
-/** Monthly cents for the Balanced plan, or null when pay is unknown or does not cover it. */
-export function planNumbers(draft: FinanceSetupDraft, flexibleCents: number | null) {
-  const income = draft.plan.incomeMonthlyCents;
-  if (income === null || flexibleCents === null) return null;
-  const buffer = income - draft.plan.billsMonthlyCents - flexibleCents;
-  if (buffer < 0) return null;
-  return { income, bills: draft.plan.billsMonthlyCents, flexible: flexibleCents, buffer };
-}
-
-/** Splits `total` cents by `weights` so the parts are whole cents that add up exactly. */
-function spread(total: number, weights: readonly number[]) {
-  const sum = weights.reduce((acc, value) => acc + value, 0);
-  if (total <= 0) return weights.map(() => 0);
-  if (sum <= 0) return null;
-  const exact = weights.map((weight) => (total * weight) / sum);
-  const parts = exact.map(Math.floor);
-  let left = total - parts.reduce((acc, value) => acc + value, 0);
-  const order = exact
-    .map((value, index) => ({ index, rest: value - Math.floor(value) }))
-    .sort((a, b) => b.rest - a.rest || a.index - b.index);
-  for (const { index } of order) {
-    if (left <= 0) break;
-    parts[index] = (parts[index] ?? 0) + 1;
-    left -= 1;
+  function failedApproval(error: unknown, id: string | number) {
+    if (!current()) {
+      toast.dismiss(id);
+      return false;
+    }
+    toast.error(
+      confirmedRejection(error)
+        ? `Budget not approved.${rejectionReason(error)}`
+        : "Couldn’t confirm your budget was approved. Check Plan before trying again.",
+      { id },
+    );
+    return false;
   }
-  return parts;
-}
-
-/**
- * One spending allocation per category, splitting the confirmed bills and flexible totals by how
- * the person actually spent in each category. Null when a non-zero total has no categorized
- * spending to split it by, because a budget allocation must name a category.
- */
-export function planAllocations(
-  draft: FinanceSetupDraft,
-  numbers: NonNullable<ReturnType<typeof planNumbers>>,
-) {
-  const rows = draft.plan.categories;
-  const bills = spread(
-    numbers.bills,
-    rows.map((row) => row.billsMonthlyCents),
-  );
-  const flexible = spread(
-    numbers.flexible,
-    rows.map((row) => row.flexibleMonthlyCents),
-  );
-  if (!bills || !flexible) return null;
-  return rows
-    .map((row, index) => ({
-      categoryId: row.categoryId,
-      name: row.name,
-      cents: (bills[index] ?? 0) + (flexible[index] ?? 0),
-    }))
-    .filter((row) => row.cents > 0);
 }
 
 function PlanStep({
@@ -692,27 +732,28 @@ function PlanStep({
   draft,
   flexible,
   setFlexible,
+  lines,
+  month,
   existing,
-  approve,
+  next,
   skip,
 }: {
   common: Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
   draft: FinanceSetupDraft;
   flexible: number | null;
   setFlexible: (value: number | null) => void;
-  existing: string | null;
-  approve: () => void;
+  lines: ReturnType<typeof budgetLines>;
+  month: string;
+  existing: FinanceBudgetVersion["status"] | null;
+  next: () => void;
   skip: () => void;
 }) {
-  const t = useTheme();
   const currency = draft.currencyCode;
-  const numbers = planNumbers(draft, flexible);
-  const allocations = numbers ? planAllocations(draft, numbers) : null;
   const income = draft.plan.incomeMonthlyCents;
   if (existing)
     return (
-      <Page {...common} title="Your plan" next={skip} nextLabel="Continue">
-        <Lead>You already have a plan.</Lead>
+      <Page {...common} title="Your budget" next={skip} nextLabel="Continue">
+        <Lead>You already have a budget.</Lead>
         <Hint>
           {existing === "active"
             ? "Setup keeps it as it is. Change it any time from Plan."
@@ -722,18 +763,22 @@ function PlanStep({
     );
   const shortfall =
     income !== null && flexible !== null ? draft.plan.billsMonthlyCents + flexible - income : null;
+  const monthLabel = new Date(`${month}-15T12:00:00Z`).toLocaleDateString(undefined, {
+    month: "long",
+    timeZone: "UTC",
+  });
   return (
     <Page
       {...common}
-      title="Your plan"
+      title="Your budget"
       secondary={skip}
       secondaryLabel="Skip for now"
-      next={approve}
-      nextLabel="Approve"
-      disabled={common.disabled || !allocations}
+      next={next}
+      nextLabel="Looks good"
+      disabled={common.disabled || !lines}
     >
+      <Lead>{`Your budget for ${monthLabel}`}</Lead>
       <Stack>
-        <Line title="Period" detail="Starts on the 1st of each month" value="Monthly" />
         <EditableAmount
           title="Flexible spending"
           detail={
@@ -747,30 +792,24 @@ function PlanStep({
           change={setFlexible}
           fixable={draft.plan.flexibleMonthlyCents !== null}
         />
-        <Line
-          title="Style"
-          detail="Bills first, then flexible spending. Anything left stays as a buffer."
-          value="Balanced"
-        />
       </Stack>
-      {numbers && allocations ? (
-        <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
-          {`Pay ${money(numbers.income, currency)} · bills ${money(numbers.bills, currency)} · buffer ${money(numbers.buffer, currency)} a month. Split across ${allocations.length} ${allocations.length === 1 ? "category" : "categories"} the way you spend now.`}
-        </Text>
-      ) : numbers ? (
+      {lines ? (
+        <BudgetGroups lines={lines.lines} buffer={lines.buffer} currency={currency} />
+      ) : planNumbers(draft, flexible) ? (
         <Hint>
-          Can’t tell yet: nohmi needs categorized spending to split your plan. Skip for now; you can
-          make a plan later.
+          Can’t tell yet: nohmi needs categorized spending to split your budget. Skip for now; you
+          can make one later.
         </Hint>
       ) : (
         <Hint>
           {income === null
-            ? "Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to plan against. Skip for now; you can make a plan later."
+            ? "Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to budget against. Skip for now; you can make one later."
             : flexible === null
-              ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make a plan later."
+              ? "Can’t tell yet: there isn’t a full month of spending to average. Skip for now; you can make one later."
               : `Your bills and flexible spending are ${money(shortfall, currency)} more than your pay. Lower flexible spending, or skip for now.`}
         </Hint>
       )}
+      <ContinueWithClaude month={month} />
     </Page>
   );
 }

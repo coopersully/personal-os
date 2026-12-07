@@ -4059,7 +4059,16 @@ export function createFinanceService({
             normalizedMerchant(row.merchant) === merchant ||
             Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId),
         )
-        .sort((a, b) => Number(a.source === "inferred") - Number(b.source === "inferred"));
+        // A stable order: what the person confirmed first, then open bills before withdrawn
+        // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
+        // and its open twin on the next, flipping both every time.
+        .sort(
+          (a, b) =>
+            Number(a.source === "inferred") - Number(b.source === "inferred") ||
+            Number(a.status === "cancelled") - Number(b.status === "cancelled") ||
+            a.createdAt.getTime() - b.createdAt.getTime() ||
+            a.id.localeCompare(b.id),
+        );
       const everyday =
         lastRow !== undefined &&
         !isSubscription(lastRow) &&

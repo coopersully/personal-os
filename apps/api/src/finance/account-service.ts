@@ -20,6 +20,7 @@ import {
   financeAccountBalances,
   financeAccountRoleKind,
   projectFinanceInstitutionBranding,
+  suggestFinanceAccountStructure,
 } from "@personal-os/domain";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -28,6 +29,7 @@ import {
   inspectFinanceAccountDuplicate,
 } from "./account-duplicate-service.js";
 import { accountMatchesQuery, summarizeFinanceAccounts } from "./account-semantics.js";
+import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
@@ -256,13 +258,33 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
     if (parentAccountId && parentAccountId !== before.parentAccountId) {
       if (parentAccountId === before.id)
         throw new AppError("invalid_request", "An account can’t sit inside itself.");
-      const [parent] = await executor
-        .select({ id: financeAccounts.id, confirmedRole: financeAccounts.confirmedRole })
+      // A vault the person confirmed, or one nohmi guesses (as the setup screen shows it), can't
+      // hold another vault.
+      const owned = await executor
+        .select({
+          id: financeAccounts.id,
+          providerType: financeAccounts.providerType,
+          providerSubtype: financeAccounts.providerSubtype,
+          providerItemRecordId: financeAccounts.providerItemRecordId,
+          providerItemId: financeAccounts.providerItemId,
+          confirmedRole: financeAccounts.confirmedRole,
+          parentAccountId: financeAccounts.parentAccountId,
+        })
         .from(financeAccounts)
-        .where(and(eq(financeAccounts.id, parentAccountId), eq(financeAccounts.userId, userId)))
-        .limit(1);
-      if (!parent) throw new AppError("not_found", "That account was not found.");
-      if (parent.confirmedRole === "vault")
+        .where(eq(financeAccounts.userId, userId));
+      if (!owned.some((account) => account.id === parentAccountId))
+        throw new AppError("not_found", "That account was not found.");
+      const structure = suggestFinanceAccountStructure(
+        owned.map((account) => ({
+          id: account.id,
+          providerType: account.providerType ?? null,
+          providerSubtype: account.providerSubtype ?? null,
+          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+          confirmedRole: account.confirmedRole,
+          parentAccountId: account.parentAccountId,
+        })),
+      );
+      if (structure.get(parentAccountId)?.role === "vault")
         throw new AppError("invalid_request", "A vault can’t sit inside another vault.");
     }
     if (role === "vault" && before.confirmedRole !== "vault") {
@@ -595,6 +617,17 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
               "conflict",
               "This account changed. Reload it before saving your changes.",
             );
+          // A new, changed or cleared purpose (or role) reconciles the card's questions: charges
+          // that don't fit are asked about, and questions that no longer apply are withdrawn.
+          if (
+            updated.purposeCategoryId !== before.purposeCategoryId ||
+            updated.confirmedRole !== before.confirmedRole
+          )
+            await reconcileCardPurposeReviews(tx, {
+              accountIds: [updated.id],
+              now: now(),
+              userId: context.userId,
+            });
           const [serialized] = await serializeFinanceAccountRows(
             tx,
             [updated],

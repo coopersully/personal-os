@@ -617,7 +617,7 @@ it("shows every account with its kind, then checks each one before the draft", a
     { id: id(71), name: "Income", slug: "income", group: "Financial", color: null, isSystem: true },
     { id: id(70), name: "Gas", slug: "gas", group: "Transport", color: null, isSystem: false },
   ]);
-  h.api.updateFinanceAccount.mockResolvedValue({});
+  h.api.updateFinanceAccount.mockImplementation(savedAccount);
   mount();
   await screen.findByText("4 accounts found. All right?");
   screen.getByText("Bank account · checking");
@@ -685,13 +685,21 @@ it("shows every account with its kind, then checks each one before the draft", a
   expectNoInlineResult();
 });
 
+/** A completed account save, at a version later than the one the screen showed. */
+const savedUpdatedAt = "2026-12-06T12:05:00.000Z";
+const savedAccount = async (accountId: string) => ({
+  outcome: "completed",
+  data: { id: accountId, updatedAt: savedUpdatedAt },
+  communication: { headline: "Saved" },
+});
+
 it("undoes a saved account with the exact inverse", async () => {
   h.api.listFinanceAccounts.mockResolvedValue({
     accounts: [
       synced(5, { name: "Everyday checking", ownershipType: "individual", ownershipShare: 1 }),
     ],
   });
-  h.api.updateFinanceAccount.mockResolvedValue({});
+  h.api.updateFinanceAccount.mockImplementation(savedAccount);
   mount();
   await screen.findByText("1 account found. Right?");
   press("Check each one");
@@ -708,9 +716,13 @@ it("undoes a saved account with the exact inverse", async () => {
     expect(h.api.updateFinanceAccount).toHaveBeenLastCalledWith(id(5), {
       role: null,
       kind: "cash",
+      // Undo only applies over the version the save produced.
+      expectedUpdatedAt: savedUpdatedAt,
       idempotencyKey: expect.any(String),
     }),
   );
+  const [save, undo] = h.api.updateFinanceAccount.mock.calls.map((call) => call[1].idempotencyKey);
+  expect(undo).not.toBe(save);
 });
 
 it("keeps the person on an account whose save failed", async () => {
@@ -731,6 +743,13 @@ it("keeps the person on an account whose save failed", async () => {
   );
   screen.getByText("Account 1 of 1");
   expectNoInlineResult();
+  // A retry of the same unconfirmed save reuses its key, so it can't apply twice.
+  press("Done");
+  await waitFor(() => expect(h.api.updateFinanceAccount).toHaveBeenCalledTimes(2));
+  const [first, retry] = h.api.updateFinanceAccount.mock.calls.map(
+    (call) => call[1].idempotencyKey,
+  );
+  expect(retry).toBe(first);
 });
 
 it("reloads after a conflict and reports an unconfirmed save without moving on", async () => {

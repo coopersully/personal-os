@@ -10,6 +10,7 @@ export function financeReviewPrompt(
   const merchant = typeof evidence.merchant === "string" ? ` at ${evidence.merchant}` : "";
   const prompts: Record<FinanceReviewReason, string> = {
     budget_variance: "Was this budget variance expected, and should the budget change?",
+    card_purpose_mismatch: "This charge doesn’t fit what its card is for. Was that on purpose?",
     category_ambiguity: `What did this transaction${merchant} represent?`,
     merchant_identity: `What was this transaction${merchant} for?`,
     missing_provenance: "What is the source and purpose of this transaction?",

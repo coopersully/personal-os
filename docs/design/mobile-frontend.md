@@ -796,7 +796,7 @@ ask, are:
 3. One account at a time, nohmi's guess preselected: a single "What is it?" (Checking, Savings,
    Credit card, Retirement, Investing, Loan, or A vault inside another account). A vault reveals
    "Inside which account?", guessed as the only checking on the same bank connection. A card asks
-   "What's this card for?" with one category or A mix. Charges are still sorted by what they are; a charge that doesn't fit the card's purpose is raised as a question, never re-sorted. "This money is yours" includes the account
+   "What's this card for?" with one category or A mix. Charges are still sorted by what they are; a charge that doesn't fit the card's purpose is raised as a question, never re-sorted (see [card purpose questions](../product/finance-review-backlog.md#card-purpose-questions)). "This money is yours" includes the account
    in planning and net worth, and records individual ownership when it was unknown; Shared with
    someone? opens the account to set a share. Notes for nohmi take tap-to-add suggestions or free
    text. Going on saves through `PATCH /v1/finances/accounts/:id` (`role`, `parentAccountId`,

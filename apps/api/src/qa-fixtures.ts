@@ -1469,6 +1469,11 @@ function addLoadedWorkspace(
     row.providerItemRecordId = itemId;
     row.providerItemId = `fixture-${row.id}`;
     row.providerAccountId = `fixture-account-${row.id}`;
+    // Plaid reports a subtype for every deposit account; only checking is money to spend.
+    if (row.kind === "cash") {
+      row.providerType = "depository";
+      row.providerSubtype = row.id === checkingId ? "checking" : "savings";
+    }
     data.financeProviderItems.push({
       id: itemId,
       userId: account.id,

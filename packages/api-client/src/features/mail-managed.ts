@@ -3,6 +3,7 @@ import type {
   CreateManagedMailListInput,
   LoadManagedMailHostInput,
   MailInboxStatus,
+  ManagedMailCalibrationCandidate,
   ManagedMailDecision,
   ManagedMailList,
   ManagedMailProfile,
@@ -46,6 +47,11 @@ export function createManagedMailApiClient(request: Request) {
     },
     getManagedMailState() {
       return request<ManagedMailState>(`${base}/state`);
+    },
+    async getManagedMailCalibration() {
+      return (
+        await request<{ candidates: ManagedMailCalibrationCandidate[] }>(`${base}/calibration`)
+      ).candidates;
     },
     getManagedMailHostSetup() {
       return request<{ bootstrap: string; schedules: AutomationHostSchedule[] }>(`${base}/hosts`);

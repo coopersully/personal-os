@@ -21,8 +21,8 @@ vi.mock("motion/react", async (importOriginal) => {
   return {
     ...actual,
     useReducedMotion: () => fillAnimation.reduced,
-    motion: {
-      button: actual.motion.button,
+    m: {
+      button: actual.m.button,
       span: (props: Record<string, unknown>) => {
         fillAnimation.props.push({
           initial: props.initial,

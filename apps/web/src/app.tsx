@@ -74,7 +74,6 @@ import {
   parseLocalDate,
   sameLocalDate,
 } from "@personal-os/domain";
-import { Badge, Button, Input, Label, Spinner } from "@personal-os/ui";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import {
@@ -193,6 +192,7 @@ import {
   XIcon,
 } from "@/components/icons";
 import { LogoMark } from "@/components/logo-mark";
+import { LoadingIndicator } from "@/components/material-state";
 import { NavigationHighlight } from "@/components/navigation-highlight";
 import { OccasionCard } from "@/components/occasion-card";
 import { OfflineState } from "@/components/offline-state";
@@ -281,6 +281,7 @@ import {
   ItemMedia as ShadcnItemMedia,
   ItemTitle as ShadcnItemTitle,
 } from "@/components/ui/item";
+import { Label as ShadcnLabel } from "@/components/ui/label";
 import {
   NativeSelectOption,
   NativeSelect as ShadcnNativeSelect,
@@ -397,6 +398,7 @@ import {
   WorkspaceSettings,
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
+import { ImapConnectDialog } from "./features/settings/imap-connect-dialog.js";
 import { ProfileChoice } from "./features/settings/profile-choice.js";
 import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
 import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
@@ -609,7 +611,7 @@ export function App() {
         <Suspense
           fallback={
             <main className="center-screen">
-              <Spinner label="Opening downloads" />
+              <LoadingIndicator label="Opening downloads" />
             </main>
           }
         >
@@ -624,7 +626,7 @@ export function App() {
       <Suspense
         fallback={
           <main className="center-screen">
-            <Spinner label="Opening preview" />
+            <LoadingIndicator label="Opening preview" />
           </main>
         }
       >
@@ -681,7 +683,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   if (me.isPending) {
     return (
       <main className="center-screen">
-        <Spinner label="Opening nohmi" />
+        <LoadingIndicator label="Opening nohmi" />
       </main>
     );
   }
@@ -698,7 +700,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
   if (me.isError && !me.data)
     return (
       <main className="center-screen">
-        <Spinner label="Waiting for account connection" />
+        <LoadingIndicator label="Waiting for account connection" />
       </main>
     );
   return (
@@ -754,7 +756,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
       <Suspense
         fallback={
           <main className="center-screen">
-            <Spinner label="Opening setup" />
+            <LoadingIndicator label="Opening setup" />
           </main>
         }
       >
@@ -861,6 +863,14 @@ function CredentialsScreen() {
             ? "create your account"
             : "send a password reset link",
       form: true,
+      ...(mode === "recovery"
+        ? {
+            pending: "Sending reset link…",
+            success: "Check your email",
+            successDescription:
+              "If an account exists for that email, a password-reset link is on its way.",
+          }
+        : {}),
     },
     mutationFn: async () => {
       if (mode === "login") {
@@ -977,7 +987,7 @@ function CredentialsScreen() {
               ? "Login"
               : mode === "recovery"
                 ? "Reset your password"
-                : "Redeem Invite Code"}
+                : "Redeem your invite code"}
           </h2>
           {mode !== "login" ? (
             <p>
@@ -1054,14 +1064,9 @@ function CredentialsScreen() {
           />
         ) : null}
 
-        {mutation.isSuccess && mode === "recovery" ? (
-          <p className="form-success" role="status">
-            If an account exists for that email, a password-reset link is on its way.
-          </p>
-        ) : null}
         <ShadcnButton className="button--wide" disabled={mutation.isPending} type="submit">
           {mutation.isPending ? (
-            <Spinner label="Signing in" />
+            <LoadingIndicator label="Signing in" />
           ) : mode === "login" ? (
             "Log in"
           ) : mode === "recovery" ? (
@@ -1094,7 +1099,12 @@ function EmailVerificationScreen({ token }: { token: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const verification = useFeedbackMutation({
-    feedback: { action: "confirm your email", form: true },
+    feedback: {
+      action: "confirm your email",
+      form: true,
+      pending: "Confirming your email…",
+      success: "Email confirmed",
+    },
     mutationFn: () => api.confirmEmailVerification({ token }),
     onSuccess: (user) => {
       queryClient.setQueryData(["me"], user);
@@ -1106,20 +1116,13 @@ function EmailVerificationScreen({ token }: { token: string }) {
       description="Confirm the email address for this nohmi account."
       title="Confirm your email"
     >
-      {verification.isSuccess ? (
-        <p className="form-success" role="status">
-          Your email is confirmed. You can close this page or continue using nohmi.
-        </p>
-      ) : (
-        <Button
-          disabled={verification.isPending}
-          onClick={() => verification.mutate()}
-          tone="accent"
-        >
-          {verification.isPending ? <Spinner label="Confirming email" /> : "Confirm email"}
-        </Button>
-      )}
-      <MutationFeedback feedback={verification.feedback} />
+      <ShadcnButton
+        disabled={verification.isPending || verification.isSuccess}
+        onClick={() => verification.mutate()}
+        type="button"
+      >
+        {verification.isPending ? <LoadingIndicator label="Confirming email" /> : "Confirm email"}
+      </ShadcnButton>
     </AuthActionShell>
   );
 }
@@ -1130,7 +1133,13 @@ function PasswordResetScreen({ token }: { token: string }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const reset = useFeedbackMutation({
-    feedback: { action: "reset your password", form: true },
+    feedback: {
+      action: "reset your password",
+      form: true,
+      pending: "Resetting your password…",
+      success: "Password reset",
+      successDescription: "Sign in with your new password.",
+    },
     mutationFn: () => api.resetPassword({ password, token }),
     onSuccess: async () => {
       // Reset revokes sessions; discard cached account/workspace data before another login.
@@ -1142,9 +1151,9 @@ function PasswordResetScreen({ token }: { token: string }) {
   return (
     <AuthActionShell title="Choose a new password">
       {complete ? (
-        <p className="form-success" role="status">
-          Your password has been reset. <Link to="/login">Return to sign in.</Link>
-        </p>
+        <Link className="text-button" to="/login">
+          Return to sign in
+        </Link>
       ) : (
         <FeedbackForm
           feedback={reset.feedback}
@@ -1171,9 +1180,9 @@ function PasswordResetScreen({ token }: { token: string }) {
             value={password}
           />
 
-          <Button disabled={reset.isPending} tone="accent" type="submit">
-            {reset.isPending ? <Spinner label="Resetting password" /> : "Reset password"}
-          </Button>
+          <ShadcnButton disabled={reset.isPending} type="submit">
+            {reset.isPending ? <LoadingIndicator label="Resetting password" /> : "Reset password"}
+          </ShadcnButton>
         </FeedbackForm>
       )}
     </AuthActionShell>
@@ -6635,6 +6644,7 @@ function ConnectorsSettings() {
     queryKey: ["x-bookmarks", "folders"],
   });
   const [showICloud, setShowICloud] = useState(false);
+  const [showImap, setShowImap] = useState(false);
   const [icloudStep, setICloudStep] = useState<1 | 2>(1);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [icloudReconnectAccount, setICloudReconnectAccount] = useState<CalendarAccount | null>(
@@ -6769,6 +6779,10 @@ function ConnectorsSettings() {
                 <CalendarProviderEmblem provider="icloud" />
                 iCloud
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowImap(true)}>
+                <MailIcon aria-hidden="true" />
+                Other mailbox (IMAP)
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={xConnect.isPending} onSelect={() => xConnect.mutate()}>
                 <ExternalLinkIcon aria-hidden="true" />X bookmarks
               </DropdownMenuItem>
@@ -6810,6 +6824,17 @@ function ConnectorsSettings() {
         query={xFolders}
         title="Couldn’t load bookmark folders."
         unavailableLabel="Bookmark folders unavailable"
+      />
+      <ImapConnectDialog
+        onConnected={() =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["connectors"] }),
+            queryClient.invalidateQueries({ queryKey: ["mailboxes"] }),
+            queryClient.invalidateQueries({ queryKey: ["mail-threads"] }),
+          ])
+        }
+        onOpenChange={setShowImap}
+        open={showImap}
       />
       <Dialog
         open={showICloud}
@@ -9143,9 +9168,9 @@ function ReminderDialog({
               </ShadcnFieldGroup>
             </ResponsiveDialogBody>
             <ResponsiveDialogFooter className="mt-5">
-              <Button disabled={mutation.isPending} type="submit">
+              <ShadcnButton disabled={mutation.isPending} type="submit" variant="secondary">
                 {mutation.isPending ? "Saving…" : reminder ? "Save changes" : "Create reminder"}
-              </Button>
+              </ShadcnButton>
             </ResponsiveDialogFooter>
           </FeedbackForm>
         </div>
@@ -9264,11 +9289,17 @@ function EventInspector({
         <div className="event-sheet__calendar">
           <i aria-hidden="true" style={{ background: calendar?.color ?? "#777ce3" }} />
           <span>{calendar?.name ?? "Calendar"}</span>
-          <Badge>{event.provider}</Badge>
+          <ShadcnBadge variant="secondary">{event.provider}</ShadcnBadge>
         </div>
-        <Button aria-label="Close event details" onClick={close} tone="ghost">
+        <ShadcnButton
+          aria-label="Close event details"
+          onClick={close}
+          size="icon"
+          type="button"
+          variant="ghost"
+        >
           <XIcon aria-hidden="true" className="size-[19px]" />
-        </Button>
+        </ShadcnButton>
       </header>
       <ResponsiveDialogBody className="event-sheet__body">
         <div className="event-sheet__title">
@@ -9424,23 +9455,31 @@ function EventInspector({
         {confirmDelete ? (
           <div className="event-sheet__confirm">
             <span>Delete this event everywhere?</span>
-            <Button onClick={() => setConfirmDelete(false)}>Keep Event</Button>
-            <Button disabled={remove.isPending} onClick={() => remove.mutate()} tone="danger">
-              {remove.isPending ? <Spinner label="Deleting" /> : "Delete Event"}
-            </Button>
+            <ShadcnButton onClick={() => setConfirmDelete(false)} type="button" variant="secondary">
+              Keep Event
+            </ShadcnButton>
+            <ShadcnButton
+              disabled={remove.isPending}
+              onClick={() => remove.mutate()}
+              type="button"
+              variant="destructive"
+            >
+              {remove.isPending ? <LoadingIndicator label="Deleting" /> : "Delete Event"}
+            </ShadcnButton>
           </div>
         ) : (
           <>
-            <Button
+            <ShadcnButton
               disabled={!calendar?.isWritable}
               onClick={() => setConfirmDelete(true)}
-              tone="danger"
+              type="button"
+              variant="destructive"
             >
               <TrashIcon aria-hidden="true" className="size-[15px]" /> Delete
-            </Button>
-            <Button disabled={!calendar?.isWritable} onClick={edit} tone="accent">
+            </ShadcnButton>
+            <ShadcnButton disabled={!calendar?.isWritable} onClick={edit} type="button">
               <EditIcon aria-hidden="true" className="size-[15px]" /> Edit Event
-            </Button>
+            </ShadcnButton>
           </>
         )}
       </ResponsiveDialogFooter>
@@ -9856,12 +9895,12 @@ function FormActions({
 }) {
   return (
     <ResponsiveDialogFooter className="form-actions">
-      <Button onClick={close} type="button">
+      <ShadcnButton onClick={close} type="button" variant="secondary">
         Cancel
-      </Button>
-      <Button disabled={pending || disabled} tone="accent" type="submit">
-        {pending ? <Spinner label="Saving" /> : submitLabel}
-      </Button>
+      </ShadcnButton>
+      <ShadcnButton disabled={pending || disabled} type="submit">
+        {pending ? <LoadingIndicator label="Saving" /> : submitLabel}
+      </ShadcnButton>
     </ResponsiveDialogFooter>
   );
 }
@@ -9873,10 +9912,10 @@ function Field({
   const generatedId = useId();
   const fieldId = props.id ?? generatedId;
   return (
-    <Label className="field" htmlFor={fieldId}>
+    <ShadcnLabel className="field items-stretch font-normal leading-normal" htmlFor={fieldId}>
       <span>{label}</span>
-      <Input {...props} id={fieldId} />
-    </Label>
+      <ShadcnInput {...props} id={fieldId} />
+    </ShadcnLabel>
   );
 }
 

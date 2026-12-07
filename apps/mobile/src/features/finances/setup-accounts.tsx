@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
@@ -299,6 +299,12 @@ export function AccountStep({
   const [answer, setAnswer] = useState<Answer>(() => answerFrom(account, structure));
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
+  const keys = useRef(new Map<string, string>());
+  const keyFor = (slot: string) => {
+    const key = keys.current.get(slot) ?? randomUUID();
+    keys.current.set(slot, key);
+    return key;
+  };
   const set = (patch: Partial<Answer>) => setAnswer((before) => ({ ...before, ...patch }));
   const parents = accounts.filter(
     (other) =>
@@ -314,15 +320,25 @@ export function AccountStep({
     if (!change) return next();
     setSaving(true);
     const id = toast.loading(`Saving ${account.name}…`);
+    // A retry of the same save reuses its key, so it can't apply twice.
+    const slot = `save:${account.id}:${account.updatedAt}:${JSON.stringify(change)}`;
     try {
-      await api.updateFinanceAccount(account.id, {
+      const saved = await api.updateFinanceAccount(account.id, {
         ...change,
         expectedUpdatedAt: account.updatedAt,
-        idempotencyKey: randomUUID(),
+        idempotencyKey: keyFor(slot),
       });
+      keys.current.delete(slot);
       if (!current()) return void toast.dismiss(id);
       void client.invalidateQueries({ queryKey: ["finances", owner] });
-      const back = undoOf(account, change);
+      if (saved.outcome !== "completed") {
+        if (saved.outcome === "failed") toast.error(saved.communication.headline, { id });
+        else toast.info(saved.communication.headline, { id });
+        return;
+      }
+      // Undo applies only to the version this save produced, never over a later edit.
+      const back = { ...undoOf(account, change), expectedUpdatedAt: saved.data.updatedAt };
+      const undoSlot = `undo:${account.id}:${saved.data.updatedAt}`;
       let used = false;
       toast.success(`Saved ${account.name}`, {
         id,
@@ -334,8 +350,13 @@ export function AccountStep({
             used = true;
             const undoId = toast.loading(`Undoing ${account.name}…`);
             void api
-              .updateFinanceAccount(account.id, { ...back, idempotencyKey: randomUUID() })
-              .then(() => toast.success(`${account.name} is back as it was`, { id: undoId }))
+              .updateFinanceAccount(account.id, { ...back, idempotencyKey: keyFor(undoSlot) })
+              .then((undone) => {
+                keys.current.delete(undoSlot);
+                if (undone.outcome === "completed")
+                  toast.success(`${account.name} is back as it was`, { id: undoId });
+                else toast.error(`Not undone. ${undone.communication.headline}`, { id: undoId });
+              })
               .catch((error: unknown) =>
                 toast.error(
                   confirmedRejection(error)
@@ -350,6 +371,7 @@ export function AccountStep({
       });
       next();
     } catch (error) {
+      if (confirmedRejection(error)) keys.current.delete(slot);
       if (!current()) return void toast.dismiss(id);
       toast.error(
         confirmedRejection(error)

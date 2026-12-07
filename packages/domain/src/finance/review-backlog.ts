@@ -22,6 +22,7 @@ const periodSchema = z.enum(["current_month", "historical", "future", "unknown"]
 const reasonSchema = z.enum([
   "needs_review",
   "budget_variance",
+  "card_purpose_mismatch",
   "category_ambiguity",
   "merchant_identity",
   "missing_provenance",

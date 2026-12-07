@@ -17,6 +17,12 @@ export declare function ExpoWebHost(props: {
 
 export declare function expoRendererTransport(): { origin: string; fetch: typeof globalThis.fetch };
 
+export declare function RendererContext(props: {
+  location: string;
+  navigate: (href: string, options: { replace: boolean }) => void;
+  children: ReactNode;
+}): JSX.Element;
+
 export declare function useRendererLocation(): { pathname: string; search: string };
 export declare function useRendererNavigate(): (
   url: string,

@@ -6,7 +6,7 @@ import {
   useRendererLocation,
 } from "@personal-os/web/expo-host";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { type Href, Navigator, router, usePathname } from "expo-router";
+import { type Href, Navigator, router, Slot, usePathname } from "expo-router";
 import {
   createContext,
   type PropsWithChildren,
@@ -27,8 +27,11 @@ import { ManagerConversation } from "../features/manager/conversation";
 import { resetManagerDraft } from "../features/manager/conversation-draft";
 import { ManagerPaneVisibility } from "../features/manager/pane-visibility";
 import { followWorkspaceSettingsChanges } from "../features/settings/settings-changes.web";
+import { ExpoBrowserShell } from "../features/shell/browser-shell";
+import { expoNativeShell } from "../features/shell/flag";
+import { shellOwns } from "../features/shell/gate";
 import { createMobileQueryClient } from "../features/tasks/data";
-import { dispatch, expoAlias, expoHref, owns } from "../navigation/dispatch";
+import { dispatch, type ExpoDispatch, expoAlias, expoHref, owns } from "../navigation/dispatch";
 import { WebWorkspaceActive, WebWorkspaceSlot } from "../navigation/web-workspace-slot";
 
 const FeatureCache = createContext<QueryClient | null>(null);
@@ -139,7 +142,38 @@ function useEntryDispatch() {
   }, []);
 }
 
-export default function WebRootLayout() {
+/**
+ * Whether this document renders the Expo-native browser shell (NOH-140 steps 1–2): only with the
+ * flag on, outside the Mac app, and when the shell owns the entry location after dispatch.
+ * Decided once per document, so one history owner serves it; a location the shell does not own
+ * loads a new document in the web host until the step 4 fallback loader replaces that handoff.
+ */
+function nativeShellEntry(enabled: boolean): ExpoDispatch | null {
+  if (!enabled || "__TAURI_INTERNALS__" in window) return null;
+  const entry = dispatch(
+    `${window.location.pathname}${window.location.search}${window.location.hash}`,
+  );
+  return shellOwns(new URL(entry.href, "https://nohmi.invalid")) ? entry : null;
+}
+
+export default function WebRootLayout({
+  nativeShell = expoNativeShell,
+}: {
+  nativeShell?: boolean;
+}) {
+  const [shell] = useState(() => nativeShellEntry(nativeShell));
+  if (shell)
+    return (
+      <Navigator>
+        <ExpoBrowserShell entry={shell}>
+          <Slot />
+        </ExpoBrowserShell>
+      </Navigator>
+    );
+  return <WebHostLayout />;
+}
+
+function WebHostLayout() {
   const pathname = usePathname();
   const takeNotice = useEntryDispatch();
   return (

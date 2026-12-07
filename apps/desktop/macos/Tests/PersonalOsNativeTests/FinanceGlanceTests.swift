@@ -37,6 +37,16 @@ final class FinanceGlanceTests: XCTestCase {
     XCTAssertThrowsError(try FinanceGlance.decode(Data("{\"error\":\"nope\"}".utf8)))
   }
 
+  func testDecodesTheFirstVerdictChangeWithNoPreviousState() throws {
+    let first = body.replacingOccurrences(
+      of: "\"lastVerdictChange\":null",
+      with: "\"lastVerdictChange\":{\"from\":null,\"to\":\"okay\",\"changedAt\":\"2026-12-07T15:00:00.000Z\"}")
+    let glance = try FinanceGlance.decode(Data(first.utf8))
+    XCTAssertEqual(
+      glance.lastVerdictChange,
+      FinanceVerdictChange(from: nil, to: "okay", changedAt: "2026-12-07T15:00:00.000Z"))
+  }
+
   func testUnknownStateIsCantTellAndUnknownReasonCodesStillWork() throws {
     let raw = """
       {"state":"celebrating","headline":"Party","reason":"Something new","reasonCode":"brand_new_code",

@@ -57,7 +57,8 @@ struct FinanceGlanceGoal: Codable, Equatable {
   var targetDate: String?
 }
 struct FinanceVerdictChange: Codable, Equatable {
-  var from: String
+  /// Null for the first verdict ever stored.
+  var from: String?
   var to: String
   var changedAt: String
 }

@@ -222,7 +222,8 @@ struct FinanceWidgetContent: View {
         .font(.title2.weight(.bold)).foregroundStyle(DesignTokens.Role.foreground)
         .lineLimit(2).minimumScaleFactor(0.8)
       if let line = FinanceGlanceText.line(glance, now: entry.date) {
-        Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+        // The reason can name an amount or a bill: redact it on a locked or shared screen.
+        Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(3).privacySensitive()
       }
     }.accessibilityElement(children: .combine)
   }
@@ -237,6 +238,7 @@ struct FinanceWidgetContent: View {
       .font(.largeTitle.weight(.bold).monospacedDigit())
       .foregroundStyle(DesignTokens.Role.foreground)
       .lineLimit(1).minimumScaleFactor(0.6)
+      .privacySensitive()
       if let until = FinanceGlanceText.untilPhrase(left, now: entry.date) {
         Text(left.amountCents < 0 ? until : "left \(until)")
           .font(.callout).foregroundStyle(.secondary).lineLimit(2)
@@ -255,7 +257,7 @@ struct FinanceWidgetContent: View {
           : FinanceGlanceText.line(glance, now: entry.date)
         {
           Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            .minimumScaleFactor(0.85)
+            .minimumScaleFactor(0.85).privacySensitive()
         }
       }.accessibilityElement(children: .combine)
       if !glance.categories.isEmpty {
@@ -292,7 +294,7 @@ struct FinanceCategoryCell: View {
         Spacer(minLength: 2)
         Text(FinanceMoney.leftOrOver(cents: category.leftCents, currencyCode: currencyCode))
           .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-          .layoutPriority(1)
+          .layoutPriority(1).privacySensitive()
       }
       GeometryReader { proxy in
         ZStack(alignment: .leading) {

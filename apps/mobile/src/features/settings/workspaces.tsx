@@ -26,6 +26,7 @@ import { useAuth } from "../auth/context";
 import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
+import { CalendarWidgetSettings } from "../widgets/calendar-widget-settings";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsListPublisher, useSettingsResource } from "./data";
 import { FinanceConfigurationSettings } from "./finance-settings";
@@ -680,7 +681,12 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
             <ScreenedSenders />
           </>
         )}
-        {workspace === "calendar" && <CalendarSources />}
+        {workspace === "calendar" && (
+          <>
+            <CalendarWidgetSettings />
+            <CalendarSources />
+          </>
+        )}
         {guidance.data ? (
           <Action
             label="Workspace guidance"

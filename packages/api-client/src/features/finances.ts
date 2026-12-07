@@ -7,6 +7,8 @@ import type {
   ConfirmFinanceBalanceBasisInput,
   ConfirmFinanceBudgetBaselineQualificationInput,
   ConfirmFinanceRecurringScheduleInput,
+  ConfirmFinanceSetupDraftInput,
+  ConfirmFinanceSetupDraftResult,
   CreateFinanceAccountInput,
   CreateFinanceBudgetBucketInput,
   CreateFinanceBudgetInput,
@@ -100,6 +102,7 @@ import type {
   FinanceRule,
   FinanceScenarioInput,
   FinanceScenarioResult,
+  FinanceSetupDraft,
   FinanceSetupInput,
   FinanceSetupPayload,
   FinanceSnapshot,
@@ -145,6 +148,8 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  confirmFinanceSetupDraftInputSchema,
+  confirmFinanceSetupDraftResultSchema,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
   financeBudgetBaselineQualificationReadSchema,
@@ -157,6 +162,7 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeProviderTransactionEvidenceInputSchema,
   financeProviderTransactionEvidenceSchema,
+  financeSetupDraftResponseSchema,
   financeSpendingDashboardSchema,
   financeSpendingReferencePageSchema,
   financeStatusSchema,
@@ -247,6 +253,19 @@ export function createFinanceApi(request: FinanceRequest) {
         await request("/v1/finances/onboarding/complete", {
           method: "POST",
           body: JSON.stringify(input),
+        }),
+      );
+    },
+    async getFinanceSetupDraft(): Promise<FinanceSetupDraft> {
+      return financeSetupDraftResponseSchema.parse(await request("/v1/finances/setup/draft")).draft;
+    },
+    async confirmFinanceSetupDraft(
+      input: ConfirmFinanceSetupDraftInput,
+    ): Promise<ConfirmFinanceSetupDraftResult> {
+      return confirmFinanceSetupDraftResultSchema.parse(
+        await request("/v1/finances/setup/draft/confirm", {
+          method: "POST",
+          body: JSON.stringify(confirmFinanceSetupDraftInputSchema.parse(input)),
         }),
       );
     },

@@ -1,0 +1,368 @@
+import { describe, expect, it } from "vitest";
+import {
+  confirmFinanceSetupDraftInputSchema,
+  type FinanceSetupDraftInput,
+  financeSetupDraftSchema,
+  financeSetupMonthlyCents,
+  financeSetupOccurrencesBetween,
+  financeSetupReserveCents,
+  projectFinanceSetupDraft,
+} from "./setup-draft.js";
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const checking = {
+  id: id(1),
+  kind: "cash" as const,
+  providerType: "depository",
+  providerSubtype: "checking",
+  connectionId: "item-bank",
+  name: "Checking",
+  connected: true,
+  syncCurrent: true,
+  includeInPlanning: true,
+  balanceCents: 250_000,
+  currencyCode: "USD",
+};
+const card = { ...checking, id: id(2), kind: "debt" as const, providerType: "credit" };
+const payroll = {
+  id: id(10),
+  revision: 1,
+  displayName: "Harbor payroll",
+  cadence: "biweekly" as const,
+  expectedAmountCents: 200_000,
+  nextExpectedDate: "2026-12-11",
+  confidenceBasisPoints: 9_700,
+  status: "needs_review" as const,
+};
+const rent = {
+  id: id(20),
+  revision: 2,
+  displayName: "Rent",
+  merchant: "LANDLORD",
+  merchantId: id(90),
+  kind: "bill" as const,
+  cadence: "monthly" as const,
+  expectedAmountCents: 120_000,
+  nextExpectedDate: "2026-12-08",
+  status: "active" as const,
+};
+const base = (overrides: Partial<FinanceSetupDraftInput> = {}): FinanceSetupDraftInput => ({
+  asOf: "2026-12-06",
+  incomeStreams: [payroll],
+  obligations: [rent],
+  accounts: [checking, card],
+  expenses: [],
+  notSpending: [],
+  ...overrides,
+});
+
+describe("projectFinanceSetupDraft", () => {
+  it("estimates what is left until payday from synced cash and bills due before it", () => {
+    const draft = financeSetupDraftSchema.parse(projectFinanceSetupDraft(base()));
+    expect(draft.source).toBe("ready");
+    expect(draft.currencyCode).toBe("USD");
+    expect(draft.verdict).toEqual({
+      state: "estimate",
+      amountCents: 130_000,
+      untilDate: "2026-12-11",
+      balanceCents: 250_000,
+      billsBeforePaydayCents: 120_000,
+      billsBeforePaydayCount: 1,
+      cardBalancesExcluded: true,
+      assumptions: [],
+    });
+    expect(draft.pay[0]).toMatchObject({ steady: true, status: "needs_review" });
+    expect(draft.plan).toEqual({
+      period: "monthly",
+      incomeMonthlyCents: 433_333,
+      billsMonthlyCents: 120_000,
+      flexibleMonthlyCents: null,
+      basisMonths: 0,
+      categories: [],
+    });
+  });
+
+  it("says it cannot tell instead of inventing a payday, balance or currency", () => {
+    expect(
+      projectFinanceSetupDraft(
+        base({ incomeStreams: [{ ...payroll, cadence: "irregular", nextExpectedDate: null }] }),
+      ).verdict,
+    ).toEqual({ state: "unknown", reason: "no_payday" });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, balanceCents: null }] })).verdict,
+    ).toEqual({ state: "unknown", reason: "no_balance" });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [checking, { ...card, currencyCode: "EUR" }] }))
+        .verdict,
+    ).toEqual({ state: "unknown", reason: "mixed_currency" });
+  });
+
+  it("ignores paused or cancelled items and manual or disconnected sources", () => {
+    const draft = projectFinanceSetupDraft(
+      base({
+        incomeStreams: [payroll, { ...payroll, id: id(11), status: "paused" }],
+        obligations: [rent, { ...rent, id: id(21), status: "cancelled" }],
+        accounts: [{ ...checking, connected: false }],
+      }),
+    );
+    expect(draft.pay).toHaveLength(1);
+    expect(draft.bills).toHaveLength(1);
+    expect(draft.source).toBe("none");
+    expect(draft.verdict).toEqual({ state: "unknown", reason: "no_balance" });
+  });
+
+  it("counts only checking as spending money by default", () => {
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerType: null }] })).verdict,
+    ).toMatchObject({ state: "estimate", balanceCents: 250_000 });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerType: "investment" }] }))
+        .verdict,
+    ).toEqual({ state: "unknown", reason: "no_balance" });
+    for (const providerSubtype of ["savings", "money market", "cd", "hsa"])
+      expect(
+        projectFinanceSetupDraft(
+          base({
+            accounts: [
+              checking,
+              { ...checking, id: id(3), providerSubtype, balanceCents: 900_000 },
+            ],
+          }),
+        ).verdict,
+      ).toMatchObject({ balanceCents: 250_000, assumptions: [] });
+  });
+
+  it("treats vaults on a checking connection as reserves, not spending money", () => {
+    const vault = (n: number, balanceCents: number) => ({
+      ...checking,
+      id: id(n),
+      name: `Vault ${n}`,
+      providerSubtype: "cash management",
+      balanceCents,
+    });
+    const verdict = projectFinanceSetupDraft(
+      base({
+        accounts: [
+          checking,
+          vault(31, 600_000),
+          vault(32, 125_000),
+          { ...vault(33, 40_000), providerSubtype: "CASH_MANAGEMENT" },
+        ],
+      }),
+    ).verdict;
+    expect(verdict).toMatchObject({ state: "estimate", balanceCents: 250_000, assumptions: [] });
+  });
+
+  it("counts a lone cash management account as spending and says so", () => {
+    const brokerageCash = {
+      ...checking,
+      id: id(40),
+      name: "Brokerage cash",
+      providerSubtype: "cash management",
+      connectionId: "item-broker",
+      balanceCents: 75_000,
+    };
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [checking, brokerageCash] })).verdict,
+    ).toMatchObject({
+      state: "estimate",
+      balanceCents: 325_000,
+      assumptions: [
+        { accountId: id(40), name: "Brokerage cash", assumption: "counted_as_spending" },
+      ],
+    });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...brokerageCash, connectionId: null }] }))
+        .verdict,
+    ).toMatchObject({
+      balanceCents: 75_000,
+      assumptions: [{ accountId: id(40), assumption: "counted_as_spending" }],
+    });
+  });
+
+  it("leaves cash of unknown type out of the number and shows it", () => {
+    const mystery = { ...checking, id: id(50), name: "Mystery", balanceCents: 500_000 };
+    for (const providerSubtype of [null, "", "prepaid", "paypal"])
+      expect(
+        projectFinanceSetupDraft(base({ accounts: [checking, { ...mystery, providerSubtype }] }))
+          .verdict,
+      ).toMatchObject({
+        balanceCents: 250_000,
+        assumptions: [{ accountId: id(50), name: "Mystery", assumption: "left_out_unknown_type" }],
+      });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...mystery, providerSubtype: null }] })).verdict,
+    ).toEqual({ state: "unknown", reason: "no_spending_account" });
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, providerSubtype: "savings" }] }))
+        .verdict,
+    ).toEqual({ state: "unknown", reason: "no_spending_account" });
+  });
+
+  it("reports syncing when no synced source is current yet", () => {
+    expect(
+      projectFinanceSetupDraft(base({ accounts: [{ ...checking, syncCurrent: false }] })).source,
+    ).toBe("syncing");
+  });
+
+  it("marks low-confidence or irregular pay as not steady and leaves monthly income unknown", () => {
+    const draft = projectFinanceSetupDraft(
+      base({ incomeStreams: [{ ...payroll, confidenceBasisPoints: 8_200 }] }),
+    );
+    expect(draft.pay[0]?.steady).toBe(false);
+    expect(draft.plan.incomeMonthlyCents).toBeNull();
+  });
+
+  it("averages flexible spending over full months, excluding bills and non-spending", () => {
+    const expense = (n: number, date: string, amountCents: number, extra = {}) => ({
+      id: id(100 + n),
+      date,
+      amountCents,
+      merchant: "Grocer",
+      merchantId: null,
+      notSpending: false,
+      ...extra,
+    });
+    const food = { categoryId: id(80), categoryName: "Groceries" };
+    const home = { categoryId: id(81), categoryName: "Housing" };
+    const draft = projectFinanceSetupDraft(
+      base({
+        expenses: [
+          expense(1, "2026-09-01", 10_000, food),
+          expense(2, "2026-10-04", 30_000, food),
+          expense(3, "2026-11-05", 50_000),
+          expense(4, "2026-11-01", 120_000, { merchantId: id(90), merchant: "Other", ...home }),
+          expense(5, "2026-11-02", 9_000, { merchant: "landlord", ...home }),
+          expense(6, "2026-11-03", 70_000, { notSpending: true }),
+          expense(7, "2026-12-02", 99_000),
+        ],
+      }),
+    );
+    expect(draft.plan.basisMonths).toBe(3);
+    expect(draft.plan.flexibleMonthlyCents).toBe(30_000);
+    // Uncategorized spending counts toward the total but has no category to budget against.
+    expect(draft.plan.categories).toEqual([
+      { categoryId: id(81), name: "Housing", billsMonthlyCents: 43_000, flexibleMonthlyCents: 0 },
+      { categoryId: id(80), name: "Groceries", billsMonthlyCents: 0, flexibleMonthlyCents: 13_333 },
+    ]);
+  });
+
+  it("only counts months that history fully covers", () => {
+    const draft = projectFinanceSetupDraft(
+      base({
+        expenses: [
+          {
+            id: id(200),
+            date: "2026-11-15",
+            amountCents: 4_000,
+            merchant: "Cafe",
+            merchantId: null,
+            notSpending: false,
+          },
+        ],
+      }),
+    );
+    expect(draft.plan.basisMonths).toBe(0);
+    expect(draft.plan.flexibleMonthlyCents).toBeNull();
+  });
+
+  it("counts non-spending movements by kind and keeps the newest twenty", () => {
+    const rows = Array.from({ length: 23 }, (_, index) => ({
+      id: `t${index}`,
+      kind:
+        index < 20
+          ? ("transfer" as const)
+          : index < 22
+            ? ("card_payment" as const)
+            : ("refund" as const),
+      name: "Move",
+      amountCents: 100,
+      date: `2026-11-${String(index + 1).padStart(2, "0")}`,
+    }));
+    const draft = projectFinanceSetupDraft(base({ notSpending: rows }));
+    expect(draft.notSpending).toMatchObject({
+      transferCount: 20,
+      cardPaymentCount: 2,
+      refundCount: 1,
+    });
+    expect(draft.notSpending.items).toHaveLength(20);
+    expect(draft.notSpending.items[0]?.date).toBe("2026-11-23");
+  });
+});
+
+describe("setup draft helpers", () => {
+  it("totals reserves from savings-like accounts and vaults, never checking", () => {
+    const savings = { ...checking, id: id(3), providerSubtype: "savings", balanceCents: 100_000 };
+    const vault = {
+      ...checking,
+      id: id(4),
+      providerSubtype: "cash management",
+      balanceCents: 50_000,
+    };
+    expect(financeSetupReserveCents([checking, card, savings, vault])).toBe(150_000);
+    expect(financeSetupReserveCents([checking, card])).toBeNull();
+    // A checking account left out of planning still makes its vault a reserve.
+    expect(financeSetupReserveCents([{ ...checking, includeInPlanning: false }, vault])).toBe(
+      50_000,
+    );
+    expect(financeSetupReserveCents([{ ...savings, connected: false }])).toBeNull();
+    expect(financeSetupReserveCents([{ ...savings, balanceCents: null }])).toBeNull();
+    expect(
+      financeSetupReserveCents([checking, savings, { ...vault, currencyCode: "EUR" }]),
+    ).toBeNull();
+  });
+
+  it("steps occurrences by cadence within a window", () => {
+    expect(
+      financeSetupOccurrencesBetween("2026-12-01", "weekly", "2026-12-06", "2026-12-23"),
+    ).toEqual(["2026-12-08", "2026-12-15", "2026-12-22"]);
+    expect(
+      financeSetupOccurrencesBetween("2026-01-31", "monthly", "2026-02-01", "2026-04-01"),
+    ).toEqual(["2026-02-28", "2026-03-31"]);
+    expect(
+      financeSetupOccurrencesBetween("2026-12-07", "irregular", "2026-12-01", "2026-12-31"),
+    ).toEqual(["2026-12-07"]);
+    expect(financeSetupOccurrencesBetween(null, "monthly", "2026-12-01", "2026-12-31")).toEqual([]);
+    expect(
+      financeSetupOccurrencesBetween("2026-12-01", "semimonthly", "2026-12-01", "2026-12-31"),
+    ).toEqual(["2026-12-01", "2026-12-16"]);
+    expect(
+      financeSetupOccurrencesBetween("2026-01-15", "quarterly", "2026-01-01", "2026-12-31"),
+    ).toHaveLength(4);
+    expect(
+      financeSetupOccurrencesBetween("2026-01-15", "yearly", "2026-01-01", "2027-12-31"),
+    ).toHaveLength(2);
+  });
+
+  it("converts cadences to a month and refuses irregular amounts", () => {
+    expect(financeSetupMonthlyCents(1_000, "weekly")).toBe(4_333);
+    expect(financeSetupMonthlyCents(1_000, "semimonthly")).toBe(2_000);
+    expect(financeSetupMonthlyCents(1_200, "yearly")).toBe(100);
+    expect(financeSetupMonthlyCents(1_000, "irregular")).toBeNull();
+  });
+
+  it("rejects duplicate decisions and fixes on removed items", () => {
+    const row = { id: id(1), revision: 1, keep: true };
+    expect(
+      confirmFinanceSetupDraftInputSchema.safeParse({
+        idempotencyKey: "setup-key-1",
+        pay: [row, row],
+        bills: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      confirmFinanceSetupDraftInputSchema.safeParse({
+        idempotencyKey: "setup-key-1",
+        pay: [],
+        bills: [{ ...row, keep: false, amountCents: 100 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      confirmFinanceSetupDraftInputSchema.safeParse({
+        idempotencyKey: "setup-key-1",
+        pay: [{ ...row, amountCents: 100, nextDate: "2026-12-12" }],
+        bills: [{ ...row, keep: false }],
+      }).success,
+    ).toBe(true);
+  });
+});

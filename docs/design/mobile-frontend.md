@@ -775,25 +775,54 @@ silent and is taken again at the next chance.
 
 Finance setup is a screen of its own, `/finance-setup`, reached from the "Finish Finance setup" row
 at the top of Overview. The row appears only when a server read of the onboarding says it is not
-complete. While that read is pending or has failed the row is absent and nothing is raised, and setup
-never redirects or blocks the rest of Finance.
+complete. While that read is pending or has failed the row is absent and nothing is raised. The
+first time Finances opens in an app session with setup unfinished, no legacy access and a bank
+linked (source usable, syncing or awaiting ownership), setup opens on its own once; it is always
+skippable with Finish later and never blocks the rest of Finance.
 
-The screen has three parts. The review lists each setup question with Answered (offered only when a
-saved answer exists, which is shown under the row as "Saved answer"), None (only when the question
-allows it) and Not sure, a switch for having reviewed display preferences, and an Automation choice
-of Later or Set up automation now. Save review stores the answers that were reviewed and leaves the
-rest. Finish setup is enabled only when the draft has been saved and the server's readiness has no
-blocker; each blocker is a line of the same copy the web review uses. Setup shows as finished only
-when the server's snapshot has a completion time, and a completion response without one says setup
-is still pending. While the choice is Set up automation now and setup is not complete, a Finance
-automations row opens the automations screen.
+Unfinished setup is a guided flow on the shared setup-tour page, in Finances mint and green. It
+uses only synced accounts and asks yes/no questions with nohmi's answer filled in; a fix edits a
+found value and never creates one from nothing. The steps, each skipped when there is nothing to
+ask, are:
 
-Both writes carry the snapshot's revision and an idempotency key made for that request (operation,
-revision and payload) and kept while the outcome is unknown. A 409 reads the review again and says it
-changed elsewhere. A confirmed rejection gives the server's reason and leaves the draft editable. An
-unknown outcome (no answer, 408 or a server error) locks both writes until Reload setup review
-succeeds; a failed reload keeps the draft and the lock. A background refetch never replaces unsaved
-choices, and a clean review takes a newer snapshot but never an older revision.
+1. Your accounts, only while the server's source state is awaiting ownership: Yes, mine records
+   the account as individually owned; Shared opens the account to set a share.
+2. Draft: "About $X left until <payday>", marked Draft, from `GET /v1/finances/setup/draft`: the
+   synced checking balance less bills expected before the next regular payday. Only checking counts
+   as spending money. Savings, money market, CD, HSA and bank vaults (Plaid "cash management" on a
+   connection that also has checking) are reserves. A cash management account with no checking on
+   its connection is counted and shown as an assumption; a cash account of unknown type is left out
+   and shown. Each assumption has Change, which opens the account. When there is no regular payday,
+   no checking balance, no account nohmi can tell is spent from, or more than one currency, it says
+   "Can't tell yet" and why.
+   It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
+   right, skip saves nohmi's answers as they are and goes to the plan. With nothing synced the
+   page asks to link a bank instead.
+3. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
+   Yes, my pay or Not pay, and Fix amount or day.
+4. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+5. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
+   saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
+6. Your plan: Period Monthly (the only period plans support), flexible spending from the average
+   of up to three full months (fixable), and the Balanced style: bills first, then flexible
+   spending, the rest as a buffer. Approve creates and approves that monthly plan. Without steady
+   pay or a full month of spending, or when bills and spending exceed pay, Approve stays disabled
+   and the page says why. An existing plan is kept as it is.
+7. Notifications, on iPhone while they are off: Yes, tell me turns on Finance notifications and
+   iOS asks for permission.
+
+Finishing records any unanswered setup question as not known, marks display preferences reviewed
+with automation Later, and completes onboarding. Only the server's completion time opens the
+completion screen: a Finances-green page with a check mark, a short aura animation (none under
+Reduce Motion) and a success haptic, "Finances is set up", the draft's verdict line and chips for
+what was confirmed. Go to Finances opens the workspace; Set up an agent opens Finance automations,
+the optional second part. Household size and location are not setup questions.
+
+Every write uses one Sonner toast from loading to its confirmed outcome and keeps its idempotency
+key while the outcome is unknown. A 409 on the confirm reloads the draft and returns to it. A
+blocker reported after saving answers is a toast naming what to fix, and completion is not shown.
+
+Finished setup keeps the screen's budget and record upkeep below.
 
 Budget offers Prepare budget when no plan exists, which prepares a draft from what has been
 recorded, and Open budget once one does. It says unknown amounts stay unknown and that approval is

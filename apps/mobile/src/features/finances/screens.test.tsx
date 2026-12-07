@@ -273,6 +273,8 @@ vi.mock("react-native", () => {
     ),
   };
 });
+// The guided setup flow has its own suite; Overview only needs its entry card.
+vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, tabBar }: PropsWithChildren<{ tabBar?: boolean }>) => (
     <main data-tab-bar={String(!!tabBar)}>{children}</main>

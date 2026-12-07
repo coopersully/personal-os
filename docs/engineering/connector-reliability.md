@@ -103,6 +103,13 @@ verification keeps the account available for scheduled repair. Only positive pro
 authentication evidence becomes `reconnect`; socket, TLS, timeout, and unknown Apple failures stay
 automatic retries.
 
+## Mail ingest events
+
+Mail projection writes a durable `mail_ingest_outbox` row in the same transaction that first stores
+a new inbound message, for every mail provider. Other workspaces consume
+`MailMessageIngestedEvent` from that outbox instead of reading Mail tables; see
+[`mail-ingest-events.md`](mail-ingest-events.md).
+
 ## Durable health and scheduling
 
 Every non-local Calendar/Mail account stores a safe failure code/category, recovery owner,

@@ -57,6 +57,13 @@
       "when": 1796608190858,
       "tag": "0175_mail_learning",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796652750780,
+      "tag": "0176_mail_ingest_outbox",
+      "breakpoints": true
     }
   ]
 }

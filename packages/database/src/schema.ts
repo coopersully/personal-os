@@ -50,6 +50,7 @@ import type {
   MailboxRole,
   MailDispositionKind,
   MailHealthDimension,
+  MailMessageIngestedEvent,
   MailObligationKind,
   MailObligationState,
   MailProvider,
@@ -1319,6 +1320,58 @@ export const mailMessages = pgTable(
     ...timestamps,
   },
   (table) => [uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId)],
+);
+
+/**
+ * Durable outbox for `MailMessageIngestedEvent`. A row commits with the first projection of a
+ * new inbound message; the worker delivers it at least once to registered consumers.
+ * `dedupe_key` (RFC 5322 Message-ID, else the provider message id) keeps a message that moves
+ * between mailboxes from being announced twice for one account.
+ */
+export const mailIngestOutbox = pgTable(
+  "mail_ingest_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+    dedupeKey: text("dedupe_key").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    payload: jsonb("payload").$type<MailMessageIngestedEvent>().notNull(),
+    status: text("status").$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+    claimId: uuid("claim_id"),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("mail_ingest_outbox_dedupe_idx").on(table.accountId, table.dedupeKey),
+    uniqueIndex("mail_ingest_outbox_message_idx").on(table.messageId),
+    index("mail_ingest_outbox_due_idx").on(table.status, table.availableAt),
+    index("mail_ingest_outbox_created_idx").on(table.createdAt),
+    check(
+      "mail_ingest_outbox_status_check",
+      sql`${table.status} IN ('pending', 'delivered', 'failed')`,
+    ),
+    check("mail_ingest_outbox_attempt_count_check", sql`${table.attemptCount} >= 0`),
+    check(
+      "mail_ingest_outbox_claim_check",
+      sql`(${table.claimId} IS NULL) = (${table.claimExpiresAt} IS NULL)`,
+    ),
+    check(
+      "mail_ingest_outbox_delivered_check",
+      sql`(${table.status} = 'delivered') = (${table.deliveredAt} IS NOT NULL)`,
+    ),
+  ],
 );
 
 export const mailCalendarCommitmentIntakes = pgTable(

@@ -109,6 +109,7 @@ import { createKnowledgeTagService } from "./knowledge/tag-service.js";
 import { createKnowledgeWorkflowMemory } from "./knowledge/workflow-memory.js";
 import { createLocalManagerDemo } from "./local-manager-demo.js";
 import { createManagedMailHostService } from "./mail-host-service.js";
+import { drainMailIngestOutbox, type MailIngestDrainResult } from "./mail-ingest-outbox.js";
 import { createMailMaintenanceService } from "./mail-maintenance-service.js";
 import { createManagedMailNoticeDispatcher } from "./mail-managed-notices.js";
 import { createMailService } from "./mail-service.js";
@@ -213,6 +214,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     userRowsScanned: number;
   }>;
   dispatchDueMailRuleWork: () => Promise<void>;
+  dispatchMailIngestOutbox: () => Promise<MailIngestDrainResult>;
   dispatchDueMailMaintenance: () => Promise<void>;
   dispatchDueFinanceMaintenance: () => Promise<void>;
   runTextingRecovery: () => Promise<void> | null;
@@ -1905,6 +1907,25 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           status: 500,
         });
         throw error;
+      });
+    },
+    async dispatchMailIngestOutbox() {
+      const signal = dependencies.runtimeLifecycle?.signal;
+      return drainMailIngestOutbox({
+        consumers: dependencies.mailIngestConsumers ?? [],
+        db: dependencies.db,
+        log: (entry) =>
+          dependencies.log?.({
+            code: entry.code,
+            durationMs: 0,
+            event: entry.code,
+            method: "SCHEDULER",
+            path: "/internal/mail/ingest-outbox/dispatch",
+            requestId: randomUUID(),
+            status: 500,
+          }),
+        now,
+        ...(signal ? { signal } : {}),
       });
     },
     async dispatchDueMailMaintenance() {

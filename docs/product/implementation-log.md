@@ -82,6 +82,14 @@ saved on the profile and readable by agents through `get_managed_mail_state`.
 - Verified with unit and PostgreSQL integration tests and the Expo Mail screen tests. Not yet
   verified on a device or against production data; the migration has not run in production.
 
+## 2026-12-05 — Mail ingest events (branch implementation)
+
+- Mail sync commits one `mail_ingest_outbox` row with each newly projected inbound message for
+  Google and iCloud (and later providers), carrying `MailMessageIngestedEvent` v1 with parsed
+  DKIM/SPF/DMARC verdicts. A scheduled pass delivers it at least once to registered consumers.
+- No consumer is registered yet; rows wait up to 30 days for one. Contract:
+  [`mail-ingest-events.md`](../engineering/mail-ingest-events.md).
+
 ## 2026-11-27 — Local Expo workstation candidate
 
 [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)

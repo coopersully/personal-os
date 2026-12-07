@@ -542,7 +542,14 @@ export function MemoryRecordDetail({
   const [draftRecord, setDraftRecord] = useState<KnowledgeRecord | null>(null);
   const [history, setHistory] = useState(false);
   const [conflict, setConflict] = useState<KnowledgeLifecycleInput | null>(null);
-  const [reviewed, setReviewed] = useState<KnowledgeRecord | null>(null);
+  const [reviewed, setReviewedRecord] = useState<KnowledgeRecord | null>(null);
+  // When the reviewed snapshot was read, so a detail read of the same revision that arrived
+  // later (a source withheld since, say) is recognised as newer than the review.
+  const [reviewedAt, setReviewedAt] = useState(0);
+  function setReviewed(next: KnowledgeRecord | null) {
+    setReviewedRecord(next);
+    setReviewedAt(next ? Date.now() : 0);
+  }
   // Delete now is bound to the Trash state the person saw when they opened the confirmation.
   const [deleting, setDeleting] = useState<TrashSnapshot | null>(
     selection.mode === "delete" ? (selection.trash ?? null) : null,
@@ -621,14 +628,24 @@ export function MemoryRecordDetail({
   }
 
   /**
-   * The newest revision observed since the review, when it is later than the reviewed one. A
-   * reviewed snapshot never replaces a later revision the detail already holds.
+   * The newest record observed since the review, when it is newer than the reviewed one: a later
+   * revision, or a detail read of the same revision made after the review that projects it
+   * differently (a source the server has withheld since). A reviewed snapshot never replaces a
+   * newer read the detail already holds.
    */
   function newerThanReviewed(snapshot: KnowledgeRecord) {
-    const observed = [cache.getQueryData<KnowledgeRecord>(detailKey), localRecord].filter(
+    const cached = cache.getQueryState<KnowledgeRecord>(detailKey);
+    const reprojected =
+      cached?.data &&
+      cached.data.revision === snapshot.revision &&
+      cached.dataUpdatedAt > reviewedAt &&
+      JSON.stringify(cached.data) !== JSON.stringify(snapshot)
+        ? cached.data
+        : undefined;
+    const observed = [cached?.data, localRecord].filter(
       (entry): entry is KnowledgeRecord => Boolean(entry && entry.revision > snapshot.revision),
     );
-    return observed.sort((left, right) => right.revision - left.revision)[0];
+    return observed.sort((left, right) => right.revision - left.revision)[0] ?? reprojected;
   }
 
   /**
@@ -677,8 +694,10 @@ export function MemoryRecordDetail({
 
   // A refresh that moves the record out of the Trash state the person confirmed (restored,
   // trashed again, revised, or no longer its group's root) withdraws the confirmation.
-  const deleteConfirmed = Boolean(deleting && fetched && confirmsTrashState(deleting, fetched));
-  const deleteWithdrawn = Boolean(mode === "delete" && deleting && fetched && !deleteConfirmed);
+  const deleteMatches = Boolean(deleting && fetched && confirmsTrashState(deleting, fetched));
+  const deleteWithdrawn = Boolean(mode === "delete" && deleting && fetched && !deleteMatches);
+  // A refetch in flight keeps the confirmation open but holds it until the fresh read matches.
+  const deleteConfirmed = deleteMatches && !detail.isFetching;
   useEffect(() => {
     if (!deleteWithdrawn) return;
     setDeleting(null);
@@ -695,7 +714,7 @@ export function MemoryRecordDetail({
 
   /** Sends the Trash state the person confirmed, never a later refresh. */
   function deleteNow() {
-    if (!deleting || !deleteConfirmed) return;
+    if (!deleting || !deleteConfirmed || cache.isFetching({ queryKey: detailKey }) > 0) return;
     if (deleting.trashVersion === undefined) {
       actions.notifyError("Reload Trash before deleting this memory.");
       return;

@@ -1264,6 +1264,68 @@ it("keeps a later revision when using the latest memory after an older review", 
 });
 
 for (const choice of ["Use latest memory", "Keep editing"]) {
+  it(`never reinstalls a reviewed projection over a later read of the same revision (${choice})`, async () => {
+    const reviewed = { ...record, revision: 4, content: preference("plain") };
+    // The same revision read again after the review, now with its source withheld.
+    const withheld = { ...reviewed, evidenceAvailable: false };
+    vi.mocked(api.updateKnowledge).mockRejectedValueOnce(conflict());
+    vi.mocked(api.getKnowledge)
+      .mockResolvedValueOnce(record)
+      .mockResolvedValueOnce(reviewed)
+      .mockResolvedValue(withheld);
+    const { client } = mount();
+    await openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+    expect(await screen.findByText("Current revision 4")).toBeVisible();
+    vi.setSystemTime(Date.now() + 1000);
+    await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+    fireEvent.click(screen.getByRole("button", { name: choice }));
+    const cached = client
+      .getQueryCache()
+      .findAll({ queryKey: ["memory"] })
+      .map((query) => query.state.data as KnowledgeRecord | undefined)
+      .filter((data) => data?.id === id && data.revision === 4);
+    expect(cached.length).toBeGreaterThan(0);
+    for (const data of cached) expect(data?.evidenceAvailable).toBe(false);
+  });
+}
+
+it("holds Delete now while the detail refetches and enables it when the read still matches", async () => {
+  const root: KnowledgeRecord = { ...record, trashedAt: now, trashGroupId: id, trashVersion: 2 };
+  const refreshing = deferred<KnowledgeRecord>();
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([root]));
+  vi.mocked(api.getKnowledge)
+    .mockResolvedValueOnce(root)
+    .mockImplementationOnce(() => refreshing.promise)
+    .mockResolvedValue(root);
+  vi.mocked(api.updateKnowledge).mockResolvedValue({
+    receiptId: operationId,
+    recordId: id,
+    outcome: "forgotten",
+  });
+  const { client } = mount();
+  selectTab("Trash");
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Communication style now" }));
+  const confirmation = await screen.findByRole("dialog", { name: "Delete now?" });
+  const confirmDelete = within(confirmation).getByRole("button", { name: "Delete now" });
+  await waitFor(() => expect(confirmDelete).toBeEnabled());
+  // A refetch of the same detail starts: the confirmation stays but waits for the fresh read.
+  void client.refetchQueries({ queryKey: ["memory"], type: "active" });
+  await waitFor(() => expect(confirmDelete).toBeDisabled());
+  fireEvent.click(confirmDelete);
+  expect(api.updateKnowledge).not.toHaveBeenCalled();
+  await act(async () => refreshing.resolve(root));
+  await waitFor(() => expect(confirmDelete).toBeEnabled());
+  fireEvent.click(confirmDelete);
+  await waitFor(() =>
+    expect(api.updateKnowledge).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "delete_now", expectedTrashVersion: 2 }),
+    ),
+  );
+});
+
+for (const choice of ["Use latest memory", "Keep editing"]) {
   it(`never reinstalls a reviewed memory over a denial not yet rendered (${choice})`, async () => {
     const latest = { ...record, revision: 4, content: preference("plain") };
     vi.mocked(api.updateKnowledge).mockRejectedValueOnce(conflict());

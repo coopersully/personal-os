@@ -1,3 +1,4 @@
+import { financeMonthSpendingQuery } from "@personal-os/api-client";
 import type { FinanceSpendingScope } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
@@ -5,7 +6,6 @@ import { useCallback } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "../auth/context";
 import { upcomingScope } from "./presentation";
-import { spendingRange, spendingToday } from "./spending-math";
 
 export function useFinance() {
   const { session, state } = useAuth();
@@ -30,27 +30,19 @@ export function useFinanceRead<T>(
 /**
  * This month's spending on the fixed basis Overview and Budget state beside their figures: your
  * share, pending included, refunds subtracted. The Spending screen applies the saved preferences.
+ * The request is shared with the web Overview so both clients report the same figure.
  */
 export function useMonthSpending() {
   const { timezone } = useFinance();
-  const scope: FinanceSpendingScope | null = timezone
-    ? {
-        ...spendingRange("month", spendingToday(timezone), "monday"),
-        timezone,
-        accountIds: null,
-        categoryIds: null,
-        basis: "personal_cost",
-        includePending: true,
-        subtractRefunds: true,
-      }
-    : null;
+  const request = timezone ? financeMonthSpendingQuery(timezone) : null;
+  const scope: FinanceSpendingScope | null = request?.scope ?? null;
   const query = useFinanceRead(
     ["spending", scope],
     (api) => {
-      if (!scope) throw new Error("Your account timezone is unavailable.");
-      return api.getFinanceSpending({ scope, grouping: "auto", includeUncategorized: true });
+      if (!request) throw new Error("Your account timezone is unavailable.");
+      return api.getFinanceSpending(request);
     },
-    !!scope,
+    !!request,
   );
   return { ...query, scope, configurationMissing: !timezone };
 }

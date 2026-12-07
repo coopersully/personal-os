@@ -46,7 +46,7 @@ Alternatives considered: retain the web grouping (faithful but adds taps); make 
 
 1. Existing compact workspace/search/account row.
 2. Title and a single top-right options action.
-3. Spent this month, applicable approved budget and basis/pending label. If no applicable budget exists, omit progress comparison and provide setup navigation. Never substitute today's budget into another period.
+3. Spent this month, applicable approved budget and basis/pending label. The figure is your share of the current month with pending included and refunds subtracted, the same request and basis label the web Overview uses (decision 2026-12-07; see `docs/design/pages/finances.md`). If no applicable budget exists, omit progress comparison and provide setup navigation. Never substitute today's budget into another period.
 4. Cash and Net worth compact linked metrics. Show currencies explicitly when not all USD; no unsupported cross-currency sum.
 5. Coming next: first three canonical expected occurrences, date, source, signed remaining amount. “See all” preserves the agenda range in Cash flow.
 6. What changed: latest recorded maintenance/period review, linked to Activity. No repeated dashboard of metrics or invented all-clear.

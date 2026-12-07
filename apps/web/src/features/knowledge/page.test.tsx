@@ -2064,9 +2064,16 @@ it("shows an inference's uncertainty and partial history, and retries history", 
   const history = within(detail).getByRole("region", { name: "Revision history" });
   expect(within(history).getByText("Revision 3")).toBeVisible();
   const toastElement = notice.closest("[data-sonner-toast]") as HTMLElement;
+  // Only Date is faked: move it on so the retried read is a later read.
+  vi.setSystemTime(today.getTime() + 1000);
   fireEvent.click(within(toastElement).getByRole("button", { name: "Retry history" }));
   await waitFor(() => expect(api.getKnowledgeHistory).toHaveBeenCalledTimes(3));
-  await expectToastOnly("Some revisions are unavailable because their sources are unavailable.");
+  // The clicked notice leaves; the still-partial retry shows its own notice, which stays.
+  await waitFor(() => expect(notice).not.toBeInTheDocument());
+  const replacement = await expectToastOnly(
+    "Some revisions are unavailable because their sources are unavailable.",
+  );
+  expect(replacement).not.toBe(notice);
 });
 
 it("starts a new download when memory changes between pages", async () => {

@@ -386,26 +386,25 @@ function MemoryHistory({
   });
   // Partial history keeps its revisions and pagination usable; a Sonner notice says what is
   // missing and offers to read it again.
-  // Each completed read that is still partial shows the notice again.
+  // Each completed read that is still partial shows its own notice. A distinct id per read means
+  // a dismissed notice's delayed removal can never remove its replacement; the notice goes when
+  // the next read completes, history becomes available, or history closes.
   const partialReadAt = history.data?.pages.some((page) => page.state !== "available")
     ? history.dataUpdatedAt
     : undefined;
-  const [noticeId] = useState(() => crypto.randomUUID());
   const { finishToast } = actions;
   const { refetch } = history;
   useEffect(() => {
-    if (partialReadAt === undefined) {
-      toast.dismiss(noticeId);
-      return;
-    }
+    if (partialReadAt === undefined) return;
+    const noticeId = crypto.randomUUID();
     finishToast(noticeId, {
       message: "Some revisions are unavailable because their sources are unavailable.",
       tone: "info",
       persistent: true,
       action: { label: "Retry history", onClick: () => void refetch() },
     });
-  }, [partialReadAt, noticeId, finishToast, refetch]);
-  useEffect(() => () => void toast.dismiss(noticeId), [noticeId]);
+    return () => void toast.dismiss(noticeId);
+  }, [partialReadAt, finishToast, refetch]);
   return (
     <section aria-label="Revision history" className="flex flex-col items-start gap-2">
       <QueryFeedback query={history} title="Couldn’t load memory history." />

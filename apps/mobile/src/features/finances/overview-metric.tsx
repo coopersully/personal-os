@@ -11,6 +11,7 @@ export function OverviewMetric({
   label,
   value,
   status,
+  basis,
   compact = false,
   accent = false,
   details,
@@ -19,6 +20,8 @@ export function OverviewMetric({
   label: string;
   value: string;
   status?: string;
+  /** Visible calculation basis, so a same-named web metric with another basis is not confused. */
+  basis?: string;
   compact?: boolean;
   accent?: boolean;
   details: ReactNode;
@@ -67,6 +70,7 @@ export function OverviewMetric({
             {value}
           </Text>
         </Pressable>
+        {basis && <Copy secondary>{basis}</Copy>}
         {status && (
           <Pressable
             accessibilityRole="button"

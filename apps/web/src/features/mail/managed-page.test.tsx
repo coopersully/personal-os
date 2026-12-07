@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { mailDecisionChatGlobal } from "@personal-os/client-features/navigation";
 import type { ManagedMailDecision, ManagedMailState } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -101,7 +102,7 @@ function mount(view: "setup" | "decisions" | "lists", data = state, path = "/mai
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  delete window.nohmiMailDecisionChat;
+  delete window[mailDecisionChatGlobal];
 });
 it("sends the edited candidate at its saved revision and retains edits while switching replies and cards", async () => {
   const update = vi
@@ -146,7 +147,7 @@ it("opens chat with the precise decision and snoozes without sending", async () 
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Revise in agent chat" }));
   await waitFor(() =>
-    expect(window.nohmiMailDecisionChat).toEqual({
+    expect(window[mailDecisionChatGlobal]).toEqual({
       threadId: "thread",
       version: 3,
       title: "Confirm a meeting",

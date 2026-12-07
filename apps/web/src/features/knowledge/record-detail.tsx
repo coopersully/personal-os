@@ -767,7 +767,8 @@ export function MemoryRecordDetail({
                 {record.conflictRecordIds.length ? (
                   <ConflictPanel
                     record={record}
-                    live={Boolean(live) && !detail.isPlaceholderData}
+                    // A superseded memory can still keep itself, retiring its proposal.
+                    live={!trashed && !detail.isPlaceholderData}
                     queryKey={queryKey}
                     actions={actions}
                     openRecord={openRecord}

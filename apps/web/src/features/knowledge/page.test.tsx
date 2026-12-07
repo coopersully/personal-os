@@ -2301,6 +2301,46 @@ it("offers only Keep mine when the proposal's target was superseded", async () =
     expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
 });
 
+it("offers Keep mine from a superseded memory for its pending proposal", async () => {
+  const mine: KnowledgeRecord = {
+    ...record,
+    status: "superseded",
+    supersededBy: linkedId,
+    conflictRecordIds: [proposalId],
+  };
+  const proposal: KnowledgeRecord = {
+    ...record,
+    id: proposalId,
+    revision: 1,
+    status: "proposed",
+    content: preference("detailed"),
+    proposalTargetId: id,
+    conflictRecordIds: [id],
+  };
+  vi.mocked(api.searchKnowledge).mockResolvedValue(page([mine]));
+  vi.mocked(api.getKnowledge).mockImplementation(async ({ id: requested }) =>
+    requested === proposalId ? proposal : mine,
+  );
+  vi.mocked(api.updateKnowledge).mockResolvedValue(
+    readable({ ...proposal, status: "superseded", revision: 2 }),
+  );
+  mount();
+  const detail = await openRecord(/Communication style.*Superseded/i);
+  const panel = await within(detail).findByRole("region", { name: "Conflict" });
+  fireEvent.click(await within(panel).findByRole("button", { name: "Keep mine" }));
+  for (const name of ["Take the agent's", "Edit and keep mine"])
+    expect(within(panel).queryByRole("button", { name })).not.toBeInTheDocument();
+  await expectToastOnly("Kept your version.");
+  expect(api.updateKnowledge).toHaveBeenCalledWith(
+    expect.objectContaining({
+      recordId: proposalId,
+      action: "resolve_conflict",
+      keep: "current",
+      expectedTargetRevision: mine.revision,
+    }),
+  );
+});
+
 it("hides the other memory and its resolution when a refresh loses access to it", async () => {
   const mine: KnowledgeRecord = { ...record, conflictRecordIds: [proposalId] };
   const proposal: KnowledgeRecord = {

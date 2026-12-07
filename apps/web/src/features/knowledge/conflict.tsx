@@ -42,8 +42,10 @@ function proposes(proposal: KnowledgeRecord, target: KnowledgeRecord) {
 /**
  * A pending agent proposal is settled on the proposal itself: keep the person's memory, take the
  * agent's, or keep the person's and edit it starting from the agent's content. Only the record a
- * proposal changes is offered for resolution: a trashed or superseded record (`live` false), two
- * plain claims, and a proposal that changes a different record are only compared and opened.
+ * proposal changes is offered for resolution: a trashed record or one still showing its previous
+ * read (`live` false), two plain claims, and a proposal that changes a different record are only
+ * compared and opened. A superseded record still offers Keep mine, from either side, which
+ * retires the stale proposal; it cannot take the agent's content or be edited.
  */
 export function ConflictPanel({
   record,

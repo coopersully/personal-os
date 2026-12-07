@@ -5,14 +5,11 @@ import { settingsPath } from "@/features/settings/settings-routes";
 import { DemoConversation, isLocalChatDemo } from "@/features/texting/demo-conversation";
 import { ExpoWorkspaceContext, useExpoWorkspace } from "./components/expo-workspace.js";
 import {
-  DayTimeline,
   formatTimelineClock,
   localDateTimeAt,
   positionTimelineEvents,
   TimelineAxis,
   type TimelineEventLayout,
-  type TimelinePositionable,
-  type TodayTimelineDensity,
   timelineLaneStyle,
 } from "./features/calendar/day-timeline.js";
 import { calendarEventColorStyle } from "./features/calendar/event-color.js";
@@ -49,7 +46,6 @@ import {
 import type {
   Calendar,
   CalendarEvent,
-  DailyBrief,
   Goal,
   HomeLocation,
   Invitation,
@@ -129,15 +125,6 @@ import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/d
 import { DateInput } from "@/components/date-input";
 import { ErrorPage } from "@/components/error-page";
 import {
-  EventCard,
-  EventCardBody,
-  EventCardContent,
-  EventCardDescription,
-  EventCardPrimaryAction,
-  EventCardTitle,
-  EventCardTitleMeta,
-} from "@/components/event-card";
-import {
   ActivityIcon,
   AlertTriangleIcon,
   ArrowRightIcon,
@@ -194,7 +181,6 @@ import {
 import { LogoMark } from "@/components/logo-mark";
 import { LoadingIndicator } from "@/components/material-state";
 import { NavigationHighlight } from "@/components/navigation-highlight";
-import { OccasionCard } from "@/components/occasion-card";
 import { OfflineState } from "@/components/offline-state";
 import {
   ResponsiveDialog as Dialog,
@@ -232,11 +218,6 @@ import {
 import { Badge as ShadcnBadge } from "@/components/ui/badge";
 import { Button as ShadcnButton } from "@/components/ui/button";
 import { Card as ShadcnCard, CardContent as ShadcnCardContent } from "@/components/ui/card";
-import {
-  Collapsible as ShadcnCollapsible,
-  CollapsibleContent as ShadcnCollapsibleContent,
-  CollapsibleTrigger as ShadcnCollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import {
   Combobox,
   ComboboxContent,
@@ -287,14 +268,6 @@ import {
   NativeSelect as ShadcnNativeSelect,
 } from "@/components/ui/native-select";
 import {
-  Pagination as ShadcnPagination,
-  PaginationContent as ShadcnPaginationContent,
-  PaginationItem as ShadcnPaginationItem,
-  PaginationLink as ShadcnPaginationLink,
-  PaginationNext as ShadcnPaginationNext,
-  PaginationPrevious as ShadcnPaginationPrevious,
-} from "@/components/ui/pagination";
-import {
   Popover as ShadcnPopover,
   PopoverContent as ShadcnPopoverContent,
   PopoverDescription as ShadcnPopoverDescription,
@@ -302,7 +275,6 @@ import {
   PopoverTitle as ShadcnPopoverTitle,
   PopoverTrigger as ShadcnPopoverTrigger,
 } from "@/components/ui/popover";
-import { ScrollArea as ShadcnScrollArea } from "@/components/ui/scroll-area";
 import {
   Sidebar as ShadcnSidebar,
   SidebarContent as ShadcnSidebarContent,
@@ -411,17 +383,9 @@ import { useSettingsSidebarCounts } from "./features/settings/sidebar-counts.js"
 import { WorkspaceGuidance } from "./features/settings/workspace-guidance";
 import { TasksCreateButton, TasksSidebar } from "./features/tasks/page.js";
 import { TaskDialog } from "./features/tasks/task-dialog.js";
-import { TodayCommitmentRow } from "./features/tasks/today-row";
 import { TasksAppBarControls } from "./features/tasks/workspace-header.js";
 import { textingSettingsNavigationItem } from "./features/texting/manifest.js";
-import { CommitmentControls } from "./features/today/commitment-controls";
-import {
-  allCommitmentPages,
-  type CommitmentPeriod,
-  commitmentDate,
-  commitmentRange,
-  scopedCommitments,
-} from "./features/today/commitment-scope";
+import { TodayPage, todayGlanceQuery } from "./features/today/briefing.js";
 import { BrowserRitual } from "./features/tracking/browser-ritual.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
@@ -484,9 +448,6 @@ type ContextSidebarMode = "finances" | "mail" | "settings" | "tasks" | null;
 const RichEventNotes = lazy(() => import("./rich-event-notes.js"));
 // Page bodies load with the route that renders them. The shell (gates, rail, app bar, docked
 // chat) stays in the entry, so an Expo-owned route in the Expo host never fetches them (NOH-144).
-const DemoCardDashboard = lazyPage(() =>
-  import("@/features/today/demo-card-dashboard").then((module) => module.DemoCardDashboard),
-);
 const TextingAgentSettings = lazyPage(() =>
   import("./features/texting/agent-settings.js").then((module) => module.TextingAgentSettings),
 );
@@ -579,29 +540,6 @@ function workspaceDirection(
   return toIndex > fromIndex ? "down" : "up";
 }
 
-export function selectTodayTasks(
-  tasks: Task[],
-  current: Date,
-  timeZone: string,
-): { overdue: Task[]; today: Task[] } {
-  const today = localDateAt(current, timeZone);
-  const overdue: Task[] = [];
-  const relevantToday: Task[] = [];
-  for (const task of tasks) {
-    if (task.lifecycle !== "open" || task.deletedAt !== null) continue;
-    if (task.dueAt !== null && new Date(task.dueAt).getTime() < current.getTime()) {
-      overdue.push(task);
-      continue;
-    }
-    const dueToday =
-      task.dueAt !== null && sameLocalDate(localDateAt(new Date(task.dueAt), timeZone), today);
-    const scheduledToday =
-      task.scheduledAt !== null &&
-      sameLocalDate(localDateAt(new Date(task.scheduledAt), timeZone), today);
-    if (dueToday || scheduledToday) relevantToday.push(task);
-  }
-  return { overdue, today: relevantToday };
-}
 export function App() {
   useFadingScrollbars();
   const location = useLocation();
@@ -1389,12 +1327,7 @@ function AuthenticatedApp({ user }: { user: User }) {
     refetchInterval: 10 * 60_000,
     staleTime: 5 * 60_000,
   });
-  const todayBrief = useQuery({
-    enabled: isTodayWorkspace,
-    queryFn: api.getDailyBrief,
-    queryKey: ["daily-brief", user.planningTimezone],
-    refetchInterval: 60_000,
-  });
+  const todayGlance = useQuery({ ...todayGlanceQuery, enabled: isTodayWorkspace });
   // The narrow dock owns navigation below 900px, so the desktop sidebar has no
   // drawer to dismiss. Destinations still receive this hook so the dock's sheet
   // and the sidebar share one navigation contract.
@@ -1703,7 +1636,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                 pathname={shellPathname}
                 pinned={pinned}
                 setEditor={setEditor}
-                todayBrief={todayBrief.data}
+                todayGeneratedAt={todayGlance.data?.generatedAt}
                 togglePin={togglePin}
                 user={user}
                 weather={weather.data}
@@ -1761,12 +1694,8 @@ function AuthenticatedApp({ user }: { user: User }) {
                 ) : (
                   <WorkspaceRoutes
                     calendarTodaySnap={calendarTodaySnap}
-                    calendars={calendars.data ?? []}
-                    deviceWeatherLocation={deviceWeatherLocation}
                     setEditor={setEditor}
-                    todayBrief={todayBrief}
                     user={user}
-                    weather={weather}
                   />
                 )}
               </div>
@@ -1861,27 +1790,12 @@ function LegacyReviewRedirect({ workspace }: { workspace: "mail" | "calendar" | 
 
 function WorkspaceRoutes({
   calendarTodaySnap,
-  calendars,
-  deviceWeatherLocation,
   setEditor,
-  todayBrief,
   user,
-  weather,
 }: {
   calendarTodaySnap: number;
-  calendars: Calendar[];
-  deviceWeatherLocation: DeviceWeatherLocation;
   setEditor: (editor: Editor) => void;
-  todayBrief: Pick<
-    UseQueryResult<DailyBrief>,
-    "data" | "error" | "isError" | "isPending" | "refetch"
-  >;
   user: User;
-  weather: {
-    data: WeatherSnapshot | undefined;
-    isError: boolean;
-    isPending: boolean;
-  };
 }) {
   const expo = useExpoWorkspace();
   const location = useLocation();
@@ -1925,19 +1839,7 @@ function WorkspaceRoutes({
           }
         />
       ))}
-      <Route
-        path="/today"
-        element={
-          <TodayPage
-            brief={todayBrief}
-            calendars={calendars}
-            deviceWeatherLocation={deviceWeatherLocation}
-            setEditor={setEditor}
-            user={user}
-            weather={weather}
-          />
-        }
-      />
+      <Route path="/today" element={<TodayPage />} />
       <Route
         path="/calendar"
         element={<CalendarPage setEditor={setEditor} todaySnap={calendarTodaySnap} user={user} />}
@@ -2187,7 +2089,7 @@ function WorkspaceAppBarForRoute({
   pathname,
   pinned,
   setEditor,
-  todayBrief,
+  todayGeneratedAt,
   togglePin,
   user,
   weather,
@@ -2199,7 +2101,7 @@ function WorkspaceAppBarForRoute({
   pathname: string;
   pinned: boolean;
   setEditor: (editor: Editor) => void;
-  todayBrief: DailyBrief | undefined;
+  todayGeneratedAt: string | undefined;
   togglePin: () => void;
   user: User;
   weather: WeatherSnapshot | undefined;
@@ -2217,11 +2119,8 @@ function WorkspaceAppBarForRoute({
     <CalendarAppBarIdentity user={user} workspaceSwitcher={null} />
   ) : pathname === "/today" ? (
     <div className="calendar-app-bar__identity-cluster">
-      {todayBrief ? (
-        <TodayNavigationTitle
-          generatedAt={todayBrief.generatedAt}
-          timeZone={user.planningTimezone}
-        />
+      {todayGeneratedAt ? (
+        <TodayNavigationTitle generatedAt={todayGeneratedAt} timeZone={user.planningTimezone} />
       ) : (
         <span className="workspace-app-bar__title">Today</span>
       )}
@@ -2598,578 +2497,6 @@ function WorkspaceMenuItem({
       ) : null}
     </div>
   );
-}
-
-function TodayPage({
-  brief,
-  calendars,
-  deviceWeatherLocation,
-  setEditor,
-  user,
-  weather,
-}: {
-  brief: Pick<UseQueryResult<DailyBrief>, "data" | "error" | "isError" | "isPending" | "refetch">;
-  calendars: Calendar[];
-  deviceWeatherLocation: DeviceWeatherLocation;
-  setEditor: (editor: Editor) => void;
-  user: User;
-  weather: {
-    data: WeatherSnapshot | undefined;
-    isError: boolean;
-    isPending: boolean;
-  };
-}) {
-  const mobile = useMediaQuery("(max-width: 767px)");
-  const [scheduleExpanded, setScheduleExpanded] = useState<boolean | null>(null);
-  const expanded = scheduleExpanded ?? !mobile;
-  if (brief.isError && !brief.data)
-    return <InlineError error={brief.error} retry={brief.refetch} />;
-  if (brief.isPending || !brief.data) return <PageLoading workspace="today" />;
-  const agenda = brief.data;
-  const calendarColorsById = new Map(
-    calendars.map((calendar) => [calendar.id, calendar.color] as const),
-  );
-  const currentTime = new Date(agenda.generatedAt);
-  const today = localDateAt(currentTime, user.planningTimezone);
-  const overdueReminders = agenda.overdue.filter((reminder) => reminder.completedAt === null);
-  const todayReminders = agenda.today.filter((reminder) => reminder.completedAt === null);
-  const openTasks = agenda.tasks.filter(
-    (task) => task.lifecycle === "open" && task.deletedAt === null,
-  );
-  const { overdue: overdueTasks, today: todayTasks } = selectTodayTasks(
-    openTasks,
-    currentTime,
-    user.planningTimezone,
-  );
-  const remainingTimedEvents = Array.from(
-    new Map(
-      [...agenda.now, ...(agenda.next ? [agenda.next] : []), ...agenda.laterToday]
-        .filter(
-          (event) => !event.allDay && new Date(event.endsAt).getTime() > currentTime.getTime(),
-        )
-        .map((event) => [event.id, event] as const),
-    ).values(),
-  ).sort((left, right) => new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime());
-  const scheduledTasksToday = openTasks.filter((task) => {
-    if (!task.scheduledAt) return false;
-    const endsAt = scheduledTaskEndsAt(task);
-    return (
-      sameLocalDate(localDateAt(new Date(task.scheduledAt), user.planningTimezone), today) &&
-      endsAt.getTime() > currentTime.getTime()
-    );
-  });
-  const timelineItems: TodayTimelineItem[] = [
-    ...remainingTimedEvents.map((event) => ({
-      allDay: false as const,
-      endsAt: event.endsAt,
-      id: `event:${event.id}`,
-      material: { event, kind: "event" as const },
-      startsAt: event.startsAt,
-    })),
-    ...scheduledTasksToday.map((task) => ({
-      allDay: false as const,
-      endsAt: scheduledTaskEndsAt(task).toISOString(),
-      id: `task:${task.id}`,
-      material: { kind: "task" as const, task },
-      startsAt: task.scheduledAt as string,
-    })),
-  ].sort((left, right) => new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime());
-  const ongoingEventCount = timelineItems.filter(
-    (item) =>
-      new Date(item.startsAt).getTime() <= currentTime.getTime() &&
-      new Date(item.endsAt).getTime() > currentTime.getTime(),
-  ).length;
-  const eventsLeftToday = timelineItems.length - ongoingEventCount;
-  const eventSummary =
-    timelineItems.length === 0
-      ? "Nothing scheduled today"
-      : `${timelineItems.length} total ${timelineItems.length === 1 ? "event" : "events"}, ${eventsLeftToday} left today${ongoingEventCount > 0 ? `, ${ongoingEventCount} ongoing` : ""}`;
-  const nextItem = timelineItems.find((item) => item.material.kind === "event") ?? timelineItems[0];
-  const demo = isLocalChatDemo(user.email);
-  const conditions = weather.data ? (
-    <WeatherConditionsPopoverContent
-      weather={weather.data}
-      generatedAt={agenda.generatedAt}
-      planningTimezone={user.planningTimezone}
-      WeatherIcon={todayWeatherIcon(weather.data, user.planningTimezone)}
-      alertDescription={weather.data.alerts.map((alert) => alert.label).join(" · ")}
-    />
-  ) : (
-    <TodayConditions
-      deviceWeatherLocation={deviceWeatherLocation}
-      savedLocation={user.homeLocation}
-      weather={weather}
-    />
-  );
-
-  const schedule = (
-    <section className="day-column">
-      <ShadcnCollapsible
-        open={expanded}
-        onOpenChange={setScheduleExpanded}
-        aria-label="Today's calendar"
-        role="region"
-        className="today-schedule"
-      >
-        <div className="settings-subsection__label today-section-label">
-          <h2>schedule</h2>
-          <ShadcnCollapsibleTrigger asChild>
-            <ShadcnButton
-              variant="ghost"
-              className="today-schedule-toggle"
-              aria-label={expanded ? "Collapse schedule" : "Expand schedule"}
-            >
-              <span>{expanded ? "show less" : "show schedule"}</span>
-            </ShadcnButton>
-          </ShadcnCollapsibleTrigger>
-        </div>
-        <ShadcnCard className="today-section-card">
-          <ShadcnCardContent className="today-section-content">
-            {timelineItems.length > 0 ? (
-              <p className="today-section-summary">{eventSummary}</p>
-            ) : null}
-            {!expanded ? (
-              <>
-                {agenda.allDay.map((event) => (
-                  <TodayAllDayEventCard
-                    key={event.id}
-                    calendarColor={calendarColorsById.get(event.calendarId)}
-                    event={event}
-                    onEdit={() => setEditor({ event, kind: "event" })}
-                    timeZone={user.planningTimezone}
-                  />
-                ))}
-                {nextItem ? (
-                  <TodayTimeline
-                    preview
-                    calendars={calendars}
-                    calendarColorsById={calendarColorsById}
-                    currentTime={currentTime}
-                    items={[nextItem]}
-                    onEditTask={(task) => setEditor({ kind: "task", task })}
-                    timeZone={user.planningTimezone}
-                  />
-                ) : agenda.allDay.length ? null : (
-                  <DataViewEmpty
-                    icon={CalendarIcon}
-                    title="nothing else scheduled today"
-                    description="your schedule is clear"
-                  />
-                )}
-              </>
-            ) : null}
-            <ShadcnCollapsibleContent>
-              {!demo && conditions}
-              {agenda.allDay.length > 0 ? (
-                <section aria-label="All-day occasions" className="today-all-day-strip">
-                  <ShadcnItemGroup className="today-all-day-strip__events">
-                    {agenda.allDay.map((event) => (
-                      <TodayAllDayEventCard
-                        calendarColor={calendarColorsById.get(event.calendarId)}
-                        event={event}
-                        key={event.id}
-                        onEdit={() => setEditor({ event, kind: "event" })}
-                        timeZone={user.planningTimezone}
-                      />
-                    ))}
-                  </ShadcnItemGroup>
-                </section>
-              ) : null}
-              {timelineItems.length > 0 ? (
-                <TodayTimeline
-                  calendars={calendars}
-                  calendarColorsById={calendarColorsById}
-                  currentTime={currentTime}
-                  items={timelineItems}
-                  onEditTask={(task) => setEditor({ kind: "task", task })}
-                  timeZone={user.planningTimezone}
-                />
-              ) : (
-                <DataViewEmpty
-                  icon={CalendarIcon}
-                  title="nothing else scheduled today"
-                  description="your schedule is clear"
-                />
-              )}
-            </ShadcnCollapsibleContent>
-          </ShadcnCardContent>
-        </ShadcnCard>
-      </ShadcnCollapsible>
-    </section>
-  );
-  const tasks = (
-    <aside aria-labelledby="today-queue-title" className="today-queue">
-      <TodayCommitmentList
-        overdueReminders={overdueReminders}
-        overdueTasks={overdueTasks}
-        now={agenda.generatedAt}
-        setEditor={setEditor}
-        timeZone={user.planningTimezone}
-        todayReminders={todayReminders}
-        todayTasks={todayTasks}
-      />
-    </aside>
-  );
-  const feedback = <QueryFeedback query={brief} title="Couldn’t refresh today’s plan." staleOnly />;
-  if (demo)
-    return (
-      <>
-        {feedback}
-        <DemoCardDashboard
-          key={user.id}
-          userId={user.id}
-          timeZone={user.planningTimezone}
-          decisions={<DemoDecisions stack userId={user.id} timeZone={user.planningTimezone} />}
-          schedule={schedule}
-          tasks={tasks}
-          weather={conditions}
-        />
-      </>
-    );
-  return (
-    <div className="today-layout" data-page="today">
-      {feedback}
-      {schedule}
-      {tasks}
-    </div>
-  );
-}
-
-type TodayCommitmentFilter = "all" | "tasks" | "reminders";
-type TodayCommitment =
-  | { kind: "task"; overdue: boolean; task: Task }
-  | { kind: "reminder"; overdue: boolean; reminder: Reminder };
-
-const todayCommitmentsPerPage = 6;
-
-function TodayCommitmentList({
-  now,
-  overdueReminders,
-  overdueTasks,
-  setEditor,
-  timeZone,
-  todayReminders,
-  todayTasks,
-}: {
-  now: string;
-  overdueReminders: Reminder[];
-  overdueTasks: Task[];
-  setEditor: (editor: Editor) => void;
-  timeZone: string;
-  todayReminders: Reminder[];
-  todayTasks: Task[];
-}) {
-  const [filter, setFilter] = useState<TodayCommitmentFilter>("all");
-  const [requestedPage, setRequestedPage] = useState(1);
-  const [period, setPeriod] = useState<CommitmentPeriod>("today");
-  const today = commitmentDate(now, timeZone);
-  const [custom, setCustom] = useState({ from: today, through: today });
-  const preferences = useWorkspacePreferences("calendar");
-  const range = commitmentRange(
-    period,
-    today,
-    preferences.data?.preferences.weekStartsOn ?? "monday",
-    custom,
-  );
-  const tasks = useQuery({
-    queryKey: ["tasks", "today-range"],
-    enabled: period !== "today",
-    queryFn: () =>
-      allCommitmentPages((cursor) =>
-        api.listTasks({ lifecycle: "open", limit: 100, ...(cursor ? { cursor } : {}) }),
-      ),
-  });
-  const reminders = useQuery({
-    queryKey: ["reminders", "today-range"],
-    enabled: period !== "today",
-    queryFn: () =>
-      allCommitmentPages((cursor) =>
-        api.listReminders({ completed: false, limit: 100, ...(cursor ? { cursor } : {}) }),
-      ),
-  });
-  const rangePending = period !== "today" && (tasks.isPending || reminders.isPending);
-  const rangeFailed =
-    period !== "today" &&
-    ((tasks.isError && !tasks.data) || (reminders.isError && !reminders.data));
-  const todayCommitments: TodayCommitment[] = [
-    ...overdueTasks.map((task) => ({ kind: "task" as const, overdue: true, task })),
-    ...overdueReminders.map((reminder) => ({
-      kind: "reminder" as const,
-      overdue: true,
-      reminder,
-    })),
-    ...todayReminders.map((reminder) => ({
-      kind: "reminder" as const,
-      overdue: false,
-      reminder,
-    })),
-    ...todayTasks.map((task) => ({ kind: "task" as const, overdue: false, task })),
-  ];
-  const commitments =
-    period === "today"
-      ? todayCommitments
-      : scopedCommitments(
-          tasks.data ?? [],
-          reminders.data ?? [],
-          range,
-          timeZone,
-          now,
-          period !== "custom",
-        );
-  const filteredCommitments = commitments.filter((commitment) => {
-    if (filter === "all") return true;
-    return filter === "tasks" ? commitment.kind === "task" : commitment.kind === "reminder";
-  });
-  const pageCount = Math.max(1, Math.ceil(filteredCommitments.length / todayCommitmentsPerPage));
-  const page = Math.min(requestedPage, pageCount);
-  const pageStart = (page - 1) * todayCommitmentsPerPage;
-  const visibleCommitments = filteredCommitments.slice(
-    pageStart,
-    pageStart + todayCommitmentsPerPage,
-  );
-  const selectFilter = (value: string) => {
-    if (!value) return;
-    setFilter(value as TodayCommitmentFilter);
-    setRequestedPage(1);
-  };
-  const selectPage = (nextPage: number) =>
-    setRequestedPage(Math.min(Math.max(nextPage, 1), pageCount));
-
-  return (
-    <>
-      <CommitmentControls
-        kind={filter}
-        onKind={selectFilter}
-        period={period}
-        range={range}
-        onPeriod={(value) => {
-          setPeriod(value as CommitmentPeriod);
-          setRequestedPage(1);
-        }}
-        onDates={(from, through) => {
-          setCustom({ from, through });
-          setPeriod("custom");
-          setRequestedPage(1);
-        }}
-      />
-      <div className="today-commitments">
-        {period !== "today" ? (
-          <>
-            <QueryFeedback query={tasks} title="Couldn’t refresh tasks." staleOnly />
-            <QueryFeedback query={reminders} title="Couldn’t refresh reminders." staleOnly />
-          </>
-        ) : null}
-        {rangeFailed ? (
-          <InlineError
-            error={tasks.error ?? reminders.error}
-            retry={() => {
-              void tasks.refetch();
-              void reminders.refetch();
-            }}
-          />
-        ) : rangePending ? (
-          <DataViewLoading label="Loading commitments" />
-        ) : visibleCommitments.length > 0 ? (
-          <ShadcnScrollArea aria-label="Commitments" className="today-commitments__scroll">
-            <ShadcnItemGroup aria-label="Commitments" className="today-commitments__list">
-              {visibleCommitments.map((commitment) =>
-                commitment.kind === "task" ? (
-                  <TodayCommitmentRow
-                    key={`task:${commitment.task.id}`}
-                    kind="task"
-                    record={commitment.task}
-                    onOpen={() => setEditor({ kind: "task", task: commitment.task })}
-                    timeZone={timeZone}
-                  />
-                ) : (
-                  <TodayCommitmentRow
-                    key={`reminder:${commitment.reminder.id}`}
-                    kind="reminder"
-                    record={commitment.reminder}
-                    onOpen={() => setEditor({ kind: "reminder", reminder: commitment.reminder })}
-                    timeZone={timeZone}
-                  />
-                ),
-              )}
-            </ShadcnItemGroup>
-          </ShadcnScrollArea>
-        ) : (
-          <DataViewEmpty
-            icon={CircleCheckIcon}
-            title="nothing in this range"
-            description="choose another date range or commitment type."
-          />
-        )}
-        {!rangePending && !rangeFailed && filteredCommitments.length > 0 ? (
-          <div className="today-commitments__pagination">
-            <span>
-              {pageStart + 1}–
-              {Math.min(pageStart + todayCommitmentsPerPage, filteredCommitments.length)} of{" "}
-              {filteredCommitments.length}
-            </span>
-            <ShadcnPagination>
-              <ShadcnPaginationContent>
-                <ShadcnPaginationItem>
-                  <ShadcnPaginationPrevious
-                    aria-disabled={page === 1}
-                    href="#"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      selectPage(page - 1);
-                    }}
-                    tabIndex={page === 1 ? -1 : undefined}
-                    text="Prev"
-                  />
-                </ShadcnPaginationItem>
-                {Array.from(
-                  { length: Math.min(3, pageCount) },
-                  (_, index) => Math.max(1, Math.min(page - 1, pageCount - 2)) + index,
-                ).map((pageNumber) => (
-                  <ShadcnPaginationItem key={pageNumber}>
-                    <ShadcnPaginationLink
-                      aria-label={`Go to page ${pageNumber}`}
-                      href="#"
-                      isActive={pageNumber === page}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        selectPage(pageNumber);
-                      }}
-                    >
-                      {pageNumber}
-                    </ShadcnPaginationLink>
-                  </ShadcnPaginationItem>
-                ))}
-                <ShadcnPaginationItem>
-                  <ShadcnPaginationNext
-                    aria-disabled={page === pageCount}
-                    href="#"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      selectPage(page + 1);
-                    }}
-                    tabIndex={page === pageCount ? -1 : undefined}
-                  />
-                </ShadcnPaginationItem>
-              </ShadcnPaginationContent>
-            </ShadcnPagination>
-          </div>
-        ) : null}
-      </div>
-    </>
-  );
-}
-
-function TodayConditions({
-  deviceWeatherLocation,
-  savedLocation,
-  weather,
-}: {
-  deviceWeatherLocation: DeviceWeatherLocation;
-  savedLocation: HomeLocation | null;
-  weather: {
-    data: WeatherSnapshot | undefined;
-    isError: boolean;
-    isPending: boolean;
-  };
-}) {
-  if (weather.data) return null;
-  const description = weather.isError
-    ? "Conditions are temporarily unavailable."
-    : deviceWeatherLocation.status === "pending"
-      ? "Finding local conditions…"
-      : savedLocation
-        ? `Checking ${savedLocation.label}…`
-        : "Allow device location or add a saved location in Account settings.";
-  return (
-    <ShadcnItem className="today-conditions" size="sm">
-      <ShadcnItemMedia variant="icon">
-        <CloudIcon aria-hidden="true" />
-      </ShadcnItemMedia>
-      <ShadcnItemContent>
-        <ShadcnItemTitle>Current conditions</ShadcnItemTitle>
-        <ShadcnItemDescription>{description}</ShadcnItemDescription>
-      </ShadcnItemContent>
-      {deviceWeatherLocation.status === "pending" ||
-      (savedLocation !== null && weather.isPending) ? (
-        <ShadcnItemActions>
-          <ShadcnBadge variant="secondary">Updating</ShadcnBadge>
-        </ShadcnItemActions>
-      ) : null}
-    </ShadcnItem>
-  );
-}
-
-function WeatherConditionsPopoverContent({
-  alertDescription,
-  generatedAt,
-  planningTimezone,
-  weather,
-  WeatherIcon,
-}: {
-  alertDescription: string | null;
-  generatedAt: string | undefined;
-  planningTimezone: string;
-  weather: WeatherSnapshot;
-  WeatherIcon: Icon;
-}) {
-  const roundedTemperature = Math.round(weather.temperatureF);
-  return (
-    <>
-      <div
-        className={`weather-popover__sky weather-popover__sky--${weatherSkyPeriod(
-          weather.observedAt,
-          planningTimezone,
-        )}`}
-      >
-        <div className="weather-popover__sky-heading">
-          <span>
-            <WeatherIcon aria-hidden="true" />
-            {weather.condition}
-          </span>
-          <span>{formatTime(weather.observedAt, planningTimezone)}</span>
-        </div>
-        <strong className="weather-popover__temperature">{roundedTemperature}°</strong>
-        <dl className="weather-popover__stats">
-          <div>
-            <dt>Updated</dt>
-            <dd>
-              {formatWeatherFreshness(
-                weather.observedAt,
-                generatedAt ? new Date(generatedAt).getTime() : Date.now(),
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Air quality</dt>
-            <dd>{airQualityDescription(weather.usAqi)}</dd>
-          </div>
-        </dl>
-      </div>
-      <div className="weather-popover__details">
-        {alertDescription ? <p className="weather-popover__alert">{alertDescription}</p> : null}
-        <p>{weather.location.shortLabel}</p>
-      </div>
-    </>
-  );
-}
-
-export function formatWeatherFreshness(observedAt: string, now = Date.now()): string {
-  const elapsedMinutes = Math.max(0, Math.floor((now - new Date(observedAt).getTime()) / 60_000));
-  if (elapsedMinutes < 1) return "Just now";
-  if (elapsedMinutes < 60) return `${elapsedMinutes}min ago`;
-  const elapsedHours = Math.floor(elapsedMinutes / 60);
-  if (elapsedHours < 24) return `${elapsedHours}hr ago`;
-  return `${Math.floor(elapsedHours / 24)}d ago`;
-}
-
-export function airQualityDescription(usAqi: number | null): string {
-  if (usAqi === null) return "Unavailable";
-  if (usAqi <= 50) return "Good";
-  if (usAqi <= 100) return "Moderate";
-  if (usAqi <= 150) return "Sensitive groups";
-  if (usAqi <= 200) return "Unhealthy";
-  if (usAqi <= 300) return "Very unhealthy";
-  return "Hazardous";
 }
 
 function TodayNavigationTitle({
@@ -3706,25 +3033,6 @@ function CalendarVisibilitySwitch({ calendar }: { calendar: Calendar }) {
 function CalendarProviderEmblem({ provider }: { provider: string }) {
   if (hasBrandMark(provider)) return <BrandMark brand={provider} decorative />;
   return <CalendarIcon aria-hidden="true" />;
-}
-
-function ConnectedServiceMark({ provider }: { provider: string }) {
-  const normalizedProvider = provider.toLowerCase();
-  if (normalizedProvider === "local") return null;
-  const label =
-    brandTitle(provider) ??
-    provider.replace(
-      /(^|[-_\s])(\p{L})/gu,
-      (_match, prefix: string, letter: string) => `${prefix}${letter.toUpperCase()}`,
-    );
-  if (!hasBrandMark(provider)) {
-    return <ShadcnBadge variant="secondary">{label}</ShadcnBadge>;
-  }
-  return (
-    <span className={`connected-service-mark connected-service-mark--${normalizedProvider}`}>
-      <BrandMark brand={provider} label={`${label} calendar`} />
-    </span>
-  );
 }
 
 type CalendarAccountGroup = {
@@ -8761,314 +8069,6 @@ function SessionRow({ revoke, session }: { revoke: () => void; session: Session 
   );
 }
 
-export function TodayEventCard({
-  calendarColor,
-  currentTime,
-  density,
-  event,
-  layoutStyle,
-  timeZone,
-  timelineLayout,
-  timelineStartMinute,
-  calendar,
-}: {
-  calendarColor: string | null | undefined;
-  currentTime?: Date;
-  density: TodayTimelineDensity;
-  event: CalendarEvent;
-  layoutStyle?: CSSProperties;
-  timeZone: string;
-  timelineLayout?: TimelineEventLayout;
-  timelineStartMinute?: number;
-  calendar?: Calendar | undefined;
-}) {
-  const navigate = useNavigate();
-  const eventLabel = `${event.allDay ? "All day" : formatTime(event.startsAt, timeZone)} ${event.title}`;
-  const minutesUntilStart =
-    currentTime !== undefined && new Date(event.startsAt).getTime() > currentTime.getTime()
-      ? Math.max(
-          1,
-          Math.ceil((new Date(event.startsAt).getTime() - currentTime.getTime()) / 60_000),
-        )
-      : null;
-  const minutesRemaining =
-    currentTime !== undefined &&
-    new Date(event.startsAt).getTime() <= currentTime.getTime() &&
-    new Date(event.endsAt).getTime() > currentTime.getTime()
-      ? Math.max(1, Math.ceil((new Date(event.endsAt).getTime() - currentTime.getTime()) / 60_000))
-      : null;
-  const directionsUrl = event.location
-    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(event.location)}`
-    : null;
-  const hasQuickActions = Boolean(directionsUrl || event.conferenceUrl || event.url);
-  const viewInCalendar = () => {
-    const params = new URLSearchParams({
-      date: localDateToIso(localDateAt(new Date(event.startsAt), timeZone)),
-      event: event.id,
-      view: "week",
-    });
-    navigate(`/calendar?${params.toString()}`);
-  };
-  return (
-    <DropdownMenu>
-      {timelineLayout ? (
-        <DropdownMenuTrigger asChild>
-          <TimelineEvent
-            calendar={calendar}
-            layout={timelineLayout}
-            blockColors={[]}
-            allowDrag={false}
-            onEdit={() => {}}
-            onDragEnd={() => {}}
-            setDraggedEventId={() => {}}
-            timeZone={timeZone}
-            topOffsetMinute={timelineStartMinute ?? 0}
-            aria-label={`${eventLabel}. Open quick actions`}
-          />
-        </DropdownMenuTrigger>
-      ) : (
-        <EventCard
-          className="today-timeline__event"
-          data-density={density}
-          role="listitem"
-          style={{ ...calendarEventColorStyle(calendarColor), ...layoutStyle }}
-          tone="calendar"
-        >
-          <EventCardContent>
-            <DropdownMenuTrigger asChild>
-              <EventCardPrimaryAction
-                aria-label={`${eventLabel}. Open quick actions`}
-                className="today-timeline__event-action"
-              >
-                <EventCardBody>
-                  <EventCardTitle>
-                    <span className="min-w-0 truncate">{event.title}</span>
-                    {minutesUntilStart !== null || minutesRemaining !== null ? (
-                      <EventCardTitleMeta>
-                        {minutesUntilStart !== null
-                          ? `in ${formatMinutes(minutesUntilStart)}`
-                          : `${formatMinutes(minutesRemaining ?? 0)} left`}
-                      </EventCardTitleMeta>
-                    ) : null}
-                    {event.blocks.length > 0 ? (
-                      <LockIcon aria-label="Blocks another calendar" />
-                    ) : null}
-                  </EventCardTitle>
-                  <EventCardDescription>
-                    {formatTimelineTimeRange(event, timeZone)}
-                  </EventCardDescription>
-                  {event.location ? (
-                    <EventCardDescription>{event.location}</EventCardDescription>
-                  ) : null}
-                </EventCardBody>
-              </EventCardPrimaryAction>
-            </DropdownMenuTrigger>
-          </EventCardContent>
-        </EventCard>
-      )}
-      <DropdownMenuContent className="today-event-menu" align="start">
-        <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={viewInCalendar}>
-            <CalendarIcon aria-hidden="true" /> View Event in Calendar
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-        {hasQuickActions ? <DropdownMenuSeparator /> : null}
-        {hasQuickActions ? (
-          <DropdownMenuGroup>
-            {directionsUrl ? (
-              <DropdownMenuItem asChild>
-                <a href={directionsUrl} rel="noreferrer" target="_blank">
-                  <MapPinIcon aria-hidden="true" /> Get Directions
-                </a>
-              </DropdownMenuItem>
-            ) : null}
-            {event.conferenceUrl ? (
-              <DropdownMenuItem asChild>
-                <a href={event.conferenceUrl} rel="noreferrer" target="_blank">
-                  <ExternalLinkIcon aria-hidden="true" /> Join Meeting
-                </a>
-              </DropdownMenuItem>
-            ) : null}
-            {event.url && event.url !== event.conferenceUrl ? (
-              <DropdownMenuItem asChild>
-                <a href={event.url} rel="noreferrer" target="_blank">
-                  <ExternalLinkIcon aria-hidden="true" /> View Link
-                </a>
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuGroup>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-type TodayTimelineItem = TimelinePositionable & {
-  material: { event: CalendarEvent; kind: "event" } | { kind: "task"; task: Task };
-};
-
-export function scheduledTaskEndsAt(task: Task): Date {
-  return new Date(
-    new Date(task.scheduledAt as string).getTime() +
-      Math.max(15, task.estimateMinutes ?? 30) * 60_000,
-  );
-}
-
-export function TodayTaskTimelineCard({
-  currentTime,
-  density,
-  item,
-  layoutStyle,
-  onEdit,
-  timeZone,
-}: {
-  currentTime: Date;
-  density: TodayTimelineDensity;
-  item: TodayTimelineItem;
-  layoutStyle: CSSProperties;
-  onEdit: () => void;
-  timeZone: string;
-}) {
-  if (item.material.kind !== "task") return null;
-  const { task } = item.material;
-  const minutesUntilStart =
-    new Date(item.startsAt).getTime() > currentTime.getTime()
-      ? Math.max(1, Math.ceil((new Date(item.startsAt).getTime() - currentTime.getTime()) / 60_000))
-      : null;
-  const minutesRemaining =
-    new Date(item.startsAt).getTime() <= currentTime.getTime() &&
-    new Date(item.endsAt).getTime() > currentTime.getTime()
-      ? Math.max(1, Math.ceil((new Date(item.endsAt).getTime() - currentTime.getTime()) / 60_000))
-      : null;
-
-  return (
-    <EventCard
-      className="today-timeline__event today-timeline__task"
-      data-density={density}
-      role="listitem"
-      style={layoutStyle}
-    >
-      <EventCardContent>
-        <EventCardPrimaryAction
-          aria-label={`Open task ${task.title}`}
-          className="today-timeline__event-action"
-          onClick={onEdit}
-        >
-          <EventCardBody>
-            <EventCardTitle>
-              <ListChecksIcon aria-hidden="true" />
-              <span className="min-w-0 truncate">{task.title}</span>
-              {minutesUntilStart !== null || minutesRemaining !== null ? (
-                <EventCardTitleMeta>
-                  {minutesUntilStart !== null
-                    ? `in ${formatMinutes(minutesUntilStart)}`
-                    : `${formatMinutes(minutesRemaining ?? 0)} left`}
-                </EventCardTitleMeta>
-              ) : null}
-            </EventCardTitle>
-            <EventCardDescription>
-              {formatTime(item.startsAt, timeZone)}–{formatTime(item.endsAt, timeZone)}
-            </EventCardDescription>
-          </EventCardBody>
-        </EventCardPrimaryAction>
-      </EventCardContent>
-    </EventCard>
-  );
-}
-
-function TodayTimeline({
-  calendars,
-  currentTime,
-  items,
-  onEditTask,
-  timeZone,
-  preview = false,
-}: {
-  calendars: Calendar[];
-  calendarColorsById: Map<string, string | null>;
-  currentTime: Date;
-  items: TodayTimelineItem[];
-  onEditTask: (task: Task) => void;
-  timeZone: string;
-  preview?: boolean;
-}) {
-  return (
-    <DayTimeline
-      currentTime={currentTime}
-      items={items}
-      timeZone={timeZone}
-      preview={preview}
-      renderItem={(item, layoutStyle, density, layout, startMinute) =>
-        item.material.kind === "event" ? (
-          <TodayEventCard
-            key={item.id}
-            calendarColor={
-              calendars.find(
-                (calendar) =>
-                  item.material.kind === "event" && calendar.id === item.material.event.calendarId,
-              )?.color
-            }
-            calendar={calendars.find(
-              (calendar) =>
-                item.material.kind === "event" && calendar.id === item.material.event.calendarId,
-            )}
-            density={density}
-            event={item.material.event}
-            timeZone={timeZone}
-            timelineLayout={{ ...layout, event: item.material.event }}
-            timelineStartMinute={startMinute}
-          />
-        ) : (
-          <TodayTaskTimelineCard
-            key={item.id}
-            currentTime={currentTime}
-            density={density}
-            item={item}
-            layoutStyle={layoutStyle}
-            onEdit={() => {
-              if (item.material.kind === "task") onEditTask(item.material.task);
-            }}
-            timeZone={timeZone}
-          />
-        )
-      }
-    />
-  );
-}
-
-export function TodayAllDayEventCard({
-  calendarColor,
-  event,
-  onEdit,
-  timeZone,
-}: {
-  calendarColor: string | null | undefined;
-  event: CalendarEvent;
-  onEdit: () => void;
-  timeZone: string;
-}) {
-  const start = localDateAt(new Date(event.startsAt), timeZone);
-  const inclusiveEnd = localDateAt(new Date(new Date(event.endsAt).getTime() - 1), timeZone);
-  const startLabel = formatLocalDate(start, { day: "numeric", month: "short" });
-  const endLabel = formatLocalDate(inclusiveEnd, { day: "numeric", month: "short" });
-  return (
-    <OccasionCard
-      accentColor={calendarColor ?? "#777ce3"}
-      aside={
-        event.provider.toLowerCase() !== "local" ? (
-          <ConnectedServiceMark provider={event.provider} />
-        ) : undefined
-      }
-      endDateTime={localDateToIso(inclusiveEnd)}
-      endLabel={endLabel}
-      onOpen={onEdit}
-      startDateTime={localDateToIso(start)}
-      startLabel={startLabel}
-      title={event.title}
-    />
-  );
-}
-
 function ReminderDialog({
   close,
   reminder,
@@ -9989,17 +8989,6 @@ export function formatTimelineTimeRange(event: CalendarEvent, timeZone: string) 
     return `${start}–${end}`;
   }
   return `${start} ${formatTimeZoneName(new Date(event.startsAt), timeZone)}–${end} ${formatTimeZoneName(new Date(event.endsAt), timeZone)}`;
-}
-export function weatherSkyPeriod(observedAt: string, timeZone: string) {
-  const hour = Number(
-    new Intl.DateTimeFormat("en", { hour: "numeric", hourCycle: "h23", timeZone }).format(
-      new Date(observedAt),
-    ),
-  );
-  if (hour >= 5 && hour < 10) return "morning";
-  if (hour >= 10 && hour < 17) return "day";
-  if (hour >= 17 && hour < 21) return "evening";
-  return "night";
 }
 export function formatEventRange(event: CalendarEvent, timeZone: string): string {
   const start = new Date(event.startsAt);

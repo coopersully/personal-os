@@ -2,18 +2,18 @@
 import "@testing-library/jest-dom/vitest";
 import { ApiClientError } from "@personal-os/api-client";
 import { taskDetailQueryOptions, taskQueryKeys } from "@personal-os/client-features/tasks";
-import type { Task, User } from "@personal-os/domain";
+import type { Task } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { type PropsWithChildren, useState } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
-import { ItemGroup } from "@/components/ui/item";
 import { useTaskCompletion } from "./task-completion";
-import { TaskDialog } from "./task-dialog";
-import { TodayCommitmentRow } from "./today-row";
 
-type ToastOptions = { id?: string; description?: string; action?: { label: string } };
+type ToastOptions = {
+  id?: string;
+  description?: string;
+  action?: { label: string; onClick?: () => void };
+};
 const h = vi.hoisted(() => ({
   me: { id: "user-a" },
   api: {} as Record<string, unknown>,
@@ -33,7 +33,6 @@ vi.mock("../../api", () => ({
 const origin = window.location.origin;
 const scopeA = { accountId: "user-a", origin };
 const ids = ["00000000-0000-4000-8000-000000000146", "00000000-0000-4000-8000-000000000147"];
-const user = { id: "user-a", planningTimezone: "UTC" } as User;
 
 /** An in-memory task service with the server's compare-and-set completion and audit trail. */
 function server() {
@@ -243,86 +242,40 @@ it("drops a completion that resolves after the account was replaced", async () =
   expect(queryClient.getQueryData(taskQueryKeys.detail(scopeA, ids[0] as string))).toBeUndefined();
 });
 
-function TodayHarness() {
-  const [editing, setEditing] = useState<Task | null>(null);
-  const tasks = useQuery({
-    queryKey: ["tasks", "today-harness"],
-    queryFn: async () =>
-      Promise.all(ids.map((id) => (h.api.getTask as (id: string) => Promise<Task>)(id))),
+it("offers Undo on an acknowledged completion and reopens the exact completed revision", async () => {
+  const state = server();
+  h.api.reopenTask = vi.fn(async (id: string, input: { expectedRevision?: number }) => {
+    const found = state.tasks.get(id) as Task;
+    if (input.expectedRevision !== found.revision)
+      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+    const reopened = { ...found, lifecycle: "open", revision: found.revision + 1 } as Task;
+    state.tasks.set(id, reopened);
+    state.audits.push("task.reopened");
+    return reopened;
   });
-  return (
-    <>
-      <ItemGroup aria-label="Commitments">
-        {(tasks.data ?? [])
-          .filter((task) => task.lifecycle === "open")
-          .map((task) => (
-            <TodayCommitmentRow
-              key={task.id}
-              kind="task"
-              record={task}
-              timeZone="UTC"
-              onOpen={() => setEditing(task)}
-            />
-          ))}
-      </ItemGroup>
-      {editing ? <TaskDialog task={editing} user={user} close={() => setEditing(null)} /> : null}
-    </>
-  );
-}
-
-it("returns keyboard focus to the opening Today row, or the row in its place after completion", async () => {
-  const state = server();
-  const person = userEvent.setup();
-  render(<TodayHarness />, { wrapper: wrapper(queryClient) });
-  const openRent = await screen.findByRole("button", { name: "Open Pay rent" });
-
-  await person.click(openRent);
-  await person.click(await screen.findByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Pay rent" })).toHaveFocus());
-
-  await person.click(screen.getByRole("button", { name: "Open Pay rent" }));
-  await person.click(await screen.findByRole("button", { name: "Complete task" }));
+  const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
+    wrapper: wrapper(queryClient),
+  });
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
+  const options = h.toast.success.mock.calls[0]?.[1] as
+    | { action?: { label: string; onClick: () => void } }
+    | undefined;
+  expect(options?.action?.label).toBe("Undo");
+  await act(async () => options?.action?.onClick());
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Open Pay rent" })).not.toBeInTheDocument(),
+    expect(h.toast.success).toHaveBeenLastCalledWith("Task reopened.", { id: "toast-1" }),
   );
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Open Book dentist" })).toHaveFocus(),
-  );
-  expect(state.audits).toEqual(["task.completed"]);
-  expect(h.toast.success).toHaveBeenCalledWith("Task completed.", { id: "toast-1" });
+  expect(h.api.reopenTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 4 });
+  expect(state.audits).toEqual(["task.completed", "task.reopened"]);
 });
 
-it("closes the editor with the destination notice when the task no longer exists", async () => {
-  const state = server();
-  const person = userEvent.setup();
-  render(<TodayHarness />, { wrapper: wrapper(queryClient) });
-  await person.click(await screen.findByRole("button", { name: "Open Pay rent" }));
-  state.tasks.delete(ids[0] as string);
-  await person.click(await screen.findByRole("button", { name: "Complete task" }));
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith(
-      "This task is no longer available.",
-      expect.objectContaining({ id: "toast-1" }),
-    ),
-  );
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Complete task" })).not.toBeInTheDocument(),
-  );
-  expect(state.audits).toEqual([]);
-});
-
-it("completes from the Today row checkbox through the shared contract", async () => {
-  const state = server();
-  const person = userEvent.setup();
-  render(<TodayHarness />, { wrapper: wrapper(queryClient) });
-  await person.click(await screen.findByRole("checkbox", { name: "Complete Pay rent" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Open Pay rent" })).not.toBeInTheDocument(),
-  );
-  expect(h.api.completeTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 3 });
-  expect(state.audits).toEqual(["task.completed"]);
-  expect(h.toast.loading).toHaveBeenCalledWith("Completing task…");
+it("keeps Undo off unless the caller asks for it", async () => {
+  server();
+  const { result } = completion();
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
   expect(h.toast.success).toHaveBeenCalledWith("Task completed.", { id: "toast-1" });
-  // No inline action-result copy renders beside the row.
-  expect(screen.queryByText(/Task completed/)).not.toBeInTheDocument();
 });

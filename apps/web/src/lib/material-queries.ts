@@ -8,6 +8,7 @@ const materialQueryKeys = [
   "events",
   "reminders",
   "tasks",
+  "today-glance",
 ] as const;
 
 export async function invalidateMaterial(queryClient: QueryClient): Promise<void> {

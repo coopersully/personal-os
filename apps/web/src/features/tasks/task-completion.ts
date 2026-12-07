@@ -21,7 +21,8 @@ import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } fr
 export type { TaskCompletionResult };
 
 type Target = Pick<Task, "id" | "revision">;
-type CompletionTransport = Pick<typeof api, "completeTask" | "getTask">;
+type CompletionTransport = Pick<typeof api, "completeTask" | "getTask"> &
+  Partial<Pick<typeof api, "reopenTask">>;
 
 const persistent = { duration: Number.POSITIVE_INFINITY };
 
@@ -31,9 +32,15 @@ const persistent = { duration: Number.POSITIVE_INFINITY };
  * unknown is remembered, and the next attempt for that Task rereads before writing again.
  */
 export function useTaskCompletion({
+  offerUndo = false,
   origin = { view: "today" },
   transport = api,
 }: {
+  /**
+   * Offer Undo on this client's acknowledged completion. Undo reopens the exact revision the
+   * completion returned, so an edit made elsewhere in between is never overwritten.
+   */
+  offerUndo?: boolean;
   /** Where the completion started; a stale record's notice names that destination. */
   origin?: TaskDestinationOrigin;
   transport?: CompletionTransport;
@@ -86,6 +93,7 @@ export function useTaskCompletion({
     const notice = taskCompletionNotice(result, {
       taskId: target.id,
       origin,
+      offerUndo: offerUndo && transport.reopenTask !== undefined,
       sentence: true,
       rejection: (error) => ({
         title: classifyMutationError(error, { action: "complete this task", safeToRetry: false })
@@ -103,13 +111,35 @@ export function useTaskCompletion({
             action: {
               label: action.label,
               onClick: () =>
-                void complete(
-                  action.kind === "retry" && result.kind === "not_applied" ? result.task : target,
-                ),
+                action.kind === "undo" && result.kind === "completed"
+                  ? void reopen(result.task)
+                  : void complete(
+                      action.kind === "retry" && result.kind === "not_applied"
+                        ? result.task
+                        : target,
+                    ),
             },
           }
         : {}),
     });
+  }
+
+  async function reopen(completed: Target) {
+    const reopenTask = transport.reopenTask;
+    if (!reopenTask) return;
+    const id = toast.loading("Reopening task…");
+    try {
+      await reopenTask(completed.id, { expectedRevision: completed.revision });
+    } catch (error) {
+      toast.error(
+        classifyMutationError(error, { action: "reopen this task", safeToRetry: false }).message,
+        { id, ...persistent },
+      );
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    await invalidateMaterial(queryClient);
+    toast.success("Task reopened.", { id });
   }
 
   return { complete, pending };

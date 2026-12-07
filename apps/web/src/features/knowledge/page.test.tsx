@@ -1278,7 +1278,7 @@ for (const choice of ["Use latest memory", "Keep editing"]) {
     fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
     fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
     expect(await screen.findByText("Current revision 4")).toBeVisible();
-    vi.setSystemTime(Date.now() + 1000);
+    // The clock stays frozen: the later read must win without a later timestamp.
     await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
     fireEvent.click(screen.getByRole("button", { name: choice }));
     const cached = client

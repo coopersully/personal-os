@@ -543,12 +543,13 @@ export function MemoryRecordDetail({
   const [history, setHistory] = useState(false);
   const [conflict, setConflict] = useState<KnowledgeLifecycleInput | null>(null);
   const [reviewed, setReviewedRecord] = useState<KnowledgeRecord | null>(null);
-  // When the reviewed snapshot was read, so a detail read of the same revision that arrived
-  // later (a source withheld since, say) is recognised as newer than the review.
-  const [reviewedAt, setReviewedAt] = useState(0);
+  // How many reads the detail query had completed when the review was taken, so a detail read
+  // of the same revision that lands afterwards (a source withheld since, say) is recognised as
+  // newer than the review. A read count, unlike a timestamp, never ties within a clock tick.
+  const [reviewedReads, setReviewedReads] = useState(0);
   function setReviewed(next: KnowledgeRecord | null) {
     setReviewedRecord(next);
-    setReviewedAt(next ? Date.now() : 0);
+    setReviewedReads(cache.getQueryState(detailKey)?.dataUpdateCount ?? 0);
   }
   // Delete now is bound to the Trash state the person saw when they opened the confirmation.
   const [deleting, setDeleting] = useState<TrashSnapshot | null>(
@@ -638,7 +639,7 @@ export function MemoryRecordDetail({
     const reprojected =
       cached?.data &&
       cached.data.revision === snapshot.revision &&
-      cached.dataUpdatedAt > reviewedAt &&
+      cached.dataUpdateCount > reviewedReads &&
       JSON.stringify(cached.data) !== JSON.stringify(snapshot)
         ? cached.data
         : undefined;

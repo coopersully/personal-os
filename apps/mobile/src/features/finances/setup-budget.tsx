@@ -122,7 +122,11 @@ export function budgetLines(
         name: row.name,
         group: "fixed",
         cents,
-        reason: "Your confirmed bills",
+        // Bills nohmi couldn't categorize are shared across categories; say so when it happens.
+        reason:
+          cents > row.billsMonthlyCents
+            ? `${formatMoney(row.billsMonthlyCents / 100, currency)} in bills here, plus a share of bills without a category`
+            : "Your confirmed bills",
         categoryId: row.categoryId,
       });
   });

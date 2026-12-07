@@ -845,6 +845,13 @@ it("splits bills and flexible spending across categories to the cent, then funds
   expect(roomy?.buffer).toBe(500_000 - 250_000 - 33_334);
   const uncategorized = { ...draft, plan: { ...draft.plan, categories: [] } };
   expect(budgetLines(uncategorized, numbers, [])).toBeNull();
+  // $124 of bills nohmi couldn't categorize are shared across the categories with bills.
+  const shared = budgetLines(draft, { ...numbers, bills: 136_400, buffer: 196_932 }, []);
+  expect(shared?.lines[0]).toMatchObject({
+    key: "Housing",
+    cents: 132_000,
+    reason: "$1,200.00 in bills here, plus a share of bills without a category",
+  });
 });
 
 it("asks for everything left when a goal is due this month", () => {

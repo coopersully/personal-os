@@ -14,6 +14,13 @@ actually ships and what a future maintenance slice must still prove.
 - **Workspace:** Tasks, covering the person's finite commitments. Reminders remain a separate
   compatibility domain, and repeated observations or habits belong to the planned Tracking
   workspace.
+- **Direction decided 2026-12-07 (target, not shipped):** goals, motives, routines and habits fold
+  into Tasks, replacing the planned separate Tracking workspace. Tasks becomes the workspace for the
+  person's intentions: why (motives), what they want (goals), what they will do (Projects and
+  Tasks), and what repeats (routines and habits). Where this charter assigns habits or repeated
+  observations to Tracking, read that as a future part of Tasks. Rituals stay in Today and
+  remembered facts stay in User Knowledge. Nothing in this direction is implemented by the current
+  foundation; see [master design 6.6](master-design.md#66-tracking-goals-motives-and-habits).
 - **User outcome:** The person can capture, organize, schedule, complete, cancel, trash, restore,
   and query finite work without confusing lifecycle, time, location, or delivery prompts.
 - **Steward promise:** Keep the person's commitment ledger structurally trustworthy and make every

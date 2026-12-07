@@ -368,6 +368,15 @@ tracking primitives rather than dedicated verticals. Goals are evaluative target
 Tasks or Trackers without containing them. Immediate motivation belongs in an optional `why`;
 broader preferences belong in the person's profile.
 
+**Direction decided 2026-12-07 (target, not shipped):** goals, motives, routines and habits fold
+into the Tasks workspace instead of a separate Tracking workspace. Tasks grows into the place for
+the person's intentions, read top down: why (motives), what they want (goals), what they will do
+(Projects and Tasks), and what repeats (routines and habits). Tracker primitives described here
+become part of Tasks' model rather than a fifth workspace. The first screen of Tasks stays the
+day's list; a goal appears as one line of context on a task, not a dashboard. Rituals (morning,
+evening and the Sunday plan) stay in Today because they span every workspace. What nohmi knows
+about the person stays in User Knowledge. The Tasks tab keeps its name until goals ship there.
+
 Tracker/entry/check-in/goal persistence, classifier, recurrence, Prompt delivery, and migration of
 current Goals/Motives are not implemented. Their normative target and research basis live in the
 two 2026-08-12 Tasks and Tracking specifications. Cross-workspace goals, priorities, motives,

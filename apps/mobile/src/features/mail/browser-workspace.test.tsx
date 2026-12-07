@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
+import { guardConversationComposer } from "./composer-guard";
 import type { MailScope } from "./logic";
 
 vi.mock("react", async () => {
@@ -25,6 +26,7 @@ type BrowserProps = {
   step?: (id: string) => void;
   split?: boolean;
   writing: boolean;
+  reply?: (open: boolean) => void;
 };
 const h = vi.hoisted(() => ({
   search: "",
@@ -33,10 +35,25 @@ const h = vi.hoisted(() => ({
   back: vi.fn(),
   selected: {} as Record<string, unknown>,
   list: undefined as undefined | { scope: MailScope; browser: BrowserProps },
+  reader: undefined as
+    | undefined
+    | {
+        thread: { id: string };
+        close: () => void;
+        replying?: { open: boolean; set: (open: boolean) => void };
+      },
 }));
 
 vi.mock("react-native", () => ({
-  View: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  View: ({
+    children,
+    style,
+    accessibilityLabel,
+  }: PropsWithChildren<{ style?: { flexDirection?: string }; accessibilityLabel?: string }>) => (
+    <section aria-label={accessibilityLabel} data-direction={style?.flexDirection}>
+      {children}
+    </section>
+  ),
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
     <span role="progressbar" aria-label={accessibilityLabel} />
@@ -72,6 +89,16 @@ vi.mock("./mailboxes", () => ({
     <p>drafts for {accountIds.join(",") || "every account"}</p>
   ),
 }));
+vi.mock("./reader", () => ({
+  MailReader: (props: {
+    thread: { id: string };
+    close: () => void;
+    replying?: { open: boolean; set: (open: boolean) => void };
+  }) => {
+    h.reader = props;
+    return <p>reader {props.thread.id}</p>;
+  },
+}));
 vi.mock("./thread-list", () => ({
   MailThreadList: (props: { scope: MailScope; browser: BrowserProps }) => {
     h.list = props;
@@ -91,6 +118,7 @@ const list = () => {
 beforeEach(() => {
   h.selected = { data: undefined, isPending: false, isError: false, error: null };
   h.list = undefined;
+  h.reader = undefined;
   vi.stubGlobal("history", { back: h.back });
 });
 afterEach(() => {
@@ -264,5 +292,108 @@ describe("a conversation that cannot be read", () => {
     h.selected = { data: undefined, isPending: true, isError: false, error: null };
     show(`?thread=${thread}`);
     expect(screen.getByRole("progressbar", { name: "Opening conversation" })).toBeInTheDocument();
+  });
+});
+
+describe("leaving a conversation with a reply in it", () => {
+  it("asks the reply before opening, stepping to or closing another conversation", () => {
+    const asked: (() => void)[] = [];
+    const release = guardConversationComposer((proceed) => asked.push(proceed));
+    try {
+      show(`?thread=${thread}&compose=reply`);
+      list().browser.open(next);
+      list().browser.step?.(next);
+      list().browser.open(null);
+      list().browser.open(thread);
+      // Nothing moved: each move waits for the reply, and the open conversation is no move.
+      expect(h.navigate).not.toHaveBeenCalled();
+      expect(asked).toHaveLength(3);
+      // The person agrees to discard it: the move happens and the reply ends with it.
+      asked[0]?.();
+      expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${next}`, { replace: true });
+      // Changing the reply alone leaves the conversation where it is and asks nothing.
+      list().browser.reply?.(false);
+      expect(asked).toHaveLength(3);
+      expect(h.navigate).toHaveBeenLastCalledWith(`/mail?thread=${thread}`, undefined);
+    } finally {
+      release();
+    }
+    // With no reply open, nothing is asked.
+    h.navigate.mockClear();
+    list().browser.open(next);
+    expect(h.navigate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("draft conversations (NOH-163)", () => {
+  it("keeps a conversation open beside the drafts list, with its reply in the address", () => {
+    h.selected = { data: { id: thread }, isPending: false, isError: false, error: null };
+    show(`?account=${work}&thread=${thread}&view=drafts&compose=reply`);
+    expect(screen.getByText(`drafts for ${work}`)).toBeInTheDocument();
+    expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
+    expect(h.list).toBeUndefined();
+    expect(h.reader?.replying?.open).toBe(true);
+    h.reader?.replying?.set(false);
+    expect(h.navigate).toHaveBeenLastCalledWith(
+      `/mail?account=${work}&thread=${thread}&view=drafts`,
+      undefined,
+    );
+    h.reader?.close();
+    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=drafts`, {
+      replace: true,
+    });
+  });
+
+  it("puts the drafts list beside the conversation in the split view only", () => {
+    h.selected = { data: { id: thread }, isPending: false, isError: false, error: null };
+    const view = show(`?thread=${thread}&view=drafts&layout=desktop`);
+    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "row");
+    expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
+    view.unmount();
+    show(`?thread=${thread}&view=drafts`);
+    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "column");
+    cleanup();
+    // With no conversation open, the split view keeps the list-only layout.
+    h.selected = { data: undefined, isPending: false, isError: false, error: null };
+    show("?view=drafts&layout=desktop");
+    expect(screen.getByLabelText("Drafts")).toHaveAttribute("data-direction", "column");
+    expect(screen.queryByText(/^reader/)).toBeNull();
+  });
+
+  it("lists drafts for every account when a mailbox is written beside them, as the web reader does", () => {
+    show(`?mailbox=${receipts}&view=drafts`);
+    expect(screen.getByText("drafts for every account")).toBeInTheDocument();
+    expect(screen.getByLabelText("Mailbox folder")).toHaveValue("inbox");
+    expect(screen.getByRole("option", { name: "Drafts" })).not.toBeDisabled();
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("a conversation that went away with a reply in it", () => {
+  it("asks the reply before returning to the list, and offers the way back if kept", () => {
+    const asked: (() => void)[] = [];
+    const release = guardConversationComposer((proceed) => asked.push(proceed));
+    try {
+      h.selected = {
+        data: { id: thread },
+        isPending: false,
+        isError: true,
+        error: new ApiClientError({ code: "not_found", message: "Gone", status: 404 }),
+      };
+      show(`?thread=${thread}&view=drafts&compose=reply`);
+      // Nothing unmounts until the reply agrees: the person keeps editing here.
+      expect(asked).toHaveLength(1);
+      expect(h.navigate).not.toHaveBeenCalled();
+      expect(h.toast).not.toHaveBeenCalled();
+      expect(screen.getByText(`reader ${thread}`)).toBeInTheDocument();
+      expect(screen.getByText("This conversation is no longer available.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      // Agreeing returns to the list with the one notice.
+      asked[0]?.();
+      expect(h.toast).toHaveBeenCalledExactlyOnceWith("This conversation is no longer available.");
+      expect(h.navigate).toHaveBeenCalledExactlyOnceWith("/mail?view=drafts", { replace: true });
+    } finally {
+      release();
+    }
   });
 });

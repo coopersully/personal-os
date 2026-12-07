@@ -53,8 +53,8 @@ describe.sequential("schema baseline migration", () => {
             "select count(*)::int AS count from pg_tables where schemaname='public'",
           )
         ).rows,
-        // The baseline's 203 tables plus mail_ingest_outbox (0170).
-      ).toEqual([{ count: 204 }]);
+        // The baseline's 203 tables, 0171–0175's five and mail_ingest_outbox (0176).
+      ).toEqual([{ count: 209 }]);
       await migrateDatabase(client.db, current);
       expect((await client.pool.query(ledger)).rows).toEqual(firstLedger);
     } finally {

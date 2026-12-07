@@ -58,6 +58,13 @@ sign-in return loss in the trace above. A record link that also carries view sta
 single dispatch point. `owns(path, search)` combines the exact-path allowlist with the four
 feature guards. `dispatch(location)` first normalizes through the shared contract, then asks
 `owns`. To switch a route, edit this module, its inventory row and its parity case together.
+`expoAlias(path, search)` (NOH-163) names the Expo screen that replaces a legacy or web-only
+address: `/{calendar,mail,tasks}?review=open` opens that workspace's decisions, and Finance review,
+activity and push links open their Finance screens. The browser host applies it at entry
+(`dispatch`), on every location it hands Expo (`enter`) and when only the query changes
+(`AliasFollower` in `_layout.web.tsx`, which reads the entry and its fragment from one window
+snapshot and never replaces an entry newer than the aliased one). The convergence audit and the remaining-fallback list are in
+[section I of the route inventory](expo-route-inventory.md#i-route-convergence-audit-noh-163).
 
 Parameter round-trip matrix. Every row is a test in
 [`destination.test.ts`](../../packages/client-features/src/navigation/destination.test.ts), and the
@@ -68,7 +75,7 @@ dispatch column is a test in [`dispatch.test.ts`](../../apps/mobile/src/navigati
 | Tasks | `/tasks?task\|reminder=<id>` with `from`, `list`, `project` (pilot); `/tasks?list=<id>`; `/tasks?archive=list&list=<id>`; workspace views as written | `/reminders?reminder=` → `/tasks?reminder=`; `?list=<id>&archive=list` → `?archive=list&list=<id>`; `/task-editor` → `/tasks?…` on Vite only | Malformed or ambiguous record, list or project → `/tasks` | `/tasks?list=<id>&archive=list` (D-2): normalized, then **Expo owns** the read-only archived container (NOH-148) |
 | Calendar | `/calendar?view&date&event&follow&weekends&review`, in that order | `/calendar/review?question=` → `?review=`; any other key order | Unknown view, impossible date, non-UUID event, `follow`/`weekends` not `0`/`1` → `/calendar` | `/calendar?follow=0&date=&event=` (D-3): reordered, then **Expo owns** it (NOH-149) |
 | Mail | `/mail?account*&mailbox&thread&view\|unread&q&compose&layout&review` | `view=all`, `unread=0` and empty `q` dropped; a scope view outranks `unread=1`; `/mail/review?question=` → `?review=mail-question:<id>` | Malformed ids, unknown view, `compose` other than `new`/`reply` → `/mail` | `/mail?view=all&thread=` (D-4): normalized to `/mail?thread=`, which **Expo owns** |
-| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): canonical, **kept on web** in the browser; iPhone opens `/finance-transaction` |
+| Finances | `/finances[?review]`, `/chat[?message]`, `/accounts[?accountSearch]`, `/spending[?period&mode]`, `/plan[?view]`, `/assistant[?view]`, `/transactions[?transactionId]` | `/finances/overview` → `/finances`; `/finances/budgets` → `/finances/plan`; `/finances/review[/*]?item\|case\|question\|approval\|contextualQuestion` → `/finances?review=<token>` (push links, D-8) | Malformed ids or unknown period, mode or view → `/finances` | `/finances/transactions?transactionId=` (D-5): **Expo owns** the linked transaction; push links (D-8) are then aliased to Expo screens (NOH-163, inventory I-2) |
 | Today | `/today`, `/messages[?workspace]`, `/reviews`, `/{workspace}/decisions` | `/agent-chat` → `/messages`; `/{workspace}/messages` → `/messages?workspace=<workspace>`; `/settings?section=reviews` → `/reviews` | Unknown `workspace` → `/today` | Expo |
 | Settings | `/settings?page[&subpage][&review]` | `?section=`, aliases (`account`, `calendars`, `agents`, `automations`, `motives`, `ritual-data`), `?section=mail&reviewRule=<id>`, `/activity`, `/goals`, `/motives`, `/automations` | Unknown page → `/settings?page=profile` | Web. Host- and permission-dependent redirects stay in the Settings page |
 | Shell | `/login\|signup\|forgot-password[?next]` (`encodeURIComponent`), `/setup` | An unsafe `next` is dropped; a legacy `next` is canonicalized | — | Web. Verification and reset tokens are never parsed |
@@ -98,6 +105,32 @@ the Expo ten-second Undo and Today query keys, Expo Router's back-or-replace exi
 `useFocusEffect` on Expo web; `focus-return.ts` with the dialog's `onCloseAutoFocus` on Vite web),
 and the Vite dialog, which edits an in-memory record and therefore meets a deleted task at
 completion (`missing`) rather than at load.
+
+## Calendar occurrence edits
+
+NOH-150 moves event edits onto `@personal-os/client-features/calendar`. Genuinely shared: the
+occurrence target and its revision (`calendarOccurrenceTarget`, `calendarEventRevision`: the
+event's `updatedAt` plus every busy block's), the changed-fields-only update
+(`calendarOccurrenceUpdate`), the write classification (`classifyCalendarWriteError`: rejected,
+conflict, gone, landed, partial, uncertain), the conflict reread (`updateCalendarOccurrence`), what the
+form does with the typed draft (`calendarDraftDisposition`), the notice copy
+(`calendarOccurrenceUpdateNotice`) and the return target (`calendarOccurrenceReturn`: the date
+the occurrence now starts on, with it selected, keeping view, follow and weekends). A stale save
+from a second session is refused with 409; both editors keep the typed draft, stop further saves
+and reload the current version only when the person asks (Vite: the toast's **Reload event**;
+Expo: the editor's Recovery row). A change every provider effect applied but nohmi has not recorded
+(`provider_event_updated` with no pending effects) is reported as waiting for the calendar,
+never as saved, and exits to the event's date even without history. A plan that stopped part
+way (pending effects remain) is `partial`: no sync finishes it. Only a definitive refusal
+leaves the draft sendable; an unconfirmed, partial or conflicting save locks it behind a
+reread (Reload, retried until a read succeeds), because the server's provider-effect ledger is
+not an idempotency record and a resent draft could repeat the provider write. Edit rejections
+mark the fields they name beside the inputs, with the one Sonner toast. Vite drag-to-reschedule carries the same revision. Platform-specific: the Vite dialog's
+`useCalendarOccurrenceUpdate` hook and the Expo `useEventWrites` toast machinery, Expo's
+back-or-replace exit, and creation, deletion, restore and busy-block writes, which keep their
+existing per-app flows. A repeating event is one record on both renderers, so its edit applies to
+every occurrence; there is no per-instance exception API, and the Expo browser route no longer
+hands a repeating event to the week grid.
 
 ## Installed task journey
 
@@ -181,7 +214,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | `/today` | Expo Today | Web Today | Compare commitments, card actions and navigation after direct entry and reload on the Expo export. |
 | `/messages`, `/agent-chat` | Expo manager conversation. The shell also supplies its docked presentation. | Web Messages (demo or account conversation) at `/messages`. The workspace wildcard sends `/agent-chat` to Today. | Verify both URLs, back navigation, draft continuity across docked/full-screen chat, and sign-out cleanup. |
 | `/reviews`, `/{calendar,mail,tasks,finances}/decisions` | Expo queues | Demo accounts see demo decisions. Other accounts go to profile settings from `/reviews`, or the workspace with `?review=open` from its queue. | Verify account-specific entry, deep-linked decisions and return after an action. Resolve which release redirects remain supported. |
-| `/calendar` | Expo for day, agenda, or a valid event ID with no view, parsed by the shared Calendar destination: `follow` and `weekends` are kept so the DOM grid and the Expo agenda round-trip the same date, view and event. Bare Calendar, week, month, `review` and unmodeled keys use Web. A recurring occurrence opens in the week grid. | Web Calendar | Compose the DOM grid in Expo (it lives inside `apps/web/src/app.tsx`), then verify the default layout, keyboard navigation and occurrence selection. |
+| `/calendar` | Expo for every valid destination except `review`, parsed by the shared Calendar destination: day and agenda on the iPhone screen, week and month on the DOM grids (`features/calendar/grid.web.tsx`), and bare Calendar on the account's view preference or the viewport. `follow` and `weekends` are kept across views. Grid moves use the shared revision and one Sonner toast with Undo. A repeating event opens in Expo like any other record; edits go through the shared occurrence contract (`@personal-os/client-features/calendar`, NOH-150). `review` and unmodeled keys use Web. | Web Calendar | Export-host acceptance of the grid (keyboard, drag, default layout); then package 32 deletes the web grid. |
 | `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Archived List and Project links (`?archive=list|project`) open read-only. Web takes other shapes, e.g. `?review=open`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` | Expo with no query. A query returns control to Web. | Workspace wildcard redirects to Today for these paths. | Verify direct entry, directory selection and query-bearing links, with an explicit destination for unsupported variants. |
 | `/mail` | Expo supports account(s), mailbox, thread, search up to 200 characters, new compose, unread, and snoozed/sent/starred/drafts views in the combinations accepted by the guard. Desktop layout, reply-compose links and mixed filters such as unread + starred use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |
@@ -190,7 +223,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
 | `/settings`, `/setup`, sign-in and recovery | Web settings, setup and session gates | Same web screens, including the return URL after login | Verify unfinished-account redirects, settings subpages, recovery and return to the requested URL. |
 | Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
-| Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. Generated public document HTML is Vite-owned. Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
+| Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. The public generator writes the documents, landing and skill files into both the Vite build and the Expo export (NOH-159). Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
 
 The [workspace switch](../../apps/web/src/app.tsx), [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
 and four feature guards define dispatch. Each guard has positive and fallback cases alongside it:
@@ -200,6 +233,53 @@ and four feature guards define dispatch. Each guard has positive and fallback ca
 [Finances](../../apps/mobile/src/features/finances/web-route.test.ts).
 Update the affected row and guard cases together. Route parity allows a local fallback to retire.
 Switching the shipping artifact also requires the export acceptance and release cutover below.
+
+### Finance actions (NOH-155)
+
+Finance writes in the shared Expo feature classify each failure by what it proves about the
+durable record (`financeWriteFailure` in
+[`mutations.ts`](../../apps/mobile/src/features/finances/mutations.ts)). One Sonner toast moves
+from loading to that outcome:
+
+| Failure | Proof | Feedback and recovery |
+| --- | --- | --- |
+| 401/403 `revoked` | Nothing written by nohmi | One shared sentence says permission to change finances has ended, and the record is read again. After a bank reconnect, the toast instead says the bank sign-in finished but nohmi couldn't record it, because Link already changed the bank side. |
+| 409 `conflict` | A guard refused; nothing written | A revision conflict (one that reports `currentUpdatedAt`) names the changed record and shows the reread version. Any other conflict, such as reimbursement evidence on the transaction, keeps the server's reason, because a reread alone cannot resolve it. |
+| 404/410 `gone` | The review or record no longer waits | Says it was already resolved or is unavailable. |
+| Other 4xx `rejected` | Nothing written | Appends the server's reason. A retry is a new request. |
+| Timeout, network, 5xx `unknown` | The write may have landed | The control stays locked until a fresh read. Idempotent writes (imports, reconnects, cash flow forms) keep their key, so the server answers a retry once. |
+
+Mixed outcomes stay per record. Bulk categorization tallies records that were applied, sent to
+review, changed elsewhere, not changed or unconfirmed. Only an all-applied batch is a success.
+A double tap sends one request for review decisions, action-review approvals, bulk
+categorization, imports and bank links.
+
+These Finance writes offer no Undo, because none has a faithful client-side inverse:
+
+- A review decision closes its case, and no API reopens one.
+- A recategorization also changes the category's confidence and source. Restoring the name
+  would not undo them.
+- A CSV import cannot be removed as a batch.
+- A bank connection exchanges a one-time token.
+
+Server-prepared review batch corrections (`/v1/finances/review-batch-corrections`) remain the
+only Finance undo, and they stay in the conversation surface.
+
+Provider linking on iPhone is native and has no web handoff. Plaid Link opens in the app. A
+bank's OAuth return arrives on `/plaid/return`, an association-file path. It resumes the open
+SDK session. The app opens no screen and never reads its parameters
+([`links/parse.ts`](../../apps/mobile/src/features/links/parse.ts) `handoffPaths`). The server
+exchange or reconnect verification confirms the outcome.
+
+The browser's Expo renderer has no Plaid module, because `canLinkBank()` is true only on iPhone.
+It offers no connect or reconnect control, and this is the one intentional Finance handoff:
+
+- **Destination:** the **Detailed view** link to `/finances/accounts?layout=expanded`. The
+  Finance guard keeps that address on the compatibility renderer.
+- **Context:** the current path and query, with `layout=expanded` added. Web Finance offers
+  Plaid there, in the add-account dialog and on each account that needs sign-in again.
+- **Return:** the same expanded accounts page, refreshed after the exchange. Removing
+  `layout=expanded` returns to the Expo accounts view with the original `accountSearch`.
 
 ## Local demo
 
@@ -285,28 +365,227 @@ That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP
 to the harness origin. Any other spec can run with the same variable. Specs that branch on
 `renderer !== "vite"` treat the export like Metro.
 
-The host mirrors `deploy/nginx.conf` behind `deploy/mac-mini/gateway.conf`. HTML and
-unknown paths return `index.html` with `Cache-Control: no-cache`. `/assets/`, `/skills/`
-and `/_expo/` files are `public, max-age=31536000, immutable`, and a missing file there is
-a real 404. MIME types come from the nginx 1.29 image, so `.js` is
-`application/javascript` and `.webmanifest`/`.ttf` are `application/octet-stream`. The
-apple-app-site-association file is JSON, `/health/live` is answered locally, and responses
-carry the gateway's `nosniff` and `no-referrer` headers. A spec test asserts these rules.
+The host answers static requests by the delivery contract in
+`apps/web/src/features/public-site/static-output.ts`, which models `deploy/nginx.conf` behind
+`deploy/mac-mini/gateway.conf` (`productionGaps` is empty). Extensionless
+unknown paths return `index.html` with `Cache-Control: no-cache`. A missing path with a file
+extension, a missing `/.well-known/` file, and a missing file under `/assets/`, `/skills/` or
+`/_expo/` is a real 404, never the shell. Files under those three trees are
+`public, max-age=31536000, immutable`. A directory page without its trailing slash gets nginx's
+relative 301 (`/privacy` → `/privacy/`). MIME types come from the nginx 1.29 image plus
+`.webmanifest`, `.md`, `.yaml` and `.ttf`. The apple-app-site-association file is JSON,
+`/health/live` is answered locally, and every response carries `nosniff`, `no-referrer` and
+`Permissions-Policy`. A spec test asserts these rules.
 
 Deliberate differences from production, for the performance and public delivery work:
 
 - `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
   calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
-- Production nginx has no `/_expo/` location. Missing hashed bundles there would return the
-  HTML shell. Add an immutable `try_files $uri =404` location before shipping the export.
-- Every production location sets `add_header`, which replaces the server-level list.
-  `Permissions-Policy` is therefore never sent, and the harness omits it too.
+- The host applies the same contract as production nginx. The release wiring (NOH-164) closed
+  the four former `productionGaps` (no `/_expo/` immutable location, a shell fallback for
+  missing extensioned files, security headers lost to per-location `add_header`, the stock
+  MIME table); `deploy/check-static-output.mjs` fails if the list is ever non-empty again.
 - No TLS, HSTS, compression, ETag or Cloudflare edge. Transfer and timing figures from this
   host are not production figures.
-- The export has no generated public documents (`/privacy/`, `/docs/…`) or agent skill
-  files. Those remain Vite-owned, so public-documentation specs cannot pass on this host yet.
 - The export registers its service worker. Each Playwright test uses a fresh context, so
   no worker or cache carries over between tests.
+
+### Public site in the export
+
+`apps/web/scripts/generate-public-documents.tsx` renders the landing, the public documents and
+the legacy guide redirects without a bundler. Vite runs it with no arguments (documents into
+`apps/web/public`, the landing into `.public-site`). `export:web` runs it twice around the
+service worker step:
+
+1. `--export <dir>` writes the documents linked to the export's own compiled stylesheets, puts
+   the landing and its search metadata from `apps/web/index.html` into the export shell, and
+   copies `skills/nohmi-setup` to `/skills/nohmi-setup/<version>/`.
+2. `--describe <dir>` fails when the association file, robots, sitemap, web manifest or a
+   manifest icon is missing or a file has no owner, then writes `/static-output.json`: each
+   file with its owner, size, digest, type and cache rule; the expected response for every
+   public route; the security headers; and the production gaps.
+
+`pnpm exec tsx e2e/compare-static-output.ts <vite-dist> <expo-dist>` serves both outputs through
+the export host and compares status, type, cache, location and meaningful content route by route,
+then checks the new output against `e2e/fixtures/static-output-responses.json`
+(`--write-fixture` records it). `e2e/public-documentation.spec.ts`, including the guide's phone
+task preview, passes on the export host. On the NOH-159 candidate the only differences are the service
+worker name (`/sw.js` → `/expo-sw.js`) and none in public content; full-page screenshots of
+the landing and all eight documents match pixel for pixel in light and dark at 1280 and 390
+wide. The export now serves Baskervville from `/fonts/baskervville/`, which Metro had left
+pointing into `node_modules`.
+
+### Vite worker handoff and critical precache (NOH-160)
+
+An installed Vite PWA runs a Workbox worker registered as `/sw.js` that answers every navigation
+from its precached `index.html`. Without help, the first Expo release would strand it: the
+browser re-fetches `/sw.js` to check for an update, production nginx answers the missing file
+with the HTML shell (`try_files $uri $uri/ /index.html`, status 200), the script update fails,
+and the tab keeps the old Vite shell indefinitely. `e2e/check-pwa-upgrade.mjs` reproduces that
+stuck shell as its control step.
+
+**Choice: a retiring `/sw.js`.** The export writes `apps/mobile/web-host/retire-vite-worker.js`
+to `/sw.js`. It skips waiting, deletes only `workbox-*` caches, unregisters, then reloads the
+window tabs it controls; their reload reaches the network document, which registers
+`/expo-sw.js`. It has no fetch handler and installs without network work. The alternative, an
+Expo worker served at `/sw.js`, was rejected:
+
+- its install must download the precache, so a failed or interrupted download leaves the Vite
+  worker in charge (the same stuck shell), while the retiring worker cannot fail to install;
+- the Expo worker deliberately waits for tabs to close before activating, which suits
+  Expo-to-Expo updates but would leave open Vite tabs on old code;
+- one script URL for both renderers would couple the Vite rollback and the Expo release to
+  the same file.
+
+The handoff does not depend on old page code: the browser's own update check after each
+navigation installs the retiring worker even if the Vite bundle never runs. A tab with an
+interrupted download keeps the complete Vite shell and retries on its next navigation or load.
+Offline tabs keep the Vite shell and upgrade on the first navigation after reconnecting.
+An Expo page can load beside an open Vite tab (for example through a public document the Vite
+worker does not answer). Registering `/expo-sw.js` there would leave the Expo worker waiting
+behind the Vite worker and point later update checks at `/expo-sw.js`, so the Vite tab would
+never fetch the retiring worker. `apps/mobile/web-host/register-pwa.js` therefore first checks
+the origin's registration: when its active script is `/sw.js`, it registers `/sw.js` (the
+retiring worker, which also replaces a waiting Expo worker), waits for it to activate, which
+reloads every tab it controls, and only then registers `/expo-sw.js`. If that update fails, it
+registers nothing, so the next load retries. The Expo worker also deletes `workbox-*` caches on
+activation, so cleanup holds on every path.
+
+**Domain state survives.** Neither worker touches Web Storage (queued mail sends in
+`send-storage.web.ts`, edit recovery in `app-recovery.tsx`), IndexedDB or any Cache Storage
+entry outside `workbox-*` and earlier `nohmi-expo-shell-*` caches. The rehearsal seeds all
+three and asserts them after the handoff.
+
+**Private responses.** The Expo worker answers only exact, query-free paths in the export's
+file list and never stores documents; navigations are network-only with the offline page as
+the failure fallback. `/v1`, `/mcp`, `/health`, `/.well-known`, public documents and
+`verifyEmail`/`resetPassword` links are not intercepted at all. Unit tests cover API, OAuth
+callback, sign-out, MCP and recovery paths in `cors`, `no-cors` and `navigate` modes.
+
+**Critical precache.** The page registers the worker after `load`, and the worker reads
+content-hashed `/_expo/static/` files with the default HTTP cache mode, so the scripts and styles
+the page has just loaded install without a second download. Unhashed shell files are fetched with
+`cache: "reload"`. The install list is the HTML's scripts and styles plus the offline page, the
+icon it shows, the manifest, the registration script and the tab icons. Fonts, install-only
+icons (512 px, maskable, Apple touch), route chunks and images are cached on first use: the
+offline page uses none of them and no document is served from the cache. Measured on the
+NOH-159 export in Chromium, served with ETags:
+
+| File | Raw bytes | gzip -6 |
+| --- | ---: | ---: |
+| `/_expo/static/js/web/__common-*.js` | 6,538,070 | 1,644,995 |
+| `/_expo/static/js/web/entry-*.js` | 1,121,553 | 295,037 |
+| `/_expo/static/css/styles-*.css` | 397,561 | 67,394 |
+| `/_expo/static/js/web/__expo-metro-runtime-*.js` | 3,751 | 1,554 |
+| `/_expo/static/css/cursor-*.css` | 2,154 | 704 |
+| `/icon-192.png` | 15,004 | 14,931 |
+| `/favicon.ico` | 14,510 | 4,352 |
+| `/favicon-32.png` | 1,282 | 1,305 |
+| `/icon.svg` | 1,585 | 777 |
+| `/offline.html` | 705 | 477 |
+| `/manifest.webmanifest` | 681 | 319 |
+| `/register-pwa.js` | 1,837 | 901 |
+
+| Worker install | Files installed | Network bytes the install fetched |
+| --- | ---: | --- |
+| Before (all 18 files with `cache: "reload"`) | 18 | 8,298,353 raw in 19 full responses (about 2.1 MiB gzip) |
+| After, `/_expo/` served `no-cache` (production today) | 12 | 49,545 raw in 8 full responses plus 5 bodyless 304s |
+| After, `/_expo/` served immutable (the NOH-164 target) | 12 | 49,545 raw in 8 full responses; hashed files come from the HTTP cache |
+
+The page's own first load is unchanged (about 8.4 MB raw). The 8 full worker responses are the
+7 unhashed shell files and one file the claimed page requested on demand. Only Chromium was
+measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
+
+### Release wiring
+
+`pnpm build:web-release --target <e2e|production|local> [--output <dir>] [--env-file <path>]...`
+(`scripts/build-web-release.mjs`) builds the web release candidate from source: the Expo web
+export with only `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL`
+in the bundler environment and `.env` loading off. Only the `e2e` target has defaults (the
+export test host); a production build must set all three variables in its environment, and
+the build fails if any is unset. A production build also needs a full commit SHA
+(`--revision`, `PERSONAL_OS_RELEASE_SHA` or the checkout's `HEAD`); only a non-production
+target, such as the local Compose image, may record the explicit identity `local`. The script
+writes `/release.json` (revision, target, renderer, public configuration and its digest),
+describes the output again so `/static-output.json` lists the stamp, and runs
+`scripts/check-web-release.mjs` with every `--env-file` it was given. The check fails on:
+
+- a stamp without a full revision (or `local` outside production), target or digest, or with
+  a non-`EXPO_PUBLIC_*` key;
+- a value of any non-public key from a `--env-file`, URLs included (a webhook URL is a
+  credential), or a recognizable credential, in any text file. Only `EXPO_PUBLIC_*`,
+  `VITE_*`, `*_ORIGIN(S)` and the listed public origins and OAuth redirect addresses are
+  exempt, along with short values and plain paths;
+- a literal native-only module load (`requireNativeModule("…")`, `requireNativeView("…")`,
+  `getEnforcing("…")`, the Plaid SDK) in a script;
+- a Tauri plugin other than the IPC bridge (`app`, `event`, `image`, `resources`, `webview`,
+  `window`) and `opener`. The shared web UI loads those behind `isTauri()`, and the desktop shell
+  packages this same output, so they belong to its target; anything else is a wrong-platform
+  module.
+
+`node deploy/check-static-output.mjs <output>` serves an output with `deploy/nginx.conf` in the
+production nginx image and checks every file, every contract route and the worker scripts
+(`/sw.js`, `/expo-sw.js`, `/register-pwa.js`: JavaScript, `no-cache`, 404 when absent) for
+status, type, cache rule, redirect, bytes, the security headers and the absence of
+`Clear-Site-Data`. `pnpm test:web-release` covers both checks.
+
+The Dockerfile `web` image serves the stamped export by default (`WEB_OUTPUT=export`); the
+`web-export` stage can be replaced with an existing output through
+`--build-context web-export=<dir>`. `deploy/mac-mini/build.mjs` pins `WEB_OUTPUT=vite` and
+passes the revision, so production keeps the Vite output until the cutover is approved.
+
+CI builds one candidate per run in **Web release candidate** (`--target e2e`, the export test
+host's origin), checks nginx against it, builds the web image from those bytes and confirms the
+image's `/release.json` matches, then uploads it. Browser acceptance needs that job: shard 1 of
+each project runs `release-host-journey` and `public-documentation` on the downloaded
+candidate (`PERSONAL_OS_E2E_EXPORT_DIR`); the rest of the matrix stays on Vite until phase 4
+moves it. **macOS package (Intel, unsigned)** packages the same candidate with
+`tauri build --bundles app --no-sign` on the GitHub-hosted `macos-15-intel` runner (approved by
+Cooper); distribution signing and notarization stay in `release.yml`. It is reported, not yet a
+required context: promote it by adding it to `jobIds` in `.github/scripts/ci-scope.mjs` and the
+ship-it `FULL_SOURCE_JOBS` once it has a green history.
+
+The candidate's bytes carry its public origins, so the e2e candidate and a production build of
+the same revision differ in those values and in the stamp's `target` (`e2e` or `production`);
+`/release.json` records both, with the configuration digest.
+A single build for every target needs origins resolved at runtime instead.
+
+**Windows disposition: deferred.** `release-windows.yml` (manual dispatch, signed NSIS) keeps
+building from the Vite output. It moves to the candidate with the cutover, when it can consume
+the same export as the macOS job; until then no Windows artifact is built from the Expo export
+and the CI desktop matrix still compiles the Windows shell against Vite.
+
+`pnpm test:pwa-upgrade` (`e2e/check-pwa-upgrade.mjs`) arrives with the NOH-160 worker
+retirement (merged alongside).
+
+### Expo-native browser shell (flagged, NOH-140 steps 1–2)
+
+Expo-owned routes still render inside the web shell from `apps/web/src/app.tsx`, which costs every
+Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The replacement
+shell lives in `apps/mobile/src/features/shell` behind `EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`, off by
+default, so production keeps the web host until the fallback loader lands.
+
+- **Entry.** `_layout.web.tsx` decides once per document: with the flag on, outside the Mac app,
+  and when `shellOwns` the dispatched entry (an `owns` route, `/login`, `/forgot-password`, or a
+  `verifyEmail`/`resetPassword` link), it renders `ExpoBrowserShell`; otherwise the web host.
+- **Session gates** (`gate.ts`, `browser-shell.tsx`): a cookie session with the iPhone session's
+  surface (`browser-session.ts`), so features read `useAuth()` unchanged. Sign-in return goes
+  through `signInHref` and `navigationReturnTarget`. Also: verify-email and reset-password
+  screens, account recovery for an unreachable account (and after a failed revalidation on
+  focus), the themed `AppToaster`, the document theme, and the signed-out reset (manager draft,
+  account cache).
+- **Frame** (`shell-frame.tsx`): at 768 px and wider, a rail in iPhone workspace order with
+  Messages and Settings, the workspace's page sidebar (the iPhone dock's pages, the Finance
+  unread count, Mail Decisions once a steward is active), and the iPhone workspace header as the
+  app bar (switching, search, account). Narrower: the iPhone header and page dock.
+- **Renderer context.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or
+  web components with tooltips, get `RendererContext` from `@personal-os/web/expo-host`: a
+  controlled router over Expo's location whose navigations go through Expo Router.
+- **Handoff.** Registration, setup, unfinished accounts and every location `owns` rejects load a
+  new document in the web host (`handoff.ts`). The step 4 loader replaces this.
+
+Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
+and for the flagged shell `PERSONAL_OS_E2E_RENDERER=expo-export EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`.
 
 ## Remaining phases
 
@@ -339,6 +618,7 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
   (19.2) under Vite until the cutover aligns them.
 - A browser Expo export includes the shared installation manifest, content-versioned static assets and an offline page with a retry link. OAuth callbacks and API requests use the network. Metro skips registration and removes an earlier Expo worker on the same origin. The opt-in Tauri build excludes the worker.
 - Run `pnpm --filter @personal-os/mobile export:web` followed by `pnpm test:expo-pwa` to verify installation, offline navigation, reconnection and private API isolation against the local export in Chromium.
+- Run `node e2e/check-pwa-upgrade.mjs` (no build needed) to rehearse the Vite `/sw.js` handoff: stuck-shell control, interrupted handoff, offline and reconnect, preserved Web Storage, IndexedDB and app caches, private API isolation, an interrupted Expo install, and an open Vite tab beside an Expo tab whose Expo worker is already waiting.
 
 ### Local manager host
 

@@ -13,8 +13,10 @@
       "type": "image/png"
     }
   ],
+  "lang": "en",
   "name": "nohmi",
   "orientation": "any",
+  "scope": "/",
   "short_name": "nohmi",
   "start_url": "/today",
   "theme_color": "#18181b"

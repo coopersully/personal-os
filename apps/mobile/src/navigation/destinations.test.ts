@@ -84,10 +84,48 @@ describe("nativeDestination", () => {
     { family: "finances", section: "transactions" } as const,
     { family: "finances", section: "plan" } as const,
     { family: "mail", scope: "all", accounts: [] } as const,
-    { family: "settings", section: "security" } as const,
+    { family: "settings", section: "desktop" } as const,
+    { family: "settings", section: "pet" } as const,
+    { family: "settings", section: "wallpaper" } as const,
     { family: "shell", screen: "setup" } as const,
   ])("has no native screen for %o", (destination) => {
     expect(nativeDestination(destination)).toEqual({ kind: "unsupported" });
+  });
+
+  it.each([
+    ["/settings?page=security", "/settings/security", {}],
+    ["/settings?page=security&subpage=sessions", "/settings/security", {}],
+    ["/settings?section=sessions", "/settings/security", {}],
+    ["/settings?page=security&subpage=workspace-access", "/settings/agents/access", {}],
+    ["/settings?section=agents", "/settings/agents/access", {}],
+    ["/automations", "/settings/agents/access", {}],
+    ["/settings?page=security&subpage=invitations", "/settings/security/invitations", {}],
+    ["/settings?page=connections&subpage=agent-connections", "/settings/agents/connected", {}],
+    ["/settings?section=connections", "/settings/connections", {}],
+    ["/settings?page=profile&subpage=setup", "/settings/profile", {}],
+    ["/settings", "/settings/profile", {}],
+    ["/activity", "/settings/activity", {}],
+    ["/motives", "/settings/goals", {}],
+    ["/settings?page=rituals", "/settings/rituals", {}],
+    ["/settings?section=ritual-data", "/settings/rituals", {}],
+    ["/settings?page=rituals&subpage=ritual-history", "/settings/rituals/history", {}],
+    [
+      "/settings?page=rituals&subpage=ritual-morning",
+      "/settings/rituals/edit",
+      { kind: "morning" },
+    ],
+    ["/settings?page=rituals&subpage=ritual-evening", "/settings/rituals/edit", { kind: "night" }],
+    ["/settings?page=notifications", "/settings/notifications", {}],
+    ["/settings?page=texting", "/settings/texting", {}],
+    ["/settings?page=calendar", "/settings/calendar", {}],
+    ["/settings?page=mail", "/settings/mail", {}],
+    [`/settings?section=mail&reviewRule=${id}`, "/settings/mail/rule", { id }],
+    [`/settings?page=mail&review=mail-rule%3A${id}`, "/settings/mail/rule", { id }],
+  ])("opens the Settings link %s on its native screen", (path, pathname, params) => {
+    expect(nativeDestinationForUrl(`${origin}${path}`, origin)).toEqual({
+      kind: "screen",
+      href: { pathname, params },
+    });
   });
 
   it("rejects links that name no destination", () => {

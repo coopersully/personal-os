@@ -5,22 +5,35 @@
 const { cacheName, files, precache } = self.__NOHMI_EXPORT__;
 const assets = new Set(files);
 const fetchOptions = { credentials: "omit", redirect: "error" };
+// Content-hashed export chunks are read through the HTTP cache: the page registers this worker
+// after `load`, so the scripts and styles it just loaded are installed without a second
+// download. Unhashed shell files (offline page, manifest, icons, fonts) bypass it.
+const hashed = /^\/_expo\/static\//;
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(cacheName)
-      .then((cache) =>
-        cache.addAll(
-          precache.map((path) => new Request(path, { ...fetchOptions, cache: "reload" })),
+    caches.open(cacheName).then((cache) =>
+      cache.addAll(
+        precache.map(
+          (path) =>
+            new Request(path, {
+              ...fetchOptions,
+              cache: hashed.test(path) ? "default" : "reload",
+            }),
         ),
       ),
+    ),
   );
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const name of await caches.keys()) {
-        if (name.startsWith("nohmi-expo-shell-") && name !== cacheName) await caches.delete(name);
+        // Earlier export shells, and the Vite PWA's Workbox caches when this worker replaced it
+        // directly. Other Cache Storage entries and IndexedDB belong to the app, not the shell.
+        const retired =
+          (name.startsWith("nohmi-expo-shell-") && name !== cacheName) ||
+          name.startsWith("workbox-");
+        if (retired) await caches.delete(name);
       }
       await self.clients.claim();
     })(),

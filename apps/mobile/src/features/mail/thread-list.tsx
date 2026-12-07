@@ -1,4 +1,4 @@
-import type { MailThreadSummary } from "@personal-os/domain";
+import { type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -37,13 +37,23 @@ import {
   MAIL_SELECTION_LIMIT,
   type MailScope,
   mergeMailPages,
+  messageTime,
   scopeTarget,
   scopeTitle,
   snoozeTime,
   withMailChanges,
 } from "./logic";
+import { NewSenderCard } from "./new-sender-card";
 import { MailReader } from "./reader";
+import { RecapSheet } from "./recap-sheet";
 import { MailRefreshMark } from "./refresh-mark";
+import {
+  FILED_VIEW,
+  useKeepInInbox,
+  useMailRuleSummary,
+  useMailSenderScreening,
+  useScreenSender,
+} from "./rules";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -69,6 +79,9 @@ export function MailThreadList({
     open: (id: string | null) => void;
     writing: boolean;
     compose: (open: boolean) => void;
+    /** A reply the address asks for (`compose=reply`) in the open conversation. */
+    replying?: boolean;
+    reply?: (open: boolean) => void;
     sender?: string | undefined;
     /** The desktop split view: the list stays beside the reader. */
     split?: boolean;
@@ -110,6 +123,9 @@ export function MailThreadList({
       .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
   const [chosenList, chooseList] = useState<string>();
   const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
+  // The main inbox applies the plain rules; the Filed chip lists what they took out.
+  const ruled = showLists && scope.kind === "inbox";
+  const filedView = ruled && chosenList === FILED_VIEW;
   const emptyFilter = inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
@@ -117,7 +133,13 @@ export function MailThreadList({
     browser?.accountIds ?? inboxFilter,
     !emptyFilter,
     list?.id,
+    ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
   );
+  const ruleSummary = useMailRuleSummary(ruled);
+  const keepInInbox = useKeepInInbox();
+  const screening = useMailSenderScreening(ruled);
+  const screenSender = useScreenSender();
+  const [recapOpen, setRecapOpen] = useState(false);
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
@@ -219,8 +241,22 @@ export function MailThreadList({
   // How many selected conversations an action would change; its control names that number.
   const able = (action: Exclude<BulkAction, "snooze">) =>
     picked.filter((thread) => triage.allows(action, thread)).length;
-  const actions = (thread: MailThreadSummary, onLeave?: () => void) =>
-    triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) });
+  const actions = (thread: MailThreadSummary, onLeave?: () => void) => [
+    ...(filedView
+      ? [
+          {
+            id: "keep",
+            label: "Move to inbox",
+            icon: "inbox" as const,
+            onPress: () => {
+              onLeave?.();
+              void keepInInbox(thread);
+            },
+          },
+        ]
+      : []),
+    ...triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) }),
+  ];
   const sheet = snoozing && (
     <SnoozeSheet
       count={snoozing === "selection" ? picked.length : 1}
@@ -323,7 +359,7 @@ export function MailThreadList({
               ? [
                   {
                     id: "summary",
-                    label: installed ? "Show summary" : "Set up inbox upkeep",
+                    label: installed ? "Show summary" : "Add an agent",
                     icon: "history" as const,
 
                     onPress: openStatus,
@@ -402,7 +438,8 @@ export function MailThreadList({
           {!selecting && (
             <MailListFilters
               lists={lists}
-              selected={list?.id}
+              filed={ruled}
+              selected={filedView ? FILED_VIEW : list?.id}
               choose={(id) => {
                 chooseList(id);
                 setSelected([]);
@@ -443,6 +480,46 @@ export function MailThreadList({
                 />
               )}
               {!showLists && heading}
+              {ruled && !list && !filedView && !query && ruleSummary.data && (
+                // With anything handled today, the line opens the recap of it.
+                <Pressable
+                  accessibilityRole={ruleSummary.data.handledToday ? "button" : "summary"}
+                  accessibilityHint={
+                    ruleSummary.data.handledToday
+                      ? "Shows what was handled for you today"
+                      : undefined
+                  }
+                  disabled={!ruleSummary.data.handledToday}
+                  onPress={() => setRecapOpen(true)}
+                  style={{ marginTop: spacing.xs }}
+                >
+                  <Text style={{ color: t.secondary, fontSize: 13 }}>
+                    {mailRuleSummaryLine(
+                      ruleSummary.data,
+                      ruleSummary.data.checkedAt
+                        ? messageTime(ruleSummary.data.checkedAt)
+                        : undefined,
+                    )}
+                  </Text>
+                </Pressable>
+              )}
+              {ruled &&
+                !list &&
+                !filedView &&
+                !query &&
+                !selecting &&
+                screening.data?.next &&
+                !screenSender.busy(screening.data.next.address) && (
+                  <NewSenderCard
+                    key={screening.data.next.address}
+                    sender={screening.data.next}
+                    pending={screening.data.pending}
+                    answer={(decision) => {
+                      const address = screening.data?.next?.address;
+                      if (address) void screenSender(address, decision);
+                    }}
+                  />
+                )}
               {!list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
@@ -666,12 +743,24 @@ export function MailThreadList({
           }}
           actions={actions(open, () => setOpen(null))}
           compose
+          {...(browser?.reply
+            ? { replying: { open: !!browser.replying, set: browser.reply } }
+            : {})}
           inline={!!browser}
           sheet={sheet}
           close={() => setOpen(null)}
         />
       )}
       {!open && sheet}
+      {recapOpen && (
+        <RecapSheet
+          close={() => setRecapOpen(false)}
+          open={(threadId) => {
+            setRecapOpen(false);
+            void reader.current(threadId).then((thread) => thread && setOpen(thread));
+          }}
+        />
+      )}
       {writing && sender && (
         <MailComposer start={newStart(sender)} close={() => setWriting(false)} />
       )}

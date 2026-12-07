@@ -14,8 +14,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { MailComposer } from "./composer";
+import { leaveConversation } from "./composer-guard";
 import { newStart } from "./draft-logic";
 import { forgetUnconfirmedSends, useDraftWrites } from "./drafts";
+import { MailReader } from "./reader";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -45,6 +47,15 @@ const h = vi.hoisted(() => ({
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("react-native", async () => import("../../../test/native"));
+let requests = 0;
+const requestId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+let identityFails = false;
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => {
+    if (identityFails) throw new Error("No random source");
+    return requestId(++requests);
+  },
+}));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -163,6 +174,8 @@ const offline = () => new TypeError("Network request failed");
 let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  requests = 0;
+  identityFails = false;
   forgetUnconfirmedSends();
   h.store.clear();
   h.storeFails = false;
@@ -266,6 +279,8 @@ it("saves a new message as a draft with one toast and no inline result", async (
     subject: "Thursday",
     body: "See you at ten.",
     threadId: null,
+    // Every create carries an identity, so a retry can never make a second draft.
+    clientRequestId: requestId(1),
   });
   expect(h.toast.success).not.toHaveBeenCalled();
 
@@ -343,21 +358,66 @@ it("edits a draft an agent prepared against the revision it opened with", async 
   noInlineResult();
 });
 
-it("keeps what was typed when the draft changed somewhere else", async () => {
+it("keeps what was typed when the draft changed on another device, and saves it only when asked", async () => {
+  // The browser opens the revision the iPhone saved; the iPhone then saves again.
+  const newer = draft({ body: "Edited on the iPhone", updatedAt: "2026-11-16T10:07:00.000Z" });
   h.update.mockRejectedValueOnce(fault(409));
-  h.drafts.mockResolvedValue([draft({ body: "Edited on the web", updatedAt: "later" })]);
+  h.drafts.mockResolvedValue([draft()]);
   await openDraft();
+  h.drafts.mockResolvedValue([newer]);
   type("Message", "Edited here");
   press("Save draft");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "This draft changed somewhere else. Close it and open it again to continue.",
+      "This draft changed on another device. Your text is kept; save again to replace that version.",
       { id: "toast-1" },
     ),
   );
   expect(field("Message").value).toBe("Edited here");
   expect(h.update).toHaveBeenCalledTimes(1);
   noInlineResult();
+
+  // What is typed still differs from the newer revision, so closing asks first.
+  h.confirm.mockImplementationOnce(() => {});
+  press("Cancel");
+  expect(h.confirm).toHaveBeenCalledWith(
+    "Discard changes?",
+    "What you typed since the last save will be lost.",
+    expect.any(Function),
+    true,
+  );
+  expect(field("Message").value).toBe("Edited here");
+
+  // Saving again is the decision to replace it, made against the revision just read.
+  h.update.mockResolvedValueOnce({
+    ...newer,
+    body: "Edited here",
+    updatedAt: "2026-11-16T10:08:00.000Z",
+  });
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.update).toHaveBeenLastCalledWith(
+    "draft-1",
+    expect.objectContaining({ body: "Edited here", expectedUpdatedAt: newer.updatedAt }),
+  );
+});
+
+it("shows a draft that was sent from another device instead of saving over it", async () => {
+  h.update.mockRejectedValueOnce(fault(409));
+  await openDraft();
+  h.drafts.mockResolvedValue([
+    draft({ sendStatus: "sending", sendClaimedAt: "2026-11-16T10:06:00.000Z" }),
+  ]);
+  type("Message", "Edited here");
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
+      "This draft was sent or is being sent from another device.",
+      { id: "toast-1" },
+    ),
+  );
+  expect(composer()).toBeNull();
+  expect(screen.getByText("This message is being sent.")).toBeTruthy();
 });
 
 it.each([
@@ -402,10 +462,9 @@ it("says a draft is gone when it was deleted elsewhere", async () => {
   );
 });
 
-it("does not create a second draft after a create the API never confirmed", async () => {
-  const first = draft({ id: "landed", subject: "Hello", body: "", to: [] });
+it("replays an unconfirmed create with its identity, so the API returns the draft it made", async () => {
+  const landed = draft({ id: "landed", subject: "Hello", body: "", to: [] });
   h.create.mockRejectedValueOnce(offline());
-  h.drafts.mockResolvedValue([]);
   render(wrap(<InboxRoute />));
   fireEvent.click(await screen.findByRole("button", { name: "New message" }));
   type("Subject", "Hello");
@@ -417,127 +476,99 @@ it("does not create a second draft after a create the API never confirmed", asyn
     ),
   );
 
-  // The drafts cannot be read: nothing is written.
-  h.drafts.mockRejectedValueOnce(offline());
+  // Still unreachable: the same identity is kept for the next try.
+  h.create.mockRejectedValueOnce(offline());
   press("Save draft");
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenLastCalledWith(
-      "Couldn’t check your drafts, so nothing was saved. Try again.",
-      { id: "toast-1" },
-    ),
-  );
-  expect(h.create).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(h.create).toHaveBeenCalledTimes(2));
+  // The API now answers the replay with the draft the first create made.
+  h.create.mockResolvedValueOnce(landed);
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.create.mock.calls.map(([input]) => input.clientRequestId)).toEqual([
+    requestId(1),
+    requestId(1),
+    requestId(1),
+  ]);
+  // No draft list is read to guess which draft it was, and nothing is updated.
+  expect(h.drafts).not.toHaveBeenCalled();
+  expect(h.update).not.toHaveBeenCalled();
 
-  // A new draft now holds this text. Nothing says whether the interrupted create made it,
-  // so it is neither adopted nor copied, and the person is sent to Drafts.
-  h.drafts.mockResolvedValue([first]);
+  // The composer now edits that draft.
+  h.update.mockResolvedValueOnce({ ...landed, body: "More" });
+  type("Message", "More");
   press("Save draft");
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenLastCalledWith(
-      "A draft with this text is already in Drafts. Open it there to continue.",
-      { id: "toast-1" },
-    ),
-  );
-  // Editing after that unchanged retry makes a new draft; the matching one is never updated.
-  h.create.mockResolvedValueOnce({ ...first, id: "second", body: "More" });
+  await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
+  expect(h.update.mock.calls[0]?.[0]).toBe("landed");
+  expect(h.create).toHaveBeenCalledTimes(3);
+});
+
+it("settles an unconfirmed create before saving text typed since", async () => {
+  const landed = draft({
+    id: "landed",
+    subject: "Hello",
+    body: "",
+    to: [],
+    updatedAt: "2026-11-16T10:01:00.000Z",
+  });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(landed);
+  h.update.mockResolvedValueOnce({ ...landed, body: "More" });
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+
   type("Message", "More");
   press("Save draft");
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
-  expect(h.create).toHaveBeenCalledTimes(2);
-  expect(h.update).not.toHaveBeenCalled();
+  // The replay carries the earlier text, which the API recognizes; the new text goes onto it.
+  expect(h.create.mock.calls[1]?.[0]).toMatchObject({
+    subject: "Hello",
+    body: "",
+    clientRequestId: requestId(1),
+  });
+  expect(h.update).toHaveBeenCalledExactlyOnceWith(
+    "landed",
+    expect.objectContaining({ body: "More", expectedUpdatedAt: landed.updatedAt }),
+  );
   expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Draft saved", { id: "toast-1" });
 });
 
-it("never writes over a draft that appeared while a create was unconfirmed", async () => {
-  // The create never landed. Meanwhile an agent wrote a draft with the same text.
-  h.drafts.mockResolvedValueOnce([draft()]);
-  h.create.mockRejectedValueOnce(offline());
-  render(wrap(<InboxRoute />));
-  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
-  type("Subject", "Hello");
-  press("Save draft");
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
-
-  const agents = draft({ id: "agents", subject: "Hello", body: "", to: [] });
-  h.drafts.mockResolvedValue([draft(), agents]);
-  h.create.mockResolvedValueOnce(draft({ id: "mine", subject: "Hello", body: "More", to: [] }));
-  type("Message", "More");
-  press("Save draft");
-  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
-  // The changed text is a new draft; nothing can tell the agent's draft from the person's.
-  expect(h.create).toHaveBeenCalledTimes(2);
-  expect(h.create.mock.calls[1]?.[0]).toMatchObject({ subject: "Hello", body: "More" });
-  expect(h.update).not.toHaveBeenCalled();
-});
-
-it("creates again after an unconfirmed create that left no draft", async () => {
-  const first = draft({ id: "landed", subject: "Hello", body: "", to: [] });
-  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(first);
-  h.drafts.mockResolvedValue([]);
-  render(wrap(<InboxRoute />));
-  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
-  type("Subject", "Hello");
-  press("Save draft");
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
-  press("Save draft");
-  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
-  expect(h.create).toHaveBeenCalledTimes(2);
-  expect(h.update).not.toHaveBeenCalled();
-});
-
-it("says a refused create was not saved", async () => {
-  h.create.mockRejectedValueOnce(fault(400));
+it.each([
+  ["refused", () => fault(400), "Couldn’t save the draft. Check the recipients and try again."],
+  [
+    "a reused identity",
+    () => fault(409, { reason: "create_identity_reused" }),
+    "Couldn’t confirm which draft this is. Copy your text, then open Drafts.",
+  ],
+])("says a %s create was not saved and starts a new identity", async (_name, error, text) => {
+  h.create.mockRejectedValueOnce(error());
   render(wrap(<InboxRoute />));
   fireEvent.click(await screen.findByRole("button", { name: "New message" }));
   type("Subject", "Hello");
   press("Save draft");
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t save the draft. Check the recipients and try again.",
-      { id: "toast-1" },
-    ),
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "toast-1" }),
   );
-  // Nothing landed, so the next save creates again rather than looking for a draft to adopt.
-  h.drafts.mockResolvedValue([draft({ subject: "Hello", body: "", to: [] })]);
+  expect(field("Subject").value).toBe("Hello");
+  // Nothing landed, so the next save is a new create.
   h.create.mockResolvedValueOnce(draft());
   press("Save draft");
   await waitFor(() => expect(h.create).toHaveBeenCalledTimes(2));
+  expect(h.create.mock.calls[1]?.[0].clientRequestId).toBe(requestId(2));
   expect(h.update).not.toHaveBeenCalled();
 });
 
-it("writes no new draft when the existing drafts cannot be read first", async () => {
-  h.drafts.mockRejectedValue(offline());
-  render(wrap(<InboxRoute />));
-  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
-  type("Subject", "Hello");
-  press("Save draft");
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t check your drafts, so nothing was saved. Try again.",
-      { id: "toast-1" },
-    ),
-  );
-  expect(h.create).not.toHaveBeenCalled();
-});
-
-it("never takes over an older draft that holds the same text", async () => {
+it("never takes over a draft that already holds the same text", async () => {
   // An agent's draft already says exactly what this new message says.
-  const older = draft({ id: "older", subject: "Hello", body: "", to: [] });
-  h.drafts.mockResolvedValue([older]);
-  h.create.mockRejectedValueOnce(offline());
+  h.drafts.mockResolvedValue([draft({ id: "older", subject: "Hello", body: "", to: [] })]);
+  h.create.mockResolvedValueOnce(draft({ id: "new", subject: "Hello", body: "", to: [] }));
   render(wrap(<InboxRoute />));
   fireEvent.click(await screen.findByRole("button", { name: "New message" }));
   type("Subject", "Hello");
-  press("Save draft");
-  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
-
-  // The interrupted create never landed. The changed text becomes a new draft; the older
-  // draft is neither adopted nor overwritten.
-  h.create.mockResolvedValueOnce(draft({ id: "new", subject: "Hello", body: "More", to: [] }));
-  type("Message", "More");
   press("Save draft");
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
-  expect(h.create).toHaveBeenCalledTimes(2);
+  expect(h.create).toHaveBeenCalledTimes(1);
   expect(h.update).not.toHaveBeenCalled();
 });
 
@@ -1568,4 +1599,318 @@ it("suggests distinct recipients from the current account's cached conversations
   } finally {
     Platform.OS = platform;
   }
+});
+
+it("reopens in the browser the revision saved on the iPhone, and saves against it", async () => {
+  const platform = Platform.OS;
+  const saved = draft({
+    id: "phone",
+    subject: "Offsite",
+    body: "Written on the iPhone.",
+    updatedAt: "2026-11-16T10:03:00.000Z",
+  });
+  Platform.OS = "ios";
+  try {
+    h.create.mockResolvedValueOnce(saved);
+    render(wrap(<MailComposer start={newStart("personal")} close={vi.fn()} />));
+    await screen.findByText("me@example.test");
+    type("To", "maya@example.test");
+    type("Subject", "Offsite");
+    type("Message", "Written on the iPhone.");
+    // A new message's only draft option is to save it.
+    press("Save draft");
+    await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+    expect(h.create.mock.calls[0]?.[0]).toMatchObject({
+      subject: "Offsite",
+      clientRequestId: requestId(1),
+    });
+  } finally {
+    Platform.OS = platform;
+  }
+  cleanup();
+
+  // The browser lists the saved draft and opens that revision, not a copy of the form.
+  h.drafts.mockResolvedValue([saved]);
+  await openDraft(/Offsite/);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(field("Message").value).toBe("Written on the iPhone.");
+  h.update.mockResolvedValueOnce({ ...saved, body: "Finished in the browser." });
+  type("Message", "Finished in the browser.");
+  press("Save draft");
+  await waitFor(() => expect(h.update).toHaveBeenCalledTimes(1));
+  expect(h.update).toHaveBeenCalledWith(
+    "phone",
+    expect.objectContaining({
+      body: "Finished in the browser.",
+      expectedUpdatedAt: saved.updatedAt,
+    }),
+  );
+  expect(h.create).toHaveBeenCalledTimes(1);
+});
+
+it("opens the reply the address asks for once, and clears the address when it closes", async () => {
+  const set = vi.fn();
+  const view = render(
+    wrap(
+      <MailReader
+        thread={thread}
+        compose
+        inline
+        replying={{ open: true, set }}
+        onViewed={vi.fn()}
+        close={vi.fn()}
+      />,
+    ),
+  );
+  // The reply waits for the conversation and the person's own address.
+  await waitFor(() => expect(composer()).toBeTruthy());
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(field("To").value).toBe("Maya Chen <maya@example.test>");
+  expect(field("Subject").value).toBe("Re: Board packet");
+  fireEvent.click(screen.getAllByRole("button", { name: "Close" }).at(-1) as HTMLElement);
+  expect(composer()).toBeNull();
+  expect(set).toHaveBeenCalledExactlyOnceWith(false);
+
+  // While the address still asks for it, a closed reply is not opened again.
+  view.rerender(
+    wrap(
+      <MailReader
+        thread={thread}
+        compose
+        inline
+        replying={{ open: true, set }}
+        onViewed={vi.fn()}
+        close={vi.fn()}
+      />,
+    ),
+  );
+  expect(composer()).toBeNull();
+  // With the address cleared, Reply asks the address again rather than opening on its own.
+  view.rerender(
+    wrap(
+      <MailReader
+        thread={thread}
+        compose
+        inline
+        replying={{ open: false, set }}
+        onViewed={vi.fn()}
+        close={vi.fn()}
+      />,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Conversation actions" }));
+  press("Reply");
+  expect(set).toHaveBeenLastCalledWith(true);
+  expect(composer()).toBeNull();
+});
+
+it("sends no create when it cannot give the draft an identity", async () => {
+  identityFails = true;
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledExactlyOnceWith("Couldn’t save the draft. Try again.", {
+      id: "toast-1",
+    }),
+  );
+  expect(h.create).not.toHaveBeenCalled();
+  identityFails = false;
+  h.create.mockResolvedValueOnce(draft({ subject: "Hello" }));
+  press("Save draft");
+  await waitFor(() => expect(h.create).toHaveBeenCalledTimes(1));
+  expect(h.create.mock.calls[0]?.[0].clientRequestId).toBe(requestId(1));
+});
+
+it("writes nothing over an unconfirmed save while its draft cannot be read", async () => {
+  h.update.mockRejectedValueOnce(offline());
+  await openDraft();
+  h.drafts.mockRejectedValueOnce(offline());
+  type("Message", "Edited here");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+
+  h.drafts.mockRejectedValueOnce(offline());
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      "Couldn’t check your draft, so nothing was saved. Try again.",
+      { id: "toast-1" },
+    ),
+  );
+  expect(h.update).toHaveBeenCalledTimes(1);
+  expect(field("Message").value).toBe("Edited here");
+});
+
+it("keeps editing the settled create when saving newer text onto it fails, so no second draft is made", async () => {
+  const landed = draft({ id: "landed", subject: "Hello", body: "", to: [] });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(landed);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+
+  // The replay settles the draft, but saving the newer text and reading it back both fail.
+  h.update.mockRejectedValueOnce(offline());
+  h.drafts.mockRejectedValueOnce(offline());
+  type("Message", "More");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
+  expect(h.create).toHaveBeenCalledTimes(2);
+
+  // The next save continues that draft: it reads it back by id and updates it, never creates.
+  h.drafts.mockResolvedValue([landed]);
+  h.update.mockResolvedValueOnce({ ...landed, body: "More" });
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.create).toHaveBeenCalledTimes(2);
+  expect(h.update).toHaveBeenLastCalledWith(
+    "landed",
+    expect.objectContaining({ body: "More", expectedUpdatedAt: landed.updatedAt }),
+  );
+});
+
+it("treats a replayed create that another device has since changed as a conflict", async () => {
+  // The first create landed; before this device heard back, another device edited the draft.
+  const edited = draft({
+    id: "landed",
+    subject: "Hello",
+    body: "Edited on the web",
+    to: [],
+    updatedAt: "2026-11-16T10:09:00.000Z",
+  });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(edited);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+
+  type("Message", "Mine");
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      "This draft changed on another device. Your text is kept; save again to replace that version.",
+      { id: "toast-1" },
+    ),
+  );
+  // Nothing was written over a revision this device never saw, and the typed text stays.
+  expect(h.update).not.toHaveBeenCalled();
+  expect(field("Message").value).toBe("Mine");
+
+  // Saving again is the decision to replace it, against the revision just read.
+  h.update.mockResolvedValueOnce({ ...edited, body: "Mine" });
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.update).toHaveBeenCalledExactlyOnceWith(
+    "landed",
+    expect.objectContaining({ body: "Mine", expectedUpdatedAt: edited.updatedAt }),
+  );
+  expect(h.create).toHaveBeenCalledTimes(2);
+});
+
+it("shows a replayed create that was sent from another device instead of saving over it", async () => {
+  const sent = draft({ id: "landed", subject: "Hello", body: "", to: [], sendStatus: "sending" });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(sent);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  press("Save draft");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith(
+      "This draft was sent or is being sent from another device.",
+      { id: "toast-1" },
+    ),
+  );
+  expect(h.update).not.toHaveBeenCalled();
+  expect(screen.getByText("This message is being sent.")).toBeTruthy();
+});
+
+const replyReader = (open: boolean, set = vi.fn()) => (
+  <MailReader
+    thread={thread}
+    compose
+    inline
+    replying={{ open, set }}
+    onViewed={vi.fn()}
+    close={vi.fn()}
+  />
+);
+
+it("asks before leaving a conversation that holds an unsaved reply", async () => {
+  h.confirm.mockImplementationOnce(() => {});
+  render(wrap(replyReader(true)));
+  await waitFor(() => expect(composer()).toBeTruthy());
+  const proceed = vi.fn();
+  // A clean reply lets the move happen at once.
+  leaveConversation(proceed);
+  expect(proceed).toHaveBeenCalledTimes(1);
+  expect(h.confirm).not.toHaveBeenCalled();
+
+  type("Message", "Half a thought");
+  leaveConversation(proceed);
+  expect(h.confirm).toHaveBeenCalledExactlyOnceWith(
+    "Discard changes?",
+    "What you typed since the last save will be lost.",
+    expect.any(Function),
+    true,
+  );
+  // Declined: nothing moves and the text stays.
+  expect(proceed).toHaveBeenCalledTimes(1);
+  expect(field("Message").value).toBe("Half a thought");
+  leaveConversation(proceed);
+  expect(proceed).toHaveBeenCalledTimes(2);
+});
+
+it("closes a reply the address opened when the address stops asking, through its guard", async () => {
+  h.confirm.mockImplementationOnce(() => {});
+  const view = render(wrap(replyReader(true)));
+  await waitFor(() => expect(composer()).toBeTruthy());
+  type("Message", "Half a thought");
+  // Browser Back drops `compose=reply`: unsaved text is confirmed first, and declining keeps it.
+  view.rerender(wrap(replyReader(false)));
+  expect(h.confirm).toHaveBeenCalledTimes(1);
+  expect(field("Message").value).toBe("Half a thought");
+
+  // Asked again, the same reply stays with its text; this time the person discards it.
+  view.rerender(wrap(replyReader(true)));
+  expect(field("Message").value).toBe("Half a thought");
+  view.rerender(wrap(replyReader(false)));
+  expect(h.confirm).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(composer()).toBeNull());
+
+  // A clean reply the address opened closes at once.
+  view.rerender(wrap(replyReader(true)));
+  await waitFor(() => expect(composer()).toBeTruthy());
+  view.rerender(wrap(replyReader(false)));
+  await waitFor(() => expect(composer()).toBeNull());
+  expect(h.confirm).toHaveBeenCalledTimes(2);
+});
+
+it("leaves a forward opened in the conversation open when the address has no reply", async () => {
+  const view = render(wrap(replyReader(false)));
+  await screen.findByText("Please review before Thursday.");
+  fireEvent.click(screen.getByRole("button", { name: "Conversation actions" }));
+  press("Forward");
+  expect(field("Subject").value).toBe("Fwd: Board packet");
+  view.rerender(wrap(replyReader(false)));
+  expect(composer()).toBeTruthy();
+});
+
+it("takes a replayed create that another device already changed to the typed text as saved", async () => {
+  const same = draft({ id: "landed", subject: "Hello", body: "Mine", to: [] });
+  h.create.mockRejectedValueOnce(offline()).mockResolvedValueOnce(same);
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  type("Subject", "Hello");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  type("Message", "Mine");
+  press("Save draft");
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
+  expect(h.update).not.toHaveBeenCalled();
 });

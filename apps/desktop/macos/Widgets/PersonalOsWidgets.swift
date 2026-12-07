@@ -346,9 +346,156 @@ struct GlanceWidget: Widget {
     ).supportedFamilies([.systemMedium, .systemLarge])
   }
 }
+struct CalendarNowEntry: TimelineEntry {
+  let date: Date
+  let snapshot: NativeSnapshot?
+  var stale: Bool {
+    snapshot?.stale != false
+      || date.timeIntervalSince(parseDate(snapshot?.generatedAt) ?? .distantPast) > 900
+  }
+}
+struct CalendarNowProvider: TimelineProvider {
+  func placeholder(in context: Context) -> CalendarNowEntry {
+    CalendarNowEntry(date: Date(), snapshot: nil)
+  }
+  func getSnapshot(in context: Context, completion: @escaping (CalendarNowEntry) -> Void) {
+    completion(CalendarNowEntry(date: Date(), snapshot: SharedSnapshotStore.read()))
+  }
+  // One entry per event boundary for the rest of today; countdowns tick between them.
+  func getTimeline(in context: Context, completion: @escaping (Timeline<CalendarNowEntry>) -> Void)
+  {
+    let now = Date()
+    let s = SharedSnapshotStore.read()
+    var dates = [now]
+    if let s {
+      let midnight =
+        s.calendar.date(byAdding: .day, value: 1, to: s.calendar.startOfDay(for: now))
+        ?? now.addingTimeInterval(86400)
+      dates += (s.calendarToday?.boundaries(after: now) ?? []).filter { $0 < midnight }
+      dates.append(midnight)
+    }
+    completion(
+      Timeline(
+        entries: Array(Set(dates)).sorted().prefix(60).map {
+          CalendarNowEntry(date: $0, snapshot: s)
+        }, policy: .after(now.addingTimeInterval(900))))
+  }
+}
+struct CalendarNowView: View {
+  let entry: CalendarNowEntry
+  @Environment(\.widgetFamily) private var family
+  private func time(_ raw: String) -> String {
+    parseDate(raw)?.formatted(date: .omitted, time: .shortened) ?? ""
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if let s = entry.snapshot {
+        if let today = s.calendarToday {
+          content(today.at(entry.date), snapshot: s)
+        } else {
+          Text("calendar").font(.caption.weight(.semibold))
+            .foregroundStyle(DesignTokens.Role.workspaceCalendar)
+          Text("can't read your calendar").font(.callout).foregroundStyle(.secondary)
+          Spacer(minLength: 0)
+          Link("open nohmi", destination: widgetRoute("/calendar")).font(.caption)
+        }
+      } else {
+        Text("calendar").font(.caption.weight(.semibold))
+          .foregroundStyle(DesignTokens.Role.workspaceCalendar)
+        Text("Sign in to see your day").font(.callout).foregroundStyle(.secondary)
+        Spacer(minLength: 0)
+        Link("open nohmi", destination: widgetRoute("/calendar")).font(.caption)
+      }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .containerBackground(.background, for: .widget).widgetURL(widgetRoute("/calendar"))
+  }
+  @ViewBuilder func content(_ m: CalendarNow.Moment, snapshot s: NativeSnapshot) -> some View {
+    if let next = m.next {
+      headline(next, label: "next", snapshot: s)
+    } else if let current = m.now.last {
+      headline(current, label: "now", snapshot: s)
+    } else {
+      Text("calendar").font(.caption.weight(.semibold))
+        .foregroundStyle(DesignTokens.Role.workspaceCalendar)
+      Text("nothing left today").font(.callout).foregroundStyle(.secondary)
+    }
+    if family == .systemMedium {
+      ForEach(Array(m.rows.prefix(m.flag == nil ? 3 : 2))) { row in
+        switch row {
+        case .event(let e):
+          HStack(spacing: 6) {
+            Text(time(e.startsAt)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+              .frame(width: 58, alignment: .leading)
+            Text(e.title).font(.caption).lineLimit(1)
+          }
+        case .free(let until, let minutes):
+          Text(
+            "\(durationText(minutes: minutes)) free until \(until.formatted(date: .omitted, time: .shortened))"
+          ).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+    }
+    Spacer(minLength: 0)
+    if family == .systemMedium, let flag = m.flag {
+      switch flag {
+      case .noMealRoom(let meal):
+        Text("no room for \(meal)").font(.caption2.weight(.medium))
+          .foregroundStyle(DesignTokens.TaskRow.statusOverdue)
+      case .noBreak(let minutes, let until):
+        Text(
+          "\(durationText(minutes: minutes)) with no break, until \(until.formatted(date: .omitted, time: .shortened))"
+        ).font(.caption2.weight(.medium)).foregroundStyle(DesignTokens.TaskRow.statusOverdue)
+          .lineLimit(1)
+      }
+    }
+    if entry.stale {
+      Text("may be outdated").font(.caption2).foregroundStyle(.secondary)
+    }
+  }
+  @ViewBuilder func headline(_ e: CalendarNow.Event, label: String, snapshot s: NativeSnapshot)
+    -> some View
+  {
+    let start = e.start ?? entry.date
+    let end = e.end ?? entry.date
+    HStack(alignment: .firstTextBaseline) {
+      Text(label).font(.caption.weight(.semibold))
+        .foregroundStyle(DesignTokens.Role.workspaceCalendar)
+      Spacer(minLength: 4)
+      // A system timer keeps counting without a timeline refresh.
+      Group {
+        if label == "next" {
+          Text("in ") + Text(timerInterval: entry.date...max(start, entry.date), countsDown: true)
+        } else {
+          Text("ends in ")
+            + Text(timerInterval: entry.date...max(end, entry.date), countsDown: true)
+        }
+      }.font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+    }
+    Text(e.title).font(.headline).lineLimit(family == .systemSmall ? 2 : 1)
+    HStack(spacing: 8) {
+      Text("\(time(e.startsAt)) – \(time(e.endsAt))").font(.caption).foregroundStyle(.secondary)
+      if let url = validMeetingURL(e.joinUrl) {
+        Link(destination: widgetMeetingRoute(url, snapshot: s)) {
+          Text("join").font(.caption.weight(.semibold))
+            .foregroundStyle(DesignTokens.Role.workspaceCalendar)
+        }
+      }
+    }
+  }
+}
+struct CalendarNowWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "app.personal-os.desktop.calendar", provider: CalendarNowProvider()) {
+      CalendarNowView(entry: $0)
+    }.configurationDisplayName("Calendar now").description(
+      "Your next event, free time and the rest of today."
+    ).supportedFamilies([.systemSmall, .systemMedium])
+  }
+}
 @main struct PersonalOsWidgets: WidgetBundle {
   var body: some Widget {
     TasksWidget()
     GlanceWidget()
+    CalendarNowWidget()
   }
 }

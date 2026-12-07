@@ -1,0 +1,102 @@
+import XCTest
+
+@testable import PersonalOsNative
+
+final class CalendarNowTests: XCTestCase {
+  func event(_ id: String, _ start: String, _ end: String, join: String? = nil) -> CalendarNow.Event {
+    CalendarNow.Event(
+      id: id, title: id, startsAt: "2026-12-07T\(start):00Z", endsAt: "2026-12-07T\(end):00Z",
+      joinUrl: join)
+  }
+  func at(_ time: String) -> Date { parseDate("2026-12-07T\(time):00Z")! }
+  func today(
+    meals: [CalendarNow.Meal] = [], overload: CalendarNow.Span? = nil
+  ) -> CalendarNow {
+    CalendarNow(
+      generatedAt: "2026-12-07T15:00:00Z", timeZone: "UTC", date: "2026-12-07",
+      next: event("standup", "15:30", "16:00", join: "https://meet.example.com/x"),
+      happeningNow: [event("focus", "14:30", "15:15")],
+      later: [event("review", "19:00", "20:00")],
+      freeBlocks: [
+        CalendarNow.Span(startsAt: "2026-12-07T15:15:00Z", endsAt: "2026-12-07T15:30:00Z", minutes: 15),
+        CalendarNow.Span(startsAt: "2026-12-07T16:00:00Z", endsAt: "2026-12-07T19:00:00Z", minutes: 180),
+        CalendarNow.Span(startsAt: "2026-12-07T20:00:00Z", endsAt: "2026-12-07T22:00:00Z", minutes: 120),
+      ], meals: meals, overload: overload, nothingLeft: false)
+  }
+
+  func testShowsTheApisNextThenTheRestOfTodayWithFreeBlocks() {
+    let m = today().at(at("15:00"))
+    XCTAssertEqual(m.now.map(\.id), ["focus"])
+    XCTAssertEqual(m.next?.id, "standup")
+    XCTAssertEqual(m.next?.joinUrl, "https://meet.example.com/x")
+    // The gap before the next event is the countdown, not a row.
+    XCTAssertEqual(
+      m.rows,
+      [
+        .free(until: at("19:00"), minutes: 180), .event(event("review", "19:00", "20:00")),
+        .free(until: at("22:00"), minutes: 120),
+      ])
+    XCTAssertNil(m.flag)
+  }
+
+  func testLaterEntriesMoveOnWithoutARefresh() {
+    let during = today().at(at("15:45"))
+    XCTAssertEqual(during.now.map(\.id), ["standup"])
+    XCTAssertEqual(during.next?.id, "review")
+    XCTAssertNil(during.next?.joinUrl)
+    XCTAssertEqual(during.rows, [.free(until: at("22:00"), minutes: 120)])
+    // With nothing next, the rows are the free time still left, measured from the entry.
+    let evening = today().at(at("20:30"))
+    XCTAssertNil(evening.next)
+    XCTAssertEqual(evening.rows, [.free(until: at("22:00"), minutes: 90)])
+    XCTAssertTrue(evening.nothingLeft)
+  }
+
+  func testFlagsOnlyWhatIsStillTrue() {
+    let lunch = CalendarNow.Meal(meal: "lunch", endsAt: "2026-12-07T18:00:00Z", hasRoom: false)
+    let dinner = CalendarNow.Meal(meal: "dinner", endsAt: "2026-12-08T01:30:00Z", hasRoom: true)
+    let overload = CalendarNow.Span(
+      startsAt: "2026-12-07T19:00:00Z", endsAt: "2026-12-07T22:30:00Z", minutes: 210)
+    XCTAssertEqual(
+      today(meals: [lunch, dinner], overload: overload).at(at("15:00")).flag, .noMealRoom("lunch"))
+    XCTAssertEqual(
+      today(meals: [lunch, dinner], overload: overload).at(at("18:30")).flag,
+      .noBreak(minutes: 210, until: at("22:30")))
+    XCTAssertNil(today(meals: [lunch, dinner], overload: overload).at(at("23:00")).flag)
+  }
+
+  func testBoundariesAreEveryEdgeStillAhead() {
+    let edges = today().boundaries(after: at("15:20"))
+    XCTAssertEqual(edges.first, at("15:30"))
+    XCTAssertTrue(edges.contains(at("16:00")) && edges.contains(at("22:00")))
+    XCTAssertFalse(edges.contains(at("15:15")))
+    XCTAssertEqual(edges, edges.sorted())
+    XCTAssertEqual(Set(edges).count, edges.count)
+  }
+
+  func testDurationText() {
+    XCTAssertEqual(durationText(minutes: 45), "45 min")
+    XCTAssertEqual(durationText(minutes: 120), "2 h")
+    XCTAssertEqual(durationText(minutes: 90), "1 h 30 min")
+  }
+
+  func testSnapshotCarriesTheAnswerOnlyWhenCalendarIsShown() throws {
+    let json = """
+      {"schemaVersion":1,"serverUrl":"https://api.example.com","accountId":"a",
+       "generatedAt":"2026-12-07T15:00:00Z","timeZone":"UTC","tasks":[],"reminders":[],"events":[],
+       "financeSummary":null,"stale":false,
+       "calendarToday":{"generatedAt":"2026-12-07T15:00:00Z","timeZone":"UTC","date":"2026-12-07",
+         "next":null,"happeningNow":[],"later":[],"freeBlocks":[],"meals":[],"overload":null,
+         "nothingLeft":true}}
+      """
+    let s = try JSONDecoder().decode(NativeSnapshot.self, from: Data(json.utf8))
+    XCTAssertEqual(s.calendarToday?.nothingLeft, true)
+    XCTAssertTrue(s.calendarToday!.at(at("15:00")).nothingLeft)
+    XCTAssertNotNil(s.filtered(workspaces: ["calendar"]).calendarToday)
+    XCTAssertNil(s.filtered(workspaces: ["tasks"]).calendarToday)
+    let older = try JSONDecoder().decode(
+      NativeSnapshot.self,
+      from: Data(json.replacingOccurrences(of: "\"calendarToday\"", with: "\"unused\"").utf8))
+    XCTAssertNil(older.calendarToday)
+  }
+}

@@ -211,6 +211,8 @@ export type MailSearchMessage = {
   subject: string;
   receivedAt: string;
   text: string;
+  /** Raw Authentication-Results header values, topmost first, so a caller can check the sender. */
+  authenticationResults: string[];
 };
 
 /**

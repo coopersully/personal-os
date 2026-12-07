@@ -1573,7 +1573,9 @@ describe("iCloud mail search", () => {
     let selected = "";
     const search = vi.fn(async () => (selected === "INBOX" ? [3, 9] : [4]));
     const source = (subject: string, text: string) =>
-      Buffer.from(`From: Bank <alerts@chase.com>\r\nSubject: ${subject}\r\n\r\n${text}`);
+      Buffer.from(
+        `Authentication-Results: dmarc.icloud.com; dmarc=pass header.from=chase.com\r\nFrom: Bank <alerts@chase.com>\r\nSubject: ${subject}\r\n\r\n${text}`,
+      );
     const fetch = vi.fn(async function* (range: string) {
       if (selected === "INBOX") {
         expect(range).toBe("9,3");
@@ -1642,6 +1644,7 @@ describe("iCloud mail search", () => {
         subject: "Statement",
         receivedAt: "2026-11-09T12:00:00.000Z",
         text: "Card ending in 9911",
+        authenticationResults: ["dmarc.icloud.com; dmarc=pass header.from=chase.com"],
       },
       expect.objectContaining({
         remoteMessageId: "Archive:5:4",

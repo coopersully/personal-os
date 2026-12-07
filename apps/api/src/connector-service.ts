@@ -226,6 +226,8 @@ export type ConnectedEventGateway = {
 /** One connected mailbox's search results, or why it couldn't be searched. */
 export type MailSearchByAccount = {
   mailAccountId: string;
+  /** Whose Authentication-Results stamp the messages carry. */
+  provider: "google" | "icloud";
   messages: MailSearchMessage[];
   failed: boolean;
 };
@@ -750,6 +752,7 @@ export function createConnectorService({
             if (!icloud.searchMail) continue;
             results.push({
               mailAccountId: account.id,
+              provider: "icloud",
               messages: await icloud.searchMail(
                 credentials<ICloudCredentials>(account),
                 query,
@@ -759,14 +762,20 @@ export function createConnectorService({
             });
             continue;
           }
-          if (!google.searchMail) continue;
+          // Generic IMAP has no search here, and no stamp nohmi could trust if it did.
+          if (account.provider !== "google" || !google.searchMail) continue;
           const result = await google.searchMail(
             credentials<GoogleCredentials>(account),
             query,
             operation,
           );
           await saveGoogleCredentials(account.id, result.credentials, true);
-          results.push({ mailAccountId: account.id, messages: result.value, failed: false });
+          results.push({
+            mailAccountId: account.id,
+            provider: "google",
+            messages: result.value,
+            failed: false,
+          });
         } catch (error) {
           const failure = classifyConnectorSyncFailure(
             error,
@@ -784,7 +793,12 @@ export function createConnectorService({
             requestId: randomUUID(),
             status: 503,
           });
-          results.push({ mailAccountId: account.id, messages: [], failed: true });
+          results.push({
+            mailAccountId: account.id,
+            provider: account.provider === "icloud" ? "icloud" : "google",
+            messages: [],
+            failed: true,
+          });
         }
       }
       return results;

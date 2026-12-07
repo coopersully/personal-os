@@ -5,6 +5,7 @@ import {
   financeSetupDraftSchema,
   financeSetupMonthlyCents,
   financeSetupOccurrencesBetween,
+  financeSetupReserveCents,
   projectFinanceSetupDraft,
 } from "./setup-draft.js";
 
@@ -290,6 +291,27 @@ describe("projectFinanceSetupDraft", () => {
 });
 
 describe("setup draft helpers", () => {
+  it("totals reserves from savings-like accounts and vaults, never checking", () => {
+    const savings = { ...checking, id: id(3), providerSubtype: "savings", balanceCents: 100_000 };
+    const vault = {
+      ...checking,
+      id: id(4),
+      providerSubtype: "cash management",
+      balanceCents: 50_000,
+    };
+    expect(financeSetupReserveCents([checking, card, savings, vault])).toBe(150_000);
+    expect(financeSetupReserveCents([checking, card])).toBeNull();
+    // A checking account left out of planning still makes its vault a reserve.
+    expect(financeSetupReserveCents([{ ...checking, includeInPlanning: false }, vault])).toBe(
+      50_000,
+    );
+    expect(financeSetupReserveCents([{ ...savings, connected: false }])).toBeNull();
+    expect(financeSetupReserveCents([{ ...savings, balanceCents: null }])).toBeNull();
+    expect(
+      financeSetupReserveCents([checking, savings, { ...vault, currencyCode: "EUR" }]),
+    ).toBeNull();
+  });
+
   it("steps occurrences by cadence within a window", () => {
     expect(
       financeSetupOccurrencesBetween("2026-12-01", "weekly", "2026-12-06", "2026-12-23"),

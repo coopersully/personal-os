@@ -452,13 +452,6 @@ p {
   padding: 10px 12px;
 }
 
-.form-success {
-  color: var(--success);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  margin: 0;
-}
-
 .app-shell {
   --accent-border: color-mix(in srgb, var(--primary) 52%, var(--paper));
   --accent-strong: color-mix(in srgb, var(--primary) 62%, var(--ink));

@@ -398,6 +398,7 @@ import {
   WorkspaceSettings,
   type WorkspaceSettingsActions,
 } from "./features/settings/agent-access.js";
+import { ImapConnectDialog } from "./features/settings/imap-connect-dialog.js";
 import { ProfileChoice } from "./features/settings/profile-choice.js";
 import { ProfileInlineField } from "./features/settings/profile-inline-field.js";
 import { ProfileRow, ProfileSection } from "./features/settings/profile-rows.js";
@@ -862,6 +863,14 @@ function CredentialsScreen() {
             ? "create your account"
             : "send a password reset link",
       form: true,
+      ...(mode === "recovery"
+        ? {
+            pending: "Sending reset link…",
+            success: "Check your email",
+            successDescription:
+              "If an account exists for that email, a password-reset link is on its way.",
+          }
+        : {}),
     },
     mutationFn: async () => {
       if (mode === "login") {
@@ -978,7 +987,7 @@ function CredentialsScreen() {
               ? "Login"
               : mode === "recovery"
                 ? "Reset your password"
-                : "Redeem Invite Code"}
+                : "Redeem your invite code"}
           </h2>
           {mode !== "login" ? (
             <p>
@@ -1055,11 +1064,6 @@ function CredentialsScreen() {
           />
         ) : null}
 
-        {mutation.isSuccess && mode === "recovery" ? (
-          <p className="form-success" role="status">
-            If an account exists for that email, a password-reset link is on its way.
-          </p>
-        ) : null}
         <ShadcnButton className="button--wide" disabled={mutation.isPending} type="submit">
           {mutation.isPending ? (
             <LoadingIndicator label="Signing in" />
@@ -1095,7 +1099,12 @@ function EmailVerificationScreen({ token }: { token: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const verification = useFeedbackMutation({
-    feedback: { action: "confirm your email", form: true },
+    feedback: {
+      action: "confirm your email",
+      form: true,
+      pending: "Confirming your email…",
+      success: "Email confirmed",
+    },
     mutationFn: () => api.confirmEmailVerification({ token }),
     onSuccess: (user) => {
       queryClient.setQueryData(["me"], user);
@@ -1107,20 +1116,13 @@ function EmailVerificationScreen({ token }: { token: string }) {
       description="Confirm the email address for this nohmi account."
       title="Confirm your email"
     >
-      {verification.isSuccess ? (
-        <p className="form-success" role="status">
-          Your email is confirmed. You can close this page or continue using nohmi.
-        </p>
-      ) : (
-        <ShadcnButton
-          disabled={verification.isPending}
-          onClick={() => verification.mutate()}
-          type="button"
-        >
-          {verification.isPending ? <LoadingIndicator label="Confirming email" /> : "Confirm email"}
-        </ShadcnButton>
-      )}
-      <MutationFeedback feedback={verification.feedback} />
+      <ShadcnButton
+        disabled={verification.isPending || verification.isSuccess}
+        onClick={() => verification.mutate()}
+        type="button"
+      >
+        {verification.isPending ? <LoadingIndicator label="Confirming email" /> : "Confirm email"}
+      </ShadcnButton>
     </AuthActionShell>
   );
 }
@@ -1131,7 +1133,13 @@ function PasswordResetScreen({ token }: { token: string }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const reset = useFeedbackMutation({
-    feedback: { action: "reset your password", form: true },
+    feedback: {
+      action: "reset your password",
+      form: true,
+      pending: "Resetting your password…",
+      success: "Password reset",
+      successDescription: "Sign in with your new password.",
+    },
     mutationFn: () => api.resetPassword({ password, token }),
     onSuccess: async () => {
       // Reset revokes sessions; discard cached account/workspace data before another login.
@@ -1143,9 +1151,9 @@ function PasswordResetScreen({ token }: { token: string }) {
   return (
     <AuthActionShell title="Choose a new password">
       {complete ? (
-        <p className="form-success" role="status">
-          Your password has been reset. <Link to="/login">Return to sign in.</Link>
-        </p>
+        <Link className="text-button" to="/login">
+          Return to sign in
+        </Link>
       ) : (
         <FeedbackForm
           feedback={reset.feedback}
@@ -6636,6 +6644,7 @@ function ConnectorsSettings() {
     queryKey: ["x-bookmarks", "folders"],
   });
   const [showICloud, setShowICloud] = useState(false);
+  const [showImap, setShowImap] = useState(false);
   const [icloudStep, setICloudStep] = useState<1 | 2>(1);
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const [icloudReconnectAccount, setICloudReconnectAccount] = useState<CalendarAccount | null>(
@@ -6770,6 +6779,10 @@ function ConnectorsSettings() {
                 <CalendarProviderEmblem provider="icloud" />
                 iCloud
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowImap(true)}>
+                <MailIcon aria-hidden="true" />
+                Other mailbox (IMAP)
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={xConnect.isPending} onSelect={() => xConnect.mutate()}>
                 <ExternalLinkIcon aria-hidden="true" />X bookmarks
               </DropdownMenuItem>
@@ -6811,6 +6824,17 @@ function ConnectorsSettings() {
         query={xFolders}
         title="Couldn’t load bookmark folders."
         unavailableLabel="Bookmark folders unavailable"
+      />
+      <ImapConnectDialog
+        onConnected={() =>
+          Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["connectors"] }),
+            queryClient.invalidateQueries({ queryKey: ["mailboxes"] }),
+            queryClient.invalidateQueries({ queryKey: ["mail-threads"] }),
+          ])
+        }
+        onOpenChange={setShowImap}
+        open={showImap}
       />
       <Dialog
         open={showICloud}

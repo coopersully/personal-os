@@ -17,7 +17,7 @@ const CompatWebHost = lazy(async () => {
 });
 
 /**
- * The Expo-native browser shell's entry (NOH-140): with the flag on (the default) and outside the
+ * The Expo-native browser shell's entry (NOH-140): when the opt-in flag is on and outside the
  * Mac app, every document opens in the shell, which loads the web host on demand for locations
  * Expo does not own. The entry location first goes through the central dispatch, so a legacy
  * link becomes canonical and an invalid one recovers with its notice.

@@ -1,0 +1,197 @@
+import Foundation
+
+// The Mail glance (`GET /v1/mail/glance`, version 1) as widgets and App Intents read it. Foundation
+// only, so the same file can build into the Mac widget bundle and an iPhone widget target.
+
+struct MailGlancePerson: Codable, Equatable {
+  var name: String?
+  var address: String
+  /// The name a person would say: the display name, else the address.
+  var display: String {
+    let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    return trimmed.isEmpty ? address : trimmed
+  }
+}
+struct MailGlanceNeedsReply: Codable, Equatable, Identifiable {
+  var threadId: String
+  var accountId: String
+  var from: MailGlancePerson
+  var subject: String
+  var waitingSince: String
+  var reason: String?
+  var draftReady: Bool
+  var id: String { threadId }
+}
+struct MailGlanceWaitingOn: Codable, Equatable, Identifiable {
+  var threadId: String
+  var accountId: String
+  var person: MailGlancePerson
+  var subject: String
+  var since: String
+  var id: String { threadId }
+}
+struct MailGlanceNewSender: Codable, Equatable {
+  var threadId: String
+  var name: String?
+  var address: String
+  var subject: String
+  var receivedAt: String
+}
+struct MailGlanceAccount: Codable, Equatable, Identifiable {
+  var id: String
+  var label: String
+  var email: String?
+}
+struct MailGlanceCounts: Codable, Equatable {
+  var needReply: Int
+  var waiting: Int
+  var newSenders: Int
+  var handledToday: Int
+}
+struct MailGlance: Codable, Equatable {
+  static let supportedVersion = 1
+  var version: Int
+  var accounts: [MailGlanceAccount]
+  var needsReply: [MailGlanceNeedsReply]
+  var waitingOn: [MailGlanceWaitingOn]
+  var nextNewSender: MailGlanceNewSender?
+  var counts: MailGlanceCounts
+  var checkedAt: String?
+  var generatedAt: String
+
+  /// Decodes the API's `{ "glance": … }` body or a bare glance, refusing other versions.
+  static func decode(_ data: Data) throws -> MailGlance {
+    struct Envelope: Decodable { var glance: MailGlance }
+    let decoder = JSONDecoder()
+    let glance: MailGlance
+    if let wrapped = try? decoder.decode(Envelope.self, from: data) {
+      glance = wrapped.glance
+    } else {
+      glance = try decoder.decode(MailGlance.self, from: data)
+    }
+    guard glance.version == supportedVersion else {
+      throw NativeError.message("Update nohmi to read this Mail summary")
+    }
+    return glance
+  }
+}
+
+/// The in-app route for one conversation, opened through `nohmi://open?path=…`.
+func mailThreadPath(_ threadId: String) -> String {
+  var c = URLComponents()
+  c.path = "/mail"
+  c.queryItems = [URLQueryItem(name: "thread", value: threadId)]
+  return c.string ?? "/mail"
+}
+
+enum MailGlanceText {
+  /// How long, compact for a widget row: "now", "12m", "3h", "2d", "3w".
+  static func waited(_ since: String, now: Date) -> String {
+    guard let start = parseDate(since) else { return "" }
+    let minutes = max(0, Int(now.timeIntervalSince(start) / 60))
+    if minutes < 1 { return "now" }
+    if minutes < 60 { return "\(minutes)m" }
+    let hours = minutes / 60
+    if hours < 24 { return "\(hours)h" }
+    let days = hours / 24
+    return days < 14 ? "\(days)d" : "\(days / 7)w"
+  }
+  /// How long, spoken: "a few minutes", "3 hours", "1 day", "2 weeks".
+  static func spokenDuration(_ since: String, now: Date) -> String {
+    guard let start = parseDate(since) else { return "a while" }
+    let hours = max(0, Int(now.timeIntervalSince(start) / 3600))
+    func unit(_ n: Int, _ word: String) -> String { n == 1 ? "1 \(word)" : "\(n) \(word)s" }
+    if hours < 1 { return "a few minutes" }
+    if hours < 24 { return unit(hours, "hour") }
+    let days = hours / 24
+    return days < 14 ? unit(days, "day") : unit(days / 7, "week")
+  }
+  /// "Checked 9:40", in the device's time format, or nil before the first sync.
+  static func checked(_ checkedAt: String?, timeZone: TimeZone = .current) -> String? {
+    checkedTime(checkedAt, timeZone: timeZone).map { "Checked \($0)" }
+  }
+  static func checkedTime(_ checkedAt: String?, timeZone: TimeZone = .current) -> String? {
+    guard let at = parseDate(checkedAt) else { return nil }
+    let f = DateFormatter()
+    f.timeZone = timeZone
+    f.dateStyle = .none
+    f.timeStyle = .short
+    return f.string(from: at)
+  }
+  /// "2 waiting · 45 handled today · Checked 9:40", leaving out zero parts. Never a count of
+  /// what needs the person: the names say that.
+  static func footer(_ glance: MailGlance, timeZone: TimeZone = .current) -> String {
+    [
+      glance.counts.waiting > 0 ? "\(glance.counts.waiting) waiting" : nil,
+      glance.counts.handledToday > 0 ? "\(glance.counts.handledToday) handled today" : nil,
+      checked(glance.checkedAt, timeZone: timeZone),
+    ].compactMap { $0 }.joined(separator: " · ")
+  }
+  /// Siri's answer to "What needs me?": names and subjects, longest waiting first.
+  static func needsYouSpoken(_ glance: MailGlance, now: Date, timeZone: TimeZone = .current)
+    -> String
+  {
+    let checkedLine = checkedTime(glance.checkedAt, timeZone: timeZone).map {
+      " Mail last checked at \($0)."
+    }
+    // Never say all clear without proof: before the first sync there is nothing to vouch for.
+    guard glance.checkedAt != nil else {
+      return "Mail hasn't finished checking your inbox yet, so I can't say what needs you."
+    }
+    guard !glance.needsReply.isEmpty else { return "Nothing needs you." + (checkedLine ?? "") }
+    let spoken = glance.needsReply.prefix(3).map { row in
+      let draft = row.draftReady ? ", and a draft is ready" : ""
+      return
+        "\(row.from.display) about \(row.subject), waiting \(spokenDuration(row.waitingSince, now: now))\(draft)"
+    }
+    let more = glance.counts.needReply - spoken.count
+    let tail = more > 0 ? " And \(more) more." : ""
+    return spoken.joined(separator: ". ") + "." + tail
+  }
+  /// Siri's answer to "Who am I waiting on?".
+  static func waitingOnSpoken(_ glance: MailGlance, now: Date) -> String {
+    guard glance.checkedAt != nil else {
+      return "Mail hasn't finished checking your inbox yet, so I can't say who you're waiting on."
+    }
+    guard !glance.waitingOn.isEmpty else { return "You're not waiting on anyone." }
+    let spoken = glance.waitingOn.prefix(3).map {
+      "\($0.person.display) about \($0.subject), \(spokenDuration($0.since, now: now))"
+    }
+    let more = glance.counts.waiting - spoken.count
+    return "You're waiting on " + spoken.joined(separator: "; ") + "."
+      + (more > 0 ? " And \(more) more." : "")
+  }
+}
+
+/// The last glance a widget or intent read, kept in the App Group so a failed refresh shows the
+/// previous answer marked as possibly outdated rather than an empty widget. Scoped to one
+/// signed-in identity and one account filter; a sign-out or account change never shows it.
+struct MailGlanceCache {
+  let container: URL
+  var url: URL { container.appendingPathComponent("personal-os-mail-glance-v1.json") }
+  private struct Entry: Codable {
+    var identity: String
+    var filter: String
+    var glance: MailGlance
+  }
+  private func read() -> [Entry] {
+    guard let data = try? Data(contentsOf: url), data.count <= 512 * 1024,
+      let entries = try? JSONDecoder().decode([Entry].self, from: data)
+    else { return [] }
+    return entries
+  }
+  static func filterKey(_ accountIds: [String]) -> String { accountIds.sorted().joined(separator: ",") }
+  func read(identity: String, accountIds: [String]) -> MailGlance? {
+    let key = Self.filterKey(accountIds)
+    return read().first { $0.identity == identity && $0.filter == key }?.glance
+  }
+  func write(_ glance: MailGlance, identity: String, accountIds: [String]) throws {
+    let key = Self.filterKey(accountIds)
+    // Keep a handful of filters for the current identity only.
+    var entries = read().filter { $0.identity == identity && $0.filter != key }
+    entries.insert(Entry(identity: identity, filter: key, glance: glance), at: 0)
+    let data = try JSONEncoder().encode(Array(entries.prefix(8)))
+    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+  func clear() { try? FileManager.default.removeItem(at: url) }
+}

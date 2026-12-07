@@ -1,0 +1,133 @@
+import XCTest
+
+@testable import PersonalOsNative
+
+final class MailGlanceTests: XCTestCase {
+  let now = parseDate("2026-12-07T15:40:00Z")!
+  let utc = TimeZone(identifier: "UTC")!
+  /// Locale time formats may use a narrow no-break space before AM/PM.
+  func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{202F}", with: " ") }
+
+  func glance(
+    needsReply: [MailGlanceNeedsReply] = [], waitingOn: [MailGlanceWaitingOn] = [],
+    counts: MailGlanceCounts? = nil, checkedAt: String? = "2026-12-07T09:40:00Z"
+  ) -> MailGlance {
+    MailGlance(
+      version: 1, accounts: [], needsReply: needsReply, waitingOn: waitingOn, nextNewSender: nil,
+      counts: counts
+        ?? MailGlanceCounts(
+          needReply: needsReply.count, waiting: waitingOn.count, newSenders: 0, handledToday: 0),
+      checkedAt: checkedAt, generatedAt: "2026-12-07T15:40:00Z")
+  }
+  func row(_ name: String?, _ subject: String, _ since: String, draft: Bool = false)
+    -> MailGlanceNeedsReply
+  {
+    MailGlanceNeedsReply(
+      threadId: UUID().uuidString, accountId: "a",
+      from: MailGlancePerson(name: name, address: "\(subject.prefix(3).lowercased())@x.test"),
+      subject: subject, waitingSince: since, reason: nil, draftReady: draft)
+  }
+
+  func testDecodesTheApiEnvelopeAndRefusesOtherVersions() throws {
+    let body = """
+      {"glance":{"version":1,"accounts":[{"id":"a","label":"Home","email":null}],
+      "needsReply":[{"threadId":"t","accountId":"a","from":{"name":null,"address":"jo@x.test"},
+      "subject":"Hi","waitingSince":"2026-12-07T09:00:00.000Z","reason":null,"draftReady":true}],
+      "waitingOn":[],"nextNewSender":null,
+      "counts":{"needReply":1,"waiting":0,"newSenders":0,"handledToday":4},
+      "checkedAt":null,"generatedAt":"2026-12-07T09:40:00.000Z","futureField":true}}
+      """
+    let decoded = try MailGlance.decode(Data(body.utf8))
+    XCTAssertEqual(decoded.needsReply.first?.from.display, "jo@x.test")
+    XCTAssertEqual(decoded.accounts.first?.label, "Home")
+    XCTAssertTrue(decoded.needsReply.first?.draftReady == true)
+    let bare = try JSONEncoder().encode(decoded)
+    XCTAssertEqual(try MailGlance.decode(bare), decoded)
+    var future = decoded
+    future.version = 2
+    XCTAssertThrowsError(try MailGlance.decode(JSONEncoder().encode(future)))
+  }
+
+  func testWidgetDurationsAreCompactAndSpokenOnesAreWords() {
+    XCTAssertEqual(MailGlanceText.waited("2026-12-07T15:39:50Z", now: now), "now")
+    XCTAssertEqual(MailGlanceText.waited("2026-12-07T15:28:00Z", now: now), "12m")
+    XCTAssertEqual(MailGlanceText.waited("2026-12-07T12:00:00Z", now: now), "3h")
+    XCTAssertEqual(MailGlanceText.waited("2026-12-05T12:00:00Z", now: now), "2d")
+    XCTAssertEqual(MailGlanceText.waited("2026-11-10T12:00:00Z", now: now), "3w")
+    XCTAssertEqual(MailGlanceText.waited("not a date", now: now), "")
+    XCTAssertEqual(MailGlanceText.spokenDuration("2026-12-07T15:30:00Z", now: now), "a few minutes")
+    XCTAssertEqual(MailGlanceText.spokenDuration("2026-12-07T14:30:00Z", now: now), "1 hour")
+    XCTAssertEqual(MailGlanceText.spokenDuration("2026-12-06T12:00:00Z", now: now), "1 day")
+    XCTAssertEqual(MailGlanceText.spokenDuration("2026-11-20T12:00:00Z", now: now), "2 weeks")
+  }
+
+  func testFooterLeavesOutZeroPartsAndNeverCountsWhatNeedsYou() {
+    let busy = glance(
+      counts: MailGlanceCounts(needReply: 7, waiting: 2, newSenders: 1, handledToday: 45))
+    XCTAssertEqual(
+      plain(MailGlanceText.footer(busy, timeZone: utc)),
+      "2 waiting · 45 handled today · Checked 9:40 AM")
+    XCTAssertFalse(MailGlanceText.footer(busy, timeZone: utc).contains("7"))
+    XCTAssertEqual(MailGlanceText.footer(glance(checkedAt: nil), timeZone: utc), "")
+  }
+
+  func testSpokenNeedsYouNamesPeopleLongestFirstAndNeverClaimsAllClearWithoutASync() {
+    XCTAssertEqual(
+      plain(MailGlanceText.needsYouSpoken(glance(), now: now, timeZone: utc)),
+      "Nothing needs you. Mail last checked at 9:40 AM.")
+    XCTAssertTrue(
+      MailGlanceText.needsYouSpoken(glance(checkedAt: nil), now: now).hasPrefix(
+        "Mail hasn't finished checking"))
+    let rows = [
+      row("Grant", "Saturday plans", "2026-12-05T12:00:00Z"),
+      row(" ", "Lease", "2026-12-07T12:00:00Z", draft: true),
+      row("Kim", "Budget", "2026-12-07T15:00:00Z"),
+      row("Pat", "Deck", "2026-12-07T15:30:00Z"),
+    ]
+    let spoken = MailGlanceText.needsYouSpoken(
+      glance(
+        needsReply: rows,
+        counts: MailGlanceCounts(needReply: 5, waiting: 0, newSenders: 0, handledToday: 0)),
+      now: now)
+    XCTAssertEqual(
+      spoken,
+      "Grant about Saturday plans, waiting 2 days. lea@x.test about Lease, waiting 3 hours, and a draft is ready. Kim about Budget, waiting a few minutes. And 2 more."
+    )
+  }
+
+  func testSpokenWaitingOn() {
+    XCTAssertEqual(MailGlanceText.waitingOnSpoken(glance(), now: now), "You're not waiting on anyone.")
+    let pat = MailGlanceWaitingOn(
+      threadId: "t", accountId: "a", person: MailGlancePerson(name: "Pat", address: "p@x.test"),
+      subject: "Quote", since: "2026-12-03T12:00:00Z")
+    XCTAssertEqual(
+      MailGlanceText.waitingOnSpoken(glance(waitingOn: [pat]), now: now),
+      "You're waiting on Pat about Quote, 4 days.")
+    XCTAssertTrue(
+      MailGlanceText.waitingOnSpoken(glance(checkedAt: nil), now: now).hasPrefix(
+        "Mail hasn't finished"))
+  }
+
+  func testThreadRouteStaysUnderMail() {
+    XCTAssertEqual(
+      mailThreadPath("6f1c1a52-3f0f-4c63-9a4a-0b8f6d5d1e11"),
+      "/mail?thread=6f1c1a52-3f0f-4c63-9a4a-0b8f6d5d1e11")
+  }
+
+  func testCacheIsScopedToOneIdentityAndAccountFilter() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let home = glance(needsReply: [row("Grant", "Saturday", "2026-12-05T12:00:00Z")])
+    try cache.write(home, identity: "https://n.test|me", accountIds: ["b", "a"])
+    XCTAssertEqual(cache.read(identity: "https://n.test|me", accountIds: ["a", "b"]), home)
+    XCTAssertNil(cache.read(identity: "https://n.test|me", accountIds: []))
+    XCTAssertNil(cache.read(identity: "https://n.test|someone-else", accountIds: ["a", "b"]))
+    // A new identity's write drops the previous identity's glances.
+    try cache.write(glance(), identity: "https://n.test|someone-else", accountIds: [])
+    XCTAssertNil(cache.read(identity: "https://n.test|me", accountIds: ["a", "b"]))
+    cache.clear()
+    XCTAssertNil(cache.read(identity: "https://n.test|someone-else", accountIds: []))
+  }
+}

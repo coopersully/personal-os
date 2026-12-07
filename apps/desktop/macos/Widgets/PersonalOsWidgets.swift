@@ -350,5 +350,6 @@ struct GlanceWidget: Widget {
   var body: some Widget {
     TasksWidget()
     GlanceWidget()
+    MailNeedsYouWidget()
   }
 }

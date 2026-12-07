@@ -352,7 +352,7 @@ export function RecordEditor({
   // Counts failed saves with more than one invalid field; each one shows and focuses a summary
   // linking to those fields. A save with a single invalid field focuses that field instead.
   const [summaryRequest, setSummaryRequest] = useState(0);
-  const summaryRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (summaryRequest) summaryRef.current?.focus();
   }, [summaryRequest]);
@@ -446,9 +446,8 @@ export function RecordEditor({
   return (
     <form onSubmit={submit} noValidate className="flex min-w-0 flex-col gap-4">
       {summaryEntries.length ? (
-        <div
+        <section
           ref={summaryRef}
-          role="group"
           tabIndex={-1}
           aria-labelledby={`${id}-error-summary`}
           className="rounded-md border border-destructive/50 p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -472,7 +471,7 @@ export function RecordEditor({
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
       <FieldGroup>
         <Field data-invalid={Boolean(errors.content)}>

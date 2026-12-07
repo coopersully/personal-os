@@ -258,7 +258,7 @@ it("states the tag requirement before entry and clears an error once corrected",
   save();
   const value = screen.getByLabelText("Value", { exact: true });
   // Two invalid fields: a focused summary links to each, and both fields are marked.
-  const summary = screen.getByRole("group", { name: "Fix these fields to save" });
+  const summary = screen.getByRole("region", { name: "Fix these fields to save" });
   expect(summary).toHaveFocus();
   expect(
     within(summary)

@@ -147,7 +147,11 @@ const holidays = calendar("holidays", "Holidays", { isSelected: false, isWritabl
 let client: QueryClient;
 function mount(node: ReactNode) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  // Calendar opens on Next; these screens are about Day and Agenda, one tap away.
+  const day = view.queryAllByRole("button", { name: "Day" })[0];
+  if (day) fireEvent.click(day);
+  return view;
 }
 const heading = () => screen.getAllByRole("heading")[0]?.textContent;
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));

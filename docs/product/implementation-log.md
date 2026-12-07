@@ -130,6 +130,64 @@ saved on the profile and readable by agents through `get_managed_mail_state`.
   DKIM/SPF/DMARC verdicts. A scheduled pass delivers it at least once to registered consumers.
 - No consumer is registered yet; rows wait up to 30 days for one. Contract:
   [`mail-ingest-events.md`](../engineering/mail-ingest-events.md).
+## 2026-12-06 — Calendar day checks: meals, overload and must-dos (draft candidate)
+
+NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no
+room and a stretch of commitments with no break, and sets open Tasks due today against today's
+free time. The API computes the checks in `GET /v1/calendars/today` (`checks`), so they work with no
+agent; `get_calendar_today` returns the same checks to agents.
+
+- Meal windows are documented constants, not learned: breakfast 7:00–10:00, lunch 11:30–2:00,
+  dinner 5:30–8:30 local, each needing a free 30 minutes (`calendarMealWindows`,
+  `calendarMealMinimumMinutes`). Windows that have passed are not pointed out.
+- A day is overloaded when its longest stretch of own timed commitments, joining gaps shorter
+  than 15 minutes, reaches 3 hours (`calendarOverloadMinutes`, `calendarBreakMinimumMinutes`).
+- Must-dos are open Tasks due today (overdue items from earlier days are not included), summed by
+  estimate against the rest of today's workday free time; items with no estimate are counted.
+- The checks only point things out: nothing is offered to apply, nothing is written to Google or
+  iCloud, and there is nothing to dismiss, so nothing nags.
+- Cooper decided on Dec 6 that these flags work with no agent, that meal times, day start and end
+  and work hours come from the "shape of your day" step in Calendar setup (NOH-193, not built),
+  that memory-based suggestions appear only with an agent, and that held time stays in nohmi until
+  pushed. Until NOH-193 exists the meal windows are the constants above and free time uses the
+  account's workday hours.
+- Not built: memory-based suggestions (for example a place to eat out) and held time.
+
+## 2026-12-06 — Tasks and reminders in Calendar (draft candidate)
+
+NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on
+their day. One header control turns them on or off in a single tap; the choice is saved as the
+calendar workspace setting `showTasksAndReminders`, so it follows the account across devices.
+
+- Rows reuse the Tasks row. Completing one calls the same Tasks or reminder mutation with its
+  revision, with a ten-second Undo; opening one goes to the Tasks editor. Calendar keeps no copy.
+- Until a person chooses, the column stays null and `calendarShowsTasksAndRemindersByDefault`
+  decides. Cooper decided on Dec 6 that they show by default; the default lives in that constant.
+- A failed save puts the control back and shows one Sonner error. A saved choice is silent.
+- The Next view is unchanged; it already lists Tasks due later in the week.
+
+## 2026-12-06 — Calendar today answer and free time (draft candidate)
+
+NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in
+the browser) one tap away (`/calendar?view=next`). It shows the next commitment with its start
+time and how long until it starts, the rest of today in time order with each free block and its length between the events, and open
+Tasks due and own all-day events from tomorrow through the end of the account's week. When no
+timed event is left today it says "Nothing left today." On the iPhone screen and bare browser
+`/calendar`, Calendar opens on Next (`calendarOpeningView`); an account that chose Day, Week or
+Month as its preferred view, and an address that names a date, still open that grid.
+
+- `GET /v1/calendars/today` computes the answer in the API from every shown calendar, so it needs
+  no agent. Agents read the same answer through the `get_calendar_today` MCP tool.
+- Free time is measured within the rest of today's workday hours and counts every shown calendar
+  the person owns. Read-only calendars are treated as someone else's and do not reduce it; the
+  stored provider access role is the only ownership signal. All-day events leave the day free
+  unless they are time off; free and cancelled events never count.
+- Repeating iCloud and nohmi series are expanded in the event's own timezone (with excluded
+  dates); a Google series is already synced as one record per occurrence. A rule nohmi cannot
+  expand is counted and reported instead of guessed. The iPhone conflict check from Nov 16 still
+  compares one-off events only.
+- Known gap: creating a nohmi (local) event ignores a repeat rule; a rule set by update is kept.
+- Focused API, integration, MCP and Expo tests cover it. It is a draft PR, not a release.
 
 ## 2026-11-27 — Local Expo workstation candidate
 

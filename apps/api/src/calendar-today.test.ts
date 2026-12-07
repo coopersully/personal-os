@@ -1,0 +1,695 @@
+import type { Calendar, CalendarEvent, Task } from "@personal-os/domain";
+import {
+  applyCalendarTodayPrivacy,
+  buildCalendarToday,
+  eventOccurrences,
+  expandOccurrences,
+  freeBlocks,
+  isOwnCalendar,
+  joinUrl,
+  longestStretch,
+  nextWeekStart,
+} from "./calendar-today.js";
+
+const zone = "America/New_York";
+const ownId = "10000000-0000-4000-8000-000000000001";
+const workId = "10000000-0000-4000-8000-000000000002";
+const othersId = "10000000-0000-4000-8000-000000000003";
+
+function calendar(id: string, values: Partial<Calendar> = {}): Calendar {
+  return {
+    id,
+    accountId: "20000000-0000-4000-8000-000000000001",
+    provider: "google",
+    name: `Calendar ${id.slice(-1)}`,
+    color: null,
+    timezone: zone,
+    isPrimary: false,
+    isSelected: true,
+    isWritable: true,
+    lastSyncedAt: null,
+    ...values,
+  };
+}
+
+let sequence = 0;
+function event(values: Partial<CalendarEvent> & Pick<CalendarEvent, "startsAt" | "endsAt">) {
+  sequence += 1;
+  return {
+    id: `30000000-0000-4000-8000-${sequence.toString().padStart(12, "0")}`,
+    calendarId: ownId,
+    provider: "google",
+    title: `Event ${sequence}`,
+    notes: null,
+    location: null,
+    conferenceUrl: null,
+    url: null,
+    timezone: zone,
+    allDay: false,
+    blockSourceEventId: null,
+    blockMode: null,
+    blocks: [],
+    remoteEventId: null,
+    status: "confirmed",
+    recurrence: [],
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    ...values,
+  } as CalendarEvent;
+}
+
+function task(values: Partial<Task>): Task {
+  return {
+    cancelledAt: null,
+    completedAt: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    deletedAt: null,
+    dueAt: null,
+    estimateMinutes: null,
+    id: "40000000-0000-4000-8000-000000000001",
+    legacyStatus: null,
+    lifecycle: "open",
+    listId: "50000000-0000-4000-8000-000000000001",
+    notes: null,
+    priority: "medium",
+    projectId: null,
+    revision: 1,
+    scheduledAt: null,
+    source: {
+      accountId: null,
+      provider: "local",
+      remoteId: "40000000-0000-4000-8000-000000000001",
+      revision: "1",
+      sourceType: "task",
+    },
+    tags: [],
+    timezone: zone,
+    title: "Task",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    why: null,
+    ...values,
+  } as Task;
+}
+
+// Wednesday, December 9, 2026, 10:00 in New York (15:00 UTC).
+const now = new Date("2026-12-09T15:00:00.000Z");
+const base = {
+  now,
+  timeZone: zone,
+  weekStartsOn: "sunday" as const,
+  workday: { start: 9 * 60, end: 17 * 60 },
+  calendars: [calendar(ownId, { isPrimary: true }), calendar(workId)],
+  tasks: [] as Task[],
+};
+
+describe("calendar today", () => {
+  it("puts the next commitment first with how long until it starts, then the rest in order", () => {
+    const standup = event({
+      title: "Standup",
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T15:45:00.000Z",
+    });
+    const lunch = event({
+      title: "Lunch",
+      calendarId: workId,
+      startsAt: "2026-12-09T17:00:00.000Z",
+      endsAt: "2026-12-09T18:00:00.000Z",
+    });
+    const earlier = event({
+      title: "Done already",
+      startsAt: "2026-12-09T13:00:00.000Z",
+      endsAt: "2026-12-09T14:00:00.000Z",
+    });
+    const current = event({
+      title: "In progress",
+      startsAt: "2026-12-09T14:30:00.000Z",
+      endsAt: "2026-12-09T15:15:00.000Z",
+    });
+    const today = buildCalendarToday({ ...base, events: [lunch, standup, earlier, current] });
+    expect(today.date).toBe("2026-12-09");
+    expect(today.next?.occurrence.event.title).toBe("Standup");
+    expect(today.next?.startsInMinutes).toBe(30);
+    expect(today.happeningNow.map((item) => item.event.title)).toEqual(["In progress"]);
+    expect(today.later.map((item) => item.event.title)).toEqual(["Lunch"]);
+    expect(today.nothingLeft).toBe(false);
+  });
+
+  it("says plainly when nothing is left today", () => {
+    const done = event({
+      startsAt: "2026-12-09T13:00:00.000Z",
+      endsAt: "2026-12-09T14:00:00.000Z",
+    });
+    const today = buildCalendarToday({ ...base, events: [done] });
+    expect(today.next).toBeNull();
+    expect(today.later).toEqual([]);
+    expect(today.nothingLeft).toBe(true);
+  });
+
+  it("never offers an event on someone else's calendar as the next commitment", () => {
+    const theirs = event({
+      calendarId: othersId,
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T16:00:00.000Z",
+    });
+    const today = buildCalendarToday({
+      ...base,
+      calendars: [...base.calendars, calendar(othersId, { isWritable: false, name: "Sam" })],
+      events: [theirs],
+    });
+    expect(today.next).toBeNull();
+    expect(today.later).toHaveLength(1);
+  });
+
+  it("lists this week's deadlines and own all-day events, not later ones", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          title: "Offsite",
+          allDay: true,
+          startsAt: "2026-12-11T00:00:00.000Z",
+          endsAt: "2026-12-12T00:00:00.000Z",
+        }),
+        event({
+          title: "Next week",
+          allDay: true,
+          startsAt: "2026-12-14T00:00:00.000Z",
+          endsAt: "2026-12-15T00:00:00.000Z",
+        }),
+      ],
+      tasks: [
+        task({ title: "Report due", dueAt: "2026-12-10T22:00:00.000Z", estimateMinutes: 90 }),
+        task({ title: "Due today", dueAt: "2026-12-09T22:00:00.000Z" }),
+        task({ title: "Done", dueAt: "2026-12-10T22:00:00.000Z", lifecycle: "completed" }),
+        task({ title: "Due next week", dueAt: "2026-12-14T15:00:00.000Z" }),
+      ],
+    });
+    expect(today.ahead.from).toBe("2026-12-10");
+    expect(today.ahead.through).toBe("2026-12-12");
+    expect(
+      today.ahead.items.map((item) =>
+        item.kind === "task_due" ? item.task.title : item.occurrence.event.title,
+      ),
+    ).toEqual(["Report due", "Offsite"]);
+    expect(today.ahead.tasksIncluded).toBe(true);
+  });
+
+  it("reports that deadlines from Tasks are missing when Tasks cannot be read", () => {
+    const today = buildCalendarToday({ ...base, events: [], tasks: null });
+    expect(today.ahead.tasksIncluded).toBe(false);
+  });
+
+  it("has nothing ahead on the last day of the week", () => {
+    const saturday = new Date("2026-12-12T15:00:00.000Z");
+    const today = buildCalendarToday({ ...base, now: saturday, events: [] });
+    expect(today.ahead.from).toBe("2026-12-13");
+    expect(today.ahead.through).toBe("2026-12-12");
+    expect(today.ahead.items).toEqual([]);
+  });
+});
+
+describe("free time", () => {
+  it("shows each free block between commitments with its length, from now to the workday end", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({ startsAt: "2026-12-09T15:30:00.000Z", endsAt: "2026-12-09T16:00:00.000Z" }),
+        // Another shown calendar of the person's own counts too.
+        event({
+          calendarId: workId,
+          startsAt: "2026-12-09T18:00:00.000Z",
+          endsAt: "2026-12-09T19:00:00.000Z",
+        }),
+        // A ten-minute gap is too short to offer.
+        event({ startsAt: "2026-12-09T19:10:00.000Z", endsAt: "2026-12-09T21:00:00.000Z" }),
+      ],
+    });
+    expect(today.freeTime.blocks).toEqual([
+      { startsAt: "2026-12-09T15:00:00.000Z", endsAt: "2026-12-09T15:30:00.000Z", minutes: 30 },
+      { startsAt: "2026-12-09T16:00:00.000Z", endsAt: "2026-12-09T18:00:00.000Z", minutes: 120 },
+      { startsAt: "2026-12-09T21:00:00.000Z", endsAt: "2026-12-09T22:00:00.000Z", minutes: 60 },
+    ]);
+    expect(today.freeTime.totalMinutes).toBe(210);
+    expect(today.freeTime.countedCalendarIds).toEqual([ownId, workId]);
+  });
+
+  it("does not let other people's calendars, free, cancelled or all-day events reduce it", () => {
+    const today = buildCalendarToday({
+      ...base,
+      calendars: [...base.calendars, calendar(othersId, { isWritable: false, name: "Sam" })],
+      events: [
+        event({
+          calendarId: othersId,
+          startsAt: "2026-12-09T16:00:00.000Z",
+          endsAt: "2026-12-09T18:00:00.000Z",
+        }),
+        event({
+          transparency: "free",
+          startsAt: "2026-12-09T16:00:00.000Z",
+          endsAt: "2026-12-09T18:00:00.000Z",
+        }),
+        event({
+          status: "cancelled",
+          startsAt: "2026-12-09T16:00:00.000Z",
+          endsAt: "2026-12-09T18:00:00.000Z",
+        }),
+        event({
+          allDay: true,
+          startsAt: "2026-12-09T00:00:00.000Z",
+          endsAt: "2026-12-10T00:00:00.000Z",
+        }),
+      ],
+    });
+    expect(today.freeTime.blocks).toHaveLength(1);
+    expect(today.freeTime.totalMinutes).toBe(7 * 60);
+    expect(today.freeTime.othersCalendars).toEqual([{ id: othersId, name: "Sam" }]);
+  });
+
+  it("counts a repeating event whose series began weeks ago", () => {
+    const weekly = event({
+      provider: "icloud",
+      title: "Weekly 1:1",
+      // Wednesdays 13:00–14:00 New York, first on October 28, before daylight saving ended.
+      startsAt: "2026-10-28T17:00:00.000Z",
+      endsAt: "2026-10-28T18:00:00.000Z",
+      recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+    });
+    const today = buildCalendarToday({ ...base, events: [weekly] });
+    expect(today.next?.occurrence).toMatchObject({
+      startsAt: "2026-12-09T18:00:00.000Z",
+      endsAt: "2026-12-09T19:00:00.000Z",
+      repeating: true,
+    });
+    expect(today.freeTime.blocks.map((block) => block.minutes)).toEqual([180, 180]);
+  });
+
+  it("counts time off as busy for the whole day", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          allDay: true,
+          eventType: "out_of_office",
+          startsAt: "2026-12-09T00:00:00.000Z",
+          endsAt: "2026-12-10T00:00:00.000Z",
+        }),
+      ],
+    });
+    expect(today.freeTime.blocks).toEqual([]);
+  });
+
+  it("reports a repeating event whose rule cannot be expanded instead of guessing", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          provider: "local",
+          startsAt: "2026-12-01T15:00:00.000Z",
+          endsAt: "2026-12-01T16:00:00.000Z",
+          recurrence: ["RRULE:FREQ=DAILY", "RDATE:20261225T150000Z"],
+        }),
+      ],
+    });
+    expect(today.freeTime.unexpandedRepeatingEvents).toBe(1);
+  });
+});
+
+describe("day checks", () => {
+  it("points out a meal window with no room, on the person's own timed commitments only", () => {
+    const today = buildCalendarToday({
+      ...base,
+      calendars: [...base.calendars, calendar(othersId, { isWritable: false, name: "Sam" })],
+      events: [
+        // 11:30–12:45 and 1:00–2:00 in New York leave only 15 minutes for lunch.
+        event({ startsAt: "2026-12-09T16:30:00.000Z", endsAt: "2026-12-09T17:45:00.000Z" }),
+        event({ startsAt: "2026-12-09T18:00:00.000Z", endsAt: "2026-12-09T19:00:00.000Z" }),
+        // Someone else's evening and a day off do not take away dinner or breakfast.
+        event({
+          calendarId: othersId,
+          startsAt: "2026-12-09T22:30:00.000Z",
+          endsAt: "2026-12-10T01:30:00.000Z",
+        }),
+        event({
+          allDay: true,
+          eventType: "out_of_office",
+          startsAt: "2026-12-09T00:00:00.000Z",
+          endsAt: "2026-12-10T00:00:00.000Z",
+        }),
+      ],
+    });
+    expect(today.checks.meals).toEqual([
+      {
+        meal: "breakfast",
+        window: { startsAt: "2026-12-09T12:00:00.000Z", endsAt: "2026-12-09T15:00:00.000Z" },
+        hasRoom: true,
+      },
+      {
+        meal: "lunch",
+        window: { startsAt: "2026-12-09T16:30:00.000Z", endsAt: "2026-12-09T19:00:00.000Z" },
+        hasRoom: false,
+      },
+      {
+        meal: "dinner",
+        window: { startsAt: "2026-12-09T22:30:00.000Z", endsAt: "2026-12-10T01:30:00.000Z" },
+        hasRoom: true,
+      },
+    ]);
+  });
+
+  it("points out the longest stretch with no break when it overloads the day", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({ startsAt: "2026-12-09T13:00:00.000Z", endsAt: "2026-12-09T15:00:00.000Z" }),
+        // A ten-minute gap is not a break.
+        event({ startsAt: "2026-12-09T15:10:00.000Z", endsAt: "2026-12-09T16:30:00.000Z" }),
+        // Fifteen minutes is.
+        event({ startsAt: "2026-12-09T16:45:00.000Z", endsAt: "2026-12-09T18:00:00.000Z" }),
+        event({
+          startsAt: "2026-12-09T19:00:00.000Z",
+          endsAt: "2026-12-09T20:00:00.000Z",
+          transparency: "free",
+        }),
+      ],
+    });
+    expect(today.checks.overload).toEqual({
+      startsAt: "2026-12-09T13:00:00.000Z",
+      endsAt: "2026-12-09T16:30:00.000Z",
+      minutes: 210,
+    });
+    const light = buildCalendarToday({
+      ...base,
+      events: [
+        event({ startsAt: "2026-12-09T13:00:00.000Z", endsAt: "2026-12-09T15:00:00.000Z" }),
+        event({ startsAt: "2026-12-09T15:15:00.000Z", endsAt: "2026-12-09T17:00:00.000Z" }),
+      ],
+    });
+    expect(light.checks.overload).toBeNull();
+  });
+
+  it("sets today's must-dos against the rest of today's free time", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [event({ startsAt: "2026-12-09T17:00:00.000Z", endsAt: "2026-12-09T18:00:00.000Z" })],
+      tasks: [
+        task({ id: "a", title: "File the report", dueAt: "2026-12-09T22:00:00.000Z" }),
+        task({
+          id: "b",
+          title: "Call the bank",
+          dueAt: "2026-12-09T20:00:00.000Z",
+          estimateMinutes: 45,
+        }),
+        task({ id: "c", title: "Tomorrow", dueAt: "2026-12-10T20:00:00.000Z" }),
+        task({ id: "d", title: "Yesterday", dueAt: "2026-12-08T20:00:00.000Z" }),
+        task({
+          id: "e",
+          title: "Done",
+          dueAt: "2026-12-09T20:00:00.000Z",
+          lifecycle: "completed",
+        }),
+      ],
+    });
+    expect(today.checks.mustDos).toEqual({
+      included: true,
+      tasks: [
+        { id: "b", title: "Call the bank", dueAt: "2026-12-09T20:00:00.000Z", estimateMinutes: 45 },
+        {
+          id: "a",
+          title: "File the report",
+          dueAt: "2026-12-09T22:00:00.000Z",
+          estimateMinutes: null,
+        },
+      ],
+      estimatedMinutes: 45,
+      unestimated: 1,
+      freeMinutes: 360,
+    });
+    expect(today.checks.mustDos.freeMinutes).toBe(today.freeTime.totalMinutes);
+    expect(buildCalendarToday({ ...base, events: [], tasks: null }).checks.mustDos).toMatchObject({
+      included: false,
+      tasks: [],
+    });
+  });
+
+  it("joins commitments separated by less than a break", () => {
+    const hour = 3_600_000;
+    expect(longestStretch([])).toBeNull();
+    expect(
+      longestStretch([
+        { from: 0, to: hour },
+        { from: hour + 5 * 60_000, to: 2 * hour },
+        { from: 3 * hour, to: 6 * hour },
+      ]),
+    ).toEqual({ from: 3 * hour, to: 6 * hour });
+  });
+});
+
+describe("occurrence expansion", () => {
+  const range = {
+    from: Date.parse("2026-12-07T05:00:00.000Z"),
+    to: Date.parse("2026-12-14T05:00:00.000Z"),
+  };
+
+  it("honors excluded dates, counts and ends", () => {
+    const daily = event({
+      provider: "local",
+      startsAt: "2026-12-07T14:00:00.000Z",
+      endsAt: "2026-12-07T14:30:00.000Z",
+      recurrence: ["RRULE:FREQ=DAILY;COUNT=5", "EXDATE;TZID=America/New_York:20261208T090000"],
+    });
+    expect(eventOccurrences(daily, range, zone)?.map((item) => item.startsAt.slice(0, 10))).toEqual(
+      ["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11"],
+    );
+  });
+
+  it("expands repeating all-day events by date", () => {
+    const birthday = event({
+      provider: "icloud",
+      allDay: true,
+      startsAt: "2020-12-10T00:00:00.000Z",
+      endsAt: "2020-12-11T00:00:00.000Z",
+      recurrence: ["RRULE:FREQ=YEARLY"],
+    });
+    expect(eventOccurrences(birthday, range, zone)).toEqual([
+      expect.objectContaining({ startsAt: "2026-12-10T00:00:00.000Z", repeating: true }),
+    ]);
+  });
+
+  it("leaves a synced Google series to its synced occurrences", () => {
+    const series = event({
+      provider: "google",
+      startsAt: "2026-12-07T14:00:00.000Z",
+      endsAt: "2026-12-07T15:00:00.000Z",
+      recurrence: ["RRULE:FREQ=DAILY"],
+    });
+    expect(expandOccurrences([series], range, zone)).toEqual({ occurrences: [], unexpanded: 0 });
+  });
+
+  it("reports a malformed rule", () => {
+    const broken = event({
+      provider: "local",
+      startsAt: "2026-12-07T14:00:00.000Z",
+      endsAt: "2026-12-07T15:00:00.000Z",
+      recurrence: ["RRULE:FREQ=SOMETIMES;INTERVAL=x"],
+    });
+    expect(eventOccurrences(broken, range, zone)).toBeNull();
+  });
+});
+
+describe("helpers", () => {
+  it("treats read-only calendars as someone else's", () => {
+    expect(isOwnCalendar({ isPrimary: false, isWritable: false })).toBe(false);
+    expect(isOwnCalendar({ isPrimary: true, isWritable: false })).toBe(true);
+    expect(isOwnCalendar({ isPrimary: false, isWritable: true })).toBe(true);
+  });
+
+  it("finds the start of the next week for either week start", () => {
+    const wednesday = { year: 2026, month: 12, day: 9 };
+    expect(nextWeekStart(wednesday, "sunday")).toEqual({ year: 2026, month: 12, day: 13 });
+    expect(nextWeekStart(wednesday, "monday")).toEqual({ year: 2026, month: 12, day: 14 });
+    expect(nextWeekStart({ year: 2026, month: 12, day: 13 }, "sunday")).toEqual({
+      year: 2026,
+      month: 12,
+      day: 20,
+    });
+  });
+
+  it("merges overlapping busy time", () => {
+    expect(
+      freeBlocks({ from: 0, to: 4 * 3_600_000 }, [
+        { from: 3_600_000, to: 7_200_000 },
+        { from: 5_400_000, to: 9_000_000 },
+      ]).map((block) => block.minutes),
+    ).toEqual([60, 90]);
+  });
+});
+
+describe("join link", () => {
+  it("offers the next commitment's conference link", () => {
+    const call = event({
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T16:00:00.000Z",
+      conferenceUrl: "https://meet.google.com/abc-defg-hij",
+      location: "https://zoom.us/j/1",
+    });
+    expect(buildCalendarToday({ ...base, events: [call] }).next?.joinUrl).toBe(
+      "https://meet.google.com/abc-defg-hij",
+    );
+  });
+
+  it("falls back to a location that is a web address and ignores one that is a place", () => {
+    expect(joinUrl({ conferenceUrl: null, location: " https://zoom.us/j/123 " })).toBe(
+      "https://zoom.us/j/123",
+    );
+    expect(joinUrl({ conferenceUrl: null, location: "Room 4, https://zoom.us/j/1" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: "Conference room B" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: "javascript:alert(1)" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: "ftp://files.example.com" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: null })).toBeNull();
+  });
+
+  it("is null when the next commitment has nowhere to join", () => {
+    const meeting = event({
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T16:00:00.000Z",
+      location: "Cafe on Main",
+    });
+    expect(buildCalendarToday({ ...base, events: [meeting] }).next?.joinUrl).toBeNull();
+  });
+});
+
+describe("privacy", () => {
+  const secret = {
+    title: "Therapy",
+    notes: "Bring the journal",
+    location: "https://doxy.me/room",
+    conferenceUrl: "https://meet.google.com/xyz",
+    url: "https://example.com/booking",
+    visibility: "private" as const,
+    attendees: [
+      {
+        email: "doctor@example.com",
+        name: "Dr. A",
+        response: "accepted" as const,
+        isOrganizer: true,
+      },
+    ],
+  };
+  const answer = () =>
+    buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          ...secret,
+          startsAt: "2026-12-09T15:30:00.000Z",
+          endsAt: "2026-12-09T16:30:00.000Z",
+        }),
+        event({
+          ...secret,
+          startsAt: "2026-12-09T14:30:00.000Z",
+          endsAt: "2026-12-09T15:15:00.000Z",
+        }),
+        event({
+          ...secret,
+          startsAt: "2026-12-09T18:00:00.000Z",
+          endsAt: "2026-12-09T19:00:00.000Z",
+        }),
+        event({
+          title: "Design review",
+          startsAt: "2026-12-09T20:00:00.000Z",
+          endsAt: "2026-12-09T21:00:00.000Z",
+          conferenceUrl: "https://meet.google.com/open",
+        }),
+        event({
+          ...secret,
+          allDay: true,
+          startsAt: "2026-12-09T05:00:00.000Z",
+          endsAt: "2026-12-10T05:00:00.000Z",
+        }),
+        event({
+          ...secret,
+          allDay: true,
+          startsAt: "2026-12-10T05:00:00.000Z",
+          endsAt: "2026-12-11T05:00:00.000Z",
+        }),
+      ],
+    });
+
+  it("shows everything by default", () => {
+    const today = answer();
+    expect(applyCalendarTodayPrivacy(today, "full")).toBe(today);
+    expect(today.next?.occurrence.event.title).toBe("Therapy");
+    expect(today.next?.joinUrl).toBe("https://meet.google.com/xyz");
+  });
+
+  it("reduces private events to busy time in a redacted view without changing time", () => {
+    const today = answer();
+    const redacted = applyCalendarTodayPrivacy(today, "redacted");
+    const occurrences = [
+      redacted.next?.occurrence,
+      ...redacted.happeningNow,
+      ...redacted.later,
+      ...redacted.allDay,
+      ...redacted.ahead.items.flatMap((item) =>
+        item.kind === "all_day_event" ? [item.occurrence] : [],
+      ),
+    ];
+    const hidden = occurrences.filter((item) => item?.event.visibility === "private");
+    expect(hidden).toHaveLength(5);
+    for (const item of hidden) {
+      expect(item?.event).toMatchObject({
+        title: "Busy",
+        notes: null,
+        location: null,
+        conferenceUrl: null,
+        url: null,
+        attendees: [],
+      });
+    }
+    expect(JSON.stringify(redacted)).not.toMatch(/Therapy|journal|doxy|xyz|booking|doctor/);
+    expect(redacted.next?.joinUrl).toBeNull();
+    expect(redacted.next?.startsInMinutes).toBe(today.next?.startsInMinutes);
+    expect(redacted.next?.occurrence.startsAt).toBe(today.next?.occurrence.startsAt);
+    expect(
+      redacted.later.find((item) => item.event.title === "Design review")?.event.conferenceUrl,
+    ).toBe("https://meet.google.com/open");
+    expect(redacted.freeTime).toEqual(today.freeTime);
+    expect(redacted.checks).toEqual(today.checks);
+    // The full answer is not changed by redacting a copy.
+    expect(today.next?.occurrence.event.title).toBe("Therapy");
+  });
+
+  it("keeps a non-private next commitment's join link in a redacted view", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          startsAt: "2026-12-09T15:30:00.000Z",
+          endsAt: "2026-12-09T16:00:00.000Z",
+          conferenceUrl: "https://meet.google.com/open",
+        }),
+      ],
+    });
+    expect(applyCalendarTodayPrivacy(today, "redacted").next?.joinUrl).toBe(
+      "https://meet.google.com/open",
+    );
+    expect(applyCalendarTodayPrivacy({ ...today, next: null }, "redacted").next).toBeNull();
+  });
+
+  it("leaves a private event without attendees without adding them", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          title: "Private",
+          visibility: "private",
+          startsAt: "2026-12-09T15:30:00.000Z",
+          endsAt: "2026-12-09T16:00:00.000Z",
+        }),
+      ],
+    });
+    const redacted = applyCalendarTodayPrivacy(today, "redacted");
+    expect(redacted.next?.occurrence.event.title).toBe("Busy");
+    expect(redacted.next?.occurrence.event).not.toHaveProperty("attendees");
+  });
+});

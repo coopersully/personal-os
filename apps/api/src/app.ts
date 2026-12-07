@@ -46,6 +46,7 @@ import { createAutomationHostService } from "./automation-host-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
 import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
+import { createCalendarTodayService } from "./calendar-today-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
@@ -517,6 +518,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     listEvents: calendar.listEvents,
     listReminders: async (userId) =>
       (await reminders.list(userId, { completed: false, limit: 100 })).items,
+    listTasks: (userId, query) => tasks.list(userId, query),
+    now,
+  });
+  const calendarToday = createCalendarTodayService({
+    db: dependencies.db,
+    listCalendars: calendar.list,
+    listEvents: calendar.listEvents,
     listTasks: (userId, query) => tasks.list(userId, query),
     now,
   });
@@ -1829,6 +1837,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     calendar,
     mutationContext,
     stewardship: calendarStewardship,
+    today: calendarToday,
   });
 
   registerTextingRoutes({

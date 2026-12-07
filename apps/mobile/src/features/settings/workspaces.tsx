@@ -73,6 +73,7 @@ const labels: Record<string, string> = {
   mailListWidth: "List width (%)",
   calendarView: "Calendar view",
   showWeekends: "Show weekends",
+  showTasksAndReminders: "Show tasks and reminders",
   autoFollowToday: "Follow today",
   snapToFollow: "Snap to today",
   followSnapSensitivity: "Snap sensitivity",
@@ -96,6 +97,7 @@ const preferenceIcons: Record<string, IconName> = {
   mailListWidth: "mail",
   calendarView: "calendar",
   showWeekends: "calendar",
+  showTasksAndReminders: "tasks",
   autoFollowToday: "today",
   snapToFollow: "today",
   followSnapSensitivity: "target",
@@ -144,7 +146,7 @@ const preferenceGroups = [
   },
   {
     title: "Calendar layout",
-    keys: ["calendarView", "showWeekends", "weekStartsOn"],
+    keys: ["calendarView", "showWeekends", "weekStartsOn", "showTasksAndReminders"],
     help: "Calendar view and weekends apply to the web and desktop calendar, not the iPhone agenda. Week start applies on iPhone too: it sets the Calendar week and where This week begins in Spending.",
   },
   {

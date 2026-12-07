@@ -35,6 +35,14 @@ const ids = z
   .max(100)
   .refine((values) => new Set(values).size === values.length, "Choose each item once.");
 const common = { includeArchivedInSearch: z.boolean().default(true) };
+
+/**
+ * Whether Calendar shows dated tasks and reminders beside events until the person chooses
+ * (NOH-190). Cooper decided on Dec 6, 2026 that they show by default, with a one-tap off switch.
+ * This is the default's one source: an account that has not chosen stores nothing, so changing
+ * this constant changes what it sees.
+ */
+export const calendarShowsTasksAndRemindersByDefault = true;
 export const workspacePreferenceSchemas = {
   calendar: z
     .object({
@@ -46,6 +54,7 @@ export const workspacePreferenceSchemas = {
       followSnapSensitivity: z.enum(["precise", "balanced", "generous"]).default("balanced"),
       weekStartsOn: z.enum(["sunday", "monday"]).default("sunday"),
       defaultEventDurationMinutes: z.number().int().min(5).max(1440).default(60),
+      showTasksAndReminders: z.boolean().default(calendarShowsTasksAndRemindersByDefault),
     })
     .strict(),
   tasks: z
@@ -172,7 +181,10 @@ export function resolveWorkspaceSettings<W extends Workspace>(
   const preferences =
     workspace === "tasks" && Array.isArray(row?.taskRowDetails)
       ? { ...row, taskRowDetails: [...new Set(row.taskRowDetails)] }
-      : row;
+      : workspace === "calendar" && row?.showTasksAndReminders === null
+        ? // Not chosen yet: the product default applies.
+          { ...row, showTasksAndReminders: undefined }
+        : row;
   return {
     workspace,
     revision: row?.revision ?? 0,

@@ -1,6 +1,7 @@
 import type {
   AddFinanceSetupBillInput,
   AddFinanceSetupBillResult,
+  AnswerFinanceMailAccountInput,
   AnswerFinanceReviewInput,
   ApplyFinanceCategorizationsInput,
   ApproveFinanceBudgetInput,
@@ -50,6 +51,7 @@ import type {
   FinanceBudgetPolicyRecord,
   FinanceBudgetReadResult,
   FinanceBudgetRevisionProposalRecord,
+  FinanceBudgetRolloverResponse,
   FinanceBudgetStatus,
   FinanceBudgetVersion,
   FinanceCashflowProjectionQuery,
@@ -73,6 +75,8 @@ import type {
   FinanceLedgerChallenge,
   FinanceLedgerChallengePage,
   FinanceLedgerHealth,
+  FinanceMailAccountFind,
+  FinanceMailAccounts,
   FinanceMaintenanceHistoryQuery,
   FinanceMaintenanceInput,
   FinanceMaintenancePayload,
@@ -153,6 +157,8 @@ import type {
 import {
   addFinanceSetupBillInputSchema,
   addFinanceSetupBillResultSchema,
+  answerFinanceMailAccountInputSchema,
+  answerFinanceMailAccountResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
   type FinanceProviderSourceAdmissionInput,
@@ -162,6 +168,7 @@ import {
   financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
+  financeMailAccountsSchema,
   financeOnboardingSnapshotSchema,
   financePeriodReviewSchema,
   financeProviderSourceAdmissionInputSchema,
@@ -276,6 +283,25 @@ export function createFinanceApi(request: FinanceRequest) {
         await request("/v1/finances/setup/draft/confirm", {
           method: "POST",
           body: JSON.stringify(confirmFinanceSetupDraftInputSchema.parse(input)),
+        }),
+      );
+    },
+    async getFinanceMailAccounts(): Promise<FinanceMailAccounts> {
+      return financeMailAccountsSchema.parse(await request("/v1/finances/setup/mail-accounts"));
+    },
+    async scanFinanceMailAccounts(): Promise<FinanceMailAccounts> {
+      return financeMailAccountsSchema.parse(
+        await request("/v1/finances/setup/mail-accounts/scan", { method: "POST", body: "{}" }),
+      );
+    },
+    async answerFinanceMailAccount(
+      id: string,
+      input: AnswerFinanceMailAccountInput,
+    ): Promise<{ find: FinanceMailAccountFind }> {
+      return answerFinanceMailAccountResultSchema.parse(
+        await request(`/v1/finances/setup/mail-accounts/${encodeURIComponent(id)}/answer`, {
+          method: "POST",
+          body: JSON.stringify(answerFinanceMailAccountInputSchema.parse(input)),
         }),
       );
     },
@@ -750,6 +776,12 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/budgets/pace?period=${encodeURIComponent(period)}`,
       );
       return response.pace;
+    },
+    /** A closed month by the person's rollover settings; omit month for last month. */
+    async getFinanceBudgetRollover(month?: string): Promise<FinanceBudgetRolloverResponse> {
+      return request(
+        `/v1/finances/budget/rollover${month ? `?month=${encodeURIComponent(month)}` : ""}`,
+      );
     },
     async getFinanceWealthSummary(): Promise<FinanceWealthSummary> {
       const response = await request<{ wealth: FinanceWealthSummary }>("/v1/finances/wealth");

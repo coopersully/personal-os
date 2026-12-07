@@ -18,6 +18,8 @@ import {
   type FinanceProvenance,
   type FinanceSetupDraft,
   type FinanceSetupNotSpending,
+  financeSetupBillTolerance,
+  financeSetupChargeIsBill,
   financeSetupMonthlyCents,
   financeSetupNextDateAfter,
   financeSetupPlanningSchema,
@@ -26,7 +28,7 @@ import {
   localDateToIso,
   projectFinanceSetupDraft,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import {
@@ -44,6 +46,8 @@ import { appendFinanceProfile } from "./profile-writer.js";
 
 type Reader = Database | FinanceTransaction;
 const spendingWindowDays = 130;
+/** How far back a quarterly or yearly bill's category is looked for. */
+const setAsideHistoryDays = 730;
 const notSpendingWindowDays = 60;
 /** How far back a bill added by hand looks for earlier charges from the same merchant. */
 const addedBillWindowDays = 366;
@@ -119,7 +123,13 @@ export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
     nextExpectedDate: row.nextExpectedDate,
     status: row.status,
   }));
-  return { synced, accounts: setupAccounts, incomeStreams, obligations: obligationRows };
+  return {
+    synced,
+    accounts: setupAccounts,
+    incomeStreams,
+    obligations: obligationRows,
+    obligationRecords: obligations,
+  };
 }
 
 /**
@@ -133,6 +143,69 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     return (await readSetup(tx, userId)).draft;
   }
 
+  /**
+   * The category of each quarterly or yearly bill's latest categorized payment over two years.
+   * Such a bill often has no charge in the spending window, so the window alone can't say where
+   * its set-aside belongs.
+   */
+  async function setAsideHistoryCategories(
+    tx: Reader,
+    userId: string,
+    asOf: string,
+    obligations: readonly (typeof financeRecurringObligations.$inferSelect)[],
+  ): Promise<Map<string, string>> {
+    const bills = obligations.filter(
+      (row) =>
+        row.status !== "cancelled" && (row.cadence === "quarterly" || row.cadence === "yearly"),
+    );
+    const found = new Map<string, string>();
+    if (!bills.length) return found;
+    const ranges = bills.map((row) => {
+      const tolerance = financeSetupBillTolerance({
+        expectedAmountCents: row.expectedAmount,
+        amountToleranceCents: row.amountTolerance,
+      });
+      return and(
+        gte(financeTransactions.amount, row.expectedAmount - tolerance),
+        lte(financeTransactions.amount, row.expectedAmount + tolerance),
+      );
+    });
+    const charges = await tx
+      .select({
+        amount: financeTransactions.amount,
+        categoryId: financeTransactions.categoryId,
+        merchant: financeTransactions.merchant,
+        merchantId: financeTransactions.merchantId,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.direction, "expense"),
+          isNotNull(financeTransactions.categoryId),
+          gte(financeTransactions.transactionDate, isoDaysBefore(asOf, setAsideHistoryDays)),
+          or(...ranges),
+        ),
+      )
+      .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+      .limit(2_000);
+    for (const bill of bills) {
+      const latest = charges.find((charge) =>
+        financeSetupChargeIsBill(
+          {
+            merchant: bill.merchant,
+            merchantId: bill.merchantId,
+            expectedAmountCents: bill.expectedAmount,
+            amountToleranceCents: bill.amountTolerance,
+          },
+          { merchant: charge.merchant, merchantId: charge.merchantId, amountCents: charge.amount },
+        ),
+      );
+      if (latest?.categoryId) found.set(bill.id, latest.categoryId);
+    }
+    return found;
+  }
+
   /** The draft, plus the reserve balance its accounts show, from one read. */
   async function readSetup(
     tx: Reader,
@@ -141,6 +214,12 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     const asOf = await today(tx, userId);
     const facts = await readFinanceLeftToSpendRows(tx, userId);
     const synced = facts.synced;
+    const historyCategories = await setAsideHistoryCategories(
+      tx,
+      userId,
+      asOf,
+      facts.obligationRecords,
+    );
     const connectedIds = synced
       .filter((account) => account.status === "connected" && account.includeInPlanning)
       .map((account) => account.id);
@@ -237,7 +316,10 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     const draft = projectFinanceSetupDraft({
       asOf,
       incomeStreams: facts.incomeStreams,
-      obligations: facts.obligations,
+      obligations: facts.obligations.map((row) => ({
+        ...row,
+        historyCategoryId: historyCategories.get(row.id) ?? null,
+      })),
       accounts: setupAccounts,
       expenses: rows
         .filter((row) => row.direction === "expense" && !row.pending)

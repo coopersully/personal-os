@@ -3980,6 +3980,8 @@ export const financeBudgetAllocations = pgTable(
     description: text("description"),
     /** Which part of the budget the line belongs to; null for lines made before groups. */
     lineGroup: text("line_group").$type<"fixed" | "flexible" | "saving">(),
+    /** A monthly set-aside for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: boolean("set_aside").notNull().default(false),
     categoryId: uuid("category_id").references(() => financeCategories.id, {
       onDelete: "set null",
     }),
@@ -3999,6 +4001,10 @@ export const financeBudgetAllocations = pgTable(
     check(
       "finance_budget_allocations_line_group_check",
       sql`${table.lineGroup} IS NULL OR ${table.lineGroup} IN ('fixed', 'flexible', 'saving')`,
+    ),
+    check(
+      "finance_budget_allocations_set_aside_check",
+      sql`NOT ${table.setAside} OR ${table.kind} = 'spending'`,
     ),
   ],
 );
@@ -4213,6 +4219,132 @@ export const financeRecurringObligations = pgTable(
     uniqueIndex("finance_recurring_owner_id_idx").on(table.userId, table.id),
     index("finance_recurring_user_status_idx").on(table.userId, table.status),
     uniqueIndex("finance_recurring_user_merchant_idx").on(table.userId, table.merchant),
+  ],
+);
+
+/**
+ * Bank and card accounts found in connected Mail that aren't linked yet. Only the institution,
+ * the kind of account, the last four digits and a reference to the email are kept, with the
+ * person's answer: connected, not mine or closed. One row per institution and last four.
+ */
+export const financeMailAccountFinds = pgTable(
+  "finance_mail_account_finds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mailAccountId: uuid("mail_account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    findKey: text("find_key").notNull(),
+    institutionKey: text("institution_key").notNull(),
+    institution: text("institution").notNull(),
+    kind: text("kind")
+      .$type<"account" | "checking" | "credit_card" | "investment" | "loan" | "savings">()
+      .notNull(),
+    last4: text("last4"),
+    sender: text("sender").notNull(),
+    remoteThreadId: text("remote_thread_id").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    answer: text("answer").$type<"closed" | "connected" | "not_mine">(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    check("finance_mail_account_finds_revision_check", sql`${table.revision} > 0`),
+    check(
+      "finance_mail_account_finds_kind_check",
+      sql`${table.kind} IN ('account', 'checking', 'credit_card', 'investment', 'loan', 'savings')`,
+    ),
+    check(
+      "finance_mail_account_finds_answer_check",
+      sql`${table.answer} IS NULL OR ${table.answer} IN ('closed', 'connected', 'not_mine')`,
+    ),
+    check(
+      "finance_mail_account_finds_last4_check",
+      sql`${table.last4} IS NULL OR ${table.last4} ~ '^[0-9]{4}$'`,
+    ),
+    uniqueIndex("finance_mail_account_finds_user_key_idx").on(table.userId, table.findKey),
+  ],
+);
+
+/** Where one mailbox's part of a look through Mail has got to. Never holds message content. */
+export type FinanceMailScanMailboxProgress = {
+  mailAccountId: string;
+  provider: "google" | "icloud";
+  address: string;
+  state: "queued" | "running" | "done" | "failed";
+  examined: number;
+  total: number | null;
+  opened: number;
+  /** Gmail's page token, or the IMAP folder and UID to continue below. */
+  cursor:
+    | string
+    | { folder: number; path: string; uidValidity: string; below: number | null }
+    | null;
+  failure: "reconnect" | "unavailable" | null;
+  /** Consecutive transient failures; the mailbox fails after a few. */
+  attempts: number;
+  /** A provider's rate limit can hold one mailbox back without holding the others. */
+  notBefore: string | null;
+  /** Bodies opened per institution, so one busy sender can't use up the mailbox's budget. */
+  openedByInstitution?: Record<string, number>;
+  /** True when the look stopped at its message or body limit with mail still unread. */
+  capped?: boolean;
+};
+
+/**
+ * A durable look through a person's connected Mail for bank and card accounts. One open run per
+ * person; the scheduler claims it under a lease, works a page per mailbox, and commits progress
+ * and cursors so a run interrupted by a crash or deploy resumes when its lease expires.
+ */
+export const financeMailScanRuns = pgTable(
+  "finance_mail_scan_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").$type<"queued" | "running" | "done" | "failed">().notNull(),
+    mailboxes: jsonb("mailboxes").$type<FinanceMailScanMailboxProgress[]>().notNull(),
+    found: integer("found").notNull().default(0),
+    /** Passes that failed outright; the run fails after a few rather than retrying forever. */
+    passFailures: integer("pass_failures").notNull().default(0),
+    leaseClaimId: uuid("lease_claim_id"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "finance_mail_scan_runs_status_check",
+      sql`${table.status} IN ('queued', 'running', 'done', 'failed')`,
+    ),
+    check(
+      "finance_mail_scan_runs_lease_check",
+      sql`(${table.status} = 'running') = (${table.leaseClaimId} IS NOT NULL AND ${table.leaseExpiresAt} IS NOT NULL) AND (${table.leaseClaimId} IS NULL) = (${table.leaseExpiresAt} IS NULL)`,
+    ),
+    check(
+      "finance_mail_scan_runs_finished_check",
+      sql`(${table.status} IN ('done', 'failed')) = (${table.finishedAt} IS NOT NULL)`,
+    ),
+    check("finance_mail_scan_runs_found_check", sql`${table.found} >= 0`),
+    check("finance_mail_scan_runs_pass_failures_check", sql`${table.passFailures} >= 0`),
+    check(
+      "finance_mail_scan_runs_mailboxes_check",
+      sql`jsonb_typeof(${table.mailboxes}) = 'array' AND jsonb_array_length(${table.mailboxes}) <= 20`,
+    ),
+    uniqueIndex("finance_mail_scan_runs_open_user_idx")
+      .on(table.userId)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_due_idx")
+      .on(table.status, table.nextAttemptAt, table.leaseExpiresAt)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_user_created_idx").on(table.userId, table.createdAt),
   ],
 );
 
@@ -6168,6 +6300,16 @@ export const financesWorkspaceSettings = pgTable(
       .notNull()
       .default(true),
     financeSpendingPeriod: text("finance_spending_period").notNull().default("week"),
+    financeRolloverFlexible: text("finance_rollover_flexible").notNull().default("reset"),
+    financeRolloverGoals: text("finance_rollover_goals").notNull().default("carry_over"),
+    financeRolloverSetAsides: text("finance_rollover_set_asides").notNull().default("carry_over"),
+    financeRolloverLeftover: text("finance_rollover_leftover").notNull().default("savings"),
+    // No foreign key: a removed goal stays chosen and month close falls back to savings.
+    financeRolloverLeftoverGoalId: uuid("finance_rollover_leftover_goal_id"),
+    financeRolloverOverrun: text("finance_rollover_overrun")
+      .notNull()
+      .default("lowest_priority_first"),
+    financeCheckInDay: text("finance_check_in_day").notNull().default("sunday"),
   },
   (table) => [
     check("finances_workspace_settings_revision_check", sql`${table.revision} > 0`),
@@ -6198,6 +6340,22 @@ export const financesWorkspaceSettings = pgTable(
     check(
       "finances_transaction_group_check",
       sql`${table.financeTransactionGroup} IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')`,
+    ),
+    check(
+      "finances_rollover_modes_check",
+      sql`${table.financeRolloverFlexible} IN ('reset','carry_over') AND ${table.financeRolloverGoals} IN ('reset','carry_over') AND ${table.financeRolloverSetAsides} IN ('reset','carry_over')`,
+    ),
+    check(
+      "finances_rollover_leftover_check",
+      sql`${table.financeRolloverLeftover} IN ('savings','goal')`,
+    ),
+    check(
+      "finances_rollover_overrun_check",
+      sql`${table.financeRolloverOverrun} IN ('lowest_priority_first','protect_goals')`,
+    ),
+    check(
+      "finances_check_in_day_check",
+      sql`${table.financeCheckInDay} IN ('sunday','monday','tuesday','wednesday','thursday','friday','saturday')`,
     ),
     check(
       "finances_glance_category_ids_check",

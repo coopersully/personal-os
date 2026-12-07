@@ -2,17 +2,21 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type {
   FinanceGoal,
+  FinanceMailAccountFind,
   FinanceOnboardingSnapshot,
   FinanceProfile,
   FinanceProfileVersion,
   FinanceSetupDraft,
 } from "@personal-os/domain";
+import { workspacePreferenceSchemas } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { chargeGroups } from "./setup-add-bill";
+import { budgetRuleRows } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
+import { mailScanPollMs } from "./setup-mail-accounts";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -65,6 +69,10 @@ const h = vi.hoisted(() => ({
     listFinanceTransactions: vi.fn(),
     addFinanceSetupBill: vi.fn(),
     updateFinanceRecurringObligation: vi.fn(),
+    getFinanceMailAccounts: vi.fn(),
+    scanFinanceMailAccounts: vi.fn(),
+    answerFinanceMailAccount: vi.fn(),
+    getWorkspaceSettings: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -206,6 +214,7 @@ const draft: FinanceSetupDraft = {
         flexibleMonthlyCents: 50_000,
       },
     ],
+    setAsides: [],
   },
 };
 const snapshot: FinanceOnboardingSnapshot = {
@@ -330,6 +339,12 @@ beforeEach(() => {
   h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft, profileVersion: 1 });
   h.api.saveFinanceOnboardingAnswers.mockResolvedValue(saved);
   h.api.completeFinanceOnboarding.mockResolvedValue(done);
+  h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: false, finds: [] });
+  h.api.getWorkspaceSettings.mockResolvedValue({
+    workspace: "finances",
+    revision: 0,
+    preferences: workspacePreferenceSchemas.finances.parse({}),
+  });
 });
 afterEach(() => {
   cleanup();
@@ -393,7 +408,14 @@ it("accepts nohmi's draft as is and goes straight to the budget", async () => {
   await screen.findByText("Draft");
   press("Looks right, skip");
   await screen.findByText("How your budget works");
-  screen.getByText("Never borrows from next month.");
+  // The rules read the person's own rollover settings, here the defaults.
+  await screen.findByText("Starts fresh each month");
+  screen.getByText("What you’ve saved stays saved");
+  screen.getByText("Yearly and quarterly bills keep building");
+  screen.getByText("Goes to savings at month end");
+  screen.getByText("Sunday");
+  screen.getByText("Never borrows from next month. Bills and set-asides never cover an overspend.");
+  screen.getByText("Change any of these in Settings › Finances.");
   expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalledExactlyOnceWith({
     idempotencyKey: expect.any(String),
     pay: [{ id: id(1), revision: 1, keep: true }],
@@ -444,7 +466,7 @@ it("walks pay, bills and transfers, then approves a balanced plan and finishes",
 
   expect(screen.getByText("$1,500.00 a month")).toBeTruthy();
   screen.getByText("Fixed · $1,240.00");
-  screen.getByText("Flexible · $1,500.00 · resets monthly");
+  screen.getByText("Flexible · $1,500.00");
   expect(screen.getAllByText("Your average over 3 months")).toHaveLength(3);
   press("Looks good");
   await screen.findByText("What nohmi can track for you");
@@ -1453,6 +1475,530 @@ it("says when Undo of an added bill wasn't confirmed, and when a search finds no
     expect(h.error).toHaveBeenLastCalledWith("Not undone. It needs your review in Finances.", {
       id: "feedback",
     }),
+  );
+  expectNoInlineResult();
+});
+
+const mailFind = (n: number, overrides: Partial<FinanceMailAccountFind> = {}) => ({
+  id: id(n),
+  revision: 1,
+  institution: "Chase",
+  kind: "credit_card" as const,
+  last4: "9911",
+  sender: "alerts@chase.com",
+  receivedAt: "2026-11-09T12:00:00.000Z",
+  mailAccountId: id(90),
+  answer: null,
+  ...overrides,
+});
+
+it("looks in Mail for missed accounts, links one and marks another with an Undo", async () => {
+  const card = mailFind(80);
+  const savings = mailFind(81, {
+    institution: "Ally",
+    kind: "savings",
+    last4: null,
+    sender: "no-reply@ally.com",
+  });
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [card, savings],
+  });
+  let finish: (value: unknown) => void = () => {};
+  h.api.scanFinanceMailAccounts.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  mount();
+  await screen.findByText("Looking in Mail…");
+  expect(button("Continue").disabled).toBe(true);
+  finish({ mailConnected: true, finds: [card, savings] });
+  await screen.findByText("Your Mail has 2 accounts that aren’t linked.");
+  screen.getByText("Chase ••9911");
+  screen.getByText("Credit card · from alerts@chase.com on Nov 9");
+
+  // Linking a bank answers its own find: the list is read again after Plaid.
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({ mailConnected: true, finds: [savings] });
+  fireEvent.click(screen.getAllByRole("button", { name: "Link it" })[0] as HTMLElement);
+  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  expect(h.link).toHaveBeenCalledWith();
+  expect(h.api.answerFinanceMailAccount).not.toHaveBeenCalled();
+
+  h.api.answerFinanceMailAccount.mockResolvedValueOnce({
+    find: { ...savings, revision: 2, answer: "closed" },
+  });
+  press("Closed");
+  await screen.findByText("Nothing missing.");
+  expect(h.api.answerFinanceMailAccount).toHaveBeenCalledWith(id(81), {
+    revision: 1,
+    answer: "closed",
+  });
+  const [message, options] = h.success.mock.calls.at(-1) as unknown as [
+    string,
+    { duration: number; action: { label: string; onClick: () => void } },
+  ];
+  expect(message).toBe("Noted: Ally savings is closed");
+  expect(options).toMatchObject({ id: "feedback", duration: 10_000, action: { label: "Undo" } });
+
+  h.api.answerFinanceMailAccount.mockResolvedValueOnce({ find: { ...savings, revision: 3 } });
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [{ ...savings, revision: 3 }],
+  });
+  options.action.onClick();
+  options.action.onClick();
+  await screen.findByText("Your Mail has 1 account that isn’t linked.");
+  expect(h.api.answerFinanceMailAccount).toHaveBeenLastCalledWith(id(81), {
+    revision: 2,
+    answer: null,
+  });
+  expect(h.api.answerFinanceMailAccount).toHaveBeenCalledTimes(2);
+  expect(h.success).toHaveBeenLastCalledWith("Ally savings is back on the list", {
+    id: "feedback",
+  });
+
+  press("Done");
+  await screen.findByText("Draft");
+  expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
+  expectNoInlineResult();
+});
+
+it("offers a retry or a skip when Mail can't be searched, and skips the page without Mail", async () => {
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({ mailConnected: true, finds: [] });
+  h.api.scanFinanceMailAccounts
+    .mockRejectedValueOnce(rejection(503, "Couldn’t search Mail right now."))
+    .mockResolvedValueOnce({ mailConnected: true, finds: [] });
+  mount();
+  await screen.findByText("Look in Mail for accounts you haven’t linked?");
+  expect(h.error).toHaveBeenCalledWith(
+    "Couldn’t look in Mail. Check your connection and try again.",
+  );
+  press("Try again");
+  await screen.findByText("Nothing missing.");
+  press("Continue");
+  await screen.findByText("Draft");
+  expectNoInlineResult();
+  cleanup();
+
+  h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+    mailConnected: true,
+    finds: [mailFind(80)],
+  });
+  h.api.scanFinanceMailAccounts.mockRejectedValueOnce(rejection(409, "Busy."));
+  mount();
+  await screen.findByText("Look in Mail for accounts you haven’t linked?");
+  expect(h.error).toHaveBeenLastCalledWith("Couldn’t look in Mail. Busy.");
+  press("Skip");
+  await screen.findByText("Draft");
+  cleanup();
+
+  // Without a connected mailbox, setup never searches Mail.
+  mount();
+  await screen.findByText("Draft");
+  expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", async () => {
+  const card = mailFind(80);
+  h.api.getFinanceMailAccounts.mockResolvedValue({ mailConnected: true, finds: [card] });
+  h.api.scanFinanceMailAccounts.mockResolvedValue({ mailConnected: true, finds: [card] });
+  h.api.answerFinanceMailAccount
+    .mockRejectedValueOnce(new TypeError("Network request failed"))
+    .mockRejectedValueOnce(rejection(409, "This changed since it was shown. Check again."));
+  mount();
+  await screen.findByText("Chase ••9911");
+  press("Not mine");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t confirm this was saved. Try again.", {
+      id: "feedback",
+    }),
+  );
+  screen.getByText("Chase ••9911");
+  const reads = h.api.getFinanceMailAccounts.mock.calls.length;
+  press("Not mine");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith(
+      "Not saved. This changed since it was shown. Check again.",
+      { id: "feedback" },
+    ),
+  );
+  await waitFor(() => expect(h.api.getFinanceMailAccounts.mock.calls.length).toBe(reads + 1));
+  expectNoInlineResult();
+});
+
+const mailbox = (
+  n: number,
+  provider: "google" | "icloud",
+  overrides: Record<string, unknown> = {},
+) => ({
+  mailAccountId: id(n),
+  provider,
+  address: provider === "google" ? "me@gmail.com" : "me@icloud.com",
+  state: "running",
+  examined: 0,
+  total: null,
+  failure: null,
+  ...overrides,
+});
+const look = (state: string, mailboxes: unknown[], found = 0) => ({
+  id: id(95),
+  state,
+  startedAt: "2026-12-07T12:00:00.000Z",
+  finishedAt: state === "done" || state === "failed" ? "2026-12-07T12:05:00.000Z" : null,
+  found,
+  mailboxes,
+});
+
+/** Holds the page's progress reads so a test runs each one when it chooses. */
+function heldPolls() {
+  const polls: Array<() => void> = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+    callback: () => void,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if (ms === mailScanPollMs) {
+      polls.push(callback);
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }
+    return realSetTimeout(callback, ms, ...rest);
+  }) as typeof setTimeout);
+  return {
+    polls,
+    async poll() {
+      await waitFor(() => expect(polls.length).toBeGreaterThan(0));
+      await act(async () => polls.shift()?.());
+    },
+    restore: () => spy.mockRestore(),
+  };
+}
+
+it("shows a running look's progress, adds finds as they arrive and names a failed mailbox once", async () => {
+  const held = heldPolls();
+  try {
+    const card = mailFind(80);
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [
+        mailbox(90, "google", { state: "queued" }),
+        mailbox(91, "icloud", { examined: 340, total: 1_200 }),
+      ]),
+    });
+    mount();
+    await screen.findByText("Looked through 340 of about 1,200 emails in iCloud Mail");
+    screen.getByText("Looking in Mail…");
+    screen.getByText("Starting on Gmail…");
+    screen.getByText("You can continue while nohmi looks. Anything it finds waits for you here.");
+    expect(button("Continue").disabled).toBe(false);
+
+    const failed = mailbox(90, "google", { state: "failed", failure: "reconnect", examined: 100 });
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [card],
+      scan: look("running", [failed, mailbox(91, "icloud", { examined: 700, total: 1_200 })], 1),
+    });
+    await held.poll();
+    await screen.findByText("Your Mail has 1 account that isn’t linked.");
+    screen.getByText("Chase ••9911");
+    screen.getByText("Looked through 700 of about 1,200 emails in iCloud Mail");
+    expect(screen.queryByText(/emails in Gmail/)).toBeNull();
+    expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail. Reconnect it in Settings.");
+
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [card],
+      scan: look(
+        "done",
+        [failed, mailbox(91, "icloud", { state: "done", examined: 1_180, total: 1_180 })],
+        1,
+      ),
+    });
+    await held.poll();
+    await screen.findByText("Leave one for now and nohmi asks again next time.");
+    expect(screen.queryByText(/Looked through/)).toBeNull();
+    expect(h.error).toHaveBeenCalledTimes(1);
+    // A finished look isn't read again.
+    await act(async () => {});
+    expect(held.polls).toHaveLength(0);
+    expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
+});
+
+it("tells a lone mailbox's failure once, not again when the whole look then fails", async () => {
+  const held = heldPolls();
+  try {
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [mailbox(90, "google")]),
+    });
+    mount();
+    await screen.findByText("Starting on Gmail…");
+    const failed = mailbox(90, "google", { state: "failed", failure: "reconnect" });
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [failed]),
+    });
+    await held.poll();
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail. Reconnect it in Settings."),
+    );
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("failed", [failed]),
+    });
+    await held.poll();
+    await screen.findByText("Look in Mail for accounts you haven’t linked?");
+    expect(h.error).toHaveBeenCalledTimes(1);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
+});
+
+it("lets setup continue while the look runs and offers Try again when every mailbox failed", async () => {
+  const held = heldPolls();
+  try {
+    const both = [mailbox(90, "google"), mailbox(91, "google", { address: "work@gmail.com" })];
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValue({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", both),
+    });
+    mount();
+    // Two of the same kind are told apart by address.
+    await screen.findByText("Starting on Gmail (me@gmail.com)…");
+    screen.getByText("Starting on Gmail (work@gmail.com)…");
+    // A missed read is tried again on the next tick.
+    h.api.getFinanceMailAccounts.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await held.poll();
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look(
+        "failed",
+        both.map((row) => ({ ...row, state: "failed", failure: "unavailable" })),
+      ),
+    });
+    await held.poll();
+    await screen.findByText("Look in Mail for accounts you haven’t linked?");
+    expect(h.error).toHaveBeenCalledTimes(1);
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t look in Mail. Check the connection in Settings and try again.",
+    );
+    press("Try again");
+    await screen.findByText("Starting on Gmail (me@gmail.com)…");
+    press("Continue");
+    await screen.findByText("Draft");
+    expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(2);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
+});
+
+const withSetAside: FinanceSetupDraft = {
+  ...draft,
+  plan: {
+    ...draft.plan,
+    billsMonthlyCents: 134_000,
+    categories: [
+      ...draft.plan.categories,
+      { categoryId: id(23), name: "Dining", billsMonthlyCents: 0, flexibleMonthlyCents: 50_000 },
+    ],
+    setAsides: [
+      {
+        billId: id(30),
+        name: "Car insurance",
+        cadence: "yearly",
+        amountCents: 120_000,
+        nextDate: "2027-03-14",
+        monthlyCents: 10_000,
+        categoryId: null,
+      },
+    ],
+  },
+};
+
+it("describes the rules by the person's own rollover settings", () => {
+  const trip = { ...knownGoal, id: id(77), name: "Trip", status: "active" as const };
+  const rows = budgetRuleRows(
+    workspacePreferenceSchemas.finances.parse({
+      financeRolloverFlexible: "carry_over",
+      financeRolloverGoals: "reset",
+      financeRolloverSetAsides: "reset",
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: trip.id,
+      financeRolloverOverrun: "protect_goals",
+      financeCheckInDay: "friday",
+    }),
+    [trip],
+  );
+  expect(rows.map(({ title, value }) => [title, value])).toEqual([
+    ["Flexible left over", "Carries over"],
+    ["Goals", "Reset"],
+    ["Set-asides", "Reset"],
+    ["Everything else left over", "Trip"],
+    ["If a month runs over", "Goals safe"],
+    ["Weekly check-in", "Friday"],
+  ]);
+  expect(rows[0]?.detail).toBe("Adds to the same line next month");
+  expect(rows[4]?.detail).toBe("Buffer, then flexible lines. Goals are never touched.");
+  // A goal that's gone falls back to savings and says so.
+  const gone = budgetRuleRows(
+    workspacePreferenceSchemas.finances.parse({
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: id(78),
+    }),
+    [trip],
+  )[3];
+  expect(gone).toEqual({
+    title: "Everything else left over",
+    detail: "Your goal is gone, so it goes to savings for now",
+    value: "Savings",
+  });
+});
+
+it("says when the rollover settings didn't load, with Sonner only", async () => {
+  h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
+  mount();
+  await screen.findByText("Draft");
+  press("Looks right, skip");
+  await screen.findByText("How your budget works");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Your rollover settings didn’t load",
+      expect.objectContaining({ id: "budget-rules" }),
+    ),
+  );
+  expect(screen.queryByText("Starts fresh each month")).toBeNull();
+  expectNoInlineResult();
+});
+
+it("sets yearly bills aside monthly and changes lines only by what the person asked to keep in mind", () => {
+  const numbers = { income: 433_333, bills: 134_000, flexible: 200_000, buffer: 99_333 };
+  const plain = budgetLines(withSetAside, numbers, []);
+  expect(plain?.lines.map(({ key, group, cents }) => ({ key, group, cents }))).toEqual([
+    { key: "Car insurance set-aside", group: "fixed", cents: 10_000 },
+    // The rest of the bills are spread as before; the set-aside isn't counted twice.
+    { key: "Housing", group: "fixed", cents: 120_000 },
+    { key: "Fitness bills", group: "fixed", cents: 4_000 },
+    { key: "Groceries", group: "flexible", cents: 100_000 },
+    { key: "Fitness", group: "flexible", cents: 50_000 },
+    { key: "Dining", group: "flexible", cents: 50_000 },
+  ]);
+  expect(plain?.lines[0]?.reason).toBe(
+    "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready.",
+  );
+  expect(plain?.lines[0]?.categoryId).toBeUndefined();
+  expect(plain?.buffer).toBe(99_333);
+  expect(plain?.bufferReason).toBe("What’s left after bills, spending and goals");
+
+  const noted = budgetLines(withSetAside, numbers, [], {
+    notes: ["I overspend on food delivery", " i forget yearly renewals ", "My income changes"],
+  });
+  expect(noted?.lines[0]?.reason).toBe(
+    "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
+  );
+  // Only delivery and dining lose 10%; it goes to the buffer, so the plan still balances.
+  expect(noted?.lines.find((line) => line.key === "Dining")).toMatchObject({
+    cents: 45_000,
+    reason:
+      "Your share of the flexible amount you set was $500.00. You said you overspend on food delivery, so this is 10% less; the rest goes to goals or the buffer.",
+  });
+  expect(noted?.lines.find((line) => line.key === "Groceries")?.cents).toBe(100_000);
+  expect(noted?.buffer).toBe(104_333);
+  expect(noted?.bufferReason).toBe(
+    "What’s left after bills, spending and goals. You said your income changes, so keep this as a cushion.",
+  );
+  // A note nohmi has no rule for changes nothing.
+  expect(budgetLines(withSetAside, numbers, [], { notes: ["Dining out is fine"] })).toEqual(plain);
+});
+
+it("paces goals from the month the budget starts", () => {
+  const trip = {
+    id: id(80),
+    name: "A big trip",
+    status: "active",
+    priority: "medium",
+    currentAmount: 0,
+    targetAmount: 3000,
+    deadline: "2027-09-01",
+    version: 1,
+  } as FinanceGoal;
+  const numbers = { income: 433_333, bills: 124_000, flexible: 150_000, buffer: 159_333 };
+  expect(budgetLines(draft, numbers, [trip])?.lines.at(-1)?.cents).toBe(33_334);
+  expect(budgetLines(draft, numbers, [trip], { start: "2027-01" })?.lines.at(-1)?.cents).toBe(
+    37_500,
+  );
+});
+
+it("suggests next month late in a month, lets the person pick, and starts the budget then", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...withSetAside, asOf: "2026-12-28" });
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({
+    draft: { ...withSetAside, asOf: "2026-12-28" },
+    profileVersion: 1,
+  });
+  h.api.createFinanceBudget.mockResolvedValue(result({ id: id(60), version: 1 }));
+  h.api.approveFinanceBudget.mockResolvedValue(result({ id: id(60), status: "active" }));
+  mount();
+  await screen.findByText("Draft");
+  press("Looks right, skip");
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText("Your budget for January");
+  screen.getByText("December is almost over, so nohmi suggests starting in January.");
+  expect(screen.getByRole("radio", { name: "Next month, January" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  screen.getByText("Car insurance set-aside");
+  screen.getByText(
+    "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "This month, December" }));
+  await screen.findByText("Your budget for December");
+  fireEvent.click(screen.getByRole("radio", { name: "Next month, January" }));
+  await screen.findByText("Your budget for January");
+  press("Looks good");
+  await screen.findByText("What nohmi can track for you");
+  press("Approve budget");
+  await waitFor(() =>
+    expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
+      expect.objectContaining({
+        effectiveFrom: "2027-01",
+        allocations: expect.arrayContaining([
+          {
+            key: "Car insurance set-aside",
+            kind: "spending",
+            amount: 100,
+            description:
+              "$1,200.00 a year, next due Mar 2027. Set aside each month so it’s ready. You said you forget yearly renewals.",
+            group: "fixed",
+            setAside: true,
+          },
+        ]),
+      }),
+    ),
   );
   expectNoInlineResult();
 });

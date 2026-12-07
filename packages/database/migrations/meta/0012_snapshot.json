@@ -1,5 +1,5 @@
 {
-  "id": "c6a758bc-8937-4bb9-bbd7-d1ebcb22c381",
+  "id": "09142936-935a-4d07-8987-951509b94123",
   "prevId": "faf02b72-9f73-4985-8fb0-41dae3d7eb48",
   "version": "7",
   "dialect": "postgresql",
@@ -11683,66 +11683,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.finance_glance_verdicts": {
-      "name": "finance_glance_verdicts",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "previous_state": {
-          "name": "previous_state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_glance_verdicts_user_id_users_id_fk": {
-          "name": "finance_glance_verdicts_user_id_users_id_fk",
-          "tableFrom": "finance_glance_verdicts",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_glance_verdicts_state_check": {
-          "name": "finance_glance_verdicts_state_check",
-          "value": "\"finance_glance_verdicts\".\"state\" IN ('okay', 'heads_up', 'cant_tell', 'not_set_up')"
-        },
-        "finance_glance_verdicts_previous_state_check": {
-          "name": "finance_glance_verdicts_previous_state_check",
-          "value": "\"finance_glance_verdicts\".\"previous_state\" IS NULL OR (\"finance_glance_verdicts\".\"previous_state\" IN ('okay', 'heads_up', 'cant_tell', 'not_set_up') AND \"finance_glance_verdicts\".\"previous_state\" <> \"finance_glance_verdicts\".\"state\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.finance_goals": {
       "name": "finance_goals",
       "schema": "",
@@ -12569,6 +12509,185 @@
         "finance_ledger_challenges_state_check": {
           "name": "finance_ledger_challenges_state_check",
           "value": "\"finance_ledger_challenges\".\"state\" IN ('prepared', 'submitted', 'resolved')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.finance_mail_account_finds": {
+      "name": "finance_mail_account_finds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mail_account_id": {
+          "name": "mail_account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "find_key": {
+          "name": "find_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "institution_key": {
+          "name": "institution_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "institution": {
+          "name": "institution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last4": {
+          "name": "last4",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sender": {
+          "name": "sender",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remote_thread_id": {
+          "name": "remote_thread_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer": {
+          "name": "answer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_at": {
+          "name": "answered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "finance_mail_account_finds_user_key_idx": {
+          "name": "finance_mail_account_finds_user_key_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "find_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_mail_account_finds_user_id_users_id_fk": {
+          "name": "finance_mail_account_finds_user_id_users_id_fk",
+          "tableFrom": "finance_mail_account_finds",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_mail_account_finds_mail_account_id_calendar_accounts_id_fk": {
+          "name": "finance_mail_account_finds_mail_account_id_calendar_accounts_id_fk",
+          "tableFrom": "finance_mail_account_finds",
+          "tableTo": "calendar_accounts",
+          "columnsFrom": [
+            "mail_account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_mail_account_finds_revision_check": {
+          "name": "finance_mail_account_finds_revision_check",
+          "value": "\"finance_mail_account_finds\".\"revision\" > 0"
+        },
+        "finance_mail_account_finds_kind_check": {
+          "name": "finance_mail_account_finds_kind_check",
+          "value": "\"finance_mail_account_finds\".\"kind\" IN ('account', 'checking', 'credit_card', 'investment', 'loan', 'savings')"
+        },
+        "finance_mail_account_finds_answer_check": {
+          "name": "finance_mail_account_finds_answer_check",
+          "value": "\"finance_mail_account_finds\".\"answer\" IS NULL OR \"finance_mail_account_finds\".\"answer\" IN ('closed', 'connected', 'not_mine')"
+        },
+        "finance_mail_account_finds_last4_check": {
+          "name": "finance_mail_account_finds_last4_check",
+          "value": "\"finance_mail_account_finds\".\"last4\" IS NULL OR \"finance_mail_account_finds\".\"last4\" ~ '^[0-9]{4}$'"
         }
       },
       "isRLSEnabled": false
@@ -20200,12 +20319,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "finance_glance_category_ids": {
-          "name": "finance_glance_category_ids",
-          "type": "uuid[]",
-          "primaryKey": false,
-          "notNull": false
-        },
         "finance_transaction_view": {
           "name": "finance_transaction_view",
           "type": "text",
@@ -20328,10 +20441,6 @@
         "finances_transaction_group_check": {
           "name": "finances_transaction_group_check",
           "value": "\"finances_workspace_settings\".\"finance_transaction_group\" IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')"
-        },
-        "finances_glance_category_ids_check": {
-          "name": "finances_glance_category_ids_check",
-          "value": "\"finances_workspace_settings\".\"finance_glance_category_ids\" IS NULL OR cardinality(\"finances_workspace_settings\".\"finance_glance_category_ids\") <= 4"
         }
       },
       "isRLSEnabled": false

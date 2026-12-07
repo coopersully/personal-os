@@ -37,6 +37,13 @@ describe("workspace settings contracts", () => {
       cashAccountIds: null,
       investmentAccountIds: null,
       financeGlanceCategoryIds: null,
+      financeRolloverFlexible: "reset",
+      financeRolloverGoals: "carry_over",
+      financeRolloverSetAsides: "carry_over",
+      financeRolloverLeftover: "savings",
+      financeRolloverLeftoverGoalId: null,
+      financeRolloverOverrun: "lowest_priority_first",
+      financeCheckInDay: "sunday",
     });
     expect(
       resolveWorkspaceSettings("finances", { financeSpendingView: "bubbles" }).preferences

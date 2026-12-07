@@ -4,6 +4,7 @@ import {
   type Database,
   financeAccounts,
   financeCategories,
+  financeGoals,
   financesWorkspaceSettings,
   mailWorkspaceSettings,
   taskLists,
@@ -148,6 +149,23 @@ export function createWorkspaceSettingsService(db: Database, now: () => Date = (
               throw new AppError(
                 "invalid_request",
                 "Choose up to four of your own spending categories, not bills or fixed costs.",
+              );
+          }
+          if (changes.financeRolloverLeftoverGoalId) {
+            const [goal] = await tx
+              .select({ id: financeGoals.id })
+              .from(financeGoals)
+              .where(
+                and(
+                  eq(financeGoals.userId, userId),
+                  eq(financeGoals.id, changes.financeRolloverLeftoverGoalId),
+                  eq(financeGoals.status, "active"),
+                ),
+              );
+            if (!goal)
+              throw new AppError(
+                "invalid_request",
+                "Choose one of your active goals for leftover.",
               );
           }
         }

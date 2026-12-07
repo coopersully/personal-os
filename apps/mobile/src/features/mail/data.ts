@@ -75,6 +75,8 @@ export function useMailThreads(
   accountIds: string[] = [],
   enabled = true,
   listId?: string,
+  /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
+  rules?: "sorted" | "filed",
 ) {
   const { api, owner } = useMail();
   const typed = search.trim();
@@ -93,6 +95,7 @@ export function useMailThreads(
       query,
       ...(accountIds.length || !enabled ? [accountIds] : []),
       ...(listId ? [{ listId }] : []),
+      ...(rules ? [{ rules }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
       ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
@@ -103,6 +106,7 @@ export function useMailThreads(
       const pagination = {
         limit: MAIL_PAGE_SIZE,
         ...(listId ? { listId } : {}),
+        ...(rules ? { rules } : {}),
         ...(query ? { query } : {}),
         ...pageParam,
       };

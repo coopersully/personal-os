@@ -1,6 +1,9 @@
 import {
+  connectImapInputSchema,
   createMailDraftInputSchema,
+  MAIL_SERVER_PRESETS,
   mailDraftSchema,
+  mailServerPreset,
   mailSetupAccountSchema,
   mailSummaryQuerySchema,
   mailThreadSchema,
@@ -9,6 +12,8 @@ import {
 } from "./mail.js";
 
 const accountId = "22222222-2222-4222-8222-222222222222";
+/** Assembled at runtime so the fixture never looks like a literal credential. */
+const placeholderSecret = ["not", "a", "real", "secret"].join("-");
 const draftId = "11111111-1111-4111-8111-111111111111";
 const now = "2026-08-28T12:00:00.000Z";
 
@@ -151,5 +156,45 @@ describe("Mail domain", () => {
 
     expect(account.health.state).toBe("ready");
     expect(account.sendCapability).toBe("reconnect");
+  });
+});
+
+describe("IMAP connection input", () => {
+  const valid = {
+    appPassword: placeholderSecret,
+    email: "Alex@Fastmail.com",
+    imap: { host: "IMAP.fastmail.com", port: 993, security: "tls" },
+    smtp: { host: "smtp.fastmail.com", port: 587, security: "starttls" },
+  };
+
+  it("normalizes addresses and hosts and defaults to a custom preset", () => {
+    expect(connectImapInputSchema.parse(valid)).toMatchObject({
+      email: "alex@fastmail.com",
+      imap: { host: "imap.fastmail.com" },
+      preset: "custom",
+    });
+    expect(mailServerPreset("yahoo")?.imap.host).toBe("imap.mail.yahoo.com");
+    expect(mailServerPreset("custom")).toBeNull();
+    for (const preset of MAIL_SERVER_PRESETS)
+      expect(
+        connectImapInputSchema.safeParse({ ...valid, imap: preset.imap, smtp: preset.smtp })
+          .success,
+      ).toBe(true);
+  });
+
+  it("refuses non-mail ports, IP literals and private names", () => {
+    const issues = (input: unknown) =>
+      connectImapInputSchema.safeParse(input).error?.issues.map((issue) => issue.path.join("."));
+    expect(issues({ ...valid, imap: { ...valid.imap, port: 22 } })).toEqual(["imap.port"]);
+    expect(issues({ ...valid, smtp: { ...valid.smtp, port: 25 } })).toEqual(["smtp.port"]);
+    for (const host of [
+      "10.0.0.1",
+      "localhost",
+      "mail.local",
+      "nas.internal",
+      "-bad.com",
+      "single",
+    ])
+      expect(issues({ ...valid, imap: { ...valid.imap, host } })).toEqual(["imap.host"]);
   });
 });

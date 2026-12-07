@@ -103,6 +103,13 @@ verification keeps the account available for scheduled repair. Only positive pro
 authentication evidence becomes `reconnect`; socket, TLS, timeout, and unknown Apple failures stay
 automatic retries.
 
+## Mail ingest events
+
+Mail projection writes a durable `mail_ingest_outbox` row in the same transaction that first stores
+a new inbound message, for every mail provider. Other workspaces consume
+`MailMessageIngestedEvent` from that outbox instead of reading Mail tables; see
+[`mail-ingest-events.md`](mail-ingest-events.md).
+
 ## Durable health and scheduling
 
 Every non-local Calendar/Mail account stores a safe failure code/category, recovery owner,
@@ -169,6 +176,24 @@ change signals only; they never replace the authoritative five-minute reconcilia
 | iCloud Calendar | `caldav.icloud.com` | HTTPS/CalDAV | TCP 443 |
 | iCloud Mail read and projection | `imap.mail.me.com` | IMAP over TLS | TCP 993 |
 | iCloud Mail authorized draft delivery | `smtp.mail.me.com` | SMTP submission with STARTTLS | TCP 587 |
+| Generic IMAP mail (Fastmail, Yahoo, custom) | Person-supplied public host | IMAP over TLS or required STARTTLS | TCP 993, 143 |
+| Generic IMAP draft delivery | Person-supplied public host | SMTP over TLS or required STARTTLS | TCP 465, 587 |
+
+### Generic IMAP boundary
+
+Generic IMAP reuses the iCloud mail paths (bounded sync, IDLE, flag and move write-through, SMTP
+submission) with the person's own servers and an app password, under `imap_*` failure codes and the
+`imap_mail_idle` subscription kind. Because the host is person-supplied:
+
+- Only IMAP ports 993/143 and SMTP ports 465/587 are accepted, always with TLS or required
+  STARTTLS. Host names only: IP literals and `.local`/`.internal`-style names are rejected.
+- Before every connection the host is resolved once and every answer must be a public unicast
+  address; the socket is pinned to that address while TLS verifies the configured name. A
+  private, loopback, link-local, CGNAT or other reserved answer is a configuration failure.
+- Connect and test sign in to IMAP and SMTP before anything is stored; a rejected login stores
+  nothing. Both routes need a verified email and allow ten attempts per owner per five minutes.
+- Production egress must allow outbound TCP 993, 143, 465 and 587 to arbitrary public hosts.
+  Tests do not prove a given provider's STARTTLS behavior, app-password policy or IDLE support.
 
 The signed-in Mail workspace may submit a durable, human-confirmed plain-text draft. A scoped MCP
 agent may submit an exact observed draft revision only with `mail:write`, `mail:execute` and enabled

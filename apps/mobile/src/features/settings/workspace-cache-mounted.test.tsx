@@ -194,7 +194,11 @@ beforeEach(() => {
     return h.serverA;
   });
   h.writeB.mockReset();
-  const shared = { getDomainProfile: async () => null, listMailRules: async () => [] };
+  const shared = {
+    getDomainProfile: async () => null,
+    listMailRules: async () => [],
+    listScreenedMailSenders: async () => [],
+  };
   h.apis = {
     "owner-a": { ...shared, getWorkspaceSettings: h.getA, updateWorkspaceSettings: h.writeA },
     "owner-b": { ...shared, getWorkspaceSettings: h.getB, updateWorkspaceSettings: h.writeB },

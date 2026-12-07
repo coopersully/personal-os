@@ -82,12 +82,12 @@ may skip every provider and still complete setup.
 
 | Block | Content and rules | Empty or unavailable state |
 | --- | --- | --- |
-| `orientation` | Saved progress and Exit Setup share one compact row. Setup has no persistent wordmark or step-count copy. | The progressbar still exposes its numeric current and total values to assistive technology. |
+| `orientation` | Saved progress and **exit setup** share one compact row. Setup has no persistent wordmark or step-count copy. | The progressbar still exposes its numeric current and total values to assistive technology. |
 | `choice` | Workspace selection uses a two-column mobile bento grid with visually hidden native checkboxes. The full workspace-colored card toggles the control without changing geometry. | Continue is disabled only when no workspace is selected. |
 | `connection` | Connected accounts or institutions render as a compact list. A full-width plus action opens the real connection form in a Dialog on desktop or Drawer on mobile. | Show concise empty copy and retain the plus action; never render placeholder accounts or automatically open the form. |
 | `sequence` | Connected rows show the official provider mark, account identity, and enabled workspaces or institution. | Continuing with no connection opens an explicit provider-specific confirmation. |
 | `attention` | Email verification is a dedicated prerequisite step, not an inline provider warning. Provider failures appear beside the connection they affect. | A working recovery action is shown when available. |
-| `summary` | The ready step reports selected workspaces, source count, and agent-access posture, then ends with full-width **Today at a Glance** and **Connect an Agent** actions. It keeps the floating Back arrow and has no forward arrow. | “None yet” is explicit and points to later setup. |
+| `summary` | The ready step reports selected workspaces, source count, and agent-access posture, then ends with full-width **open today** and **connect an agent** actions. It keeps the floating Back arrow and has no forward arrow. | “None yet” is explicit and points to later setup. |
 
 ## Provider handoff contract
 
@@ -141,7 +141,7 @@ may skip every provider and still complete setup.
 7. Return from Google OAuth and confirm the setup route and real connected
    account are restored.
 8. Complete without connections and with multiple connections.
-9. Choose **Connect an Agent** from Ready and confirm setup is completed before
+9. Choose **connect an agent** from Ready and confirm setup is completed before
    Settings opens the agent-access section.
 10. Verify keyboard operation, heading focus and scroll reset, reduced motion,
    error recovery, blank provider credentials, 320 px layout, and normal

@@ -357,6 +357,8 @@ export const financeAccountSchema = z
     provider: financeProviderSchema,
     providerSubtype: z.string().trim().min(1).max(120).nullable(),
     providerType: financeProviderAccountTypeSchema.nullable(),
+    /** The bank connection the account arrived through; accounts on one link share it. */
+    providerConnectionId: z.string().max(200).nullable().optional(),
     status: z.enum(["connected", "needs_reauth", "manual"]),
     synchronization: financeSynchronizationSchema,
     updatedAt: isoDateTimeSchema,
@@ -688,6 +690,8 @@ export const financeForecastSchema = z.object({
   safeToSpend: z.number().finite(),
   upcomingIncome: moneySchema,
   upcomingObligations: moneySchema,
+  /** Guesses about which cash accounts are money to spend, as plain sentences. */
+  spendingAssumptions: z.array(z.string().max(500)).max(50).optional(),
 });
 export type FinanceForecast = z.infer<typeof financeForecastSchema>;
 export const resolveFinanceAlertInputSchema = z.object({

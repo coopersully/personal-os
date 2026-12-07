@@ -1,23 +1,54 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 
-export const managedMailLevelSchema = z.enum(["quiet", "balanced", "proactive"]);
+/**
+ * How often nohmi may interrupt the person about Mail. It replaces the earlier
+ * Quiet/Balanced/Proactive profile and its three review levels.
+ */
+export const managedMailInterruptSchema = z.enum(["when_it_cant_wait", "daily", "as_it_happens"]);
 export const managedMailKindSchema = z.enum(["needs_action", "waiting", "unsubscribe", "custom"]);
 export const managedMailRetentionSchema = z.enum(["30_days", "permanent"]);
 const text = z.string().trim().min(1).max(2000);
+/** One answer from setup: whether the person agreed with the flag shown on a real message. */
+export const managedMailCalibrationAnswerSchema = z.object({
+  threadId: idSchema,
+  sender: z.string().max(320),
+  wouldFlag: z.boolean(),
+  agreed: z.boolean(),
+  answeredAt: isoDateTimeSchema,
+});
+export const MANAGED_MAIL_CALIBRATION_LIMIT = 20;
+const managedMailCalibrationSchema = z
+  .array(managedMailCalibrationAnswerSchema)
+  .max(MANAGED_MAIL_CALIBRATION_LIMIT);
 export const managedMailProfileSchema = z.object({
-  preset: managedMailLevelSchema,
-  flag: managedMailLevelSchema,
-  alerts: managedMailLevelSchema,
-  followUp: managedMailLevelSchema,
+  interrupt: managedMailInterruptSchema,
   goal: z.string().max(2000),
   instructions: z.string().max(8000),
   setupComplete: z.boolean(),
+  calibration: managedMailCalibrationSchema.default([]),
 });
+/**
+ * A partial profile change. Calibration is redeclared without its default: Zod 4 keeps defaults
+ * through `.partial()`, which would turn every save that omits it into a reset of the answers.
+ */
 export const updateManagedMailProfileSchema = managedMailProfileSchema
   .partial()
-  .extend({ enabledListIds: z.array(idSchema).max(3).optional() })
+  .extend({
+    calibration: managedMailCalibrationSchema.optional(),
+    enabledListIds: z.array(idSchema).max(3).optional(),
+  })
   .strict();
+/** A recent inbox conversation shown during setup, with the flag the plain rules would give it. */
+export const managedMailCalibrationCandidateSchema = z.object({
+  threadId: idSchema,
+  subject: z.string(),
+  sender: z.string(),
+  senderName: z.string().nullable(),
+  snippet: z.string(),
+  receivedAt: isoDateTimeSchema,
+  wouldFlag: z.boolean(),
+});
 export const createManagedMailListSchema = z.object({
   title: text.max(120),
   description: z.string().max(2000).default(""),
@@ -130,7 +161,8 @@ export const updateManagedMailDecisionSchema = z.discriminatedUnion("action", [
     expectedVersion: z.int().positive(),
   }),
   z.object({
-    action: z.enum(["dismiss", "resolve"]),
+    /** `not_this_kind` dismisses and keeps this kind of decision from this sender out for good. */
+    action: z.enum(["dismiss", "resolve", "not_this_kind"]),
     expectedVersion: z.int().positive(),
   }),
 ]);
@@ -169,6 +201,9 @@ export const managedMailStateSchema = z.object({
   appliedPreferences: z.array(managedMailSuggestionSchema).default([]),
 });
 export type ManagedMailProfile = z.infer<typeof managedMailProfileSchema>;
+export type ManagedMailInterrupt = z.infer<typeof managedMailInterruptSchema>;
+export type ManagedMailCalibrationAnswer = z.infer<typeof managedMailCalibrationAnswerSchema>;
+export type ManagedMailCalibrationCandidate = z.infer<typeof managedMailCalibrationCandidateSchema>;
 export type ManagedMailList = z.infer<typeof managedMailListSchema>;
 export type ManagedMailDecision = z.infer<typeof managedMailDecisionSchema>;
 export type ManagedMailCandidate = z.infer<typeof managedMailCandidateSchema>;
@@ -183,4 +218,28 @@ export type SendManagedMailDecisionInput = z.input<typeof sendManagedMailDecisio
 
 export function managedMailMuteKey(card: Pick<ManagedMailDecision, "category" | "sourceSender">) {
   return JSON.stringify([card.category, card.sourceSender.trim().toLowerCase()]);
+}
+
+const legacyInterrupt: Record<string, ManagedMailInterrupt> = {
+  quiet: "daily",
+  balanced: "when_it_cant_wait",
+  proactive: "as_it_happens",
+};
+
+/**
+ * Reads a stored profile, including one saved before the interrupt setting existed. The old
+ * alert level decided interruptions, so it maps one to one: quiet to daily, balanced to
+ * when it can't wait, proactive to as it happens.
+ */
+export function normalizeManagedMailProfile(stored: unknown): ManagedMailProfile {
+  const raw = (stored && typeof stored === "object" ? stored : {}) as Record<string, unknown>;
+  const { preset, flag: _flag, alerts, followUp: _followUp, ...rest } = raw;
+  const legacy = typeof alerts === "string" ? alerts : typeof preset === "string" ? preset : "";
+  return managedMailProfileSchema.parse({
+    goal: "",
+    instructions: "",
+    setupComplete: false,
+    ...rest,
+    interrupt: rest.interrupt ?? legacyInterrupt[legacy] ?? "when_it_cant_wait",
+  });
 }

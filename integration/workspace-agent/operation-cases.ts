@@ -17,6 +17,11 @@ export const workspaceApiExceptions = {
     reason:
       "The owner chooses Mail goals, enabled lists, setup completion, and notification preferences.",
   },
+  getManagedMailCalibration: {
+    kind: "owner_interaction",
+    reason:
+      "The setup check shows the owner recent conversations to confirm or correct; agents read the saved answers through get_managed_mail_state.",
+  },
   cancelManagedMailHost: {
     kind: "owner_consent",
     reason:

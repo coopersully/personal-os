@@ -32,7 +32,10 @@ for (const [network, prefix] of [
   ["::", 128],
   ["::1", 128],
   ["64:ff9b::", 96],
+  // Local-use NAT64 (RFC 8215) and 6to4 (RFC 3056) embed IPv4 addresses, private ones included.
+  ["64:ff9b:1::", 48],
   ["100::", 64],
+  ["2002::", 16],
   ["2001:db8::", 32],
   ["fc00::", 7],
   ["fe80::", 10],

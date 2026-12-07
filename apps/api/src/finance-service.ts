@@ -93,6 +93,7 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
   financeDomainProfileSchema,
   financeMaintenanceCandidateItemDraftSchema,
@@ -103,6 +104,7 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
+  financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
   localDateAt,
@@ -5465,8 +5467,22 @@ export function createFinanceService({
             ),
           ),
       ]);
+      // Safe to spend starts from spending accounts only: savings, vaults and accounts left out
+      // of planning are not money to spend before payday.
+      const split = classifyFinanceSpendingAccounts(
+        accounts.map((account) => ({
+          id: account.id,
+          name: account.name,
+          kind: account.kind,
+          provider: account.provider,
+          providerSubtype: account.providerSubtype,
+          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+          includeInPlanning: account.includeInPlanning,
+        })),
+      );
+      const spending = new Set(split.spendingIds);
       const cash = accounts
-        .filter((account) => account.kind === "cash")
+        .filter((account) => spending.has(account.id))
         .reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
@@ -5502,6 +5518,7 @@ export function createFinanceService({
         safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
         upcomingIncome: forecast.upcomingIncome / 100,
         upcomingObligations: forecast.upcomingObligations / 100,
+        spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
       };
     },
     async refreshCashflowInsights(

@@ -36,6 +36,8 @@ export {
   type MailDestination,
   type MailManagedView,
   type MailScope,
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
   mailDestinationHref,
   mailManagedViews,
   mailScopes,

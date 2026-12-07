@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
 import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
+import { classifyFinanceSpendingAccounts } from "./spending-accounts.js";
 
 /**
  * The guided Finances setup draft: what nohmi found in synced accounts, offered back to the
@@ -26,44 +27,38 @@ export const financeSetupBillCadenceSchema = z.enum([
   "irregular",
 ]);
 
-export const financeSetupPaySchema = z
-  .object({
-    id: idSchema,
-    revision: z.number().int().positive(),
-    name: z.string(),
-    amountCents: centsSchema,
-    cadence: financeSetupPayCadenceSchema,
-    nextDate: isoDateSchema.nullable(),
-    /** Regular cadence observed with high confidence; irregular pay never counts as steady. */
-    steady: z.boolean(),
-    status: z.enum(["active", "needs_review"]),
-  })
-  .strict();
+export const financeSetupPaySchema = z.object({
+  id: idSchema,
+  revision: z.number().int().positive(),
+  name: z.string(),
+  amountCents: centsSchema,
+  cadence: financeSetupPayCadenceSchema,
+  nextDate: isoDateSchema.nullable(),
+  /** Regular cadence observed with high confidence; irregular pay never counts as steady. */
+  steady: z.boolean(),
+  status: z.enum(["active", "needs_review"]),
+});
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
-export const financeSetupBillSchema = z
-  .object({
-    id: idSchema,
-    revision: z.number().int().positive(),
-    name: z.string(),
-    kind: z.enum(["bill", "savings", "subscription"]),
-    amountCents: centsSchema,
-    cadence: financeSetupBillCadenceSchema,
-    nextDate: isoDateSchema.nullable(),
-    status: z.enum(["active", "needs_review"]),
-  })
-  .strict();
+export const financeSetupBillSchema = z.object({
+  id: idSchema,
+  revision: z.number().int().positive(),
+  name: z.string(),
+  kind: z.enum(["bill", "savings", "subscription"]),
+  amountCents: centsSchema,
+  cadence: financeSetupBillCadenceSchema,
+  nextDate: isoDateSchema.nullable(),
+  status: z.enum(["active", "needs_review"]),
+});
 export type FinanceSetupBill = z.infer<typeof financeSetupBillSchema>;
 
-export const financeSetupNotSpendingSchema = z
-  .object({
-    id: z.string(),
-    kind: z.enum(["transfer", "card_payment", "refund"]),
-    name: z.string(),
-    amountCents: centsSchema,
-    date: isoDateSchema,
-  })
-  .strict();
+export const financeSetupNotSpendingSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["transfer", "card_payment", "refund"]),
+  name: z.string(),
+  amountCents: centsSchema,
+  date: isoDateSchema,
+});
 export type FinanceSetupNotSpending = z.infer<typeof financeSetupNotSpendingSchema>;
 
 /**
@@ -71,90 +66,74 @@ export type FinanceSetupNotSpending = z.infer<typeof financeSetupNotSpendingSche
  * a cash management account counted as spending money because its connection has no checking
  * account, or a cash account of unknown type left out of the number.
  */
-export const financeSetupAccountAssumptionSchema = z
-  .object({
-    accountId: idSchema,
-    name: z.string(),
-    assumption: z.enum(["counted_as_spending", "left_out_unknown_type"]),
-  })
-  .strict();
+export const financeSetupAccountAssumptionSchema = z.object({
+  accountId: idSchema,
+  name: z.string(),
+  assumption: z.enum(["counted_as_spending", "left_out_unknown_type"]),
+});
 export type FinanceSetupAccountAssumption = z.infer<typeof financeSetupAccountAssumptionSchema>;
 
 export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
-  z
-    .object({
-      state: z.literal("estimate"),
-      /** Synced cash balance less bills expected before the next payday. May be negative. */
-      amountCents: centsSchema,
-      untilDate: isoDateSchema,
-      balanceCents: centsSchema,
-      billsBeforePaydayCents: centsSchema,
-      billsBeforePaydayCount: z.number().int().nonnegative(),
-      /** Connected credit cards whose balances this estimate does not subtract. */
-      cardBalancesExcluded: z.boolean(),
-      assumptions: z.array(financeSetupAccountAssumptionSchema).max(50),
-    })
-    .strict(),
-  z
-    .object({
-      state: z.literal("unknown"),
-      /** `no_spending_account`: no cash account nohmi can tell is spent from. */
-      reason: z.enum(["no_payday", "no_balance", "no_spending_account", "mixed_currency"]),
-    })
-    .strict(),
+  z.object({
+    state: z.literal("estimate"),
+    /** Synced cash balance less bills expected before the next payday. May be negative. */
+    amountCents: centsSchema,
+    untilDate: isoDateSchema,
+    balanceCents: centsSchema,
+    billsBeforePaydayCents: centsSchema,
+    billsBeforePaydayCount: z.number().int().nonnegative(),
+    /** Connected credit cards whose balances this estimate does not subtract. */
+    cardBalancesExcluded: z.boolean(),
+    assumptions: z.array(financeSetupAccountAssumptionSchema).max(50),
+  }),
+  z.object({
+    state: z.literal("unknown"),
+    /** `no_spending_account`: no cash account nohmi can tell is spent from. */
+    reason: z.enum(["no_payday", "no_balance", "no_spending_account", "mixed_currency"]),
+  }),
 ]);
 export type FinanceSetupVerdict = z.infer<typeof financeSetupVerdictSchema>;
 
-export const financeSetupDraftSchema = z
-  .object({
-    asOf: isoDateSchema,
-    currencyCode: z.string().nullable(),
-    source: z.enum(["none", "syncing", "ready"]),
-    verdict: financeSetupVerdictSchema,
-    pay: z.array(financeSetupPaySchema),
-    bills: z.array(financeSetupBillSchema),
-    notSpending: z
-      .object({
-        items: z.array(financeSetupNotSpendingSchema),
-        transferCount: z.number().int().nonnegative(),
-        cardPaymentCount: z.number().int().nonnegative(),
-        refundCount: z.number().int().nonnegative(),
-      })
-      .strict(),
-    plan: z
-      .object({
-        period: z.literal("monthly"),
-        /** Sum of steady pay converted to a month; null when no steady pay was found. */
-        incomeMonthlyCents: centsSchema.nullable(),
-        billsMonthlyCents: centsSchema,
-        /** Average monthly spending outside bills over `basisMonths` full months. */
-        flexibleMonthlyCents: centsSchema.nullable(),
-        basisMonths: z.number().int().nonnegative(),
-        /**
-         * Average monthly spending per category over the same months, split into bill payments
-         * and everything else. A budget allocation needs a category, so these weights decide how
-         * the confirmed totals are spread. Uncategorized spending has no row here.
-         */
-        categories: z
-          .array(
-            z
-              .object({
-                categoryId: idSchema,
-                name: z.string().min(1).max(240),
-                billsMonthlyCents: centsSchema,
-                flexibleMonthlyCents: centsSchema,
-              })
-              .strict(),
-          )
-          .max(200),
-      })
-      .strict(),
-  })
-  .strict();
+export const financeSetupDraftSchema = z.object({
+  asOf: isoDateSchema,
+  currencyCode: z.string().nullable(),
+  source: z.enum(["none", "syncing", "ready"]),
+  verdict: financeSetupVerdictSchema,
+  pay: z.array(financeSetupPaySchema),
+  bills: z.array(financeSetupBillSchema),
+  notSpending: z.object({
+    items: z.array(financeSetupNotSpendingSchema),
+    transferCount: z.number().int().nonnegative(),
+    cardPaymentCount: z.number().int().nonnegative(),
+    refundCount: z.number().int().nonnegative(),
+  }),
+  plan: z.object({
+    period: z.literal("monthly"),
+    /** Sum of steady pay converted to a month; null when no steady pay was found. */
+    incomeMonthlyCents: centsSchema.nullable(),
+    billsMonthlyCents: centsSchema,
+    /** Average monthly spending outside bills over `basisMonths` full months. */
+    flexibleMonthlyCents: centsSchema.nullable(),
+    basisMonths: z.number().int().nonnegative(),
+    /**
+     * Average monthly spending per category over the same months, split into bill payments
+     * and everything else. A budget allocation needs a category, so these weights decide how
+     * the confirmed totals are spread. Uncategorized spending has no row here.
+     */
+    categories: z
+      .array(
+        z.object({
+          categoryId: idSchema,
+          name: z.string().min(1).max(240),
+          billsMonthlyCents: centsSchema,
+          flexibleMonthlyCents: centsSchema,
+        }),
+      )
+      .max(200),
+  }),
+});
 export type FinanceSetupDraft = z.infer<typeof financeSetupDraftSchema>;
-export const financeSetupDraftResponseSchema = z
-  .object({ draft: financeSetupDraftSchema })
-  .strict();
+export const financeSetupDraftResponseSchema = z.object({ draft: financeSetupDraftSchema });
 
 const fixSchema = z
   .object({
@@ -196,12 +175,10 @@ export const confirmFinanceSetupDraftInputSchema = z
   });
 export type ConfirmFinanceSetupDraftInput = z.infer<typeof confirmFinanceSetupDraftInputSchema>;
 
-export const confirmFinanceSetupDraftResultSchema = z
-  .object({
-    draft: financeSetupDraftSchema,
-    profileVersion: z.number().int().positive().nullable(),
-  })
-  .strict();
+export const confirmFinanceSetupDraftResultSchema = z.object({
+  draft: financeSetupDraftSchema,
+  profileVersion: z.number().int().positive().nullable(),
+});
 export type ConfirmFinanceSetupDraftResult = z.infer<typeof confirmFinanceSetupDraftResultSchema>;
 
 /* ---------- projection ---------- */
@@ -263,20 +240,53 @@ export interface FinanceSetupDraftInput {
 }
 
 const steadyConfidence = 9_000;
-const normalizedSubtype = (value: string | null | undefined) =>
-  value?.trim().toLowerCase().replaceAll("_", " ") || null;
+type FinanceSetupAccount = FinanceSetupDraftInput["accounts"][number];
 
-type SpendingRole = "spending" | "reserve" | "cash_management" | "unknown";
 /**
- * Only checking is spending money by default. Savings-like accounts and bank sub-accounts such
- * as vaults (Plaid "cash management") are reserves. Anything else is unknown, never assumed.
+ * Splits connected deposit accounts with the shared money-to-spend rule
+ * (classifyFinanceSpendingAccounts). A checking account left out of planning still marks its
+ * connection as having checking; only planned accounts land in the spending or reserve lists.
+ * Setup only sees synced accounts, so every one is a provider account here.
  */
-function spendingRole(subtype: string | null): SpendingRole {
-  if (subtype === "checking") return "spending";
-  if (subtype === "cash management") return "cash_management";
-  if (subtype === null) return "unknown";
-  return ["savings", "money market", "cd", "hsa"].includes(subtype) ? "reserve" : "unknown";
+function classifySetupDeposits(accounts: readonly FinanceSetupAccount[]) {
+  // What the person confirmed wins over the synced kind and type.
+  const deposits = accounts.filter(
+    (account) =>
+      account.connected &&
+      (account.confirmedRole
+        ? financeAccountRoleKind(account.confirmedRole) === "cash"
+        : account.kind === "cash" &&
+          (account.providerType === "depository" || account.providerType === null)),
+  );
+  const split = classifyFinanceSpendingAccounts(
+    deposits.map((account) => ({
+      id: account.id,
+      name: account.name ?? null,
+      kind: account.kind,
+      provider: "synced",
+      providerSubtype: account.providerSubtype ?? null,
+      connectionId: account.connectionId ?? null,
+      includeInPlanning: account.includeInPlanning,
+      confirmedRole: account.confirmedRole ?? null,
+    })),
+  );
+  return { deposits, split };
 }
+
+/**
+ * The combined balance of connected reserve accounts (savings, money market, CD, HSA, and vaults
+ * on a connection with checking), or null when there are none or any balance or currency is
+ * unknown. Checking never counts as a reserve.
+ */
+export function financeSetupReserveCents(accounts: readonly FinanceSetupAccount[]): number | null {
+  const { deposits, split } = classifySetupDeposits(accounts);
+  const reserveIds = new Set(split.reserveIds);
+  const reserves = deposits.filter((account) => reserveIds.has(account.id));
+  if (!reserves.length || reserves.some((account) => account.balanceCents === null)) return null;
+  if (new Set(reserves.map((account) => account.currencyCode)).size !== 1) return null;
+  return reserves.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
+}
+
 const monthlyFactor: Record<string, number | null> = {
   weekly: 52 / 12,
   biweekly: 26 / 12,
@@ -372,48 +382,16 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
   // Spendable cash is checking. A cash management account (a bank vault, or a brokerage cash
   // account) is a reserve when its connection also has checking; alone, it is counted and shown
   // as an assumption. Cash of unknown type is left out and shown, never silently counted.
-  // What the person confirmed wins: checking is spent from, savings and vaults are reserves.
-  const deposits = synced
-    .filter((account) =>
-      account.confirmedRole
-        ? financeAccountRoleKind(account.confirmedRole) === "cash"
-        : account.kind === "cash" &&
-          (account.providerType === "depository" || account.providerType === null),
-    )
-    .map((account) => ({
-      account,
-      role: account.confirmedRole
-        ? account.confirmedRole === "checking"
-          ? ("spending" as const)
-          : ("reserve" as const)
-        : spendingRole(normalizedSubtype(account.providerSubtype)),
-    }));
-  const checkingConnections = new Set(
-    deposits
-      .filter((row) => row.role === "spending" && row.account.connectionId)
-      .map((row) => row.account.connectionId),
-  );
-  const assumptions: FinanceSetupAccountAssumption[] = [];
-  const cash = deposits
-    .filter((row) => {
-      if (row.role === "spending") return true;
-      if (row.role === "cash_management" && !checkingConnections.has(row.account.connectionId)) {
-        assumptions.push({
-          accountId: row.account.id,
-          name: row.account.name ?? "Cash management",
-          assumption: "counted_as_spending",
-        });
-        return true;
-      }
-      if (row.role === "unknown")
-        assumptions.push({
-          accountId: row.account.id,
-          name: row.account.name ?? "Cash account",
-          assumption: "left_out_unknown_type",
-        });
-      return false;
-    })
-    .map((row) => row.account);
+  const { deposits: connectedDeposits, split } = classifySetupDeposits(input.accounts);
+  const deposits = connectedDeposits.filter((account) => account.includeInPlanning);
+  const spendingIds = new Set(split.spendingIds);
+  const cash = deposits.filter((account) => spendingIds.has(account.id));
+  const assumptions: FinanceSetupAccountAssumption[] = split.assumptions.map((row) => ({
+    accountId: row.accountId,
+    name:
+      row.name ?? (row.assumption === "counted_as_spending" ? "Cash management" : "Cash account"),
+    assumption: row.assumption,
+  }));
   const currencies = new Set(
     [...cash, ...synced].map((account) => account.currencyCode).filter(Boolean),
   );

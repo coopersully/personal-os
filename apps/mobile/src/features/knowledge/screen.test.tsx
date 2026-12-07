@@ -450,6 +450,8 @@ it("resolve_conflict_keep_mine_and_take_agents", async () => {
   press("Conflicts");
   await waitFor(() => expect(lastQuery()).toEqual({ hasConflict: true }));
   await openMemory(/Coffee/);
+  // Resolution waits until the memory the proposal would change has loaded.
+  await screen.findByRole("button", { name: "Keep mine" });
   press("Keep mine");
   await waitFor(() =>
     expect(lastUpdate()).toEqual({

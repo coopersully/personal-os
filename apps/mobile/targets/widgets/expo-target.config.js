@@ -1,5 +1,6 @@
 // The iPhone widget extension, generated into the Xcode project by @bacons/apple-targets on every
-// prebuild. Files in `_shared` also build into the app, so Siri and widgets read Mail the same way.
+// prebuild. Files in `_shared` also build into the app, so Siri and widgets read Mail the same way
+// and the today checklist keeps the Mac's ordering rule.
 // The App Group and Keychain group derive from the app's bundle ID; app.config.ts derives the
 // same values for the app itself.
 
@@ -9,6 +10,8 @@ module.exports = (config) => {
   if (!app) throw new Error("ios.bundleIdentifier is required for the widget target.");
   // The Mail workspace color from @personal-os/design-tokens (workspaceMail).
   const mail = { color: "#d4005a", darkColor: "#ff84b5" };
+  // The Tasks workspace color (workspaceTasks), for the today checklist.
+  const tasks = { color: "#7928ff", darkColor: "#b69aff" };
   return {
     type: "widget",
     name: "NohmiWidgets",
@@ -16,7 +19,7 @@ module.exports = (config) => {
     bundleIdentifier: ".widgets",
     deploymentTarget: "17.0",
     frameworks: ["SwiftUI", "WidgetKit", "AppIntents"],
-    colors: { $accent: mail, MailAccent: mail },
+    colors: { $accent: mail, MailAccent: mail, TasksAccent: tasks },
     entitlements: {
       "com.apple.security.application-groups": [`group.${app}`],
       "keychain-access-groups": [`$(AppIdentifierPrefix)${app}`],

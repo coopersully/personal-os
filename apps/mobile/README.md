@@ -64,7 +64,8 @@ the Apple developer portal and archive again.
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
 Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
 Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
-the Mac widget's copy, so both platforms decode the glance the same way.
+the Mac widget's copy, so both platforms decode the glance the same way. `TodayChecklist.swift` is
+likewise a symlink into the Mac package, where the "today" widget's ordering rule is unit tested.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
 must be registered by the app. Mail may use at most its two phrases.
 

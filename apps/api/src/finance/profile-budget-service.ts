@@ -178,6 +178,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       const base = {
         amount: fromCents(allocation.amount),
         ...(allocation.description ? { description: allocation.description } : {}),
+        ...(allocation.lineGroup ? { group: allocation.lineGroup } : {}),
         key: allocation.allocationKey,
       };
       if (allocation.kind === "spending") {
@@ -214,6 +215,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
       assumptions: row.assumptions,
       balanceDelta: fromCents(row.balanceDelta),
       createdAt: row.createdAt.toISOString(),
+      createdByActorType: row.createdByActorType ?? null,
       effectiveFrom: row.effectiveFrom,
       expectedResources: fromCents(row.expectedResources),
       id: row.id,
@@ -313,6 +315,7 @@ export function createProfileBudgetService({ db, now, executor: transaction }: O
             budgetVersionId: version.id,
             categoryId: allocation.kind === "spending" ? (allocation.categoryId ?? null) : null,
             description: allocation.description ?? null,
+            lineGroup: allocation.group ?? null,
             goalId:
               allocation.kind === "goal" || allocation.kind === "savings"
                 ? (allocation.goalId ?? null)

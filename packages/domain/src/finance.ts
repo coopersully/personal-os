@@ -1096,6 +1096,7 @@ export const financeReviewCaseSchema = z.object({
   reason: z.enum([
     "ambiguous_merchant",
     "amount_changed",
+    "card_purpose_mismatch",
     "low_confidence",
     "one_time",
     "possible_duplicate",

@@ -11995,6 +11995,7 @@ Preview one exact Calendar candidate from caller-supplied commitment evidence. T
                   "enum": [
                     "google",
                     "icloud",
+                    "imap",
                     "local",
                     "paypal",
                     "plaid",
@@ -14345,6 +14346,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14480,6 +14482,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14608,6 +14611,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14772,6 +14776,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14907,6 +14912,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -19822,6 +19828,7 @@ Submit complete structured coverage of a Finance maintenance candidate. Keep sup
                   "enum": [
                     "google",
                     "icloud",
+                    "imap",
                     "local",
                     "paypal",
                     "plaid",

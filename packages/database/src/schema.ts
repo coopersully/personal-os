@@ -25,6 +25,7 @@ import type {
   CalendarRecommendation,
   CalendarReviewState,
   CalendarSourceFreshness,
+  ConnectorAccountProvider,
   ConnectorCapabilities,
   ConnectorFailureCategory,
   ConnectorSubscriptionKind,
@@ -1085,7 +1086,7 @@ export const calendarAccounts = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<CalendarProvider>().notNull(),
+    provider: text("provider").$type<ConnectorAccountProvider>().notNull(),
     label: text("label").notNull(),
     providerAccountId: text("provider_account_id"),
     email: text("email"),
@@ -2106,7 +2107,7 @@ export const connectorSubscriptions = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => calendarAccounts.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"google" | "icloud">().notNull(),
+    provider: text("provider").$type<"google" | "icloud" | "imap">().notNull(),
     kind: text("kind").$type<ConnectorSubscriptionKind>().notNull(),
     calendarId: uuid("calendar_id").references(() => calendars.id, { onDelete: "cascade" }),
     channelId: text("channel_id"),
@@ -2135,10 +2136,13 @@ export const connectorSubscriptions = pgTable(
     ),
     uniqueIndex("connector_subscriptions_channel_idx").on(table.channelId),
     index("connector_subscriptions_due_idx").on(table.status, table.nextAttemptAt),
-    check("connector_subscriptions_provider_check", sql`${table.provider} IN ('google', 'icloud')`),
+    check(
+      "connector_subscriptions_provider_check",
+      sql`${table.provider} IN ('google', 'icloud', 'imap')`,
+    ),
     check(
       "connector_subscriptions_kind_check",
-      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle')`,
+      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle', 'imap_mail_idle')`,
     ),
     check(
       "connector_subscriptions_status_check",

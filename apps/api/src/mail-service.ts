@@ -2055,7 +2055,7 @@ export function createMailService({
             ? account.syncCapabilities.mail.lastSyncedAt
             : (account.lastSyncedAt?.toISOString() ?? null),
           mailboxes: mailboxesByAccount.get(account.id) ?? [],
-          provider: account.provider as "google" | "icloud",
+          provider: account.provider as "google" | "icloud" | "imap",
           sendCapability: sendCapabilities.get(account.id) ?? "unavailable",
           nextSyncAt: account.syncCapabilities?.mail
             ? account.syncCapabilities.mail.health.nextSyncAt

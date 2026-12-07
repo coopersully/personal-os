@@ -2022,6 +2022,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/connectors/icloud": {
         post: { security, responses: { 201: { description: "iCloud connected" } } },
       },
+      "/v1/connectors/imap": {
+        post: {
+          security,
+          responses: {
+            201: { description: "IMAP mailbox verified and connected" },
+            422: { description: "The mail server rejected the settings or login" },
+            503: { description: "The mail server could not be reached" },
+          },
+        },
+      },
+      "/v1/connectors/imap/test": {
+        post: {
+          security,
+          responses: {
+            200: { description: "IMAP and SMTP sign-in succeeded; nothing was saved" },
+            422: { description: "The mail server rejected the settings or login" },
+            503: { description: "The mail server could not be reached" },
+          },
+        },
+      },
       "/v1/connectors/{id}/sync": {
         post: {
           security,

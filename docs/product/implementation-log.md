@@ -82,6 +82,14 @@ saved on the profile and readable by agents through `get_managed_mail_state`.
 - Verified with unit and PostgreSQL integration tests and the Expo Mail screen tests. Not yet
   verified on a device or against production data; the migration has not run in production.
 
+## 2026-12-05 — Generic IMAP mail (branch implementation)
+
+- Settings can connect Fastmail, Yahoo or any IMAP/SMTP mailbox with an app password, on web and
+  iPhone. A connection test and the connect action sign in to both servers first and report through
+  Sonner. Accounts are Mail-only and reuse the iCloud sync, IDLE push and send paths; inbound mail
+  emits `MailMessageIngestedEvent` with provider `imap`. Boundary:
+  [`connector-reliability.md`](../engineering/connector-reliability.md#generic-imap-boundary).
+
 ## 2026-12-05 — Mail ingest events (branch implementation)
 
 - Mail sync commits one `mail_ingest_outbox` row with each newly projected inbound message for

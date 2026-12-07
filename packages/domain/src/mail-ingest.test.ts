@@ -23,13 +23,41 @@ describe("parseMailAuthenticationResults", () => {
       parseMailAuthenticationResults(
         [
           "dmarc.icloud.com; dmarc=fail header.from=bank.example",
-          "dkim-verifier.icloud.com; dkim=neutral (no signatures)",
           "dkim-verifier.icloud.com; dkim=pass header.d=bank.example",
           "spf.icloud.com; spf=softfail smtp.mailfrom=bank.example",
         ],
         { authservIds: ["icloud.com"] },
       ),
     ).toEqual({ dkim: "pass", dmarc: "fail", spf: "fail" });
+  });
+
+  it("keeps the topmost trusted verdict and never lets a lower header upgrade it", () => {
+    // A sender can plant a header with the provider's own authserv-id below the real one.
+    expect(
+      parseMailAuthenticationResults(
+        [
+          "mx.google.com; dkim=fail header.d=bank.example; spf=fail; dmarc=fail header.from=bank.example",
+          "mx.google.com; dkim=pass; spf=pass; dmarc=pass header.from=bank.example",
+        ],
+        { authservIds: ["mx.google.com"] },
+      ),
+    ).toEqual({ dkim: "fail", dmarc: "fail", spf: "fail" });
+    expect(
+      parseMailAuthenticationResults(
+        [
+          "dkim-verifier.icloud.com; dkim=neutral (no signatures)",
+          "dkim-verifier.icloud.com; dkim=pass header.d=bank.example",
+        ],
+        { authservIds: ["icloud.com"] },
+      ).dkim,
+    ).toBe("fail");
+    // Several signatures checked in one header: any pass counts.
+    expect(
+      parseMailAuthenticationResults(
+        ["mx.google.com; dkim=fail header.d=relay.example; dkim=pass header.d=bank.example"],
+        { authservIds: ["mx.google.com"] },
+      ).dkim,
+    ).toBe("pass");
   });
 
   it("ignores forged headers from other authentication services", () => {
@@ -41,32 +69,36 @@ describe("parseMailAuthenticationResults", () => {
     ).toEqual({ dkim: "unknown", dmarc: "unknown", spf: "unknown" });
   });
 
-  it("trusts only the topmost authserv-id when none is configured", () => {
+  it("trusts nothing when no authserv-id is configured", () => {
+    const unknown = { dkim: "unknown", dmarc: "unknown", spf: "unknown" };
     expect(
       parseMailAuthenticationResults([
-        "mx.fastmail.example; dkim=none; spf=pass smtp.mailfrom=a.example",
-        "spoof.example; dmarc=pass header.from=a.example",
+        "mx.fastmail.example; dkim=pass; spf=pass; dmarc=pass header.from=a.example",
       ]),
-    ).toEqual({ dkim: "none", dmarc: "none", spf: "pass" });
+    ).toEqual(unknown);
+    expect(
+      parseMailAuthenticationResults(["mx.fastmail.example; dkim=pass"], { authservIds: [" "] }),
+    ).toEqual(unknown);
   });
 
   it("returns unknown without headers and none for an empty result", () => {
-    expect(parseMailAuthenticationResults([])).toEqual({
+    const mx = { authservIds: ["mx.example"] };
+    expect(parseMailAuthenticationResults([], mx)).toEqual({
       dkim: "unknown",
       dmarc: "unknown",
       spf: "unknown",
     });
-    expect(parseMailAuthenticationResults(["mx.example; none"])).toEqual({
+    expect(parseMailAuthenticationResults(["mx.example; none"], mx)).toEqual({
       dkim: "none",
       dmarc: "none",
       spf: "none",
     });
-    expect(parseMailAuthenticationResults(["mx.example"])).toEqual({
+    expect(parseMailAuthenticationResults(["mx.example"], mx)).toEqual({
       dkim: "none",
       dmarc: "none",
       spf: "none",
     });
-    expect(parseMailAuthenticationResults(["mx.example; dkim=temperror"]).dkim).toBe("unknown");
+    expect(parseMailAuthenticationResults(["mx.example; dkim=temperror"], mx).dkim).toBe("unknown");
   });
 });
 

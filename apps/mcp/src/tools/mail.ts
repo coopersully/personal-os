@@ -95,6 +95,12 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         starred: z.boolean().optional(),
         snoozed: z.boolean().optional(),
         query: z.string().trim().min(1).max(200).optional(),
+        rules: z
+          .enum(["sorted", "filed"])
+          .optional()
+          .describe(
+            "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+          ),
         unread: z.boolean().optional(),
       }),
       title: "List mail",
@@ -160,6 +166,38 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "Bulk update mail",
     },
     async (input) => apiResult(() => api.bulkUpdateMail(input)),
+  );
+  server.registerTool(
+    "get_mail_rule_summary",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read the counts behind the inbox status line, all from plain rules with no model: conversations that need a reply, conversations waiting on someone else, and receipts or newsletters filed since local midnight.",
+      inputSchema: z.object({}),
+      title: "Get mail rule summary",
+    },
+    async () => apiResult(() => api.getMailRuleSummary()),
+  );
+  server.registerTool(
+    "keep_mail_in_inbox",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: false,
+      },
+      description:
+        "Keep a conversation the plain rules filed in the sorted inbox (kept: true), or let the rules file it again (kept: false). Only nohmi's local view changes; provider mail is untouched. Use only when the user asks.",
+      inputSchema: z.object({ id, kept: z.boolean() }),
+      title: "Keep mail in inbox",
+    },
+    async ({ id: threadId, kept }) => apiResult(() => api.keepMailInInbox(threadId, kept)),
   );
   server.registerTool(
     "snooze_mail",

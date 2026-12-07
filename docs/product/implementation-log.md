@@ -1,5 +1,20 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Mail sorts the inbox by plain rules (NOH-241)
+
+[NOH-241](https://linear.app/nohmi/issue/NOH-241) sorts the Expo app's main inbox with rules that
+need no agent. Receipts and newsletters (machine-style senders and Gmail Promotions/Updates) move to
+a Filed chip; conversations the person answered last return after three quiet days, up to fourteen.
+A status line counts conversations that need a reply, waiting conversations and mail filed today.
+Move to inbox keeps a filed conversation in the inbox, with a ten-second Undo, stored in the new
+`mail_rule_overrides` table (migration 0171). The thread list takes an opt-in `rules` parameter, so
+the web app, MCP `list_mail` without it and provider mailboxes are unchanged. New API routes
+`GET /v1/mail/inbox-summary` and `POST /v1/mail/threads/:id/keep-in-inbox` back the MCP tools
+`get_mail_rule_summary` and `keep_mail_in_inbox`.
+
+- Verified with an MCP-through-PostgreSQL integration test and the Expo Mail screen tests. Not yet
+  verified on a device or against production mail volumes.
+
 ## 2026-12-06 — Mail says “add an agent” (NOH-246)
 
 [NOH-246](https://linear.app/nohmi/issue/NOH-246) replaces person-facing “inbox upkeep”, “host”

@@ -1,4 +1,4 @@
-import type { MailThreadSummary } from "@personal-os/domain";
+import { type MailThreadSummary, mailRuleSummaryLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -44,6 +44,7 @@ import {
 } from "./logic";
 import { MailReader } from "./reader";
 import { MailRefreshMark } from "./refresh-mark";
+import { FILED_VIEW, useKeepInInbox, useMailRuleSummary } from "./rules";
 import { SnoozeSheet } from "./snooze-sheet";
 import { SwipeConversation } from "./swipe-conversation";
 import { ThreadRow } from "./thread-row";
@@ -113,6 +114,9 @@ export function MailThreadList({
       .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
   const [chosenList, chooseList] = useState<string>();
   const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
+  // The main inbox applies the plain rules; the Filed chip lists what they took out.
+  const ruled = showLists && scope.kind === "inbox";
+  const filedView = ruled && chosenList === FILED_VIEW;
   const emptyFilter = inboxFilter?.length === 0;
   const { threads, query, searching } = useMailThreads(
     scope,
@@ -120,7 +124,10 @@ export function MailThreadList({
     browser?.accountIds ?? inboxFilter,
     !emptyFilter,
     list?.id,
+    ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
   );
+  const ruleSummary = useMailRuleSummary(ruled);
+  const keepInInbox = useKeepInInbox();
   const accounts = useMailAccounts();
   const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
   useMailRevalidation();
@@ -222,8 +229,22 @@ export function MailThreadList({
   // How many selected conversations an action would change; its control names that number.
   const able = (action: Exclude<BulkAction, "snooze">) =>
     picked.filter((thread) => triage.allows(action, thread)).length;
-  const actions = (thread: MailThreadSummary, onLeave?: () => void) =>
-    triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) });
+  const actions = (thread: MailThreadSummary, onLeave?: () => void) => [
+    ...(filedView
+      ? [
+          {
+            id: "keep",
+            label: "Move to inbox",
+            icon: "inbox" as const,
+            onPress: () => {
+              onLeave?.();
+              void keepInInbox(thread);
+            },
+          },
+        ]
+      : []),
+    ...triage.actions(thread, { onLeave, scope, onSnooze: () => setSnoozing(thread) }),
+  ];
   const sheet = snoozing && (
     <SnoozeSheet
       count={snoozing === "selection" ? picked.length : 1}
@@ -405,7 +426,8 @@ export function MailThreadList({
           {!selecting && (
             <MailListFilters
               lists={lists}
-              selected={list?.id}
+              filed={ruled}
+              selected={filedView ? FILED_VIEW : list?.id}
               choose={(id) => {
                 chooseList(id);
                 setSelected([]);
@@ -446,6 +468,14 @@ export function MailThreadList({
                 />
               )}
               {!showLists && heading}
+              {ruled && !list && !filedView && !query && ruleSummary.data && (
+                <Text
+                  accessibilityRole="summary"
+                  style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}
+                >
+                  {mailRuleSummaryLine(ruleSummary.data)}
+                </Text>
+              )}
               {!list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>

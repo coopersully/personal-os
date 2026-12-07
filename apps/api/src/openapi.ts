@@ -2139,6 +2139,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/mail/threads/{id}/messages": {
         get: { security, responses: { 200: { description: "Mail conversation messages" } } },
       },
+      "/v1/mail/inbox-summary": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Plain-rule inbox counts: need a reply, waiting, filed today" },
+          },
+        },
+      },
+      "/v1/mail/threads/{id}/keep-in-inbox": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Conversation kept in the inbox, or returned to the rules" },
+          },
+        },
+      },
       "/v1/mail/threads/{id}/snooze": {
         post: { security, responses: { 204: { description: "Mail conversation snoozed" } } },
         delete: { security, responses: { 204: { description: "Mail conversation snooze ended" } } },

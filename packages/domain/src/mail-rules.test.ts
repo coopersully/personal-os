@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isAutomatedSender, wouldFlagByRule } from "./mail-rules.js";
+import {
+  isAutomatedSender,
+  keepMailInInboxSchema,
+  mailFilingByRule,
+  mailRuleSummaryLine,
+  wouldFlagByRule,
+} from "./mail-rules.js";
 
 describe("plain Mail rules", () => {
   it("recognizes machine senders by their address", () => {
@@ -31,5 +37,48 @@ describe("plain Mail rules", () => {
     expect(wouldFlagByRule({ ...base, unread: true, from: "ME@example.test" })).toBe(false);
     expect(wouldFlagByRule({ ...base, unread: true, from: "noreply@example.test" })).toBe(false);
     expect(wouldFlagByRule({ ...base, unread: true, from: "" })).toBe(false);
+  });
+
+  it("files machine mail as a receipt or newsletter and leaves people's mail alone", () => {
+    expect(
+      mailFilingByRule({ from: "orders@shop.test", subject: "Your order #123", mailboxIds: [] }),
+    ).toBe("receipt");
+    expect(
+      mailFilingByRule({ from: "news@paper.test", subject: "This week", mailboxIds: ["INBOX"] }),
+    ).toBe("newsletter");
+    expect(
+      mailFilingByRule({
+        from: "sam@brand.test",
+        subject: "Payment received",
+        mailboxIds: ["INBOX", "CATEGORY_UPDATES"],
+      }),
+    ).toBe("receipt");
+    expect(
+      mailFilingByRule({ from: "support@vendor.test", subject: "Re: your ticket", mailboxIds: [] }),
+    ).toBeNull();
+    expect(
+      mailFilingByRule({
+        from: "alex@friend.test",
+        subject: "Receipt from dinner",
+        mailboxIds: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("writes the status line without zero parts and with a calm empty state", () => {
+    expect(mailRuleSummaryLine({ needReply: 3, waiting: 2, filedToday: 41 })).toBe(
+      "3 need a reply, 2 waiting, 41 filed today",
+    );
+    expect(mailRuleSummaryLine({ needReply: 1, waiting: 0, filedToday: 0 })).toBe(
+      "1 needs a reply",
+    );
+    expect(mailRuleSummaryLine({ needReply: 0, waiting: 0, filedToday: 0 })).toBe(
+      "Nothing needs you right now",
+    );
+  });
+
+  it("accepts only the kept flag when keeping a conversation in the inbox", () => {
+    expect(keepMailInInboxSchema.parse({ kept: true })).toEqual({ kept: true });
+    expect(() => keepMailInInboxSchema.parse({ kept: true, extra: 1 })).toThrow();
   });
 });

@@ -1551,6 +1551,52 @@ it("drops previously disclosed rows before restarting a rejected list cursor", a
   expect(api.searchKnowledge).toHaveBeenLastCalledWith({});
 });
 
+it("reports an Add memory save that finishes after a list reload, then refreshes", async () => {
+  const saving = deferred<ReturnType<typeof readable>>();
+  let rejectContinuation!: (error: unknown) => void;
+  const added = { ...record, id: linkedId, content: preference("Austin") };
+  vi.mocked(api.saveKnowledge).mockReturnValue(saving.promise);
+  vi.mocked(api.searchKnowledge)
+    .mockResolvedValueOnce(page([record], { nextCursor: "old-list" }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectContinuation = reject;
+        }),
+    )
+    .mockResolvedValueOnce(page([record]))
+    .mockResolvedValue(page([record, added]));
+  mount();
+  // Load more starts, then a new memory is saved before the continuation answers.
+  fireEvent.click(await screen.findByRole("button", { name: "Load more memories" }));
+  await waitFor(() => expect(api.searchKnowledge).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button", { name: "Add memory" }));
+  const editor = await screen.findByRole("dialog", { name: "Add memory" });
+  fireEvent.change(within(editor).getByLabelText("Fact"), { target: { value: "home_city" } });
+  fireEvent.change(within(editor).getByLabelText("Value", { exact: true }), {
+    target: { value: "Austin" },
+  });
+  fireEvent.change(within(editor).getByLabelText("Tags"), { target: { value: "home" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Save memory" }));
+  await expectToastOnly("Saving memory…");
+  // The continuation is refused, and the list reloads before the save commits.
+  await act(async () => rejectContinuation(invalidCursor()));
+  await expectToastOnly("This memory page expired or changed. Reloading saved memory.");
+  await waitFor(() => expect(api.searchKnowledge).toHaveBeenCalledTimes(3));
+  // The save is still running: its toast and busy state stay.
+  expect(screen.getByText("Saving memory…")).toBeInTheDocument();
+  expect(within(editor).getByRole("button", { name: "Save memory" })).toBeDisabled();
+  await act(async () => saving.resolve(readable(added)));
+  await expectToastOnly("Memory saved.");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Add memory" })).not.toBeInTheDocument(),
+  );
+  // The confirmed save refreshes the list that the reload read before the save committed.
+  await waitFor(() => expect(api.searchKnowledge).toHaveBeenCalledTimes(4));
+  expect(await screen.findByRole("button", { name: /Austin/ })).toBeVisible();
+  expect(api.saveKnowledge).toHaveBeenCalledOnce();
+});
+
 it("ignores a conflict from a continuation the person already left", async () => {
   let rejectContinuation!: (error: unknown) => void;
   vi.mocked(api.searchKnowledge)

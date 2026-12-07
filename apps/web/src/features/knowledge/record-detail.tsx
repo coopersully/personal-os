@@ -471,6 +471,8 @@ export function NewMemory({
       pending: "Saving memory…",
       failure: "Couldn’t confirm the memory was saved. Check the list before trying again.",
       request: () => api.saveKnowledge(retryableInput(input)),
+      // A list reload during the save must not lose its outcome or the refresh that shows it.
+      settlesAcrossReload: true,
       complete: (result) => {
         close();
         onSaved();

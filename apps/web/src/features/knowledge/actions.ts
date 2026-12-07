@@ -38,6 +38,12 @@ type RunOptions<T> = {
   request: (isCurrent: () => boolean) => Promise<T>;
   complete: (result: T, toastId: string) => Outcome | undefined;
   recover?: (error: unknown) => string | undefined;
+  /**
+   * A write that shows no fetched memory (Add memory) still settles after a read conflict
+   * reloads the list: it keeps its toast and the busy state, then reports its confirmed outcome.
+   * Only leaving the screen or a session change drops it. The write itself is never retried.
+   */
+  settlesAcrossReload?: boolean;
 };
 
 export function memoryErrorStatus(error: unknown) {
@@ -72,6 +78,8 @@ export function useMemoryActions(
   const mounted = useRef(false);
   const pending = useRef(false);
   const version = useRef(0);
+  /** The toast of a running action that settles across a reload, if one is running. */
+  const settling = useRef<string | null>(null);
   const toastIds = useRef(new Set<string>());
   const [busy, setBusy] = useState(false);
   const isCurrent = useCallback(
@@ -90,10 +98,12 @@ export function useMemoryActions(
 
   const invalidate = useCallback((keepToast?: string) => {
     version.current += 1;
-    pending.current = false;
-    setBusy(false);
+    if (!settling.current) {
+      pending.current = false;
+      setBusy(false);
+    }
     for (const id of toastIds.current) {
-      if (id === keepToast) continue;
+      if (id === keepToast || id === settling.current) continue;
       toast.dismiss(id);
       toastIds.current.delete(id);
     }
@@ -153,13 +163,24 @@ export function useMemoryActions(
     [isCurrent],
   );
 
-  async function run<T>({ pending: loading, failure, request, complete, recover }: RunOptions<T>) {
-    const isAuthorized = captureAuthority();
+  async function run<T>({
+    pending: loading,
+    failure,
+    request,
+    complete,
+    recover,
+    settlesAcrossReload,
+  }: RunOptions<T>) {
+    const captured = captureAuthority();
+    const isAuthorized = settlesAcrossReload
+      ? () => isCurrent() && (authority?.canPublish() ?? true)
+      : captured;
     const started = version.current;
-    if (pending.current || !isAuthorized()) return;
+    if (pending.current || !captured()) return;
     pending.current = true;
     setBusy(true);
     const id = crypto.randomUUID();
+    if (settlesAcrossReload) settling.current = id;
     const onClose = () => toastIds.current.delete(id);
     toastIds.current.add(id);
     toast.loading(loading, { id, onDismiss: onClose });
@@ -177,7 +198,8 @@ export function useMemoryActions(
       const message = recover?.(error) ?? failure;
       finishToast(id, { message, tone: "error" });
     } finally {
-      if (started === version.current) {
+      if (settling.current === id) settling.current = null;
+      if (settlesAcrossReload || started === version.current) {
         pending.current = false;
         if (isCurrent()) setBusy(false);
       }

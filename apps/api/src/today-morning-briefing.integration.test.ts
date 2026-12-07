@@ -22,6 +22,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { errorResponse } from "./errors.js";
+import { mailDigestTime } from "./mail-managed-notices.js";
 import { createNativePushRuntime } from "./native-push-runtime.js";
 import { createNativePushService } from "./native-push-service.js";
 import type { NativePushProviderResult, NativePushTransport } from "./native-push-transport.js";
@@ -66,8 +67,10 @@ describe.sequential("daily morning briefing notification", () => {
     topic: "app.personal-os.mobile",
     environment: "production" as const,
   };
+  let quietRule: "exempt" | "wait" = "exempt";
   const service = () =>
     createNativePushService({
+      morningBriefingQuietHours: quietRule,
       appBaseUrl: "https://app.example.com",
       db: database.db,
       encryptionKey,
@@ -103,6 +106,7 @@ describe.sequential("daily morning briefing notification", () => {
     transport.mockClear();
     providerResult = "accepted";
     clock = morning;
+    quietRule = "exempt";
     briefing = async () =>
       glance({ kind: "clear", count: 0, lastCheckedAt: morning.toISOString() });
   });
@@ -344,19 +348,64 @@ describe.sequential("daily morning briefing notification", () => {
       .from(todayDashboardSettings)
       .where(eq(todayDashboardSettings.userId, principal.userId));
     expect(row?.setupSeenAt).toEqual(firstSeen);
-    expect(row?.morningHour).toBe(7);
+    // Setup never touches the dashboard and Mail digest hour.
+    expect(row?.morningHour).toBe(8);
     expect((await read()).status).toBe("completed");
     expect((await read()).agentOrderAskedAt).toBe(clock.toISOString());
     expect((await post("unknown")).status).toBe(400);
 
-    // The older hour-only route moves the minute to the top of that hour.
+    // The legacy hour route changes only the dashboard hour, never the briefing time.
     const board = await (await app.request("/v1/today/dashboard")).json();
     await app.request("/v1/today/morning-time", {
       method: "PATCH",
       body: JSON.stringify({ date: board.date, revision: board.revision, morningHour: 9 }),
       headers: { "content-type": "application/json" },
     });
-    expect((await read()).morningBriefing.minute).toBe(540);
+    expect((await read()).morningBriefing.minute).toBe(450);
+    expect((await (await app.request("/v1/today/dashboard")).json()).morningHour).toBe(9);
+  });
+
+  it("saving the briefing at 7:30 leaves the dashboard and Mail digest hour unchanged", async () => {
+    const principal = await owner({ device: "none" });
+    await database.db.insert(todayDashboardSettings).values({
+      userId: principal.userId,
+      morningHour: 9,
+      morningMinute: 540,
+    });
+    const app = routes(principal);
+    const before = mailDigestTime(morning, zone, 9);
+    await app.request("/v1/today/morning-briefing", {
+      method: "PATCH",
+      body: JSON.stringify({ enabled: true, minute: 450 }),
+      headers: { "content-type": "application/json" },
+    });
+    for (const step of ["seen", "completed", "agent_order_asked"])
+      await app.request("/v1/today/setup", {
+        method: "POST",
+        body: JSON.stringify({ step }),
+        headers: { "content-type": "application/json" },
+      });
+    const [row] = await database.db
+      .select()
+      .from(todayDashboardSettings)
+      .where(eq(todayDashboardSettings.userId, principal.userId));
+    expect(row).toMatchObject({ morningHour: 9, morningMinute: 450 });
+    // The Mail digest reads only morning_hour, so its time is the same as before.
+    expect(mailDigestTime(morning, zone, row?.morningHour ?? 8)).toEqual(before);
+    expect((await (await app.request("/v1/today/dashboard")).json()).morningHour).toBe(9);
+  });
+
+  it("holds the briefing until quiet hours end when the rule is wait", async () => {
+    quietRule = "wait";
+    await owner();
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "quiet_hours" }]);
+    // 8:00 New York time, when the default quiet window ends.
+    clock = new Date("2026-12-07T13:00:00Z");
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await deliveries()).toEqual([{ state: "accepted", outcome: "accepted" }]);
   });
 
   it("refuses setup writes from an agent", async () => {

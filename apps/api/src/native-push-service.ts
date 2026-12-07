@@ -50,6 +50,15 @@ function mailAlert(source?: string) {
 /** The daily morning briefing. Its source is the user and its revision is the local date. */
 const TODAY_BRIEFING = "today_briefing";
 const isToday = (source?: string) => source === TODAY_BRIEFING;
+/** Pending Cooper's call: "exempt" sends at the chosen time; "wait" holds it until quiet hours end. */
+export const MORNING_BRIEFING_QUIET_HOURS: "exempt" | "wait" = "exempt";
+/** Whether the quiet window may hold this notification. Every other kind always waits. */
+export function quietHoursHold(
+  sourceType: string | undefined,
+  morningBriefing: "exempt" | "wait" = MORNING_BRIEFING_QUIET_HOURS,
+) {
+  return !isToday(sourceType) || morningBriefing === "wait";
+}
 /** Any registered device (Finance or Mail opted in) has notifications allowed on that iPhone. */
 function deviceAllows(
   source: string | undefined,
@@ -153,6 +162,8 @@ export function createNativePushService(options: {
    * up. Read at submission so the notification reflects the day as it is when it goes out.
    */
   todayBriefingBody?: (userId: string, timeZone: string) => Promise<string | null>;
+  /** Overrides MORNING_BRIEFING_QUIET_HOURS; tests exercise both values. */
+  morningBriefingQuietHours?: "exempt" | "wait";
 }) {
   const { db } = options;
   const now = options.now ?? (() => new Date());
@@ -618,11 +629,9 @@ export function createNativePushService(options: {
           }
           const start = preferences.quietStartMinute,
             end = preferences.quietEndMinute;
-          // The morning briefing's time is the person's own explicit choice, like an alarm, so the
-          // quiet window (22:00 to 8:00 by default) does not hold it; switching notifications off
-          // above still does.
+          // Switching notifications off (above) always applies; the quiet window follows the rule.
           if (
-            !isToday(row.event.sourceType) &&
+            quietHoursHold(row.event.sourceType, options.morningBriefingQuietHours) &&
             preferences.quietMode === "window" &&
             (start < end ? minute >= start && minute < end : minute >= start || minute < end)
           ) {

@@ -147,7 +147,10 @@ export const todayDashboardSettings = pgTable(
   {
     weeklyReviewEnabled: boolean("weekly_review_enabled").notNull().default(true),
     morningHour: integer("morning_hour").notNull().default(8),
-    /** Minute precision of the morning time; `morning_hour` stays its hour for older readers. */
+    /**
+     * The morning briefing time, its only source of truth. Independent of `morning_hour`, which
+     * times the published dashboard and the Mail digest; migration 0179 copied it once.
+     */
     morningMinute: integer("morning_minute").notNull().default(450),
     /** The daily morning notification. On by default; the person can switch it off. */
     morningBriefingEnabled: boolean("morning_briefing_enabled").notNull().default(true),

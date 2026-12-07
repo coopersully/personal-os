@@ -377,7 +377,8 @@ revoked credentials or wrong entitlements can still prevent presentation despite
 The daily morning briefing reuses the iOS push path above: the same APNs transport, device
 registrations, outbox states, lease recovery and `NATIVE_PUSH_ENABLED` switch. It adds no provider,
 port, credential or agent schedule. The API's existing 30-second native-push pass notices when an
-account's morning time (`today_dashboard_settings.morning_minute`, default 7:30) has arrived in its
+account's morning time (`today_dashboard_settings.morning_minute`, default 7:30; independent of
+the `morning_hour` that times the dashboard and Mail digest) has arrived in its
 planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
 revision is the local date. The unique event key is the per-user, per-local-date idempotency
 boundary, so later passes, restarts and a repeated fall-back hour are no-ops. Comparing wall-clock
@@ -391,8 +392,9 @@ the verdict line plus at most three counts ("Tasks 2 · Mail 1"), with no titles
 or event names, because the lock screen shows it. A stale glance says "Last checked 6:10"; a glance
 that cannot be read says nohmi couldn't check the day; an account with no workspace set up is
 suppressed (`not_set_up`). Switching the briefing off, or account notifications off, suppresses a
-queued delivery. The person's chosen time is treated like an alarm and is not deferred by the quiet
-window (22:00 to 8:00 by default). Yesterday's queued briefing is suppressed once the local date
+queued delivery. Whether the quiet window (22:00 to 8:00 by default) holds the briefing is
+the single `MORNING_BRIEFING_QUIET_HOURS` rule in `native-push-service.ts`: `exempt` (current) sends
+at the chosen time like an alarm; `wait` holds it until quiet hours end. Yesterday's queued briefing is suppressed once the local date
 changes. Delivery states are the existing `pending`, `submitting`, `accepted` (APNs accepted, not
 shown), `uncertain` (no replay), `failed` and `suppressed`, with redacted outcome codes.
 

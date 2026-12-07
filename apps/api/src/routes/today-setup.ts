@@ -41,19 +41,13 @@ export function registerTodaySetup(app: Hono<AppEnv>, db: Database, now: () => D
     const change = await parseBody(c, todayMorningBriefingUpdateSchema);
     const set = {
       ...(change.enabled === undefined ? {} : { morningBriefingEnabled: change.enabled }),
-      // The hour column keeps older readers (the Mail digest time) on the same morning.
-      ...(change.minute === undefined
-        ? {}
-        : { morningMinute: change.minute, morningHour: Math.floor(change.minute / 60) }),
+      // Only the briefing's own minute changes; `morning_hour` (the dashboard and Mail digest
+      // hour) is a separate setting and is never written here.
+      ...(change.minute === undefined ? {} : { morningMinute: change.minute }),
     };
     await db
       .insert(todayDashboardSettings)
-      .values({
-        userId,
-        morningMinute: TODAY_MORNING_DEFAULT_MINUTE,
-        morningHour: Math.floor(TODAY_MORNING_DEFAULT_MINUTE / 60),
-        ...set,
-      })
+      .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })
       .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
     return c.json(await readSetup(db, userId));
   });
@@ -82,12 +76,7 @@ export function registerTodaySetup(app: Hono<AppEnv>, db: Database, now: () => D
             };
     await db
       .insert(todayDashboardSettings)
-      .values({
-        userId,
-        morningMinute: TODAY_MORNING_DEFAULT_MINUTE,
-        morningHour: Math.floor(TODAY_MORNING_DEFAULT_MINUTE / 60),
-        ...values,
-      })
+      .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...values })
       .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
     return c.json(await readSetup(db, userId));
   });

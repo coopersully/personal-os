@@ -27,7 +27,7 @@ The contract remains `docs/implementation/plans/2026-09-08-macos-native-bridge.m
 - Widget routes: `nohmi://open?path=/today` (and other app-relative workspace paths), and `nohmi://join?url=<encoded URL>&serverUrl=<origin>&accountId=<user ID>`. Rust validates these routes and current identity.
 - `personal_os_native_set_callback` accepts a non-null C callback. Copy callback JSON during the call. Free every non-null `personal_os_native_dispatch` return using `libc::free`. Dispatch is main-thread-only; permission/scheduling completion occurs asynchronously.
 
-The native library does not introduce new callback action kinds. Server-owned recurrence occurrences are represented by distinct material/occurrence times; no local recurrence expansion changes server data. All-day calendar notification delivery stays off; the current settings contract has no all-day alert-time field. Animation respects the OS Reduce Motion preference; the current settings contract has no separate animation toggle.
+The native library adds one callback action kind, `today_menu`, which carries only the menu bar model. Server-owned recurrence occurrences are represented by distinct material/occurrence times; no local recurrence expansion changes server data. All-day calendar notification delivery stays off; the current settings contract has no all-day alert-time field. Animation respects the OS Reduce Motion preference; the current settings contract has no separate animation toggle.
 
 ## Historical verification performed
 

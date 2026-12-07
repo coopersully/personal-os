@@ -14,6 +14,9 @@ export const calendarTimeZoneSchema = timeZoneSchema.refine((value) => {
 }, "Must be a valid IANA time zone");
 
 export const calendarProviderSchema = z.enum(["local", "google", "icloud"]);
+/** Providers a connected source account can use; generic IMAP accounts carry Mail only. */
+export const connectorAccountProviderSchema = z.enum(["local", "google", "icloud", "imap"]);
+export type ConnectorAccountProvider = z.infer<typeof connectorAccountProviderSchema>;
 export type CalendarProvider = z.infer<typeof calendarProviderSchema>;
 
 export const generatedConferenceProviderSchema = z.enum(["google_meet"]);

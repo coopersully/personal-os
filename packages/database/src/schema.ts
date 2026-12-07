@@ -25,6 +25,7 @@ import type {
   CalendarRecommendation,
   CalendarReviewState,
   CalendarSourceFreshness,
+  ConnectorAccountProvider,
   ConnectorCapabilities,
   ConnectorFailureCategory,
   ConnectorSubscriptionKind,
@@ -50,6 +51,7 @@ import type {
   MailboxRole,
   MailDispositionKind,
   MailHealthDimension,
+  MailMessageIngestedEvent,
   MailObligationKind,
   MailObligationState,
   MailProvider,
@@ -1084,7 +1086,7 @@ export const calendarAccounts = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<CalendarProvider>().notNull(),
+    provider: text("provider").$type<ConnectorAccountProvider>().notNull(),
     label: text("label").notNull(),
     providerAccountId: text("provider_account_id"),
     email: text("email"),
@@ -1321,6 +1323,58 @@ export const mailMessages = pgTable(
   (table) => [uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId)],
 );
 
+/**
+ * Durable outbox for `MailMessageIngestedEvent`. A row commits with the first projection of a
+ * new inbound message; the worker delivers it at least once to registered consumers.
+ * `dedupe_key` (RFC 5322 Message-ID, else the provider message id) keeps a message that moves
+ * between mailboxes from being announced twice for one account.
+ */
+export const mailIngestOutbox = pgTable(
+  "mail_ingest_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+    dedupeKey: text("dedupe_key").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    payload: jsonb("payload").$type<MailMessageIngestedEvent>().notNull(),
+    status: text("status").$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+    claimId: uuid("claim_id"),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("mail_ingest_outbox_dedupe_idx").on(table.accountId, table.dedupeKey),
+    uniqueIndex("mail_ingest_outbox_message_idx").on(table.messageId),
+    index("mail_ingest_outbox_due_idx").on(table.status, table.availableAt),
+    index("mail_ingest_outbox_created_idx").on(table.createdAt),
+    check(
+      "mail_ingest_outbox_status_check",
+      sql`${table.status} IN ('pending', 'delivered', 'failed')`,
+    ),
+    check("mail_ingest_outbox_attempt_count_check", sql`${table.attemptCount} >= 0`),
+    check(
+      "mail_ingest_outbox_claim_check",
+      sql`(${table.claimId} IS NULL) = (${table.claimExpiresAt} IS NULL)`,
+    ),
+    check(
+      "mail_ingest_outbox_delivered_check",
+      sql`(${table.status} = 'delivered') = (${table.deliveredAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
 export const mailCalendarCommitmentIntakes = pgTable(
   "mail_calendar_commitment_intakes",
   {
@@ -1491,6 +1545,124 @@ export const mailSnoozes = pgTable(
   (table) => [
     uniqueIndex("mail_snoozes_thread_idx").on(table.threadId),
     index("mail_snoozes_until_idx").on(table.until),
+  ],
+);
+
+/** A conversation the person kept in the inbox although the plain Mail rules would file it. */
+export const mailRuleOverrides = pgTable(
+  "mail_rule_overrides",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    keptAt: timestamp("kept_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
+);
+
+/** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */
+export const mailSenderScreens = pgTable(
+  "mail_sender_screens",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    decision: text("decision").$type<"allowed" | "blocked">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.address] }),
+    check("mail_sender_screens_decision_check", sql`${table.decision} in ('allowed', 'blocked')`),
+  ],
+);
+
+/**
+ * Something an agent did in Mail without the person: archived, snoozed or drafted. The daily recap
+ * lists these with Undo; `before` keeps what Undo needs (the mailbox IDs an archive removed).
+ */
+export const mailHandledActions = pgTable(
+  "mail_handled_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").references(() => mailThreads.id, { onDelete: "cascade" }),
+    draftId: uuid("draft_id").references(() => mailDrafts.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"archived" | "snoozed" | "drafted">().notNull(),
+    actorId: text("actor_id"),
+    /** Archive: the mailboxes before. Snooze: the snooze end the agent set, to undo only its own. */
+    before: jsonb("before")
+      .$type<{ mailboxIds?: string[]; snoozedUntil?: string }>()
+      .notNull()
+      .default({}),
+    handledAt: timestamp("handled_at", { withTimezone: true }).notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("mail_handled_actions_user_time_idx").on(table.userId, table.handledAt),
+    // A draft appears in the recap once, however often its create is retried.
+    uniqueIndex("mail_handled_actions_draft_idx")
+      .on(table.draftId)
+      .where(sql`${table.draftId} is not null`),
+    check(
+      "mail_handled_actions_kind_check",
+      sql`${table.kind} in ('archived', 'snoozed', 'drafted')`,
+    ),
+  ],
+);
+
+/**
+ * Per-sender counts behind "needs you": replies, reply speed, stars, decision answers, mail opened
+ * then archived and mail never opened. Recomputed from Mail history; never calls a model.
+ */
+export const mailSenderSignals = pgTable(
+  "mail_sender_signals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    conversations: integer("conversations").notNull().default(0),
+    replies: integer("replies").notNull().default(0),
+    /** Median minutes from their message to the person's reply, when there were replies. */
+    replyMinutes: integer("reply_minutes"),
+    stars: integer("stars").notNull().default(0),
+    answeredYes: integer("answered_yes").notNull().default(0),
+    answeredNo: integer("answered_no").notNull().default(0),
+    openedThenArchived: integer("opened_then_archived").notNull().default(0),
+    neverOpened: integer("never_opened").notNull().default(0),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.address] })],
+);
+
+/**
+ * The person's answers about what Mail learned: a removed habit is never relearned silently, and a
+ * broader rule applies only once accepted.
+ */
+export const mailLearningChoices = pgTable(
+  "mail_learning_choices",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    choice: text("choice").$type<"removed" | "accepted" | "declined">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    check(
+      "mail_learning_choices_choice_check",
+      sql`${table.choice} in ('removed', 'accepted', 'declined')`,
+    ),
   ],
 );
 
@@ -1935,7 +2107,7 @@ export const connectorSubscriptions = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => calendarAccounts.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"google" | "icloud">().notNull(),
+    provider: text("provider").$type<"google" | "icloud" | "imap">().notNull(),
     kind: text("kind").$type<ConnectorSubscriptionKind>().notNull(),
     calendarId: uuid("calendar_id").references(() => calendars.id, { onDelete: "cascade" }),
     channelId: text("channel_id"),
@@ -1964,10 +2136,13 @@ export const connectorSubscriptions = pgTable(
     ),
     uniqueIndex("connector_subscriptions_channel_idx").on(table.channelId),
     index("connector_subscriptions_due_idx").on(table.status, table.nextAttemptAt),
-    check("connector_subscriptions_provider_check", sql`${table.provider} IN ('google', 'icloud')`),
+    check(
+      "connector_subscriptions_provider_check",
+      sql`${table.provider} IN ('google', 'icloud', 'imap')`,
+    ),
     check(
       "connector_subscriptions_kind_check",
-      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle')`,
+      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle', 'imap_mail_idle')`,
     ),
     check(
       "connector_subscriptions_status_check",

@@ -1028,7 +1028,11 @@ export function createMailService({
     async glance(userId: string, query: MailGlanceQuery = {}): Promise<MailGlance> {
       const at = now();
       const covered = await db
-        .select({ id: calendarAccounts.id })
+        .select({
+          email: calendarAccounts.email,
+          id: calendarAccounts.id,
+          label: calendarAccounts.label,
+        })
         .from(calendarAccounts)
         .where(
           and(
@@ -1038,8 +1042,7 @@ export function createMailService({
           ),
         )
         .orderBy(asc(calendarAccounts.id));
-      const accountIds = covered.map((account) => account.id);
-      if (query.accountIds && !accountIds.length)
+      if (query.accountIds && !covered.length)
         throw new AppError("not_found", "No connected Mail account matches that filter.");
       const rules = await ruleViews(userId, at, query.accountIds);
       // The person's own latest message in the thread: who it went to and when.
@@ -1102,7 +1105,7 @@ export function createMailService({
           lastCheckedAt(userId, query.accountIds),
         ]);
       return mailGlanceSchema.parse({
-        accountIds,
+        accounts: covered,
         checkedAt,
         counts: {
           handledToday: handled.handledToday,
@@ -1505,7 +1508,11 @@ export function createMailService({
         );
       }
       const [account] = await db
-        .select({ id: calendarAccounts.id })
+        .select({
+          email: calendarAccounts.email,
+          id: calendarAccounts.id,
+          label: calendarAccounts.label,
+        })
         .from(calendarAccounts)
         .where(
           and(

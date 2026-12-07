@@ -68,10 +68,18 @@ export const mailGlanceNewSenderSchema = z.object({
 });
 export type MailGlanceNewSender = z.infer<typeof mailGlanceNewSenderSchema>;
 
+/** A connected Mail account, so a widget can offer an account filter without another request. */
+export const mailGlanceAccountSchema = z.object({
+  id: idSchema,
+  label: z.string(),
+  email: z.string().nullable(),
+});
+export type MailGlanceAccount = z.infer<typeof mailGlanceAccountSchema>;
+
 export const mailGlanceSchema = z.object({
   version: z.literal(MAIL_GLANCE_VERSION),
   /** The accounts this glance covers; empty when no Mail account is connected. */
-  accountIds: z.array(idSchema),
+  accounts: z.array(mailGlanceAccountSchema),
   needsReply: z.array(mailGlanceNeedsReplySchema).max(MAIL_GLANCE_ROW_LIMIT),
   waitingOn: z.array(mailGlanceWaitingOnSchema).max(MAIL_GLANCE_ROW_LIMIT),
   /** The newest unanswered new sender, or null when nobody new is waiting. */

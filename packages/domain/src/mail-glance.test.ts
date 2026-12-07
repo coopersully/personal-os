@@ -33,7 +33,7 @@ describe("the Mail glance contract", () => {
 
   it("rejects a payload from another version so cached widgets never misread it", () => {
     const glance = {
-      accountIds: [],
+      accounts: [],
       checkedAt: null,
       counts: { handledToday: 0, needReply: 0, newSenders: 0, waiting: 0 },
       generatedAt: "2026-12-07T09:40:00.000Z",

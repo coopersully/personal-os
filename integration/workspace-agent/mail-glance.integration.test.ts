@@ -33,7 +33,7 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
 
     // Nothing connected yet: a finished, empty glance rather than an error.
     expect(await call("get_mail_glance")).toMatchObject({
-      accountIds: [],
+      accounts: [],
       checkedAt: null,
       counts: { handledToday: 0, needReply: 0, newSenders: 0, waiting: 0 },
       needsReply: [],
@@ -170,7 +170,13 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
     });
 
     const all = mailGlanceSchema.parse(await call("get_mail_glance"));
-    expect([...all.accountIds].sort()).toEqual([home.id, work.id].sort());
+    expect(all.accounts).toEqual(
+      expect.arrayContaining([
+        { email: own, id: home.id, label: "Home" },
+        { email: "owner@work.example", id: work.id, label: "Work" },
+      ]),
+    );
+    expect(all.accounts).toHaveLength(2);
     expect(all.needsReply.map((row) => row.threadId)).toEqual([saturday, kim, lease]);
     expect(all.needsReply[0]).toMatchObject({
       draftReady: false,
@@ -209,7 +215,7 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
       await call("get_mail_glance", { accountIds: [work.id] }),
     );
     expect(workOnly).toMatchObject({
-      accountIds: [work.id],
+      accounts: [{ id: work.id, label: "Work" }],
       checkedAt: at(0.5).toISOString(),
       counts: { handledToday: 0, needReply: 1, newSenders: 1, waiting: 0 },
       nextNewSender: { address: "kim@work.example" },
@@ -226,7 +232,7 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
     expect(foreign.isError).toBe(true);
     const empty = await other.client.callTool({ arguments: {}, name: "get_mail_glance" });
     expect(empty.structuredContent).toMatchObject({
-      result: { accountIds: [], needsReply: [], waitingOn: [] },
+      result: { accounts: [], needsReply: [], waitingOn: [] },
     });
   });
 });

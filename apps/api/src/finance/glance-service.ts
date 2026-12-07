@@ -11,6 +11,7 @@ import {
   type FinanceGlance,
   type FinanceGlanceBudgetLine,
   financeGlanceSchema,
+  projectFinanceGlanceLeftToSpend,
   projectFinanceGlanceVerdict,
   projectFinanceLeftToSpend,
   selectFinanceGlanceCategories,
@@ -23,7 +24,10 @@ import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
 import { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./setup-draft-service.js";
 
-type BudgetStatusReader = Pick<ReturnType<typeof createFinanceService>, "getBudgetStatus">;
+type BudgetStatusReader = Pick<
+  ReturnType<typeof createFinanceService>,
+  "getBudgetStatus" | "getSafeToSpendBasis"
+>;
 
 const toCents = (amount: number) => Math.round(amount * 100);
 
@@ -44,6 +48,21 @@ export function createFinanceGlanceService({
   return {
     async getFinanceGlance(userId: string): Promise<FinanceGlance> {
       const at = now();
+      // Safe to spend's own basis, so the glance and the Finances page give the same number.
+      const basis = await budgets.getSafeToSpendBasis(userId);
+      // A bank account still being linked adds nothing to Safe to spend and isn't waited on.
+      const spendingAccounts = basis.spendingAccounts.filter(
+        (account) => account.provider === "manual" || account.status === "connected",
+      );
+      // A balance is as old as its account's last sync; a manual one, its last edit.
+      const balanceTimes = spendingAccounts.map((account) =>
+        account.provider === "manual"
+          ? account.updatedAt
+          : (account.lastSyncedAt ?? account.updatedAt),
+      );
+      const balancesAsOf = balanceTimes.length
+        ? new Date(Math.min(...balanceTimes.map((time) => time.getTime())))
+        : at;
       const read = await db.transaction(async (tx) => {
         const asOf = await readFinancePlanningDate(tx, userId, at);
         // One connection serves this transaction, so reads run one after another.
@@ -83,6 +102,7 @@ export function createFinanceGlanceService({
               itemsById.get(account.providerItemRecordId)?.syncRecovery === "reconnect",
           )
           .map((account) => account.institution);
+        // The bill list for the next bill; the amount comes from Safe to spend's forecast.
         const leftToSpend = projectFinanceLeftToSpend({
           asOf,
           incomeStreams: facts.incomeStreams,
@@ -94,7 +114,28 @@ export function createFinanceGlanceService({
           // Not set up means onboarding is unfinished and no bank was ever connected.
           setUp: Boolean(onboarding[0]?.completedAt) || facts.synced.length > 0,
           reconnectInstitutions,
-          leftToSpend,
+          leftToSpend: projectFinanceGlanceLeftToSpend({
+            asOf,
+            horizon: basis.horizon,
+            spendingAccounts: spendingAccounts.map((account) => ({
+              balanceCents: account.balance,
+              currencyCode: account.currencyCode,
+              syncCurrent: account.provider === "manual" || account.syncState === "current",
+            })),
+            cashAccountCount: basis.accounts.filter(
+              (account) => account.kind === "cash" && account.includeInPlanning,
+            ).length,
+            lowestBalanceCents: basis.forecast.lowestBalance,
+            billsBeforePaydayCount: basis.obligationsBeforeHorizon,
+            billsBeforePaydayCents: basis.forecast.upcomingObligations,
+            cardBalancesExcluded: basis.accounts.some(
+              (account) =>
+                account.includeInPlanning &&
+                account.kind === "debt" &&
+                account.providerType === "credit",
+            ),
+            assumptions: basis.split.assumptions,
+          }),
         });
         // One row per person: a different state moves the stored one to previous_state.
         const [changed] = await tx
@@ -174,7 +215,8 @@ export function createFinanceGlanceService({
         nextBill: selectFinanceGlanceNextBill(read.leftToSpend, read.verdict, read.asOf),
         openQuestions: read.openQuestions,
         goal: read.goal,
-        computedAt: at.toISOString(),
+        // When the oldest spending balance was read, not when this request ran.
+        computedAt: balancesAsOf.toISOString(),
         lastVerdictChange: read.lastVerdictChange,
       });
     },

@@ -5,6 +5,7 @@ import {
   type FinanceSetupVerdict,
   financeSetupOccurrencesBetween,
 } from "./setup-draft.js";
+import type { FinanceSpendingAccountAssumption } from "./spending-accounts.js";
 
 /**
  * The Finances glance: one small answer to "Am I okay?" that widgets and Siri read without
@@ -71,6 +72,10 @@ export const financeGlanceSchema = z.object({
       targetDate: isoDateSchema.nullable(),
     })
     .nullable(),
+  /**
+   * When the oldest spending-account balance behind the verdict was read: a bank account's last
+   * sync, a manual account's last edit. The request time only when no spending account exists.
+   */
   computedAt: isoDateTimeSchema,
   lastVerdictChange: z
     .object({
@@ -213,6 +218,82 @@ export function projectFinanceGlanceVerdict(
     currencyCode,
     leftToSpend,
   };
+}
+
+/* ---------- left to spend ---------- */
+
+export interface FinanceGlanceSafeToSpendInput {
+  /** The owner's planning date. */
+  asOf: string;
+  /** The saved next payday, else the earliest expected pay; null when nohmi knows neither. */
+  horizon: string | null;
+  /** The accounts Safe to spend counts, manual ones included. */
+  spendingAccounts: readonly {
+    balanceCents: number | null;
+    currencyCode: string | null;
+    /** A manual account is always current; a bank account only after its latest sync. */
+    syncCurrent: boolean;
+  }[];
+  /** Cash or checking accounts in planning that Safe to spend could have counted. */
+  cashAccountCount: number;
+  /** The forecast's lowest balance through the horizon. */
+  lowestBalanceCents: number;
+  /** Active bills due from today through the horizon, and their total. */
+  billsBeforePaydayCount: number;
+  billsBeforePaydayCents: number;
+  /** Connected credit cards whose balances Safe to spend does not subtract. */
+  cardBalancesExcluded: boolean;
+  /** Accounts nohmi had to guess about, as Safe to spend counted them. */
+  assumptions: readonly FinanceSpendingAccountAssumption[];
+}
+
+/**
+ * The glance's left-to-spend, from the same forecast as the Finances page's Safe to spend: when
+ * the lowest balance before payday is not negative it is exactly Safe to spend; below zero it is
+ * the shortfall. A spending account still syncing means nohmi can't tell yet.
+ */
+export function projectFinanceGlanceLeftToSpend(
+  input: FinanceGlanceSafeToSpendInput,
+): Pick<FinanceLeftToSpend, "source" | "currencyCode" | "verdict"> {
+  const accounts = input.spendingAccounts;
+  const source = !accounts.length
+    ? "none"
+    : accounts.every((account) => account.syncCurrent)
+      ? "ready"
+      : "syncing";
+  const currencies = new Set(
+    accounts.map((account) => account.currencyCode).filter((code): code is string => !!code),
+  );
+  const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
+  let verdict: FinanceSetupVerdict;
+  if (currencies.size > 1) verdict = { state: "unknown", reason: "mixed_currency" };
+  else if (!input.horizon || input.horizon < input.asOf)
+    verdict = { state: "unknown", reason: "no_payday" };
+  else if (!accounts.length)
+    verdict = {
+      state: "unknown",
+      reason: input.cashAccountCount ? "no_spending_account" : "no_balance",
+    };
+  else if (accounts.some((account) => account.balanceCents === null))
+    verdict = { state: "unknown", reason: "no_balance" };
+  else
+    verdict = {
+      state: "estimate",
+      amountCents: input.lowestBalanceCents,
+      untilDate: input.horizon,
+      balanceCents: accounts.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0),
+      billsBeforePaydayCents: input.billsBeforePaydayCents,
+      billsBeforePaydayCount: input.billsBeforePaydayCount,
+      cardBalancesExcluded: input.cardBalancesExcluded,
+      assumptions: input.assumptions.map((row) => ({
+        accountId: row.accountId,
+        name:
+          row.name ??
+          (row.assumption === "counted_as_spending" ? "Cash management" : "Cash account"),
+        assumption: row.assumption,
+      })),
+    };
+  return { source, currencyCode, verdict };
 }
 
 /* ---------- categories ---------- */

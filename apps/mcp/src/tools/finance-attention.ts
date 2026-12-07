@@ -36,7 +36,7 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     {
       title: "Read the Finances glance",
       description:
-        "Read the one-line answer to \"Am I okay?\": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Requires finances:read.",
+        "Read the one-line answer to \"Am I okay?\": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.",
       inputSchema: z.strictObject({}),
     },
     async () => apiResult(() => api.getFinanceGlance()),

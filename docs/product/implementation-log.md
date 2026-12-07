@@ -6,12 +6,14 @@ The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one o
 for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's
 `getFinanceGlance` and the read-only MCP tool `get_finance_glance`. It returns a verdict (okay,
 heads up, can't tell, not set up) with one plain reason, left to spend until payday, up to four
-flexible budget categories, the next confirmed bill, open Finance decisions and one goal. The
-left-to-spend verdict is now one shared projection (`projectFinanceLeftToSpend`) used by guided
-setup and the glance. A bank needing sign-in again or an unfinished first sync returns can't tell
-with no amount. Budget status can now count pending charges on request; the glance asks for it,
+flexible budget categories, the next confirmed bill, open Finance decisions and one goal. Left to
+spend reads the same basis as the Finances page's Safe to spend (manual spending accounts, a saved
+next payday, active bills only), so the two never disagree; below zero it is the shortfall. Guided
+setup and the glance share the bill and account reads (`readFinanceLeftToSpendRows`). A bank
+needing sign-in again or any spending account still syncing returns can't tell with no amount, and
+`computedAt` is the oldest spending balance's time. Budget status can now count pending charges on request; the glance asks for it,
 the budget status screen does not. Migration 0183 adds `finance_glance_verdicts`, which records
-each verdict change on read, and the `financeGlanceCategoryIds` Finance setting (up to four of the
+each verdict change on read (so the GET and the MCP tool are not side-effect free), and the `financeGlanceCategoryIds` Finance setting (up to four of the
 person's own flexible categories, settable only through the existing settings update).
 
 - Verified with domain unit tests, a PostgreSQL integration test of the service and settings

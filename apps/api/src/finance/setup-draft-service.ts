@@ -64,7 +64,8 @@ export async function readFinancePlanningDate(tx: Reader, userId: string, at: Da
 
 /**
  * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
- * reads. Manual accounts never contribute. Guided setup and the Finances glance both use it.
+ * reads. Manual accounts never contribute. Guided setup uses it for its verdict; the Finances
+ * glance uses it only for bills and reconnect checks, and takes its amount from Safe to spend.
  */
 export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
   // A transaction holds one connection: read one after another, never concurrently.

@@ -517,7 +517,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/finances/glance": {
         get: workspaceOperation(
-          "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list",
+          "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
           "FinanceGlance",
           ["finances:read"],
         ),

@@ -5531,7 +5531,12 @@ export function createFinanceService({
       );
       return value;
     },
-    async getForecast(userId: string): Promise<FinanceForecast> {
+    /**
+     * What Safe to spend rests on: the spending accounts, the horizon (the saved next payday,
+     * else the earliest expected pay), and the forecast's lowest balance through it. The
+     * Finances page and the Finances glance both read this, so they never disagree.
+     */
+    async getSafeToSpendBasis(userId: string) {
       const asOf = now();
       const [profile, accounts, streams, obligations] = await Promise.all([
         this.getProfile(userId, asOf.toISOString().slice(0, 10)),
@@ -5566,9 +5571,8 @@ export function createFinanceService({
         })),
       );
       const spending = new Set(split.spendingIds);
-      const cash = accounts
-        .filter((account) => spending.has(account.id))
-        .reduce((total, account) => total + (account.balance ?? 0), 0);
+      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
+      const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
         streams
@@ -5576,6 +5580,11 @@ export function createFinanceService({
           .filter((date): date is string => Boolean(date))
           .sort()[0] ??
         null;
+      const obligationEvents = obligations.map((obligation) => ({
+        amount: obligation.expectedAmount,
+        date: obligation.nextExpectedDate,
+        kind: "obligation" as const,
+      }));
       const forecast = forecastCashflow({
         asOf: asOf.toISOString(),
         cash,
@@ -5585,12 +5594,26 @@ export function createFinanceService({
           date: stream.nextExpectedDate,
           kind: "income" as const,
         })),
-        obligations: obligations.map((obligation) => ({
-          amount: obligation.expectedAmount,
-          date: obligation.nextExpectedDate,
-          kind: "obligation" as const,
-        })),
+        obligations: obligationEvents,
       });
+      const today = asOf.toISOString().slice(0, 10);
+      return {
+        asOf,
+        horizon,
+        split,
+        accounts,
+        spendingAccounts,
+        forecast,
+        obligationsBeforeHorizon: obligationEvents.filter(
+          (event) =>
+            event.date !== null &&
+            event.date >= today &&
+            (horizon === null || event.date <= horizon),
+        ).length,
+      };
+    },
+    async getForecast(userId: string): Promise<FinanceForecast> {
+      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
         lowestProjectedBalance: forecast.lowestBalance / 100,

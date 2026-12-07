@@ -10,6 +10,7 @@ import {
   financeGoals,
   financeIncomeStreams,
   financeOnboardingStates,
+  financeProfiles,
   financeProviderItems,
   financeRecurringObligations,
   financeTransactions,
@@ -25,6 +26,8 @@ import { createFinanceGlanceService } from "./glance-service.js";
 
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.
 const firstRead = new Date("2026-12-07T16:00:00Z");
+// The checking balance behind every verdict was last synced half an hour earlier.
+const lastSynced = new Date("2026-12-07T15:30:00Z");
 function required<T>(value: T | undefined): T {
   if (!value) throw new Error("Missing glance fixture");
   return value;
@@ -95,6 +98,7 @@ describe.sequential("Finances glance", () => {
             ownershipType: "individual",
             ownershipShareBps: 10_000,
             syncState: "current",
+            lastSyncedAt: lastSynced,
             ...values,
           })
           .returning()
@@ -278,7 +282,8 @@ describe.sequential("Finances glance", () => {
         targetCents: 1_000_000,
         targetDate: "2027-06-30",
       },
-      computedAt: firstRead.toISOString(),
+      // The balance's own time, not the request's.
+      computedAt: lastSynced.toISOString(),
       lastVerdictChange: { from: null, to: "okay", changedAt: firstRead.toISOString() },
     });
     expect(glance.categories).toEqual([
@@ -350,6 +355,86 @@ describe.sequential("Finances glance", () => {
       .insert(financeBudgets)
       .values({ userId: person.id, category: "Groceries", limit: 60_000, month: "2026-12" });
     expect((await service().getFinanceGlance(person.id)).categories).toEqual([]);
+  });
+
+  /** Safe to spend on the Finances page, in cents. */
+  const safeToSpendCents = async (userId: string) =>
+    Math.round(
+      (await createFinanceService({ db: database.db, now }).getForecast(userId)).safeToSpend * 100,
+    );
+
+  it("counts a manual checking account and dates the verdict by its last edit, as Safe to spend does", async () => {
+    const person = await owner();
+    await database.db.insert(financeOnboardingStates).values({
+      userId: person.id,
+      revision: 1,
+      completedAt: firstRead,
+      automationChoice: "later",
+      displayPreferencesReviewed: true,
+      updatedAt: firstRead,
+    });
+    const edited = new Date("2026-12-06T21:00:00Z");
+    const [account] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId: person.id,
+        provider: "manual",
+        status: "connected",
+        name: "Credit union checking",
+        institution: "Credit union",
+        kind: "cash",
+        balance: 100_000,
+        currencyCode: "USD",
+        ownershipType: "individual",
+        ownershipShareBps: 10_000,
+        syncState: "current",
+        updatedAt: edited,
+      })
+      .returning();
+    await payday(person.id, required(account).id);
+    await bill(person.id, required(account).id, "Rent", 40_000, "2026-12-08");
+    const glance = await service().getFinanceGlance(person.id);
+    expect(glance).toMatchObject({
+      state: "okay",
+      reason: "$600 left until Friday",
+      leftToSpend: { amountCents: 60_000, untilDate: "2026-12-11" },
+      computedAt: edited.toISOString(),
+    });
+    expect(glance.leftToSpend?.amountCents).toBe(await safeToSpendCents(person.id));
+  });
+
+  it("stops at a saved next payday and leaves out bills still under review, as Safe to spend does", async () => {
+    const { person, account } = await ready();
+    // Due after the saved payday: Safe to spend leaves it to the next pay period.
+    await bill(person.id, account.id, "Car insurance", 50_000, "2026-12-10");
+    const unsure = await bill(person.id, account.id, "Maybe a gym", 99_000, "2026-12-08");
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ status: "needs_review" })
+      .where(eq(financeRecurringObligations.id, unsure.id));
+    await database.db.insert(financeProfiles).values({
+      userId: person.id,
+      nextPayday: "2026-12-09",
+      effectiveDate: "2026-12-01",
+    });
+    const glance = await service().getFinanceGlance(person.id);
+    expect(glance).toMatchObject({
+      state: "okay",
+      reason: "$1,300 left until Wednesday",
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-09" },
+    });
+    expect(glance.leftToSpend?.amountCents).toBe(await safeToSpendCents(person.id));
+  });
+
+  it("can't tell, with no amount, while any spending account is still syncing", async () => {
+    const { person } = await ready();
+    await checking(person.id, { name: "Joint checking", syncState: "stale", balance: 40_000 });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      reason: "nohmi is still syncing your accounts",
+      reasonCode: "syncing",
+      leftToSpend: null,
+    });
   });
 
   it("gives a heads up when bills leave the person short and records each verdict change once", async () => {

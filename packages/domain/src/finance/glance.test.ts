@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   type FinanceGlanceBudgetLine,
+  type FinanceGlanceSafeToSpendInput,
   financeGlanceDayWords,
   financeGlanceMoneyWords,
   financeGlanceSchema,
   isFinanceGlanceFlexibleCategory,
+  projectFinanceGlanceLeftToSpend,
   projectFinanceGlanceVerdict,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
@@ -125,6 +127,80 @@ describe("Finances glance verdict", () => {
       currencyCode: null,
       leftToSpend: null,
     });
+  });
+});
+
+describe("Finances glance left to spend", () => {
+  const basis: FinanceGlanceSafeToSpendInput = {
+    asOf: "2026-12-07",
+    horizon: "2026-12-11",
+    spendingAccounts: [{ balanceCents: 250_000, currencyCode: "USD", syncCurrent: true }],
+    cashAccountCount: 1,
+    lowestBalanceCents: 130_000,
+    billsBeforePaydayCount: 1,
+    billsBeforePaydayCents: 120_000,
+    cardBalancesExcluded: false,
+    assumptions: [],
+  };
+
+  it("is Safe to spend's lowest balance through payday, or the shortfall below zero", () => {
+    expect(projectFinanceGlanceLeftToSpend(basis)).toEqual({
+      source: "ready",
+      currencyCode: "USD",
+      verdict: {
+        state: "estimate",
+        amountCents: 130_000,
+        untilDate: "2026-12-11",
+        balanceCents: 250_000,
+        billsBeforePaydayCents: 120_000,
+        billsBeforePaydayCount: 1,
+        cardBalancesExcluded: false,
+        assumptions: [],
+      },
+    });
+    expect(
+      projectFinanceGlanceLeftToSpend({ ...basis, lowestBalanceCents: -5_000 }).verdict,
+    ).toMatchObject({ state: "estimate", amountCents: -5_000 });
+  });
+
+  it("is syncing while any spending account is not current", () => {
+    expect(
+      projectFinanceGlanceLeftToSpend({
+        ...basis,
+        spendingAccounts: [
+          ...basis.spendingAccounts,
+          { balanceCents: 1_000, currencyCode: "USD", syncCurrent: false },
+        ],
+      }).source,
+    ).toBe("syncing");
+  });
+
+  it("can't tell without a payday, a spending account, a balance or one currency", () => {
+    const reason = (input: Partial<FinanceGlanceSafeToSpendInput>) =>
+      projectFinanceGlanceLeftToSpend({ ...basis, ...input }).verdict;
+    expect(reason({ horizon: null })).toEqual({ state: "unknown", reason: "no_payday" });
+    expect(reason({ horizon: "2026-12-06" })).toEqual({ state: "unknown", reason: "no_payday" });
+    expect(reason({ spendingAccounts: [] })).toEqual({
+      state: "unknown",
+      reason: "no_spending_account",
+    });
+    expect(reason({ spendingAccounts: [], cashAccountCount: 0 })).toEqual({
+      state: "unknown",
+      reason: "no_balance",
+    });
+    expect(
+      reason({
+        spendingAccounts: [{ balanceCents: null, currencyCode: "USD", syncCurrent: true }],
+      }),
+    ).toEqual({ state: "unknown", reason: "no_balance" });
+    expect(
+      reason({
+        spendingAccounts: [
+          ...basis.spendingAccounts,
+          { balanceCents: 1, currencyCode: "CAD", syncCurrent: true },
+        ],
+      }),
+    ).toEqual({ state: "unknown", reason: "mixed_currency" });
   });
 });
 

@@ -25,14 +25,10 @@ export function authToken(
 }
 
 /**
- * Whether the Expo shell renders a document that starts at this location: an Expo-owned route,
- * a sign-in screen it draws, or a verification or reset link. Everything else, including the
- * public landing page, registration, setup and web-only workspaces, stays with the web host.
+ * Web pages that need no account check from the shell: the public landing page, registration,
+ * desktop downloads and the error preview. The web host renders them, signed in or not.
  */
-export function shellOwns({ pathname, search }: WrittenLocation): boolean {
-  const path = normalizedPath(pathname);
-  return shellSignInPaths.has(path) || authToken(search) !== undefined || owns(path, search);
-}
+const publicWebPaths: ReadonlySet<string> = new Set(["/", "/signup", "/downloads", "/dev/errors"]);
 
 export type ShellGate =
   | { kind: "checking" }
@@ -41,8 +37,8 @@ export type ShellGate =
   | { kind: "sign-in" }
   /** Replace the location inside the shell. */
   | { kind: "redirect"; href: string }
-  /** Load `href` as a new document, which the web host renders (until the step 4 loader). */
-  | { kind: "handoff"; href: string }
+  /** The web host renders this location, loaded on demand under the same history. */
+  | { kind: "web" }
   | { kind: "app"; user: User };
 
 const written = ({ pathname, search, hash = "" }: WrittenLocation) => `${pathname}${search}${hash}`;
@@ -50,32 +46,31 @@ const written = ({ pathname, search, hash = "" }: WrittenLocation) => `${pathnam
 /**
  * The session gates of the web shell (`SessionApp`/`AppContent`/`AuthenticatedExperience` in
  * apps/web/src/app.tsx), decided for the Expo shell. A verification or reset link wins over the
- * session; a signed-out visit goes to sign-in with its return target; a signed-in visit to a
- * sign-in screen returns to that target; an unfinished account goes to setup; and a location
- * the shell does not own is handed to the web host.
+ * session; public web pages open without a check; a signed-out visit goes to sign-in with its
+ * return target; a signed-in visit to a sign-in screen returns to that target; an unfinished
+ * account goes to setup; and a location Expo does not own opens in the web host.
  */
 export function shellGate(state: SessionState, location: WrittenLocation): ShellGate {
   const path = normalizedPath(location.pathname);
   const token = authToken(location.search);
   if (token) return { kind: "token", ...token };
+  if (path === "/" && state.status === "signedIn") return { kind: "redirect", href: "/today" };
+  if (publicWebPaths.has(path)) return { kind: "web" };
   if (state.status === "checking") return { kind: "checking" };
   if (state.status === "unavailable") return { kind: "unavailable" };
   if (state.status === "signedOut") {
     if (shellSignInPaths.has(path)) return { kind: "sign-in" };
-    if (path === "/signup") return { kind: "handoff", href: written(location) };
     return { kind: "redirect", href: signInHref(written(location)) };
   }
   if (state.status !== "signedIn") return { kind: "checking" };
   const user = state.user;
-  if (path === "/signup" || shellSignInPaths.has(path)) {
+  if (shellSignInPaths.has(path)) {
     const next =
       navigationReturnTarget(new URLSearchParams(location.search).get("next")) ?? "/today";
-    const url = new URL(next, "https://nohmi.invalid");
-    return shellOwns(url) ? { kind: "redirect", href: next } : { kind: "handoff", href: next };
+    return { kind: "redirect", href: next };
   }
-  if (path === "/") return { kind: "redirect", href: "/today" };
-  if (user.setup.status === "not_started" || user.setup.status === "in_progress")
-    return { kind: "handoff", href: "/setup" };
-  if (!owns(path, location.search)) return { kind: "handoff", href: written(location) };
+  const unfinished = user.setup.status === "not_started" || user.setup.status === "in_progress";
+  if (unfinished && path !== "/setup") return { kind: "redirect", href: "/setup" };
+  if (!owns(path, location.search)) return { kind: "web" };
   return { kind: "app", user };
 }

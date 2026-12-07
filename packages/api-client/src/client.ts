@@ -703,6 +703,11 @@ function toQuery(value: object): string {
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;
 
 export {
+  financeMonthSpendingBasis,
+  financeMonthSpendingQuery,
+  financeMonthSpendingRange,
+} from "./features/finance-month-spending.js";
+export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,
 } from "./features/finance-review-backlog.js";

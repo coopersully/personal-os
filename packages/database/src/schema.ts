@@ -34,6 +34,7 @@ import type {
   ConnectorSyncStatus,
   ConnectorSyncTriggerReason,
   DomainProfile,
+  FinanceAccountRole,
   FinanceAttentionSnapshot,
   FinanceBudgetPolicyEvaluation,
   FinanceBudgetPolicyEvaluationInput,
@@ -2724,6 +2725,18 @@ export const financeAccounts = pgTable(
       "depository" | "investment" | "brokerage" | "credit" | "loan" | "other"
     >(),
     providerSubtype: text("provider_subtype"),
+    /** What the person said this account is; null while nohmi still infers it from the provider. */
+    confirmedRole: text("confirmed_role").$type<FinanceAccountRole>(),
+    /** The account a vault or bucket lives inside; its balance is counted once, as part of it. */
+    parentAccountId: uuid("parent_account_id").references((): AnyPgColumn => financeAccounts.id, {
+      onDelete: "set null",
+    }),
+    /** A card's one purpose. Charges keep their own category; one that doesn't fit is asked about. */
+    purposeCategoryId: uuid("purpose_category_id").references(
+      (): AnyPgColumn => financeCategories.id,
+      { onDelete: "set null" },
+    ),
+    notes: text("notes"),
     includeInPlanning: boolean("include_in_planning").notNull().default(true),
     ownershipType: text("ownership_type")
       .$type<"individual" | "joint" | "unknown">()
@@ -2796,6 +2809,21 @@ export const financeAccounts = pgTable(
     check(
       "finance_accounts_currency_code_check",
       sql`${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$'`,
+    ),
+    index("finance_accounts_parent_account_id_idx")
+      .on(table.parentAccountId)
+      .where(sql`${table.parentAccountId} IS NOT NULL`),
+    check(
+      "finance_accounts_confirmed_role_check",
+      sql`${table.confirmedRole} IS NULL OR ${table.confirmedRole} IN ('checking', 'savings', 'credit_card', 'retirement', 'investment', 'loan', 'vault', 'other')`,
+    ),
+    check(
+      "finance_accounts_parent_account_check",
+      sql`${table.parentAccountId} IS NULL OR (${table.confirmedRole} = 'vault' AND ${table.parentAccountId} <> ${table.id})`,
+    ),
+    check(
+      "finance_accounts_notes_check",
+      sql`${table.notes} IS NULL OR char_length(${table.notes}) BETWEEN 1 AND 2000`,
     ),
     check(
       "finance_accounts_kind_source_check",
@@ -3357,6 +3385,7 @@ export const financeReviewCases = pgTable(
       .$type<
         | "ambiguous_merchant"
         | "amount_changed"
+        | "card_purpose_mismatch"
         | "low_confidence"
         | "one_time"
         | "possible_duplicate"
@@ -3370,6 +3399,7 @@ export const financeReviewCases = pgTable(
     reasonCode: text("reason_code")
       .$type<
         | "budget_variance"
+        | "card_purpose_mismatch"
         | "category_ambiguity"
         | "merchant_identity"
         | "missing_provenance"

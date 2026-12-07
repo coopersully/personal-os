@@ -3081,11 +3081,18 @@ it("keeps browser selection and compose in the route and displays the selected c
     writing: false,
     compose: vi.fn(),
     sender: "personal",
+    composeAction: (
+      <button type="button" onClick={() => browser.compose(true)}>
+        New message
+      </button>
+    ),
   };
   const scoped = (thread: MailThreadSummary | null) =>
     wrap(<MailThreadList scope={{ kind: "inbox" }} browser={{ ...browser, thread }} />);
   const view = render(scoped(null));
-  fireEvent.click(await screen.findByRole("button", { name: "Compose a message" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  // The workspace header names the mailbox; the list does not repeat it.
+  expect(screen.queryByText("Inbox")).toBeNull();
   expect(browser.compose).toHaveBeenCalledWith(true);
   fireEvent.click(await screen.findByRole("button", unreadRow));
   expect(browser.open).toHaveBeenCalledWith("one");

@@ -71,6 +71,13 @@
       "when": 1796652948885,
       "tag": "0177_imap_mail_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796655348351,
+      "tag": "0178_finance_account_structure",
+      "breakpoints": true
     }
   ]
 }

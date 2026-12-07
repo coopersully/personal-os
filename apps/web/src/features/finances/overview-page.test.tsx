@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   getFinanceStatus: vi.fn(),
   getFinancePlaybook: vi.fn(),
   getFinanceMaintenanceHistory: vi.fn(),
+  getFinanceSpending: vi.fn(),
   listFinanceRecurringOccurrences: vi.fn(),
 }));
 vi.mock("../../api.js", () => ({ api }));
@@ -26,6 +27,11 @@ const envelope = (data: unknown) => ({
   data,
   outcome: "completed",
   communication: { requiredDisclosures: [] },
+});
+const monthSpending = (extra: { coverage?: string; freshness?: string } = {}) => ({
+  snapshot: { netCents: 33_816, coverage: extra.coverage ?? "complete" },
+  currency: { unsupported: [] },
+  source: { freshness: extra.freshness ?? "current" },
 });
 const occurrence = (key: string, extra = {}) => ({
   key,
@@ -97,6 +103,7 @@ beforeEach(() => {
   });
   api.getFinancePlaybook.mockResolvedValue({ assessment: { blockers: [], nextActions: [] } });
   api.getFinanceMaintenanceHistory.mockResolvedValue({ items: [] });
+  api.getFinanceSpending.mockResolvedValue(monthSpending());
   api.listFinanceRecurringOccurrences.mockResolvedValue({
     occurrences: [],
     unavailableSources: [],
@@ -296,17 +303,77 @@ it("links compact position metrics to their owning views and explains Spending s
   );
   expect(within(metrics).getByRole("link", { name: /^Spent this month/ })).toHaveAttribute(
     "href",
-    "/finances/spending?period=month&pending=0",
+    "/finances/spending?period=month&accounts=all&basis=personal_cost&pending=1&refunds=1&uncategorized=1",
   );
   expect(within(metrics).getByRole("link", { name: /^Net worth/ })).toHaveAttribute(
     "href",
     "/finances/wealth",
   );
   expect(
-    within(metrics).getByText(/Posted personal expenses · no pending or transfers/),
+    within(metrics).getByText("Your share · includes pending · refunds subtracted"),
   ).toBeVisible();
+  expect(within(metrics).queryByText(/Posted personal expenses/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /About these totals/ }));
-  expect(screen.getByText(/Its total can differ with account or date filters/)).toBeVisible();
+  expect(
+    screen.getByText(/including pending\s+transactions and subtracting refunds/),
+  ).toBeVisible();
+});
+
+it("reports Spent this month on the iPhone basis: this month, pending included, refunds subtracted", async () => {
+  mount();
+  const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
+  const spent = await within(metrics).findByRole("link", { name: /^Spent this month.*\$338\.16/ });
+  expect(within(spent).getByText("$338.2")).toBeVisible();
+  expect(api.getFinanceSpending).toHaveBeenCalledWith({
+    scope: {
+      from: "2026-10-01",
+      through: "2026-10-31",
+      timezone: "America/New_York",
+      accountIds: null,
+      categoryIds: null,
+      basis: "personal_cost",
+      includePending: true,
+      subtractRefunds: true,
+    },
+    grouping: "auto",
+    includeUncategorized: true,
+  });
+});
+
+it.each([
+  [{ coverage: "partial" }, "Partial total"],
+  [{ freshness: "stale" }, "Needs update"],
+])("qualifies an incomplete Spent this month total (%o)", async (extra, qualifier) => {
+  api.getFinanceSpending.mockResolvedValue(monthSpending(extra));
+  mount();
+  const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
+  expect(
+    await within(metrics).findByText(
+      `Your share · includes pending · refunds subtracted · ${qualifier}`,
+    ),
+  ).toBeVisible();
+});
+
+it("shows Spent this month as unavailable without a planning timezone or when the read fails", async () => {
+  api.getMe.mockResolvedValue({ id: "owner-a", planningTimezone: null });
+  mount();
+  const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
+  await waitFor(() =>
+    expect(within(metrics).getByRole("link", { name: /^Spent this month/ })).toHaveTextContent(
+      "Unavailable",
+    ),
+  );
+  expect(api.getFinanceSpending).not.toHaveBeenCalled();
+  cleanup();
+  api.getMe.mockResolvedValue({ id: "owner-a", planningTimezone: "America/New_York" });
+  api.getFinanceSpending.mockRejectedValue(new Error("offline"));
+  mount();
+  const retry = await screen.findByRole("region", { name: "Finance key metrics" });
+  await waitFor(() =>
+    expect(within(retry).getByRole("link", { name: /^Spent this month/ })).toHaveTextContent(
+      "Unavailable",
+    ),
+  );
 });
 
 it("shows six upcoming items together and paginates larger schedules with standard controls", async () => {

@@ -40,7 +40,10 @@ import {
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -644,6 +647,7 @@ describe.sequential("finance service", () => {
       throw new Error("Legacy manual transaction fixture was not created.");
     }
     await migrateDatabase(database.db, migrationsFolder);
+    await migrateDatabase(database.db, currentMigrations());
     await expect(
       database.pool.query<{
         name: string;
@@ -1057,6 +1061,57 @@ describe.sequential("finance service", () => {
       }),
     );
     expect(JSON.stringify(logs.mock.calls)).not.toContain("private connector failure");
+  });
+
+  it("forecasts safe to spend from spending accounts, not savings or vaults", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Vault owner",
+        email: "vault-owner@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Vault owner was not created.");
+    const account = (
+      name: string,
+      providerSubtype: string | null,
+      balance: number,
+      extra: Partial<typeof financeAccounts.$inferInsert> = {},
+    ) => ({
+      userId: owner.id,
+      provider: "plaid" as const,
+      status: "connected" as const,
+      institution: "SoFi",
+      name,
+      kind: "cash" as const,
+      providerType: "depository" as const,
+      providerSubtype,
+      providerItemId: "item-sofi",
+      providerAccountId: `vault-test-${name}`,
+      balance,
+      currencyCode: "USD",
+      ...extra,
+    });
+    await database.db
+      .insert(financeAccounts)
+      .values([
+        account("Checking", "checking", 842_534),
+        account("Emergency vault", "cash management", 600_000),
+        account("Travel vault", "cash management", 125_000),
+        account("Savings", "savings", 1_520_000, { providerItemId: "item-discover" }),
+        account("Old checking", "checking", 90_000, { includeInPlanning: false }),
+        account("Mystery", null, 40_000, { providerItemId: "item-other" }),
+      ]);
+    const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
+      owner.id,
+    );
+    expect(forecast.safeToSpend).toBe(8_425.34);
+    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    expect(forecast.spendingAssumptions).toEqual([
+      "Mystery is left out of money to spend because its account type is unknown.",
+    ]);
   });
 
   it("atomically replaces an owned budget plan and records only a redacted audit summary", async () => {

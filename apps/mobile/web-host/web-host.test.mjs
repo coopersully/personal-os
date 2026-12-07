@@ -90,6 +90,9 @@ test("React resolves once from the Expo project", () => {
   assert.deepEqual(resolveRequest(context(route), "@personal-os/web/expo-host", "ios"), {
     type: "empty",
   });
+  assert.deepEqual(resolveRequest(context(route), "@personal-os/web/renderer", "ios"), {
+    type: "empty",
+  });
   resolveRequest(context(route), "@personal-os/web/expo-host", "web");
   assert.deepEqual(calls, [
     [join(workspace, "apps/mobile/package.json"), "react"],

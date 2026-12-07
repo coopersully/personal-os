@@ -39,7 +39,7 @@ describe("new-sender screening through MCP", () => {
       key: string,
       from: string,
       daysAgo: number,
-      options: { labels?: string[]; to?: string } = {},
+      options: { labels?: string[]; to?: string; unread?: boolean } = {},
     ) {
       const [row] = await f.db
         .insert(mailThreads)
@@ -53,6 +53,7 @@ describe("new-sender screening through MCP", () => {
           remoteThreadId: key,
           snippet: `${key} snippet`,
           subject: `${key} subject`,
+          unread: options.unread ?? false,
           userId: f.owner.id,
         })
         .returning();
@@ -122,6 +123,20 @@ describe("new-sender screening through MCP", () => {
     expect(await sorted()).toContain(newest);
     await call("screen_mail_sender", { address: "pat@new.example", decision: null });
     expect(await call("list_screened_mail_senders")).toEqual([]);
+    expect(await call("get_mail_sender_screening")).toMatchObject({ pending: 2 });
+
+    // An address a strict email check would reject still gets a card it can answer; a sender
+    // without exactly one @ never gets one.
+    await thread("intranet", " Sam@Intranet ", 0.5, { unread: true });
+    await thread("broken", "not an address", 0.5);
+    expect(await call("get_mail_sender_screening")).toMatchObject({
+      next: { address: "sam@intranet" },
+      pending: 3,
+    });
+    expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 1 });
+    await call("screen_mail_sender", { address: "sam@intranet", decision: "blocked" });
+    // A screened-out sender leaves the status line's counts as it leaves the sorted inbox.
+    expect(await call("get_mail_rule_summary")).toMatchObject({ needReply: 0 });
     expect(await call("get_mail_sender_screening")).toMatchObject({ pending: 2 });
 
     const other = await f.connectAgent(["mail:read", "mail:write"], { ownerId: f.otherOwner.id });

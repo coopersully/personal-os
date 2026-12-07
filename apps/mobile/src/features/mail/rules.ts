@@ -1,5 +1,6 @@
 import type { MailSenderDecision, MailThreadSummary } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { actionToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
@@ -80,13 +81,25 @@ export function useMailSenderScreening(enabled: boolean) {
 
 /**
  * Answers the new-sender card with one Sonner toast and a ten-second Undo that clears the answer,
- * so the card comes back. `onSettled` lets a settings list refresh after a change.
+ * so the card comes back. One answer per address is in flight at a time: a double tap, or a tap
+ * during a swipe, sends nothing more, and `busy` hides the card until the answer settles.
  */
 export function useScreenSender() {
   const { session, state } = useAuth();
   const owner = state.user?.id;
   const epoch = session.epoch();
   const cache = useQueryClient();
+  // Writes the API has not answered yet; a second answer for the same address waits for it.
+  const inFlight = useRef(new Set<string>());
+  // Addresses whose card stays hidden until the answer and the refreshed card have settled.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const hide = (address: string, on: boolean) =>
+    setHidden((current) => {
+      const next = new Set(current);
+      if (on) next.add(address);
+      else next.delete(address);
+      return next;
+    });
   // Settings lists answered senders under its own key; refresh both views of the same record.
   const refresh = () =>
     Promise.all([
@@ -113,7 +126,23 @@ export function useScreenSender() {
       none: { pending: "Undoing", done: "Answer undone", failed: "Couldn’t undo" },
     }[decision ?? "none"];
     // A change started in one signed-in session never reports into, or undoes in, another.
-    if (!owner || epoch !== session.epoch()) return;
+    if (!owner || epoch !== session.epoch() || inFlight.current.has(address)) return;
+    inFlight.current.add(address);
+    hide(address, true);
+    try {
+      await send(address, decision, previous, undoable, copy);
+    } finally {
+      // An Undo that started meanwhile keeps the card hidden until it settles too.
+      if (!inFlight.current.has(address)) hide(address, false);
+    }
+  }
+  async function send(
+    address: string,
+    decision: MailSenderDecision | null,
+    previous: MailSenderDecision | null,
+    undoable: boolean,
+    copy: { pending: string; done: string; failed: string },
+  ) {
     const id = toast.loading(copy.pending);
     try {
       await session.api().screenMailSender(address, decision);
@@ -126,6 +155,9 @@ export function useScreenSender() {
       if (epoch !== session.epoch()) return;
       actionToast(copy.failed).error("Nothing changed. Try again.");
       return;
+    } finally {
+      // The answer is settled; Undo may now send, while the card stays hidden until refreshed.
+      inFlight.current.delete(address);
     }
     let undone = false;
     toast.success(copy.done, {
@@ -138,7 +170,8 @@ export function useScreenSender() {
             action: {
               label: "Undo",
               onClick: () => {
-                if (undone) return;
+                // While another answer for this address is in flight the Undo waits, unspent.
+                if (undone || inFlight.current.has(address)) return;
                 undone = true;
                 void answer(address, previous, decision, false);
               },
@@ -148,9 +181,12 @@ export function useScreenSender() {
     });
     await refresh();
   }
-  return (
-    address: string,
-    decision: MailSenderDecision | null,
-    previous: MailSenderDecision | null = null,
-  ) => answer(address, decision, previous, true);
+  return Object.assign(
+    (
+      address: string,
+      decision: MailSenderDecision | null,
+      previous: MailSenderDecision | null = null,
+    ) => answer(address, decision, previous, true),
+    { busy: (address: string) => hidden.has(address) },
+  );
 }

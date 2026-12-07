@@ -18,19 +18,26 @@ export const managedMailCalibrationAnswerSchema = z.object({
   answeredAt: isoDateTimeSchema,
 });
 export const MANAGED_MAIL_CALIBRATION_LIMIT = 20;
+const managedMailCalibrationSchema = z
+  .array(managedMailCalibrationAnswerSchema)
+  .max(MANAGED_MAIL_CALIBRATION_LIMIT);
 export const managedMailProfileSchema = z.object({
   interrupt: managedMailInterruptSchema,
   goal: z.string().max(2000),
   instructions: z.string().max(8000),
   setupComplete: z.boolean(),
-  calibration: z
-    .array(managedMailCalibrationAnswerSchema)
-    .max(MANAGED_MAIL_CALIBRATION_LIMIT)
-    .default([]),
+  calibration: managedMailCalibrationSchema.default([]),
 });
+/**
+ * A partial profile change. Calibration is redeclared without its default: Zod 4 keeps defaults
+ * through `.partial()`, which would turn every save that omits it into a reset of the answers.
+ */
 export const updateManagedMailProfileSchema = managedMailProfileSchema
   .partial()
-  .extend({ enabledListIds: z.array(idSchema).max(3).optional() })
+  .extend({
+    calibration: managedMailCalibrationSchema.optional(),
+    enabledListIds: z.array(idSchema).max(3).optional(),
+  })
   .strict();
 /** A recent inbox conversation shown during setup, with the flag the plain rules would give it. */
 export const managedMailCalibrationCandidateSchema = z.object({

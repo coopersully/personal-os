@@ -52,6 +52,7 @@ import {
   MAIL_RULE_RETURN_AFTER_DAYS,
   MAIL_RULE_WAITING_WINDOW_DAYS,
   MAIL_SCREENING_WINDOW_DAYS,
+  MAIL_SENDER_ADDRESS_PATTERN,
   mailProfilePreferencesSchema,
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
@@ -563,6 +564,18 @@ export function createMailService({
     )} and ${ruleLiveSql()})`;
   }
 
+  /** The thread's sender, as screening stores it: trimmed and lowercased. */
+  const screenedSenderSql = sql`lower(trim(${mailThreads.from}->>'address'))`;
+  /** The thread is not from a sender the person screened out. */
+  function notBlockedSql(userId: string) {
+    return sql`not exists (
+      select 1 from ${mailSenderScreens}
+      where ${mailSenderScreens.userId} = ${userId}
+        and ${mailSenderScreens.address} = ${screenedSenderSql}
+        and ${mailSenderScreens.decision} = 'blocked'
+    )`;
+  }
+
   async function threadConditions(userId: string, input: MailListQuery) {
     // The filed view is always a view of the inbox.
     const query: MailListQuery =
@@ -639,13 +652,7 @@ export function createMailService({
     const filed = sql`(${ruleFiledSql(userId)})`;
     if (query.rules === "filed") conditions.push(filed);
     // A sender the person screened out stays out of both rule views; their mail is not deleted.
-    if (query.rules && !query.query)
-      conditions.push(sql`not exists (
-        select 1 from ${mailSenderScreens}
-        where ${mailSenderScreens.userId} = ${userId}
-          and ${mailSenderScreens.address} = lower(${mailThreads.from}->>'address')
-          and ${mailSenderScreens.decision} = 'blocked'
-      )`);
+    if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)
       conditions.push(sql`not ${filed}`);
     if (query.mailboxRole) {
@@ -690,7 +697,11 @@ export function createMailService({
     /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
     async ruleSummary(userId: string): Promise<MailRuleSummary> {
       const at = now();
-      const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
+      // Screened-out senders stay out of the counts, as they stay out of the rule views.
+      const inbox = [
+        ...(await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery)),
+        notBlockedSql(userId),
+      ];
       const filed = ruleFiledSql(userId);
       const ownLast = ruleAwaitingSql(new Date(0), new Date(at.getTime() + 1));
       const [needReply, waiting, filedToday] = await Promise.all([
@@ -704,6 +715,7 @@ export function createMailService({
           eq(mailThreads.userId, userId),
           isNull(mailThreads.deletedAt),
           ruleLiveSql(),
+          notBlockedSql(userId),
           ruleAwaitingSql(
             new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
             new Date(at.getTime() + 1),
@@ -730,7 +742,7 @@ export function createMailService({
     async senderScreening(userId: string): Promise<MailSenderScreening> {
       const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
       const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
-      const sender = sql`lower(${mailThreads.from}->>'address')`;
+      const sender = screenedSenderSql;
       const rows = await db
         .select({
           from: mailThreads.from,
@@ -744,11 +756,13 @@ export function createMailService({
           and(
             ...inbox,
             gte(mailThreads.receivedAt, since),
-            sql`${sender} <> ''`,
+            // The same address test the answer is validated with, so every card can be answered.
+            sql`char_length(${sender}) <= 320`,
+            sql`${sender} ~ ${MAIL_SENDER_ADDRESS_PATTERN}`,
             sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
             sql`not exists (
               select 1 from ${calendarAccounts} own
-              where own.user_id = ${userId} and lower(own.email) = ${sender}
+              where own.user_id = ${userId} and lower(trim(own.email)) = ${sender}
             )`,
             sql`not exists (
               select 1 from ${mailSenderScreens}
@@ -758,20 +772,20 @@ export function createMailService({
             sql`not exists (
               select 1 from mail_threads earlier
               where earlier.user_id = ${userId}
-                and lower(earlier.from_address->>'address') = ${sender}
+                and lower(trim(earlier.from_address->>'address')) = ${sender}
                 and earlier.received_at < ${since}
             )`,
             // Anyone the person has written to, from any connected account, is never screened.
-            sql`not exists (
-              select 1 from mail_messages sent
+            // The uncorrelated subquery is computed once for the whole list, not per candidate.
+            sql`${sender} not in (
+              select lower(trim(recipient->>'address'))
+              from mail_messages sent
               join mail_threads sent_thread on sent_thread.id = sent.thread_id
               join calendar_accounts own on own.id = sent_thread.account_id
+              cross join lateral jsonb_array_elements(sent.to_addresses || sent.cc_addresses) recipient
               where sent_thread.user_id = ${userId}
-                and lower(sent.from_address->>'address') = lower(own.email)
-                and exists (
-                  select 1 from jsonb_array_elements(sent.to_addresses || sent.cc_addresses) recipient
-                  where lower(recipient->>'address') = ${sender}
-                )
+                and lower(trim(sent.from_address->>'address')) = lower(trim(own.email))
+                and recipient->>'address' is not null
             )`,
           ),
         )

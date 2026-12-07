@@ -8,6 +8,7 @@ import {
   mailboxRoleSchema,
   mailRuleSchema,
   mailSenderDecisionSchema,
+  screenMailSenderInputSchema,
   updateMailThreadInputSchema,
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
@@ -244,7 +245,8 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       description:
         "Answer the new-sender card for an address: allowed lets them into the inbox, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Record only what the user decided.",
       inputSchema: z.object({
-        address: z.email(),
+        // The API's own address check, so every address the card shows can be answered here.
+        address: screenMailSenderInputSchema.shape.address,
         decision: mailSenderDecisionSchema.nullable(),
       }),
       title: "Screen mail sender",

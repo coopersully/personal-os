@@ -2231,6 +2231,48 @@ it("asks once about a new sender, records the answer and undoes it from the toas
   expect(screen.queryByText("Sender let in")).toBeNull();
 });
 
+it("sends one answer for a double tap and hides the new-sender card until it settles", async () => {
+  h.screening.mockResolvedValue({
+    next: {
+      address: "pat@new.example",
+      name: null,
+      threadId: "one",
+      subject: "Hello from Pat",
+      snippet: "Quick intro",
+      receivedAt: "2026-11-09T12:00:00.000Z",
+    },
+    pending: 1,
+  });
+  let settle: (value: { address: string; decision: string }) => void = () => {};
+  h.screen.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+  );
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  const no = await screen.findByRole("button", { name: "No" });
+  const yes = screen.getByRole("button", { name: "Yes" });
+  fireEvent.click(no);
+  fireEvent.click(no);
+  fireEvent.click(yes);
+  await waitFor(() => expect(screen.queryByText("Let them into your inbox?")).toBeNull());
+  expect(h.screen).toHaveBeenCalledExactlyOnceWith("pat@new.example", "blocked");
+  settle({ address: "pat@new.example", decision: "blocked" });
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Sender screened out", expect.anything()),
+  );
+  expect(h.screen).toHaveBeenCalledTimes(1);
+});
+
 it("shows no new-sender card when nobody is waiting", async () => {
   render(
     wrap(

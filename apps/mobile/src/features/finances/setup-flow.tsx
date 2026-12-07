@@ -572,9 +572,13 @@ export function FinanceSetupFlow() {
   const numbers = planNumbers(draft, flexibleCents);
   const drafted = numbers ? budgetLines(draft, numbers, goalList) : null;
   const saved = budget.data?.data ?? null;
+  // Only an agent's proposal for this setup month resumes here; an older or later month's
+  // proposal is not the budget this setup is about. (Budget versions don't say which agent
+  // proposed them, so any agent's proposal for the month qualifies.)
   const fromClaude =
     saved?.status === "proposed" &&
     saved.createdByActorType === "agent" &&
+    saved.effectiveFrom === month &&
     onboarding.data.completedAt === null &&
     claude !== "start_over"
       ? saved
@@ -587,7 +591,9 @@ export function FinanceSetupFlow() {
 
   if (active === "rules") return <BudgetRulesStep common={common} next={() => go(1)} />;
 
-  if (active === "plan") {
+  const chosen = claude === "continue" && fromClaude ? versionLines(fromClaude) : drafted;
+  // Without lines to track (the plan changed underneath), show the plan instead.
+  if (active === "plan" || (active === "track" && !chosen)) {
     if (fromClaude)
       return (
         <ClaudeBudgetStep
@@ -623,18 +629,13 @@ export function FinanceSetupFlow() {
     );
   }
 
-  if (active === "track") {
-    const chosen = claude === "continue" && fromClaude ? versionLines(fromClaude) : drafted;
-    if (!chosen) {
-      setStep("plan");
-      return null;
-    }
+  if (active === "track" && chosen) {
     return (
       <TrackStep
         common={common}
         lines={chosen.lines}
         buffer={chosen.buffer}
-        month={month}
+        month={claude === "continue" && fromClaude ? fromClaude.effectiveFrom : month}
         skip={() => void skipBudget()}
         approve={() =>
           void run(async () => {

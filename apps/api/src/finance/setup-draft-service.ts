@@ -11,18 +11,21 @@ import {
   users,
 } from "@personal-os/database";
 import {
+  type AddFinanceSetupBillInput,
+  type AddFinanceSetupBillResult,
   type ConfirmFinanceSetupDraftInput,
   type ConfirmFinanceSetupDraftResult,
   type FinanceProvenance,
   type FinanceSetupDraft,
   type FinanceSetupNotSpending,
   financeSetupMonthlyCents,
+  financeSetupNextDateAfter,
   financeSetupPlanningSchema,
   localDateAt,
   localDateToIso,
   projectFinanceSetupDraft,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
@@ -31,11 +34,14 @@ import {
   type FinanceMutationContext,
   type FinanceTransaction,
 } from "./context.js";
+import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
 import { appendFinanceProfile } from "./profile-writer.js";
 
 type Reader = Database | FinanceTransaction;
 const spendingWindowDays = 130;
 const notSpendingWindowDays = 60;
+/** How far back a bill added by hand looks for earlier charges from the same merchant. */
+const addedBillWindowDays = 366;
 
 const isoDaysBefore = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
@@ -219,6 +225,196 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         isolationLevel: "repeatable read",
         accessMode: "read only",
       });
+    },
+
+    /**
+     * Adds a bill nohmi missed, from one of the person's own synced charges. The amount, next
+     * date and earlier charges come from that merchant's charges over the last year; nothing is
+     * typed in. A bill the person removed earlier is brought back rather than added twice.
+     */
+    async addFinanceSetupBill(
+      input: AddFinanceSetupBillInput,
+      context: FinanceMutationContext,
+    ): Promise<AddFinanceSetupBillResult> {
+      return executeFinanceIdempotently(
+        db,
+        context,
+        {
+          idempotencyKey: input.idempotencyKey,
+          operation: "add_finance_setup_bill",
+          lockIdentities: [`finance-recurring:${context.userId}`],
+          payload: input,
+        },
+        async (tx) => {
+          const stamp = now();
+          const userId = context.userId;
+          const asOf = await today(tx, userId);
+          const [charge] = await tx
+            .select({
+              id: financeTransactions.id,
+              accountId: financeTransactions.accountId,
+              categoryId: financeTransactions.categoryId,
+              direction: financeTransactions.direction,
+              merchant: financeTransactions.merchant,
+              merchantId: financeTransactions.merchantId,
+              provider: financeAccounts.provider,
+            })
+            .from(financeTransactions)
+            .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.accountId))
+            .where(
+              and(
+                eq(financeTransactions.userId, userId),
+                eq(financeTransactions.id, input.transactionId),
+              ),
+            )
+            .limit(1);
+          if (!charge || charge.provider === "manual")
+            throw new AppError("not_found", "That charge was not found in your linked accounts.");
+          if (charge.direction !== "expense")
+            throw new AppError("unprocessable", "Only spending can be added as a bill.");
+          const key = normalizedMerchant(charge.merchant);
+          const existing = (
+            await tx
+              .select()
+              .from(financeRecurringObligations)
+              .where(eq(financeRecurringObligations.userId, userId))
+              .for("update")
+          ).filter(
+            (row) =>
+              normalizedMerchant(row.merchant) === key ||
+              (charge.merchantId !== null && row.merchantId === charge.merchantId),
+          );
+          const live = existing.find((row) => row.status !== "cancelled");
+          if (live)
+            throw new AppError(
+              "conflict",
+              live.status === "paused"
+                ? `${live.displayName} is already a bill, paused in Finances settings.`
+                : `${live.displayName} is already a bill.`,
+            );
+          // Every settled charge from linked accounts over the year, matched by merchant identity
+          // or by the merchant name with store and reference numbers taken out.
+          const matches = (
+            await tx
+              .select({
+                id: financeTransactions.id,
+                amount: financeTransactions.amount,
+                date: financeTransactions.transactionDate,
+                merchant: financeTransactions.merchant,
+                merchantId: financeTransactions.merchantId,
+              })
+              .from(financeTransactions)
+              .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.accountId))
+              .where(
+                and(
+                  eq(financeTransactions.userId, userId),
+                  ne(financeAccounts.provider, "manual"),
+                  eq(financeTransactions.direction, "expense"),
+                  eq(financeTransactions.pending, false),
+                  gte(
+                    financeTransactions.transactionDate,
+                    isoDaysBefore(asOf, addedBillWindowDays),
+                  ),
+                ),
+              )
+              .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+              .limit(10_000)
+          ).filter(
+            (row) =>
+              (charge.merchantId !== null && row.merchantId === charge.merchantId) ||
+              normalizedMerchant(row.merchant) === key,
+          );
+          const latest = matches[0];
+          if (!latest)
+            throw new AppError(
+              "unprocessable",
+              "That charge hasn't settled yet. Add it once it's no longer pending.",
+            );
+          const values = {
+            accountId: charge.accountId,
+            amountTolerance: Math.max(300, Math.round(latest.amount * 0.08)),
+            cadence: input.cadence,
+            confidence: 10_000,
+            expectedAmount: latest.amount,
+            kind: "bill" as const,
+            lastObservedDate: latest.date,
+            merchantId: charge.merchantId,
+            nextExpectedDate: financeSetupNextDateAfter(latest.date, input.cadence, asOf),
+            source: "user" as const,
+            status: "active" as const,
+          };
+          const removed = existing[0];
+          const [saved] = removed
+            ? await tx
+                .update(financeRecurringObligations)
+                .set({
+                  ...values,
+                  revision: sql`${financeRecurringObligations.revision} + 1`,
+                  updatedAt: stamp,
+                })
+                .where(eq(financeRecurringObligations.id, removed.id))
+                .returning()
+            : await tx
+                .insert(financeRecurringObligations)
+                .values({
+                  ...values,
+                  displayName: titleCaseMerchant(charge.merchant),
+                  merchant: key,
+                  userId,
+                })
+                .returning();
+          if (!saved) throw new AppError("internal_error", "The bill could not be saved.");
+          await tx.insert(auditEvents).values(
+            auditValues({
+              action: removed
+                ? "finance.recurring_obligation_updated"
+                : "finance.recurring_obligation_created",
+              before: removed
+                ? {
+                    status: removed.status,
+                    cadence: removed.cadence,
+                    expectedAmount: removed.expectedAmount,
+                    nextExpectedDate: removed.nextExpectedDate,
+                  }
+                : null,
+              after: {
+                status: saved.status,
+                cadence: saved.cadence,
+                expectedAmount: saved.expectedAmount,
+                nextExpectedDate: saved.nextExpectedDate,
+                fromTransactionId: charge.id,
+                via: "finance_setup",
+              },
+              entityId: saved.id,
+              entityType: "finance_recurring_obligation",
+              principal: context,
+              requestId: context.requestId,
+            }),
+          );
+          const draft = await readDraft(tx, userId);
+          const bill = draft.bills.find((row) => row.id === saved.id);
+          if (!bill) throw new AppError("internal_error", "The bill could not be read back.");
+          const [category] = charge.categoryId
+            ? await tx
+                .select({ name: financeCategories.name })
+                .from(financeCategories)
+                .where(
+                  and(
+                    eq(financeCategories.userId, userId),
+                    eq(financeCategories.id, charge.categoryId),
+                  ),
+                )
+                .limit(1)
+            : [];
+          return {
+            bill,
+            linkedCharges: matches.filter((row) => row.id !== charge.id).length,
+            categoryName: category?.name ?? null,
+            restored: Boolean(removed),
+            draft,
+          };
+        },
+      );
     },
 
     /** Applies every answer, the derived profile facts and the audit trail in one commit. */

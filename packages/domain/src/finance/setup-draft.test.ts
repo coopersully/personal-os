@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addFinanceSetupBillInputSchema,
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
   financeSetupDraftSchema,
   financeSetupMonthlyCents,
+  financeSetupNextDateAfter,
   financeSetupOccurrencesBetween,
   projectFinanceSetupDraft,
   wholeMonthsBetween,
@@ -377,5 +379,27 @@ describe("setup draft helpers", () => {
         bills: [{ ...row, keep: false }],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("adding a bill by hand", () => {
+  it("steps from the last charge to the first date on or after today", () => {
+    expect(financeSetupNextDateAfter("2026-11-03", "monthly", "2026-12-07")).toBe("2027-01-03");
+    expect(financeSetupNextDateAfter("2026-12-07", "monthly", "2026-12-07")).toBe("2027-01-07");
+    expect(financeSetupNextDateAfter("2026-11-30", "weekly", "2026-12-07")).toBe("2026-12-07");
+    expect(financeSetupNextDateAfter("2026-11-20", "biweekly", "2026-12-07")).toBe("2026-12-18");
+    expect(financeSetupNextDateAfter("2026-01-31", "quarterly", "2026-12-07")).toBe("2027-01-31");
+    expect(financeSetupNextDateAfter("2026-03-15", "yearly", "2026-12-07")).toBe("2027-03-15");
+  });
+
+  it("accepts a charge and a regular cadence only", () => {
+    const input = { idempotencyKey: "add-bill-1", transactionId: id(9), cadence: "monthly" };
+    expect(addFinanceSetupBillInputSchema.safeParse(input).success).toBe(true);
+    expect(
+      addFinanceSetupBillInputSchema.safeParse({ ...input, cadence: "irregular" }).success,
+    ).toBe(false);
+    expect(addFinanceSetupBillInputSchema.safeParse({ ...input, name: "Rent" }).success).toBe(
+      false,
+    );
   });
 });

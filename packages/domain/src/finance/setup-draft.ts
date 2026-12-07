@@ -212,6 +212,35 @@ export const confirmFinanceSetupDraftResultSchema = z
   .strict();
 export type ConfirmFinanceSetupDraftResult = z.infer<typeof confirmFinanceSetupDraftResultSchema>;
 
+/** How often a bill the person adds repeats; irregular bills can't be added by hand. */
+export const financeSetupAddBillCadenceSchema = financeSetupBillCadenceSchema.exclude([
+  "irregular",
+]);
+export type FinanceSetupAddBillCadence = z.infer<typeof financeSetupAddBillCadenceSchema>;
+
+/** Adds a bill nohmi missed, from one of the person's own synced charges. */
+export const addFinanceSetupBillInputSchema = z
+  .object({
+    idempotencyKey: z.string().min(8).max(200),
+    transactionId: idSchema,
+    cadence: financeSetupAddBillCadenceSchema,
+  })
+  .strict();
+export type AddFinanceSetupBillInput = z.infer<typeof addFinanceSetupBillInputSchema>;
+
+export const addFinanceSetupBillResultSchema = z
+  .object({
+    bill: financeSetupBillSchema,
+    /** Earlier charges from the same merchant, now counted as this bill. */
+    linkedCharges: z.number().int().nonnegative(),
+    categoryName: z.string().nullable(),
+    /** True when a bill the person had removed was brought back instead of added again. */
+    restored: z.boolean(),
+    draft: financeSetupDraftSchema,
+  })
+  .strict();
+export type AddFinanceSetupBillResult = z.infer<typeof addFinanceSetupBillResultSchema>;
+
 /* ---------- projection ---------- */
 
 export interface FinanceSetupDraftInput {
@@ -306,6 +335,14 @@ const monthlyFactor: Record<string, number | null> = {
 };
 const stepDays: Record<string, number | null> = { weekly: 7, biweekly: 14 };
 
+/** A merchant name with case, punctuation and store or reference numbers taken out. */
+const merchantKey = (merchant: string) =>
+  merchant
+    .toLowerCase()
+    .replace(/[*#]\d+\b/g, " ")
+    .replace(/\b\d{4,}\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 const toDay = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
 const fromDay = (value: number) => new Date(value * 86_400_000).toISOString().slice(0, 10);
 function addMonths(value: string, months: number) {
@@ -324,6 +361,22 @@ function nextOccurrence(date: string, cadence: string, index: number): string | 
   const months =
     cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
   return months === null ? (index === 0 ? date : null) : addMonths(date, months * index);
+}
+
+/**
+ * The next expected date of a bill last charged on `last`: one step after it, moved forward a
+ * step at a time until it's on or after `asOf`.
+ */
+export function financeSetupNextDateAfter(
+  last: string,
+  cadence: FinanceSetupAddBillCadence,
+  asOf: string,
+): string {
+  for (let index = 1; index < 1_000; index += 1) {
+    const date = nextOccurrence(last, cadence, index) as string;
+    if (date >= asOf) return date;
+  }
+  return asOf;
 }
 
 /** Expected dates of an item in [from, until), stepping forward from its next expected date. */
@@ -483,7 +536,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
   const billMerchantIds = new Set(
     keptObligations.map((row) => row.merchantId).filter((id): id is string => id !== null),
   );
-  const billMerchants = new Set(keptObligations.map((row) => row.merchant.toLowerCase()));
+  const billMerchants = new Set(keptObligations.map((row) => merchantKey(row.merchant)));
   const currentMonth = monthStart(input.asOf);
   const earliest = input.expenses.map((row) => row.date).sort()[0];
   const fullMonths: string[] = [];
@@ -495,7 +548,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     }
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
     Boolean(row.merchantId && billMerchantIds.has(row.merchantId)) ||
-    billMerchants.has(row.merchant.toLowerCase());
+    billMerchants.has(merchantKey(row.merchant));
   const basis = input.expenses.filter(
     (row) => !row.notSpending && fullMonths.includes(monthStart(row.date)),
   );

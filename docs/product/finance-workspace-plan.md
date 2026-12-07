@@ -1,7 +1,7 @@
 # Finance MVP specification
 
-> October 18 Finance experience revision: the consolidated [design](../superpowers/specs/2026-10-18-finance-experience-design.md)
-> and [implementation plan](../superpowers/plans/2026-10-18-finance-experience.md) define the target for setup,
+> October 18 Finance experience revision: the consolidated [design](../implementation/specs/2026-10-18-finance-experience-design.md)
+> and [implementation plan](../implementation/plans/2026-10-18-finance-experience.md) define the target for setup,
 > Spending, Chat, Automations, Activity, and manual workflow coverage. They supersede conflicting
 > earlier targets below, including ungated setup and agent budget self-approval. This is not a
 > declaration that the redesigned experience has shipped.
@@ -10,8 +10,8 @@
 - Baseline inspected: `origin/main` at `3d3306608c4b6f729d0c93e4e887dae2ba930d2d`, 2026-09-13.
 - Planning owner: the Finance orchestration task; implementation belongs to separate workstream tasks.
 - Tracker: [COO-45](https://linear.app/coopersully/issue/COO-45/plan-and-coordinate-the-complete-finance-mvp).
-- Delivery: [implementation plan](../superpowers/plans/2026-09-13-finance-mvp.md) and
-  [execution prompts](../superpowers/plans/finance-mvp-handoffs.md).
+- Delivery: [implementation plan](../implementation/plans/2026-09-13-finance-mvp.md) and
+  [execution prompts](../implementation/plans/finance-mvp-handoffs.md).
 
 ## 1. Product outcome
 
@@ -70,7 +70,7 @@ Success is a person who can understand their situation, explore choices, and act
 work—not more charts, more questions, or lower spending for its own sake. Every new analytical view
 should name the decision or understanding it supports, its evidence requirements, its unavailable
 state, and how to inspect or correct the underlying records. The
-[Finance experience design](../superpowers/specs/2026-10-18-finance-experience-design.md) turns this
+[Finance experience design](../implementation/specs/2026-10-18-finance-experience-design.md) turns this
 motivation into the current planned views and workflows; it does not establish shipped capability.
 
 ## 2. Accepted constraints and approved release boundary
@@ -106,7 +106,44 @@ aggregates. A joint account is not authority to disclose another person's record
 
 Budget automation prepares proposals for human approval, including reallocations of existing
 resources. New borrowing, reserve withdrawals, increased assumed income, or reduced protected
-priorities must remain explicit in those proposals. Monthly rollovers and different budget modes remain later product work.
+priorities must remain explicit in those proposals. Different budget modes remain later product
+work.
+
+### Monthly rollover
+
+Target: each month closes by the person's own settings, and every screen promises only what that
+close does. The settings, with their defaults:
+
+- Flexible spending lines start fresh each month (option: carry over).
+- Goal lines and monthly set-asides for yearly or quarterly bills carry over (option: start
+  fresh). A set-aside is a spending line marked `setAside`, not a name pattern.
+- Anything else left over goes to savings, or to a goal the person picks. A picked goal that is
+  gone or no longer active falls back to savings, and the close says so.
+- When a month runs over, lines give way lowest priority first: the buffer, then flexible lines,
+  then goal lines from low to high priority. Fixed bills, set-asides, debt payments and savings
+  without a goal never give way. "Protect goals" keeps goal lines out of it. Nothing is borrowed
+  from next month: overrun left uncovered is reported as uncovered. Spending in a category no line
+  budgets counts as overrun, listed in the close as "Unbudgeted spending".
+- A weekly check-in day (default Sunday) starts the weekly budget pace.
+
+Spending for a close uses the same basis as "Spent this month": the person's share, pending charges
+counted, refunds subtracted.
+
+Shipped in NOH-256 (not yet released): the settings are Finance workspace preferences
+(`financeRollover*`, `financeCheckInDay`) on iPhone Settings › Finances and
+`update_finance_settings`. `projectFinanceRollover` in `packages/domain` closes one month;
+`GET /v1/finances/budget/rollover?month=YYYY-MM` rebuilds closes on each read from the approved
+budget of each month (up to 12 months back, from the earliest one) and observed spending, and
+reports what carried into this month. Carry-in is added to a category's remaining amount in
+budget status (`get_finance_budget_status`) and on the iPhone Budget card and category page, which
+say how much carried over and from which month. The monthly maintenance assessment reports the
+settings and carried amounts instead of `carryover: none`. Pace weeks start on the check-in day.
+Limits today: closes are recomputed, not stored, so a later recategorization changes an earlier
+close; carry matches a line by its goal, else by its key, and carry with no matching line gives
+way first and then joins the leftover; within one category, spending fills bills, then flexible
+lines, then set-asides. Leftover "to savings" and carry are budget accounting only: nohmi does not
+move money. The category limit API (`/v1/finances/budgets/status`) does not include carry-in: the
+iPhone adds it from the rollover read, and the web budget view does not show it yet.
 
 ## 3. Current state and the completion gap
 
@@ -152,6 +189,14 @@ debt, investments and net worth as distinct measures. Each carries cutoff, cover
 qualification and missing evidence. Budget remaining is not interchangeable with spendable cash.
 Do not publish definitive spending capacity when material obligations, ownership or source evidence
 are missing. Avoid reserving the same obligation or goal dollar more than once.
+
+Money to spend starts from spending accounts only, decided by one shared rule
+(`classifyFinanceSpendingAccounts`). Checking is spending money. Savings, money market, CD, HSA and
+bank vaults (Plaid subtype "cash management" on a connection that also has checking) are reserves:
+they stay in cash and net worth but never in safe to spend, budget funding or position spendable. A
+cash management account with no checking on its connection is counted and named as an assumption;
+a synced cash account of unknown type is left out and named. Manual cash accounts count as entered,
+and accounts left out of planning stay out.
 
 ### F3 — Establish a realistic plan
 
@@ -282,7 +327,7 @@ immutable snapshot with a superseding review when necessary.
 - External host adapters: connection-bound delivery/continuation only; no copied finance playbooks.
 - Typed API client, web and MCP: the same domain operations; no competing calculations or authority.
 
-See the [contract and ownership plan](../superpowers/plans/2026-09-13-finance-mvp.md). There is one
+See the [contract and ownership plan](../implementation/plans/2026-09-13-finance-mvp.md). There is one
 canonical Finance maintenance lifecycle. The foundation work traces callers and preserves the
 stronger challenge/settlement guarantees while cutting callers over explicitly. Former product
 protocol names require a hard cutover; do not introduce compatibility aliases. Data migration may

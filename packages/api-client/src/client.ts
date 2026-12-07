@@ -3,6 +3,7 @@ import type {
   AdminUserChange,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
+  ConnectImapInput,
   ConnectorAuthorizationOutcome,
   CreateAccessTokenInput,
   CreateInvitationInput,
@@ -67,6 +68,7 @@ import { createFinanceApi } from "./features/finances.js";
 import { createGoalsApiClient } from "./features/goals.js";
 import { createKnowledgeApiClient } from "./features/knowledge.js";
 import { createMailApiClient } from "./features/mail.js";
+import { createManagedMailApiClient } from "./features/mail-managed.js";
 import { createMailStewardshipApiClient } from "./features/mail-stewardship.js";
 import { createNativePushApi } from "./features/native-push.js";
 import { createReminderApiClient } from "./features/reminders.js";
@@ -253,6 +255,7 @@ export function createApiClient(options: ClientOptions) {
     ...createDesktopReleaseApiClient(request),
     ...createMailApiClient(request, toQuery),
     ...createMailStewardshipApiClient(request),
+    ...createManagedMailApiClient(request),
     ...createReminderApiClient(request, toQuery),
     ...createTaskApiClient(request, toQuery),
     ...createTaskWorkspaceApiClient(request, toQuery),
@@ -267,6 +270,25 @@ export function createApiClient(options: ClientOptions) {
         method: "POST",
       });
       return response.account;
+    },
+
+    async connectImap(
+      input: ConnectImapInput,
+    ): Promise<{ accountId: string; email: string | null }> {
+      const response = await request<{
+        account: { accountId: string; email: string | null };
+      }>("/v1/connectors/imap", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.account;
+    },
+
+    async testImapConnection(input: ConnectImapInput): Promise<void> {
+      await request<{ ok: true }>("/v1/connectors/imap/test", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
     },
 
     async confirmEmailVerification(input: ConfirmEmailVerificationInput): Promise<User> {
@@ -698,6 +720,11 @@ function toQuery(value: object): string {
 
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;
 
+export {
+  financeMonthSpendingBasis,
+  financeMonthSpendingQuery,
+  financeMonthSpendingRange,
+} from "./features/finance-month-spending.js";
 export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,

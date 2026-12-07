@@ -1,6 +1,6 @@
 # External Boundary Reliability
 
-An external dependency is any system whose availability, authority, timing, or state ilo does not
+An external dependency is any system whose availability, authority, timing, or state nohmi does not
 fully control. This includes provider APIs, databases, queues, object stores, mail protocols,
 webhooks, model hosts, operating-system bridges, deployment services, and browser redirects.
 
@@ -172,7 +172,7 @@ and the API adds the optional `PLAID_IOS_REDIRECT_URI` to that token only. The s
 HTTPS URL without credentials, query or fragment; startup fails otherwise. Unset, or for any other
 caller, the request to Plaid is byte-for-byte what it was, so web is unaffected. The intended value
 is `https://<production web origin>/plaid/return`, the path COO-233 reserves. The Mac mini stack
-forwards the variable; the retained ECS task definition does not.
+forwards the variable.
 
 The setting is Declared only. Three things outside this boundary record must be true before it is
 set in production, or Plaid will reject the token or return to a page instead of the app: the same
@@ -372,6 +372,17 @@ verify APNs key authority, host HTTP/2 reachability, signed entitlement/environm
 phone's token registration and visible notification. Missing permission, Focus, device offline state,
 revoked credentials or wrong entitlements can still prevent presentation despite green tests.
 
+## Finance setup Mail look
+
+Finance setup's look through Mail for missed accounts is background work: the setup request commits
+a queued `finance_mail_scan_runs` row and returns, and leased scheduler passes read Gmail and
+iCloud a bounded page at a time, committing a resume cursor with each page. The boundary record,
+limits and what could still fail in production (Gmail quota shared with the Mail sync, token
+refresh and revocation, iCloud IMAP throttling, lease expiry on a slow page, senders outside the
+known domains) are in
+[connector reliability](connector-reliability.md#finance-setup-look-through-mail). Only mocked
+providers and local PostgreSQL have exercised it.
+
 ## Finance host instruction delivery
 
 The API owns current Finance workflow instructions; external hosts retain their existing cadence and
@@ -418,9 +429,7 @@ and owner checks. The link is not an authority; a signed-out or different accoun
 
 Degraded behaviour is the browser: when the file is missing, stale, blocked, or the entitlement
 is absent, the link opens the web app as before. Rollback is removing the file or the
-entitlement; removing the file takes effect only after Apple's cache expires. The AWS web path
-(`infra/web.tf`, S3 behind CloudFront) does not set a content type for this extensionless file
-and is not covered by this change.
+entitlement; removing the file takes effect only after Apple's cache expires.
 
 Tests prove link parsing and rejection, that the file and the parser agree, that the file names
 this app, and that the production nginx image serves it as JSON with 200 and a missing file as

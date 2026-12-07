@@ -92,6 +92,7 @@ function AuthenticatedLayout() {
             <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />
+            <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="messages" options={{ title: "Messages" }} />
             <Stack.Screen name="agent-chat" options={{ title: "Agent chat" }} />
@@ -99,6 +100,7 @@ function AuthenticatedLayout() {
             <Stack.Screen name="calendar-event" options={{ title: "" }} />
             <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "block time" }} />
+            <Stack.Screen name="memory" options={{ title: "Memory" }} />
             <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"

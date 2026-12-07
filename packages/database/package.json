@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
+    "./historical-migrations.fixture": "./src/historical-migrations.fixture.ts",
     "./schema": "./src/schema.ts"
   },
   "scripts": {

@@ -55,7 +55,7 @@ struct TodayProvider: AppIntentTimelineProvider {
 }
 func widgetRoute(_ path: String) -> URL {
   var c = URLComponents()
-  c.scheme = "ilo"
+  c.scheme = "nohmi"
   c.host = "open"
   c.queryItems = [URLQueryItem(name: "path", value: path)]
   return c.url!
@@ -63,7 +63,7 @@ func widgetRoute(_ path: String) -> URL {
 
 func widgetMeetingRoute(_ url: URL, snapshot: NativeSnapshot) -> URL {
   var c = URLComponents()
-  c.scheme = "ilo"
+  c.scheme = "nohmi"
   c.host = "join"
   c.queryItems = [
     URLQueryItem(name: "url", value: url.absoluteString),
@@ -148,7 +148,7 @@ struct CompleteWorkIntent: AppIntent {
       throw NativeError.message("This widget belongs to a previous sign-in. Open nohmi to refresh.")
     }
     guard let group = SessionKeychain.accessGroup, !group.isEmpty,
-      let token = try SessionKeychain.get(origin)
+      let token = try SessionKeychain.getCurrent(origin)
     else {
       throw NativeError.message(
         "Open nohmi to sign in. Widget completion requires provisioned shared Keychain access.")
@@ -188,7 +188,7 @@ struct WidgetWorkRow: View {
   var body: some View {
     HStack(spacing: 8) {
       Button(intent: CompleteWorkIntent(itemID: item.id, kind: kind, snapshot: snapshot)) {
-        Image(systemName: "circle").font(.title3).foregroundStyle(.teal)
+        Image(systemName: "circle").font(.title3).foregroundStyle(DesignTokens.TaskRow.statusOpen)
       }.buttonStyle(.plain).accessibilityLabel("Complete \(item.title)")
       Link(destination: widgetRoute(kind == "task" ? "/tasks" : "/reminders")) {
         Text(item.title).font(.callout).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -209,9 +209,10 @@ struct WorkTodayView: View {
         let overdueReminders =
           entry.configuration.reminders ? s.overdue(s.reminders, now: entry.date) : []
         HStack {
-          Text("Today").font(.headline).foregroundStyle(.teal)
+          Text("Today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceTasks)
           Spacer()
-          Text("\(tasks.count + reminders.count)").font(.title2.bold()).foregroundStyle(.teal)
+          Text("\(tasks.count + reminders.count)").font(.title2.bold())
+            .foregroundStyle(DesignTokens.Role.workspaceTasks)
         }
         let limit = family == .systemSmall ? 2 : (family == .systemMedium ? 3 : 7)
         ForEach(Array(tasks.prefix(limit))) { WidgetWorkRow(item: $0, kind: "task", snapshot: s) }
@@ -223,7 +224,7 @@ struct WorkTodayView: View {
         }
         if !overdueTasks.isEmpty || !overdueReminders.isEmpty {
           Text("\(overdueTasks.count + overdueReminders.count) earlier overdue").font(.caption)
-            .foregroundStyle(.orange)
+            .foregroundStyle(DesignTokens.TaskRow.statusOverdue)
         }
         if family == .systemLarge {
           ForEach(Array(overdueTasks.prefix(2))) {
@@ -262,7 +263,8 @@ struct GlanceView: View {
   @Environment(\.widgetFamily) private var family
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("Today at a Glance").font(.headline).foregroundStyle(.teal)
+      Text("Today at a Glance").font(.headline).foregroundStyle(
+        DesignTokens.Role.workspaceToday)
       if let s = entry.snapshot {
         HStack(spacing: 18) {
           if entry.configuration.tasks {
@@ -284,7 +286,8 @@ struct GlanceView: View {
             HStack {
               Link(destination: widgetRoute("/calendar")) {
                 HStack {
-                  RoundedRectangle(cornerRadius: 2).fill(.teal).frame(width: 3)
+                  RoundedRectangle(cornerRadius: 2).fill(DesignTokens.Role.workspaceCalendar)
+                    .frame(width: 3)
                   VStack(alignment: .leading, spacing: 3) {
                     Text(event.title).font(.callout.weight(.medium)).lineLimit(1)
                     Text(

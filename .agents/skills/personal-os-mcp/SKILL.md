@@ -68,22 +68,17 @@ For the general SMS inbox, workspace notification intents, or Texting maintenanc
 
 ## Design progressive disclosure
 
-- Start hosts with `get_ilo_context`; keep identity, time, readiness, scopes,
+- Start hosts with `get_nohmi_context`; keep identity, time, readiness, scopes,
   available tools, and first-party links in that one orientation result.
 - Model a workflow as `context → inspect → prepare → commit → verify/recover`.
   Prefer preview tools to boolean `dryRun` flags for consequential changes.
 - Keep tools focused and composable. Do not create a generic multi-domain
   action tool to reduce the tool count.
-- Use `ilo://` templates for reusable context and `ui://` only for compact MCP
+- Use `nohmi://` templates for reusable context and `ui://` only for compact MCP
   Apps. Every visual entrypoint must retain useful text and structured output.
 - Advertise prompts only when their prerequisite read scopes are present.
 - Do not expose MCP Tasks until the API owns a durable handle, progress,
   idempotency/reconciliation rule, and terminal recovery contract.
-
-The current orientation and resource names above are compatibility identifiers. New design and the
-coordinated hard-cutover target use `get_nohmi_context`, `nohmi://`, `ui://nohmi/`, and `_nohmi`;
-do not add another compatibility alias before the runtime, tests, clients, and published skill move
-together.
 
 High-level workspace tools retrieve purpose-bound User Knowledge through the API. Surgical
 knowledge search applies scope, purpose, sensitivity, time, and status filters before semantic
@@ -96,7 +91,7 @@ that later control surface exists.
 
 The tool surface supplies all four standard annotations and the shared output
 schema. Feature callbacks return `result`, `ok`, or a structured API `error`;
-the surface adds `_ilo` domain, stage, policy, read-only state, and work-surface
+the surface adds `_nohmi` domain, stage, policy, read-only state, and work-surface
 links. Do not add a domain-local envelope, omit text fallback, or treat
 annotations/UI metadata as authorization.
 

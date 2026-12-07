@@ -14,7 +14,6 @@ export function selectedJobNames(scope) {
   if (!ids) throw new Error("Invalid canonical source scope");
   const names = {
     changes: ["Classify changes"],
-    infrastructure: ["Terraform"],
     repository: ["Repository contracts"],
     "lint-and-format": ["Lint and format"],
     quality: ["Node quality"],

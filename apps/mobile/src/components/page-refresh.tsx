@@ -59,8 +59,23 @@ export function PageRefreshControl({
   offset?: number;
   children?: ReactNode;
 }) {
-  const t = useTheme();
   const refresh = usePageRefresh(scope, onRefresh);
+  return (
+    <PageRefreshIndicator refresh={refresh} offset={offset}>
+      {children}
+    </PageRefreshIndicator>
+  );
+}
+export function PageRefreshIndicator({
+  refresh,
+  offset,
+  children,
+}: {
+  refresh: ReturnType<typeof usePageRefresh>;
+  offset: number;
+  children?: ReactNode;
+}) {
+  const t = useTheme();
   // React Native Web inserts the whole scroll view as the refresh control’s child.
   if (Platform.OS === "web" && children !== undefined) return <>{children}</>;
   return (

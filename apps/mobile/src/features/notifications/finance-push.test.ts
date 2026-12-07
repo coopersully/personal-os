@@ -195,3 +195,30 @@ it("clears presented Finance notifications even when remote opt-out fails offlin
   await push.tap(payload);
   expect(ports.open).not.toHaveBeenCalled();
 });
+
+it("registers Mail independently, restores Finance on Mail opt-out, and routes only verified Mail taps", async () => {
+  const { ports } = setup();
+  ports.mail = { read: vi.fn(async () => false), save: vi.fn(async () => {}), update: vi.fn() };
+  const push = createFinancePush(ports);
+  await push.change(true, "mail");
+  expect(ports.api.registerNativePushDevice).toHaveBeenLastCalledWith(
+    expect.objectContaining({ financeEnabled: false, mailEnabled: true }),
+  );
+  vi.mocked(ports.api.getNativePushEvent).mockResolvedValue({
+    audience: "audience",
+    destination: "mail_inbox",
+    threadId: "thread",
+  });
+  await push.tap({ ...payload, kind: "mail" });
+  expect(ports.open).toHaveBeenCalledWith("mail_inbox", {
+    eventId: "event",
+    installationId: "installation",
+    threadId: "thread",
+  });
+  await push.change(true);
+  await push.change(false, "mail");
+  expect(ports.api.registerNativePushDevice).toHaveBeenLastCalledWith(
+    expect.objectContaining({ financeEnabled: true }),
+  );
+  expect(ports.api.disableNativePushDevice).not.toHaveBeenCalled();
+});

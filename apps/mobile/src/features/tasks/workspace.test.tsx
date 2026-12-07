@@ -49,6 +49,7 @@ const h = vi.hoisted(() => ({
   getWorkspaceSettings: vi.fn(),
   updateWorkspaceSettings: vi.fn(),
   completeTask: vi.fn(),
+  getTask: vi.fn(),
   reopenTask: vi.fn(),
   trashTask: vi.fn(),
   restoreTask: vi.fn(),
@@ -61,11 +62,12 @@ const h = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
   loading: vi.fn(() => "task-toast"),
+  dismiss: vi.fn(),
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { user: { id: "fixture", planningTimezone: "UTC" } },
+    state: { status: "signedIn", user: { id: "fixture", planningTimezone: "UTC" } },
     session: { api: () => h, epoch: () => h.epoch },
   }),
 }));
@@ -95,6 +97,8 @@ vi.mock("../../components/icons", () => ({
   ),
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
+vi.mock("../auth/origin", () => ({ mobileApiOrigin: "https://api.example.test" }));
+vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 const task = (id: string, overrides: object = {}) =>
   ({
     kind: "task",
@@ -294,21 +298,97 @@ it("applies progressive filters and sorting, displays active chips and resets th
     expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(expect.objectContaining({ due: "today" })),
   );
 });
-it("completes a task and reverses only its confirmed revision through Sonner", async () => {
-  show();
+it("completes one task through the shared contract and reverses only its confirmed revision", async () => {
+  h.completeTask.mockResolvedValue({ ...task("one").record, lifecycle: "completed", revision: 7 });
+  h.reopenTask.mockResolvedValue({ ...task("one").record, revision: 8 });
+  show({ scope: { view: "all", listId: "errands" } });
   await loaded();
   fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task one" }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
-      "1 completed",
-      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+      "Task completed",
+      expect.objectContaining({
+        id: "task-toast",
+        duration: 10_000,
+        action: expect.objectContaining({ label: "Undo" }),
+      }),
     ),
   );
-  expect(h.completeTask).toHaveBeenCalledWith("one", { expectedRevision: 1 });
+  expect(h.loading).toHaveBeenCalledWith("Completing task…");
+  expect(h.completeTask).toHaveBeenCalledExactlyOnceWith("one", { expectedRevision: 1 });
   const options = h.success.mock.calls[0][1];
   await act(async () => options.action.onClick());
-  expect(h.reopenTask).toHaveBeenCalledWith("one", { expectedRevision: 7 });
-  expect(screen.queryByText("1 completed")).not.toBeInTheDocument();
+  expect(h.reopenTask).toHaveBeenCalledExactlyOnceWith("one", { expectedRevision: 7 });
+  expect(screen.queryByText("Task completed")).not.toBeInTheDocument();
+});
+it("reports a task deleted elsewhere with the destination notice and no inline copy", async () => {
+  const { ApiClientError } = await import("@personal-os/api-client");
+  h.completeTask.mockRejectedValue(
+    new ApiClientError({ status: 404, code: "not_found", message: "Missing" }),
+  );
+  show({ scope: { view: "all", projectId: "launch", listId: "errands" } });
+  await loaded();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Complete Task one" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("This task is no longer available.", {
+      id: "task-toast",
+    }),
+  );
+  expect(screen.queryByText("This task is no longer available.")).not.toBeInTheDocument();
+});
+it("reopens a bookmarked filtered list after completing a recurring reminder", async () => {
+  // A recurring reminder keeps its identity; completing it advances the due time.
+  const reminder = (dueAt: string) =>
+    ({
+      kind: "reminder",
+      deletedAt: null,
+      readOnly: false,
+      groupKey: "none",
+      relevantAt: dueAt,
+      record: {
+        id: "rent",
+        title: "Pay rent",
+        notes: null,
+        dueAt,
+        completedAt: null,
+        recurrence: { frequency: "monthly", interval: 1 },
+        updatedAt: dueAt,
+        createdAt: "2026-10-01T12:00:00Z",
+        deletedAt: null,
+        tags: [],
+        priority: "medium",
+      },
+    }) as unknown as TaskWorkspaceItem;
+  h.items = [reminder("2026-12-01T09:00:00Z"), task("two")];
+  h.completeReminder.mockImplementation(async () => {
+    h.items = [reminder("2027-01-01T09:00:00Z"), task("two")];
+    return { ...h.items[0]?.record };
+  });
+  const bookmark = { sort: "date", priority: "medium" } as const;
+  const view = show({ scope: { view: "all" }, initialFilters: bookmark });
+  const row = await screen.findByRole("button", { name: "Open reminder: Pay rent" });
+  expect(within(row).getByText(/Dec 1/)).toBeVisible();
+  // Selected from the bookmarked list, then completed with the selection's action.
+  fireEvent.contextMenu(row);
+  expect(screen.getByText("1 selected")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Complete" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("1 completed", expect.anything()));
+  expect(h.completeReminder).toHaveBeenCalledExactlyOnceWith("rent", true, "2026-12-01T09:00:00Z");
+  view.unmount();
+  h.listTaskWorkspace.mockClear();
+  show({ scope: { view: "all" }, initialFilters: bookmark });
+  const reopened = await screen.findByRole("button", { name: "Open reminder: Pay rent" });
+  // Same record, same filters, the next due time, the same count and no carried-over selection.
+  expect(h.listTaskWorkspace).toHaveBeenCalledWith(
+    expect.objectContaining({ priority: "medium", sort: "date", view: "all" }),
+  );
+  expect(within(reopened).getByText(/Jan 1/)).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /^Open (task|reminder):/ })).toHaveLength(2);
+  expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
+  fireEvent.click(reopened);
+  expect(h.push).toHaveBeenLastCalledWith(
+    expect.objectContaining({ params: expect.objectContaining({ id: "rent", kind: "reminder" }) }),
+  );
 });
 it("keeps failed bulk items selected and offers Undo only for confirmed changes", async () => {
   h.items = [task("one"), task("two")];

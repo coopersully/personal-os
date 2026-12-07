@@ -7,7 +7,9 @@ import {
   desktopMailActivity,
   mailboxes,
   mailThreads,
+  mailWorkspaceSettings,
   migrateDatabase,
+  nativePushEvents,
   users,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -75,6 +77,7 @@ describe("desktop mail activity", () => {
       },
     ] as MailSyncResult["value"]["threads"];
   it("baselines imports, detects new messages within threads and deduplicates replay", async () => {
+    await database.db.insert(mailWorkspaceSettings).values({ userId, notifyNewMail: true });
     const service = createDesktopActivityService(database.db);
     await recordDesktopMailSync(
       database.db,
@@ -108,6 +111,8 @@ describe("desktop mail activity", () => {
     );
     expect((await service.list(userId, second.cursor)).events).toEqual([]);
     expect(await database.db.select().from(desktopMailActivity)).toHaveLength(3);
+    const events = await database.db.select().from(nativePushEvents);
+    expect(events.map((e) => e.sourceType)).toEqual(["mail_message", "mail_message"]);
     expect((await service.list(crypto.randomUUID(), "0")).events).toEqual([]);
     expect((await service.list(userId, "9999999999999999999")).events).toEqual([]);
   });

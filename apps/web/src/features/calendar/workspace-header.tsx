@@ -93,6 +93,14 @@ export function CalendarAppBarIdentity({
       : view === "week"
         ? `${formatLocalDate(start, { month: "short" })} ${start.day}–${start.month === end.month ? "" : `${formatLocalDate(end, { month: "short" })} `}${end.day}`
         : formatLocalDate(anchor, { month: "short", year: "numeric" });
+  // Expo's Calendar names its date or period in its own large title, as on iPhone, so the shell
+  // header keeps only the workspace name instead of repeating it.
+  if (expo?.owns("/calendar", searchParams.toString()))
+    return workspaceSwitcher ? (
+      <div className="calendar-app-bar__identity-cluster">
+        <div className="calendar-workspace-switcher">{workspaceSwitcher}</div>
+      </div>
+    ) : null;
 
   return (
     <div className="calendar-app-bar__identity-cluster">

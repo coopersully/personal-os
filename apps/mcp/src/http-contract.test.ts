@@ -198,7 +198,7 @@ await import("./apps/mcp/src/http.ts");`,
     try {
       await client.connect(transport);
       const tools = (await client.listTools()).tools.filter(
-        (tool) => tool._meta?.["ilo/domain"] === "knowledge",
+        (tool) => tool._meta?.["nohmi/domain"] === "knowledge",
       );
       expect(tools.map((tool) => tool.name).sort()).toEqual(expected);
       for (const tool of tools) {
@@ -206,7 +206,7 @@ await import("./apps/mcp/src/http.ts");`,
           tool.name,
         );
         expect(tool.annotations?.readOnlyHint).toBe(!write);
-        expect(tool.outputSchema?.properties).toHaveProperty("_ilo");
+        expect(tool.outputSchema?.properties).toHaveProperty("_nohmi");
       }
     } finally {
       await client.close();

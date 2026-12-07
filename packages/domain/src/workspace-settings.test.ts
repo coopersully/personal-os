@@ -14,6 +14,12 @@ describe("workspace settings contracts", () => {
       mailConversationLayout: "split",
       mailListDensity: "comfortable",
       mailListWidth: 34,
+      swipeLeft: "archive",
+      swipeRight: "unread",
+      notifyNewMail: false,
+      notifyAgentReply: false,
+      decisionTexts: false,
+      notifySummary: false,
     });
     expect(getDefaultWorkspacePreferences("finances")).toEqual({
       includeArchivedInSearch: true,
@@ -30,6 +36,13 @@ describe("workspace settings contracts", () => {
       spendAccountIds: null,
       cashAccountIds: null,
       investmentAccountIds: null,
+      financeRolloverFlexible: "reset",
+      financeRolloverGoals: "carry_over",
+      financeRolloverSetAsides: "carry_over",
+      financeRolloverLeftover: "savings",
+      financeRolloverLeftoverGoalId: null,
+      financeRolloverOverrun: "lowest_priority_first",
+      financeCheckInDay: "sunday",
     });
     expect(
       resolveWorkspaceSettings("finances", { financeSpendingView: "bubbles" }).preferences

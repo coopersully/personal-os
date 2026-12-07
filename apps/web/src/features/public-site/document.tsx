@@ -1,6 +1,6 @@
 import { Card, CardContent, CardDescription, CardHeader } from "../../components/ui/card.js";
-import { guideSlugs } from "./guide-pages.js";
-import { GuideContent, GuideNavigation } from "./guide-visuals.js";
+import { guideChapters } from "./guide-pages.js";
+import { GuideChapters, GuideContent, GuideNavigation } from "./guide-visuals.js";
 import { PublicSiteLayout, publicContainer, publicDocuments } from "./layout.js";
 
 export function PublicDocument({
@@ -16,12 +16,18 @@ export function PublicDocument({
   eyebrow: string;
   content: string;
 }) {
-  const guide = guideSlugs.includes(slug as (typeof guideSlugs)[number]);
-  const editorial = guide || ["about", "support"].includes(slug);
+  const guide = slug === "docs";
+  const chapters = guide ? guideChapters(content) : [];
+  const manifesto = slug === "manifesto";
+  const editorial = guide || manifesto || ["about", "support"].includes(slug);
   if (editorial) {
     return (
       <PublicSiteLayout>
-        <main id="content" tabIndex={-1} className="public-editorial">
+        <main
+          id="content"
+          tabIndex={-1}
+          className={`public-editorial${manifesto ? " public-manifesto" : ""}${guide ? " public-guide" : ""}`}
+        >
           <header className="public-editorial-hero">
             <div className={publicContainer}>
               <div className="public-editorial-heading">
@@ -29,18 +35,11 @@ export function PublicDocument({
                 <h1>{title}</h1>
                 <p>{intro}</p>
               </div>
-              <img
-                className="public-editorial-avatar"
-                src="/icon.svg"
-                width={256}
-                height={256}
-                alt=""
-              />
             </div>
           </header>
           <div className={`${publicContainer} public-editorial-body`}>
-            {guide ? (
-              <GuideNavigation slug={slug} />
+            {manifesto ? null : guide ? (
+              <GuideNavigation chapters={chapters} />
             ) : (
               <nav aria-label="document navigation" className="public-editorial-nav">
                 {publicDocuments
@@ -57,7 +56,7 @@ export function PublicDocument({
               </nav>
             )}
             <div className="min-w-0">
-              <GuideContent slug={slug} content={content} />
+              {guide ? <GuideChapters chapters={chapters} /> : <GuideContent content={content} />}
             </div>
           </div>
         </main>

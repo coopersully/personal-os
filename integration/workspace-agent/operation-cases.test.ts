@@ -112,6 +112,7 @@ it("accounts for every typed workspace operation with an adapter or named semant
     "finance-activity",
     "mail",
     "mail-stewardship",
+    "mail-managed",
     "calendar",
     "tasks",
     "task-workspace",

@@ -190,7 +190,7 @@ function DesktopSettingsContent({
       resetDesktopConnection();
       if (switched) {
         setDraft(value.settings);
-        await resetDesktopSession(cache);
+        await resetDesktopSession(cache, "origin_changed");
         return;
       }
       setDraft(value.settings);

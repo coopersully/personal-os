@@ -43,7 +43,7 @@ FULL_COVERAGE = {
     "browser": [f"Browser acceptance ({project}, {shard}/6)"
                 for project in ("desktop-chromium", "mobile-chromium") for shard in range(1, 7)],
 }
-FULL_SOURCE_JOBS = ["Classify changes", "Terraform", "Source verification",
+FULL_SOURCE_JOBS = ["Classify changes", "Source verification",
                     "Desktop (macos-15)", "Desktop (windows-latest)",
                     *(name for group in FULL_COVERAGE.values() for name in group)]
 
@@ -96,7 +96,7 @@ def source_observation_matches(observation, pr, verification):
     scope = receipt.get("scope") or {}
     if not isinstance(scope, dict):
         return False
-    bools = "prose_only full repo terraform node database browser desktop containers dependencies".split()
+    bools = "prose_only full repo node database browser desktop containers dependencies".split()
     if (set(scope) != set(bools + ["changed_packages"])
             or any(type(scope.get(key)) is not bool for key in bools)
             or scope.get("changed_packages") != []):

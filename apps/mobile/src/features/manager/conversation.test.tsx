@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
+import {
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
+} from "@personal-os/client-features/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, RefObject } from "react";
 import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
+import { takeLink } from "../links/pending";
 import { ManagerConversation } from "./conversation";
-import { resetManagerDraft } from "./conversation-draft";
+import { mailChatDraft, resetManagerDraft } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
 
 vi.mock("react", async () => {
@@ -174,12 +179,12 @@ const input = () =>
   screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Reply to your agent" });
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-function mount(embedded = true) {
+function mount(embedded = true, workspace?: "mail") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const tree = (pane: boolean) => (
     <QueryClientProvider client={client}>
       <ManagerPaneVisibility.Provider value={{ open: pane, setOpen: h.pane }}>
-        <ManagerConversation embedded={pane} />
+        <ManagerConversation embedded={pane} {...(workspace ? { workspace } : {})} />
       </ManagerPaneVisibility.Provider>
     </QueryClientProvider>
   );
@@ -244,7 +249,7 @@ it("paginates older messages before newer ones, separates reply references and o
   const reference = screen.getByText("Move it?");
   expect(first.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(reference.parentElement?.contains(screen.getByText("yes"))).toBe(false);
-  expect(h.history).toHaveBeenCalledWith("America/New_York", "older");
+  expect(h.history).toHaveBeenCalledWith("America/New_York", "older", undefined);
   fireEvent.click(screen.getByRole("link", { name: "Open Tasks" }));
   expect(h.push).toHaveBeenCalledWith("/tasks");
 });
@@ -265,7 +270,7 @@ it("locks unconfigured conversations, disables sending on history errors and res
 it("shows the scheduled check while queued and thinking once the agent starts", async () => {
   h.history.mockResolvedValueOnce({ ...page, queued: true, nextCheckAt: "2099-05-15T17:00:00Z" });
   const { client } = mount();
-  await screen.findByText("Waiting for your agent…");
+  await screen.findByText("Queued for your agent");
   expect(screen.getByText(/Next check/)).toBeTruthy();
   h.history.mockResolvedValue({ ...page, thinking: true });
   await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
@@ -498,7 +503,7 @@ it("retries the failed history page without discarding the latest messages", asy
   expect(screen.getByText("Latest brief")).toBeTruthy();
   fireEvent.click(retry);
   await screen.findByText("Older brief");
-  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older");
+  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older", undefined);
 });
 
 it("hides the entire transcript if an older page discovers the account is disconnected", async () => {
@@ -514,4 +519,102 @@ it("hides the entire transcript if an older page discovers the account is discon
   await screen.findByText("Connect your agent");
   expect(screen.queryByText("Sensitive brief")).toBeNull();
   expect(input().disabled).toBe(true);
+});
+
+it("opens the Mail transcript and sends with Mail context independently of Today follow-ups", async () => {
+  mount(true, "mail");
+  await ready();
+  expect(h.history).toHaveBeenCalledWith("America/New_York", undefined, "mail");
+  expect(screen.queryByText("Sunday follow-ups")).toBeNull();
+  type("Which messages need my reply?");
+  submit();
+  await waitFor(() =>
+    expect(h.post).toHaveBeenCalledWith(
+      expect.objectContaining({ workspace: "mail", text: "Which messages need my reply?" }),
+    ),
+  );
+});
+
+it.each([
+  "",
+  "What should I do?",
+])("sends an attached conversation with optional note %s", async (note) => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  mailChatDraft.forOwner("owner").attach({ id, subject: "Friday board packet" });
+  mount(true, "mail");
+  await ready();
+  expect(screen.getByRole("button", { name: "Remove attached conversation" })).toBeEnabled();
+  type("temporary");
+  type(note);
+  submit();
+  await waitFor(() =>
+    expect(h.post).toHaveBeenCalledWith({
+      id: "request-id",
+      workspace: "mail",
+      text: `Mail conversation: Friday board packet [mail-thread:${id}]${note ? "\n\n" + note : ""}`,
+    }),
+  );
+  expect(h.run).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Remove attached conversation" })).toBeNull(),
+  );
+});
+
+it("keeps a decision selected in Mail until its own chat consumes it", async () => {
+  const host = window as Window & {
+    [mailDecisionChatGlobal]?: { threadId: string; version: number; title: string };
+  };
+  const tag = { threadId: "thread", version: 2, title: "Review meeting time" };
+  const today = mount();
+  await ready();
+  host[mailDecisionChatGlobal] = tag;
+  try {
+    fireEvent(window, new Event(mailDecisionChatEvent));
+    expect(host[mailDecisionChatGlobal]).toEqual(tag);
+    today.unmount();
+    mount(true, "mail");
+    await ready();
+    expect(host[mailDecisionChatGlobal]).toBeUndefined();
+    expect(mailChatDraft.forOwner("owner").read().decision).toMatchObject({
+      key: "mail-decision:thread@2",
+      label: tag.title,
+    });
+  } finally {
+    delete host[mailDecisionChatGlobal];
+    mailChatDraft.forOwner("owner").link(null);
+  }
+});
+
+it.each([
+  true,
+  false,
+])("explains queued Mail delivery with upkeep connected %s", async (upkeepConnected) => {
+  h.history.mockResolvedValue({ ...page, queued: true, upkeepConnected });
+  mount(true, "mail");
+  await ready();
+  if (upkeepConnected) {
+    expect(screen.getByText(/Queued for Mail · Your agent answers at its next check/)).toBeTruthy();
+  } else {
+    expect(screen.getByText("Add an agent")).toBeTruthy();
+    expect(screen.queryByText(/upkeep/i)).toBeNull();
+  }
+});
+
+it("renders a sent conversation attachment as a link and preserves the optional note", async () => {
+  const id = "10000000-0000-4000-8000-000000000001";
+  h.history.mockResolvedValue({
+    ...page,
+    messages: [
+      {
+        id: "sent",
+        direction: "inbound",
+        text: `Mail conversation: Board packet [mail-thread:${id}]\n\nPlease review.`,
+      },
+    ],
+  });
+  mount(true, "mail");
+  const link = await screen.findByRole("link", { name: "Open Board packet" });
+  expect(screen.getByText("Please review.")).toBeTruthy();
+  fireEvent.click(link);
+  expect(takeLink()).toEqual({ kind: "conversation", id });
 });

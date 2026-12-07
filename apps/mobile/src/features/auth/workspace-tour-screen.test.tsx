@@ -20,6 +20,10 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 48, bottom: 12, left: 44, right: 34 }),
 }));
+vi.mock("../../components/setup-avatar", () => ({
+  SetupAvatarMotion: ({ children }: PropsWithChildren) => children,
+  SetupAvatar: ({ step }: { step: number }) => <span data-testid="avatar-step">{step}</span>,
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
   const element =

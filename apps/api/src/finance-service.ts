@@ -93,7 +93,9 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
+  financeCheckInDayIndex,
   financeDomainProfileSchema,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
@@ -103,6 +105,7 @@ import {
   financeProviderSourceAdmissionResultSchema,
   financeReviewBatchDecisionSchema,
   financeReviewReasonSchema,
+  financeSpendingAssumptionText,
   financeTransferPairDecisionSchema,
   idSchema,
   localDateAt,
@@ -122,6 +125,7 @@ import {
   like,
   lt,
   lte,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
@@ -145,7 +149,9 @@ import {
   requireActiveBudgetAuthority,
 } from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
+import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
 import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
+import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
 import { createFinanceConnectionHandoffService } from "./finance/connection-handoff-service.js";
 import {
@@ -289,6 +295,16 @@ export type FinanceSyncHealthInitializationResult = {
 
 const financeMaintenanceClaimMs = 2 * 60_000;
 const financeSyncBatchLimit = 25;
+/** Provider categories for everyday spending, which the bill finder never treats as a bill. */
+const everydayProviderCategories = new Set([
+  "FOOD_AND_DRINK",
+  "GENERAL_MERCHANDISE",
+  "ENTERTAINMENT",
+  "PERSONAL_CARE",
+  "TRAVEL",
+]);
+const everydayCategoryNames =
+  /^(groceries|dining|restaurants?|food( and drink)?|coffee( shops?)?|shopping|entertainment|personal care|travel)$/i;
 
 const categoryRules: Array<[RegExp, string]> = [
   [/uber|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
@@ -406,11 +422,12 @@ export function daysInCalendarMonth(month: string) {
   return new Date(Date.UTC(year ?? 0, monthNumber ?? 0, 0)).getUTCDate();
 }
 
-export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string) {
+/** Pace dates; a week starts on the person's check-in day (0 = Sunday). */
+export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string, weekStartsOn = 0) {
   const month = today.slice(0, 7);
   const start =
     period === "week"
-      ? dateAfter(today, -new Date(`${today}T12:00:00Z`).getUTCDay())
+      ? dateAfter(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() - weekStartsOn + 7) % 7))
       : period === "month"
         ? `${month}-01`
         : `${today.slice(0, 4)}-01-01`;
@@ -2945,6 +2962,8 @@ export function createFinanceService({
           eq(financeReviewCases.transactionId, transactionId),
           eq(financeReviewCases.userId, userId),
           inArray(financeReviewCases.status, ["deferred", "open"]),
+          // A card-purpose question is its own case; never repurpose it.
+          ne(financeReviewCases.reason, cardPurposeReviewReason),
         ),
       )
       .orderBy(desc(financeReviewCases.updatedAt))
@@ -3821,6 +3840,16 @@ export function createFinanceService({
       )
     );
   }
+  /**
+   * Everyday spending: groceries, restaurants, shopping and the like. Regular charges here are
+   * habits, not bills, so the bill finder never infers a bill from them.
+   */
+  function isEverydaySpending(row: typeof financeTransactions.$inferSelect) {
+    return (
+      everydayProviderCategories.has(row.providerCategory ?? "") ||
+      everydayCategoryNames.test(row.category?.trim() ?? "")
+    );
+  }
   async function openAlert(
     input: {
       body: string;
@@ -4017,9 +4046,75 @@ export function createFinanceService({
           await financeTransactionSource(userId, last, executor),
         );
     }
+    // Bills already known, matched by normalized merchant or merchant identity rather than
+    // exact text, so "RENT" and "rent" are one bill.
+    const knownObligations = await executor
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, userId));
     for (const [merchant, rows] of expensesByMerchant) {
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));
       if (!cadence || cadence.cadence === "irregular") continue;
+      const lastRow = rows.at(-1);
+      const matches = knownObligations
+        .filter(
+          (row) =>
+            normalizedMerchant(row.merchant) === merchant ||
+            Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId),
+        )
+        .sort((a, b) => Number(a.source === "inferred") - Number(b.source === "inferred"));
+      const everyday =
+        lastRow !== undefined &&
+        !isSubscription(lastRow) &&
+        rows.filter(isEverydaySpending).length * 2 >= rows.length;
+      // An inferred bill still waiting for review is withdrawn when it's everyday spending, or when
+      // it repeats a bill the person already has; what the person confirmed always stays.
+      const confirmed = matches.some((row) => row.source === "user");
+      const withdrawn = matches.filter(
+        (row, index) =>
+          row.source === "inferred" &&
+          row.status === "needs_review" &&
+          (everyday || confirmed || index > 0),
+      );
+      if (withdrawn.length || everyday) {
+        for (const row of withdrawn) {
+          await executor
+            .update(financeRecurringObligations)
+            .set({
+              status: "cancelled",
+              revision: sql`${financeRecurringObligations.revision} + 1`,
+              updatedAt: now(),
+            })
+            .where(eq(financeRecurringObligations.id, row.id));
+          if (context?.maintenance && lastRow) {
+            const source = await financeTransactionSource(userId, lastRow, executor);
+            await executor.insert(auditEvents).values(
+              auditValues({
+                action: "finance.recurring_refreshed",
+                after: {
+                  accountId: row.accountId,
+                  cadence: row.cadence,
+                  expectedAmount: row.expectedAmount,
+                  source: row.source,
+                  status: "cancelled",
+                  ...maintenanceAuditAttribution(context, source),
+                },
+                before: {
+                  accountId: row.accountId,
+                  cadence: row.cadence,
+                  expectedAmount: row.expectedAmount,
+                  source: row.source,
+                  status: row.status,
+                },
+                entityId: row.id,
+                entityType: "finance_recurring_obligation",
+                ...context,
+              }),
+            );
+          }
+        }
+        if (everyday) continue;
+      }
       const amounts = rows.map((row) => row.amount);
       const expectedAmount = Math.round(
         amounts.reduce((total, amount) => total + amount, 0) / amounts.length,
@@ -4032,16 +4127,7 @@ export function createFinanceService({
         rows.length >= 4 &&
         Math.max(...amounts) - Math.min(...amounts) <= tolerance * 2;
       const confidence = highConfidence ? 9700 : 8200;
-      const existing = await executor
-        .select()
-        .from(financeRecurringObligations)
-        .where(
-          and(
-            eq(financeRecurringObligations.userId, userId),
-            eq(financeRecurringObligations.merchant, merchant),
-          ),
-        )
-        .limit(1);
+      const existing = matches.slice(0, 1);
       const kind = isSubscription(last)
         ? ("subscription" as const)
         : /rent|mortgage|insurance|utility|electric|water|internet|loan/i.test(last.merchant)
@@ -4190,7 +4276,7 @@ export function createFinanceService({
           const sourceTransaction = stream
             ? incomeByPayer.get(stream.payer)?.at(-1)
             : obligation
-              ? expensesByMerchant.get(obligation.merchant)?.at(-1)
+              ? expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
               : undefined;
           const source = sourceTransaction
             ? await financeTransactionSource(userId, sourceTransaction, executor)
@@ -4275,11 +4361,11 @@ export function createFinanceService({
           },
           executor,
           context,
-          expensesByMerchant.get(obligation.merchant)?.at(-1)
+          expensesByMerchant.get(normalizedMerchant(obligation.merchant))?.at(-1)
             ? await financeTransactionSource(
                 userId,
                 expensesByMerchant
-                  .get(obligation.merchant)
+                  .get(normalizedMerchant(obligation.merchant))
                   ?.at(-1) as typeof financeTransactions.$inferSelect,
                 executor,
               )
@@ -4987,6 +5073,7 @@ export function createFinanceService({
       const reviewReasons: FinanceGuidedSetupContext["reviewSummary"]["reasons"] = {
         ambiguous_merchant: 0,
         amount_changed: 0,
+        card_purpose_mismatch: 0,
         low_confidence: 0,
         one_time: 0,
         possible_duplicate: 0,
@@ -5460,8 +5547,22 @@ export function createFinanceService({
             ),
           ),
       ]);
+      // Safe to spend starts from spending accounts only: savings, vaults and accounts left out
+      // of planning are not money to spend before payday.
+      const split = classifyFinanceSpendingAccounts(
+        accounts.map((account) => ({
+          id: account.id,
+          name: account.name,
+          kind: account.kind,
+          provider: account.provider,
+          providerSubtype: account.providerSubtype,
+          connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+          includeInPlanning: account.includeInPlanning,
+        })),
+      );
+      const spending = new Set(split.spendingIds);
       const cash = accounts
-        .filter((account) => account.kind === "cash")
+        .filter((account) => spending.has(account.id))
         .reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
@@ -5497,6 +5598,7 @@ export function createFinanceService({
         safeToSpend: Math.max(0, forecast.lowestBalance) / 100,
         upcomingIncome: forecast.upcomingIncome / 100,
         upcomingObligations: forecast.upcomingObligations / 100,
+        spendingAssumptions: split.assumptions.map(financeSpendingAssumptionText),
       };
     },
     async refreshCashflowInsights(
@@ -8412,12 +8514,18 @@ export function createFinanceService({
                 "The finance review case changed before the decision was applied.",
               );
             if (
-              !["ambiguous_merchant", "low_confidence", "unknown_merchant"].includes(
-                target.reason,
-              ) ||
-              !["category_ambiguity", "merchant_identity", "missing_provenance"].includes(
-                target.reasonCode,
-              )
+              ![
+                "ambiguous_merchant",
+                "card_purpose_mismatch",
+                "low_confidence",
+                "unknown_merchant",
+              ].includes(target.reason) ||
+              ![
+                "card_purpose_mismatch",
+                "category_ambiguity",
+                "merchant_identity",
+                "missing_provenance",
+              ].includes(target.reasonCode)
             )
               throw new AppError(
                 "invalid_request",
@@ -9472,7 +9580,8 @@ export function createFinanceService({
       period: FinanceBudgetPacePeriod,
     ): Promise<FinanceBudgetPace> {
       const today = now().toISOString().slice(0, 10);
-      const dates = budgetPaceDates(period, today);
+      const { checkInDay } = await readFinanceRolloverSettings(db, userId);
+      const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
       const months = new Set(dates.map((date) => date.slice(0, 7)));
       const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
       const settled = await settledCardPayments(userId, startDate, today);

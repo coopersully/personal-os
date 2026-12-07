@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
 import { useTheme } from "../../theme";
 import { AccountActions } from "./account-actions";
+import { accountKindLabel, accountStructure } from "./account-kind";
 import { AccountPreferences } from "./account-preferences";
 import { ReconnectBank } from "./bank-link";
 import { categoryIcon, categoryLabel } from "./category-presentation";
@@ -21,6 +22,10 @@ export function FinanceAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const query = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const account = query.data?.accounts.find((item) => item.id === id);
+  const structure = accountStructure(query.data?.accounts ?? []);
+  const parent = query.data?.accounts.find(
+    (item) => item.id === structure.get(id)?.parentAccountId,
+  );
   const duplicates = query.data?.accountSemantics?.possibleDuplicateGroups?.some((group) =>
     group.accountIds.includes(id),
   );
@@ -37,7 +42,14 @@ export function FinanceAccountScreen() {
                   ? "Not set"
                   : formatMoney(account.balance, account.currencyCode)
               }
-              hint={account.accountMask ? `••${account.accountMask}` : undefined}
+              hint={[
+                parent
+                  ? `Vault inside ${parent.name}`
+                  : accountKindLabel(account, structure.get(id)),
+                account.accountMask ? `••${account.accountMask}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
               <InstitutionLogo account={account} />
             </Metric>
@@ -98,6 +110,9 @@ export function FinanceAccountScreen() {
                   }
                 />
               ) : null}
+              {account.notes ? (
+                <FinanceRow title="Notes for nohmi" subtitle={account.notes} icon="note" />
+              ) : null}
               <AccountPreferences key={account.id} account={account} />
             </Card>
             <Section title="Transactions">
@@ -112,8 +127,16 @@ export function FinanceAccountScreen() {
   );
 }
 export function FinanceTransactionScreen() {
-  const t = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <FinanceTransactionDetail id={id} />;
+}
+/**
+ * One transaction: amount in its own currency, posting state, source account, category and
+ * splits. Opened from the native screen (`/finance-transaction?id=`) and from the canonical
+ * browser link (`/finances/transactions?transactionId=`).
+ */
+export function FinanceTransactionDetail({ id }: { id: string }) {
+  const t = useTheme();
   const query = useFinanceRead(["transaction", id], (api) => api.getFinanceTransaction(id), !!id);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const reviews = useFinanceRead(["reviews"], (api) => api.getFinanceReviewQueue());

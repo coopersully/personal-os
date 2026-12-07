@@ -278,6 +278,7 @@ export function serializeMailThread(
   return {
     accountId: row.accountId,
     bodyText: row.bodyText,
+    ...(row.agentDiscussedAt && { agentDiscussedAt: row.agentDiscussedAt.toISOString() }),
     from: row.from,
     id: row.id,
     mailboxIds: row.remoteMailboxIds.flatMap((remoteId) => {

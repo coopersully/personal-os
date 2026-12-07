@@ -178,12 +178,12 @@ describe("agent access settings", () => {
       skill: {
         displayName: "nohmi Guided Setup",
         installPrompt:
-          "Install the ilo-setup skill from https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md.",
-        invocation: "$ilo-setup",
-        name: "ilo-setup",
+          "Install the nohmi-setup skill from https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md.",
+        invocation: "$nohmi-setup",
+        name: "nohmi-setup",
         revision: "v0.2.0",
-        setupPrompt: "Use $ilo-setup to set up nohmi.",
-        sourceUrl: "https://app.example.com/skills/ilo-setup/v0.2.0/SKILL.md",
+        setupPrompt: "Use $nohmi-setup to set up nohmi.",
+        sourceUrl: "https://app.example.com/skills/nohmi-setup/v0.2.0/SKILL.md",
         version: "0.2.0",
       },
     });
@@ -307,8 +307,8 @@ describe("agent access settings", () => {
             id: "complete",
             instructions: [],
             order: 4,
-            owner: "ilo",
-            requiredTools: ["get_ilo_setup"],
+            owner: "nohmi",
+            requiredTools: ["get_nohmi_setup"],
             state: stepState("complete"),
             title: "Confirm setup",
             userAction: null,

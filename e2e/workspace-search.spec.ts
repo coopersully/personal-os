@@ -5,6 +5,7 @@ import type {
 } from "../packages/domain/src/workspace-settings.js";
 import { renderer } from "./renderer.js";
 import { selectSetting } from "./settings-controls.js";
+import { fixtureWeather } from "./weather-fixtures.js";
 import { revealWorkspaceOptions } from "./workspace-header-controls.js";
 
 async function preserveWorkspacePreferences(
@@ -568,7 +569,7 @@ test("workspace settings edit Tasks display and Mail layout preferences", async 
     await page.getByLabel("Conversation list width (%)", { exact: true }).fill("42");
     await page.getByLabel("Conversation list width (%)", { exact: true }).press("Tab");
     await writing;
-    await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
+    await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
     const row = page.locator(".mail-thread-row").first();
     await expect(row).toHaveAttribute("data-density", "compact");
     expect(
@@ -622,7 +623,7 @@ test("Mail opens at its latest message and retains scrollable conversation histo
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-  await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
+  await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
   await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
   const messages = page.locator(".mail-reader__message");
   await expect(messages).toHaveCount(2);
@@ -667,7 +668,7 @@ test("Mail single-message reader keeps the title at the top and uses the full ca
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
-  await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
+  await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
   await page
     .locator(".mail-thread-row")
     .filter({ hasText: "Your July statement is ready" })
@@ -708,7 +709,7 @@ test("Mail saves full-width conversation layout and supports returning to the li
     mailConversationLayout: "split",
   });
   try {
-    await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
+    await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
     await revealWorkspaceOptions(page);
     await page.getByRole("button", { name: "Message list layout", exact: true }).click();
     const saved = page.waitForResponse(
@@ -856,7 +857,7 @@ test("Mail attachments download, retry failures, and preview safely", async ({ p
       });
     }
   });
-  await page.goto(renderer === "expo" ? "/mail?layout=desktop" : "/mail");
+  await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
   await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
   await page.getByRole("button", { name: "Download notes.txt", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -888,6 +889,7 @@ async function expectFloatingActionInWorkspace(control: Locator) {
 }
 
 async function signInForFinanceControls(page: Page) {
+  await fixtureWeather(page);
   await page.goto("/login");
   await page.getByLabel("Email").fill("demo+full@nohmi.test");
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
@@ -1001,6 +1003,7 @@ test("Finance consolidates route controls and remembers the cash flow view", asy
         .getByRole("button", { name: "Add account", exact: true });
       await expectFloatingActionInWorkspace(create);
       if (!isMobile) {
+        await header.getByRole("button", { name: "Open agent chat" }).click();
         const chat = page.getByRole("complementary", { name: "Agent chat" });
         const resize = chat.getByRole("separator", { name: "Resize agent chat" });
         const before = await create.boundingBox();

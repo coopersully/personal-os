@@ -1,4 +1,8 @@
-import { type ReactNode, useState } from "react";
+import {
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
+} from "@personal-os/client-features/navigation";
+import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { PanelLeftIcon, SparklesIcon } from "@/components/icons";
 import { SidebarCollapseHandle } from "@/components/sidebar-collapse-handle";
@@ -25,12 +29,14 @@ function savePanePreference(key: string, value: string) {
 }
 
 export function AgentChatPane({
+  workspace,
   content,
   triggerTarget,
   userId,
   timeZone,
   demo,
 }: {
+  workspace?: string;
   content?: ReactNode;
   triggerTarget: HTMLElement | null;
   userId: string;
@@ -39,14 +45,27 @@ export function AgentChatPane({
 }) {
   const compact = useMediaQuery("(max-width: 900px)");
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(
-    () => readPanePreference("agent-chat-hidden") === "true",
-  );
+  const preferenceKey = workspace === "finances" ? "finance-chat-hidden" : "agent-chat-hidden";
+  const [collapsed, setCollapsed] = useState(() => {
+    const saved = readPanePreference(preferenceKey);
+    return saved === null ? workspace === "finances" : saved === "true";
+  });
   const [width, setWidth] = useState(() =>
     Math.max(240, Math.min(560, Number(readPanePreference("agent-chat-width")) || 320)),
   );
+  useEffect(() => {
+    const reveal = () => {
+      setCollapsed(false);
+      setOpen(true);
+    };
+    window.addEventListener(mailDecisionChatEvent, reveal);
+    return () => {
+      window.removeEventListener(mailDecisionChatEvent, reveal);
+      delete window[mailDecisionChatGlobal];
+    };
+  }, []);
   const toggle = () => {
-    savePanePreference("agent-chat-hidden", String(!collapsed));
+    savePanePreference(preferenceKey, String(!collapsed));
     setCollapsed(!collapsed);
   };
   const conversation = (

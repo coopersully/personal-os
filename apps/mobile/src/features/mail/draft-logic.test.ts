@@ -9,9 +9,11 @@ import {
   formFromDraft,
   forwardStart,
   MAIL_BODY_LIMIT,
+  mailtoStart,
   newStart,
   parseRecipients,
   recipientText,
+  replyAllStart,
   replyRecipient,
   replyStart,
   sameDraft,
@@ -233,4 +235,77 @@ it("starts a new message empty and a draft from its record", () => {
     form: formFromDraft(stored),
     draft: stored,
   });
+});
+
+it("opens an email link as an editable draft on the conversation’s account", () => {
+  expect(
+    mailtoStart(
+      "work",
+      "mailto:support%40example.test?cc=b%40example.test&subject=My%20order&body=Hello",
+    ).form,
+  ).toEqual({
+    accountId: "work",
+    to: "support@example.test",
+    cc: "b@example.test",
+    subject: "My order",
+    body: "Hello",
+    threadId: null,
+  });
+});
+
+it("keeps group replies threaded, preserves Cc and removes duplicates and own accounts", () => {
+  const person = (address: string) => ({ name: null, address });
+  const group = message({
+    replyTo: [person("desk@example.test")],
+    to: [person("mywork@example.test")],
+    cc: [person("sam@example.test"), person("DESK@example.test")],
+  });
+  expect(
+    replyAllStart(thread, [group], ["ME@example.test", "mywork@example.test"])?.form,
+  ).toMatchObject({ to: "desk@example.test", cc: "sam@example.test", threadId: thread.id });
+  expect(replyAllStart(thread, [message()], ["me@example.test"])).toBeNull();
+  expect(
+    replyAllStart(
+      thread,
+      [{ ...group, from: person("mywork@example.test"), to: [person("desk@example.test")] }],
+      ["mywork@example.test"],
+    )?.form.to,
+  ).toBe("desk@example.test");
+});
+it("quotes visible text when forwarding an HTML-only message", () => {
+  const start = forwardStart(thread, [
+    message({
+      bodyText: "",
+      bodyHtml:
+        '<style>p{color:red}</style><p>Board &amp; budget <a href="https://example.test/packet">packet</a></p>',
+    }),
+  ]);
+  expect(start.form.body).toContain("Board & budget packet (https://example.test/packet)");
+  expect(start.form.body).not.toContain("<style>");
+});
+
+it("replies to external Cc recipients of an outgoing thread even when To only contains the owner", () => {
+  const me = { name: null, address: "me@example.test" };
+  const cc = [
+    { name: null, address: "alex@example.test" },
+    { name: null, address: "lee@example.test" },
+  ];
+  expect(replyAllStart(thread, [], [me.address])).toBeNull();
+  expect(
+    replyAllStart(thread, [message({ from: me, to: [me], cc })], [me.address])?.form,
+  ).toMatchObject({ to: cc[0]?.address, cc: cc[1]?.address });
+});
+it("opens a bare email link and forwards a formatted link without duplicating its destination", () => {
+  expect(mailtoStart("personal", "mailto:alex@example.test").form).toMatchObject({
+    to: "alex@example.test",
+    subject: "",
+    body: "",
+  });
+  const email = message({
+    bodyText: "",
+    bodyHtml: '<a href="https://example.org/view">Review <b>receipt</b></a>',
+  });
+  expect(forwardStart(thread, [email]).form.body).toContain(
+    "Review receipt (https://example.org/view)",
+  );
 });

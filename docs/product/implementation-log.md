@@ -1,5 +1,140 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
+
+- Finance setup's Missed accounts page no longer searches Mail inside the request. Migration
+  `0182_finance_mail_scan_runs` adds a durable, leased look per person with per-mailbox progress
+  and resume cursors; the API scheduler works it every 30 seconds and a crashed pass resumes
+  when its lease expires. A failed mailbox doesn't fail the others.
+- Gmail reads only From, Subject and Date for each match and opens a body only from a known
+  bank's domain; iCloud also searches by sender domain and reads envelopes first. Each mailbox
+  stops at 2,000 headers or 300 bodies over the last year. The known list gains reviewed large
+  US credit unions, and a person's own Plaid-linked banks count for them by their website's
+  domain. Forwarded statements still aren't read.
+- iPhone shows per-mailbox progress, finds as they arrive and one Sonner error per failed
+  mailbox, and lets setup continue while the look runs. Verified with unit, connector and
+  PostgreSQL integration tests only; not observed against real Gmail or iCloud.
+
+## 2026-12-07 — Budget rollover settings (NOH-256, not merged)
+
+- Finance preferences gain rollover settings: flexible lines reset and goal lines and set-asides
+  carry over by default, leftover goes to savings or a chosen goal, overrun gives way lowest
+  priority first (or never touches goals), and a weekly check-in day (Sunday by default).
+  Migration `0181_finance_budget_rollover` adds the columns with CHECKs and an explicit
+  `set_aside` marker on budget allocations, which Finance setup and the MCP budget tools set.
+- `projectFinanceRollover` closes a month and accounts for every cent; the API rebuilds closes on
+  read from each month's approved budget and observed spending (pending counted, refunds
+  subtracted), at most 12 months back. `GET /v1/finances/budget/rollover` returns a close; carry-in
+  adds to a category's remaining amount in budget status; the monthly maintenance assessment
+  reports the settings and carried amounts. Pace weeks start on the check-in day.
+- Spending is spread over a category's lines: bills, then flexible, then set-asides, and any
+  overspend stays on the flexible line as its overrun. A set-aside named for a bill ("<bill>
+  set-aside") is met by that bill's payments (its merchant, within its amount tolerance), with or
+  without a category, and takes no other spending. If the rollover can't be read, budget room
+  leaves carry out and says so in its assumptions.
+- iPhone Settings › Finances edits the settings with silent autosave and Sonner errors; Finance
+  setup's How it works page reads them. The iPhone Budget overview and category card show carry-in
+  as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
+  production.
+
+## 2026-12-06 — Mail learns what needs you (NOH-244)
+
+[NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median
+reply time, stars, setup and decision-card answers, opened-then-archived and never-opened mail into
+`mail_sender_signals`, and stores the person's answers in `mail_learning_choices` (migration 0175).
+Finishing Mail setup seeds the counts; `GET /v1/mail/learning` rebuilds them when older than a day.
+Single-sender habits adjust the inbox's “need a reply” count without asking and can be removed with
+Undo in the Expo Mail settings. Domain-wide rules are suggested from three senders and apply only
+after a yes. The decision card's **Not this kind** dismisses it and mutes that kind from that sender.
+New routes `GET /v1/mail/learning` and `POST /v1/mail/learning/answer` back the MCP tools
+`get_mail_learning` and `answer_mail_learning`.
+
+- Verified with an MCP-through-PostgreSQL integration test, an HTTP test of seeding at setup, the
+  managed Mail service test and Expo Mail and Decisions tests. Not yet verified on a device or at
+  production mail volumes.
+
+## 2026-12-06 — Mail shows what was handled for you (NOH-245)
+
+[NOH-245](https://linear.app/nohmi/issue/NOH-245) extends the Expo inbox status line to what needs
+you, what is waiting, what was handled today and when Mail was last checked. When anything was
+handled, the line opens a recap of receipts and newsletters the rules filed and conversations an
+agent archived, snoozed or drafted, each with Undo. Agent actions are recorded in
+`mail_handled_actions` (migration 0173) when an agent removes a conversation from the inbox, snoozes
+it or creates a draft. New routes `GET /v1/mail/recap` and `POST /v1/mail/recap/undo` back the MCP
+tools `get_mail_recap` and `undo_mail_recap_item`; `GET /v1/mail/inbox-summary` adds
+`handledToday` and `checkedAt`.
+
+- Verified with an MCP-through-PostgreSQL integration test (including a provider archive undo
+  through a mocked Gmail boundary) and the Expo Mail screen tests. The recap is not sent by text
+  or push. Not yet verified on a device.
+
+## 2026-12-06 — Mail asks about new senders (NOH-242)
+
+[NOH-242](https://linear.app/nohmi/issue/NOH-242) adds the new-sender card to the Expo app's
+sorted inbox. The first mail from a person the user has never written to, whose first message is
+within fourteen days, asks “Let them into your inbox?”. No hides that sender from the sorted and
+Filed views without deleting mail; Settings → Mail → New senders reverses either answer. Answers
+live in `mail_sender_screens` (migration 0172). New routes `GET /v1/mail/senders/screening`,
+`GET /v1/mail/senders/screened` and `PUT /v1/mail/senders/screen` back the MCP tools
+`get_mail_sender_screening`, `list_screened_mail_senders` and `screen_mail_sender`.
+
+- Verified with an MCP-through-PostgreSQL integration test and Expo Mail and Settings tests. Not
+  yet verified on a device; the web app's inbox does not apply screening.
+
+## 2026-12-06 — Mail sorts the inbox by plain rules (NOH-241)
+
+[NOH-241](https://linear.app/nohmi/issue/NOH-241) sorts the Expo app's main inbox with rules that
+need no agent. Receipts and newsletters (machine-style senders and Gmail Promotions/Updates) move to
+a Filed chip; conversations the person answered last return after three quiet days, up to fourteen.
+A status line counts conversations that need a reply, waiting conversations and mail filed today.
+Move to inbox keeps a filed conversation in the inbox, with a ten-second Undo, stored in the new
+`mail_rule_overrides` table (migration 0171). The thread list takes an opt-in `rules` parameter, so
+the web app, MCP `list_mail` without it and provider mailboxes are unchanged. New API routes
+`GET /v1/mail/inbox-summary` and `POST /v1/mail/threads/:id/keep-in-inbox` back the MCP tools
+`get_mail_rule_summary` and `keep_mail_in_inbox`.
+
+- Verified with an MCP-through-PostgreSQL integration test and the Expo Mail screen tests. Not yet
+  verified on a device or against production mail volumes.
+
+## 2026-12-06 — Mail says “add an agent” (NOH-246)
+
+[NOH-246](https://linear.app/nohmi/issue/NOH-246) replaces person-facing “inbox upkeep”, “host”
+and “Manage Mail” copy in the Expo and web Mail screens, the shared chat-queue notice and the
+owner-facing Mail agent errors with “agent” wording. The entry point reads “Add an agent”. New
+registrations are labeled “Mail agent”; existing ones keep their stored label. Internal
+identifiers, routes, MCP tool names and agent instructions are unchanged. A source scan test
+keeps the retired words out of Mail screen text.
+
+## 2026-12-06 — Mail agent setup: connect, check, one question (NOH-243)
+
+[NOH-243](https://linear.app/nohmi/issue/NOH-243) reorders Mail agent setup on the Expo app.
+Setup now detects the agent's registration itself, then shows up to ten yes/no cards from the
+person's last two weeks of inbox mail, then asks one question, “How often should I interrupt you?”.
+It finishes on Decisions. The Quiet/Balanced/Proactive profile and its three review levels are
+gone from the profile, API and agent instructions. Migration 0170 rewrites stored profiles to the
+equivalent interrupt setting from the old alert level, and reads also accept the old shape. The
+starter lists screen is removed; new accounts keep all three lists on. Calibration answers are
+saved on the profile and readable by agents through `get_managed_mail_state`.
+
+- Verified with unit and PostgreSQL integration tests and the Expo Mail screen tests. Not yet
+  verified on a device or against production data; the migration has not run in production.
+
+## 2026-12-05 — Generic IMAP mail (branch implementation)
+
+- Settings can connect Fastmail, Yahoo or any IMAP/SMTP mailbox with an app password, on web and
+  iPhone. A connection test and the connect action sign in to both servers first and report through
+  Sonner. Accounts are Mail-only and reuse the iCloud sync, IDLE push and send paths; inbound mail
+  emits `MailMessageIngestedEvent` with provider `imap`. Boundary:
+  [`connector-reliability.md`](../engineering/connector-reliability.md#generic-imap-boundary).
+
+## 2026-12-05 — Mail ingest events (branch implementation)
+
+- Mail sync commits one `mail_ingest_outbox` row with each newly projected inbound message for
+  Google and iCloud (and later providers), carrying `MailMessageIngestedEvent` v1 with parsed
+  DKIM/SPF/DMARC verdicts. A scheduled pass delivers it at least once to registered consumers.
+- No consumer is registered yet; rows wait up to 30 days for one. Contract:
+  [`mail-ingest-events.md`](../engineering/mail-ingest-events.md).
+
 ## 2026-11-27 — Local Expo workstation candidate
 
 [COO-281 — Personal workstation](https://linear.app/coopersully/issue/COO-281/personal-workstation)
@@ -34,20 +169,20 @@ The desktop Expo build is opt-in. Runtime and testing commands are in the
   and retry action from a versioned cache. Private API
   responses stay out of the service-worker cache. In an isolated browser profile, an upgrade between two Expo exports and rollback to the first preserved the signed-in session and a Mail draft edited on the second release, including after browser restart. On an isolated iPhone simulator, installing build 12 over build 11 and then reinstalling build 11 preserved the native sign-in. Both versions opened the same pending task after a second client edited it. The rehearsal used the current database schema and a build pointed at the isolated fixture API.
 - Production rollout, installed-client upgrades and complete legacy dependency retirement remain
-  tracked in the [workstation execution plan](../superpowers/plans/2026-11-25-expo-migration.md).
+  tracked in the [workstation execution plan](../implementation/plans/2026-11-25-expo-migration.md).
 
 
 ## 2026-11-18 — Agent-managed memory foundation (PR #419, not merged)
 
 - COO-166, COO-167 — Agents manage memory and the person is the override, per the
-  [November 15 design](../superpowers/specs/2026-11-15-persistent-memory-design.md). Agent saves
+  [November 15 design](../implementation/specs/2026-11-15-persistent-memory-design.md). Agent saves
   are active at once with 1-8 tags; inferences stay labeled `inferred`. Agents can revise,
   supersede, dispute, archive, unarchive, restrict, raise sensitivity and merge tags. An agent
   change to a memory the person holds becomes a linked proposal and a visible conflict.
 - Memory is stored per owner with immutable revisions, source attribution, links, exact-retry
   receipts and audit rows that carry no memory values. Workspace and source grants are checked
   again on every read and retry, so a narrowed or revoked credential loses access at once.
-- `get_ilo_context` carries a session-start memory core of up to 4 KiB: `core` memories, the tag
+- The MCP orientation response carries a session-start memory core of up to 4 KiB: `core` memories, the tag
   index and counts, with truncation reported. `maintain_finances` starts and every `maintain_mail`
   response carry a memory section of up to 16 KiB for that workspace. Sensitive memory is left out
   of both but is returned by search and reads, labeled sensitive. Memory the person blocks is
@@ -645,7 +780,7 @@ Corrections to the iPhone work in the entry below, on the same branch.
   invalidation destroys the private checklist window. Deletion removes ritual data and tombstones
   cached replay bodies that could otherwise retain deleted answers.
 - Implementation and acceptance evidence are tracked in
-  [the ritual plan](../superpowers/plans/2026-09-29-morning-night-rituals.md) and
+  [the ritual plan](../implementation/plans/2026-09-29-morning-night-rituals.md) and
   [COO-62 — Deliver morning and night desktop rituals](https://linear.app/coopersully/issue/COO-62/deliver-morning-and-night-desktop-rituals).
   Source completion does not imply hosted rollout or replacement of the installed desktop app.
 - Retry records retain compact operation receipts rather than copied private response histories.
@@ -907,7 +1042,7 @@ This log records delivered vertical slices against the master plan. It does not 
   client, MCP, and web compose/send affordance. This historical contraction was superseded for the
   signed-in human Mail surface on 2026-08-29 and for explicitly authorized MCP execution on
   2026-10-11. Autonomous maintenance retains its no-send boundary.
-- Retained an authenticated compatibility window for historical Ilo drafts: owners can list,
+- Retained an authenticated compatibility window for historical setup drafts: owners can list,
   export locally, or permanently delete them, while former mutation endpoints return a permanent
   `410 feature_unavailable` response.
 - This contraction establishes the safety boundary for the approved Mail steward design; it does
@@ -924,7 +1059,7 @@ This log records delivered vertical slices against the master plan. It does not 
 
 ## 2026-08-28 — Honest, selective MCP previews
 
-- Removed the generic Ilo MCP work surface and its scrollable JSON result panel from context,
+- Removed the generic nohmi MCP work surface and its scrollable JSON result panel from context,
   setup, ordinary reads, and uncurated previews.
 - Added four typed, read-only Finance presentations for snapshot, budget, the current Inbox
   decision, and immutable period verification. Each retains the normal text and structured result
@@ -957,7 +1092,7 @@ This log records delivered vertical slices against the master plan. It does not 
   into a healthy zero.
 - Added an authenticated Calendar schedule-health page and read-scoped typed API. It can assess and
   advise, but it cannot change events or provider state.
-- This is slice 1 of the approved Calendar Ilo target. Durable maintenance runs, `maintain_calendar`,
+- This is slice 1 of the approved nohmi Calendar target. Durable maintenance runs, `maintain_calendar`,
   MCP wiring, questions, reusable rules, collaboration stewardship, and travel routing are not
   claimed as shipped.
 
@@ -1030,7 +1165,7 @@ This log records delivered vertical slices against the master plan. It does not 
 - Scheduled Calendar-only and Mail-enabled accounts every five minutes with bounded concurrency,
   fenced stale-claim recovery, 1/5/15/60-minute backoff, structured redacted observations, and
   CloudWatch failure/configuration alarms.
-- Added Ready, Syncing, Retrying automatically, Reconnect required, and ilo-owned service-attention
+- Added Ready, Syncing, Retrying automatically, Reconnect required, and nohmi-owned service-attention
   states to Connections, plus direct Google/iCloud reconnect actions and Mail/Calendar callouts.
 - Made SSM Parameter Store authoritative for both Google OAuth values and made production startup
   fail closed when either is absent.
@@ -1056,19 +1191,19 @@ This log records delivered vertical slices against the master plan. It does not 
 - Added one authenticated, server-owned setup plan with stable semantic steps,
   observed connection evidence, exact domain scope, required tools, approval
   ownership, and honest current/blocked/complete state.
-- Exposed the plan through `get_ilo_setup` so a connected agent can inspect Ilo,
+- Exposed the plan through the MCP setup tool so a connected agent can inspect nohmi,
   ask only unresolved questions, save a draft, preserve signed-in approval
   boundaries, and re-read the plan after every state change.
 - Split agent controls into Connected agents and Workspace access, with the unavoidable connection handoff plus supervised
   agent-owned setup. Skill installation and copied procedural prompts are now
   optional protocol details rather than required user work.
-- Published the optional compatibility reference as v0.2.0 on Ilo's immutable
+- Published the optional compatibility reference as v0.2.0 on the product's immutable
   website path and added narrow migration from the prior v0.1.0 website release
   and recognized official GitHub sources.
 
 ## 2026-07-29 — Reproducible agent handoff and core-domain readiness
 
-- Pinned the official `ilo-setup` v0.1.0 source to one Git commit and added a
+- Pinned the official guided setup skill v0.1.0 source to one Git commit and added a
   checked release manifest plus version/revision/source contract for
   configurable self-hosted releases. The exact former official `main` URL
   migrates idempotently; custom mutable sources still fail validation.
@@ -1082,7 +1217,7 @@ This log records delivered vertical slices against the master plan. It does not 
   missing/unsupported guide domains, and derived agent authority from active
   connected-host scopes rather than the signed-in browser session.
 - Reframed the recommended sequence as a host-agnostic copy handoff for Claude,
-  Codex, and other compatible MCP hosts; Ilo does not claim one-click host
+  Codex, and other compatible MCP hosts; nohmi did not claim one-click host
   installation.
 
 ## 2026-07-29 — Durable and recoverable Mail retention rules
@@ -1202,7 +1337,7 @@ This log records delivered vertical slices against the master plan. It does not 
   accounts, optimistic updates, and explicit activation policy.
 - Migrated existing Mail rules through an expand/dual-read transition so older instances and
   existing rows remain safe during rollout; legacy columns can be contracted in a later release.
-- Added matching API-client and MCP verbs plus the installable `ilo-setup` skill. Its short adaptive
+- Added matching API-client and MCP verbs plus the installable guided setup skill. Its short adaptive
   interview saves drafts first, previews exact candidates, and requires explicit acceptance before
   automatic behavior becomes active.
 - Added a deployment-aware agent connection handoff to account setup and Settings:
@@ -1283,7 +1418,7 @@ using validated GitHub release metadata. Release tooling creates separate signed
 Mac architecture artifacts and a stable updater feed only from final notarized
 bundles. The production API default and account identities remain unchanged.
 See [release operations](../releasing.md) and the
-[specification](../superpowers/specs/2026-09-30-desktop-updates-design.md).
+[specification](../implementation/specs/2026-09-30-desktop-updates-design.md).
 This source implementation is not evidence of a published installer: signing
 credentials and an installed old-to-new upgrade smoke remain required.
 

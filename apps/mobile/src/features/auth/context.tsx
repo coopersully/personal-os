@@ -3,15 +3,12 @@ import { createContext, type PropsWithChildren, useContext, useEffect, useState 
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { resetManagerDraft } from "../manager/conversation-draft";
-import { createSession, resolveApiOrigin, type SessionState } from "./session";
+import { mobileApiOrigin } from "./origin";
+import { bindForegroundRefresh } from "./query-lifecycle";
+import { createSession, type SessionState } from "./session";
 import { sessionStorage } from "./storage";
 
-export const mobileApiOrigin = resolveApiOrigin(
-  process.env.EXPO_PUBLIC_API_URL ?? "https://nohmi-api.coopersully.me",
-);
-export const mobileAppOrigin = resolveApiOrigin(
-  process.env.EXPO_PUBLIC_APP_URL ?? "https://nohmi.coopersully.me",
-);
+export { mobileApiOrigin, mobileAppOrigin } from "./origin";
 export const SessionContext = createContext<{
   state: SessionState;
   session: ReturnType<typeof createSession>;
@@ -29,6 +26,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       },
     }),
   );
+  useEffect(() => bindForegroundRefresh(), []);
   useEffect(() => {
     void session
       .restore()

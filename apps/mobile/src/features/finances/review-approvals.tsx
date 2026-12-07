@@ -7,7 +7,7 @@ import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useFinance, useFinanceRead } from "./data";
-import { confirmedRejection } from "./mutations";
+import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 import { financeLabel } from "./presentation";
 import { Card, Copy, ReadState, Section } from "./ui";
 
@@ -106,7 +106,10 @@ function ActionReviewCard({
       void client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
       if (!current()) return void toast.dismiss(id);
-      if (error instanceof ApiClientError && [404, 409].includes(error.status)) {
+      if (financeWriteFailure(error) === "revoked") {
+        toast.error(revokedAccess, { id });
+        void client.invalidateQueries({ queryKey: reviews });
+      } else if (error instanceof ApiClientError && [404, 409].includes(error.status)) {
         toast.error(
           approving
             ? "Nothing was applied. This review changed or is no longer waiting for approval."

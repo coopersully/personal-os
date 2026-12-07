@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import { type ManifestOptions, VitePWA } from "vite-plugin-pwa";
-import { guideSlugs } from "./src/features/public-site/guide-pages.js";
+import { publicDirectoryPaths } from "./src/features/public-site/static-output.js";
 
 const manifest: Partial<ManifestOptions> = JSON.parse(
   await readFile(new URL("./pwa-manifest.json", import.meta.url), "utf8"),
@@ -19,7 +19,9 @@ const agentSkillRelease = JSON.parse(
     "utf8",
   ),
 ) as { sourcePath: string };
-const agentSkillSourceDirectory = fileURLToPath(new URL("../../skills/ilo-setup", import.meta.url));
+const agentSkillSourceDirectory = fileURLToPath(
+  new URL("../../skills/nohmi-setup", import.meta.url),
+);
 const agentSkillPublicDirectory = dirname(agentSkillRelease.sourcePath).replace(/^\/+/, "");
 
 function agentSkillSitePlugin(): Plugin {
@@ -106,7 +108,10 @@ export default defineConfig(({ mode }) => {
         workbox: {
           navigateFallback: "/index.html",
           // Public policies must remain real HTML pages, including for installed PWAs.
-          navigateFallbackDenylist: [/^\/(about|docs|privacy|terms|data-use|sms|support)(?:\/|$)/],
+          navigateFallbackDenylist: [
+            /^\/previews\//,
+            /^\/(about|manifesto|docs|privacy|terms|data-use|sms|support)(?:\/|$)/,
+          ],
           runtimeCaching: [
             {
               handler: "NetworkOnly",
@@ -140,15 +145,7 @@ export default defineConfig(({ mode }) => {
           if (index?.type !== "asset") throw new Error("Missing web HTML for public styles.");
           const stylesheet = String(index.source).match(/<link[^>]+href="([^"]+\.css)"/);
           if (!stylesheet?.[1]) throw new Error("Missing compiled public stylesheet.");
-          for (const slug of [
-            "about",
-            ...guideSlugs,
-            "privacy",
-            "terms",
-            "data-use",
-            "sms",
-            "support",
-          ]) {
+          for (const slug of publicDirectoryPaths) {
             const document = await readFile(resolve("public", slug, "index.html"), "utf8");
             this.emitFile({
               type: "asset",
@@ -161,11 +158,7 @@ export default defineConfig(({ mode }) => {
           // nginx resolves directory indexes in production; Vite's public middleware does not.
           server.middlewares.use(async (request, response, next) => {
             const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-            if (
-              !["about", ...guideSlugs, "privacy", "terms", "data-use", "sms", "support"].includes(
-                pathname.replace(/^\/|\/$/g, ""),
-              )
-            ) {
+            if (!publicDirectoryPaths.includes(pathname.replace(/^\/|\/$/g, ""))) {
               next();
               return;
             }

@@ -6,6 +6,7 @@ import {
   knowledgeMutationInputSchema,
   knowledgePurposeSchema,
   knowledgeTagsInputSchema,
+  knowledgeTagsMax,
   knowledgeWorkspaceSchema,
   knowledgeWriteContentSchema,
 } from "@personal-os/domain";
@@ -157,6 +158,26 @@ function contentDraft(kind: Kind, draft: Record<string, string>, original?: Memo
   if (kind === "decision" || kind === "inference")
     value.evidenceIds = original?.kind === kind ? original.value.evidenceIds : [];
   return knowledgeWriteContentSchema.safeParse({ kind, value });
+}
+
+const tagsRequirement = `Add 1 to ${knowledgeTagsMax} tags, separated by commas.`;
+
+/** Every field the draft would fail on, keyed by field name, with its correction. */
+function validationErrors(
+  parsed: ReturnType<typeof contentDraft>,
+  tagsValid: boolean,
+): Record<string, string> {
+  const errors: Record<string, string> = parsed.success
+    ? {}
+    : Object.fromEntries(
+        parsed.error.issues.map((issue) =>
+          issue.path[1] === undefined
+            ? ["content", "Reduce the size of this memory."]
+            : [String(issue.path[1]), "Enter a valid value."],
+        ),
+      );
+  if (!tagsValid) errors.tags = `Enter 1 to ${knowledgeTagsMax} tags, separated by commas.`;
+  return errors;
 }
 
 function PurposeFields({
@@ -315,21 +336,29 @@ export function RecordEditor({
   const [sensitive, setSensitive] = useState(false);
   const [core, setCore] = useState(false);
   const [tagText, setTagText] = useState(record?.tags.join(", ") ?? "");
-  // The tags the draft started from. When the editor moves to a later revision (after reviewing
-  // a conflict), an untouched tag draft follows that revision's tags, so saving never drops a
-  // tag another writer added; tags the person changed stay as typed.
+  // When the editor moves to a later revision (after reviewing a conflict), a tag draft the
+  // person never edited follows that revision's tags, so saving never drops a tag another writer
+  // added. Once the person edits the tags, their draft stays as typed across every later review,
+  // even when an intervening revision happens to match it.
+  const [tagsEdited, setTagsEdited] = useState(false);
   const [tagBase, setTagBase] = useState(record?.tags ?? []);
   if (record && record.tags !== tagBase) {
     setTagBase(record.tags);
-    if (!tagsDraft(tagText, { tags: tagBase }).changed) setTagText(record.tags.join(", "));
+    if (!tagsEdited) setTagText(record.tags.join(", "));
   }
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // The fields a failed save marked. Each stays marked only while it is still invalid, so a
+  // correction clears its error as the person types; untouched fields are never marked early.
+  const [marked, setMarked] = useState<string[]>([]);
 
   const change = (key: string, value: string) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
 
   const parsed = contentDraft(kind, draft, original);
   const tags = tagsDraft(tagText, record);
+  const invalid = validationErrors(parsed, tags.parsed.success);
+  const errors = Object.fromEntries(
+    marked.flatMap((key) => (invalid[key] ? [[key, invalid[key]]] : [])),
+  );
   const unchanged = Boolean(
     record &&
       parsed.success &&
@@ -337,26 +366,26 @@ export function RecordEditor({
       !tags.changed,
   );
 
+  /** Fields in the order they appear, so focus lands on the first invalid one. */
+  const fieldOrder = [
+    ["content", `${id}-type`],
+    ...contentFields[kind].map(({ name }) => [name, `${id}-${name}`]),
+    ["value", `${id}-value`],
+    ["tags", `${id}-tags`],
+  ] as const;
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (disabled || unchanged) return;
-    if (!parsed.success) {
-      setErrors(
-        Object.fromEntries(
-          parsed.error.issues.map((issue) => [
-            issue.path[1] ?? "content",
-            issue.path[1] ? "Enter a valid value." : "Reduce the size of this memory.",
-          ]),
-        ),
-      );
+    const keys = Object.keys(invalid);
+    if (keys.length) {
+      setMarked(keys);
+      const first = fieldOrder.find(([key]) => keys.includes(key));
+      if (first) document.getElementById(first[1])?.focus();
       onInvalid();
       return;
     }
-    if (!tags.parsed.success) {
-      setErrors({ tags: "Enter 1 to 8 tags, separated by commas." });
-      onInvalid();
-      return;
-    }
+    if (!parsed.success || !tags.parsed.success) return;
     const content = parsed.data;
     const summary = memorySummary(content);
     const wording = `${summary.title}. ${summary.text}`;
@@ -391,7 +420,7 @@ export function RecordEditor({
       onInvalid();
       return;
     }
-    setErrors({});
+    setMarked([]);
     onSave(input.data);
   }
 
@@ -409,7 +438,7 @@ export function RecordEditor({
             change={(entry) => {
               setKind(entry as Kind);
               setDraft(fieldDraft());
-              setErrors({});
+              setMarked([]);
             }}
           />
           {errors.content ? <FieldError>{errors.content}</FieldError> : null}
@@ -501,9 +530,15 @@ export function RecordEditor({
             disabled={disabled}
             placeholder="family, planning"
             aria-invalid={Boolean(errors.tags)}
-            aria-describedby={errors.tags ? `${id}-tags-error` : undefined}
-            onChange={(event) => setTagText(event.target.value)}
+            aria-describedby={
+              errors.tags ? `${id}-tags-description ${id}-tags-error` : `${id}-tags-description`
+            }
+            onChange={(event) => {
+              setTagText(event.target.value);
+              setTagsEdited(true);
+            }}
           />
+          <FieldDescription id={`${id}-tags-description`}>{tagsRequirement}</FieldDescription>
           {errors.tags ? <FieldError id={`${id}-tags-error`}>{errors.tags}</FieldError> : null}
         </Field>
         {!record ? (

@@ -10,20 +10,64 @@ const id = "22222222-2222-4222-8222-222222222222";
 function setup(record?: KnowledgeRecord) {
   const onSave = vi.fn();
   const onInvalid = vi.fn();
-  render(
+  const editor = (next?: KnowledgeRecord) => (
     <RecordEditor
-      {...(record ? { record } : {})}
+      {...(next ? { record: next } : {})}
       disabled={false}
       onSave={onSave}
       onInvalid={onInvalid}
       footer={<button type="button">Cancel</button>}
-    />,
+    />
   );
+  const { rerender } = render(editor(record));
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
   const fill = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label, { exact: true }), { target: { value } });
-  return { onSave, onInvalid, save, fill };
+  return {
+    onSave,
+    onInvalid,
+    save,
+    fill,
+    rerender: (next: KnowledgeRecord) => rerender(editor(next)),
+  };
 }
+
+const preference: KnowledgeRecord = {
+  id,
+  author: { actorId: id, actorType: "user" },
+  requiredReadScopes: [],
+  validFrom: null,
+  validUntil: null,
+  reviewAt: null,
+  schemaVersion: 1,
+  content: {
+    kind: "preference",
+    value: { subject: "owner", key: "style", value: { type: "string", value: "concise" } },
+  },
+  scope: { workspace: null },
+  sensitivity: "standard",
+  purposes: [],
+  confidence: 0,
+  status: "active",
+  revision: 3,
+  sources: [],
+  relatedRecordIds: [],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  origin: "stated",
+  acceptance: null,
+  claimKey: null,
+  conflictRecordIds: [],
+  proposalTargetId: null,
+  evidenceAvailable: true,
+  ownerHeld: true,
+  agentAccess: "allowed",
+  core: false,
+  tags: ["communication"],
+  lastConfirmedAt: null,
+  supersededBy: null,
+  trashedAt: null,
+  trashGroupId: null,
+};
 
 it("saves typed values as yes or no and whole numbers", () => {
   const { onSave, save, fill } = setup();
@@ -180,4 +224,62 @@ it("rejects a fractional whole number that rounds to an integer", () => {
       }),
     }),
   );
+});
+
+it("keeps an edited tag draft across reviews even when a revision matches it", () => {
+  const { onSave, save, fill, rerender } = setup(preference);
+  fill("Tags", "home");
+  // The first reviewed revision happens to carry the same tags as the draft.
+  rerender({ ...preference, revision: 4, tags: ["home"] });
+  rerender({ ...preference, revision: 5, tags: ["travel"] });
+  expect(screen.getByLabelText("Tags", { exact: true })).toHaveValue("home");
+  save();
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expectedRevision: 5, tags: ["home"] }),
+  );
+});
+
+it("follows the latest tags while the person has not edited them", () => {
+  const { save, fill, onSave, rerender } = setup(preference);
+  fill("Value", "detailed");
+  rerender({ ...preference, revision: 4, tags: ["communication", "travel"] });
+  expect(screen.getByLabelText("Tags", { exact: true })).toHaveValue("communication, travel");
+  save();
+  expect(onSave.mock.lastCall?.[0]).not.toHaveProperty("tags");
+});
+
+it("states the tag requirement before entry and clears an error once corrected", () => {
+  const { onSave, save, fill } = setup();
+  const tags = screen.getByLabelText("Tags", { exact: true });
+  expect(tags).toHaveAccessibleDescription("Add 1 to 8 tags, separated by commas.");
+  fill("Fact", "age");
+  fill("Value type", "integer");
+  fill("Value", "abc");
+  save();
+  const value = screen.getByLabelText("Value", { exact: true });
+  // The first invalid field takes focus; later invalid fields are marked too.
+  expect(value).toHaveFocus();
+  expect(value).toHaveAttribute("aria-invalid", "true");
+  expect(tags).toHaveAttribute("aria-invalid", "true");
+  // Fields that were valid at submit stay unmarked while edited.
+  fill("Fact", "");
+  expect(screen.getByLabelText("Fact", { exact: true })).toHaveAttribute("aria-invalid", "false");
+  fill("Fact", "age");
+  fill("Value", "3");
+  expect(value).toHaveAttribute("aria-invalid", "false");
+  expect(screen.queryByText("Enter a valid value.")).not.toBeInTheDocument();
+  fill("Tags", "profile");
+  expect(tags).toHaveAttribute("aria-invalid", "false");
+  expect(screen.queryByText("Enter 1 to 8 tags, separated by commas.")).not.toBeInTheDocument();
+  save();
+  expect(onSave).toHaveBeenCalledOnce();
+});
+
+it("focuses the tags when they are the only invalid field", () => {
+  const { onSave, save, fill } = setup();
+  fill("Fact", "age");
+  fill("Value", "forty");
+  save();
+  expect(screen.getByLabelText("Tags", { exact: true })).toHaveFocus();
+  expect(onSave).not.toHaveBeenCalled();
 });

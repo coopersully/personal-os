@@ -12,12 +12,18 @@ export const MAIL_SCREENING_WINDOW_DAYS = 14;
 export const mailSenderDecisionSchema = z.enum(["allowed", "blocked"]);
 export type MailSenderDecision = z.infer<typeof mailSenderDecisionSchema>;
 
+/**
+ * What counts as a screenable sender address: one `@` with something on each side and no spaces.
+ * The new-sender card query applies the same test, so every card it shows can be answered.
+ */
+export const MAIL_SENDER_ADDRESS_PATTERN = "^[^@\\s]+@[^@\\s]+$";
+
 const senderAddressSchema = z
   .string()
   .trim()
+  .toLowerCase()
   .max(320)
-  .pipe(z.email())
-  .transform((value) => value.toLowerCase());
+  .regex(new RegExp(MAIL_SENDER_ADDRESS_PATTERN));
 
 /** One new sender waiting for an answer, shown with their latest conversation. */
 export const mailSenderScreenCandidateSchema = z.object({

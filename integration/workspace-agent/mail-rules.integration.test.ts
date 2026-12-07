@@ -114,8 +114,25 @@ describe("plain Mail rules through MCP", () => {
       receivedDaysAgo: 21,
     });
     await thread("archived", "max@friend.example", { labels: [], unread: true });
+    // Trashed or spam conversations never come back, even when the person wrote last.
+    await thread("trashed", "pat@friend.example", {
+      labels: ["TRASH"],
+      ownReplyDaysAgo: 5,
+      receivedDaysAgo: 6,
+    });
+    await thread("spam", "spam@friend.example", {
+      labels: ["SPAM"],
+      ownReplyDaysAgo: 5,
+      receivedDaysAgo: 6,
+    });
 
     expect(await ids("sorted")).toEqual([person, answeredToday, returned].sort());
+    // Only the returned conversation is marked, so clients offer Snooze instead of Archive.
+    const sorted = (await call("list_mail", { mailboxRole: "inbox", rules: "sorted" })) as {
+      id: string;
+      ruleReturned?: true;
+    }[];
+    expect(sorted.filter((row) => row.ruleReturned).map((row) => row.id)).toEqual([returned]);
     expect(await ids("filed")).toEqual([receipt, promotion].sort());
     // Without the parameter the provider inbox is unchanged for older clients and agents.
     expect(((await call("list_mail", { mailboxRole: "inbox" })) as { id: string }[]).length).toBe(

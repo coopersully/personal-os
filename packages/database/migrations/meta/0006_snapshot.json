@@ -1,5 +1,5 @@
 {
-  "id": "7b73bab2-72e6-4f44-8672-51d2481405f0",
+  "id": "763e33af-1d92-43c4-b6d0-3c98d021193d",
   "prevId": "d590c314-392d-4590-bc89-35798f47569a",
   "version": "7",
   "dialect": "postgresql",
@@ -22351,6 +22351,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "mail_handled_actions_draft_idx": {
+          "name": "mail_handled_actions_draft_idx",
+          "columns": [
+            {
+              "expression": "draft_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"mail_handled_actions\".\"draft_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -22401,70 +22417,6 @@
         "mail_handled_actions_kind_check": {
           "name": "mail_handled_actions_kind_check",
           "value": "\"mail_handled_actions\".\"kind\" in ('archived', 'snoozed', 'drafted')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.mail_learning_choices": {
-      "name": "mail_learning_choices",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "choice": {
-          "name": "choice",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decided_at": {
-          "name": "decided_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "mail_learning_choices_user_id_users_id_fk": {
-          "name": "mail_learning_choices_user_id_users_id_fk",
-          "tableFrom": "mail_learning_choices",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "mail_learning_choices_user_id_key_pk": {
-          "name": "mail_learning_choices_user_id_key_pk",
-          "columns": [
-            "user_id",
-            "key"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mail_learning_choices_choice_check": {
-          "name": "mail_learning_choices_choice_check",
-          "value": "\"mail_learning_choices\".\"choice\" in ('removed', 'accepted', 'declined')"
         }
       },
       "isRLSEnabled": false
@@ -23999,114 +23951,6 @@
           "value": "\"mail_sender_screens\".\"decision\" in ('allowed', 'blocked')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.mail_sender_signals": {
-      "name": "mail_sender_signals",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversations": {
-          "name": "conversations",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "replies": {
-          "name": "replies",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "reply_minutes": {
-          "name": "reply_minutes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stars": {
-          "name": "stars",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "answered_yes": {
-          "name": "answered_yes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "answered_no": {
-          "name": "answered_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "opened_then_archived": {
-          "name": "opened_then_archived",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "never_opened": {
-          "name": "never_opened",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "refreshed_at": {
-          "name": "refreshed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "mail_sender_signals_user_id_users_id_fk": {
-          "name": "mail_sender_signals_user_id_users_id_fk",
-          "tableFrom": "mail_sender_signals",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "mail_sender_signals_user_id_address_pk": {
-          "name": "mail_sender_signals_user_id_address_pk",
-          "columns": [
-            "user_id",
-            "address"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.mail_snoozes": {

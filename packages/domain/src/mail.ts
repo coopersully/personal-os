@@ -129,6 +129,11 @@ export const mailThreadSchema = z.object({
   snippet: z.string(),
   /** When nohmi's snooze ends. Present only on conversations listed as snoozed. */
   snoozedUntil: isoDateTimeSchema.optional(),
+  /**
+   * Present on the rule-sorted inbox when the plain rules brought the conversation back because
+   * nobody answered the person. Archiving cannot dismiss it, so clients offer Snooze instead.
+   */
+  ruleReturned: z.literal(true).optional(),
   starred: z.boolean(),
   subject: z.string(),
   to: z.array(mailAddressSchema),

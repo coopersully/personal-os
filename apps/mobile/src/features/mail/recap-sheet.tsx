@@ -1,5 +1,6 @@
 import { type MailHandledKind, type MailRecapItem, mailRecapLine } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
@@ -42,7 +43,25 @@ export function RecapSheet({
     enabled: !!owner,
     meta: { scopedReadFeedback: true },
   });
+  // An item's Undo takes one request at a time; its button is disabled until that settles.
+  const inFlight = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
+  const mark = (key: string, on: boolean) => {
+    if (on) inFlight.current.add(key);
+    else inFlight.current.delete(key);
+    setPending(new Set(inFlight.current));
+  };
   async function undo(item: MailRecapItem) {
+    const key = `${item.kind}-${item.id}`;
+    if (inFlight.current.has(key)) return;
+    mark(key, true);
+    try {
+      await send(item);
+    } finally {
+      mark(key, false);
+    }
+  }
+  async function send(item: MailRecapItem) {
     const copy = undoCopy[item.kind];
     const id = toast.loading("Undoing");
     try {
@@ -115,6 +134,8 @@ export function RecapSheet({
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Undo ${heading[kind].toLowerCase()} ${item.subject}`}
+                        accessibilityState={{ disabled: pending.has(`${item.kind}-${item.id}`) }}
+                        disabled={pending.has(`${item.kind}-${item.id}`)}
                         onPress={() => void undo(item)}
                         style={{ minHeight: 44, minWidth: 44, justifyContent: "center" }}
                       >

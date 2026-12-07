@@ -41,8 +41,8 @@ export function ManagedMailPage({
   return (
     <section className="wide-page mx-auto grid w-full max-w-3xl content-start gap-5 pb-8">
       <h1 className="text-xl font-semibold">{managedMailViews[view]}</h1>
-      <QueryFeedback query={state} title="Couldn’t load the Mail assistant." />
-      {state.isPending && <ContentSkeleton label="Loading Mail assistant" rows={3} />}
+      <QueryFeedback query={state} title="Couldn’t load the Mail agent." />
+      {state.isPending && <ContentSkeleton label="Loading Mail agent" rows={3} />}
       {state.data &&
         (view === "setup" ? (
           <>
@@ -53,7 +53,7 @@ export function ManagedMailPage({
           <>
             {!state.data.profile.setupComplete && (
               <Button asChild variant="outline">
-                <Link to="/mail?managed=setup">Set up the Mail assistant</Link>
+                <Link to="/mail?managed=setup">Add an agent</Link>
               </Button>
             )}
             {view === "lists" ? (
@@ -82,7 +82,7 @@ function ManagedMailSetup({ state }: { state: ManagedMailState }) {
   const client = useQueryClient();
   const save = useFeedbackMutation({
     feedback: {
-      action: "save Mail assistant settings",
+      action: "save Mail agent settings",
       pending: "Saving Mail settings…",
       success: "Mail settings saved.",
     },

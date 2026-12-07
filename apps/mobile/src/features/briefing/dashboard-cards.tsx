@@ -19,7 +19,7 @@ import { CardHeaderActionsContext } from "../../components/card-header-actions";
 import { AgentNote, CardOptions, CardsMenu } from "../../components/dashboard-ui";
 import { ToggleRow } from "../../components/forms/form-rows";
 import type { IconName } from "../../components/icons";
-import { spacing, useTheme } from "../../theme";
+import { spacing, useTheme, withAlpha } from "../../theme";
 import { ManagerPaneVisibility } from "../manager/pane-visibility";
 import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
 import { cardDragLayout, gridSlots } from "./card-drag-layout";
@@ -438,7 +438,7 @@ export function TodayCards({
       {slots.includes("note") && (
         <View
           style={{
-            backgroundColor: t.dark ? "#393321" : "#fff3be",
+            backgroundColor: withAlpha(t.warning, 0.14),
             borderRadius: 16,
             borderTopRightRadius: 4,
             borderWidth: 1,

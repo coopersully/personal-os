@@ -186,6 +186,10 @@ function MemoryFields({ fields }: { fields: Array<[string, string]> }) {
   );
 }
 
+function tagField(tags: readonly string[]): [string, string] {
+  return ["Tags", tags.length ? tags.join(", ") : "No tags"];
+}
+
 function memoryUseFields(
   record: Pick<KnowledgeRecord, "scope" | "purposes" | "sensitivity">,
 ): Array<[string, string]> {
@@ -196,8 +200,16 @@ function memoryUseFields(
   ];
 }
 
+/** A revise that changes tags replaces the whole set, so the review compares both sets. */
+function submittedTags(input: KnowledgeLifecycleInput) {
+  return input.action === "revise" ? input.tags : undefined;
+}
+
 function submittedFields(input: KnowledgeLifecycleInput): Array<[string, string]> {
-  if (input.action === "revise") return memoryClaimFields(input.content);
+  if (input.action === "revise") {
+    const tags = submittedTags(input);
+    return [...memoryClaimFields(input.content), ...(tags ? [tagField(tags)] : [])];
+  }
   // Only the content and workspace editors offer a reviewed retry.
   const workspace = "workspace" in input ? input.workspace : null;
   return [["Workspace", workspace ? memoryLabel(workspace) : "All workspaces"]];
@@ -958,6 +970,7 @@ export function MemoryRecordDetail({
                 <MemoryFields
                   fields={[
                     ...memoryClaimFields(memoryContent(reviewed)),
+                    ...(submittedTags(conflict) ? [tagField(reviewed.tags)] : []),
                     ...memoryUseFields(reviewed),
                   ]}
                 />

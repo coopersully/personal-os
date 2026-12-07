@@ -1166,6 +1166,9 @@ it("keeps another writer's tags when editing continues after a conflict", async 
   await openEditor();
   fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  // Unchanged tags are not part of the request, so the review does not compare them.
+  const submitted = await screen.findByRole("region", { name: "Submitted change" });
+  expect(within(submitted).queryByText("Tags")).not.toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
   // The untouched tag draft follows the reviewed revision; the content draft is kept.
   expect(screen.getByLabelText("Tags", { exact: true })).toHaveValue("communication, travel");
@@ -1189,6 +1192,12 @@ it("keeps the person's tag change when editing continues after a conflict", asyn
   fireEvent.change(screen.getByLabelText("Tags", { exact: true }), { target: { value: "home" } });
   fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
   fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  // The review compares the latest tag set with the submitted one that would replace it.
+  const current = await screen.findByRole("region", { name: "Current claim" });
+  expect(within(current).getByText("communication, travel")).toBeVisible();
+  const submitted = screen.getByRole("region", { name: "Submitted change" });
+  expect(within(submitted).getByText("Tags")).toBeVisible();
+  expect(within(submitted).getByText("home")).toBeVisible();
   fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
   expect(screen.getByLabelText("Tags", { exact: true })).toHaveValue("home");
   fireEvent.click(screen.getByRole("button", { name: "Save memory" }));

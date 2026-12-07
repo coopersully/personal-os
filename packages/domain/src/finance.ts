@@ -2,8 +2,11 @@ export * from "./finance/configuration.js";
 
 import { z } from "zod";
 import { financeAccountBalancesSchema } from "./finance/account-balances.js";
+import { financeAccountRoleSchema } from "./finance/account-role.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
+export * from "./finance/account-role.js";
+export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
 
 import {
@@ -353,6 +356,13 @@ export const financeAccountSchema = z
     name: z.string().min(1).max(160),
     ownershipShare: z.number().finite().gt(0).max(1).nullable(),
     ownershipType: financeAccountOwnershipTypeSchema,
+    /** What the person confirmed this account is; null while nohmi infers it. */
+    confirmedRole: financeAccountRoleSchema.nullable().optional(),
+    /** The account a vault lives inside. */
+    parentAccountId: idSchema.nullable().optional(),
+    /** A card's one purpose, as a category. */
+    purposeCategoryId: idSchema.nullable().optional(),
+    notes: z.string().min(1).max(2000).nullable().optional(),
     provider: financeProviderSchema,
     providerSubtype: z.string().trim().min(1).max(120).nullable(),
     providerType: financeProviderAccountTypeSchema.nullable(),
@@ -1086,6 +1096,7 @@ export const financeReviewCaseSchema = z.object({
   reason: z.enum([
     "ambiguous_merchant",
     "amount_changed",
+    "card_purpose_mismatch",
     "low_confidence",
     "one_time",
     "possible_duplicate",

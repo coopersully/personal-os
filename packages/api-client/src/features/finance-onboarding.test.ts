@@ -47,3 +47,41 @@ it("uses owner-free durable setup endpoints and validates every response", async
   await expect(api.saveFinanceOnboardingAnswers(save)).rejects.toThrow();
   await expect(api.completeFinanceOnboarding(finish)).rejects.toThrow();
 });
+
+it("reads and confirms the guided setup draft through validated owner-free endpoints", async () => {
+  const draft = {
+    asOf: "2026-12-06",
+    currencyCode: "USD",
+    source: "ready",
+    verdict: { state: "unknown", reason: "no_payday" },
+    pay: [],
+    bills: [],
+    notSpending: { items: [], transferCount: 0, cardPaymentCount: 0, refundCount: 0 },
+    plan: {
+      period: "monthly",
+      incomeMonthlyCents: null,
+      billsMonthlyCents: 0,
+      flexibleMonthlyCents: null,
+      basisMonths: 0,
+      categories: [],
+    },
+  };
+  const request = vi.fn().mockResolvedValueOnce({ draft });
+  const api = createFinanceApi(request as unknown as FinanceRequest);
+  await expect(api.getFinanceSetupDraft()).resolves.toEqual(draft);
+  request.mockResolvedValueOnce({ draft, profileVersion: 2 });
+  const input = { idempotencyKey: "setup-key-1", pay: [], bills: [] };
+  await expect(api.confirmFinanceSetupDraft(input)).resolves.toEqual({
+    draft,
+    profileVersion: 2,
+  });
+  expect(request.mock.calls).toEqual([
+    ["/v1/finances/setup/draft"],
+    ["/v1/finances/setup/draft/confirm", { method: "POST", body: JSON.stringify(input) }],
+  ]);
+  request.mockResolvedValue({ draft: { ...draft, verdict: { state: "estimate" } } });
+  await expect(api.getFinanceSetupDraft()).rejects.toThrow();
+  await expect(
+    api.confirmFinanceSetupDraft({ ...input, pay: [{ id: "x" }] } as never),
+  ).rejects.toThrow();
+});

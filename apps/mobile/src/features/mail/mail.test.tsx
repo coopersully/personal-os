@@ -58,6 +58,8 @@ const h = vi.hoisted(() => ({
   markListRead: vi.fn(),
   adoptPreference: vi.fn(),
   forgetPreference: vi.fn(),
+  learning: vi.fn(),
+  answerLearning: vi.fn(),
   cancelHost: vi.fn(),
   replace: vi.fn(),
   push: vi.fn(),
@@ -154,6 +156,8 @@ vi.mock("../auth/context", () => ({
         markManagedMailListRead: h.markListRead,
         adoptManagedMailSuggestion: h.adoptPreference,
         removeManagedMailPreference: h.forgetPreference,
+        getMailLearning: h.learning,
+        answerMailLearning: h.answerLearning,
         getMailSetupContext: h.accounts,
         listMailMessages: h.messages,
         listMailThreads: h.fullThreads,
@@ -244,6 +248,9 @@ beforeEach(() => {
   h.snooze.mockReset();
   h.unsnooze.mockReset();
   h.toast.loading.mockReset().mockReturnValue("toast-1");
+  h.learning
+    .mockReset()
+    .mockResolvedValue({ refreshedAt: null, habits: [], suggestions: [], rules: [] });
   h.managed.mockImplementation(async () => ({
     profile: {
       setupComplete: !!h.saveProfile.mock.calls.length,
@@ -2765,6 +2772,66 @@ it("recovers list preferences and opens the source of a linked message", async (
   expect(await screen.findByRole("heading", { name: "Flight details" })).toBeVisible();
   expect(h.getThread).toHaveBeenCalledWith(id);
 });
+it("removes a learned habit with Undo and turns on a domain rule only after a yes", async () => {
+  const profile = {
+    interrupt: "when_it_cant_wait" as const,
+    calibration: [],
+    setupComplete: true,
+    goal: "",
+    instructions: "",
+  };
+  h.managed.mockResolvedValue({ profile, lists: [], decisions: [], suggestions: [] });
+  const habit = {
+    key: "needs_you:alex@friend.example",
+    kind: "needs_you",
+    sender: "alex@friend.example",
+    summary: "Mail from alex@friend.example usually needs you.",
+    signals: {},
+  };
+  const suggestion = {
+    key: "not_needed_domain:deals.example",
+    domain: "deals.example",
+    summary: "Mail from anyone at deals.example usually doesn’t need you.",
+    senders: ["ana@deals.example", "ben@deals.example", "cal@deals.example"],
+  };
+  const learned = { refreshedAt: null, habits: [habit], suggestions: [suggestion], rules: [] };
+  h.learning.mockResolvedValue(learned);
+  h.answerLearning.mockResolvedValue(learned);
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByText("Mail settings"));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Remove: Mail from alex@friend.example usually needs you.",
+    }),
+  );
+  await waitFor(() =>
+    expect(h.answerLearning).toHaveBeenCalledWith({ key: habit.key, answer: "remove" }),
+  );
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith(
+      "Preference removed",
+      expect.objectContaining({ id: "toast-1", duration: 10_000 }),
+    ),
+  );
+  const undo = h.toast.success.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
+  undo.action.onClick();
+  undo.action.onClick();
+  await waitFor(() =>
+    expect(h.answerLearning).toHaveBeenCalledWith({ key: habit.key, answer: "restore" }),
+  );
+  expect(h.answerLearning.mock.calls.filter(([input]) => input.answer === "restore")).toHaveLength(
+    1,
+  );
+  expect(h.answerLearning).not.toHaveBeenCalledWith({ key: suggestion.key, answer: "accept" });
+  fireEvent.click(screen.getByRole("button", { name: "Yes, use this rule" }));
+  await waitFor(() =>
+    expect(h.answerLearning).toHaveBeenCalledWith({ key: suggestion.key, answer: "accept" }),
+  );
+  await waitFor(() => expect(h.toast.success).toHaveBeenCalledWith("Rule on", expect.anything()));
+  expect(screen.queryByText("Preference removed")).toBeNull();
+  expect(screen.queryByText("Rule on")).toBeNull();
+});
+
 it("adopts and removes a learned preference and saves the interrupt setting", async () => {
   const profile = {
     interrupt: "when_it_cant_wait" as const,

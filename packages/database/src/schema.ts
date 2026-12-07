@@ -1555,6 +1555,55 @@ export const mailHandledActions = pgTable(
   ],
 );
 
+/**
+ * Per-sender counts behind "needs you": replies, reply speed, stars, decision answers, mail opened
+ * then archived and mail never opened. Recomputed from Mail history; never calls a model.
+ */
+export const mailSenderSignals = pgTable(
+  "mail_sender_signals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    conversations: integer("conversations").notNull().default(0),
+    replies: integer("replies").notNull().default(0),
+    /** Median minutes from their message to the person's reply, when there were replies. */
+    replyMinutes: integer("reply_minutes"),
+    stars: integer("stars").notNull().default(0),
+    answeredYes: integer("answered_yes").notNull().default(0),
+    answeredNo: integer("answered_no").notNull().default(0),
+    openedThenArchived: integer("opened_then_archived").notNull().default(0),
+    neverOpened: integer("never_opened").notNull().default(0),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.address] })],
+);
+
+/**
+ * The person's answers about what Mail learned: a removed habit is never relearned silently, and a
+ * broader rule applies only once accepted.
+ */
+export const mailLearningChoices = pgTable(
+  "mail_learning_choices",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    choice: text("choice").$type<"removed" | "accepted" | "declined">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    check(
+      "mail_learning_choices_choice_check",
+      sql`${table.choice} in ('removed', 'accepted', 'declined')`,
+    ),
+  ],
+);
+
 export const mailRules = pgTable(
   "mail_rules",
   {

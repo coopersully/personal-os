@@ -128,7 +128,7 @@ export function MailReplyCard({
       ),
     );
   }
-  async function act(action: "save" | "send" | "snooze" | "dismiss" | "resolve") {
+  async function act(action: "save" | "send" | "snooze" | "dismiss" | "resolve" | "not_this_kind") {
     if (busy.current || (action === "send" && !canSend)) return;
     busy.current = true;
     setPending(true);
@@ -166,8 +166,11 @@ export function MailReplyCard({
           snooze: duration === 1 ? "Hidden until tomorrow" : `Snoozed for ${duration} days`,
           dismiss: "Decision dismissed",
           resolve: "Marked as handled",
+          not_this_kind: "Won’t ask about this kind again",
         }[action],
-        { id },
+        action === "not_this_kind"
+          ? { id, description: "Change this under Mail settings, Learned preferences." }
+          : { id },
       );
     } catch {
       toast.error(
@@ -461,6 +464,14 @@ export function MailReplyCard({
                   icon: "trash",
                   destructive: true,
                   onPress: () => setLeft("dismiss"),
+                },
+                {
+                  // Acts at once: dismisses this card and remembers the kind and sender.
+                  id: "not_this_kind",
+                  label: "Not this kind",
+                  icon: "cancel",
+                  destructive: true,
+                  onPress: () => void act("not_this_kind"),
                 },
               ] as const
             ).map((a) => ({ ...a, disabled: pending }))}

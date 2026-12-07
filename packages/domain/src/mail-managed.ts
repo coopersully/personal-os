@@ -154,7 +154,8 @@ export const updateManagedMailDecisionSchema = z.discriminatedUnion("action", [
     expectedVersion: z.int().positive(),
   }),
   z.object({
-    action: z.enum(["dismiss", "resolve"]),
+    /** `not_this_kind` dismisses and keeps this kind of decision from this sender out for good. */
+    action: z.enum(["dismiss", "resolve", "not_this_kind"]),
     expectedVersion: z.int().positive(),
   }),
 ]);

@@ -43,6 +43,13 @@
       "when": 1796600869046,
       "tag": "0173_mail_handled_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796602002098,
+      "tag": "0174_mail_learning",
+      "breakpoints": true
     }
   ]
 }

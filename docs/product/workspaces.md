@@ -166,6 +166,19 @@ Each conversation is one tap away and each item has Undo. On a day when nothing 
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
 with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
 
+### What needs you
+
+Mail learns which senders need the person from plain counts, with no model: replies and reply
+speed, stars, setup and decision-card answers, conversations opened then archived without a reply,
+and mail never opened, over the last 180 days. Finishing Mail setup seeds these counts from history;
+after that they are rebuilt at most once a day. A habit for one sender applies on its own and
+changes the inbox's “need a reply” count; Mail settings list each one under Learned from your mail
+with a control to remove it. A broader rule, such as everyone at one company, applies only after
+the person answers a yes/no suggestion. “Not this kind” on a decision card dismisses it and keeps
+that kind of decision from that sender out until the person removes the preference. Learning never
+sends mail or changes anything at the provider. Agents read the same state with
+`get_mail_learning` and record the person's answers with `answer_mail_learning`.
+
 ### Manage Mail
 
 After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.

@@ -2175,6 +2175,22 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/mail/learning": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Learned sender habits, domain suggestions and accepted rules" },
+          },
+        },
+      },
+      "/v1/mail/learning/answer": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Suggestion answered, habit or rule removed, or answer undone" },
+          },
+        },
+      },
       "/v1/mail/threads/{id}/keep-in-inbox": {
         post: {
           security,

@@ -1084,7 +1084,7 @@ export function createManagedMailService(db: Database, now: () => Date) {
             .where(eq(managedMailDecisions.threadId, id));
           return save(tx, row, { candidates: input.candidates }, true);
         }
-        if (input.action === "dismiss")
+        if (input.action === "dismiss" || input.action === "not_this_kind")
           await tx
             .insert(managedMailDismissals)
             .values({
@@ -1112,10 +1112,24 @@ export function createManagedMailService(db: Database, now: () => Date) {
             true,
           );
         }
+        if (input.action === "not_this_kind") {
+          // Remembered as a learned preference: this kind of decision from this sender stays out
+          // until the person removes the preference.
+          const key = managedMailMuteKey(row.card);
+          const [profile] = await tx
+            .select({ muted: managedMailProfiles.mutedCategories })
+            .from(managedMailProfiles)
+            .where(eq(managedMailProfiles.userId, userId));
+          if (profile && !profile.muted.includes(key))
+            await tx
+              .update(managedMailProfiles)
+              .set({ mutedCategories: [...profile.muted, key] })
+              .where(eq(managedMailProfiles.userId, userId));
+        }
         return save(
           tx,
           row,
-          { state: input.action === "dismiss" ? "dismissed" : "resolved", snoozedUntil: null },
+          { state: input.action === "resolve" ? "resolved" : "dismissed", snoozedUntil: null },
           true,
         );
       });

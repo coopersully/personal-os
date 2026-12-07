@@ -374,6 +374,33 @@ describe.sequential("managed Mail", () => {
     expect(removed.appliedPreferences).toEqual([]);
     expect(removed.decisions.length).toBe(after.decisions.length + 1);
   });
+  it("remembers “not this kind” from one answer until the owner removes it", async () => {
+    const first = await fixture("c@example.com");
+    const card = await service.managed.upsert(owner, first.thread.id, first.input);
+    const answered = await service.managed.change(owner.userId, first.thread.id, {
+      expectedVersion: card.version,
+      action: "not_this_kind",
+    });
+    expect(answered.state).toBe("dismissed");
+    const state = await service.managed.state(owner.userId);
+    const preference = required(
+      state.appliedPreferences?.find((p) => p.summary.includes("c@example.com")),
+    );
+    // The next decision of the same kind from the same sender stays out; the record is kept.
+    const next = await fixture("c@example.com");
+    await service.managed.upsert(owner, next.thread.id, next.input);
+    expect(
+      (await service.managed.state(owner.userId)).decisions.some(
+        (c) => c.threadId === next.thread.id,
+      ),
+    ).toBe(false);
+    await service.managed.removePreference(owner.userId, preference.id);
+    expect(
+      (await service.managed.state(owner.userId)).decisions.some(
+        (c) => c.threadId === next.thread.id,
+      ),
+    ).toBe(true);
+  });
   it("keeps ambiguous sends bound to one draft, and stops sending after newer source evidence", async () => {
     const { thread, input } = await fixture();
     const card = await service.managed.upsert(owner, thread.id, input);

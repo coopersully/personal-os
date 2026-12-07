@@ -38,6 +38,7 @@ import {
   useMailThreadRead,
   useMailUpkeep,
 } from "./data";
+import { MailLearningSections } from "./learning";
 import { MailListEditor } from "./list-controls";
 import { MailReader } from "./reader";
 
@@ -632,6 +633,7 @@ function ProfileEditor({
           ))}
         </Section>
       )}
+      <MailLearningSections />
       <HostSetup />
       <SectionItem>
         <Action

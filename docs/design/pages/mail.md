@@ -188,6 +188,24 @@ clients that do not ask for rules see the provider inbox unchanged.
   deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
 - **Empty day.** With nothing handled the line is plain text and there is no recap.
 
+### What needs you
+
+- **Learned silently.** Mail counts, per sender over 180 days, replies and reply speed, stars,
+  setup and decision-card answers, conversations opened then archived without a reply, and mail
+  left unread for three days. Two replies, or three signs of engagement, make a sender one who
+  usually needs you; five ignored conversations or two “no” answers with no engagement make one who
+  usually doesn't. These habits change the status line's “need a reply” count with no question.
+- **Learned from your mail.** Mail settings list each habit as “Remove: Mail from … usually needs
+  you.” Removing is one Sonner toast with a ten-second Undo.
+- **Asked first.** When three senders at one company share the “doesn't need you” habit, Mail
+  settings ask once: “Mail from anyone at shop.example usually doesn't need you.” with **Yes, use
+  this rule** and **No**. Only a yes applies it, and either answer has Undo. Shared mail domains
+  such as gmail.com are never suggested.
+- **Not this kind.** On a decision card, the left-swipe menu's **Not this kind** dismisses the card
+  and keeps that kind of decision from that sender out. The toast says where to change it: Mail
+  settings, Learned preferences.
+- Learning never sends mail or changes anything at the provider, and calls no model.
+
 ### Recurring Manage Mail
 
 The owner shares setup instructions with their external agent. Codex registers its actual routine ID,

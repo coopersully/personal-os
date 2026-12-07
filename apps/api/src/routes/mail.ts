@@ -1,6 +1,7 @@
 import type { Database } from "@personal-os/database";
 import {
   activateMailRuleInputSchema,
+  answerMailLearningInputSchema,
   bulkUpdateMailInputSchema,
   createMailDraftInputSchema,
   createMailRuleInputSchema,
@@ -272,6 +273,18 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
     context.header("Cache-Control", "no-store");
     return context.json({ summary: await mail.ruleSummary(context.get("principal").userId) });
   });
+  app.get("/v1/mail/learning", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ learning: await mail.learning.state(context.get("principal").userId) });
+  });
+  app.post("/v1/mail/learning/answer", requireScope("mail:write"), async (context) =>
+    context.json({
+      learning: await mail.learning.answer(
+        context.get("principal").userId,
+        await parseBody(context, answerMailLearningInputSchema),
+      ),
+    }),
+  );
   app.get("/v1/mail/senders/screening", requireScope("mail:read"), async (context) => {
     context.header("Cache-Control", "no-store");
     return context.json({ screening: await mail.senderScreening(context.get("principal").userId) });

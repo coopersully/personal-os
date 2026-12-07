@@ -34,6 +34,11 @@ const ids = z
   .array(z.uuid())
   .max(100)
   .refine((values) => new Set(values).size === values.length, "Choose each item once.");
+/** Up to four Finance categories the glance shows; null follows the largest flexible budgets. */
+export const financeGlanceCategoryIdsPreferenceSchema = z
+  .array(z.uuid())
+  .max(4)
+  .refine((values) => new Set(values).size === values.length, "Choose each item once.");
 const common = { includeArchivedInSearch: z.boolean().default(true) };
 export const workspacePreferenceSchemas = {
   calendar: z
@@ -92,6 +97,7 @@ export const workspacePreferenceSchemas = {
       spendAccountIds: ids.nullable().default(null),
       cashAccountIds: ids.nullable().default(null),
       investmentAccountIds: ids.nullable().default(null),
+      financeGlanceCategoryIds: financeGlanceCategoryIdsPreferenceSchema.nullable().default(null),
     })
     .strict(),
 };

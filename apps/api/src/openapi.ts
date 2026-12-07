@@ -17,6 +17,7 @@ import {
   financeConversationMessageSchema,
   financeDecisionDeclineSchema,
   financeEvidenceRefreshSchema,
+  financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
   financeOpeningPositionSchema,
@@ -242,6 +243,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
         SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
         }),
@@ -510,6 +512,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: workspaceOperation(
           "Canonical maintained-period attention and readiness",
           "FinanceAttention",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/glance": {
+        get: workspaceOperation(
+          "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list",
+          "FinanceGlance",
           ["finances:read"],
         ),
       },

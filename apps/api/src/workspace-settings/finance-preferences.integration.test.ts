@@ -109,6 +109,8 @@ describe.sequential("Finance preferences and migration-time access", () => {
       VALUES (${owner(5)},'plaid','legacy-provider-only','{}'::jsonb)`);
     seededIds = [legacyId, ...additional.map((row) => row.id)];
     await migrateDatabase(database.db, migrations);
+    // Adopt the archived ledger and apply active migrations so the current schema's columns exist.
+    await migrateDatabase(database.db, resolve("packages/database/migrations"));
     settings = createWorkspaceSettingsService(database.db);
   }, 120_000);
 

@@ -1,5 +1,23 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
+
+The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer
+for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's
+`getFinanceGlance` and the read-only MCP tool `get_finance_glance`. It returns a verdict (okay,
+heads up, can't tell, not set up) with one plain reason, left to spend until payday, up to four
+flexible budget categories, the next confirmed bill, open Finance decisions and one goal. The
+left-to-spend verdict is now one shared projection (`projectFinanceLeftToSpend`) used by guided
+setup and the glance. A bank needing sign-in again or an unfinished first sync returns can't tell
+with no amount. Budget status can now count pending charges on request; the glance asks for it,
+the budget status screen does not. Migration 0183 adds `finance_glance_verdicts`, which records
+each verdict change on read, and the `financeGlanceCategoryIds` Finance setting (up to four of the
+person's own flexible categories, settable only through the existing settings update).
+
+- Verified with domain unit tests, a PostgreSQL integration test of the service and settings
+  validation, route, API client and MCP tests. No widget, Siri intent, settings screen or refresh
+  push exists yet, and nothing has run in production.
+
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 
 [NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median

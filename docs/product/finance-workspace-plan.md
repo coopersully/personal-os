@@ -279,6 +279,48 @@ or jurisdiction-sensitive advice requires separately researched applicability an
 promise. Correcting source evidence recomputes current projections; an issued review remains an
 immutable snapshot with a superseding review when necessary.
 
+### F8 — Glance: "Am I okay?"
+
+**Target.** A person can tell whether they are okay without opening Finances. Widgets (Mac first,
+iPhone later) and Siri read one small server answer per person. The verdict leads, words come
+before numbers, and no number is made up. When nohmi can't tell, it says so and why; it never sends
+an old figure as if it were current. The glance carries no account numbers and no list of charges.
+
+The contract is `financeGlanceSchema` in `packages/domain/src/finance/glance.ts`, served by
+`GET /v1/finances/glance` (`finances:read`, `Cache-Control: no-store`), the API client's
+`getFinanceGlance` and the read-only MCP tool `get_finance_glance`:
+
+| Field | Meaning |
+| --- | --- |
+| `state`, `headline` | `okay` "You’re okay", `heads_up` "Heads up", `cant_tell` "Can’t tell yet" or `not_set_up` "Set up Finances" |
+| `reason`, `reasonCode` | One plain line and its code: `okay`, `short_before_payday`, `no_payday`, `no_balance`, `no_spending_account`, `mixed_currency`, `reconnect_needed`, `syncing`, `not_set_up` |
+| `leftToSpend` | Spending cash less bills before the next payday, until that date; null whenever the state is not `okay` or `heads_up` |
+| `categories` | Up to four flexible lines from the current month's approved budget; spent counts pending charges and subtracts refunds |
+| `nextBill` | The next confirmed bill or subscription and whether it is covered before payday (null when unknown) |
+| `openQuestions` | The Finance attention snapshot's active decisions waiting on the person |
+| `goal` | The highest-priority active Finance goal |
+| `computedAt`, `lastVerdictChange` | When it was computed and the last stored change of `state` |
+
+Rules:
+
+- Not set up means Finance onboarding is unfinished and no bank was ever connected.
+- Left to spend and the verdict reuse guided setup's shared projection
+  (`projectFinanceLeftToSpend`) and its spending-account rule. A non-negative estimate is okay;
+  a negative one is a heads up. Its unknown reasons become can't tell.
+- A planning account, or the bank connection it came through, that needs the person to sign in
+  again makes the glance can't tell ("Chase needs you to sign in again") with no amount. So does a
+  first sync with no current planning account.
+- Categories follow the person's `financeGlanceCategoryIds` Finance setting (up to four of their own
+  flexible categories) when set, otherwise the largest flexible budgets. Essential and financial
+  category groups and subscriptions are fixed lines and never appear. Without an approved budget
+  for the month the list is empty.
+- Each read stores the verdict in `finance_glance_verdicts`; a different state records the previous
+  state and the change time in the same transaction. A later widget refresh push will key off that
+  change; no push is sent yet.
+
+**Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
+a settings screen for the category choice and the refresh push are not built.
+
 ## 5. Architecture and failure behavior
 
 - `packages/domain`: validated shared contracts and money/lifecycle invariants.

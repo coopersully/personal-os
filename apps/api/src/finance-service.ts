@@ -2712,7 +2712,15 @@ export function createFinanceService({
     });
   }
 
-  async function budgetProjection(userId: string, month: string) {
+  /**
+   * Spent per budget line: expenses count, refunds and reversals subtract, card payments that
+   * settle observed card purchases do not count. Pending charges count only when asked for.
+   */
+  async function budgetProjection(
+    userId: string,
+    month: string,
+    { includePending = false }: { includePending?: boolean } = {},
+  ) {
     const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
     const [budgets, allocations, transactions] = await Promise.all([
       db
@@ -2776,14 +2784,14 @@ export function createFinanceService({
                 );
           if (
             personalAmount > 0 &&
-            budgetImpact(transaction, false, settled.has(transaction.id)) !== 0
+            budgetImpact(transaction, includePending, settled.has(transaction.id)) !== 0
           )
             transactionIds.add(transaction.id);
           return (
             sum +
-            (budgetImpact(transaction, false, settled.has(transaction.id)) < 0
+            (budgetImpact(transaction, includePending, settled.has(transaction.id)) < 0
               ? -personalAmount
-              : budgetImpact(transaction, false, settled.has(transaction.id)) > 0
+              : budgetImpact(transaction, includePending, settled.has(transaction.id)) > 0
                 ? personalAmount
                 : 0)
           );
@@ -2794,7 +2802,7 @@ export function createFinanceService({
             !allocationTransactionIds.has(transaction.id) && transaction.category === item.category,
         )
         .reduce((sum, transaction) => {
-          const impact = budgetImpact(transaction, false, settled.has(transaction.id));
+          const impact = budgetImpact(transaction, includePending, settled.has(transaction.id));
           if (impact !== 0) transactionIds.add(transaction.id);
           return sum + impact;
         }, 0);
@@ -6626,8 +6634,12 @@ export function createFinanceService({
     ) {
       return merchants.mergeMerchants(input, context, executor);
     },
-    async getBudgetStatus(userId: string, month = now().toISOString().slice(0, 7)) {
-      return (await budgetProjection(userId, month)).map(
+    async getBudgetStatus(
+      userId: string,
+      month = now().toISOString().slice(0, 7),
+      options: { includePending?: boolean } = {},
+    ) {
+      return (await budgetProjection(userId, month, options)).map(
         ({ transactionIds: _ids, ...status }) => status,
       );
     },

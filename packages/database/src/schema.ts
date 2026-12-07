@@ -6144,6 +6144,8 @@ export const financesWorkspaceSettings = pgTable(
     spendAccountIds: uuid("spend_account_ids").array(),
     cashAccountIds: uuid("cash_account_ids").array(),
     investmentAccountIds: uuid("investment_account_ids").array(),
+    /** The glance's chosen budget categories; null follows the largest flexible budgets. */
+    financeGlanceCategoryIds: uuid("finance_glance_category_ids").array(),
     financeTransactionView: text("finance_transaction_view").notNull().default("table"),
     financeTransactionGroup: text("finance_transaction_group").notNull().default("none"),
     financeManualVisibility: text("finance_manual_visibility").notNull().default("auto"),
@@ -6190,6 +6192,36 @@ export const financesWorkspaceSettings = pgTable(
     check(
       "finances_transaction_group_check",
       sql`${table.financeTransactionGroup} IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')`,
+    ),
+    check(
+      "finances_glance_category_ids_check",
+      sql`${table.financeGlanceCategoryIds} IS NULL OR cardinality(${table.financeGlanceCategoryIds}) <= 4`,
+    ),
+  ],
+);
+
+/**
+ * The last Finances glance verdict per person. A read that finds a different state records the
+ * change here in the same transaction; a later widget refresh push keys off it.
+ */
+export const financeGlanceVerdicts = pgTable(
+  "finance_glance_verdicts",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"okay" | "heads_up" | "cant_tell" | "not_set_up">().notNull(),
+    previousState: text("previous_state").$type<"okay" | "heads_up" | "cant_tell" | "not_set_up">(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "finance_glance_verdicts_state_check",
+      sql`${table.state} IN ('okay', 'heads_up', 'cant_tell', 'not_set_up')`,
+    ),
+    check(
+      "finance_glance_verdicts_previous_state_check",
+      sql`${table.previousState} IS NULL OR (${table.previousState} IN ('okay', 'heads_up', 'cant_tell', 'not_set_up') AND ${table.previousState} <> ${table.state})`,
     ),
   ],
 );

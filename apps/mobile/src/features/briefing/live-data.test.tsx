@@ -245,7 +245,9 @@ it("reopens a checked task and completes a reminder in place, each with Undo", a
   await waitFor(() =>
     expect(h.api.completeTask).toHaveBeenCalledWith(taskId, { expectedRevision: 4 }),
   );
-  await waitFor(() => expect(h.toast.success).toHaveBeenLastCalledWith("Action undone", { id: "toast-1" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenLastCalledWith("Action undone", { id: "toast-1" }),
+  );
 
   fireEvent.click(screen.getByText("Check reminder"));
   await waitFor(() =>

@@ -93,8 +93,7 @@ export function useTodayData() {
   // deduplicated, retryable Sonner error; recovery dismisses it silently.
   const feedbackId = `today-glance-${owner}`;
   const shown = useRef(false);
-  const failed =
-    glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
+  const failed = glance.isError && !!glance.data && glance.errorUpdatedAt !== pullFailure.current;
   useEffect(() => {
     if (failed && !shown.current) {
       shown.current = true;

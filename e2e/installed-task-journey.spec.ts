@@ -48,8 +48,11 @@ function todayRow(page: Page, title: string) {
     ? page.getByRole("button", { name: `Open ${title}`, exact: true })
     : page
         .locator(".expo-workspace-content")
-        .getByRole("button", { name: `Open task: ${title}`, exact: true });
+        .getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}(, |$)`) });
 }
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The Expo briefing's one-line verdict, whichever state the account is in. */
+const verdict = /things? needs? you|You're clear|Last checked|Not checked yet|Set up a workspace/;
 
 test("Today → task → complete → return records one completion seen by a second session", async ({
   page,
@@ -121,9 +124,7 @@ test("Today → task → complete → return records one completion seen by a se
     const reread = await assertSingleCompletion(reader(peer), before);
     expect(reread.task).toEqual(final.task);
     await expect(
-      peer.getByRole(renderer === "vite" ? "heading" : "button", {
-        name: renderer === "vite" ? "up next" : "Refresh Today",
-      }),
+      peer.getByRole("heading", { name: renderer === "vite" ? "up next" : verdict }),
     ).toBeVisible({ timeout: 30_000 });
     await expect(todayRow(peer, title)).toHaveCount(0);
   } finally {

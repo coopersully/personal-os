@@ -125,9 +125,7 @@ it("reconciles a lost completion acknowledgement to one terminal toast and a per
     lifecycle: "completed",
     revision: 4,
   });
-  expect(queryClient.getQueryState(["today", "user-a", "glance"])?.isInvalidated).toBe(
-    true,
-  );
+  expect(queryClient.getQueryState(["today", "user-a", "glance"])?.isInvalidated).toBe(true);
 
   // A second session with its own cache rereads the same persisted completion.
   const secondCache = new QueryClient({ defaultOptions: { queries: { retry: false } } });

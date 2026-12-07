@@ -322,7 +322,7 @@ function Coverage({ glance, data }: { glance: TodayGlance; data: Data }) {
               ? { label: `Retry ${name}`, run: () => void data.retrySource(source.workspace) }
               : null;
         const text = (
-          <Text style={{ color: t.secondary, fontSize: 12 }}>
+          <Text key="line" style={{ color: t.secondary, fontSize: 12 }}>
             {name} · {sourceLine(source, glance.timeZone)}
           </Text>
         );

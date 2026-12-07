@@ -82,10 +82,13 @@ export function TodayRitualCard() {
       } else
         toast.error("This check-in changed", { id, description: "Open it again to continue." });
     } catch (error) {
-      toast.error(kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in", {
-        id,
-        description: errorMessage(error),
-      });
+      toast.error(
+        kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in",
+        {
+          id,
+          description: errorMessage(error),
+        },
+      );
     } finally {
       setBusy(false);
     }

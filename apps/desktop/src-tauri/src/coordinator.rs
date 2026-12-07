@@ -155,7 +155,9 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
         Value::Null => Value::Null,
         next => {
             let mut value = occurrence(&next["occurrence"])?;
-            value["joinUrl"] = next["joinUrl"].as_str().map_or(Value::Null, |url| json!(url));
+            value["joinUrl"] = next["joinUrl"]
+                .as_str()
+                .map_or(Value::Null, |url| json!(url));
             value
         }
     };
@@ -328,11 +330,15 @@ pub async fn run(app: tauri::AppHandle) {
             // A failed or malformed read leaves the widget without a calendar answer, which it
             // shows as unavailable rather than as an empty day.
             let calendar_today = if settings.widget_workspaces.iter().any(|w| w == "calendar") {
-                get(&app, &settings.server_url, "/v1/calendars/today?privacy=redacted")
-                    .await
-                    .ok()
-                    .as_ref()
-                    .and_then(calendar_now)
+                get(
+                    &app,
+                    &settings.server_url,
+                    "/v1/calendars/today?privacy=redacted",
+                )
+                .await
+                .ok()
+                .as_ref()
+                .and_then(calendar_now)
             } else {
                 None
             };
@@ -350,8 +356,15 @@ pub async fn run(app: tauri::AppHandle) {
                 return Err("Account changed".into());
             }
             crate::native::call(&app, json!({"op":"snapshot","snapshot":value})).await?;
+            crate::menu_bar::save(
+                &settings.server_url,
+                account,
+                value.get("calendarToday").filter(|v| !v.is_null()),
+                false,
+            );
             last = Some(value);
             drop(publication);
+            crate::menu_bar::refresh(&app).await;
             if settings.notifications.enabled && settings.notifications.mail {
                 let result = poll_mail(&app, &settings.server_url, account, generation).await;
                 let _transition = state.settings.lock().await;
@@ -386,8 +399,15 @@ pub async fn run(app: tauri::AppHandle) {
                     value["stale"] = json!(true);
                     let _ =
                         crate::native::call(&app, json!({"op":"snapshot","snapshot":value})).await;
+                    crate::menu_bar::save(
+                        &publication.server_url,
+                        value["accountId"].as_str().unwrap_or(""),
+                        value.get("calendarToday").filter(|v| !v.is_null()),
+                        true,
+                    );
                 } else {
                     last = None;
+                    crate::menu_bar::save("", "", None, false);
                 }
             }
             delay = (delay * 2).clamp(15, 300);
@@ -509,9 +529,7 @@ mod tests {
     }
     #[test]
     fn calendar_now_keeps_the_apis_answer_and_drops_everything_else() {
-        let occurrence = |id: &str, title: &str, starts: &str, ends: &str| {
-            json!({"event":{"id":id,"title":title,"attendees":[{"email":"a@example.com"}],"description":"secret"},"startsAt":starts,"endsAt":ends,"repeating":false})
-        };
+        let occurrence = |id: &str, title: &str, starts: &str, ends: &str| json!({"event":{"id":id,"title":title,"attendees":[{"email":"a@example.com"}],"description":"secret"},"startsAt":starts,"endsAt":ends,"repeating":false});
         let response = json!({"today":{
             "generatedAt":"2026-12-07T15:00:00Z","timeZone":"America/New_York","date":"2026-12-07",
             "next":{"occurrence":occurrence("standup","Busy","2026-12-07T15:30:00Z","2026-12-07T16:00:00Z"),"startsInMinutes":30,"joinUrl":"https://meet.example.com/x"},
@@ -529,7 +547,10 @@ mod tests {
         assert_eq!(value["happeningNow"][0]["title"], "Focus");
         assert_eq!(value["later"][0]["endsAt"], "2026-12-07T20:00:00Z");
         assert_eq!(value["freeBlocks"][0]["minutes"], 180);
-        assert_eq!(value["meals"][0], json!({"meal":"lunch","endsAt":"2026-12-07T19:00:00Z","hasRoom":false}));
+        assert_eq!(
+            value["meals"][0],
+            json!({"meal":"lunch","endsAt":"2026-12-07T19:00:00Z","hasRoom":false})
+        );
         assert!(value["overload"].is_null());
         let text = value.to_string();
         assert!(!text.contains("secret") && !text.contains("a@example.com"));

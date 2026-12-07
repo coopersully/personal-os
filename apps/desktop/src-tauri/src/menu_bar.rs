@@ -1,0 +1,346 @@
+//! The next event in the menu bar (NOH-187): a short title beside the tray icon and today's
+//! remaining events at the top of the tray menu. It reads the calendar today answer the
+//! coordinator saves for widgets (redacted, so private events are "Busy") and only picks what is
+//! current; next, free time and the checks stay the API's.
+use crate::desktop::DesktopState;
+use chrono::{DateTime, TimeZone, Utc};
+use serde_json::{json, Value};
+use std::sync::Mutex;
+use tauri::Manager;
+
+pub const TRAY_ID: &str = "nohmi";
+/// Today's remaining events listed after the next one.
+const LATER_LIMIT: usize = 4;
+/// Characters of an event title shown beside the icon.
+const TITLE_LIMIT: usize = 20;
+/// Data older than this is marked as possibly outdated, as the widgets do.
+const STALE_AFTER_MINUTES: i64 = 15;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    pub title: String,
+    pub starts_at: DateTime<Utc>,
+    pub ends_at: DateTime<Utc>,
+    pub join_url: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    /// An event in progress.
+    Now(Event),
+    Next(Event),
+    Join(Event),
+    Later(Event),
+    Outdated,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Model {
+    /// Beside the icon, e.g. "dentist · 40m"; none when nothing is next today.
+    pub title: Option<String>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone)]
+struct Saved {
+    server_url: String,
+    account_id: String,
+    calendar_today: Value,
+    stale: bool,
+}
+static SAVED: Mutex<Option<Saved>> = Mutex::new(None);
+/// The last model shown, so an unchanged minute does not rebuild an open menu.
+static SHOWN: Mutex<Option<Model>> = Mutex::new(None);
+/// The link behind the menu's "join" item.
+static JOIN_URL: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_join_url(url: Option<&str>) {
+    *JOIN_URL.lock().unwrap() = url.map(str::to_string);
+}
+pub fn join_url() -> Option<String> {
+    JOIN_URL.lock().unwrap().clone()
+}
+
+fn time(raw: &Value) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(raw.as_str()?)
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+fn event(value: &Value) -> Option<Event> {
+    Some(Event {
+        title: value["title"].as_str()?.to_string(),
+        starts_at: time(&value["startsAt"])?,
+        ends_at: time(&value["endsAt"])?,
+        join_url: value["joinUrl"]
+            .as_str()
+            .filter(|url| safe_join_url(url))
+            .map(str::to_string),
+    })
+}
+
+fn safe_join_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+    })
+}
+
+/// "40m", "1h 5m", "2h". Rounds up so an event never reads as starting sooner than it does.
+pub fn countdown(now: DateTime<Utc>, start: DateTime<Utc>) -> String {
+    let seconds = (start - now).num_seconds().max(0);
+    let minutes = ((seconds + 59) / 60).max(1);
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
+fn short(title: &str) -> String {
+    let title = title.trim();
+    if title.chars().count() <= TITLE_LIMIT {
+        return title.to_string();
+    }
+    let cut: String = title.chars().take(TITLE_LIMIT - 1).collect();
+    // End on a whole word when the cut lands inside one.
+    let cut = match (title.chars().nth(TITLE_LIMIT - 1), cut.rfind(' ')) {
+        (Some(c), Some(space)) if !c.is_whitespace() => cut[..space].to_string(),
+        _ => cut,
+    };
+    format!("{}…", cut.trim_end())
+}
+
+/// What the menu bar shows at `now` for the saved calendar today answer.
+pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
+    let mut events: Vec<Event> = Vec::new();
+    let next = &calendar_today["next"];
+    let candidates = calendar_today["happeningNow"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .chain((!next.is_null()).then_some(next))
+        .chain(calendar_today["later"].as_array().into_iter().flatten());
+    for value in candidates {
+        if let Some(e) = event(value) {
+            if !events
+                .iter()
+                .any(|x| x.title == e.title && x.starts_at == e.starts_at)
+            {
+                events.push(e);
+            }
+        }
+    }
+    events.sort_by_key(|e| e.starts_at);
+    let current: Vec<&Event> = events
+        .iter()
+        .filter(|e| e.starts_at <= now && e.ends_at > now)
+        .collect();
+    let mut upcoming = events.iter().filter(|e| e.starts_at > now);
+    let first = upcoming.next();
+    let mut rows = Vec::new();
+    if let Some(e) = current.last() {
+        rows.push(Row::Now((*e).clone()));
+    }
+    if let Some(e) = first {
+        rows.push(Row::Next(e.clone()));
+    }
+    // A call that has just started is the one to join; otherwise the next one.
+    let join = current
+        .iter()
+        .rev()
+        .copied()
+        .chain(first)
+        .find(|e| e.join_url.is_some());
+    if let Some(e) = join {
+        rows.push(Row::Join(e.clone()));
+    }
+    rows.extend(upcoming.take(LATER_LIMIT).cloned().map(Row::Later));
+    if stale && !rows.is_empty() {
+        rows.push(Row::Outdated);
+    }
+    Model {
+        title: first.map(|e| format!("{} · {}", short(&e.title), countdown(now, e.starts_at))),
+        rows,
+    }
+}
+
+/// The menu text for a row, with times in `zone`.
+pub fn label<Z: TimeZone>(row: &Row, zone: &Z) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let at = |d: &DateTime<Utc>| d.with_timezone(zone).format("%-I:%M %p").to_string();
+    match row {
+        Row::Now(e) => format!("now · {} · until {}", e.title, at(&e.ends_at)),
+        Row::Next(e) | Row::Later(e) => format!("{} · {}", at(&e.starts_at), e.title),
+        Row::Join(e) => format!("join {}", e.title),
+        Row::Outdated => "may be outdated".into(),
+    }
+}
+
+/// Saves the answer the coordinator just published for this account, or forgets it.
+pub fn save(server_url: &str, account_id: &str, calendar_today: Option<&Value>, stale: bool) {
+    *SAVED.lock().unwrap() = calendar_today.map(|value| Saved {
+        server_url: server_url.into(),
+        account_id: account_id.into(),
+        calendar_today: value.clone(),
+        stale,
+    });
+}
+
+pub fn menu_id_is_calendar(id: &str) -> bool {
+    id.starts_with("calendar-")
+}
+
+/// Rebuilds the title and menu when what they show has changed.
+pub async fn refresh(app: &tauri::AppHandle) {
+    let state = app.state::<DesktopState>();
+    let server = state.settings.lock().await.server_url.clone();
+    let account = state.account_id.lock().await.clone();
+    let saved = SAVED.lock().unwrap().clone();
+    let now = Utc::now();
+    let model = match (saved, account) {
+        (Some(s), Some(account)) if s.server_url == server && s.account_id == account => {
+            let old = time(&s.calendar_today["generatedAt"])
+                .is_none_or(|at| (now - at).num_minutes() >= STALE_AFTER_MINUTES);
+            model(&s.calendar_today, now, s.stale || old)
+        }
+        // Signed out, another account or no answer: nothing beside the icon.
+        _ => Model::default(),
+    };
+    {
+        let mut shown = SHOWN.lock().unwrap();
+        if shown.as_ref() == Some(&model) {
+            return;
+        }
+        *shown = Some(model.clone());
+    }
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let _ = tray.set_title(model.title.as_deref());
+    if let Ok(menu) = crate::lifecycle::tray_menu(app, &model.rows) {
+        let _ = tray.set_menu(Some(menu));
+    }
+}
+
+/// Keeps the countdown current: one refresh just after each minute turns.
+pub async fn run(app: tauri::AppHandle) {
+    loop {
+        refresh(&app).await;
+        let into_minute = Utc::now().timestamp() % 60;
+        tokio::time::sleep(std::time::Duration::from_secs((61 - into_minute) as u64)).await;
+    }
+}
+
+/// The join action for a row, checked again by `lifecycle::action` against the signed-in account.
+pub fn join_action(url: &str, server_url: &str, account_id: Option<&str>) -> Value {
+    json!({"action":"join","url":url,"serverUrl":server_url,"accountId":account_id})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn at(hm: &str) -> DateTime<Utc> {
+        time(&json!(format!("2026-12-07T{hm}:00Z"))).unwrap()
+    }
+    fn occurrence(title: &str, start: &str, end: &str) -> Value {
+        json!({"id":title,"title":title,"startsAt":format!("2026-12-07T{start}:00Z"),"endsAt":format!("2026-12-07T{end}:00Z")})
+    }
+    fn today() -> Value {
+        let mut next = occurrence("standup", "15:30", "16:00");
+        next["joinUrl"] = json!("https://meet.example.com/x");
+        json!({
+            "generatedAt":"2026-12-07T15:00:00Z","next":next,
+            "happeningNow":[occurrence("focus","14:30","15:15")],
+            "later":[occurrence("dentist","17:00","18:00"),occurrence("Busy","19:00","19:30"),
+                     occurrence("a","20:00","20:15"),occurrence("b","20:30","20:45"),
+                     occurrence("c","21:00","21:15"),occurrence("d","21:30","21:45")],
+        })
+    }
+
+    #[test]
+    fn countdown_is_short_and_rounds_up() {
+        assert_eq!(countdown(at("15:00"), at("15:40")), "40m");
+        assert_eq!(
+            countdown(at("15:00"), at("15:40") - chrono::Duration::seconds(30)),
+            "40m"
+        );
+        assert_eq!(countdown(at("15:00"), at("16:05")), "1h 5m");
+        assert_eq!(countdown(at("15:00"), at("17:00")), "2h");
+        assert_eq!(
+            countdown(at("15:00"), at("15:00") + chrono::Duration::seconds(5)),
+            "1m"
+        );
+    }
+
+    #[test]
+    fn title_and_menu_follow_the_apis_answer() {
+        let m = model(&today(), at("15:00"), false);
+        assert_eq!(m.title.as_deref(), Some("standup · 30m"));
+        let labels: Vec<_> = m.rows.iter().map(|r| label(r, &Utc)).collect();
+        assert_eq!(
+            labels,
+            [
+                "now · focus · until 3:15 PM",
+                "3:30 PM · standup",
+                "join standup",
+                "5:00 PM · dentist",
+                "7:00 PM · Busy",
+                "8:00 PM · a",
+                "8:30 PM · b",
+            ]
+        );
+    }
+
+    #[test]
+    fn moves_on_without_new_data_and_keeps_join_while_the_call_runs() {
+        let m = model(&today(), at("15:35"), false);
+        assert_eq!(m.title.as_deref(), Some("dentist · 1h 25m"));
+        assert!(matches!(&m.rows[0], Row::Now(e) if e.title == "standup"));
+        assert!(matches!(&m.rows[2], Row::Join(e) if e.title == "standup"));
+    }
+
+    #[test]
+    fn nothing_beside_the_icon_when_the_day_is_done() {
+        let m = model(&today(), at("22:00"), false);
+        assert_eq!(m, Model::default());
+        let empty = json!({"next":null,"happeningNow":[],"later":[]});
+        assert_eq!(model(&empty, at("15:00"), true), Model::default());
+    }
+
+    #[test]
+    fn long_titles_are_cut_and_unsafe_links_dropped() {
+        let mut value = today();
+        value["next"]["title"] = json!("quarterly planning with the whole team");
+        value["next"]["joinUrl"] = json!("http://meet.example.com/x");
+        let m = model(&value, at("15:20"), true);
+        assert_eq!(m.title.as_deref(), Some("quarterly planning… · 10m"));
+        assert!(!m.rows.iter().any(|r| matches!(r, Row::Join(_))));
+        assert_eq!(m.rows.last(), Some(&Row::Outdated));
+    }
+
+    #[test]
+    fn saved_answers_belong_to_one_account() {
+        save("https://api.test", "user", Some(&today()), false);
+        assert_eq!(
+            SAVED.lock().unwrap().as_ref().map(|s| s.account_id.clone()),
+            Some("user".into())
+        );
+        save("https://api.test", "user", None, false);
+        assert!(SAVED.lock().unwrap().is_none());
+        assert!(menu_id_is_calendar("calendar-join"));
+        assert!(!menu_id_is_calendar("open"));
+        assert_eq!(
+            join_action(
+                "https://meet.example.com/x",
+                "https://api.test",
+                Some("user")
+            )["action"],
+            "join"
+        );
+    }
+}

@@ -1,0 +1,257 @@
+import { z } from "zod";
+import { idSchema, isoDateTimeSchema } from "../common.js";
+
+/**
+ * Accounts nohmi finds in connected Mail that aren't linked through Plaid yet. Only the bank, the
+ * kind of account, its last four digits and a reference to the email are kept; never the message.
+ */
+export const financeMailAccountKindSchema = z.enum([
+  "credit_card",
+  "checking",
+  "savings",
+  "loan",
+  "investment",
+  "account",
+]);
+export type FinanceMailAccountKind = z.infer<typeof financeMailAccountKindSchema>;
+
+export const financeMailAccountAnswerSchema = z.enum(["connected", "not_mine", "closed"]);
+export type FinanceMailAccountAnswer = z.infer<typeof financeMailAccountAnswerSchema>;
+
+export const financeMailAccountFindSchema = z
+  .object({
+    id: idSchema,
+    revision: z.number().int().positive(),
+    institution: z.string().min(1).max(120),
+    kind: financeMailAccountKindSchema,
+    last4: z
+      .string()
+      .regex(/^\d{4}$/)
+      .nullable(),
+    /** The sender's address, so the person can recognise the email. */
+    sender: z.string().max(320),
+    receivedAt: isoDateTimeSchema,
+    mailAccountId: idSchema,
+    answer: financeMailAccountAnswerSchema.nullable(),
+  })
+  .strict();
+export type FinanceMailAccountFind = z.infer<typeof financeMailAccountFindSchema>;
+
+export const financeMailAccountsSchema = z
+  .object({
+    /** False when no mailbox is connected; setup then skips the page. */
+    mailConnected: z.boolean(),
+    /** Finds still waiting for an answer, newest first. */
+    finds: z.array(financeMailAccountFindSchema),
+  })
+  .strict();
+export type FinanceMailAccounts = z.infer<typeof financeMailAccountsSchema>;
+
+export const answerFinanceMailAccountInputSchema = z
+  .object({
+    revision: z.number().int().positive(),
+    /** `null` takes an answer back, for Undo. */
+    answer: financeMailAccountAnswerSchema.nullable(),
+  })
+  .strict();
+export type AnswerFinanceMailAccountInput = z.infer<typeof answerFinanceMailAccountInputSchema>;
+
+export const answerFinanceMailAccountResultSchema = z
+  .object({ find: financeMailAccountFindSchema })
+  .strict();
+
+/* ---------- reading an email ---------- */
+
+type Institution = { key: string; name: string; domains: readonly string[]; names: RegExp };
+
+/**
+ * Banks and card issuers nohmi recognises. A sender or a name in the subject must match one;
+ * mail from anyone else is never read as an account, so nothing is guessed.
+ */
+export const financeMailInstitutions: readonly Institution[] = [
+  { key: "chase", name: "Chase", domains: ["chase.com"], names: /\bchase\b/i },
+  {
+    key: "bank_of_america",
+    name: "Bank of America",
+    domains: ["bankofamerica.com", "bofa.com"],
+    names: /\bbank of america\b/i,
+  },
+  {
+    key: "wells_fargo",
+    name: "Wells Fargo",
+    domains: ["wellsfargo.com"],
+    names: /\bwells fargo\b/i,
+  },
+  { key: "citi", name: "Citi", domains: ["citi.com", "citibank.com"], names: /\bciti(bank)?\b/i },
+  {
+    key: "capital_one",
+    name: "Capital One",
+    domains: ["capitalone.com"],
+    names: /\bcapital one\b/i,
+  },
+  {
+    key: "american_express",
+    name: "American Express",
+    domains: ["americanexpress.com", "aexp.com"],
+    names: /\b(american express|amex)\b/i,
+  },
+  { key: "discover", name: "Discover", domains: ["discover.com"], names: /\bdiscover\b/i },
+  { key: "us_bank", name: "U.S. Bank", domains: ["usbank.com"], names: /\bu\.?s\.? bank\b/i },
+  { key: "pnc", name: "PNC", domains: ["pnc.com"], names: /\bpnc\b/i },
+  { key: "ally", name: "Ally", domains: ["ally.com"], names: /\bally (bank|financial)\b/i },
+  { key: "schwab", name: "Charles Schwab", domains: ["schwab.com"], names: /\bschwab\b/i },
+  { key: "fidelity", name: "Fidelity", domains: ["fidelity.com"], names: /\bfidelity\b/i },
+  { key: "vanguard", name: "Vanguard", domains: ["vanguard.com"], names: /\bvanguard\b/i },
+  {
+    key: "synchrony",
+    name: "Synchrony",
+    domains: ["synchrony.com", "syf.com"],
+    names: /\bsynchrony\b/i,
+  },
+  {
+    key: "barclays",
+    name: "Barclays",
+    domains: ["barclays.com", "barclaysus.com"],
+    names: /\bbarclays\b/i,
+  },
+  {
+    key: "marcus",
+    name: "Marcus by Goldman Sachs",
+    domains: ["marcus.com"],
+    names: /\bmarcus by goldman sachs\b/i,
+  },
+  { key: "apple_card", name: "Apple Card", domains: ["applecard.apple"], names: /\bapple card\b/i },
+  { key: "sofi", name: "SoFi", domains: ["sofi.com", "sofi.org"], names: /\bsofi\b/i },
+  { key: "chime", name: "Chime", domains: ["chime.com"], names: /\bchime\b/i },
+  { key: "td_bank", name: "TD Bank", domains: ["td.com", "tdbank.com"], names: /\btd bank\b/i },
+  { key: "truist", name: "Truist", domains: ["truist.com"], names: /\btruist\b/i },
+  {
+    key: "navy_federal",
+    name: "Navy Federal",
+    domains: ["navyfederal.org"],
+    names: /\bnavy federal\b/i,
+  },
+  { key: "usaa", name: "USAA", domains: ["usaa.com"], names: /\busaa\b/i },
+  { key: "citizens", name: "Citizens", domains: ["citizensbank.com"], names: /\bcitizens bank\b/i },
+  {
+    key: "amazon_store_card",
+    name: "Amazon Store Card",
+    domains: [],
+    names: /\bamazon store card\b/i,
+  },
+];
+
+const statementOrAlert =
+  /\b(statement|account alert|transaction alert|payment (is )?due|minimum payment|payment (was )?received|autopay|available balance|direct deposit|low balance|card ending|account ending)\b/i;
+const marketing =
+  /\b(pre-?approved|pre-?qualified|apply now|special offer|you'?re invited|limited[- ]time|earn \$?\d+ bonus|open an account)\b/i;
+
+/** The institution a sender's address belongs to, by its domain or a parent domain. */
+function bySender(from: string): Institution | null {
+  const address = /<([^>]+)>/.exec(from)?.[1] ?? from;
+  const domain = address.split("@")[1]?.trim().toLowerCase();
+  if (!domain) return null;
+  return (
+    financeMailInstitutions.find((row) =>
+      row.domains.some((known) => domain === known || domain.endsWith(`.${known}`)),
+    ) ?? null
+  );
+}
+
+/** The institution an account's own institution name refers to, if nohmi knows it. */
+export function financeMailInstitutionFor(name: string): string | null {
+  return financeMailInstitutions.find((row) => row.names.test(name))?.key ?? null;
+}
+
+const lastFourPatterns = [
+  /\b(?:ending(?: in)?|last (?:4|four)(?: digits)?(?: of)?(?: your)?(?: account| card)?(?: number)?)\s*(?:is|:|#|-)?\s*(?:[x*•.]+\s*)?(\d{4})\b/i,
+  /(?:[x*•]{2,}|\.{3,})\s*-?\s*(\d{4})\b/i,
+];
+
+function lastFour(text: string): string | null {
+  for (const pattern of lastFourPatterns) {
+    const match = pattern.exec(text);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function kindOf(text: string): FinanceMailAccountKind {
+  if (
+    /\b(credit card|card ending|card account|minimum payment|card ?member|statement balance)\b/i.test(
+      text,
+    )
+  )
+    return "credit_card";
+  if (/\bsavings\b/i.test(text)) return "savings";
+  if (/\bchecking\b/i.test(text)) return "checking";
+  if (/\b(loan|mortgage)\b/i.test(text)) return "loan";
+  if (/\b(brokerage|ira|401\(?k\)?|investment account)\b/i.test(text)) return "investment";
+  return "account";
+}
+
+/** Text with HTML tags and entities taken out, for mail that only has an HTML body. */
+function plain(text: string) {
+  return text
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&#?\w+;/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+export type FinanceMailAccountEvidence = {
+  institutionKey: string;
+  institution: string;
+  kind: FinanceMailAccountKind;
+  last4: string | null;
+};
+
+/**
+ * Reads one email for a bank or card account: the institution from the sender (or a known name in
+ * the subject), and the kind and last four digits from the statement or alert itself. Returns
+ * `null` for anything that isn't clearly a statement or alert from a known institution.
+ */
+export function findFinanceMailAccount(message: {
+  from: string;
+  subject: string;
+  text: string;
+}): FinanceMailAccountEvidence | null {
+  const subject = message.subject;
+  if (marketing.test(subject)) return null;
+  const body = plain(message.text).slice(0, 20_000);
+  const content = `${subject} ${body}`;
+  if (!statementOrAlert.test(content)) return null;
+  const institution =
+    bySender(message.from) ??
+    financeMailInstitutions.find((row) => row.names.test(subject)) ??
+    null;
+  if (!institution) return null;
+  return {
+    institutionKey: institution.key,
+    institution: institution.name,
+    kind: kindOf(content),
+    last4: lastFour(content),
+  };
+}
+
+/**
+ * True when a linked account already covers what the email shows: the same institution and, when
+ * both are known, the same last four digits.
+ */
+export function financeMailAccountIsLinked(
+  evidence: Pick<FinanceMailAccountEvidence, "institutionKey" | "last4">,
+  linked: readonly { institution: string; mask: string | null }[],
+): boolean {
+  const same = linked.filter(
+    (account) => financeMailInstitutionFor(account.institution) === evidence.institutionKey,
+  );
+  if (!same.length) return false;
+  // Without digits to compare, a linked account at the same bank is taken to be this one.
+  if (!evidence.last4 || same.every((account) => account.mask === null)) return true;
+  return same.some((account) => account.mask === evidence.last4);
+}
+
+/** The provider search nohmi runs: statements and alerts over the last year. */
+export const financeMailSearchQuery =
+  'newer_than:1y (statement OR "account alert" OR "payment due" OR "ending in" OR "minimum payment" OR "available balance") -category:promotions -category:social';

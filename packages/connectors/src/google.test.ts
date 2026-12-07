@@ -1568,3 +1568,74 @@ describe("Gmail resumable quota batches", () => {
     expect(fetched.filter((id) => id === "thread-0")).toHaveLength(2);
   });
 });
+
+describe("Gmail search", () => {
+  it("runs the query and reads each message's text, skipping one that's gone", async () => {
+    const body = (text: string) => Buffer.from(text).toString("base64url");
+    const fetch = queued(
+      response({
+        messages: [
+          { id: "m1", threadId: "t1" },
+          { id: "m2", threadId: "t2" },
+          { id: "m3", threadId: "t3" },
+        ],
+      }),
+      response({
+        id: "m1",
+        threadId: "t1",
+        internalDate: String(Date.parse("2026-07-01T12:00:00.000Z")),
+        payload: {
+          mimeType: "multipart/alternative",
+          headers: [
+            { name: "From", value: "Chase <alerts@chase.com>" },
+            { name: "Subject", value: "Your statement" },
+          ],
+          body: {},
+          parts: [
+            {
+              mimeType: "text/plain",
+              headers: [],
+              body: { data: body("Card ending in 4821") },
+              parts: [],
+            },
+          ],
+        },
+      }),
+      response({ error: { code: 404 } }, 404),
+      response({
+        id: "m3",
+        threadId: "t3",
+        payload: { mimeType: "text/plain", headers: [], body: {}, parts: [] },
+      }),
+    );
+    const result = await connector(fetch).searchMail?.(fresh, {
+      gmailQuery: "newer_than:1y statement",
+      since: now,
+      subjects: ["statement"],
+      limit: 3,
+    });
+    const listed = new URL(String(fetch.mock.calls[0]?.[0]));
+    expect(listed.pathname).toBe("/gmail/v1/users/me/messages");
+    expect(listed.searchParams.get("q")).toBe("newer_than:1y statement");
+    expect(listed.searchParams.get("maxResults")).toBe("3");
+    expect(String(fetch.mock.calls[1]?.[0])).toContain("/messages/m1?format=full");
+    expect(result?.value).toEqual([
+      {
+        remoteMessageId: "m1",
+        remoteThreadId: "t1",
+        from: "Chase <alerts@chase.com>",
+        subject: "Your statement",
+        receivedAt: "2026-07-01T12:00:00.000Z",
+        text: "Card ending in 4821",
+      },
+      {
+        remoteMessageId: "m3",
+        remoteThreadId: "t3",
+        from: "",
+        subject: "",
+        receivedAt: "1970-01-01T00:00:00.000Z",
+        text: "",
+      },
+    ]);
+  });
+});

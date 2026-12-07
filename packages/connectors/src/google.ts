@@ -7,6 +7,7 @@ import { providerFetch } from "./http.js";
 import {
   calendarAttachmentProjectionOverflow,
   isCalendarMimeType,
+  MAIL_SEARCH_TEXT_LIMIT,
   MAX_MAIL_CALENDAR_PARTS_PER_MESSAGE,
   MAX_MAIL_HTML_BYTES,
   MAX_MAIL_MIME_DEPTH,
@@ -18,6 +19,8 @@ import type {
   GoogleAuthorizationService,
   GoogleConnector,
   GoogleCredentials,
+  MailSearchMessage,
+  MailSearchQuery,
   MailSyncResult,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
@@ -427,6 +430,50 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         unreadCount: label.messagesUnread,
       })),
     };
+  }
+
+  const gmailSearchListSchema = z.object({
+    messages: z.array(z.object({ id: z.string(), threadId: z.string() })).default([]),
+  });
+  const gmailSearchMessageSchema = gmailMessageSchema.extend({ threadId: z.string() });
+  /** Runs a Gmail search and reads each message's text, newest first. Nothing is stored. */
+  async function searchMail(
+    credentials: GoogleCredentials,
+    query: MailSearchQuery,
+    operation?: ProviderOperationOptions,
+  ): Promise<CredentialResult<MailSearchMessage[]>> {
+    throwIfProviderOperationCancelled(operation);
+    const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+    url.searchParams.set("q", query.gmailQuery);
+    url.searchParams.set("maxResults", String(Math.min(query.limit, 100)));
+    const listed = await authenticatedRequest(credentials, url.toString(), {}, operation);
+    let current = listed.credentials;
+    const page = gmailSearchListSchema.parse(await parseResponse(listed.response));
+    const messages: MailSearchMessage[] = [];
+    for (const { id } of page.messages.slice(0, query.limit)) {
+      throwIfProviderOperationCancelled(operation);
+      const result = await authenticatedRequest(
+        current,
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`,
+        {},
+        operation,
+      );
+      current = result.credentials;
+      if (result.response.status === 404) {
+        await result.response.body?.cancel().catch(() => undefined);
+        continue;
+      }
+      const message = gmailSearchMessageSchema.parse(await parseResponse(result.response));
+      messages.push({
+        remoteMessageId: message.id,
+        remoteThreadId: message.threadId,
+        from: gmailHeader(message, "from"),
+        subject: gmailHeader(message, "subject"),
+        receivedAt: new Date(Number(message.internalDate ?? 0)).toISOString(),
+        text: gmailBodies(message.payload).bodyText.slice(0, MAIL_SEARCH_TEXT_LIMIT),
+      });
+    }
+    return { credentials: current, value: messages };
   }
 
   async function fetchMailThread(
@@ -877,6 +924,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       };
     },
 
+    searchMail,
     async syncMail(credentials, syncToken, operation) {
       throwIfProviderOperationCancelled(operation);
       let pending: GmailSyncCursor | undefined;

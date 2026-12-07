@@ -38,6 +38,7 @@ import {
   versionLines,
 } from "./setup-budget";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
+import { MailAccountsStep } from "./setup-mail-accounts";
 import {
   Choice,
   card,
@@ -60,6 +61,7 @@ type Step =
   | "connect"
   | "found"
   | `account:${string}`
+  | "mail"
   | "about"
   | "goals"
   | "keep"
@@ -123,6 +125,8 @@ export function FinanceSetupFlow() {
   const profile = useFinanceRead(["financial-profile"], (api) => api.getFinancialProfile());
   const payroll = useFinanceRead(["payroll-profile"], (api) => api.getFinanceProfile());
   const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
+  // Only whether Mail is connected; the page itself searches Mail when it opens.
+  const mail = useFinanceRead(["setup-mail-accounts"], (api) => api.getFinanceMailAccounts());
   const [step, setStep] = useState<Step | null>(null);
   /**
    * The accounts this visit walks through, fixed once they first load so confirming one doesn't
@@ -197,7 +201,8 @@ export function FinanceSetupFlow() {
   const draft = confirmed ?? draftQuery.data;
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
-  if (!draft || !onboarding.data || !accounts.data || !asks) {
+  // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
+  if (!draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
     const failed = draftQuery.isError || onboarding.isError || accounts.isError;
     return (
       <Page
@@ -230,6 +235,8 @@ export function FinanceSetupFlow() {
     ...(!synced.length && draft.source === "none" ? (["connect"] as const) : []),
     ...(walked.length ? (["found"] as const) : []),
     ...walked.map((account) => `account:${account.id}` as const),
+    // A failed read skips the page; setup never waits on Mail.
+    ...(mail.data?.mailConnected ? (["mail"] as const) : []),
     ...(asks.about ? (["about"] as const) : []),
     ...(asks.goals ? (["goals"] as const) : []),
     ...(asks.keep ? (["keep"] as const) : []),
@@ -434,6 +441,8 @@ export function FinanceSetupFlow() {
         />
       );
   }
+
+  if (active === "mail") return <MailAccountsStep common={common} next={() => go(1)} />;
 
   const reading = { months: draft.history.months, syncing: draft.source === "syncing" };
   if (active === "about")

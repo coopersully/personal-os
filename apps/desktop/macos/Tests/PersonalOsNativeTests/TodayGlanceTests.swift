@@ -1,0 +1,218 @@
+import XCTest
+
+@testable import PersonalOsNative
+
+final class TodayGlanceTests: XCTestCase {
+  let now = parseDate("2026-12-07T15:00:00Z")!
+
+  func payload(
+    version: Int = 1, kind: String = "needs_you", count: Int = 2,
+    lastCheckedAt: String = "\"2026-12-07T14:55:00Z\"", leaveBy: String = "null",
+    extra: String = "", generatedAt: String = "2026-12-07T14:58:00Z",
+    sources: String = """
+      [{"workspace":"tasks","coverage":"covered","checkedAt":"2026-12-07T14:55:00Z"},
+       {"workspace":"mail","coverage":"not_connected","checkedAt":null}]
+      """
+  ) -> Data {
+    Data(
+      """
+      {"version":\(version),\(extra)
+       "verdict":{"kind":"\(kind)","count":\(count),"lastCheckedAt":\(lastCheckedAt)},
+       "needsYou":[
+         {"id":"task:t1","workspace":"tasks","kind":"task","recordId":"t1","title":"Pay rent",
+          "context":"Overdue since Friday","urgency":"overdue","at":"2026-12-05T17:00:00Z",
+          "path":"/tasks?task=t1","action":"complete","reason":null,"futureField":{"x":1}},
+         {"id":"reminder:r1","workspace":"tasks","kind":"reminder","recordId":"r1",
+          "title":"Call Dana","context":null,"urgency":"due_today","at":null,
+          "path":"/tasks?reminder=r1","action":"complete","reason":null},
+         {"id":"mail:m1","workspace":"mail","kind":"mail_thread","recordId":"m1",
+          "title":"Lease renewal","context":"From Sam · waiting 2 days","urgency":"due_today",
+          "at":null,"path":"/mail?thread=m1","action":"open","reason":null}
+       ],
+       "checklist":[{"id":"task:c1","recordId":"c1","kind":"task","title":"Stretch","done":false,
+                     "path":"/tasks?task=c1"}],
+       "nextEvent":{"recordId":"e1","title":"Standup","startsAt":"2026-12-07T16:00:00Z",
+                    "endsAt":"2026-12-07T16:30:00Z","location":null,"leaveBy":\(leaveBy),
+                    "path":"/calendar?event=e1"},
+       "money":{"text":"$420 left to spend this month","path":"/finances"},
+       "handledCount":4,
+       "sources":\(sources),
+       "agentConnected":false,"timeZone":"America/New_York","generatedAt":"\(generatedAt)"}
+      """.utf8)
+  }
+
+  func glance(_ data: Data) throws -> TodayGlance { try XCTUnwrap(TodayGlance.decode(data)) }
+
+  func testDecodesVersionOneWithUnknownFieldsAndNullLeaveBy() throws {
+    let g = try glance(payload(extra: "\"newTopLevel\":[1,2],"))
+    XCTAssertEqual(g.verdict, TodayGlanceVerdict(kind: .needsYou, count: 2, lastCheckedAt: "2026-12-07T14:55:00Z"))
+    XCTAssertEqual(g.needsYou.map(\.id), ["task:t1", "reminder:r1", "mail:m1"])
+    XCTAssertNil(g.nextEvent?.leaveBy)
+    XCTAssertNil(g.needsYou[1].context)
+    XCTAssertEqual(g.handledCount, 4)
+    XCTAssertEqual(TodayGlanceText.nextEventWhen(g.nextEvent!, timeZone: g.timeZone), "11:00 AM")
+    let leaving = try glance(payload(leaveBy: "\"2026-12-07T15:40:00Z\""))
+    XCTAssertEqual(
+      TodayGlanceText.nextEventWhen(leaving.nextEvent!, timeZone: leaving.timeZone),
+      "Leave by 10:40 AM")
+  }
+
+  func testRejectsOtherVersionsAndMalformedPayloads() {
+    XCTAssertNil(TodayGlance.decode(payload(version: 2)))
+    XCTAssertNil(TodayGlance.decode(payload(kind: "maybe")))
+    XCTAssertNil(TodayGlance.decode(Data("{\"version\":2}".utf8)))
+    XCTAssertNil(TodayGlance.decode(Data("not json".utf8)))
+  }
+
+  func testSnapshotToleratesAnUnsupportedGlanceWithoutLosingTheRest() throws {
+    func snapshot(_ glance: String) throws -> NativeSnapshot {
+      try JSONDecoder().decode(
+        NativeSnapshot.self,
+        from: Data(
+          """
+          {"schemaVersion":1,"serverUrl":"https://api.example.com","accountId":"a",
+           "generatedAt":"2026-12-07T14:58:00Z","timeZone":"America/New_York","tasks":[],
+           "reminders":[],"events":[],"financeSummary":null,"stale":false\(glance)}
+          """.utf8))
+    }
+    XCTAssertNil(try snapshot("").glance)
+    XCTAssertNil(try snapshot(",\"todayGlance\":null").glance)
+    XCTAssertNil(try snapshot(",\"todayGlance\":{\"version\":2,\"verdict\":{}}").glance)
+    let current = try snapshot(",\"todayGlance\":" + String(decoding: payload(), as: UTF8.self))
+    XCTAssertEqual(current.glance?.verdict.count, 2)
+    // The stored widget file round-trips the glance.
+    let stored = try JSONDecoder().decode(NativeSnapshot.self, from: JSONEncoder().encode(current))
+    XCTAssertEqual(stored.glance, current.glance)
+  }
+
+  func testVerdictLineMirrorsTheServer() {
+    let zone = "America/New_York"
+    func line(_ kind: TodayGlanceVerdict.Kind, _ count: Int = 0, _ at: String? = nil) -> String {
+      TodayGlanceText.verdictLine(.init(kind: kind, count: count, lastCheckedAt: at), timeZone: zone)
+    }
+    XCTAssertEqual(line(.needsYou, 1), "1 thing needs you")
+    XCTAssertEqual(line(.needsYou, 3), "3 things need you")
+    XCTAssertEqual(line(.clear), "You're clear")
+    XCTAssertEqual(line(.notSetUp), "Set up a workspace to start your briefing")
+    XCTAssertEqual(line(.stale, 2, "2026-12-07T11:10:00Z"), "Last checked 6:10")
+    XCTAssertEqual(line(.stale, 0, "2026-12-07T17:05:00.123Z"), "Last checked 12:05")
+    XCTAssertEqual(line(.stale, 0, "2026-12-08T05:05:00Z"), "Last checked 12:05")
+    XCTAssertEqual(line(.stale), "Not checked yet")
+  }
+
+  func testOutdatedOrHostStaleGlanceIsNeverClear() throws {
+    let clear = try glance(payload(kind: "clear", count: 0))
+    XCTAssertEqual(clear.effectiveVerdict(now: now, hostStale: false).kind, .clear)
+    let late = clear.effectiveVerdict(now: now.addingTimeInterval(900), hostStale: false)
+    XCTAssertEqual(late, TodayGlanceVerdict(kind: .stale, count: 0, lastCheckedAt: "2026-12-07T14:58:00Z"))
+    XCTAssertEqual(clear.effectiveVerdict(now: now, hostStale: true).kind, .stale)
+    let setup = try glance(payload(kind: "not_set_up", count: 0, lastCheckedAt: "null"))
+    XCTAssertEqual(setup.effectiveVerdict(now: now, hostStale: true).kind, .notSetUp)
+    let serverStale = try glance(payload(kind: "stale", lastCheckedAt: "\"2026-12-07T11:10:00Z\""))
+    XCTAssertEqual(
+      serverStale.effectiveVerdict(now: now.addingTimeInterval(3600), hostStale: true).lastCheckedAt,
+      "2026-12-07T11:10:00Z")
+  }
+
+  func testWidgetStorageHonorsWorkspacePrivacyButKeepsTheCount() throws {
+    let g = try glance(payload())
+    let defaults = g.filtered(workspaces: ["tasks", "reminders", "calendar"])
+    XCTAssertEqual(defaults.needsYou.map(\.id), ["task:t1", "reminder:r1"])
+    XCTAssertEqual(defaults.verdict.count, 2)
+    XCTAssertNil(defaults.money)
+    XCTAssertNotNil(defaults.nextEvent)
+    let tasksOnly = g.filtered(workspaces: ["tasks", "finances", "mail"])
+    XCTAssertEqual(tasksOnly.needsYou.map(\.id), ["task:t1", "mail:m1"])
+    XCTAssertNil(tasksOnly.nextEvent)
+    XCTAssertEqual(tasksOnly.money?.text, "$420 left to spend this month")
+    XCTAssertEqual(g.filtered(workspaces: []).checklist, [])
+    // The snapshot filter used for App Group storage applies the same rules.
+    var snapshot = NativeSnapshot(
+      schemaVersion: 1, serverUrl: "https://api.example.com", accountId: "a",
+      generatedAt: g.generatedAt, timeZone: g.timeZone, tasks: [], reminders: [], events: [],
+      financeSummary: nil, stale: false)
+    snapshot.todayGlance = LenientTodayGlance(g)
+    XCTAssertEqual(snapshot.filtered(workspaces: ["calendar"], now: now).glance?.needsYou, [])
+  }
+
+  func testMenuTitleAndCountStates() throws {
+    XCTAssertEqual(TodayMenuModel.make(glance: nil, hostStale: false, now: now), .signedOut)
+    let needs = TodayMenuModel.make(glance: try glance(payload()), hostStale: false, now: now)
+    XCTAssertEqual(needs.title, "2")
+    XCTAssertEqual(needs.tooltip, "nohmi · 2 things need you")
+    let one = TodayMenuModel.make(glance: try glance(payload(count: 1)), hostStale: false, now: now)
+    XCTAssertEqual(one.items.first, .text("1 thing needs you"))
+    let clear = TodayMenuModel.make(
+      glance: try glance(payload(kind: "clear", count: 0)), hostStale: false, now: now)
+    XCTAssertEqual(clear.title, "")
+    XCTAssertEqual(clear.items.first, .text("You're clear"))
+    let stale = TodayMenuModel.make(glance: try glance(payload()), hostStale: true, now: now)
+    XCTAssertEqual(stale.title, TodayMenuModel.staleMark)
+    XCTAssertEqual(stale.items.first, .text("Last checked 9:58"))
+    let setup = TodayMenuModel.make(
+      glance: try glance(payload(kind: "not_set_up", count: 0, lastCheckedAt: "null")),
+      hostStale: false, now: now)
+    XCTAssertEqual(setup.title, "")
+    XCTAssertFalse(setup.items.contains { $0.text.hasSuffix("more in Today") })
+    let many = TodayMenuModel.make(glance: try glance(payload(count: 140)), hostStale: false, now: now)
+    XCTAssertEqual(many.title, "99+")
+  }
+
+  func testMenuDropsDownTheWholeBriefing() throws {
+    let model = TodayMenuModel.make(
+      glance: try glance(payload(count: 7, leaveBy: "\"2026-12-07T15:40:00Z\"")), hostStale: false,
+      now: now)
+    XCTAssertEqual(
+      model.items,
+      [
+        .text("7 things need you"),
+        .link("Pay rent · Overdue since Friday", "/tasks?task=t1"),
+        .link("Call Dana", "/tasks?reminder=r1"),
+        .link("Lease renewal · From Sam · waiting 2 days", "/mail?thread=m1"),
+        .link("4 more in Today", "/today"),
+        .separator,
+        .link("Next: Standup · Leave by 10:40 AM", "/calendar?event=e1"),
+        .link("$420 left to spend this month", "/finances"),
+        .text("Handled for you: 4"),
+        .separator,
+        .text("Tasks · checked 9:55 AM"),
+        .text("Mail · not connected"),
+        .separator,
+        .link("Open Today", "/today"),
+      ])
+    // A finished event drops out; failed sources say how to repair.
+    let later = TodayMenuModel.make(
+      glance: try glance(
+        payload(sources: """
+          [{"workspace":"finances","coverage":"failed","checkedAt":null},
+           {"workspace":"calendar","coverage":"no_access","checkedAt":null}]
+          """)),
+      hostStale: false, now: parseDate("2026-12-07T17:00:00Z")!)
+    XCTAssertFalse(later.items.contains { $0.text.hasPrefix("Next:") })
+    XCTAssertTrue(later.items.contains(.text("Finances · check failed, open nohmi to repair")))
+    XCTAssertFalse(later.items.contains { $0.text.hasPrefix("Calendar") })
+    XCTAssertEqual(model.json["title"] as? String, "7")
+  }
+
+  func testCoverageHintNamesWhatIsBehind() throws {
+    let g = try glance(
+      payload(
+        kind: "stale",
+        sources: """
+          [{"workspace":"mail","coverage":"stale","checkedAt":"2026-12-07T11:10:00Z"},
+           {"workspace":"calendar","coverage":"stale","checkedAt":null}]
+          """))
+    let verdict = g.effectiveVerdict(now: now, hostStale: false)
+    XCTAssertEqual(TodayGlanceText.coverageHint(g, effective: verdict), "Mail, Calendar not checked recently")
+    let failed = try glance(
+      payload(sources: "[{\"workspace\":\"mail\",\"coverage\":\"failed\",\"checkedAt\":null}]"))
+    XCTAssertEqual(
+      TodayGlanceText.coverageHint(failed, effective: failed.verdict), "Mail needs attention")
+    let fine = try glance(payload())
+    XCTAssertNil(TodayGlanceText.coverageHint(fine, effective: fine.verdict))
+    XCTAssertEqual(
+      TodayGlanceText.coverageHint(fine, effective: fine.effectiveVerdict(now: now, hostStale: true)),
+      "May be outdated · Open nohmi")
+    XCTAssertEqual(TodayGlanceText.clipped("abcdef", to: 4), "abc…")
+  }
+}

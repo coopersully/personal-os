@@ -126,6 +126,9 @@ struct NativeSnapshot: Codable {
   var events: [CalendarItem]
   var financeSummary: String?
   var stale: Bool
+  /// The Today glance from `/v1/today/glance`, absent for servers that do not serve it yet.
+  var todayGlance: LenientTodayGlance? = nil
+  var glance: TodayGlance? { todayGlance?.value }
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -191,6 +194,7 @@ struct NativeSnapshot: Codable {
       return x
     }
     copy.financeSummary = copy.financeSummary.map { String($0.prefix(240)) }
+    copy.todayGlance = glance.map { LenientTodayGlance($0.filtered(workspaces: workspaces)) }
     return copy
   }
 }

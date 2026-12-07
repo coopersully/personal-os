@@ -1,0 +1,287 @@
+import Foundation
+
+// The Today glance (`GET /v1/today/glance`, version 1; packages/domain/src/today-glance.ts) as the
+// Mac widget and menu bar read it. Foundation only, so the widget extension compiles it as-is.
+//
+// Decoding tolerates unknown fields and unknown row kinds within version 1. Any other version is
+// rejected as a whole, so an older Mac never renders a payload it does not understand.
+
+struct TodayGlanceVerdict: Codable, Equatable {
+  enum Kind: String, Codable { case needsYou = "needs_you", clear, stale, notSetUp = "not_set_up" }
+  var kind: Kind
+  var count: Int
+  var lastCheckedAt: String?
+}
+struct TodayGlanceItem: Codable, Equatable, Identifiable {
+  var id: String
+  var workspace: String
+  var kind: String
+  var recordId: String
+  var title: String
+  var context: String?
+  var urgency: String
+  var at: String?
+  var path: String
+  var action: String
+  var reason: String?
+}
+struct TodayGlanceChecklistItem: Codable, Equatable, Identifiable {
+  var id: String
+  var recordId: String
+  var kind: String
+  var title: String
+  var done: Bool
+  var path: String
+}
+struct TodayGlanceNextEvent: Codable, Equatable {
+  var recordId: String
+  var title: String
+  var startsAt: String
+  var endsAt: String
+  var location: String?
+  var leaveBy: String?
+  var path: String
+}
+struct TodayGlanceMoney: Codable, Equatable {
+  var text: String
+  var path: String
+}
+struct TodayGlanceSource: Codable, Equatable {
+  var workspace: String
+  var coverage: String
+  var checkedAt: String?
+}
+struct TodayGlance: Codable, Equatable {
+  static let supportedVersion = 1
+  /// A cached glance older than this no longer speaks for now, even if the server called it clear.
+  static let freshFor: TimeInterval = 900
+
+  var version: Int
+  var verdict: TodayGlanceVerdict
+  var needsYou: [TodayGlanceItem]
+  var checklist: [TodayGlanceChecklistItem]
+  var nextEvent: TodayGlanceNextEvent?
+  var money: TodayGlanceMoney?
+  var handledCount: Int
+  var sources: [TodayGlanceSource]
+  var agentConnected: Bool
+  var timeZone: String
+  var generatedAt: String
+
+  private struct VersionProbe: Decodable { var version: Int }
+
+  /// Decodes a version 1 glance, or nil for any other version or a malformed payload.
+  static func decode(_ data: Data) -> TodayGlance? {
+    guard let probe = try? JSONDecoder().decode(VersionProbe.self, from: data),
+      probe.version == supportedVersion
+    else { return nil }
+    return try? JSONDecoder().decode(TodayGlance.self, from: data)
+  }
+
+  /// The verdict this surface may show at `now`. A glance the host could not refresh, or one older
+  /// than fifteen minutes, is stale as of when it was generated: missing data never reads as clear.
+  func effectiveVerdict(now: Date, hostStale: Bool) -> TodayGlanceVerdict {
+    if verdict.kind == .notSetUp || verdict.kind == .stale { return verdict }
+    let generated = parseDate(generatedAt)
+    guard hostStale || generated.map({ now.timeIntervalSince($0) > Self.freshFor }) ?? true else {
+      return verdict
+    }
+    return TodayGlanceVerdict(kind: .stale, count: verdict.count, lastCheckedAt: generatedAt)
+  }
+
+  var calendar: Calendar {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: timeZone) ?? .current
+    return c
+  }
+
+  /// Sources holding the verdict back, in payload order.
+  var laggingSources: [TodayGlanceSource] {
+    sources.filter { $0.coverage == "stale" || $0.coverage == "failed" }
+  }
+
+  /// The workspace setting a row belongs to: reminders and tasks are separate widget choices.
+  static func privacyWorkspace(kind: String, workspace: String) -> String {
+    kind == "reminder" ? "reminders" : workspace
+  }
+
+  /// Ambient storage keeps only the selected workspaces' titles. The verdict count stays whole, so
+  /// a hidden row still counts toward "N things need you".
+  func filtered(workspaces: [String]) -> TodayGlance {
+    var copy = self
+    func clip(_ value: String) -> String { String(value.prefix(240)) }
+    copy.needsYou = needsYou.filter {
+      workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
+    }.prefix(5).map {
+      var item = $0
+      item.title = clip(item.title)
+      item.context = item.context.map(clip)
+      item.reason = item.reason.map(clip)
+      return item
+    }
+    copy.checklist = checklist.filter {
+      workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: "tasks"))
+    }.prefix(3).map {
+      var item = $0
+      item.title = clip(item.title)
+      return item
+    }
+    if !workspaces.contains("calendar") { copy.nextEvent = nil }
+    copy.nextEvent = copy.nextEvent.map {
+      var event = $0
+      event.title = clip(event.title)
+      event.location = event.location.map(clip)
+      return event
+    }
+    copy.money = workspaces.contains("finances") ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
+    return copy
+  }
+}
+
+/// Embeds an optional glance in the host snapshot. A malformed or unsupported glance decodes to an
+/// empty value instead of failing the whole snapshot, which also feeds notifications and the pet.
+struct LenientTodayGlance: Codable, Equatable {
+  var value: TodayGlance?
+  init(_ value: TodayGlance?) { self.value = value }
+  init(from decoder: Decoder) throws {
+    let decoded = try? decoder.singleValueContainer().decode(TodayGlance.self)
+    value = decoded?.version == TodayGlance.supportedVersion ? decoded : nil
+  }
+  func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    if let value { try container.encode(value) } else { try container.encodeNil() }
+  }
+}
+
+enum TodayGlanceText {
+  private static func formatter(_ format: String, timeZone: String) -> DateFormatter {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: timeZone) ?? .current
+    f.dateFormat = format
+    return f
+  }
+
+  /// Mirrors `todayGlanceVerdictLine`: the one line every surface shows or speaks.
+  static func verdictLine(_ verdict: TodayGlanceVerdict, timeZone: String) -> String {
+    switch verdict.kind {
+    case .needsYou: return verdict.count == 1 ? "1 thing needs you" : "\(verdict.count) things need you"
+    case .clear: return "You're clear"
+    case .notSetUp: return "Set up a workspace to start your briefing"
+    case .stale:
+      guard let checked = parseDate(verdict.lastCheckedAt) else { return "Not checked yet" }
+      return "Last checked \(formatter("h:mm", timeZone: timeZone).string(from: checked))"
+    }
+  }
+
+  /// "9:40 AM" in the person's time zone, matching the server's context lines.
+  static func time(_ raw: String?, timeZone: String) -> String? {
+    parseDate(raw).map { formatter("h:mm a", timeZone: timeZone).string(from: $0) }
+  }
+
+  /// Leave-by when nohmi has a travel estimate, otherwise the start.
+  static func nextEventWhen(_ event: TodayGlanceNextEvent, timeZone: String) -> String {
+    if let leave = time(event.leaveBy, timeZone: timeZone) { return "Leave by \(leave)" }
+    return time(event.startsAt, timeZone: timeZone) ?? ""
+  }
+
+  static func workspaceName(_ workspace: String) -> String {
+    switch workspace {
+    case "tasks": return "Tasks"
+    case "calendar": return "Calendar"
+    case "mail": return "Mail"
+    case "finances": return "Finances"
+    default: return workspace.prefix(1).uppercased() + workspace.dropFirst()
+    }
+  }
+
+  /// One line per source for the menu bar; sources the caller cannot read are omitted.
+  static func sourceLine(_ source: TodayGlanceSource, timeZone: String) -> String? {
+    let name = workspaceName(source.workspace)
+    let checked = time(source.checkedAt, timeZone: timeZone)
+    switch source.coverage {
+    case "covered": return "\(name) · checked \(checked ?? "recently")"
+    case "stale": return checked.map { "\(name) · last checked \($0)" } ?? "\(name) · not checked yet"
+    case "failed": return "\(name) · check failed, open nohmi to repair"
+    case "not_connected": return "\(name) · not connected"
+    default: return nil
+    }
+  }
+
+  /// A short footer naming what holds the verdict back, or nil when everything is covered.
+  static func coverageHint(_ glance: TodayGlance, effective: TodayGlanceVerdict) -> String? {
+    let lagging = glance.laggingSources
+    if !lagging.isEmpty {
+      let failed = lagging.filter { $0.coverage == "failed" }.map { workspaceName($0.workspace) }
+      if !failed.isEmpty { return "\(failed.joined(separator: ", ")) needs attention" }
+      return "\(lagging.map { workspaceName($0.workspace) }.joined(separator: ", ")) not checked recently"
+    }
+    return effective.kind == .stale ? "May be outdated · Open nohmi" : nil
+  }
+
+  static func clipped(_ text: String, to limit: Int) -> String {
+    text.count <= limit ? text : String(text.prefix(limit - 1)) + "…"
+  }
+}
+
+/// What the menu bar item shows. Rust renders it into the tray; Swift owns the wording so the
+/// widget and the menu bar never disagree.
+struct TodayMenuModel: Codable, Equatable {
+  struct Item: Codable, Equatable {
+    /// `text` (inert), `link` (opens `path` in the app) or `separator`.
+    var kind: String
+    var text: String
+    var path: String?
+    static let separator = Item(kind: "separator", text: "", path: nil)
+    static func text(_ text: String) -> Item { Item(kind: "text", text: text, path: nil) }
+    static func link(_ text: String, _ path: String) -> Item { Item(kind: "link", text: text, path: path) }
+  }
+  /// The count beside the icon: a number when things need you, a dash when stale, else empty.
+  var title: String
+  var tooltip: String
+  var items: [Item]
+
+  static let signedOut = TodayMenuModel(title: "", tooltip: "nohmi", items: [])
+  static let staleMark = "–"
+  static let rowLimit = 72
+
+  static func make(glance: TodayGlance?, hostStale: Bool, now: Date) -> TodayMenuModel {
+    guard let glance else { return signedOut }
+    let zone = glance.timeZone
+    let verdict = glance.effectiveVerdict(now: now, hostStale: hostStale)
+    let line = TodayGlanceText.verdictLine(verdict, timeZone: zone)
+    let title: String
+    switch verdict.kind {
+    case .needsYou: title = verdict.count > 99 ? "99+" : "\(verdict.count)"
+    case .stale: title = staleMark
+    case .clear, .notSetUp: title = ""
+    }
+    var items: [Item] = [.text(line)]
+    for row in glance.needsYou.prefix(5) {
+      let text = [row.title, row.context].compactMap { $0 }.filter { !$0.isEmpty }
+        .joined(separator: " · ")
+      items.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
+    }
+    let hidden = verdict.count - min(glance.needsYou.count, 5)
+    if verdict.kind != .notSetUp, hidden > 0 { items.append(.link("\(hidden) more in Today", "/today")) }
+    var details: [Item] = []
+    if let event = glance.nextEvent, (parseDate(event.endsAt) ?? .distantFuture) > now {
+      let when = TodayGlanceText.nextEventWhen(event, timeZone: zone)
+      details.append(
+        .link(TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path))
+    }
+    if let money = glance.money {
+      details.append(.link(TodayGlanceText.clipped(money.text, to: rowLimit), money.path))
+    }
+    if glance.handledCount > 0 { details.append(.text("Handled for you: \(glance.handledCount)")) }
+    if !details.isEmpty { items += [.separator] + details }
+    let sources = glance.sources.compactMap { TodayGlanceText.sourceLine($0, timeZone: zone) }
+    if !sources.isEmpty { items += [.separator] + sources.map(Item.text) }
+    items += [.separator, .link("Open Today", "/today")]
+    return TodayMenuModel(title: title, tooltip: "nohmi · \(line)", items: items)
+  }
+
+  var json: [String: Any] {
+    (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self))) as? [String: Any] ?? [:]
+  }
+}

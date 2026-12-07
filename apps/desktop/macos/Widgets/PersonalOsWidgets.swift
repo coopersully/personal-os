@@ -258,72 +258,113 @@ struct WorkTodayView: View {
     }
   }
 }
+/// Verdict first: the one line, then what needs you, the next event and what is behind.
 struct GlanceView: View {
   let entry: TodayEntry
   @Environment(\.widgetFamily) private var family
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Text("Today at a Glance").font(.headline).foregroundStyle(
-        DesignTokens.Role.workspaceToday)
-      if let s = entry.snapshot {
-        HStack(spacing: 18) {
-          if entry.configuration.tasks {
-            Link(
-              "\(s.dueToday(s.tasks, now: entry.date).count) tasks",
-              destination: widgetRoute("/tasks"))
-          }
-          if entry.configuration.reminders {
-            Link(
-              "\(s.dueToday(s.reminders, now: entry.date).count) reminders",
-              destination: widgetRoute("/reminders"))
-          }
-        }.font(.callout.weight(.medium))
-        if entry.configuration.calendar {
-          let events = s.todayEvents(now: entry.date).filter {
-            $0.allDay || (parseDate($0.endsAt) ?? .distantPast) > entry.date
-          }
-          ForEach(Array(events.prefix(family == .systemLarge ? 4 : 1))) { event in
-            HStack {
-              Link(destination: widgetRoute("/calendar")) {
-                HStack {
-                  RoundedRectangle(cornerRadius: 2).fill(DesignTokens.Role.workspaceCalendar)
-                    .frame(width: 3)
-                  VStack(alignment: .leading, spacing: 3) {
-                    Text(event.title).font(.callout.weight(.medium)).lineLimit(1)
-                    Text(
-                      event.allDay
-                        ? "All day"
-                        : (parseDate(event.startsAt)?.formatted(date: .omitted, time: .shortened)
-                          ?? "")
-                    ).font(.caption).foregroundStyle(.secondary)
-                  }
-                  Spacer()
-                }.frame(maxHeight: 38)
-              }
-              if let url = validMeetingURL(event.conferenceUrl),
-                (parseDate(event.endsAt) ?? .distantPast) > entry.date
-              {
-                Link("Join", destination: widgetMeetingRoute(url, snapshot: s)).font(
-                  .caption.weight(.medium))
+    VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
+      if let s = entry.snapshot, let glance = s.glance {
+        let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.stale)
+        Text(TodayGlanceText.verdictLine(verdict, timeZone: glance.timeZone))
+          .font(.headline).lineLimit(1).foregroundStyle(DesignTokens.Role.workspaceToday)
+        let rows = glance.needsYou.filter { shows($0) }
+        let event = upcoming(glance)
+        let limit = family == .systemLarge ? 5 : (event == nil ? 3 : 2)
+        ForEach(Array(rows.prefix(limit))) { GlanceRow(item: $0, large: family == .systemLarge) }
+        let hidden = verdict.count - min(rows.count, limit)
+        if verdict.kind != .notSetUp, hidden > 0 {
+          Link("\(hidden) more in nohmi", destination: widgetRoute("/today")).font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        if verdict.kind == .notSetUp {
+          Link("Open nohmi", destination: widgetRoute("/today")).font(.callout)
+        }
+        if let event {
+          Link(destination: widgetRoute(event.path)) {
+            HStack(spacing: 6) {
+              RoundedRectangle(cornerRadius: 2).fill(DesignTokens.Role.workspaceCalendar)
+                .frame(width: 3, height: 26)
+              VStack(alignment: .leading, spacing: 1) {
+                Text(event.title).font(.callout.weight(.medium)).lineLimit(1)
+                Text(TodayGlanceText.nextEventWhen(event, timeZone: glance.timeZone))
+                  .font(.caption).foregroundStyle(.secondary)
               }
             }
           }
         }
-        if entry.configuration.finances, let summary = s.financeSummary {
-          Link(summary, destination: widgetRoute("/finances")).font(.caption).lineLimit(2)
+        if family == .systemLarge, entry.configuration.finances, let money = glance.money {
+          Link(money.text, destination: widgetRoute(money.path)).font(.caption).lineLimit(1)
         }
-        HStack {
-          if entry.configuration.mail { Link("Mail", destination: widgetRoute("/mail")) }
-          if entry.configuration.goals { Link("Goals", destination: widgetRoute("/goals")) }
-          if entry.configuration.motives { Link("Motives", destination: widgetRoute("/motives")) }
-        }.font(.caption)
+        Spacer(minLength: 0)
+        Link(destination: widgetRoute("/today")) {
+          Text(
+            TodayGlanceText.coverageHint(glance, effective: verdict)
+              ?? "Updated \(TodayGlanceText.time(glance.generatedAt, timeZone: glance.timeZone) ?? "")"
+          ).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+      } else if entry.snapshot != nil {
+        Text("Today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceToday)
+        Text("Open nohmi to load your briefing").font(.callout).foregroundStyle(.secondary)
         Spacer(minLength: 0)
         WorkTodayView(entry: entry).freshness
       } else {
+        Text("Today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceToday)
         Text("Sign in to see your day").foregroundStyle(.secondary)
         Link("Open nohmi", destination: widgetRoute("/today"))
       }
     }.containerBackground(.background, for: .widget).widgetURL(widgetRoute("/today"))
+  }
+  private func upcoming(_ glance: TodayGlance) -> TodayGlanceNextEvent? {
+    guard entry.configuration.calendar, let event = glance.nextEvent,
+      (parseDate(event.endsAt) ?? .distantFuture) > entry.date
+    else { return nil }
+    return event
+  }
+  /// This widget's own workspace choices narrow what the host already stored.
+  private func shows(_ item: TodayGlanceItem) -> Bool {
+    switch TodayGlance.privacyWorkspace(kind: item.kind, workspace: item.workspace) {
+    case "tasks": return entry.configuration.tasks
+    case "reminders": return entry.configuration.reminders
+    case "calendar": return entry.configuration.calendar
+    case "finances": return entry.configuration.finances
+    default: return true
+    }
+  }
+}
+struct GlanceRow: View {
+  let item: TodayGlanceItem
+  let large: Bool
+  var body: some View {
+    Link(destination: widgetRoute(item.path)) {
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Circle().fill(color).frame(width: 6, height: 6)
+        if large {
+          VStack(alignment: .leading, spacing: 1) {
+            Text(item.title).font(.callout).lineLimit(1)
+            if let context = item.context, !context.isEmpty {
+              Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+          }
+        } else {
+          Text(item.title).font(.callout).lineLimit(1)
+          if let context = item.context, !context.isEmpty {
+            Text(context).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+              .layoutPriority(-1)
+          }
+        }
+        Spacer(minLength: 0)
+      }
+    }.accessibilityLabel([item.title, item.context].compactMap { $0 }.joined(separator: ", "))
+  }
+  private var color: Color {
+    if item.urgency == "overdue" { return DesignTokens.TaskRow.statusOverdue }
+    switch item.workspace {
+    case "calendar": return DesignTokens.Role.workspaceCalendar
+    case "mail": return DesignTokens.Role.workspaceMail
+    case "finances": return DesignTokens.Role.workspaceFinances
+    default: return DesignTokens.Role.workspaceTasks
+    }
   }
 }
 struct TasksWidget: Widget {
@@ -342,7 +383,7 @@ struct GlanceWidget: Widget {
       kind: "app.personal-os.desktop.glance", intent: WorkspaceConfiguration.self,
       provider: TodayProvider()
     ) { GlanceView(entry: $0) }.configurationDisplayName("Today at a Glance").description(
-      "Upcoming events and selected workspaces."
+      "Your briefing: what needs you, your next event and what nohmi last checked."
     ).supportedFamilies([.systemMedium, .systemLarge])
   }
 }

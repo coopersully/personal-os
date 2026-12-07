@@ -43,6 +43,7 @@ final class NativeCompanion {
     NSAppleEventManager.shared().currentAppleEvent?
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
+  private var lastFocusRefresh = Date.distantPast
   init() {
     NativePreference.migrate(in: .standard)
     notifications = NotificationController()
@@ -55,6 +56,21 @@ final class NativeCompanion {
           Self.emit(["action": "refresh"])
         })
     }
+    // Bringing nohmi forward refreshes the briefing, at most every 30 seconds.
+    wakeObservers.append(
+      NotificationCenter.default.addObserver(
+        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self, Date().timeIntervalSince(self.lastFocusRefresh) > 30 else { return }
+        self.lastFocusRefresh = Date()
+        Self.emit(["action": "refresh"])
+      })
+  }
+  /// The host renders this into the menu bar item: count, briefing rows and coverage.
+  private func publishTodayMenu() {
+    let model = TodayMenuModel.make(
+      glance: snapshot?.glance, hostStale: snapshot?.stale ?? true, now: Date())
+    Self.emit(["action": "today_menu", "menu": model.json])
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),
@@ -103,6 +119,7 @@ final class NativeCompanion {
     SharedSnapshotStore.clear()
     UserDefaults.standard.removeObject(forKey: NativePreference.identityFingerprint.key)
     if let settings { pet.configure(settings) }
+    publishTodayMenu()
   }
   func dispatch(_ object: [String: Any]) throws -> [String: Any] {
     guard let op = object["op"] as? String else {
@@ -343,6 +360,8 @@ final class NativeCompanion {
   }
   private func publish(_ s: NativeSnapshot) {
     guard let settings else { return }
+    // The menu bar is not a lock-screen surface and has no workspace filter: it shows titles.
+    publishTodayMenu()
     notifications.reconcile(s, preferences: settings.notifications)
     do {
       try SharedSnapshotStore.write(

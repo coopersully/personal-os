@@ -164,18 +164,35 @@ function blockedBy(error: unknown) {
   return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
-async function blockerNames(ids: string[]) {
+type Blocker = { state: "trash" | "deleted" | "unknown"; title: string };
+
+/** Each blocker with its state: still in Trash, deleted for good, or one the owner can't open. */
+async function blockers(ids: string[]): Promise<Blocker[]> {
   return Promise.all(
-    ids.map(async (id) => {
+    ids.map(async (id): Promise<Blocker> => {
       try {
-        const label = linkLabel(await api.getKnowledge({ id }));
-        return label?.title ?? "a memory you can't open";
+        const result = await api.getKnowledge({ id });
+        if ("state" in result) return { state: "deleted", title: "A deleted memory" };
+        return { state: "trash", title: memorySummary(memoryContent(result)).title };
       } catch {
-        return "a memory you can't open";
+        return { state: "unknown", title: "a memory you can't open" };
       }
     }),
   );
 }
+
+/** Restore-first guidance only for blockers the owner can still restore. */
+function blockedCopy(found: Blocker[]) {
+  if (found.some((blocker) => blocker.state === "deleted"))
+    return "This memory can't be restored because memory it came from was deleted for good. Leave it in Trash or delete it now.";
+  const names = found.map((blocker) => blocker.title).join(", ");
+  if (found.every((blocker) => blocker.state === "trash"))
+    return `This memory came from memory that is in Trash: ${names}. Restore that first, or leave this one in Trash.`;
+  return `This memory came from memory that is in Trash or that you can't open: ${names}. Restore what you can from Trash first, or leave this one in Trash.`;
+}
+
+/** The API's explicit refusal for a memory whose 30 days in Trash have ended. */
+const retentionRefusal = /past its Trash retention/i;
 
 /**
  * Restores a Trash group's root. A refusal is explained as it is, never as a change, and never
@@ -200,10 +217,7 @@ export function restoreMemory(
       } catch (error) {
         const ids = memoryErrorStatus(error) === 409 ? blockedBy(error) : [];
         if (!ids.length) throw error;
-        const names = await blockerNames(ids);
-        throw new RestoreBlocked(
-          `This memory came from memory that is in Trash or deleted: ${names.join(", ")}. Restore that first, or leave this one in Trash.`,
-        );
+        throw new RestoreBlocked(blockedCopy(await blockers(ids)));
       }
     },
     complete: (result) => {
@@ -219,10 +233,8 @@ export function restoreMemory(
       }
       if (memoryErrorStatus(error) !== 409) return undefined;
       handlers.refused();
-      const expired =
-        (record.trashedAt !== null && memoryTrashDaysLeft(record.trashedAt) === 0) ||
-        (error instanceof Error && /retention/i.test(error.message));
-      return expired
+      // Only the server decides retention: a stale row or a fast clock is not proof it ended.
+      return error instanceof Error && retentionRefusal.test(error.message)
         ? "This memory can no longer be restored. Its 30 days in Trash have ended."
         : "This memory couldn't be restored. Review Trash and try again.";
     },

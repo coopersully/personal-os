@@ -2128,7 +2128,9 @@ it("names the memories that block a restore and says when Trash retention ended"
     throw new ApiClientError({ status: 404, code: "not_found", message: "Gone" });
   });
   vi.mocked(api.updateKnowledge)
+    .mockRejectedValueOnce(conflict({ blockedBy: [linkedId, proposalId] }))
     .mockRejectedValueOnce(conflict({ blockedBy: [linkedId, operationId, proposalId] }))
+    .mockRejectedValueOnce(conflict({ blockedBy: [linkedId] }))
     .mockRejectedValueOnce(
       new ApiClientError({
         status: 409,
@@ -2136,6 +2138,8 @@ it("names the memories that block a restore and says when Trash retention ended"
         message: "This memory is past its Trash retention.",
       }),
     )
+    // A row the client clock calls expired, refused for another reason, is not called expired.
+    .mockRejectedValueOnce(conflict())
     .mockRejectedValueOnce(new ApiClientError({ status: 500, code: "internal", message: "Down" }));
   mount();
   selectTab("Trash");
@@ -2149,19 +2153,29 @@ it("names the memories that block a restore and says when Trash retention ended"
     within(row("concise")).getByRole("button", { name: "Restore Communication style" }),
   );
   await expectToastOnly(
-    "This memory came from memory that is in Trash or deleted: Communication style, A deleted memory, a memory you can't open. Restore that first, or leave this one in Trash.",
+    "This memory came from memory that is in Trash or that you can't open: Communication style, a memory you can't open. Restore what you can from Trash first, or leave this one in Trash.",
   );
-  await screen.findByText("expired");
-  fireEvent.click(
-    within(row("expired")).getByRole("button", { name: "Restore Communication style" }),
+  const restore = async (text: string, message: string) => {
+    await screen.findByText("expired");
+    fireEvent.click(within(row(text)).getByRole("button", { name: "Restore Communication style" }));
+    await expectToastOnly(message);
+  };
+  // A permanently deleted blocker is never presented as something to restore first.
+  await restore(
+    "concise",
+    "This memory can't be restored because memory it came from was deleted for good. Leave it in Trash or delete it now.",
   );
-  await expectToastOnly("This memory can no longer be restored. Its 30 days in Trash have ended.");
-  await screen.findByText("expired");
-  fireEvent.click(
-    within(row("concise")).getByRole("button", { name: "Restore Communication style" }),
+  await restore(
+    "concise",
+    "This memory came from memory that is in Trash: Communication style. Restore that first, or leave this one in Trash.",
   );
-  await expectToastOnly("Couldn't confirm the restore. Check Trash before trying again.");
-  expect(api.updateKnowledge).toHaveBeenCalledTimes(3);
+  await restore(
+    "expired",
+    "This memory can no longer be restored. Its 30 days in Trash have ended.",
+  );
+  await restore("expired", "This memory couldn't be restored. Review Trash and try again.");
+  await restore("concise", "Couldn't confirm the restore. Check Trash before trying again.");
+  expect(api.updateKnowledge).toHaveBeenCalledTimes(6);
   expect(
     screen.queryByText("This memory changed. Review the latest version."),
   ).not.toBeInTheDocument();

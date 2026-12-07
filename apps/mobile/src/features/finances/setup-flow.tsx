@@ -841,7 +841,7 @@ function PlanStep({
         detail={
           start.late
             ? `${label(start.thisMonth)} is almost over, so nohmi suggests starting in ${label(start.nextMonth)}.`
-            : `You can also start in ${label(start.nextMonth)}.`
+            : "The budget starts on the first of the month you pick."
         }
       >
         <Chips

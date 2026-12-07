@@ -127,8 +127,9 @@ describe("learning what needs the person through MCP", () => {
       } as never,
     });
 
-    // Before anything is learned, every unread inbox conversation counts.
-    expect(await needReply()).toBe(21);
+    // The status line learns on its first read too: of 21 unread conversations, only the two
+    // that need the person count, without opening the learned preferences first.
+    expect(await needReply()).toBe(2);
 
     const learned = await learning();
     expect(learned.habits.map((h) => [h.kind, h.sender])).toEqual([
@@ -178,6 +179,15 @@ describe("learning what needs the person through MCP", () => {
     expect(declined.suggestions).toEqual([]);
     expect(declined.rules).toEqual([]);
 
+    // Removing an accepted rule declines it; its Undo turns the rule back on, not unanswered.
+    const rule = { key: "not_needed_domain:deals.example" };
+    await call("answer_mail_learning", { ...rule, answer: "accept" });
+    await call("answer_mail_learning", { ...rule, answer: "remove" });
+    expect(await learning()).toMatchObject({ rules: [], suggestions: [] });
+    await call("answer_mail_learning", { ...rule, answer: "accept" });
+    expect((await learning()).rules.map((r) => r.key)).toEqual([rule.key]);
+    await call("answer_mail_learning", { ...rule, answer: "remove" });
+
     // Removing a habit stops it applying; restoring brings it back.
     await call("answer_mail_learning", { answer: "remove", key: "needs_you:alex@friend.example" });
     expect((await learning()).habits.map((h) => h.sender)).not.toContain("alex@friend.example");
@@ -198,6 +208,21 @@ describe("learning what needs the person through MCP", () => {
       .from(mailSenderSignals)
       .where(eq(mailSenderSignals.address, "sam@friend.example"));
     expect(signals[0]).toMatchObject({ answeredNo: 0, answeredYes: 1, conversations: 1 });
+
+    // Concurrent reads that each find the signals stale rebuild them one at a time.
+    await f.db.delete(mailSenderSignals).where(eq(mailSenderSignals.userId, f.owner.id));
+    const parallel = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        client.callTool({ name: "get_mail_learning", arguments: {} }),
+      ),
+    );
+    expect(parallel.map((result) => result.isError)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect((await learning()).habits.length).toBeGreaterThan(0);
 
     const other = await f.connectAgent(["mail:read"], { ownerId: f.otherOwner.id });
     const foreign = await other.client.callTool({ name: "get_mail_learning", arguments: {} });

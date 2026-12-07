@@ -14,6 +14,8 @@ const copy: Record<Answer, { pending: string; done: string; failed: string }> = 
   restore: { pending: "Undoing", done: "Answer undone", failed: "Couldn’t undo" },
 };
 
+const isDomainRule = (key: string) => key.startsWith("not_needed_domain:");
+
 export function useMailLearning() {
   const { api, owner } = useMail();
   return useQuery({
@@ -25,13 +27,14 @@ export function useMailLearning() {
 
 /**
  * Answers one learned preference with a single Sonner toast. Every answer has a ten-second Undo
- * that forgets it, so a removed habit or answered suggestion comes back as it was.
+ * that puts the previous choice back: a removed habit or answered suggestion returns as it was,
+ * and a removed domain rule is turned back on rather than left unanswered.
  */
 export function useAnswerMailLearning() {
   const { api, owner } = useMail();
   const cache = useQueryClient();
-  async function change(key: string, answer: Answer, undoable: boolean) {
-    const text = copy[answer];
+  async function change(key: string, answer: Answer, undoable: boolean, undoing = false) {
+    const text = undoing ? copy.restore : copy[answer];
     const id = toast.loading(text.pending);
     let next: MailLearning;
     try {
@@ -53,7 +56,9 @@ export function useAnswerMailLearning() {
               onClick: () => {
                 if (undone) return;
                 undone = true;
-                void change(key, "restore", false);
+                // Removing an accepted rule declines it; its inverse accepts it again.
+                const inverse = answer === "remove" && isDomainRule(key) ? "accept" : "restore";
+                void change(key, inverse, false, true);
               },
             },
           }

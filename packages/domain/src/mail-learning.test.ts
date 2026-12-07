@@ -1,5 +1,6 @@
 import {
   answerMailLearningInputSchema,
+  MAIL_SHARED_DOMAINS,
   type MailSenderSignals,
   mailDomainSuggestions,
   mailHabitKey,
@@ -59,6 +60,16 @@ describe("mail sender habits", () => {
         summary: "Mail from anyone at shop.example usually doesn’t need you.",
       },
     ]);
+  });
+
+  it("never suggests a rule for Apple's private relay or other shared mail domains", () => {
+    const relay = ["a", "b", "c"].map((name) => ({
+      kind: "not_needed" as const,
+      sender: `${name}@privaterelay.appleid.com`,
+    }));
+    expect(mailDomainSuggestions(relay)).toEqual([]);
+    for (const domain of ["pm.me", "ymail.com", "gmx.de", "hotmail.co.uk", "qq.com"])
+      expect(MAIL_SHARED_DOMAINS).toContain(domain);
   });
 
   it("keys habits by lowercased address and accepts only known answers", () => {

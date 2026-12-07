@@ -405,6 +405,22 @@ describe.sequential("managed Mail", () => {
       ),
     ).toBe(true);
   });
+  it("refuses “not this kind” for an important decision, changing nothing", async () => {
+    const important = await fixture("important@example.com");
+    const card = await service.managed.upsert(owner, important.thread.id, {
+      ...important.input,
+      consequential: true,
+      urgency: "urgent",
+    });
+    await expect(
+      service.managed.change(owner.userId, important.thread.id, {
+        expectedVersion: card.version,
+        action: "not_this_kind",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const decisions = (await service.managed.state(owner.userId)).decisions;
+    expect(decisions.find((c) => c.threadId === important.thread.id)?.state).toBe("open");
+  });
   it("keeps ambiguous sends bound to one draft, and stops sending after newer source evidence", async () => {
     const { thread, input } = await fixture();
     const card = await service.managed.upsert(owner, thread.id, input);

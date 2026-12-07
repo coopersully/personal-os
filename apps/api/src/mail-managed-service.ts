@@ -1097,6 +1097,15 @@ export function createManagedMailService(db: Database, now: () => Date) {
             .where(eq(managedMailDecisions.threadId, id));
           return save(tx, row, { candidates: input.candidates }, true);
         }
+        if (input.action === "not_this_kind") {
+          // Only routine decisions can be muted; an important one keeps asking, so the option
+          // fails before anything changes instead of promising a mute that would never apply.
+          if (row.card.consequential || row.card.urgency === "urgent")
+            throw new AppError(
+              "invalid_request",
+              "nohmi keeps asking about important mail like this. Dismiss it instead.",
+            );
+        }
         if (input.action === "dismiss" || input.action === "not_this_kind")
           await tx
             .insert(managedMailDismissals)

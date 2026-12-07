@@ -29,7 +29,16 @@ type Found = FinanceMailAccountEvidence & {
 };
 
 /** The subjects an IMAP mailbox is searched for; Gmail runs `financeMailSearchQuery`. */
-const imapSubjects = ["statement", "alert", "payment due", "ending in", "balance"] as const;
+const imapSubjects = [
+  "statement",
+  "alert",
+  "payment due",
+  "ending in",
+  "balance",
+  "autopay",
+  "payment received",
+  "direct deposit",
+] as const;
 const scanLimit = 60;
 
 const findKey = (find: Pick<Found, "institutionKey" | "last4">) =>

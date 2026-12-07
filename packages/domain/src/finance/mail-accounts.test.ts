@@ -36,6 +36,23 @@ describe("reading an email for an account", () => {
     ).toMatchObject({ institution: "Ally", kind: "savings", last4: null });
   });
 
+  it("reads regional banks, brokerages and student loan servicers by their own domains", () => {
+    expect(
+      findFinanceMailAccount({
+        from: "Huntington <alerts@email.huntington.com>",
+        subject: "Your statement is ready",
+        text: "Checking account ending in 3310",
+      }),
+    ).toMatchObject({ institution: "Huntington", kind: "checking", last4: "3310" });
+    expect(
+      findFinanceMailAccount({
+        from: "no-reply@mohela.com",
+        subject: "Payment due",
+        text: "Your student loan payment is due. Account ending in 9021",
+      }),
+    ).toMatchObject({ institution: "MOHELA", kind: "loan", last4: "9021" });
+  });
+
   it("never takes a bank named in the subject of mail it didn't send", () => {
     for (const from of [
       "me@example.com",

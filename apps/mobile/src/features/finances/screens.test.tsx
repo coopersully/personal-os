@@ -273,6 +273,8 @@ vi.mock("react-native", () => {
     ),
   };
 });
+// The guided setup flow has its own suite; Overview only needs its entry card.
+vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, tabBar }: PropsWithChildren<{ tabBar?: boolean }>) => (
     <main data-tab-bar={String(!!tabBar)}>{children}</main>
@@ -3519,7 +3521,7 @@ it.each([
     ],
   });
   mount(<FinanceAccountScreen />);
-  await screen.findByText("••4321");
+  await screen.findByText("Bank account · ••4321");
   expect(screen.getByText(new Date(synced).toLocaleString())).toBeTruthy();
   if (status === "needs_reauth") expect(screen.getByText("Reconnect needed")).toBeTruthy();
 });

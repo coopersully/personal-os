@@ -20607,7 +20607,7 @@ Update an exact event using its current revisions under the owner's granted auth
 
 ## update_finance_account
 
-Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.
+Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion, or record what it is: its role (a confirmed role sets the matching kind; null returns it to nohmi's guess), the account a vault lives inside, a card's purpose category, and the person's notes. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -20694,6 +20694,63 @@ Correct an account's name, kind, institution, manual balance, ownership, or plan
         "individual",
         "joint",
         "unknown"
+      ]
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "checking",
+            "savings",
+            "credit_card",
+            "retirement",
+            "investment",
+            "loan",
+            "vault",
+            "other"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "parentAccountId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "nohmi object identifier"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "purposeCategoryId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "nohmi object identifier"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
       ]
     }
   },

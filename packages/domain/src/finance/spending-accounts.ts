@@ -1,3 +1,5 @@
+import type { FinanceAccountRole } from "./account-role.js";
+
 /**
  * Which cash accounts hold money to spend. One rule for every money-to-spend figure: safe to
  * spend, budget funding, position spendable and the spending side of cash balances. Totals such
@@ -9,6 +11,8 @@
  *   reserve when its connection also has checking; alone, it is counted and named.
  * - A synced cash account of unknown type is left out and named; it never silently counts.
  * - A manual cash account counts as the person entered it.
+ * - A role the person confirmed wins over the synced type: checking is spending money, savings
+ *   and vaults are reserves, and any other confirmed role is neither.
  * - Accounts left out of planning, and accounts whose kind is not cash, are not placed in either
  *   list. A checking account left out of planning still marks its connection as having
  *   checking, so its vault stays a reserve.
@@ -23,6 +27,8 @@ export type FinanceSpendingAccountInput = {
   /** The bank connection the account arrived through; vaults share their checking's. */
   connectionId?: string | null;
   includeInPlanning?: boolean;
+  /** What the person said the account is; overrides the provider subtype and kind. */
+  confirmedRole?: FinanceAccountRole | null;
 };
 
 export type FinanceSpendingAccountAssumption = {
@@ -51,19 +57,20 @@ export function classifyFinanceSpendingAccounts(
   accounts: readonly FinanceSpendingAccountInput[],
 ): FinanceSpendingAccounts {
   const allCash = accounts
-    .filter((account) => account.kind === "cash")
+    .filter((account) => account.confirmedRole || account.kind === "cash")
     .map((account) => ({
       account,
       subtype: normalizeFinanceProviderSubtype(account.providerSubtype),
     }));
+  const isChecking = (row: (typeof allCash)[number]) =>
+    row.account.confirmedRole
+      ? row.account.confirmedRole === "checking"
+      : row.subtype === "checking";
   // Whether a connection has checking is a fact about the bank, not about planning choices.
   const checkingConnections = new Set(
     allCash
       .filter(
-        (row) =>
-          row.subtype === "checking" &&
-          row.account.provider !== "manual" &&
-          row.account.connectionId,
+        (row) => isChecking(row) && row.account.provider !== "manual" && row.account.connectionId,
       )
       .map((row) => row.account.connectionId),
   );
@@ -73,7 +80,11 @@ export function classifyFinanceSpendingAccounts(
   const assumptions: FinanceSpendingAccountAssumption[] = [];
   for (const { account, subtype } of cash) {
     const name = account.name ?? null;
-    if (subtype === "checking" || (account.provider === "manual" && subtype === null))
+    if (account.confirmedRole) {
+      if (account.confirmedRole === "checking") spendingIds.push(account.id);
+      else if (account.confirmedRole === "savings" || account.confirmedRole === "vault")
+        reserveIds.push(account.id);
+    } else if (subtype === "checking" || (account.provider === "manual" && subtype === null))
       spendingIds.push(account.id);
     else if (subtype !== null && reserveSubtypes.has(subtype)) reserveIds.push(account.id);
     else if (subtype === "cash management") {

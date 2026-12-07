@@ -2,6 +2,7 @@ import type {
   AccessScope,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
+  ConnectImapInput,
   ConnectorAuthorizationOutcome,
   CreateAccessTokenInput,
   CreateInvitationInput,
@@ -267,6 +268,25 @@ export function createApiClient(options: ClientOptions) {
         method: "POST",
       });
       return response.account;
+    },
+
+    async connectImap(
+      input: ConnectImapInput,
+    ): Promise<{ accountId: string; email: string | null }> {
+      const response = await request<{
+        account: { accountId: string; email: string | null };
+      }>("/v1/connectors/imap", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.account;
+    },
+
+    async testImapConnection(input: ConnectImapInput): Promise<void> {
+      await request<{ ok: true }>("/v1/connectors/imap/test", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
     },
 
     async confirmEmailVerification(input: ConfirmEmailVerificationInput): Promise<User> {
@@ -682,6 +702,11 @@ function toQuery(value: object): string {
 
 export type PersonalOsApiClient = ReturnType<typeof createApiClient>;
 
+export {
+  financeMonthSpendingBasis,
+  financeMonthSpendingQuery,
+  financeMonthSpendingRange,
+} from "./features/finance-month-spending.js";
 export {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   calendarAccounts,
@@ -13,9 +14,13 @@ import {
   nativePushEvents,
   users,
 } from "@personal-os/database";
-import { createManagedMailListSchema, upsertManagedMailDecisionSchema } from "@personal-os/domain";
+import {
+  createManagedMailListSchema,
+  updateManagedMailProfileSchema,
+  upsertManagedMailDecisionSchema,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { ConnectedMailGateway } from "./connector-service.js";
 import { recordMailDiscussion } from "./mail-chat-context.js";
 import { createMailService } from "./mail-service.js";
@@ -373,6 +378,49 @@ describe.sequential("managed Mail", () => {
     expect(removed.appliedPreferences).toEqual([]);
     expect(removed.decisions.length).toBe(after.decisions.length + 1);
   });
+  it("remembers “not this kind” from one answer until the owner removes it", async () => {
+    const first = await fixture("c@example.com");
+    const card = await service.managed.upsert(owner, first.thread.id, first.input);
+    const answered = await service.managed.change(owner.userId, first.thread.id, {
+      expectedVersion: card.version,
+      action: "not_this_kind",
+    });
+    expect(answered.state).toBe("dismissed");
+    const state = await service.managed.state(owner.userId);
+    const preference = required(
+      state.appliedPreferences?.find((p) => p.summary.includes("c@example.com")),
+    );
+    // The next decision of the same kind from the same sender stays out; the record is kept.
+    const next = await fixture("c@example.com");
+    await service.managed.upsert(owner, next.thread.id, next.input);
+    expect(
+      (await service.managed.state(owner.userId)).decisions.some(
+        (c) => c.threadId === next.thread.id,
+      ),
+    ).toBe(false);
+    await service.managed.removePreference(owner.userId, preference.id);
+    expect(
+      (await service.managed.state(owner.userId)).decisions.some(
+        (c) => c.threadId === next.thread.id,
+      ),
+    ).toBe(true);
+  });
+  it("refuses “not this kind” for an important decision, changing nothing", async () => {
+    const important = await fixture("important@example.com");
+    const card = await service.managed.upsert(owner, important.thread.id, {
+      ...important.input,
+      consequential: true,
+      urgency: "urgent",
+    });
+    await expect(
+      service.managed.change(owner.userId, important.thread.id, {
+        expectedVersion: card.version,
+        action: "not_this_kind",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const decisions = (await service.managed.state(owner.userId)).decisions;
+    expect(decisions.find((c) => c.threadId === important.thread.id)?.state).toBe("open");
+  });
   it("keeps ambiguous sends bound to one draft, and stops sending after newer source evidence", async () => {
     const { thread, input } = await fixture();
     const card = await service.managed.upsert(owner, thread.id, input);
@@ -473,19 +521,15 @@ describe.sequential("managed Mail", () => {
       }),
     ).rejects.toMatchObject({ code: "invalid_request" });
     expect((await service.managed.state(other.userId)).profile.setupComplete).toBe(false);
+    // Every starter list starts on; the owner switches them off one by one later.
+    expect(initial.lists.filter((l) => l.kind !== "custom").every((l) => l.enabled)).toBe(true);
     await service.managed.updateProfile(other.userId, {
       setupComplete: true,
-      preset: "proactive",
-      alerts: "quiet",
+      interrupt: "daily",
       enabledListIds: [chosen.id],
     });
     const configured = await service.managed.state(other.userId);
-    expect(configured.profile).toMatchObject({
-      flag: "proactive",
-      alerts: "quiet",
-      followUp: "proactive",
-      setupComplete: true,
-    });
+    expect(configured.profile).toMatchObject({ interrupt: "daily", setupComplete: true });
     expect(configured.lists.filter((l) => l.enabled).map((l) => l.id)).toEqual([chosen.id]);
     const temporary = await service.managed.createList(
       owner,
@@ -818,5 +862,115 @@ describe.sequential("managed Mail", () => {
       expectedReplyAt: null,
     });
     expect(submit).toHaveBeenCalledTimes(1);
+  });
+  it("offers recent inbox mail for the setup check, one card per sender, never the owner's own", async () => {
+    const thread = (
+      sender: string,
+      daysAgo: number,
+      extra: Partial<typeof mailThreads.$inferInsert> = {},
+    ) => ({
+      userId: owner.userId,
+      accountId,
+      provider: "google" as const,
+      remoteThreadId: randomUUID(),
+      subject: `From ${sender}`,
+      bodyText: "Body",
+      from: { name: null, address: sender },
+      snippet: "Body",
+      receivedAt: new Date(current.getTime() - daysAgo * 86_400_000),
+      remoteMailboxIds: ["inbox"],
+      ...extra,
+    });
+    // A second address the owner reads Mail at is theirs too, even on another account's thread.
+    await client.db.insert(calendarAccounts).values({
+      userId: owner.userId,
+      provider: "google",
+      label: "Work",
+      email: "Owner.Work@example.com",
+      mailEnabled: true,
+    });
+    await client.db
+      .insert(mailThreads)
+      .values([
+        thread("owner.work@example.com", 1, { unread: true }),
+        thread("person.one@example.test", 1, { unread: true }),
+        thread("person.one@example.test", 2, { unread: true }),
+        thread("noreply@shop.example.test", 1, { unread: true }),
+        thread("owner@example.com", 1, { unread: true }),
+        thread("old.friend@example.test", 20, { unread: true }),
+        thread("archived@example.test", 1, { unread: true, remoteMailboxIds: ["archive"] }),
+      ]);
+    const candidates = await service.managed.calibration(owner.userId);
+    const senders = candidates.map((c) => c.sender);
+    expect(new Set(senders).size).toBe(senders.length);
+    expect(senders).toEqual(
+      expect.arrayContaining(["person.one@example.test", "noreply@shop.example.test"]),
+    );
+    expect(senders).not.toContain("owner@example.com");
+    expect(senders).not.toContain("owner.work@example.com");
+    expect(senders).not.toContain("old.friend@example.test");
+    expect(senders).not.toContain("archived@example.test");
+    expect(candidates.length).toBeLessThanOrEqual(10);
+    expect(candidates.find((c) => c.sender === "person.one@example.test")?.wouldFlag).toBe(true);
+    expect(candidates.find((c) => c.sender === "noreply@shop.example.test")?.wouldFlag).toBe(false);
+    expect(await service.managed.calibration(other.userId)).toEqual([]);
+  });
+  it("keeps saved setup answers when a later save changes only another setting", async () => {
+    // Parse exactly as the PATCH route does, so a schema default cannot slip in.
+    const save = (body: unknown) =>
+      service.managed.updateProfile(other.userId, updateManagedMailProfileSchema.parse(body));
+    const answer = {
+      threadId: randomUUID(),
+      sender: "person@example.test",
+      wouldFlag: true,
+      agreed: false,
+      answeredAt: current.toISOString(),
+    };
+    await save({ calibration: [answer] });
+    expect((await save({ interrupt: "as_it_happens" })).calibration).toEqual([answer]);
+    expect((await service.managed.state(other.userId)).profile).toMatchObject({
+      interrupt: "as_it_happens",
+      calibration: [answer],
+    });
+    expect((await save({ calibration: [] })).calibration).toEqual([]);
+  });
+  it("rewrites a profile saved before the interrupt setting with the migration", async () => {
+    const [legacy] = await client.db
+      .insert(users)
+      .values({
+        email: "legacy@example.com",
+        passwordHash: "fixture",
+        displayName: "legacy",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    const userId = required(legacy).id;
+    await client.db.execute(sql`insert into managed_mail_profiles (user_id, profile) values
+      (${userId}, ${JSON.stringify({
+        preset: "quiet",
+        flag: "proactive",
+        alerts: "proactive",
+        followUp: "quiet",
+        goal: "Inbox zero",
+        instructions: "",
+        setupComplete: true,
+      })}::jsonb)`);
+    const migration = await readFile(
+      resolve("packages/database/migrations/0170_mail_interrupt_setting.sql"),
+      "utf8",
+    );
+    await client.db.execute(sql.raw(migration));
+    // Running it again leaves an already-converted profile alone.
+    await client.db.execute(sql.raw(migration));
+    const { rows } = await client.db.execute<{ profile: Record<string, unknown> }>(
+      sql`select profile from managed_mail_profiles where user_id = ${userId}`,
+    );
+    expect(rows[0]?.profile).toEqual({
+      interrupt: "as_it_happens",
+      goal: "Inbox zero",
+      instructions: "",
+      setupComplete: true,
+    });
+    expect((await service.managed.state(userId)).profile.interrupt).toBe("as_it_happens");
   });
 });

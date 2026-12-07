@@ -383,7 +383,7 @@ it), **keep** (with reason).
 | Module (under `apps/web/src`) | Disposition |
 | --- | --- |
 | `features/reviews/entry.tsx` | Deleted in NOH-163: no importer, no test |
-| `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Dead (imported only by their own tests); delete with a `docs/design/library` catalog regeneration, because `design-kit.html` links them |
+| `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Deleted in NOH-233 with their tests, design-library story and catalog links |
 | `web-root.tsx` (`BrowserRouter`), `expo-host.tsx` (bridge re-exports `Link`, `useLocation`, `useNavigate`), `components/expo-workspace.tsx` | Keep: the compatibility host and the Expo bridge. Delete after package 32 |
 | `navigation/destinations.ts` | Keep: React Router adapter of the shared contract. Delete after package 32 |
 | `app.tsx` | Delete after package 32; its route tree is the fallback list in I-3, and its Calendar grid follows I-4 |

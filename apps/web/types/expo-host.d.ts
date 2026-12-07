@@ -1,7 +1,23 @@
 // Public boundary for the Expo project (apps/mobile). It type-checks against this declaration
-// instead of compiling the web sources with mobile compiler options.
+// instead of compiling the web sources with mobile compiler options. The renderer hooks are also
+// available, without the web shell, from `@personal-os/web/renderer`.
 import type { User } from "@personal-os/domain";
-import type { ComponentProps, JSX, ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
+import type { RendererLocation } from "./renderer";
+
+export type { RendererLocation } from "./renderer";
+export {
+  FinanceWorkspaceAccess,
+  RendererContext,
+  RendererLink,
+  useRendererLocation,
+  useRendererNavigate,
+} from "./renderer";
+
+/** The web host's own query cache, kept by a host across mounts (opaque to the Expo project). */
+export type WebQueryClient = { clear(): void };
+
+export declare function createWebQueryClient(): WebQueryClient;
 
 export declare function ExpoWebHost(props: {
   workspace?: {
@@ -12,25 +28,9 @@ export declare function ExpoWebHost(props: {
     manager(): ReactNode;
     onSignedOut(): void;
     enter(href: string): void;
-  };
+  } | null;
+  router?: RendererLocation;
+  queryClient?: WebQueryClient;
 }): JSX.Element;
 
 export declare function expoRendererTransport(): { origin: string; fetch: typeof globalThis.fetch };
-
-export declare function RendererContext(props: {
-  location: string;
-  navigate: (href: string, options: { replace: boolean }) => void;
-  children: ReactNode;
-}): JSX.Element;
-
-export declare function useRendererLocation(): { pathname: string; search: string };
-export declare function useRendererNavigate(): (
-  url: string,
-  options?: { replace?: boolean },
-) => void;
-
-export declare function FinanceWorkspaceAccess(props: { children: ReactNode }): ReactNode;
-
-export declare function RendererLink(
-  props: Omit<ComponentProps<"a">, "href"> & { to: string },
-): JSX.Element;

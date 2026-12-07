@@ -94,7 +94,7 @@ describe.sequential("Finance account structure", () => {
     const service = createFinanceService({ db, now: () => now });
     const update = (id: string, change: Record<string, unknown>) =>
       service.updateFinanceAccount(id, { idempotencyKey: crypto.randomUUID(), ...change }, context);
-    return { owner, checking, vault, card, gas, update, service };
+    return { owner, checking, vault, card, gas, account, update, service };
   }
 
   it("confirms a vault inside checking and a card's purpose, and reads them back", async () => {
@@ -162,5 +162,19 @@ describe.sequential("Finance account structure", () => {
     await expect(update(checking.id, { role: "vault" })).rejects.toMatchObject({
       code: "invalid_request",
     });
+  });
+
+  it("refuses a parent that nohmi guesses is a vault, as the setup screen shows it", async () => {
+    const { account, card, update } = await fixture();
+    const bank = { providerItemId: `item-${crypto.randomUUID()}` };
+    await account({ name: "Bank checking", ...bank });
+    const guessed = await account({
+      name: "Bank vault",
+      providerSubtype: "cash management",
+      ...bank,
+    });
+    await expect(
+      update(card.id, { role: "vault", parentAccountId: guessed.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
   });
 });

@@ -4,6 +4,7 @@ CREATE TABLE "finance_mail_scan_runs" (
 	"status" text NOT NULL,
 	"mailboxes" jsonb NOT NULL,
 	"found" integer DEFAULT 0 NOT NULL,
+	"pass_failures" integer DEFAULT 0 NOT NULL,
 	"lease_claim_id" uuid,
 	"lease_expires_at" timestamp with time zone,
 	"next_attempt_at" timestamp with time zone NOT NULL,
@@ -15,6 +16,7 @@ CREATE TABLE "finance_mail_scan_runs" (
 	CONSTRAINT "finance_mail_scan_runs_lease_check" CHECK (("finance_mail_scan_runs"."status" = 'running') = ("finance_mail_scan_runs"."lease_claim_id" IS NOT NULL AND "finance_mail_scan_runs"."lease_expires_at" IS NOT NULL) AND ("finance_mail_scan_runs"."lease_claim_id" IS NULL) = ("finance_mail_scan_runs"."lease_expires_at" IS NULL)),
 	CONSTRAINT "finance_mail_scan_runs_finished_check" CHECK (("finance_mail_scan_runs"."status" IN ('done', 'failed')) = ("finance_mail_scan_runs"."finished_at" IS NOT NULL)),
 	CONSTRAINT "finance_mail_scan_runs_found_check" CHECK ("finance_mail_scan_runs"."found" >= 0),
+	CONSTRAINT "finance_mail_scan_runs_pass_failures_check" CHECK ("finance_mail_scan_runs"."pass_failures" >= 0),
 	CONSTRAINT "finance_mail_scan_runs_mailboxes_check" CHECK (jsonb_typeof("finance_mail_scan_runs"."mailboxes") = 'array' AND jsonb_array_length("finance_mail_scan_runs"."mailboxes") <= 20)
 );
 --> statement-breakpoint

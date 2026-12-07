@@ -211,6 +211,8 @@ export type MailSearchMessage = {
   subject: string;
   receivedAt: string;
   text: string;
+  /** Raw Authentication-Results header values, topmost first, so a caller can check the sender. */
+  authenticationResults: string[];
 };
 
 /** Who sent one email, its subject and when, read without its body. */
@@ -220,6 +222,11 @@ export type MailSearchHeader = {
   from: string;
   subject: string;
   receivedAt: string;
+  /**
+   * Raw Authentication-Results values, topmost first, when the provider returns them with the
+   * header (Gmail does; IMAP reads them only with the body).
+   */
+  authenticationResults?: string[];
 };
 
 /**

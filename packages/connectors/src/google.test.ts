@@ -1597,7 +1597,13 @@ describe("Gmail look through Mail", () => {
     internalDate: String(Date.parse("2026-07-01T12:00:00.000Z")),
     payload: {
       mimeType: "text/plain",
-      headers: [{ name: "From", value: "Chase <alerts@chase.com>" }],
+      headers: [
+        { name: "From", value: "Chase <alerts@chase.com>" },
+        {
+          name: "Authentication-Results",
+          value: "mx.google.com; dmarc=pass header.from=chase.com",
+        },
+      ],
       body: { data: body(text) },
       parts: [],
     },
@@ -1650,7 +1656,12 @@ describe("Gmail look through Mail", () => {
     const metadataUrl = new URL(
       String(fetch.mock.calls.find(([url]) => String(url).includes("m1?format=metadata"))?.[0]),
     );
-    expect(metadataUrl.searchParams.getAll("metadataHeaders")).toEqual(["From", "Subject", "Date"]);
+    expect(metadataUrl.searchParams.getAll("metadataHeaders")).toEqual([
+      "From",
+      "Subject",
+      "Date",
+      "Authentication-Results",
+    ]);
     // The stranger's body is never requested; only metadata was read for it.
     const requested = fetch.mock.calls.map(([url]) => String(url));
     expect(requested.filter((url) => url.includes("format=full"))).toEqual([
@@ -1669,6 +1680,7 @@ describe("Gmail look through Mail", () => {
           subject: "Your statement is ready",
           receivedAt: "2026-07-01T12:00:00.000Z",
           text: "Card ending in 4821",
+          authenticationResults: ["mx.google.com; dmarc=pass header.from=chase.com"],
         },
       ],
     });

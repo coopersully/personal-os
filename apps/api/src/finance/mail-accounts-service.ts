@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { MailSearchHeader } from "@personal-os/connectors";
 import {
   auditEvents,
   calendarAccounts,
@@ -23,9 +24,11 @@ import {
   financeMailLinkedInstitutions,
   financeMailScanLimits,
   financeMailSenderAddress,
+  financeMailSenderAuthenticated,
   financeMailSenderDomains,
   financeMailSenderInstitution,
   findFinanceMailAccount,
+  mailProviderAuthentication,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
@@ -58,6 +61,8 @@ export const financeMailScanTiming = {
   leaseMs: 120_000,
   /** Transient failures before a mailbox is given up on for this look. */
   maxAttempts: 4,
+  /** Passes that fail outright (not a provider failure) before the whole look is given up. */
+  maxPassFailures: 3,
   retryDelaysMs: [30_000, 120_000, 300_000],
   /** The longest a provider's Retry-After may hold one mailbox back. */
   maxRetryAfterMs: 15 * 60_000,
@@ -96,6 +101,7 @@ function scanValue(run: RunRow): FinanceMailScan {
       state: mailbox.state,
       examined: mailbox.examined,
       total: mailbox.total,
+      capped: mailbox.capped ?? false,
       failure: mailbox.failure,
     })),
   };
@@ -412,6 +418,53 @@ export function createFinanceMailAccountsService({
     return updated;
   }
 
+  /**
+   * Counts a pass that threw. After `maxPassFailures` the look stops as failed, with every
+   * unfinished mailbox marked unavailable, instead of being retried forever.
+   */
+  async function recordPassFailure(runId: string, claimId: string) {
+    const stamp = now();
+    await db.transaction(async (tx) => {
+      const [held] = await tx
+        .select()
+        .from(financeMailScanRuns)
+        .where(fenced(runId, claimId, stamp))
+        .for("update");
+      if (!held) return;
+      const passFailures = held.passFailures + 1;
+      if (passFailures < financeMailScanTiming.maxPassFailures) {
+        await tx
+          .update(financeMailScanRuns)
+          .set({ passFailures, updatedAt: stamp })
+          .where(eq(financeMailScanRuns.id, runId));
+        return;
+      }
+      const mailboxes = held.mailboxes.map((mailbox) =>
+        finished(mailbox)
+          ? mailbox
+          : {
+              ...mailbox,
+              state: "failed" as const,
+              failure: "unavailable" as const,
+              cursor: null,
+              notBefore: null,
+            },
+      );
+      await tx
+        .update(financeMailScanRuns)
+        .set({
+          passFailures,
+          mailboxes,
+          status: mailboxes.some((mailbox) => mailbox.state === "done") ? "done" : "failed",
+          finishedAt: stamp,
+          leaseClaimId: null,
+          leaseExpiresAt: null,
+          updatedAt: stamp,
+        })
+        .where(eq(financeMailScanRuns.id, runId));
+    });
+  }
+
   /** A failed page: who can fix it decides whether the mailbox waits or stops. */
   function afterFailure(
     mailbox: Mailbox,
@@ -435,6 +488,31 @@ export function createFinanceMailAccountsService({
     };
   }
 
+  /**
+   * Which headers to open a body for: a known bank or one this person linked, whose provider
+   * stamp (when it comes with the header) authenticates it, and at most
+   * `bodiesPerInstitution` per bank so the body budget reaches every sender.
+   */
+  function opener(mailbox: Mailbox, own: Parameters<typeof financeMailSenderInstitution>[1]) {
+    const counts = { ...mailbox.openedByInstitution };
+    return (header: MailSearchHeader) => {
+      const institution = financeMailSenderInstitution(header.from, own);
+      if (!institution) return false;
+      if (
+        header.authenticationResults &&
+        !financeMailSenderAuthenticated(
+          mailProviderAuthentication(mailbox.provider, header.authenticationResults),
+          institution.domains,
+        )
+      )
+        return false;
+      const count = counts[institution.key] ?? 0;
+      if (count >= financeMailScanLimits.bodiesPerInstitution) return false;
+      counts[institution.key] = count + 1;
+      return true;
+    };
+  }
+
   /** One page's opened bodies as finds, leaving out banks the person already linked. */
   function readFinds(
     mailbox: Mailbox,
@@ -443,7 +521,17 @@ export function createFinanceMailAccountsService({
   ): Found[] {
     return collapseFinds(
       opened.flatMap((message) => {
-        const evidence = findFinanceMailAccount(message, context.own);
+        // Only the provider's own Authentication-Results count; a forged From finds nothing.
+        const evidence = findFinanceMailAccount(
+          {
+            ...message,
+            authentication: mailProviderAuthentication(
+              mailbox.provider,
+              message.authenticationResults,
+            ),
+          },
+          context.own,
+        );
         const receivedAt = new Date(message.receivedAt);
         return evidence && !Number.isNaN(receivedAt.getTime())
           ? [
@@ -499,8 +587,7 @@ export function createFinanceMailAccountsService({
             limits.messagesPerMailbox - mailbox.examined,
           ),
           maxBodies: limits.bodiesPerMailbox - mailbox.opened,
-          // Nothing is opened unless its sender is a known bank or one this person linked.
-          open: (header) => financeMailSenderInstitution(header.from, context.own) !== null,
+          open: opener(mailbox, context.own),
         });
         let found: Found[] = [];
         if (!outcome.ok) mailbox = afterFailure(mailbox, outcome);
@@ -517,17 +604,31 @@ export function createFinanceMailAccountsService({
             examined >= limits.messagesPerMailbox ||
             opened >= limits.bodiesPerMailbox;
           found = readFinds(mailbox, outcome.page.opened, context);
+          // Stopped at a limit with mail left: the provider's estimate stays as the total.
+          const capped =
+            !stalled &&
+            outcome.page.cursor !== null &&
+            (examined >= limits.messagesPerMailbox || opened >= limits.bodiesPerMailbox);
           const estimate =
             outcome.page.total === null
               ? mailbox.total
-              : Math.min(limits.messagesPerMailbox, outcome.page.total);
+              : capped
+                ? outcome.page.total
+                : Math.min(limits.messagesPerMailbox, outcome.page.total);
+          const openedByInstitution = { ...mailbox.openedByInstitution };
+          for (const message of outcome.page.opened) {
+            const key = financeMailSenderInstitution(message.from, context.own)?.key;
+            if (key) openedByInstitution[key] = (openedByInstitution[key] ?? 0) + 1;
+          }
           mailbox = {
             ...mailbox,
             state: over ? "done" : "running",
             examined,
             opened,
-            // Once finished, the total is exactly what was read.
-            total: over ? examined : Math.max(estimate ?? 0, examined),
+            openedByInstitution,
+            capped,
+            // Once finished, the total is exactly what was read, unless a limit stopped it.
+            total: over && !capped ? examined : Math.max(estimate ?? 0, examined),
             cursor: over ? null : outcome.page.cursor,
             failure: null,
             attempts: 0,
@@ -582,10 +683,13 @@ export function createFinanceMailAccountsService({
         try {
           await pass(held, continuing);
         } catch (error) {
-          // A lost lease belongs to the pass that took it over. Anything else leaves the run
-          // to resume from its last committed cursor when the lease expires, and doesn't hold
-          // up other people's looks.
-          if (!(error instanceof AppError && error.code === "conflict")) failure ??= error;
+          // A lost lease belongs to the pass that took it over. Anything else is counted: the
+          // run resumes from its last committed cursor when the lease expires, until it has
+          // failed a few times and is marked failed. It doesn't hold up other people's looks.
+          if (!(error instanceof AppError && error.code === "conflict")) {
+            failure ??= error;
+            await recordPassFailure(held.run.id, held.claimId).catch(() => undefined);
+          }
         }
       }
       if (failure) throw failure;

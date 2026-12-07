@@ -40,7 +40,16 @@ const message = (
   subject,
   text,
   receivedAt: `2026-11-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+  authenticationResults: stamped(from),
 });
+/** What Gmail and iCloud stamp on mail that passed DMARC for its From domain. */
+function stamped(from: string) {
+  const domain = /@([^>\s]+)/.exec(from)?.[1] ?? "";
+  return [
+    `mx.google.com; dmarc=pass header.from=${domain}`,
+    `icloud.com; dmarc=pass header.from=${domain}`,
+  ];
+}
 const page = (
   opened: MailSearchMessage[],
   cursor: string | null,
@@ -538,9 +547,105 @@ describe.sequential("Finance accounts found in Mail", () => {
     await f.drain(15);
     expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
       state: "done",
-      mailboxes: [{ state: "done", examined: 2_000, total: 2_000 }],
+      // Stopped at the limit with mail left: the provider's estimate stays, and says so.
+      mailboxes: [{ state: "done", examined: 2_000, total: 9_999, capped: true }],
     });
     expect(sizes).toHaveLength(20);
+  });
+
+  it("finds nothing in bank mail its provider didn't authenticate as the bank", async () => {
+    const f = await fixture();
+    const statement = message(1, "Chase <alerts@chase.com>", "Statement", "Card ending in 5150");
+    let accept: ((h: MailSearchHeader) => boolean) | undefined;
+    f.script(f.gmail.id, (request) => {
+      accept = request.open;
+      return page(
+        [
+          { ...statement, authenticationResults: [] },
+          {
+            ...statement,
+            remoteMessageId: "message-2",
+            authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+          },
+          {
+            ...statement,
+            remoteMessageId: "message-3",
+            // Written by the sender, not stamped by Gmail.
+            authenticationResults: ["mx.evil.example; dmarc=pass header.from=chase.com"],
+          },
+        ],
+        null,
+        3,
+        3,
+      );
+    });
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).finds).toEqual([]);
+    // A header whose stamp already fails isn't opened at all.
+    const open = required(accept);
+    expect(
+      open({
+        ...header("alerts@chase.com"),
+        authenticationResults: ["mx.google.com; dmarc=fail header.from=chase.com"],
+      }),
+    ).toBe(false);
+    expect(
+      open({ ...header("alerts@chase.com"), authenticationResults: stamped("alerts@chase.com") }),
+    ).toBe(true);
+  });
+
+  it("opens at most twenty bodies per bank, so the budget reaches every sender", async () => {
+    const f = await fixture();
+    const chase = Array.from({ length: 20 }, (_, n) =>
+      message(100 + n, "alerts@chase.com", "Payment due", "Card ending in 9911"),
+    );
+    f.script(
+      f.gmail.id,
+      (request) => {
+        // Within one page the opener counts what it accepts.
+        const asked = Array.from({ length: 21 }, () => request.open(header("alerts@citi.com")));
+        expect(asked.filter(Boolean)).toHaveLength(20);
+        expect(asked.at(-1)).toBe(false);
+        return page(chase, "page-2", 100);
+      },
+      (request) => {
+        // Twenty Chase bodies were opened on the first page; the count carries over.
+        expect(request.open(header("alerts@chase.com"))).toBe(false);
+        expect(request.open(header("alerts@discover.com"))).toBe(true);
+        return page([], null, 100);
+      },
+    );
+    await f.service.scanFinanceMailAccounts(f.context);
+    await f.drain();
+    expect(f.requests).toHaveLength(2);
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      state: "done",
+      mailboxes: [{ state: "done", examined: 200, total: 200, capped: false }],
+    });
+  });
+
+  it("marks a look failed after its passes keep failing instead of retrying forever", async () => {
+    const f = await fixture();
+    await f.service.scanFinanceMailAccounts(f.context);
+    for (let n = 0; n < financeMailScanTiming.maxPassFailures; n += 1) {
+      f.script(f.gmail.id, () => {
+        throw new Error("The pass broke.");
+      });
+      await expect(f.service.runDueScans()).rejects.toThrow("pass broke");
+      f.advance(financeMailScanTiming.leaseMs + 1_000);
+    }
+    const [run] = await database.db
+      .select()
+      .from(financeMailScanRuns)
+      .where(eq(financeMailScanRuns.userId, f.owner.id));
+    expect(run).toMatchObject({
+      status: "failed",
+      passFailures: financeMailScanTiming.maxPassFailures,
+      leaseClaimId: null,
+    });
+    expect(run?.mailboxes[0]).toMatchObject({ state: "failed", failure: "unavailable" });
+    await expect(f.service.runDueScans()).resolves.toEqual({ claimed: 0 });
   });
 
   it("reports each mailbox's failure on its own and fails only when every mailbox did", async () => {

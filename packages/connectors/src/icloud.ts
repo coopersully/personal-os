@@ -730,6 +730,10 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                     0,
                     MAIL_SEARCH_TEXT_LIMIT,
                   ),
+                  authenticationResults: rawHeaderValues(
+                    parsed.headerLines,
+                    "authentication-results",
+                  ),
                 });
               }
             }

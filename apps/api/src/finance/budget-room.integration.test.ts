@@ -1058,4 +1058,84 @@ describe.sequential("Canonical budget status category room", () => {
       code: "invalid_request",
     });
   });
+
+  it("meets a set-aside with no category through its bill's payments, not its category", async () => {
+    const f = await qualifiedFixture();
+    const plan = required(
+      (
+        await database.db
+          .insert(financeBudgetPlans)
+          .values({ userId: f.owner.id, name: "October" })
+          .returning()
+      )[0],
+    );
+    const october = required(
+      (
+        await database.db
+          .insert(financeBudgetVersions)
+          .values({
+            userId: f.owner.id,
+            planId: plan.id,
+            version: 1,
+            effectiveFrom: "2026-10",
+            status: "retired",
+            approvedAt: new Date("2026-10-01T12:00:00Z"),
+            approvedByActorType: "user",
+            approvedByActorId: f.owner.id,
+            expectedResources: 10000,
+            allocatedTotal: 10000,
+            balanceDelta: 0,
+            resources: [{ key: "income", kind: "income", amount: 10000 }],
+            rationale: "Synthetic October budget",
+          })
+          .returning()
+      )[0],
+    );
+    await database.db.insert(financeBudgetAllocations).values([
+      {
+        userId: f.owner.id,
+        budgetVersionId: october.id,
+        allocationKey: "food",
+        kind: "spending",
+        lineGroup: "flexible",
+        categoryId: f.category.id,
+        amount: 6000,
+      },
+      {
+        userId: f.owner.id,
+        budgetVersionId: october.id,
+        allocationKey: "Car insurance set-aside",
+        kind: "spending",
+        lineGroup: "fixed",
+        setAside: true,
+        amount: 4000,
+      },
+    ]);
+    await database.db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.account.id,
+      merchant: "GEICO",
+      displayName: "Car insurance",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 3000,
+      amountTolerance: 100,
+      nextExpectedDate: "2027-10-20",
+      confidence: 9000,
+      source: "inferred",
+      status: "active",
+    });
+    // The premium was filed under food, the set-aside's only budgeted neighbour.
+    await transaction(f, { amount: 3000, merchant: "GEICO", transactionDate: "2026-10-20" });
+    await transaction(f, { amount: 2500, transactionDate: "2026-10-15" });
+    const service = createProfileBudgetService({ db: database.db, now: () => now });
+    const read = await service.getFinanceBudgetRollover(f.owner.id, "2026-10");
+    const lines = read.close?.close?.lines ?? [];
+    expect(lines.find((line) => line.key === "Car insurance set-aside")).toMatchObject({
+      spentCents: 3000,
+      overrunCents: 0,
+    });
+    expect(lines.find((line) => line.key === "food")).toMatchObject({ spentCents: 2500 });
+    expect(read.close?.close?.unbudgetedSpentCents).toBe(0);
+  });
 });

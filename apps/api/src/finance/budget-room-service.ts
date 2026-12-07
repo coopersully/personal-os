@@ -168,9 +168,23 @@ export async function readFinanceBudgetRoom(input: {
     scoped.ledger,
   );
   // Last month's close by the person's rollover settings; carried money adds to what's left.
-  sources.carriedInByCategory = carriedInByCategory(
-    await readFinanceBudgetRollover({ db, tx, userId, asOf, accountIds: scope.accountIds }),
-  );
+  // A failed rollover read leaves the carry out and says so; it never fails the room. The
+  // savepoint keeps a failed query from aborting the rest of this read.
+  try {
+    sources.carriedInByCategory = carriedInByCategory(
+      await tx.transaction((savepoint) =>
+        readFinanceBudgetRollover({
+          db,
+          tx: savepoint,
+          userId,
+          asOf,
+          accountIds: scope.accountIds,
+        }),
+      ),
+    );
+  } catch {
+    sources.carryUnavailable = true;
+  }
   sources.position = await createFinancePositionService({ db, now }).readPosition(
     userId,
     { from: scope.period.from, through: today, accountIds: scope.accountIds },

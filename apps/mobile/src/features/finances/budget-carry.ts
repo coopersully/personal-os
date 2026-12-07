@@ -12,17 +12,9 @@ type Read = {
   refetch: () => Promise<{ isError: boolean }>;
 };
 
-function previousMonthName(month: string) {
-  const [year, value] = month.split("-").map(Number);
-  return new Date(Date.UTC(year ?? 1970, (value ?? 1) - 2, 1)).toLocaleDateString("en-US", {
-    month: "long",
-    timeZone: "UTC",
-  });
-}
-
 /**
- * The money last month's close carried into each category this month, by the person's rollover
- * settings. Category limits are keyed by category name, so carried lines are matched by the name
+ * The money carried over into each category this month by the person's rollover settings; it
+ * may have built up over several months. Category limits are keyed by category name, so carried lines are matched by the name
  * of the category they budget. Other months have no carry to show.
  */
 export function useBudgetCarry(month: string | undefined) {
@@ -54,7 +46,6 @@ export function useBudgetCarry(month: string | undefined) {
   return {
     /** Dollars carried into the named category this month; zero when it reset. */
     carriedFor: (category: string) => (carried.get(category.trim().toLowerCase()) ?? 0) / 100,
-    fromMonth: month ? previousMonthName(month) : "",
     reads: month ? reads : [],
   };
 }

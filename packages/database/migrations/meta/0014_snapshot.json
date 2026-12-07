@@ -12739,6 +12739,13 @@
           "notNull": true,
           "default": 0
         },
+        "pass_failures": {
+          "name": "pass_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "lease_claim_id": {
           "name": "lease_claim_id",
           "type": "uuid",
@@ -12885,6 +12892,10 @@
         "finance_mail_scan_runs_found_check": {
           "name": "finance_mail_scan_runs_found_check",
           "value": "\"finance_mail_scan_runs\".\"found\" >= 0"
+        },
+        "finance_mail_scan_runs_pass_failures_check": {
+          "name": "finance_mail_scan_runs_pass_failures_check",
+          "value": "\"finance_mail_scan_runs\".\"pass_failures\" >= 0"
         },
         "finance_mail_scan_runs_mailboxes_check": {
           "name": "finance_mail_scan_runs_mailboxes_check",

@@ -3,6 +3,7 @@ import {
   auditEvents,
   createDatabaseClient,
   financeAccounts,
+  financeCategories,
   financeIncomeStreams,
   financeProfileVersions,
   financeRecurringObligations,
@@ -197,6 +198,60 @@ describe.sequential("Finance setup draft", () => {
       billsMonthlyCents: 124_000,
       incomeMonthlyCents: 433_333,
     });
+  });
+
+  it("files a yearly bill's set-aside under the category its payments had before the window", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const insurance = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({ userId: f.owner.id, name: "Insurance", slug: "insurance", group: "bills" })
+          .returning()
+      )[0],
+    );
+    const fees = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({ userId: f.owner.id, name: "Fees", slug: "fees", group: "other" })
+          .returning()
+      )[0],
+    );
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "GEICO",
+      displayName: "Car insurance",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 96_000,
+      amountTolerance: 2_000,
+      nextExpectedDate: "2027-03-14",
+      confidence: 9_000,
+      source: "inferred",
+      status: "active",
+    });
+    const charge = (transactionDate: string, amount: number, categoryId: string) => ({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "GEICO",
+      amount,
+      categoryId,
+      direction: "expense" as const,
+      transactionDate,
+    });
+    await db.insert(financeTransactions).values([
+      // Last year's premium, months before the 130-day spending window.
+      charge("2026-03-14", 95_500, insurance.id),
+      // A small fee at the same merchant is not the bill.
+      charge("2026-05-02", 1_500, fees.id),
+    ]);
+    const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(draft.plan.setAsides).toEqual([
+      expect.objectContaining({ name: "Car insurance", categoryId: insurance.id }),
+    ]);
   });
 
   it("applies answers, fixes and the derived profile facts in one idempotent commit", async () => {

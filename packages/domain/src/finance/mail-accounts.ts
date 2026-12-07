@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import type { MailMessageAuthentication } from "../mail-ingest.js";
 
 /**
  * Accounts nohmi finds in connected Mail that aren't linked through Plaid yet. Only the bank, the
@@ -52,6 +53,8 @@ export const financeMailScanMailboxSchema = z
     examined: z.number().int().nonnegative(),
     /** About how many emails match the search; `null` until the first page. */
     total: z.number().int().nonnegative().nullable(),
+    /** True when the look stopped at its limit with more mail left; `total` is then an estimate. */
+    capped: z.boolean().default(false),
     /** Why a failed mailbox stopped: it needs reconnecting, or it couldn't be reached. */
     failure: z.enum(["reconnect", "unavailable"]).nullable(),
   })
@@ -321,6 +324,20 @@ export function financeMailSenderInstitution(
   );
 }
 
+/**
+ * True only when the receiving provider says the email passed DMARC for one of the institution's
+ * own domains. A From header alone is trivial to forge, so an unauthenticated email, or one whose
+ * provider nohmi can't recognise (generic IMAP), never counts as coming from a bank.
+ */
+export function financeMailSenderAuthenticated(
+  authentication: MailMessageAuthentication,
+  domains: readonly string[],
+): boolean {
+  const aligned = authentication.alignedDomain?.toLowerCase().replace(/\.$/, "");
+  if (authentication.dmarc !== "pass" || !aligned) return false;
+  return domains.some((known) => domainMatches(aligned, known.toLowerCase()));
+}
+
 /** The institution an account's own institution name refers to, if nohmi knows it. */
 export function financeMailInstitutionFor(name: string): string | null {
   return financeMailInstitutions.find((row) => row.names?.test(name))?.key ?? null;
@@ -431,15 +448,23 @@ export type FinanceMailAccountEvidence = {
 };
 
 /**
- * Reads one email for a bank or card account: the institution from the sender's domain, and the kind and last four digits from the statement or alert itself. Returns
- * `null` for anything that isn't clearly a statement or alert from a known institution.
+ * Reads one email for a bank or card account: the institution from the sender's domain, and the
+ * kind and last four digits from the statement or alert itself. Returns `null` for anything that
+ * isn't clearly a statement or alert from a known institution, and for any email the provider
+ * didn't authenticate (DMARC pass) as coming from that institution's domain.
  */
 export function findFinanceMailAccount(
-  message: { from: string; subject: string; text: string },
+  message: {
+    authentication: MailMessageAuthentication;
+    from: string;
+    subject: string;
+    text: string;
+  },
   own: readonly FinanceMailInstitution[] = [],
 ): FinanceMailAccountEvidence | null {
   const institution = financeMailSenderInstitution(message.from, own);
   if (!institution) return null;
+  if (!financeMailSenderAuthenticated(message.authentication, institution.domains)) return null;
   const subject = message.subject;
   if (marketing.test(subject)) return null;
   const body = plain(message.text).slice(0, 20_000);
@@ -506,4 +531,6 @@ export const financeMailScanLimits = {
   lookbackDays: 365,
   messagesPerMailbox: 2_000,
   bodiesPerMailbox: 300,
+  /** So one busy sender can't use the whole body budget before other banks are reached. */
+  bodiesPerInstitution: 20,
 } as const;

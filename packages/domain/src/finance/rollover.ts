@@ -325,8 +325,10 @@ export function projectFinanceRollover(input: FinanceRolloverInput): FinanceRoll
 
 /**
  * Spreads one category's net spending over the lines that budget it: bills first up to their
- * amount, then flexible lines, then set-asides; whatever is beyond all of them stays on the last
- * line as its overrun. A refund (negative net) lands on the last line too. Pure and exact.
+ * amount, then flexible lines, then set-asides. Whatever is beyond all of them stays on the last
+ * bill or flexible line as its overrun, so everyday overspending never drains a set-aside; only
+ * a category no other line budgets leaves it on a set-aside. A refund (negative net) lands on
+ * that same line. Pure and exact.
  */
 export function attributeFinanceCategorySpending<
   T extends { lineClass: FinanceRolloverLineClass; availableCents: number },
@@ -340,14 +342,19 @@ export function attributeFinanceCategorySpending<
   const spent = lines.map(() => 0);
   if (!order.length) return spent;
   let rest = spentCents;
-  for (const [position, { line, index }] of order.entries()) {
-    const last = position === order.length - 1;
-    const take = last ? rest : Math.max(0, Math.min(rest, line.availableCents));
+  for (const { line, index } of order) {
+    const take = Math.max(0, Math.min(rest, line.availableCents));
     spent[index] = take;
     rest -= take;
   }
+  const holder =
+    [...order].reverse().find(({ line }) => line.lineClass !== "set_aside") ?? order.at(-1);
+  if (holder) spent[holder.index] = (spent[holder.index] ?? 0) + rest;
   return spent;
 }
+
+/** A payment of the bill a set-aside line is for, in the month it was made. */
+export type FinanceRolloverBillPayment = { categoryId: string | null; cents: number };
 
 export const financeBudgetRolloverMonthSchema = z.object({
   month: financeMonthSchema,
@@ -366,22 +373,44 @@ export type FinanceRolloverChainMonth = {
   lines: readonly Omit<FinanceRolloverLineInput, "carriedInCents" | "spentCents">[] | null;
   /** Net spending in the month by category id; null is uncategorized. */
   spendingByCategory: ReadonlyMap<string | null, number>;
+  /**
+   * Payments of each set-aside line's bill, by line key. A line with an entry is linked to its
+   * bill: it takes exactly these payments and no other spending in its category.
+   */
+  billPayments?: ReadonlyMap<string, readonly FinanceRolloverBillPayment[]>;
 };
 
 /**
  * Puts each category's spending on the lines that budget it, by what each line holds after its
- * carry-in. Spending in a category no line budgets, or with no category, is unbudgeted.
+ * carry-in. A set-aside linked to its bill first takes that bill's payments, whatever their
+ * category, and those payments leave their category's total. Spending in a category no line
+ * budgets, or with no category, is unbudgeted.
  */
 export function financeRolloverSpend<T extends FinanceRolloverLineInput>(
   lines: readonly T[],
   spendingByCategory: ReadonlyMap<string | null, number>,
+  billPayments: ReadonlyMap<string, readonly FinanceRolloverBillPayment[]> = new Map(),
 ) {
   const spent = lines.map(() => 0);
+  const remaining = new Map(spendingByCategory);
+  const linked = new Set<number>();
+  lines.forEach((line, index) => {
+    if (financeRolloverLineClass(line) !== "set_aside") return;
+    const payments = billPayments.get(line.key);
+    if (!payments) return;
+    linked.add(index);
+    for (const payment of payments) {
+      spent[index] = (spent[index] ?? 0) + payment.cents;
+      remaining.set(payment.categoryId, (remaining.get(payment.categoryId) ?? 0) - payment.cents);
+    }
+  });
   let unbudgetedSpentCents = 0;
-  for (const [categoryId, value] of spendingByCategory) {
+  for (const [categoryId, value] of remaining) {
+    if (value === 0) continue;
     const indexes = lines.flatMap((line, index) =>
       categoryId !== null &&
       line.categoryId === categoryId &&
+      !linked.has(index) &&
       ["bill", "flexible", "set_aside"].includes(financeRolloverLineClass(line))
         ? [index]
         : [],
@@ -472,7 +501,7 @@ export function projectFinanceRolloverChain(input: {
       continue;
     }
     const placed = financeRolloverCarryIn(carry, month.lines);
-    const spent = financeRolloverSpend(placed.lines, month.spendingByCategory);
+    const spent = financeRolloverSpend(placed.lines, month.spendingByCategory, month.billPayments);
     const close = projectFinanceRollover({
       lines: spent.lines,
       settings: input.settings,

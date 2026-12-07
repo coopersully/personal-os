@@ -15,12 +15,10 @@ import { Card, Copy, ReadState } from "./ui";
 function CategoryProgress({
   item,
   carried,
-  fromMonth,
 }: {
   item: FinanceBudgetStatus;
-  /** Dollars last month's close carried into this category; zero when it reset. */
+  /** Dollars carried over into this category; zero when it reset. */
   carried: number;
-  fromMonth: string;
 }) {
   const t = useTheme();
   const room = item.budget.limit + carried;
@@ -97,7 +95,7 @@ function CategoryProgress({
       </Text>
       {carried > 0 ? (
         <Text style={{ color: t.secondary, fontSize: 13 }}>
-          Includes {formatMoney(carried, "USD")} carried over from {fromMonth}
+          Includes {formatMoney(carried, "USD")} carried over
         </Text>
       ) : null}
     </Pressable>
@@ -241,7 +239,6 @@ export function BudgetOverview() {
                 key={item.budget.id}
                 item={item}
                 carried={carry.carriedFor(item.budget.category)}
-                fromMonth={carry.fromMonth}
               />
             ))
           ) : (

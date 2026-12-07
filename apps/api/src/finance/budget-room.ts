@@ -26,14 +26,16 @@ export type BudgetRoomSources = {
   /** Plain sentences for guesses about which accounts fund the room. */
   fundingAssumptions?: string[];
   readUnavailableReasons?: string[];
-  /** Money each category's lines carried in from last month by the rollover settings. */
+  /** Money each category's lines carried over by the rollover settings. */
   carriedInByCategory?: ReadonlyMap<string, number>;
+  /** True when the rollover couldn't be read, so carried money is left out of what's left. */
+  carryUnavailable?: boolean;
 };
 export type BudgetCategoryRoom = {
   categoryId: string | null;
   label: string;
   budgetCents: number;
-  /** Carried in from last month; what's left is budget + carried in − spent. */
+  /** Carried over from earlier months; what's left is budget + carried in − spent. */
   carriedInCents: number;
   observedCents: number | null;
   observedRemainingCents: number | null;
@@ -279,6 +281,7 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       cashflow,
       readUnavailableReasons: input.readUnavailableReasons,
       // Absent carry keeps earlier revisions stable.
+      ...(input.carryUnavailable ? { carryUnavailable: true } : {}),
       ...(input.carriedInByCategory?.size
         ? {
             carriedIn: [...input.carriedInByCategory].sort(([a], [b]) => a.localeCompare(b)),
@@ -301,15 +304,19 @@ export function projectFinanceBudgetRoom(input: BudgetRoomSources): BudgetRoom {
       qualification: scope ? { id: scope.id, revision: scope.revision } : null,
       payday: forecast ?? null,
     },
-    assumptions:
-      forecast?.status === "estimated"
+    assumptions: [
+      ...(forecast?.status === "estimated"
         ? [
             ...forecast.assumptions,
             ...(input.fundingAssumptions ?? []),
             "Future cashflow is estimated, not permission to spend.",
             "Category estimates share the same funding and must not be added together.",
           ]
-        : [],
+        : []),
+      ...(input.carryUnavailable
+        ? ["Money carried over from earlier months couldn't be read, so what's left leaves it out."]
+        : []),
+    ],
   };
 }
 
@@ -331,7 +338,7 @@ export function budgetRoomCommunication(room: BudgetRoom) {
       row.observedRemainingCents === null
         ? []
         : [
-            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over from last month` : ""}.${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
+            `${row.label}: ${format(row.observedRemainingCents)} remaining from observed spending against this month's budget${row.carriedInCents ? `, including ${format(row.carriedInCents)} carried over` : ""}.${row.estimatedUsableCents === null ? " This is not usable cash." : ` Estimated usable room before payday: ${format(row.estimatedUsableCents)}.`}`,
           ],
     ),
     disclosures:

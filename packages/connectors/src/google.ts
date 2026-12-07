@@ -452,7 +452,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
   });
 
   /**
-   * Reads one message for a look through Mail: `metadata` reads only From, Subject and Date;
+   * Reads one message for a look through Mail: `metadata` reads only From, Subject, Date and
+   * Authentication-Results;
    * `full` reads the body. A message deleted since the list is skipped.
    */
   async function readScanMessage(
@@ -466,7 +467,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     );
     url.searchParams.set("format", format);
     if (format === "metadata")
-      for (const header of ["From", "Subject", "Date"])
+      for (const header of ["From", "Subject", "Date", "Authentication-Results"])
         url.searchParams.append("metadataHeaders", header);
     const result = await authenticatedRequest(credentials, url.toString(), {}, operation);
     if (result.response.status === 404) {
@@ -535,6 +536,10 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           from: header("from"),
           subject: header("subject"),
           receivedAt: new Date(Number(message.internalDate ?? 0)).toISOString(),
+          authenticationResults: message.payload.headers
+            .filter((row) => row.name.toLowerCase() === "authentication-results")
+            .slice(0, 20)
+            .map((row) => row.value.slice(0, 4_096)),
         };
         return { credentials: result.credentials, value };
       },
@@ -555,6 +560,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           value: {
             ...header,
             text: gmailBodies(message.payload).bodyText.slice(0, MAIL_SEARCH_TEXT_LIMIT),
+            authenticationResults: gmailHeaders(message, "authentication-results"),
           } satisfies MailSearchMessage,
         };
       },

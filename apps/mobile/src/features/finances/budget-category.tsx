@@ -87,7 +87,7 @@ export function FinanceBudgetCategoryScreen() {
               {carried > 0 ? (
                 <Copy>
                   {formatMoney(Math.abs(remaining), "USD")} {remaining < 0 ? "over" : "left"} ·
-                  includes {formatMoney(carried, "USD")} carried over from {carry.fromMonth}
+                  includes {formatMoney(carried, "USD")} carried over
                 </Copy>
               ) : null}
               <Copy secondary>

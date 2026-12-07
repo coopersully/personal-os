@@ -70,6 +70,8 @@ export function mailboxProgress(
   all: readonly FinanceMailScanMailbox[],
 ) {
   const name = mailboxName(mailbox, all);
+  if (mailbox.state === "done" && mailbox.capped && mailbox.total !== null)
+    return `Looked through the newest ${count(mailbox.examined)} of about ${count(mailbox.total)} emails in ${name}`;
   if (mailbox.state === "done")
     return `Looked through ${count(mailbox.examined)} ${mailbox.examined === 1 ? "email" : "emails"} in ${name}`;
   if (mailbox.total === null) return `Starting on ${name}…`;

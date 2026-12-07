@@ -4289,6 +4289,10 @@ export type FinanceMailScanMailboxProgress = {
   attempts: number;
   /** A provider's rate limit can hold one mailbox back without holding the others. */
   notBefore: string | null;
+  /** Bodies opened per institution, so one busy sender can't use up the mailbox's budget. */
+  openedByInstitution?: Record<string, number>;
+  /** True when the look stopped at its message or body limit with mail still unread. */
+  capped?: boolean;
 };
 
 /**
@@ -4306,6 +4310,8 @@ export const financeMailScanRuns = pgTable(
     status: text("status").$type<"queued" | "running" | "done" | "failed">().notNull(),
     mailboxes: jsonb("mailboxes").$type<FinanceMailScanMailboxProgress[]>().notNull(),
     found: integer("found").notNull().default(0),
+    /** Passes that failed outright; the run fails after a few rather than retrying forever. */
+    passFailures: integer("pass_failures").notNull().default(0),
     leaseClaimId: uuid("lease_claim_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
@@ -4327,6 +4333,7 @@ export const financeMailScanRuns = pgTable(
       sql`(${table.status} IN ('done', 'failed')) = (${table.finishedAt} IS NOT NULL)`,
     ),
     check("finance_mail_scan_runs_found_check", sql`${table.found} >= 0`),
+    check("finance_mail_scan_runs_pass_failures_check", sql`${table.passFailures} >= 0`),
     check(
       "finance_mail_scan_runs_mailboxes_check",
       sql`jsonb_typeof(${table.mailboxes}) = 'array' AND jsonb_array_length(${table.mailboxes}) <= 20`,

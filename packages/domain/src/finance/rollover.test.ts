@@ -10,6 +10,7 @@ import {
   financeRolloverCarryIn,
   financeRolloverLineClass,
   financeRolloverSettings,
+  financeRolloverSpend,
   projectFinanceRollover,
   projectFinanceRolloverChain,
 } from "./rollover.js";
@@ -338,12 +339,58 @@ describe("attributeFinanceCategorySpending", () => {
     { lineClass: "set_aside" as const, availableCents: 60_000 },
     { lineClass: "bill" as const, availableCents: 2_000 },
   ];
-  it("fills bills, then flexible, then set-asides, leaving overrun on the last", () => {
+  it("fills bills, then flexible, then set-asides, leaving overrun on the flexible line", () => {
     expect(attributeFinanceCategorySpending(rows, 4_000)).toEqual([2_000, 0, 2_000]);
     expect(attributeFinanceCategorySpending(rows, 60_000)).toEqual([5_000, 53_000, 2_000]);
-    expect(attributeFinanceCategorySpending(rows, 70_000)).toEqual([5_000, 63_000, 2_000]);
-    expect(attributeFinanceCategorySpending(rows, -1_000)).toEqual([0, -1_000, 0]);
+    expect(attributeFinanceCategorySpending(rows, 70_000)).toEqual([8_000, 60_000, 2_000]);
+    expect(attributeFinanceCategorySpending(rows, -1_000)).toEqual([-1_000, 0, 0]);
     expect(attributeFinanceCategorySpending([], 1_000)).toEqual([]);
+    // With nothing else budgeting the category, the set-aside holds the overrun.
+    expect(
+      attributeFinanceCategorySpending([{ lineClass: "set_aside", availableCents: 1_000 }], 1_500),
+    ).toEqual([1_500]);
+  });
+});
+
+describe("financeRolloverSpend with set-asides linked to their bills", () => {
+  const setAside = (key: string, categoryId?: string): FinanceRolloverLineInput => ({
+    key,
+    kind: "spending",
+    group: "fixed",
+    setAside: true,
+    budgetedCents: 10_000,
+    ...(categoryId ? { categoryId } : {}),
+  });
+  const flexible: FinanceRolloverLineInput = {
+    key: "Shopping",
+    kind: "spending",
+    group: "flexible",
+    categoryId: "shopping",
+    budgetedCents: 5_000,
+  };
+
+  it("meets a set-aside with no category through its bill's payments", () => {
+    const result = financeRolloverSpend(
+      [setAside("Car insurance set-aside"), flexible],
+      new Map<string | null, number>([
+        ["insurance", 96_000],
+        ["shopping", 4_000],
+      ]),
+      new Map([["Car insurance set-aside", [{ categoryId: "insurance", cents: 96_000 }]]]),
+    );
+    expect(result.lines.map((line) => line.spentCents)).toEqual([96_000, 4_000]);
+    // The payment left its category, so it isn't counted again as unbudgeted spending.
+    expect(result.unbudgetedSpentCents).toBe(0);
+  });
+
+  it("keeps everyday overspending on the flexible line, away from a linked set-aside", () => {
+    const result = financeRolloverSpend(
+      [setAside("Prime set-aside", "shopping"), flexible],
+      new Map<string | null, number>([["shopping", 20_000]]),
+      new Map([["Prime set-aside", []]]),
+    );
+    expect(result.lines.map((line) => line.spentCents)).toEqual([0, 20_000]);
+    expect(result.unbudgetedSpentCents).toBe(0);
   });
 });
 

@@ -1649,6 +1649,7 @@ describe("iCloud look through Mail", () => {
           subject: "Statement",
           receivedAt: "2026-11-09T12:00:00.000Z",
           text: "Card ending in 0009",
+          authenticationResults: [],
         },
       ],
       cursor: { folder: 0, path: "INBOX", uidValidity: "5", below: 7 },
@@ -1734,6 +1735,7 @@ describe("iCloud look through Mail", () => {
           subject: "",
           receivedAt: "1970-01-01T00:00:00.000Z",
           text: expect.stringContaining("Card ending in 4242"),
+          authenticationResults: [],
         },
       ],
     });

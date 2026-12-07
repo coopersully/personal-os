@@ -2,9 +2,9 @@ import XCTest
 
 @testable import PersonalOsNative
 
-final class TodayGlanceTests: XCTestCase {
-  let utc = TimeZone(identifier: "UTC")!
-
+// The iPhone additions in TodayGlanceWidget.swift. Shared decoding and the verdict line are
+// covered by TodayGlanceTests (the Mac glance PR).
+final class TodayGlanceWidgetTests: XCTestCase {
   func item(
     _ n: Int, _ title: String, kind: String = "task", action: String = "complete"
   ) -> TodayGlanceItem {
@@ -14,9 +14,9 @@ final class TodayGlanceTests: XCTestCase {
       path: "/tasks?task=r\(n)", action: action, reason: nil)
   }
   func glance(
-    kind: String = "needs_you", count: Int? = nil, lastCheckedAt: String? = "2026-12-07T11:10:00Z",
-    needsYou: [TodayGlanceItem] = [], nextEvent: TodayGlanceNextEvent? = nil,
-    money: TodayGlanceMoney? = nil, handled: Int = 0
+    kind: TodayGlanceVerdict.Kind = .needsYou, count: Int? = nil,
+    lastCheckedAt: String? = "2026-12-07T11:10:00Z", needsYou: [TodayGlanceItem] = [],
+    nextEvent: TodayGlanceNextEvent? = nil, money: TodayGlanceMoney? = nil, handled: Int = 0
   ) -> TodayGlance {
     TodayGlance(
       version: 1,
@@ -30,51 +30,32 @@ final class TodayGlanceTests: XCTestCase {
     recordId: "e", title: "Standup", startsAt: "2026-12-07T20:00:00Z",
     endsAt: "2026-12-07T20:30:00Z", location: nil, leaveBy: nil, path: "/calendar?event=e")
 
-  func testDecodesTheEnvelopeIgnoringUnknownFieldsWithANullLeaveBy() throws {
+  func testReadsTheApiEnvelopeAndRefusesOtherVersions() throws {
     let body = """
       {"glance":{"version":1,"verdict":{"kind":"needs_you","count":7,"lastCheckedAt":null},
       "needsYou":[{"id":"task:1","workspace":"tasks","kind":"task","recordId":"1","title":"Pay rent",
       "context":"Due 3:00 PM","urgency":"overdue","at":null,"path":"/tasks?task=1",
-      "action":"complete","reason":null,"futureRowField":1}],
-      "checklist":[{"id":"c","recordId":"2","kind":"reminder","title":"Call","done":false,
-      "path":"/reminders?reminder=2"}],
+      "action":"complete","reason":null,"futureRowField":1}],"checklist":[],
       "nextEvent":{"recordId":"e","title":"Standup","startsAt":"2026-12-07T20:00:00.000Z",
       "endsAt":"2026-12-07T20:30:00.000Z","location":null,"leaveBy":null,"path":"/calendar?event=e"},
-      "money":null,"handledCount":3,"sources":[{"workspace":"mail","coverage":"covered",
-      "checkedAt":"2026-12-07T14:00:00.000Z"}],"agentConnected":false,
+      "money":null,"handledCount":3,"sources":[],"agentConnected":false,
       "timeZone":"America/New_York","generatedAt":"2026-12-07T15:00:00.000Z","futureField":{"a":1}}}
       """
-    let decoded = try TodayGlance.decode(Data(body.utf8))
+    let decoded = try TodayGlance.decodeResponse(Data(body.utf8))
     XCTAssertEqual(decoded.verdict.count, 7)
-    XCTAssertNil(decoded.nextEvent?.leaveBy)
     XCTAssertEqual(decoded.needsYou.first?.title, "Pay rent")
-    XCTAssertEqual(decoded.checklist.first?.kind, "reminder")
-    XCTAssertEqual(try TodayGlance.decode(JSONEncoder().encode(decoded)), decoded)
-  }
-
-  func testRefusesAnotherVersionAsOutdated() throws {
-    var future = glance()
-    future.version = 2
-    XCTAssertThrowsError(try TodayGlance.decode(JSONEncoder().encode(future))) { error in
-      XCTAssertEqual(error.localizedDescription, "Update nohmi to read this Today summary")
+    XCTAssertNil(decoded.nextEvent?.leaveBy)
+    XCTAssertEqual(try TodayGlance.decodeResponse(JSONEncoder().encode(decoded)), decoded)
+    XCTAssertThrowsError(try TodayGlance.decodeResponse(Data(#"{"glance":{"version":2}}"#.utf8))) {
+      XCTAssertEqual($0.localizedDescription, "Update nohmi to read this Today summary")
     }
-    XCTAssertThrowsError(try TodayGlance.decode(Data(#"{"glance":{"version":2}}"#.utf8)))
-    XCTAssertThrowsError(try TodayGlance.decode(Data("{}".utf8)))
+    XCTAssertThrowsError(try TodayGlance.decodeResponse(Data("{}".utf8)))
   }
 
-  func testVerdictLinesMirrorTheDomain() {
-    XCTAssertEqual(TodayGlanceText.verdictLine(glance(count: 1)), "1 thing needs you")
-    XCTAssertEqual(TodayGlanceText.verdictLine(glance(count: 2)), "2 things need you")
-    XCTAssertEqual(TodayGlanceText.verdictLine(glance(kind: "clear", count: 0)), "You're clear")
-    // 11:10Z is 6:10 in New York; no AM or PM.
-    XCTAssertEqual(TodayGlanceText.verdictLine(glance(kind: "stale", count: 3)), "Last checked 6:10")
-    XCTAssertEqual(
-      TodayGlanceText.verdictLine(glance(kind: "stale", lastCheckedAt: nil)), "Not checked yet")
-    XCTAssertEqual(
-      TodayGlanceText.verdictLine(glance(kind: "not_set_up", count: 0)),
-      "Set up a workspace to start your briefing")
-    // A kind this version does not know is never read as clear.
-    XCTAssertEqual(TodayGlanceText.verdictLine(glance(kind: "mystery")), "Last checked 6:10")
+  func testACachedGlanceIsNeverClear() {
+    let cached = glance(kind: .clear, count: 0).asCached(now: parseDate("2026-12-07T15:01:00Z")!)
+    XCTAssertEqual(cached.verdict.kind, .stale)
+    XCTAssertEqual(TodayGlanceText.verdictLine(cached), "Last checked 10:00")
   }
 
   func testLockScreenShowsCountsOnlyUnlessTitlesAreOn() {
@@ -84,12 +65,12 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(TodayGlanceText.lockLine(busy, showTitles: true), "2 need you · Standup 3:00")
     XCTAssertEqual(TodayGlanceText.lockLine(glance(count: 1), showTitles: false), "1 needs you")
     XCTAssertEqual(
-      TodayGlanceText.lockLine(glance(kind: "stale", count: 4), showTitles: false),
+      TodayGlanceText.lockLine(glance(kind: .stale, count: 4), showTitles: false),
       "Last checked 6:10")
     var leave = standup
     leave.leaveBy = "2026-12-07T19:40:00Z"
     XCTAssertEqual(
-      TodayGlanceText.lockLine(glance(kind: "clear", count: 0, nextEvent: leave), showTitles: false),
+      TodayGlanceText.lockLine(glance(kind: .clear, count: 0, nextEvent: leave), showTitles: false),
       "You're clear · leave 2:40")
     XCTAssertEqual(TodayGlanceText.title(item(1, "Pay rent"), showTitles: false), "A task")
     XCTAssertEqual(
@@ -102,7 +83,8 @@ final class TodayGlanceTests: XCTestCase {
     let busy = glance(
       count: 5,
       needsYou: [item(1, "Pay rent"), item(2, "Sign lease"), item(3, "Call Dana"), item(4, "X")],
-      nextEvent: standup, money: TodayGlanceMoney(text: "$420 left to spend this month", path: "/finances"),
+      nextEvent: standup,
+      money: TodayGlanceMoney(text: "$420 left to spend this month", path: "/finances"),
       handled: 12)
     XCTAssertEqual(
       TodayGlanceText.needsYouSpoken(busy, showTitles: true),
@@ -116,16 +98,19 @@ final class TodayGlanceTests: XCTestCase {
       "5 things need you. Pay rent, Sign lease, and Call Dana. And 2 more. Next, Standup at 3:00 PM. $420 left to spend this month. nohmi handled 12 things for you."
     )
     XCTAssertEqual(
-      TodayGlanceText.needsYouSpoken(glance(kind: "stale", count: 1), showTitles: false),
+      TodayGlanceText.needsYouSpoken(glance(kind: .stale, count: 1), showTitles: false),
       "Last checked 6:10. 1 thing needs you so far.")
   }
 
   func testRowsAppendOpenChecklistItemsWithoutDuplicates() {
     var g = glance(needsYou: [item(1, "Pay rent")])
     g.checklist = [
-      TodayGlanceChecklistItem(id: "a", recordId: "r1", kind: "task", title: "Pay rent", done: false, path: "/"),
-      TodayGlanceChecklistItem(id: "b", recordId: "r9", kind: "reminder", title: "Call", done: false, path: "/"),
-      TodayGlanceChecklistItem(id: "c", recordId: "r8", kind: "task", title: "Done", done: true, path: "/"),
+      TodayGlanceChecklistItem(
+        id: "a", recordId: "r1", kind: "task", title: "Pay rent", done: false, path: "/"),
+      TodayGlanceChecklistItem(
+        id: "b", recordId: "r9", kind: "reminder", title: "Call", done: false, path: "/"),
+      TodayGlanceChecklistItem(
+        id: "c", recordId: "r8", kind: "task", title: "Done", done: true, path: "/"),
     ]
     XCTAssertEqual(TodayGlanceText.rows(g).map(\.recordId), ["r1", "r9"])
     XCTAssertEqual(TodayGlanceText.rows(g).last?.action, "complete")

@@ -19,8 +19,10 @@ Shortcuts also gets Get Today briefing, Get needs-you count and Start check-in, 
 iOS cannot create personal automations for an app, so the alarm and CarPlay briefing automations
 are explained in Settings, not created. The ritual Live Activity waits for the iPhone ritual card.
 
-- Verified by Swift unit tests for decoding, verdict wording, lock-screen redaction and the cache
-  (Mac package), iOS 17 simulator type-checks of the widget and app-shortcut sources, and focused
+- The widget decodes with the Mac's shared `TodayGlance.swift`; iPhone wording, links and the
+  cache are in `TodayGlanceWidget.swift`. A cached glance always reads as stale, never clear.
+- Verified by Swift unit tests for envelope decoding, lock-screen redaction, spoken answers and the
+  cache (Mac package), iOS 17 simulator type-checks of the widget and app-shortcut sources, and focused
   mobile tests for the phrase list, the App Group setting, the settings screen and link routing.
   Not built with Xcode, not run on a simulator or device, not on TestFlight. Tracking issue to file
   (Nohmi Linear write access missing).

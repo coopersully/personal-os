@@ -108,15 +108,15 @@ enum TodayGlanceLoader {
     do {
       credentials = try NohmiWidgetAPI.credentials()
     } catch NohmiWidgetAPI.Failure.locked {
-      if let cached { return Result(glance: cached, stale: true, locked: true) }
+      if let cached { return Result(glance: cached.asCached(now: Date()), stale: true, locked: true) }
       throw NohmiWidgetAPI.Failure.locked
     } catch NohmiWidgetAPI.Failure.unavailable(let message) {
-      if let cached { return Result(glance: cached, stale: true, locked: false) }
+      if let cached { return Result(glance: cached.asCached(now: Date()), stale: true, locked: false) }
       throw NohmiWidgetAPI.Failure.unavailable(message)
     }
     do {
       let data = try await NohmiWidgetAPI.send("GET", "/v1/today/glance", credentials: credentials)
-      let glance = try TodayGlance.decode(data)
+      let glance = try TodayGlance.decodeResponse(data)
       // A sign-out or switch while the request ran must not publish this glance.
       guard MailWidgetSession.identity == identity else { throw NohmiWidgetAPI.Failure.signedOut }
       try? cache?.write(glance, identity: identity)
@@ -124,7 +124,7 @@ enum TodayGlanceLoader {
     } catch NohmiWidgetAPI.Failure.signedOut {
       throw NohmiWidgetAPI.Failure.signedOut
     } catch {
-      if let cached { return Result(glance: cached, stale: true, locked: false) }
+      if let cached { return Result(glance: cached.asCached(now: Date()), stale: true, locked: false) }
       throw NohmiWidgetAPI.Failure.unavailable(error.localizedDescription)
     }
   }

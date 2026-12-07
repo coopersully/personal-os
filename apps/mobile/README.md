@@ -63,9 +63,11 @@ the Apple developer portal and archive again.
 
 `targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
 Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
-Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` and `TodayGlance.swift`
-there are symlinks to the Mac package's copies, so both platforms decode each glance the same way
-and `swift test` in `apps/desktop/macos` covers their decoding and wording.
+Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift`, `TodayGlance.swift`
+and `TodayGlanceWidget.swift` there are symlinks to the Mac package's copies, so both platforms
+decode each glance the same way. `TodayGlance.swift` is shared with the Mac widget and menu bar;
+iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `swift test` in
+`apps/desktop/macos` covers both.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
 must be registered by the app. `NohmiShortcuts.swift` is the one provider: Mail's two phrases and
 Today's three; `src/features/widgets/app-shortcuts.test.ts` holds it to exactly those.

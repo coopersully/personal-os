@@ -65,7 +65,7 @@ private func todayMessage(_ state: TodayEntry.State) -> String {
 
 /// A verdict that is not a fresh "clear" or "needs you" is drawn as secondary text.
 private func verdictStyle(_ glance: TodayGlance) -> HierarchicalShapeStyle {
-  glance.verdict.kind == "needs_you" || glance.verdict.kind == "clear" ? .primary : .secondary
+  glance.verdict.kind == .needsYou || glance.verdict.kind == .clear ? .primary : .secondary
 }
 
 struct TodayWidgetView: View {
@@ -111,7 +111,7 @@ struct TodayRectangular: View {
           }
         }
         if let event = glance.nextEvent,
-          let time = TodayGlanceText.nextTime(event, timeZone: glance.zone)
+          let time = TodayGlanceText.nextTime(event, timeZone: glance.timeZone)
         {
           Text(entry.showTitlesWhenLocked ? "\(event.title) · \(time)" : time.capitalizedFirst)
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -167,7 +167,7 @@ struct TodayHome: View {
 
   @ViewBuilder private func footer(_ glance: TodayGlance, stale: Bool) -> some View {
     let next = glance.nextEvent.map { event -> String in
-      let time = TodayGlanceText.nextTime(event, timeZone: glance.zone)?.capitalizedFirst ?? ""
+      let time = TodayGlanceText.nextTime(event, timeZone: glance.timeZone)?.capitalizedFirst ?? ""
       return family == .systemSmall ? time : [event.title, time].joined(separator: " · ")
     }
     let parts = [next, stale ? "May be outdated" : nil].compactMap { $0 }.filter { !$0.isEmpty }
@@ -251,7 +251,7 @@ extension TodayGlance {
     }
     return TodayGlance(
       version: 1,
-      verdict: TodayGlanceVerdict(kind: "needs_you", count: 2, lastCheckedAt: iso.string(from: now)),
+      verdict: TodayGlanceVerdict(kind: .needsYou, count: 2, lastCheckedAt: iso.string(from: now)),
       needsYou: [
         row(1, "Pay the electric bill", "Due 3:00 PM", kind: "task", action: "complete"),
         row(2, "Call the dentist", "Overdue", kind: "reminder", action: "complete"),

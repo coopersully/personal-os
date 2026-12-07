@@ -24,6 +24,7 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { type AboutKnown, AboutYouStep, aboutAsks, GoalsStep, KeepInMindStep } from "./setup-about";
 import { AccountStep, AccountsFoundStep, ConnectAccountsStep } from "./setup-accounts";
+import { AddBillStep } from "./setup-add-bill";
 import {
   BudgetGroups,
   BudgetRulesStep,
@@ -175,6 +176,7 @@ export function FinanceSetupFlow() {
   }
   const [pay, setPay] = useState<Decisions>({});
   const [bills, setBills] = useState<Decisions>({});
+  const [addingBill, setAddingBill] = useState(false);
   const [flexible, setFlexible] = useState<number | null | undefined>(undefined);
   const [confirmed, setConfirmed] = useState<FinanceSetupDraft | null>(null);
   const [approved, setApproved] = useState(false);
@@ -233,7 +235,8 @@ export function FinanceSetupFlow() {
     ...(asks.keep ? (["keep"] as const) : []),
     "draft",
     ...(draft.pay.length ? (["pay"] as const) : []),
-    ...(draft.bills.length ? (["bills"] as const) : []),
+    // Shown with no bills found too, so a missed one can be added from a charge.
+    ...(draft.bills.length || draft.source !== "none" ? (["bills"] as const) : []),
     ...(draft.notSpending.items.length ? (["moves"] as const) : []),
     "rules",
     "plan",
@@ -474,26 +477,58 @@ export function FinanceSetupFlow() {
 
   if (active === "bills") {
     const edited = Object.keys(bills).length > 0;
+    if (addingBill)
+      return (
+        <AddBillStep
+          common={common}
+          asOf={draft.asOf}
+          synced={new Set(synced.map((account) => account.id))}
+          categories={categories.data ?? []}
+          added={(result) => {
+            // A refetch still in flight from an earlier save must not overwrite the new draft.
+            void client.cancelQueries({ queryKey: ["finances", owner, "setup-draft"] });
+            client.setQueryData(["finances", owner, "setup-draft"], result.draft);
+            // A confirmed draft is saved again with the new bill when setup moves on.
+            setConfirmed(null);
+            setAddingBill(false);
+          }}
+          refresh={() => {
+            setConfirmed(null);
+            void draftQuery.refetch();
+          }}
+          cancel={() => setAddingBill(false)}
+        />
+      );
     return (
       <Page
         {...common}
         title="Bills"
         next={forward}
-        nextLabel={edited ? "Continue" : "All correct"}
+        nextLabel={edited || !draft.bills.length ? "Continue" : "All correct"}
       >
-        <Lead>{`${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found. All correct?`}</Lead>
-        <Hint>Untick anything that isn’t a bill. Tap one to fix it.</Hint>
-        <Stack>
-          {draft.bills.map((row) => (
-            <BillRow
-              key={row.id}
-              row={row}
-              currency={draft.currencyCode}
-              decision={bills[row.id] ?? { keep: true }}
-              change={(next) => setBills({ ...bills, [row.id]: next })}
-            />
-          ))}
-        </Stack>
+        {draft.bills.length ? (
+          <>
+            <Lead>{`${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found. All correct?`}</Lead>
+            <Hint>Untick anything that isn’t a bill. Tap one to fix it.</Hint>
+            <Stack>
+              {draft.bills.map((row) => (
+                <BillRow
+                  key={row.id}
+                  row={row}
+                  currency={draft.currencyCode}
+                  decision={bills[row.id] ?? { keep: true }}
+                  change={(next) => setBills({ ...bills, [row.id]: next })}
+                />
+              ))}
+            </Stack>
+          </>
+        ) : (
+          <>
+            <Lead>No bills found yet.</Lead>
+            <Hint>If you pay something regularly, add it from one of your charges.</Hint>
+          </>
+        )}
+        <AddAnotherRow onPress={() => setAddingBill(true)} />
       </Page>
     );
   }
@@ -966,6 +1001,35 @@ function PayCard({
           <TextButton label="Fix amount or day" onPress={() => setFixing(true)} />
         ))}
     </View>
+  );
+}
+
+/** A grey row with a chevron: opens the search for a bill nohmi missed. */
+function AddAnotherRow({ onPress }: { onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint="Search your charges for a bill nohmi missed"
+      onPress={onPress}
+      style={({ pressed }) => [
+        card(t),
+        {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.md,
+          minHeight: 56,
+          paddingVertical: spacing.md,
+          opacity: pressed ? 0.6 : 1,
+        },
+      ]}
+    >
+      <Icon name="add" size={20} color={t.secondary} />
+      <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>
+        Add another one
+      </Text>
+      <Icon name="chevron" size={16} color={t.secondary} />
+    </Pressable>
   );
 }
 

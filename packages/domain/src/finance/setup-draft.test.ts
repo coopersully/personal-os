@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  addFinanceSetupBillInputSchema,
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
   financeSetupDraftSchema,
   financeSetupMonthlyCents,
+  financeSetupNextDateAfter,
   financeSetupOccurrencesBetween,
   financeSetupReserveCents,
   projectFinanceSetupDraft,
@@ -267,19 +269,66 @@ describe("projectFinanceSetupDraft", () => {
           expense(2, "2026-10-04", 30_000, food),
           expense(3, "2026-11-05", 50_000),
           expense(4, "2026-11-01", 120_000, { merchantId: id(90), merchant: "Other", ...home }),
+          // Same merchant as rent by name, but nowhere near rent's amount: everyday spending.
           expense(5, "2026-11-02", 9_000, { merchant: "landlord", ...home }),
+          expense(8, "2026-10-01", 121_000, { merchant: "landlord", ...home }),
           expense(6, "2026-11-03", 70_000, { notSpending: true }),
           expense(7, "2026-12-02", 99_000),
         ],
       }),
     );
     expect(draft.plan.basisMonths).toBe(3);
-    expect(draft.plan.flexibleMonthlyCents).toBe(30_000);
+    expect(draft.plan.flexibleMonthlyCents).toBe(33_000);
     // Uncategorized spending counts toward the total but has no category to budget against.
     expect(draft.plan.categories).toEqual([
-      { categoryId: id(81), name: "Housing", billsMonthlyCents: 43_000, flexibleMonthlyCents: 0 },
+      {
+        categoryId: id(81),
+        name: "Housing",
+        billsMonthlyCents: 80_333,
+        flexibleMonthlyCents: 3_000,
+      },
       { categoryId: id(80), name: "Groceries", billsMonthlyCents: 0, flexibleMonthlyCents: 13_333 },
     ]);
+  });
+
+  it("keeps a bill merchant's other charges in flexible spending", () => {
+    // A $15 monthly subscription billed by a store that also takes everyday orders.
+    const prime = {
+      ...rent,
+      id: id(21),
+      displayName: "Prime",
+      merchant: "AMAZON",
+      merchantId: id(91),
+      kind: "subscription" as const,
+      expectedAmountCents: 1_500,
+      amountToleranceCents: 300,
+    };
+    const order = (n: number, date: string, amountCents: number) => ({
+      id: id(300 + n),
+      date,
+      amountCents,
+      merchant: "Amazon",
+      merchantId: id(91),
+      notSpending: false,
+    });
+    const draft = projectFinanceSetupDraft(
+      base({
+        obligations: [prime],
+        expenses: [
+          order(1, "2026-09-01", 1_500),
+          order(2, "2026-09-10", 8_000),
+          order(3, "2026-09-21", 12_000),
+          order(4, "2026-10-03", 1_550),
+          order(5, "2026-10-12", 6_000),
+          order(6, "2026-10-28", 22_000),
+          order(7, "2026-11-03", 1_500),
+          order(8, "2026-11-15", 15_000),
+          order(9, "2026-11-30", 9_000),
+        ],
+      }),
+    );
+    // Only the three Prime charges are the bill; the six orders average $240 a month.
+    expect(draft.plan.flexibleMonthlyCents).toBe(24_000);
   });
 
   it("only counts months that history fully covers", () => {
@@ -399,5 +448,27 @@ describe("setup draft helpers", () => {
         bills: [{ ...row, keep: false }],
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("adding a bill by hand", () => {
+  it("steps from the last charge to the first date on or after today", () => {
+    expect(financeSetupNextDateAfter("2026-11-03", "monthly", "2026-12-07")).toBe("2027-01-03");
+    expect(financeSetupNextDateAfter("2026-12-07", "monthly", "2026-12-07")).toBe("2027-01-07");
+    expect(financeSetupNextDateAfter("2026-11-30", "weekly", "2026-12-07")).toBe("2026-12-07");
+    expect(financeSetupNextDateAfter("2026-11-20", "biweekly", "2026-12-07")).toBe("2026-12-18");
+    expect(financeSetupNextDateAfter("2026-01-31", "quarterly", "2026-12-07")).toBe("2027-01-31");
+    expect(financeSetupNextDateAfter("2026-03-15", "yearly", "2026-12-07")).toBe("2027-03-15");
+  });
+
+  it("accepts a charge and a regular cadence only", () => {
+    const input = { idempotencyKey: "add-bill-1", transactionId: id(9), cadence: "monthly" };
+    expect(addFinanceSetupBillInputSchema.safeParse(input).success).toBe(true);
+    expect(
+      addFinanceSetupBillInputSchema.safeParse({ ...input, cadence: "irregular" }).success,
+    ).toBe(false);
+    expect(addFinanceSetupBillInputSchema.safeParse({ ...input, name: "Rent" }).success).toBe(
+      false,
+    );
   });
 });

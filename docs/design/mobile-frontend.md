@@ -835,6 +835,18 @@ ask, are:
 8. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
    Yes, my pay or Not pay, and Fix amount or day.
 9. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+   The page appears whenever a bank is synced, with "No bills found yet." when there are none.
+   Add another one (a grey row with a chevron) searches the person's own settled spending from
+   linked accounts over the last year, one row per merchant with its latest charge. Tapping one asks
+   how often it repeats (every week, 2 weeks, month, 3 months or year) and shows the amount, the
+   next date, the category and how many earlier charges were found. Add bill calls
+   `POST /v1/finances/setup/draft/bills` with the charge and cadence; the server takes the amount
+   from the latest settled charge, steps the next date forward from it, and saves a bill the person
+   made (`source: user`, active). Earlier charges from the same merchant (merchant identity, or the
+   name without store and reference numbers) count as that bill in the budget split. A merchant that
+   is already a bill is refused; one the person removed is brought back instead of added twice. One
+   Sonner toast runs from "Adding …" to "Added … as a bill" with a ten-second Undo, which cancels the
+   bill again (`PATCH /v1/finances/recurring/:id`). Moving on saves the bills again with the new one.
 10. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
 11. How your budget works: every dollar gets a job (pay = fixed + flexible + saving, the rest is a

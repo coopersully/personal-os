@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { chargeGroups } from "./setup-add-bill";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
@@ -61,6 +62,9 @@ const h = vi.hoisted(() => ({
     updateFinancialProfile: vi.fn(),
     updateFinanceProfile: vi.fn(),
     manageFinanceGoal: vi.fn(),
+    listFinanceTransactions: vi.fn(),
+    addFinanceSetupBill: vi.fn(),
+    updateFinanceRecurringObligation: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -520,6 +524,8 @@ it("says it can't tell instead of inventing a verdict or a plan", async () => {
   await screen.findByText("Can’t tell yet");
   expect(screen.getByText("nohmi hasn’t found a regular payday yet.")).toBeTruthy();
   press("Check these");
+  await screen.findByText("No bills found yet.");
+  press("Continue");
   await screen.findByText("How your budget works");
   press("Next");
   await screen.findByText("Your budget for December");
@@ -1212,4 +1218,241 @@ it("shows the history read so far while the bank is still syncing", async () => 
   mount();
   await screen.findByText("Reading your history · 7 of 12 months");
   expect(screen.queryByText("That’s all your bank has shared so far.")).toBeNull();
+});
+
+const charge = (n: number, values: Record<string, unknown>) => ({
+  id: id(n),
+  accountId: id(5),
+  amount: 45,
+  category: null,
+  categoryConfidence: null,
+  categoryId: null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+  currencyCode: "USD",
+  date: "2026-11-03",
+  direction: "expense",
+  merchant: "Peak Gym",
+  merchantId: null,
+  needsReview: false,
+  notes: null,
+  pending: false,
+  ...values,
+});
+
+it("adds a missed bill from a searched charge, with an Undo that removes it", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      synced(5, { name: "Checking", confirmedRole: "checking", ownershipType: "individual" }),
+      synced(6, { name: "Cash jar", provider: "manual", confirmedRole: "checking" }),
+    ],
+  });
+  h.api.getFinanceCategories.mockResolvedValue([{ id: id(22), name: "Fitness" }]);
+  h.api.listFinanceTransactions.mockResolvedValue({
+    nextCursor: null,
+    items: [
+      charge(30, { categoryId: id(22) }),
+      charge(31, { merchant: "PEAK GYM #2231", date: "2026-10-03" }),
+      charge(32, { merchant: "Paycheck", direction: "income", amount: 2000 }),
+      charge(33, { merchant: "Cash jar spend", accountId: id(6) }),
+      charge(34, { merchant: "Pending pizza", pending: true }),
+    ],
+  });
+  const bill = {
+    id: id(40),
+    revision: 1,
+    name: "Peak Gym",
+    kind: "bill" as const,
+    amountCents: 4_500,
+    cadence: "monthly" as const,
+    nextDate: "2027-01-03",
+    status: "active" as const,
+  };
+  const withBill = { ...draft, bills: [...draft.bills, bill] };
+  h.api.addFinanceSetupBill.mockResolvedValue({
+    bill,
+    linkedCharges: 1,
+    categoryName: "Fitness",
+    restored: false,
+    draft: withBill,
+  });
+  h.api.updateFinanceRecurringObligation.mockResolvedValue({ id: id(40), status: "cancelled" });
+  mount();
+  await screen.findByText("Draft");
+  press("Check these");
+  await screen.findByText("Is this your pay?");
+  press("Continue");
+  await screen.findByText("2 bills found. All correct?");
+  press("Add another one");
+
+  await screen.findByText("Which charge repeats?");
+  await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" });
+  expect(screen.getByText("Nov 3 · Fitness · 2 charges")).toBeTruthy();
+  // Income, pending charges and manual accounts are never offered.
+  expect(screen.queryByText("Paycheck")).toBeNull();
+  expect(screen.queryByText("Pending pizza")).toBeNull();
+  expect(screen.queryByText("Cash jar spend")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Search your charges"), { target: { value: "gym" } });
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith({
+      search: "gym",
+      from: "2025-12-05",
+      limit: 200,
+    }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
+
+  await screen.findByText("How often does Peak Gym repeat?");
+  expect(button("Add bill").disabled).toBe(true);
+  expect(screen.getByText("1 this year")).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
+  expect(screen.getByText("Jan 3")).toBeTruthy();
+  press("Add bill");
+
+  await screen.findByText("3 bills found. All correct?");
+  expect(h.api.addFinanceSetupBill).toHaveBeenCalledWith({
+    idempotencyKey: expect.any(String),
+    transactionId: id(30),
+    cadence: "monthly",
+  });
+  expect(h.loading).toHaveBeenCalledWith("Adding Peak Gym…");
+  const [title, options] = h.success.mock.calls.at(-1) as unknown as [
+    string,
+    { duration: number; action: { label: string; onClick: () => void } },
+  ];
+  expect(title).toBe("Added Peak Gym as a bill");
+  expect(options).toMatchObject({ duration: 10_000, action: { label: "Undo" } });
+  expectNoInlineResult();
+
+  h.api.getFinanceSetupDraft.mockResolvedValue(draft);
+  options.action.onClick();
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.success).toHaveBeenLastCalledWith("Peak Gym is no longer a bill", {
+      id: "feedback",
+    }),
+  );
+  expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledTimes(1);
+  expect(h.api.updateFinanceRecurringObligation).toHaveBeenCalledWith(id(40), {
+    status: "cancelled",
+  });
+  await screen.findByText("2 bills found. All correct?");
+
+  // Moving on saves the bills again, so the profile hears about what changed.
+  press("All correct");
+  await screen.findByText("nohmi won’t count 1 transfer as spending. Correct?");
+  press("Correct");
+  await waitFor(() => expect(h.api.confirmFinanceSetupDraft).toHaveBeenCalled());
+  expectNoInlineResult();
+});
+
+it("keeps the charge picked when a bill can't be added", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [synced(5, { confirmedRole: "checking", ownershipType: "individual" })],
+  });
+  h.api.listFinanceTransactions.mockResolvedValue({ nextCursor: null, items: [charge(30, {})] });
+  h.api.addFinanceSetupBill.mockRejectedValue(rejection(409, "Peak Gym is already a bill."));
+  mount();
+  await screen.findByText("Draft");
+  press("Check these");
+  await screen.findByText("Is this your pay?");
+  press("Continue");
+  press("Add another one");
+  fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Every year" }));
+  expect(screen.getAllByText("Nov 3").length).toBeGreaterThan(0);
+  press("Add bill");
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(String(h.error.mock.calls.at(-1)?.[0])).toMatch(/^Not added\./);
+  expect(screen.getByText("How often does Peak Gym repeat?")).toBeTruthy();
+  h.api.addFinanceSetupBill.mockRejectedValueOnce(new TypeError("Network request failed"));
+  press("Add bill");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith(
+      "Couldn’t confirm it was added. Try again; it won’t be added twice.",
+      { id: "feedback" },
+    ),
+  );
+  expectNoInlineResult();
+  press("Back");
+  await screen.findByText("Which charge repeats?");
+  h.api.listFinanceTransactions.mockRejectedValue(new TypeError("Network request failed"));
+  fireEvent.change(screen.getByLabelText("Search your charges"), { target: { value: "x" } });
+  await screen.findByText("Couldn’t search your charges. Check your connection and try again.");
+  press("Cancel");
+  await screen.findByText("2 bills found. All correct?");
+});
+
+it("offers Add another one when no bills were found", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({ ...draft, bills: [] });
+  mount();
+  await screen.findByText("Draft");
+  press("Check these");
+  await screen.findByText("Is this your pay?");
+  press("Continue");
+  await screen.findByText("No bills found yet.");
+  expect(button("Add another one")).toBeTruthy();
+});
+
+it("groups charges by merchant identity with the latest charge first", () => {
+  const items = [
+    charge(30, { date: "2026-10-01", merchantId: id(50), merchant: "Old name" }),
+    charge(31, { date: "2026-11-01", merchantId: id(50), merchant: "New name" }),
+    charge(32, { date: "2026-11-02", merchant: "SQ *CAFE #1001" }),
+    charge(33, { date: "2026-10-02", merchant: "sq cafe" }),
+  ] as unknown as Parameters<typeof chargeGroups>[0];
+  expect(
+    chargeGroups(items, new Set([id(5)])).map((group) => [group.latest.merchant, group.count]),
+  ).toEqual([
+    ["SQ *CAFE #1001", 2],
+    ["New name", 2],
+  ]);
+  expect(chargeGroups(items, new Set())).toEqual([]);
+});
+
+it("says when Undo of an added bill wasn't confirmed, and when a search finds nothing", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [synced(5, { confirmedRole: "checking", ownershipType: "individual" })],
+  });
+  h.api.listFinanceTransactions.mockImplementation(async (query: { search?: string }) => ({
+    nextCursor: null,
+    items: query.search ? [] : [charge(30, {})],
+  }));
+  const bill = { ...draft.bills[0], id: id(40), name: "Peak Gym" };
+  h.api.addFinanceSetupBill.mockResolvedValue({
+    bill,
+    linkedCharges: 0,
+    categoryName: null,
+    restored: true,
+    draft: { ...draft, bills: [...draft.bills, bill] },
+  });
+  mount();
+  await screen.findByText("Draft");
+  press("Check these");
+  await screen.findByText("Is this your pay?");
+  press("Continue");
+  press("Add another one");
+  fireEvent.change(await screen.findByLabelText("Search your charges"), {
+    target: { value: "zzz" },
+  });
+  await screen.findByText("No charges match “zzz”.");
+  fireEvent.change(screen.getByLabelText("Search your charges"), { target: { value: "" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Peak Gym, $45.00 on Nov 3" }));
+  await screen.findByText("None found");
+  fireEvent.click(screen.getByRole("radio", { name: "Every week" }));
+  press("Add bill");
+  await screen.findByText("3 bills found. All correct?");
+  const [title, options] = h.success.mock.calls.at(-1) as unknown as [
+    string,
+    { action: { onClick: () => void } },
+  ];
+  expect(title).toBe("Brought back Peak Gym as a bill");
+
+  h.api.updateFinanceRecurringObligation.mockResolvedValueOnce({ status: "pending_review" });
+  options.action.onClick();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith("Not undone. It needs your review in Finances.", {
+      id: "feedback",
+    }),
+  );
+  expectNoInlineResult();
 });

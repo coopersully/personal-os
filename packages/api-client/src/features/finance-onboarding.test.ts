@@ -53,7 +53,7 @@ it("reads and confirms the guided setup draft through validated owner-free endpo
     asOf: "2026-12-06",
     currencyCode: "USD",
     source: "ready",
-    history: { months: 0 },
+    history: { months: 3 },
     verdict: { state: "unknown", reason: "no_payday" },
     pay: [],
     bills: [],
@@ -84,5 +84,53 @@ it("reads and confirms the guided setup draft through validated owner-free endpo
   await expect(api.getFinanceSetupDraft()).rejects.toThrow();
   await expect(
     api.confirmFinanceSetupDraft({ ...input, pay: [{ id: "x" }] } as never),
+  ).rejects.toThrow();
+});
+
+it("adds a setup bill from a charge and validates the result", async () => {
+  const draft = {
+    asOf: "2026-12-06",
+    currencyCode: "USD",
+    source: "ready",
+    history: { months: 3 },
+    verdict: { state: "unknown", reason: "no_payday" },
+    pay: [],
+    bills: [],
+    notSpending: { items: [], transferCount: 0, cardPaymentCount: 0, refundCount: 0 },
+    plan: {
+      period: "monthly",
+      incomeMonthlyCents: null,
+      billsMonthlyCents: 0,
+      flexibleMonthlyCents: null,
+      basisMonths: 0,
+      categories: [],
+    },
+  };
+  const bill = {
+    id: "00000000-0000-4000-8000-000000000011",
+    revision: 1,
+    name: "Gym",
+    kind: "bill",
+    amountCents: 4_500,
+    cadence: "monthly",
+    nextDate: "2027-01-03",
+    status: "active",
+  };
+  const result = { bill, linkedCharges: 2, categoryName: "Fitness", restored: false, draft };
+  const request = vi.fn().mockResolvedValueOnce(result);
+  const api = createFinanceApi(request as unknown as FinanceRequest);
+  const input = {
+    idempotencyKey: "add-bill-1",
+    transactionId: "00000000-0000-4000-8000-000000000012",
+    cadence: "monthly" as const,
+  };
+  await expect(api.addFinanceSetupBill(input)).resolves.toEqual(result);
+  expect(request.mock.calls).toEqual([
+    ["/v1/finances/setup/draft/bills", { method: "POST", body: JSON.stringify(input) }],
+  ]);
+  request.mockResolvedValue({ ...result, linkedCharges: -1 });
+  await expect(api.addFinanceSetupBill(input)).rejects.toThrow();
+  await expect(
+    api.addFinanceSetupBill({ ...input, cadence: "irregular" } as never),
   ).rejects.toThrow();
 });

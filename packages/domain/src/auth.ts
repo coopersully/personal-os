@@ -148,9 +148,33 @@ export const invitationSchema = z.object({
 });
 export type Invitation = z.infer<typeof invitationSchema>;
 
+export const adminUserChangeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("promote") }),
+  z.object({
+    kind: z.literal("visibility"),
+    workspace: accountSetupWorkspaceSchema,
+    visible: z.boolean(),
+  }),
+]);
+export type AdminUserChange = z.infer<typeof adminUserChangeSchema>;
+export type ManagedUser = {
+  id: string;
+  displayName: string;
+  email: string;
+  admin: boolean;
+  emailVerified: boolean;
+  hiddenWorkspaces: AccountSetupWorkspace[];
+};
+export function workspaceIsVisible(
+  hidden: readonly AccountSetupWorkspace[] | undefined,
+  workspace: string,
+): boolean {
+  return !hidden?.some((item) => item === workspace);
+}
 export const userSchema = z
   .object({
     accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    hiddenWorkspaces: z.array(accountSetupWorkspaceSchema).optional(),
     canManageInvitations: z.boolean().optional(),
     id: idSchema,
     displayName: z.string(),

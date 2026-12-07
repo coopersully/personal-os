@@ -431,3 +431,7 @@ deploy and a signed build, the deployment owner must check
 `application/json`, no redirect), Apple's copy at
 `https://app-site-association.cdn-apple.com/a/v1/<web host>`, and on a phone that a record link
 tapped in Notes or Messages opens the right screen without a prompt.
+
+## Invitation email
+
+A verified admin explicitly sends a recipient-bound invitation through the API’s existing transactional email transport (Resend over HTTPS). The API checks the stored recipient, code digest, expiry and redemption before sending. Creation commits before sending, so a delivery failure leaves the same single-use code available for a manual retry or private copy. The send request waits for provider acceptance. A timeout has an uncertain delivery outcome, and retrying can deliver another copy of the same code. Local transport tests capture the submitted message. Inbox delivery requires a configured sender and a separate delivery check.

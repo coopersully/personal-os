@@ -17,8 +17,9 @@ vi.mock("react-native-gesture-handler", () => ({
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("../components/app-toaster", () => ({ AppToaster: () => <div data-testid="feedback" /> }));
 const h = vi.hoisted(() => ({
+  path: "/",
   status: "checking",
-  user: undefined as { id: string } | undefined,
+  user: undefined as { id: string; hiddenWorkspaces?: string[] } | undefined,
   restore: vi.fn(),
   error: vi.fn(),
   mounts: [] as string[],
@@ -46,15 +47,26 @@ vi.mock("../features/tasks/data", async () => {
 vi.mock("../features/links/opener", () => ({ LinkOpener: () => <div data-testid="links" /> }));
 vi.mock("sonner-native", () => ({ toast: { error: h.error } }));
 vi.mock("expo-router", () => ({
-  Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
-    Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) =>
-      guard ? <>{children}</> : null,
-    Screen: ({ name }: { name: string }) => <span data-testid="route">{name}</span>,
-  }),
+  usePathname: () => h.path,
+  Redirect: ({ href }: { href: string }) => <a href={href}>Return home</a>,
+  Stack: Object.assign(
+    ({
+      children,
+      screenLayout,
+    }: PropsWithChildren<{ screenLayout: (props: PropsWithChildren) => React.ReactNode }>) => (
+      <>{screenLayout({ children })}</>
+    ),
+    {
+      Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) =>
+        guard ? <>{children}</> : null,
+      Screen: ({ name }: { name: string }) => <span data-testid="route">{name}</span>,
+    },
+  ),
 }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  h.path = "/";
   h.mounts = [];
 });
 it("blocks protected routes while checking or offline and reports failed retries through Sonner", async () => {
@@ -99,4 +111,12 @@ it("admits only the correct routes and remounts account data when the owner chan
   rerender(<RootLayout />);
   expect(h.mounts).toContain("clear:two");
   expect(screen.queryByText("task-editor")).not.toBeInTheDocument();
+});
+
+it("redirects hidden workspace detail links to Today", () => {
+  h.status = "signedIn";
+  h.user = { id: "one", hiddenWorkspaces: ["finances"] };
+  h.path = "/finance-account";
+  render(<RootLayout />);
+  expect(screen.getByRole("link", { name: "Return home" })).toHaveAttribute("href", "/");
 });

@@ -1,5 +1,9 @@
 import type { Session } from "@personal-os/api-client";
-import { createInvitationInputSchema } from "@personal-os/domain";
+import {
+  type AdminUserChange,
+  accountSetupWorkspaceSchema,
+  createInvitationInputSchema,
+} from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
@@ -169,8 +173,23 @@ function Security({
     (api) => api.listInvitations(),
     state.user?.canManageInvitations === true && (page === "invitations" || page === "create"),
   );
+  const managePeople =
+    page === "invitations" &&
+    state.user?.canManageInvitations === true &&
+    state.user.emailVerified === true;
+  const people = useSettingsResource(
+    "managed-users",
+    (api) => api.listManagedUsers(),
+    managePeople,
+  );
+  const changeUser = (id: string, change: AdminUserChange) =>
+    action.run(async (api) => {
+      await api.changeManagedUser(id, change);
+      await people.refetch();
+    }, "User updated.");
   const [email, setEmail] = useState("");
   const [expiry, setExpiry] = useState("14");
+  const [recipient, setRecipient] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   useDirtyDismiss(page === "create" && (!!email || expiry !== "14" || !!code), action.pending);
   const devices = sessions.data ? orderDevices(sessions.data) : undefined;
@@ -344,10 +363,23 @@ function Security({
                     void action.run(async (api) => {
                       const created = await api.createInvitation(parsed.data);
                       setCode(created.code);
+                      setRecipient(created.email);
                       await invitations.refetch();
                     }, "Invitation created");
                   }}
                 />
+                {code && recipient && (
+                  <Action
+                    label={`Email invitation to ${recipient}`}
+                    disabled={action.pending}
+                    onPress={() =>
+                      void action.run(
+                        (api) => api.sendInvitation(code),
+                        "Invitation accepted for delivery",
+                      )
+                    }
+                  />
+                )}
                 {code && (
                   <View style={styles.settingRow}>
                     <Text style={{ color: t.ink }}>Invitation code</Text>
@@ -356,6 +388,48 @@ function Security({
                     </Text>
                   </View>
                 )}
+              </Section>
+            )}
+            {managePeople && (
+              <Section title="People and workspaces">
+                {!people.data && (
+                  <State loading={people.isPending} retry={() => void people.refetch()} />
+                )}
+                {people.data?.map((user) => (
+                  <View key={user.id} style={{ gap: 8 }}>
+                    <Text style={{ color: t.ink }}>
+                      {user.displayName} · {user.email}
+                    </Text>
+                    {user.admin ? (
+                      <Text style={{ color: t.secondary }}>Admin</Text>
+                    ) : !user.emailVerified ? (
+                      <Text style={{ color: t.secondary }}>Awaiting email verification</Text>
+                    ) : (
+                      <Action
+                        label="Make admin"
+                        disabled={action.pending}
+                        onPress={() => void changeUser(user.id, { kind: "promote" })}
+                      />
+                    )}
+                    {accountSetupWorkspaceSchema.options.map((workspace) => {
+                      const hidden = user.hiddenWorkspaces.includes(workspace);
+                      return (
+                        <Action
+                          key={workspace}
+                          disabled={action.pending}
+                          label={`${hidden ? "Show" : "Hide"} ${workspace}`}
+                          onPress={() =>
+                            void changeUser(user.id, {
+                              kind: "visibility",
+                              workspace,
+                              visible: hidden,
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+                ))}
               </Section>
             )}
             {page === "invitations" && (

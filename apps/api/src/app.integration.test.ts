@@ -5054,7 +5054,12 @@ describe.sequential("ilo API", () => {
   });
 
   it("enforces owner-issued, one-time invitations for private beta sign-up", async () => {
+    const sentMessages: EmailMessage[] = [];
+    const send = vi.fn(async (message: EmailMessage) => {
+      sentMessages.push(message);
+    });
     const betaApp = createApp({
+      email: { send },
       config: {
         allowedOrigins: ["https://beta.example.com"],
         apiBaseUrl: "https://api.beta.example.com",
@@ -5110,6 +5115,24 @@ describe.sequential("ilo API", () => {
     const ownerRegistration = await signUp("beta-owner@example.com");
     expect(ownerRegistration.status).toBe(201);
     const ownerSession = (await ownerRegistration.json()).sessionToken as string;
+    const ownerHeaders = {
+      authorization: `Session ${ownerSession}`,
+      "content-type": "application/json",
+    };
+    expect((await betaApp.request("/v1/admin/users", { headers: ownerHeaders })).status).toBe(403);
+    const confirmRecipient = async (email: string) => {
+      const message = sentMessages.findLast(
+        (item) => item.to === email && item.subject === "Confirm your nohmi email",
+      );
+      const url = message?.text.match(/https:\/\/[^\s]+/)?.[0];
+      if (!url) throw new Error("Missing verification URL");
+      return betaApp.request("/v1/auth/email-verification/confirm", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: new URL(url).searchParams.get("verifyEmail") }),
+      });
+    };
+    expect((await confirmRecipient("beta-owner@example.com")).status).toBe(200);
     const invitationResponse = await betaApp.request("/v1/invitations", {
       body: JSON.stringify({ email: "beta-friend@example.com", expiresInDays: 14 }),
       headers: { authorization: `Session ${ownerSession}`, "content-type": "application/json" },
@@ -5119,7 +5142,53 @@ describe.sequential("ilo API", () => {
     const invitation = (await invitationResponse.json()).invitation as { code: string };
     expect(invitation.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     expect(await validateInvitation(invitation.code)).toBe(true);
-    expect((await signUp("beta-friend@example.com", invitation.code)).status).toBe(201);
+    const sendCode = () =>
+      betaApp.request("/v1/invitations/send", {
+        method: "POST",
+        headers: ownerHeaders,
+        body: JSON.stringify({ inviteCode: invitation.code }),
+      });
+    expect((await sendCode()).status).toBe(204);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "beta-friend@example.com",
+        text: expect.stringContaining(invitation.code),
+      }),
+    );
+    const friendRegistration = await signUp("beta-friend@example.com", invitation.code);
+    expect(friendRegistration.status).toBe(201);
+    expect((await sendCode()).status).toBe(400);
+    const friend = await friendRegistration.json();
+    const friendHeaders = { authorization: `Session ${friend.sessionToken}` };
+    const friendId = friend.user.id;
+    expect((await confirmRecipient("beta-friend@example.com")).status).toBe(200);
+    expect((await betaApp.request("/v1/admin/users", { headers: friendHeaders })).status).toBe(403);
+    const change = (body: unknown) =>
+      betaApp.request(`/v1/admin/users/${friendId}`, {
+        method: "PATCH",
+        headers: ownerHeaders,
+        body: JSON.stringify(body),
+      });
+    expect(
+      (await change({ kind: "visibility", workspace: "finances", visible: false })).status,
+    ).toBe(204);
+    expect(
+      await (await betaApp.request("/v1/me", { headers: friendHeaders })).json(),
+    ).toMatchObject({ user: { hiddenWorkspaces: ["finances"] } });
+    expect(
+      (await betaApp.request("/v1/finances/budget-policies", { headers: friendHeaders })).status,
+    ).toBe(200);
+    expect(
+      (
+        await betaApp.request(`/v1/admin/users/${friendId}`, {
+          method: "PATCH",
+          headers: { ...friendHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ kind: "promote" }),
+        })
+      ).status,
+    ).toBe(403);
+    expect((await change({ kind: "promote" })).status).toBe(204);
+    expect((await betaApp.request("/v1/admin/users", { headers: friendHeaders })).status).toBe(200);
     expect(await validateInvitation(invitation.code)).toBe(false);
     expect((await signUp("another-friend@example.com", invitation.code)).status).toBe(403);
 

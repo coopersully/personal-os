@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   accessTokens,
   accountActionTokens,
+  auditEvents,
   calendarAccounts,
   calendars,
   type Database,
@@ -11,10 +12,12 @@ import {
 } from "@personal-os/database";
 import type {
   AccessScope,
+  AdminUserChange,
   CreateAccessTokenInput,
   CreateInvitationInput,
   Invitation,
   LoginInput,
+  ManagedUser,
   RegisterInput,
   UpdateAccountSetupInput,
   UpdateUserInput,
@@ -113,7 +116,7 @@ export function createAuthService(options: AuthServiceOptions) {
   const registrationMode = options.registrationMode ?? "invite";
   const serializeUserWithCapabilities = (user: typeof users.$inferSelect): User => ({
     ...serializeUser(user),
-    canManageInvitations: ownerEmails.has(user.email),
+    canManageInvitations: !!user.emailVerifiedAt && (user.isAdmin || ownerEmails.has(user.email)),
   });
 
   async function createSession(
@@ -137,6 +140,7 @@ export function createAuthService(options: AuthServiceOptions) {
     purpose: AccountActionPurpose,
     prefix: "reset" | "verify",
     ttlMs: number,
+    verificationEmail?: string,
   ): Promise<string> {
     const token = generateToken(prefix);
     const currentTime = now();
@@ -151,6 +155,7 @@ export function createAuthService(options: AuthServiceOptions) {
           ),
         );
       await transaction.insert(accountActionTokens).values({
+        verificationEmail: verificationEmail ?? null,
         expiresAt: new Date(currentTime.getTime() + ttlMs),
         purpose,
         tokenHash: hashToken(token),
@@ -160,10 +165,7 @@ export function createAuthService(options: AuthServiceOptions) {
     return token;
   }
 
-  async function consumeAccountActionToken(
-    token: string,
-    purpose: AccountActionPurpose,
-  ): Promise<string> {
+  async function consumeAccountActionToken(token: string, purpose: AccountActionPurpose) {
     const currentTime = now();
     return db.transaction(async (transaction) => {
       const [record] = await transaction
@@ -189,7 +191,7 @@ export function createAuthService(options: AuthServiceOptions) {
       if (!used) {
         throw new AppError("invalid_request", "This link is invalid or has expired.");
       }
-      return record.userId;
+      return record;
     });
   }
 
@@ -314,13 +316,13 @@ export function createAuthService(options: AuthServiceOptions) {
       return serializeUserWithCapabilities(record);
     },
 
-    async isOwner(userId: string): Promise<boolean> {
+    async canAdministerUsers(userId: string): Promise<boolean> {
       const [user] = await db
-        .select({ email: users.email })
+        .select({ email: users.email, isAdmin: users.isAdmin, verified: users.emailVerifiedAt })
         .from(users)
         .where(eq(users.id, userId))
         .limit(1);
-      return user ? ownerEmails.has(user.email) : false;
+      return !!user?.verified && (user.isAdmin || ownerEmails.has(user.email));
     },
 
     async createInvitation(
@@ -343,6 +345,87 @@ export function createAuthService(options: AuthServiceOptions) {
         "The invitation could not be created.",
       );
       return { ...serializeInvitation(record), code };
+    },
+
+    async listManagedUsers(): Promise<ManagedUser[]> {
+      const records = await db
+        .select({
+          id: users.id,
+          displayName: users.displayName,
+          email: users.email,
+          isAdmin: users.isAdmin,
+          emailVerifiedAt: users.emailVerifiedAt,
+          hiddenWorkspaces: users.hiddenWorkspaces,
+        })
+        .from(users)
+        .orderBy(users.email);
+      return records.map(({ isAdmin, emailVerifiedAt, ...user }) => ({
+        ...user,
+        emailVerified: !!emailVerifiedAt,
+        admin: isAdmin || ownerEmails.has(user.email),
+      }));
+    },
+
+    async changeManagedUser(
+      principal: Principal,
+      id: string,
+      change: AdminUserChange,
+      requestId: string,
+    ) {
+      await db.transaction(async (tx) => {
+        const [target] = await tx.select().from(users).where(eq(users.id, id)).for("update");
+        if (!target) throw new AppError("not_found", "User not found.");
+        if (change.kind === "promote" && !target.emailVerifiedAt)
+          throw new AppError(
+            "invalid_request",
+            "The user must verify their email before promotion.",
+          );
+        if (change.kind === "promote" && (target.isAdmin || ownerEmails.has(target.email))) return;
+        const before =
+          change.kind === "promote"
+            ? { isAdmin: false }
+            : { hiddenWorkspaces: target.hiddenWorkspaces };
+        const hidden = new Set(target.hiddenWorkspaces);
+        if (change.kind === "visibility") {
+          if (hidden.has(change.workspace) === !change.visible) return;
+          if (change.visible) hidden.delete(change.workspace);
+          else hidden.add(change.workspace);
+        }
+        const after =
+          change.kind === "promote" ? { isAdmin: true } : { hiddenWorkspaces: [...hidden] };
+        await tx
+          .update(users)
+          .set({ ...after, updatedAt: now() })
+          .where(eq(users.id, id));
+        await tx.insert(auditEvents).values({
+          userId: principal.userId,
+          actorId: principal.actorId,
+          actorType: principal.actorType,
+          requestId,
+          entityType: "user",
+          entityId: id,
+          action: "user.administration",
+          before,
+          after,
+        });
+      });
+    },
+
+    async invitationRecipient(code: string): Promise<string> {
+      const [invite] = await db
+        .select({ email: invitations.email })
+        .from(invitations)
+        .where(
+          and(
+            eq(invitations.codeHash, hashToken(code)),
+            isNull(invitations.redeemedAt),
+            gt(invitations.expiresAt, now()),
+          ),
+        )
+        .limit(1);
+      if (!invite?.email)
+        throw new AppError("invalid_request", "Choose an active invitation with a recipient.");
+      return invite.email;
     },
 
     async listInvitations(): Promise<Invitation[]> {
@@ -433,28 +516,29 @@ export function createAuthService(options: AuthServiceOptions) {
       return serializeUserWithCapabilities(user);
     },
 
-    async createEmailVerificationToken(userId: string): Promise<string> {
-      const [user] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
-      if (!user) throw new AppError("not_found", "The user was not found.");
-      return createAccountActionToken(userId, "email_verification", "verify", 24 * 60 * 60 * 1000);
+    async createEmailVerificationToken(userId: string, email: string): Promise<string> {
+      return createAccountActionToken(
+        userId,
+        "email_verification",
+        "verify",
+        24 * 60 * 60 * 1000,
+        email,
+      );
     },
 
     async verifyEmail(token: string): Promise<User> {
-      const userId = await consumeAccountActionToken(token, "email_verification");
-      const user = requireDatabaseRecord(
-        (
-          await db
-            .update(users)
-            .set({ emailVerifiedAt: now(), updatedAt: now() })
-            .where(eq(users.id, userId))
-            .returning()
-        )[0],
-        "The account could not be verified.",
+      const { userId, verificationEmail } = await consumeAccountActionToken(
+        token,
+        "email_verification",
       );
+      if (!verificationEmail)
+        throw new AppError("invalid_request", "Request a new verification email.");
+      const [user] = await db
+        .update(users)
+        .set({ emailVerifiedAt: now(), updatedAt: now() })
+        .where(and(eq(users.id, userId), eq(users.email, verificationEmail)))
+        .returning();
+      if (!user) throw new AppError("invalid_request", "Request a new verification email.");
       return serializeUserWithCapabilities(user);
     },
 
@@ -470,7 +554,7 @@ export function createAuthService(options: AuthServiceOptions) {
     },
 
     async resetPassword(token: string, password: string): Promise<void> {
-      const userId = await consumeAccountActionToken(token, "password_reset");
+      const { userId } = await consumeAccountActionToken(token, "password_reset");
       await db.transaction(async (transaction) => {
         const passwordHash = await hashPassword(password);
         const [user] = await transaction

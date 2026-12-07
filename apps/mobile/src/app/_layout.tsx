@@ -1,4 +1,5 @@
-import { Stack } from "expo-router";
+import { workspaceIsVisible } from "@personal-os/domain";
+import { Redirect, Stack, usePathname } from "expo-router";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { toast } from "sonner-native";
@@ -25,6 +26,7 @@ export default function RootLayout() {
 }
 function AuthenticatedLayout() {
   const t = useTheme();
+  const path = usePathname();
   const { state, session } = useAuth();
   if (state.status === "checking" || state.status === "unavailable") {
     return (
@@ -56,10 +58,23 @@ function AuthenticatedLayout() {
       </View>
     );
   }
+  const segment = path.replace(/^\/settings\//, "/").split("/")[1] ?? "";
+  const workspace = segment.startsWith("finance-")
+    ? "finances"
+    : segment.startsWith("task-") || segment === "reminders"
+      ? "tasks"
+      : segment.startsWith("calendar-")
+        ? "calendar"
+        : segment;
+  const hidden =
+    state.status === "signedIn" && !workspaceIsVisible(state.user?.hiddenWorkspaces, workspace);
   return (
     <MobileDataProvider key={state.user?.id ?? "signed-out"}>
       <PreviewProvider>
-        <Stack screenOptions={stackChromeOptions(t)}>
+        <Stack
+          screenOptions={stackChromeOptions(t)}
+          screenLayout={({ children }) => (hidden ? <Redirect href="/" /> : children)}
+        >
           <Stack.Protected guard={state.status === "signedOut"}>
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />
           </Stack.Protected>

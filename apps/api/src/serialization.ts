@@ -40,6 +40,7 @@ export function serializeUser(row: UserRow): User {
     displayName: row.displayName,
     email: row.email,
     emailVerified: row.emailVerifiedAt !== null,
+    hiddenWorkspaces: row.hiddenWorkspaces,
     id: row.id,
     setup: {
       completedAt: row.setupCompletedAt?.toISOString() ?? null,

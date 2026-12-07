@@ -25,6 +25,8 @@ learn the nohmi contract once instead of repeatedly interpreting Gmail, iCloud, 
 provider's incidental vocabulary. Normalization reduces entropy for models without discarding the
 provider identity, capability, revision, or evidence needed for faithful reconciliation.
 
+Verified admins can send single-use invitations, promote verified users to admin, and choose which of the four workspaces each person sees in the app. Each account starts with all four visible. Hiding a workspace is a presentation setting. The user’s API tokens, agents, and background work continue under their existing permissions. Administration grants access to account identity and visibility settings only. Each person retains ownership of their workspace records.
+
 Today is the cross-workspace operating surface, not a fifth workspace. It presents the small set of
 commitments, decisions, exceptions, and completed work that matter now without flattening the four
 workspace models into one generic record type.

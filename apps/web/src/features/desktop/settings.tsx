@@ -1,3 +1,4 @@
+import { type User, workspaceIsVisible } from "@personal-os/domain";
 import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -82,6 +83,7 @@ function Toggle({
   );
 }
 type DesktopSettingsPanelProps = {
+  hiddenWorkspaces?: User["hiddenWorkspaces"];
   section?: "desktop" | "pet" | "notifications" | "calendar" | "tasks" | "mail" | "finances";
   connectionOnly?: boolean;
 };
@@ -128,10 +130,8 @@ function ConnectionFields({
 function DesktopSettingsContent({
   section = "desktop",
   connectionOnly = false,
-}: {
-  section?: "desktop" | "pet" | "notifications" | "calendar" | "tasks" | "mail" | "finances";
-  connectionOnly?: boolean;
-}) {
+  hiddenWorkspaces,
+}: DesktopSettingsPanelProps) {
   const cache = useQueryClient();
   const startupPending = useIsMutating({ mutationKey: ["desktop-startup"] }) > 0;
   const query = useQuery({
@@ -1178,7 +1178,10 @@ function DesktopSettingsContent({
         <SettingsSection layout="rows" title="Workspace notifications">
           <div>
             {workspaceDefinitions
-              .filter((workspace) => workspace.id !== "today")
+              .filter(
+                (workspace) =>
+                  workspace.id !== "today" && workspaceIsVisible(hiddenWorkspaces, workspace.id),
+              )
               .map((workspace) => (
                 <ProfileRow
                   key={workspace.id}

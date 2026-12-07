@@ -1,3 +1,4 @@
+import { workspaceIsVisible } from "@personal-os/domain";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams, usePathname } from "expo-router";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
@@ -24,7 +25,7 @@ import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
 import { WorkspacePicker } from "./workspace-picker";
 
-const menuWorkspaces = workspaceOrder.flatMap((id) =>
+const allMenuWorkspaces = workspaceOrder.flatMap((id) =>
   workspaces.filter((workspace) => workspace.id === id),
 );
 type Workspace = (typeof workspaces)[number];
@@ -38,6 +39,9 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const chromeSecondary = chromeDark === undefined ? undefined : chromeDark ? "#d0d6e8" : "#4f5360";
   const t = useTheme();
   const { state: auth, session } = useAuth();
+  const menuWorkspaces = allMenuWorkspaces.filter((item) =>
+    workspaceIsVisible(auth.user?.hiddenWorkspaces, item.id),
+  );
   const [signingOut, setSigningOut] = useState(false);
   const logout = async () => {
     if (signingOut) return;
@@ -186,7 +190,9 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
     onPanResponderTerminate: close,
   });
   const searchScope = searchWorkspaces.filter(
-    (workspace) => current.id === "index" || workspace === current.id,
+    (workspace) =>
+      workspaceIsVisible(auth.user?.hiddenWorkspaces, workspace) &&
+      (current.id === "index" || workspace === current.id),
   );
   return (
     <View style={styles.layer}>

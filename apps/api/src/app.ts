@@ -9,6 +9,7 @@ import {
 import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/database";
 import {
   type AgentConnectionGuide,
+  adminUserChangeSchema,
   assistantDomains,
   confirmEmailVerificationInputSchema,
   connectICloudInputSchema,
@@ -1442,16 +1443,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     return context.body(null, 204);
   });
 
-  const requireOwner: MiddlewareHandler<AppEnv> = async (context, next) => {
-    if (!(await auth.isOwner(context.get("principal").userId))) {
-      throw new AppError("forbidden", "Only workspace owners can manage invitations.");
+  const requireAdmin: MiddlewareHandler<AppEnv> = async (context, next) => {
+    if (!(await auth.canAdministerUsers(context.get("principal").userId))) {
+      throw new AppError("forbidden", "Only verified admins can manage people and invitations.");
     }
     await next();
   };
-  app.get("/v1/invitations", requireOwner, async (context) =>
+  app.get("/v1/invitations", requireAdmin, async (context) =>
     context.json({ invitations: await auth.listInvitations() }),
   );
-  app.post("/v1/invitations", requireOwner, async (context) =>
+  app.post("/v1/invitations", requireAdmin, async (context) =>
     context.json(
       {
         invitation: await auth.createInvitation(
@@ -1462,6 +1463,42 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       201,
     ),
   );
+
+  app.use("/v1/admin/*", authenticate, requireHuman, requireAdmin);
+  app.get("/v1/admin/users", async (context) =>
+    context.json({ users: await auth.listManagedUsers() }),
+  );
+  app.patch("/v1/admin/users/:id", async (context) => {
+    await auth.changeManagedUser(
+      context.get("principal"),
+      z.uuid().parse(context.req.param("id")),
+      await parseBody(context, adminUserChangeSchema),
+      context.get("requestId"),
+    );
+    return context.body(null, 204);
+  });
+
+  app.post("/v1/invitations/send", authenticate, requireHuman, requireAdmin, async (context) => {
+    const { inviteCode } = await parseBody(context, validateInvitationInputSchema);
+    const to = await auth.invitationRecipient(inviteCode);
+    if (
+      !dependencies.email &&
+      (!dependencies.config.emailFrom || !dependencies.config.resendApiKey)
+    ) {
+      throw new AppError(
+        "service_unavailable",
+        "Invitation email is unavailable. You can still copy the code.",
+      );
+    }
+    const url = new URL("/signup", dependencies.config.appBaseUrl).href;
+    await email.send({
+      to,
+      subject: "You’re invited to nohmi",
+      text: `Create your nohmi account at ${url} with this single-use invitation code: ${inviteCode}`,
+      html: `<p>You’re invited to nohmi. <a href="${url}">Create your account</a> with this single-use code: <strong>${inviteCode}</strong>.</p>`,
+    });
+    return context.body(null, 204);
+  });
 
   app.get("/v1/sessions", async (context) => {
     const authorization = context.req.header("authorization");
@@ -1806,7 +1843,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
 
   async function sendEmailVerification(emailAddress: string, userId: string): Promise<void> {
-    const token = await auth.createEmailVerificationToken(userId);
+    const token = await auth.createEmailVerificationToken(userId, emailAddress);
     const url = `${dependencies.config.appBaseUrl}/?verifyEmail=${encodeURIComponent(token)}`;
     await email.send({
       html: `<p>Confirm your email address for nohmi:</p><p><a href="${url}">Confirm email</a></p>`,

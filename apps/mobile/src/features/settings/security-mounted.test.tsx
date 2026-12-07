@@ -188,6 +188,7 @@ beforeEach(() => {
   h.logout.mockReset().mockResolvedValue(undefined);
   h.revalidate.mockReset().mockResolvedValue(undefined);
   h.api = {
+    listManagedUsers: vi.fn().mockResolvedValue([]),
     listSessions: h.sessions,
     listInvitations: h.invitations,
     createInvitation: h.create,

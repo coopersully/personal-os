@@ -1,5 +1,6 @@
 import type {
   AccessScope,
+  AdminUserChange,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectorAuthorizationOutcome,
@@ -10,6 +11,7 @@ import type {
   DesktopActivityPage,
   Invitation,
   LoginInput,
+  ManagedUser,
   MorningTime,
   PinterestPin,
   PinterestWallpaperSettings,
@@ -381,6 +383,22 @@ export function createApiClient(options: ClientOptions) {
     async listActivity(limit = 50): Promise<AuditEvent[]> {
       const response = await request<{ events: AuditEvent[] }>(`/v1/audit?limit=${limit}`);
       return response.events;
+    },
+
+    async listManagedUsers(): Promise<ManagedUser[]> {
+      return (await request<{ users: ManagedUser[] }>("/v1/admin/users")).users;
+    },
+    async changeManagedUser(id: string, change: AdminUserChange): Promise<void> {
+      await request<void>(`/v1/admin/users/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(change),
+      });
+    },
+    async sendInvitation(inviteCode: string): Promise<void> {
+      await request<void>("/v1/invitations/send", {
+        method: "POST",
+        body: JSON.stringify({ inviteCode }),
+      });
     },
 
     async listInvitations(): Promise<Invitation[]> {

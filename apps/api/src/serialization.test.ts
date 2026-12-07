@@ -148,6 +148,8 @@ describe("auditSnapshot", () => {
     const timestamp = new Date("2026-08-13T04:00:00.000Z");
     expect(
       serializeUser({
+        isAdmin: false,
+        hiddenWorkspaces: [],
         accentColor: "#c7d23c",
         createdAt: timestamp,
         displayName: "Coverage User",

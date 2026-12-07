@@ -12,6 +12,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const h = vi.hoisted(() => ({ push: vi.fn(), section: "profile" }));
+vi.mock("../auth/context", () => ({ useAuth: () => ({ state: { user: { id: "fixture" } } }) }));
 vi.mock("expo-router", () => ({
   router: { push: h.push },
   useLocalSearchParams: () => ({ section: h.section }),

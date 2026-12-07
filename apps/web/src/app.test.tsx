@@ -466,6 +466,9 @@ const mocks = vi.hoisted(() => ({
   connectICloud: vi.fn(),
   createAccessToken: vi.fn(),
   createInvitation: vi.fn(),
+  listManagedUsers: vi.fn(),
+  changeManagedUser: vi.fn(),
+  sendInvitation: vi.fn(),
   createCalendar: vi.fn(),
   createCalendarReview: vi.fn(),
   createEvent: vi.fn(),
@@ -1362,6 +1365,7 @@ function defaults() {
     },
   ]);
   mocks.listInvitations.mockResolvedValue([]);
+  mocks.listManagedUsers.mockResolvedValue([]);
   mocks.listOAuthClients.mockResolvedValue([]);
   mocks.listAgentAccounts.mockResolvedValue({ accounts: [], connections: [] });
   mocks.listAutomationHostSchedules.mockResolvedValue([]);
@@ -10697,6 +10701,48 @@ describe("Personal OS web app", () => {
     expect(await readRecovery()).toBeInTheDocument();
   });
 
+  it("promotes a verified user and hides one of their workspaces from Settings", async () => {
+    mocks.getMe.mockResolvedValue({ ...user, canManageInvitations: true, emailVerified: true });
+    mocks.listManagedUsers.mockResolvedValue([
+      {
+        id: secondId,
+        displayName: "Jamie",
+        email: "jamie@example.com",
+        emailVerified: true,
+        admin: false,
+        hiddenWorkspaces: [],
+      },
+    ]);
+    const browser = userEvent.setup();
+    setup("/settings?page=security&subpage=invitations");
+    const row = within(await screen.findByRole("group", { name: /Jamie/ }));
+    await browser.click(row.getByRole("button", { name: "Make admin" }));
+    await waitFor(() =>
+      expect(mocks.changeManagedUser).toHaveBeenCalledWith(secondId, { kind: "promote" }),
+    );
+    await browser.click(row.getByRole("checkbox", { name: "finances" }));
+    await waitFor(() =>
+      expect(mocks.changeManagedUser).toHaveBeenCalledWith(secondId, {
+        kind: "visibility",
+        workspace: "finances",
+        visible: false,
+      }),
+    );
+  });
+
+  it("hides a workspace from the rail and redirects direct entry", async () => {
+    mocks.getMe.mockResolvedValue({ ...user, hiddenWorkspaces: ["mail"] });
+    setup("/mail");
+    const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    expect(within(rail).queryByRole("link", { name: "Mail" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(rail).getByRole("link", { name: "Today at a Glance" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+  });
+
   it("manages private invitations from the admin-only settings surface", async () => {
     mocks.getMe.mockResolvedValue({ ...user, canManageInvitations: true });
     mocks.listInvitations.mockResolvedValue([
@@ -10747,6 +10793,10 @@ describe("Personal OS web app", () => {
       email: "friend@example.com",
       expiresInDays: 30,
     });
+    await browser.click(
+      screen.getByRole("button", { name: "Email invitation to friend@example.com" }),
+    );
+    expect(mocks.sendInvitation).toHaveBeenCalledWith("invite-code");
     const writeText = vi.spyOn(navigator.clipboard, "writeText");
     await browser.click(screen.getByRole("button", { name: "Copy code" }));
     expect(writeText).toHaveBeenCalledWith("invite-code");
@@ -10771,6 +10821,7 @@ describe("Personal OS web app", () => {
     unavailable.unmount();
 
     mocks.listInvitations.mockResolvedValue([]);
+    mocks.listManagedUsers.mockResolvedValue([]);
     let rejectCreate: ((error: Error) => void) | undefined;
     mocks.createInvitation.mockImplementationOnce(
       () =>

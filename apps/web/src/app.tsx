@@ -21,6 +21,7 @@ import { LoginDestination } from "./features/public-site/login-destination";
 import { GoalProgressEditor } from "./features/settings/goal-progress-editor.js";
 import { RecordDateEditor } from "./features/settings/record-date-editor";
 import { settingsParents, settingsRoute } from "./features/settings/settings-routes";
+import { UserAdministration } from "./features/settings/user-administration";
 import { TextingAgentSettings } from "./features/texting/agent-settings.js";
 import { TextConversation } from "./features/texting/conversation.js";
 
@@ -64,6 +65,7 @@ import {
   localDateToIso,
   parseLocalDate,
   sameLocalDate,
+  workspaceIsVisible,
 } from "@personal-os/domain";
 import { Badge, Button, Input, Label, Spinner } from "@personal-os/ui";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1240,7 +1242,7 @@ function AuthenticatedApp({ user }: { user: User }) {
   const activeSection =
     navigationSection?.id ??
     (sectionOwner === "settings"
-      ? (visibleSettingsNavigation(user.canManageInvitations === true)
+      ? (visibleSettingsNavigation(user.canManageInvitations === true, user.hiddenWorkspaces)
           .find((group) =>
             group.items.some(
               (item) => item.id === settingsParent(settingsSectionFromSearch(location.search)),
@@ -1353,6 +1355,9 @@ function AuthenticatedApp({ user }: { user: User }) {
     if (persist) persistSidebarWidth(normalized);
   };
 
+  if (activeWorkspace && !workspaceIsVisible(user.hiddenWorkspaces, activeWorkspace.id))
+    return <Navigate replace to="/today" />;
+
   return (
     <ShadcnSidebarProvider
       className="contents"
@@ -1441,6 +1446,7 @@ function AuthenticatedApp({ user }: { user: User }) {
               <NavigationHighlight selector='[data-sidebar="menu-button"][data-active="true"]' />
               {sidebarMode === "settings" ? (
                 <SettingsSidebarNavigation
+                  hiddenWorkspaces={user.hiddenWorkspaces}
                   canManageInvitations={user.canManageInvitations === true}
                   onNavigate={closeMobileMenu}
                   section={activeSettingsSection}
@@ -1530,7 +1536,10 @@ function AuthenticatedApp({ user }: { user: User }) {
                     />
                   ) : (
                     <SettingsSearch
-                      groups={searchableSettingsNavigation(user.canManageInvitations === true)}
+                      groups={searchableSettingsNavigation(
+                        user.canManageInvitations === true,
+                        user.hiddenWorkspaces,
+                      )}
                     />
                   )
                 }
@@ -1638,6 +1647,7 @@ function AuthenticatedApp({ user }: { user: User }) {
                       />
                     ) : (
                       <SettingsSidebarNavigation
+                        hiddenWorkspaces={user.hiddenWorkspaces}
                         canManageInvitations={user.canManageInvitations === true}
                         onNavigate={closeMobileMenu}
                         section={activeSettingsSection}
@@ -2172,35 +2182,37 @@ function WorkspaceRail({
     <nav aria-label="Workspace navigation" className="workspace-rail" id="workspace-rail">
       <NavigationHighlight selector='.workspace-rail__link[aria-current="page"]' />
       <div className="workspace-rail__destinations">
-        {workspaceDefinitions.map((workspace) => {
-          const active = owner.kind === "workspace" && owner.workspace === workspace.id;
-          const Icon =
-            workspace.id === "today"
-              ? todayWeatherIcon(weather, user.planningTimezone)
-              : workspace.icon;
-          return (
-            <Tooltip key={workspace.id}>
-              <TooltipTrigger asChild>
-                <ShadcnButton
-                  asChild
-                  className="workspace-rail__link"
-                  size="icon"
-                  variant={active ? "secondary" : "ghost"}
-                >
-                  <Link
-                    aria-current={active ? "page" : undefined}
-                    aria-label={workspace.label}
-                    data-workspace={workspace.id}
-                    to={workspace.path}
+        {workspaceDefinitions
+          .filter((item) => workspaceIsVisible(user.hiddenWorkspaces, item.id))
+          .map((workspace) => {
+            const active = owner.kind === "workspace" && owner.workspace === workspace.id;
+            const Icon =
+              workspace.id === "today"
+                ? todayWeatherIcon(weather, user.planningTimezone)
+                : workspace.icon;
+            return (
+              <Tooltip key={workspace.id}>
+                <TooltipTrigger asChild>
+                  <ShadcnButton
+                    asChild
+                    className="workspace-rail__link"
+                    size="icon"
+                    variant={active ? "secondary" : "ghost"}
                   >
-                    <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
-                  </Link>
-                </ShadcnButton>
-              </TooltipTrigger>
-              <TooltipContent side="right">{workspace.label}</TooltipContent>
-            </Tooltip>
-          );
-        })}
+                    <Link
+                      aria-current={active ? "page" : undefined}
+                      aria-label={workspace.label}
+                      data-workspace={workspace.id}
+                      to={workspace.path}
+                    >
+                      <Icon aria-hidden="true" weight={active ? "Filled" : "Outline"} />
+                    </Link>
+                  </ShadcnButton>
+                </TooltipTrigger>
+                <TooltipContent side="right">{workspace.label}</TooltipContent>
+              </Tooltip>
+            );
+          })}
       </div>
       <div className="workspace-rail__settings flex flex-col gap-2">
         <Tooltip>
@@ -2323,16 +2335,19 @@ function WorkspaceSwitcher({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              {workspaceShortcuts.slice(1).map((item) => (
-                <WorkspaceMenuItem
-                  item={item}
-                  key={item.path}
-                  onNavigate={onNavigate}
-                  pathname={pathname}
-                  timeZone={user.planningTimezone}
-                  weather={currentWeather}
-                />
-              ))}
+              {workspaceShortcuts
+                .slice(1)
+                .filter((item) => workspaceIsVisible(user.hiddenWorkspaces, item.id))
+                .map((item) => (
+                  <WorkspaceMenuItem
+                    item={item}
+                    key={item.path}
+                    onNavigate={onNavigate}
+                    pathname={pathname}
+                    timeZone={user.planningTimezone}
+                    weather={currentWeather}
+                  />
+                ))}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
@@ -5980,13 +5995,17 @@ const settingsSectionIds = new Set<SettingsSectionId>([
 function settingsParent(section: SettingsSectionId): SettingsSectionId {
   return (settingsParents[section] as SettingsSectionId | undefined) ?? section;
 }
-function searchableSettingsNavigation(canManageInvitations: boolean) {
+function searchableSettingsNavigation(
+  canManageInvitations: boolean,
+  hiddenWorkspaces: User["hiddenWorkspaces"],
+) {
   return [
-    ...visibleSettingsNavigation(canManageInvitations),
+    ...visibleSettingsNavigation(canManageInvitations, hiddenWorkspaces),
     {
       label: "More settings",
       items: secondarySettings.filter(
         (item) =>
+          workspaceIsVisible(hiddenWorkspaces, settingsParent(item.id)) &&
           (item.id !== "invitations" || canManageInvitations) &&
           (!["wallpaper", "pet"].includes(item.id) || isTauri()),
       ),
@@ -6020,12 +6039,16 @@ function settingsSectionLabel(section: SettingsSectionId): string {
 }
 
 /** One permission rule for every surface that lists account sections. */
-function visibleSettingsNavigation(canManageInvitations: boolean) {
+function visibleSettingsNavigation(
+  canManageInvitations: boolean,
+  hiddenWorkspaces: User["hiddenWorkspaces"],
+) {
   return settingsNavigation
     .map((group) => ({
       ...group,
       items: group.items.filter(
         (item) =>
+          workspaceIsVisible(hiddenWorkspaces, settingsParent(item.id)) &&
           (item.id !== "invitations" || canManageInvitations) &&
           (item.id !== "wallpaper" || isTauri()) &&
           (isTauri() || !["pet", "notifications"].includes(item.id)),
@@ -6045,12 +6068,14 @@ function workspaceActionBadge(
 }
 
 function SettingsSidebarNavigation({
+  hiddenWorkspaces,
   canManageInvitations,
   onNavigate,
   section,
   workspaceActions,
   counts,
 }: {
+  hiddenWorkspaces: User["hiddenWorkspaces"];
   canManageInvitations: boolean;
   onNavigate: () => void;
   section: SettingsSectionId;
@@ -6060,7 +6085,7 @@ function SettingsSidebarNavigation({
   const navigationSection = useNavigationSection();
   return (
     <>
-      {visibleSettingsNavigation(canManageInvitations)
+      {visibleSettingsNavigation(canManageInvitations, hiddenWorkspaces)
         .filter((group) => !navigationSection || group.label.toLowerCase() === navigationSection)
         .map((group) => (
           <ShadcnSidebarGroup key={group.label}>
@@ -6168,6 +6193,8 @@ function SettingsPageContent({
   if (["pet", "notifications"].includes(section) && !isTauri()) {
     return <Navigate replace to="/settings?page=desktop" />;
   }
+  if (!workspaceIsVisible(user.hiddenWorkspaces, settingsParent(section)))
+    return <Navigate replace to="/settings?page=profile" />;
   if (section === "invitations" && user.canManageInvitations !== true) {
     return <Navigate replace to="/settings?page=profile" />;
   }
@@ -6194,7 +6221,12 @@ function SettingsPageContent({
       title={settingsSectionLabel(section)}
       description={settingsDescriptions[section]}
       search={
-        <SettingsSearch groups={searchableSettingsNavigation(user.canManageInvitations === true)} />
+        <SettingsSearch
+          groups={searchableSettingsNavigation(
+            user.canManageInvitations === true,
+            user.hiddenWorkspaces,
+          )}
+        />
       }
     >
       <FinanceRecoveryReturn />
@@ -6264,7 +6296,7 @@ function SettingsPageContent({
                 ? [
                     {
                       label: "Invitations",
-                      description: "Manage invitations to nohmi.",
+                      description: "Invite people, promote admins, and choose visible workspaces.",
                       section: "invitations",
                     },
                   ]
@@ -6302,7 +6334,12 @@ function SettingsPageContent({
       ) : null}
       {section === "profile" ? <ProfileSettings user={user} /> : null}
       {section === "setup" ? <SetupSettings user={user} /> : null}
-      {section === "invitations" ? <InvitationsSettings /> : null}
+      {section === "invitations" ? (
+        <div className="settings-stack">
+          <InvitationsSettings />
+          {user.emailVerified && <UserAdministration ownerId={user.id} />}
+        </div>
+      ) : null}
       {section === "sessions" ? <SessionsSettings /> : null}
       {section === "texting" ? (
         <>
@@ -6313,7 +6350,7 @@ function SettingsPageContent({
       {section === "desktop" && !isTauri() ? <DesktopDownloads /> : null}
       {section === "wallpaper" ? <PinterestWallpaperSettingsPanel /> : null}
       {isTauri() && (section === "desktop" || section === "pet" || section === "notifications") ? (
-        <DesktopSettingsPanel section={section} />
+        <DesktopSettingsPanel section={section} hiddenWorkspaces={user.hiddenWorkspaces} />
       ) : null}
     </SettingsPageLayout>
   );
@@ -8247,6 +8284,15 @@ function InvitationsSettings() {
   const [creating, setCreating] = useState(false);
   const invitations = useQuery({ queryFn: api.listInvitations, queryKey: ["invitations"] });
   const [latestCode, setLatestCode] = useState<string | null>(null);
+  const [recipient, setRecipient] = useState<string | null>(null);
+  const send = useFeedbackMutation({
+    feedback: {
+      action: "send this invitation",
+      pending: "Sending invitation…",
+      success: "Invitation accepted for delivery.",
+    },
+    mutationFn: (code: string) => api.sendInvitation(code),
+  });
   const create = useFeedbackMutation({
     feedback: { action: "create this invitation", form: true },
     mutationFn: (form: FormData) =>
@@ -8257,6 +8303,7 @@ function InvitationsSettings() {
     onSuccess: (invitation) => {
       setCreating(false);
       setLatestCode(invitation.code);
+      setRecipient(invitation.email);
       void queryClient.invalidateQueries({ queryKey: ["invitations"] });
     },
   });
@@ -8273,7 +8320,7 @@ function InvitationsSettings() {
   };
   return (
     <SettingsSection
-      description="Issue single-use invitation codes for the private beta. The code is shown only once, so copy it before you leave this page."
+      description="Email a single-use code to a recipient, or copy it before you leave this page."
       title="Invitations"
       layout="rows"
       action={
@@ -8350,6 +8397,15 @@ function InvitationsSettings() {
                 Share this code privately: <code>{latestCode}</code>
               </ShadcnAlertDescription>
               <ShadcnAlertAction>
+                {recipient && (
+                  <ShadcnButton
+                    disabled={send.isPending}
+                    onClick={() => send.mutate(latestCode)}
+                    type="button"
+                  >
+                    Email invitation to {recipient}
+                  </ShadcnButton>
+                )}
                 <ShadcnButton onClick={() => void copyLatestCode()} type="button" variant="outline">
                   Copy code
                 </ShadcnButton>

@@ -1,3 +1,4 @@
+import { workspaceIsVisible } from "@personal-os/domain";
 import Constants from "expo-constants";
 import type { Href } from "expo-router";
 import { router } from "expo-router";
@@ -5,6 +6,7 @@ import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import type { SettingsWorkspace } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
 import {
   type SettingsDestinationId,
   searchSettings,
@@ -15,12 +17,15 @@ import { SettingsRow } from "./settings-row";
 import { settingsScreens } from "./settings-screen";
 import { SettingsSearch } from "./settings-search";
 export function SettingsHome() {
+  const { state } = useAuth();
   const t = useTheme();
   const [query, setQuery] = useState("");
   const destinations = searchSettings(query, [
     ...Object.keys(settingsScreens),
     "tour",
-  ] as SettingsDestinationId[]);
+  ] as SettingsDestinationId[]).filter((destination) =>
+    workspaceIsVisible(state.user?.hiddenWorkspaces, destination.id),
+  );
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"

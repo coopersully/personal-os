@@ -109,6 +109,11 @@ const timestamps = {
 };
 
 export const users = pgTable("users", {
+  isAdmin: boolean("is_admin").notNull().default(false),
+  hiddenWorkspaces: jsonb("hidden_workspaces")
+    .$type<AccountSetupWorkspace[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),
   id: uuid("id").primaryKey().defaultRandom(),
@@ -591,6 +596,7 @@ export const accountActionTokens = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    verificationEmail: text("verification_email"),
     purpose: text("purpose").$type<"email_verification" | "password_reset">().notNull(),
     tokenHash: text("token_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

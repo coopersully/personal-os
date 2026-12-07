@@ -180,6 +180,12 @@ function validationErrors(
   return errors;
 }
 
+/** The whole control is inside the viewport, so focusing it shows its error. */
+function fullyVisible(element: HTMLElement) {
+  const { top, left, bottom, right } = element.getBoundingClientRect();
+  return top >= 0 && left >= 0 && bottom <= window.innerHeight && right <= window.innerWidth;
+}
+
 function PurposeFields({
   selected,
   change,
@@ -354,8 +360,8 @@ export function RecordEditor({
   // The fields a failed save marked. Each stays marked only while it is still invalid, so a
   // correction clears its error as the person types; untouched fields are never marked early.
   const [marked, setMarked] = useState<string[]>([]);
-  // Counts failed saves with more than one invalid field; each one shows and focuses a summary
-  // linking to those fields. A save with a single invalid field focuses that field instead.
+  // Counts failed saves that show and focus a summary linking to the invalid fields: more than
+  // one, or a single one outside the viewport. A single visible invalid field is focused instead.
   const [summaryRequest, setSummaryRequest] = useState(0);
   const summaryRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -397,12 +403,13 @@ export function RecordEditor({
     const keys = Object.keys(invalid);
     if (keys.length) {
       setMarked(keys);
-      if (keys.length > 1) {
-        setSummaryRequest((count) => count + 1);
-      } else {
+      const first = fieldOrder.find(([key]) => keys.includes(key));
+      const field = first ? document.getElementById(first[1]) : null;
+      if (keys.length === 1 && field && fullyVisible(field)) {
         setSummaryRequest(0);
-        const first = fieldOrder.find(([key]) => keys.includes(key));
-        if (first) document.getElementById(first[1])?.focus();
+        field.focus();
+      } else {
+        setSummaryRequest((count) => count + 1);
       }
       onInvalid();
       return;

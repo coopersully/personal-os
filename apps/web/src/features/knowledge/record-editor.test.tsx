@@ -310,3 +310,26 @@ it("keeps the Tags error when only the memory type changes", () => {
   fill("Tags", "profile");
   expect(tags).toHaveAttribute("aria-invalid", "false");
 });
+
+it("shows and focuses a summary when the only invalid field is outside the viewport", () => {
+  const { onSave, save, fill } = setup();
+  fill("Fact", "age");
+  fill("Value", "forty");
+  const tags = screen.getByLabelText("Tags", { exact: true });
+  const below = window.innerHeight + 100;
+  vi.spyOn(tags, "getBoundingClientRect").mockReturnValue(
+    DOMRect.fromRect({ x: 0, y: below, width: 200, height: 32 }),
+  );
+  save();
+  const summary = screen.getByRole("region", { name: "Fix this field to save" });
+  expect(summary).toHaveFocus();
+  expect(
+    within(summary)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Tags: Enter 1 to 8 tags, separated by commas."]);
+  fireEvent.click(within(summary).getByRole("link", { name: /^Tags:/ }));
+  expect(tags).toHaveFocus();
+  expect(tags).toHaveAttribute("aria-invalid", "true");
+  expect(onSave).not.toHaveBeenCalled();
+});

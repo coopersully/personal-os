@@ -503,17 +503,23 @@ export function MailThreadList({
                   </Text>
                 </Pressable>
               )}
-              {ruled && !list && !filedView && !query && !selecting && screening.data?.next && (
-                <NewSenderCard
-                  key={screening.data.next.address}
-                  sender={screening.data.next}
-                  pending={screening.data.pending}
-                  answer={(decision) => {
-                    const address = screening.data?.next?.address;
-                    if (address) void screenSender(address, decision);
-                  }}
-                />
-              )}
+              {ruled &&
+                !list &&
+                !filedView &&
+                !query &&
+                !selecting &&
+                screening.data?.next &&
+                !screenSender.busy(screening.data.next.address) && (
+                  <NewSenderCard
+                    key={screening.data.next.address}
+                    sender={screening.data.next}
+                    pending={screening.data.pending}
+                    answer={(decision) => {
+                      const address = screening.data?.next?.address;
+                      if (address) void screenSender(address, decision);
+                    }}
+                  />
+                )}
               {!list && localDrafts}
               {scope.kind === "mailbox" && (
                 <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>

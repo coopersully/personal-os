@@ -687,6 +687,21 @@ export function createManagedMailService(db: Database, now: () => Date) {
      */
     async calibration(userId: string): Promise<ManagedMailCalibrationCandidate[]> {
       const since = new Date(now().getTime() - 14 * 86_400_000);
+      // Every address the person reads Mail at counts as theirs, not just the thread's account.
+      const ownAddresses = [
+        ...new Set(
+          (
+            await db
+              .select({ email: calendarAccounts.email })
+              .from(calendarAccounts)
+              .where(
+                and(eq(calendarAccounts.userId, userId), eq(calendarAccounts.mailEnabled, true)),
+              )
+          )
+            .map((account) => (account.email ?? "").trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      ];
       const rows = await db
         .select({
           id: mailThreads.id,
@@ -697,7 +712,6 @@ export function createManagedMailService(db: Database, now: () => Date) {
           unread: mailThreads.unread,
           starred: mailThreads.starred,
           messageCount: mailThreads.messageCount,
-          own: calendarAccounts.email,
         })
         .from(mailThreads)
         .innerJoin(
@@ -729,13 +743,12 @@ export function createManagedMailService(db: Database, now: () => Date) {
       const waiting: ManagedMailCalibrationCandidate[] = [];
       for (const row of rows) {
         const sender = row.from.address.trim().toLowerCase();
-        const own = (row.own ?? "").trim().toLowerCase();
         // One card per sender keeps the check broad instead of ten from one busy thread.
-        if (!sender || seen.has(sender) || sender === own) continue;
+        if (!sender || seen.has(sender) || ownAddresses.includes(sender)) continue;
         seen.add(sender);
         const wouldFlag = wouldFlagByRule({
           from: sender,
-          ownAddresses: own ? [own] : [],
+          ownAddresses,
           unread: row.unread,
           starred: row.starred,
           messageCount: row.messageCount,

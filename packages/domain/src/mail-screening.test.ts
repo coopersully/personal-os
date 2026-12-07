@@ -12,6 +12,16 @@ describe("new-sender screening input", () => {
     });
   });
 
+  it("accepts any address the card can show, even one a strict email check would reject", () => {
+    expect(
+      screenMailSenderInputSchema.parse({ address: "Pat_O'Neil@Intranet", decision: "allowed" })
+        .address,
+    ).toBe("pat_o'neil@intranet");
+    expect(() =>
+      screenMailSenderInputSchema.parse({ address: "two@at@signs", decision: "allowed" }),
+    ).toThrow();
+  });
+
   it("rejects anything but an email, a known decision and no extra fields", () => {
     expect(() =>
       screenMailSenderInputSchema.parse({ address: "not-an-address", decision: "allowed" }),

@@ -14,7 +14,8 @@ const personFacing = [
 ];
 // "manage Mail" as a plain verb is fine; the retired name is the capitalized feature name.
 const retiredName = (text: string) =>
-  /\b(?:upkeep|subscription host|hosts?)\b/i.test(text) || /\bManage Mail\b/.test(text);
+  /\b(?:upkeep|subscription host|hosts?)\b/i.test(text) ||
+  /\b(?:Manage Mail|Mail assistant)\b/.test(text);
 // Machine identifiers that are never shown: query keys and route values.
 const allowed = new Set(["managed-hosts", "managed-mail-hosts"]);
 

@@ -182,16 +182,19 @@ struct CompleteWorkIntent: AppIntent {
   }
 }
 struct WidgetWorkRow: View {
-  let item: WorkItem
-  let kind: String
+  let row: ChecklistRow
   let snapshot: NativeSnapshot
   var body: some View {
     HStack(spacing: 8) {
-      Button(intent: CompleteWorkIntent(itemID: item.id, kind: kind, snapshot: snapshot)) {
+      Button(intent: CompleteWorkIntent(itemID: row.item.id, kind: row.kind, snapshot: snapshot)) {
         Image(systemName: "circle").font(.title3).foregroundStyle(DesignTokens.TaskRow.statusOpen)
-      }.buttonStyle(.plain).accessibilityLabel("Complete \(item.title)")
-      Link(destination: widgetRoute(kind == "task" ? "/tasks" : "/reminders")) {
-        Text(item.title).font(.callout).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+      }.buttonStyle(.plain).accessibilityLabel("Complete \(row.item.title)")
+      Link(destination: widgetRoute(row.kind == "task" ? "/tasks" : "/reminders")) {
+        Text(row.item.title).font(.callout).lineLimit(1).frame(
+          maxWidth: .infinity, alignment: .leading)
+      }
+      if row.late {
+        Text("late").font(.caption2).foregroundStyle(DesignTokens.TaskRow.statusOverdue)
       }
     }
   }
@@ -202,37 +205,24 @@ struct WorkTodayView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       if let s = entry.snapshot {
-        let tasks = entry.configuration.tasks ? s.dueToday(s.tasks, now: entry.date) : []
-        let reminders =
-          entry.configuration.reminders ? s.dueToday(s.reminders, now: entry.date) : []
-        let overdueTasks = entry.configuration.tasks ? s.overdue(s.tasks, now: entry.date) : []
-        let overdueReminders =
-          entry.configuration.reminders ? s.overdue(s.reminders, now: entry.date) : []
+        // One list: tasks and reminders together, today's first, then anything carried over.
+        let rows = s.todayChecklist(
+          tasks: entry.configuration.tasks, reminders: entry.configuration.reminders,
+          now: entry.date)
+        let limit = family == .systemSmall ? 2 : (family == .systemMedium ? 3 : 9)
         HStack {
-          Text("Today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceTasks)
+          Text("today").font(.headline).foregroundStyle(DesignTokens.Role.workspaceTasks)
           Spacer()
-          Text("\(tasks.count + reminders.count)").font(.title2.bold())
-            .foregroundStyle(DesignTokens.Role.workspaceTasks)
-        }
-        let limit = family == .systemSmall ? 2 : (family == .systemMedium ? 3 : 7)
-        ForEach(Array(tasks.prefix(limit))) { WidgetWorkRow(item: $0, kind: "task", snapshot: s) }
-        ForEach(Array(reminders.prefix(max(0, limit - tasks.count)))) {
-          WidgetWorkRow(item: $0, kind: "reminder", snapshot: s)
-        }
-        if tasks.isEmpty && reminders.isEmpty {
-          Text("Nothing due today").font(.callout).foregroundStyle(.secondary)
-        }
-        if !overdueTasks.isEmpty || !overdueReminders.isEmpty {
-          Text("\(overdueTasks.count + overdueReminders.count) earlier overdue").font(.caption)
-            .foregroundStyle(DesignTokens.TaskRow.statusOverdue)
-        }
-        if family == .systemLarge {
-          ForEach(Array(overdueTasks.prefix(2))) {
-            WidgetWorkRow(item: $0, kind: "task", snapshot: s)
+          if !rows.isEmpty {
+            Text("\(rows.count) left").font(.callout.weight(.semibold))
+              .foregroundStyle(DesignTokens.Role.workspaceTasks)
           }
-          ForEach(Array(overdueReminders.prefix(max(0, 2 - overdueTasks.count)))) {
-            WidgetWorkRow(item: $0, kind: "reminder", snapshot: s)
-          }
+        }
+        ForEach(Array(rows.prefix(limit))) { WidgetWorkRow(row: $0, snapshot: s) }
+        if rows.isEmpty {
+          Text("clear for today").font(.callout).foregroundStyle(.secondary)
+        } else if rows.count > limit {
+          Text("\(rows.count - limit) more").font(.caption).foregroundStyle(.secondary)
         }
         Spacer(minLength: 0)
         freshness

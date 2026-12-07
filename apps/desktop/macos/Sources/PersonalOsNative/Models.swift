@@ -103,6 +103,13 @@ struct WorkItem: Codable, Identifiable {
         status ?? "")
   }
 }
+/// One row of the merged today checklist. `late` marks a task whose deadline has passed.
+struct ChecklistRow: Identifiable {
+  let item: WorkItem
+  let kind: String
+  let late: Bool
+  var id: String { "\(kind):\(item.id)" }
+}
 struct CalendarItem: Codable, Identifiable {
   var id: String
   var title: String
@@ -141,6 +148,26 @@ struct NativeSnapshot: Codable {
     items.filter {
       $0.active && parseDate($0.dueAt).map { $0 < calendar.startOfDay(for: now) } == true
     }
+  }
+  /// Tasks and reminders as one list for the day: items due today in time order, then earlier
+  /// unfinished items. An earlier reminder rolls over as an ordinary row; only a task whose
+  /// deadline has passed is late.
+  func todayChecklist(tasks includeTasks: Bool, reminders includeReminders: Bool, now: Date)
+    -> [ChecklistRow]
+  {
+    func rows(_ items: [WorkItem], _ kind: String, late: Bool) -> [ChecklistRow] {
+      items.map { ChecklistRow(item: $0, kind: kind, late: late) }
+    }
+    func byDue(_ a: ChecklistRow, _ b: ChecklistRow) -> Bool {
+      (a.item.dueAt ?? "", a.id) < (b.item.dueAt ?? "", b.id)
+    }
+    let today =
+      (includeTasks ? rows(dueToday(tasks, now: now), "task", late: false) : [])
+      + (includeReminders ? rows(dueToday(reminders, now: now), "reminder", late: false) : [])
+    let earlier =
+      (includeTasks ? rows(overdue(tasks, now: now), "task", late: true) : [])
+      + (includeReminders ? rows(overdue(reminders, now: now), "reminder", late: false) : [])
+    return today.sorted(by: byDue) + earlier.sorted(by: byDue)
   }
   func todayEvents(now: Date) -> [CalendarItem] {
     let start = calendar.startOfDay(for: now)

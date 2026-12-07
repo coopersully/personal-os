@@ -112,6 +112,28 @@ final class NativeTests: XCTestCase {
     XCTAssertEqual(s.dueToday(s.reminders, now: now).map(\.id), ["early", "later"])
     XCTAssertEqual(s.overdue(s.reminders, now: now).map(\.id), ["previous"])
   }
+  func testTodayChecklistMergesKindsAndMarksOnlyMissedTaskDeadlinesLate() {
+    var s = snapshot()
+    s.tasks = [
+      item("task-today", "2026-09-08T18:00:00Z"), item("task-missed", "2026-09-06T17:00:00Z"),
+      item("task-done", "2026-09-08T12:00:00Z", completed: true), item("task-undated", nil),
+    ]
+    s.reminders = [
+      item("reminder-today", "2026-09-08T10:00:00Z"),
+      item("reminder-rolled", "2026-09-07T09:00:00Z"),
+    ]
+    let rows = s.todayChecklist(tasks: true, reminders: true, now: now)
+    XCTAssertEqual(
+      rows.map(\.id),
+      ["reminder:reminder-today", "task:task-today", "task:task-missed", "reminder:reminder-rolled"])
+    XCTAssertEqual(rows.filter(\.late).map(\.id), ["task:task-missed"])
+    XCTAssertEqual(
+      s.todayChecklist(tasks: false, reminders: true, now: now).map(\.id),
+      ["reminder:reminder-today", "reminder:reminder-rolled"])
+    s.tasks = []
+    s.reminders = []
+    XCTAssertTrue(s.todayChecklist(tasks: true, reminders: true, now: now).isEmpty)
+  }
   func testPlannerFiltersAndBounds() {
     var s = snapshot()
     var p = NotificationPreferences()

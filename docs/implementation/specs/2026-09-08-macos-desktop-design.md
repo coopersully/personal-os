@@ -283,8 +283,11 @@ requirement. Use one extension containing both widgets:
 
 1. **Tasks & Reminders Today:** small, medium and large families; native typography,
    accent heading/count, circular completion controls and compact rows resembling
-   Apple's Reminders widget conventions. Include tasks and reminders due today;
-   identify earlier overdue work separately. App Intents perform authenticated
+   Apple's Reminders widget conventions. Show tasks and reminders as one list: items due
+   today in time order, then earlier unfinished items as ordinary rows. Only a task whose
+   deadline has passed is marked late; there is no separate overdue group. The header shows
+   how many are left, and an empty list reads "clear for today" (decided 2026-12-06,
+   NOH-186). App Intents perform authenticated
    completion through the same API contract with accurate success/failure behavior.
 2. **Today at a Glance:** medium and large families; current/next event, due counts,
    all-day context and compact selected-workspace summaries. Calendar, tasks and

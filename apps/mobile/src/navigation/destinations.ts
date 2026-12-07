@@ -68,6 +68,8 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   invitations: "/settings/security/invitations",
   activity: "/settings/activity",
   goals: "/settings/goals",
+  // The iPhone Memory screen ships separately (#420); until then Memory links stay on the web.
+  memory: null,
   "completed-outcomes": "/settings/goals",
   rituals: "/settings/rituals",
   "ritual-morning": "/settings/rituals/edit",

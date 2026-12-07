@@ -326,7 +326,7 @@ export function MailThreadList({
               ? [
                   {
                     id: "summary",
-                    label: installed ? "Show summary" : "Set up inbox upkeep",
+                    label: installed ? "Show summary" : "Add an agent",
                     icon: "history" as const,
 
                     onPress: openStatus,

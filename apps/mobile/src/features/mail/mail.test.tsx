@@ -2069,7 +2069,7 @@ it.each([
     expect(await screen.findByText("Your review is ready.")).toBeTruthy();
   } else {
     fireEvent.click(await screen.findByRole("button", { name: "Inbox options" }));
-    const show = screen.getByRole("button", { name: "Set up inbox upkeep" });
+    const show = screen.getByRole("button", { name: "Add an agent" });
     await waitFor(() => expect(show).not.toBeDisabled());
     fireEvent.click(show);
     expect(h.push).toHaveBeenCalledWith("/mail/managed?view=automation");
@@ -2435,9 +2435,9 @@ it("disconnects a connected agent from Mail settings", async () => {
   });
   h.hosts.mockResolvedValue(activeHost);
   render(wrap(<ManagedMailScreen />));
-  fireEvent.click(await screen.findByText("Manage Mail settings"));
+  fireEvent.click(await screen.findByText("Mail settings"));
   h.cancelHost.mockResolvedValueOnce({});
-  fireEvent.click(await screen.findByRole("button", { name: "Disconnect this host" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect this agent" }));
   await waitFor(() => expect(h.cancelHost).toHaveBeenCalledWith("host", 4));
 });
 
@@ -2536,7 +2536,7 @@ it("adopts and removes a learned preference and saves the interrupt setting", as
   render(wrap(<ManagedMailScreen />));
   fireEvent.click(await screen.findByRole("button", { name: "Use this preference" }));
   await waitFor(() => expect(h.adoptPreference).toHaveBeenCalledWith("mute"));
-  fireEvent.click(screen.getByText("Manage Mail settings"));
+  fireEvent.click(screen.getByText("Mail settings"));
   fireEvent.click(await screen.findByRole("button", { name: "Remove preference" }));
   await waitFor(() => expect(h.forgetPreference).toHaveBeenCalledWith("mute"));
   expect(screen.getByRole("radio", { name: "Only when it can't wait" })).toBeChecked();

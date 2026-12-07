@@ -75,8 +75,8 @@ export function MailChatPane({ ownerId, timeZone }: { ownerId: string; timeZone:
         {!!pages[0]?.queued && (
           <p role="status" className="text-sm text-muted-foreground">
             {pages[0].upkeepConnected
-              ? "Queued for the next upkeep, or sooner if your Mail agent is available."
-              : "Message saved. Connect Mail upkeep to receive replies."}
+              ? "Queued for your Mail agent’s next check, or sooner if it’s available."
+              : "Message saved. Add an agent to get replies."}
           </p>
         )}
       </div>

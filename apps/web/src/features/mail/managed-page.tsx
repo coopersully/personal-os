@@ -35,14 +35,14 @@ export function ManagedMailPage({
     enabled: view === "decisions",
   });
   if (view === "decisions") {
-    if (hosts.isPending) return <ContentSkeleton label="Checking Mail upkeep" />;
+    if (hosts.isPending) return <ContentSkeleton label="Checking your Mail agent" />;
     if (!hosts.data?.schedules.some((s) => s.state === "active")) return inactiveFallback;
   }
   return (
     <section className="wide-page mx-auto grid w-full max-w-3xl content-start gap-5 pb-8">
       <h1 className="text-xl font-semibold">{managedMailViews[view]}</h1>
-      <QueryFeedback query={state} title="Couldn’t load the Mail assistant." />
-      {state.isPending && <ContentSkeleton label="Loading Mail assistant" rows={3} />}
+      <QueryFeedback query={state} title="Couldn’t load the Mail agent." />
+      {state.isPending && <ContentSkeleton label="Loading Mail agent" rows={3} />}
       {state.data &&
         (view === "setup" ? (
           <>
@@ -53,7 +53,7 @@ export function ManagedMailPage({
           <>
             {!state.data.profile.setupComplete && (
               <Button asChild variant="outline">
-                <Link to="/mail?managed=setup">Set up the Mail assistant</Link>
+                <Link to="/mail?managed=setup">Add an agent</Link>
               </Button>
             )}
             {view === "lists" ? (
@@ -82,7 +82,7 @@ function ManagedMailSetup({ state }: { state: ManagedMailState }) {
   const client = useQueryClient();
   const save = useFeedbackMutation({
     feedback: {
-      action: "save Mail assistant settings",
+      action: "save Mail agent settings",
       pending: "Saving Mail settings…",
       success: "Mail settings saved.",
     },
@@ -198,9 +198,9 @@ function MailHostSetup() {
     mutationFn: (saved: { id: string; version: number }) =>
       api.cancelManagedMailHost(saved.id, saved.version),
     feedback: {
-      action: "disconnect the Mail host",
-      pending: "Disconnecting Mail host…",
-      success: "Mail host disconnected.",
+      action: "disconnect the Mail agent",
+      pending: "Disconnecting Mail agent…",
+      success: "Mail agent disconnected.",
     },
     onSuccess: () => client.invalidateQueries({ queryKey: ["managed-mail-hosts"] }),
   });
@@ -218,8 +218,8 @@ function MailHostSetup() {
   });
   return (
     <section className="grid gap-3 border-t pt-4">
-      <h2 className="font-medium">Recurring Mail maintenance</h2>
-      <QueryFeedback query={status} title="Couldn’t load Mail automation setup." />
+      <h2 className="font-medium">Your Mail agent</h2>
+      <QueryFeedback query={status} title="Couldn’t load your Mail agent setup." />
       {status.data && (
         <>
           {status.data.schedules.length ? (
@@ -238,10 +238,10 @@ function MailHostSetup() {
                 </p>
                 {schedule.state === "active" && (
                   <details className="mt-2">
-                    <summary>Disconnect host</summary>
+                    <summary>Disconnect agent</summary>
                     <p className="my-2 text-sm">
-                      Disconnecting retires unfinished work after its running lease ends. Manage the
-                      external schedule in its host.
+                      Disconnecting retires unfinished work after its running lease ends. Remove the
+                      schedule in your agent’s own app too.
                     </p>
                     <Button
                       size="sm"
@@ -256,10 +256,10 @@ function MailHostSetup() {
               </div>
             ))
           ) : (
-            <p className="text-sm">No host has registered a recurring Mail check.</p>
+            <p className="text-sm">No agent has registered a recurring Mail check.</p>
           )}
           <details>
-            <summary>Host installation instructions</summary>
+            <summary>Agent setup instructions</summary>
             <p className="my-2 whitespace-pre-wrap text-sm">{status.data.bootstrap}</p>
             <Button
               size="sm"

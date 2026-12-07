@@ -104,10 +104,11 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
         ),
       )
       .for("update");
-    if (!row) throw new AppError("not_found", "Manage Mail host not found on this connection.");
+    if (!row)
+      throw new AppError("not_found", "This Mail agent isn’t registered on this connection.");
     const saved = row.schedule;
     if (saved.state !== "active" || saved.version !== input.expectedVersion)
-      throw new AppError("conflict", "The Manage Mail host configuration changed.");
+      throw new AppError("conflict", "This Mail agent’s setup changed. Refresh and try again.");
     return row;
   }
   async function retireRun(
@@ -144,7 +145,10 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
         retryAt: null,
         leaseClaimId: null,
         leaseExpiresAt: null,
-        lastSafeError: { code: reason, message: "The original Mail host is no longer available." },
+        lastSafeError: {
+          code: reason,
+          message: "The Mail agent that started this is no longer available.",
+        },
         settledResult: sql`COALESCE(${workspaceMaintenanceRuns.settledResult}, '{}'::jsonb) || ${JSON.stringify({ recovery: reason, summary: "The original Mail run was retired. Its recorded work is preserved." })}::jsonb`,
         updatedAt: now(),
       })
@@ -300,15 +304,18 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
         );
       return {
         bootstrap: managedMailInstallInstructions,
-        schedules: rows.map(({ schedule, authorized }) =>
-          !authorized && schedule.state === "active"
+        schedules: rows.map(({ schedule: stored, authorized }) => {
+          // Registrations made before the rename carry the retired "Manage Mail" label.
+          const schedule =
+            stored.label === "Manage Mail" ? { ...stored, label: "Mail agent" } : stored;
+          return !authorized && schedule.state === "active"
             ? automationHostScheduleSchema.parse({
                 ...schedule,
                 state: "revoked",
                 nextExpectedAt: null,
               })
-            : schedule,
-        ),
+            : schedule;
+        }),
       };
     },
     async register(principal: Principal, input: RegisterManagedMailHostInput, requestId: string) {
@@ -349,7 +356,7 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
         const schedule = automationHostScheduleSchema.parse({
           id,
           tenantAuthorizationConnectionId: connectionId,
-          label: "Manage Mail",
+          label: "Mail agent",
           effectiveScopes: [...managedMailHostScopes],
           version: 1,
           createdAt: at.toISOString(),
@@ -386,7 +393,7 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
     },
     async cancel(principal: Principal, id: string, expectedVersion: number, requestId: string) {
       if (principal.actorType !== "user" || principal.userId !== principal.actorId)
-        throw new AppError("forbidden", "Only the owner may disconnect a Manage Mail host.");
+        throw new AppError("forbidden", "Only the owner may disconnect a Mail agent.");
       return db.transaction(async (tx) => {
         const [row] = await tx
           .select()
@@ -399,7 +406,7 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
             ),
           )
           .for("update");
-        if (!row) throw new AppError("not_found", "Manage Mail host not found.");
+        if (!row) throw new AppError("not_found", "Mail agent not found.");
         const saved = row.schedule;
         if (
           saved.state === "revoked" &&
@@ -422,7 +429,7 @@ export function createManagedMailHostService(db: Database, now: () => Date) {
         if (saved.state !== "active" || expectedVersion !== saved.version)
           throw new AppError(
             "conflict",
-            "The Manage Mail registration has changed. Refresh before disconnecting.",
+            "This Mail agent’s registration changed. Refresh before disconnecting.",
           );
         const retiredRunId = await retireRun(tx, principal, id, "owner_cancelled");
         const at = now();

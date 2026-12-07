@@ -123,6 +123,11 @@ the signed-in Mail surface and separately authorized exact-draft MCP calls use t
 
 ### Agent setup
 
+Copy calls the external automation “your agent” or “your Mail agent”. The inbox menu, the
+Mail chat notice and the Expo chat queue offer **Add an agent** when none is registered.
+Disconnecting reads “Disconnect this agent”. “Manage Mail”, “inbox upkeep” and “host” are
+internal names only; `copy-contract.test.ts` fails if one appears in Mail screen text.
+
 Setup is connect, check, one question:
 
 1. **Add an agent.** Explains what the agent does and shares its setup instructions. The step

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import type { KnowledgeRecord } from "@personal-os/domain";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { memoryClaimFields, RecordEditor } from "./record-editor";
 
@@ -257,7 +257,15 @@ it("states the tag requirement before entry and clears an error once corrected",
   fill("Value", "abc");
   save();
   const value = screen.getByLabelText("Value", { exact: true });
-  // The first invalid field takes focus; later invalid fields are marked too.
+  // Two invalid fields: a focused summary links to each, and both fields are marked.
+  const summary = screen.getByRole("group", { name: "Fix these fields to save" });
+  expect(summary).toHaveFocus();
+  expect(
+    within(summary)
+      .getAllByRole("link")
+      .map((link) => link.textContent),
+  ).toEqual(["Value: Enter a valid value.", "Tags: Enter 1 to 8 tags, separated by commas."]);
+  fireEvent.click(within(summary).getByRole("link", { name: /^Value:/ }));
   expect(value).toHaveFocus();
   expect(value).toHaveAttribute("aria-invalid", "true");
   expect(tags).toHaveAttribute("aria-invalid", "true");

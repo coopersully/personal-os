@@ -10,7 +10,7 @@ import {
   knowledgeWorkspaceSchema,
   knowledgeWriteContentSchema,
 } from "@personal-os/domain";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -349,6 +349,13 @@ export function RecordEditor({
   // The fields a failed save marked. Each stays marked only while it is still invalid, so a
   // correction clears its error as the person types; untouched fields are never marked early.
   const [marked, setMarked] = useState<string[]>([]);
+  // Counts failed saves with more than one invalid field; each one shows and focuses a summary
+  // linking to those fields. A save with a single invalid field focuses that field instead.
+  const [summaryRequest, setSummaryRequest] = useState(0);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (summaryRequest) summaryRef.current?.focus();
+  }, [summaryRequest]);
 
   const change = (key: string, value: string) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -366,13 +373,18 @@ export function RecordEditor({
       !tags.changed,
   );
 
-  /** Fields in the order they appear, so focus lands on the first invalid one. */
-  const fieldOrder = [
-    ["content", `${id}-type`],
-    ...contentFields[kind].map(({ name }) => [name, `${id}-${name}`]),
-    ["value", `${id}-value`],
-    ["tags", `${id}-tags`],
-  ] as const;
+  /** Fields in the order they appear, so focus and the summary follow the form. */
+  const fieldOrder: ReadonlyArray<readonly [key: string, inputId: string, label: string]> = [
+    ["content", `${id}-type`, "Memory type"],
+    ...contentFields[kind].map(({ name, label }) => [name, `${id}-${name}`, label] as const),
+    ["value", `${id}-value`, "Value"],
+    ["tags", `${id}-tags`, "Tags"],
+  ];
+  const summaryEntries = summaryRequest
+    ? fieldOrder.flatMap(([key, inputId, label]) =>
+        errors[key] ? [{ key, inputId, label, message: errors[key] }] : [],
+      )
+    : [];
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -380,8 +392,13 @@ export function RecordEditor({
     const keys = Object.keys(invalid);
     if (keys.length) {
       setMarked(keys);
-      const first = fieldOrder.find(([key]) => keys.includes(key));
-      if (first) document.getElementById(first[1])?.focus();
+      if (keys.length > 1) {
+        setSummaryRequest((count) => count + 1);
+      } else {
+        setSummaryRequest(0);
+        const first = fieldOrder.find(([key]) => keys.includes(key));
+        if (first) document.getElementById(first[1])?.focus();
+      }
       onInvalid();
       return;
     }
@@ -421,12 +438,42 @@ export function RecordEditor({
       return;
     }
     setMarked([]);
+    setSummaryRequest(0);
     onSave(input.data);
   }
 
   const typed = kind === "fact" || kind === "preference";
   return (
     <form onSubmit={submit} noValidate className="flex min-w-0 flex-col gap-4">
+      {summaryEntries.length ? (
+        <div
+          ref={summaryRef}
+          role="group"
+          tabIndex={-1}
+          aria-labelledby={`${id}-error-summary`}
+          className="rounded-md border border-destructive/50 p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <p id={`${id}-error-summary`} className="font-medium text-destructive">
+            Fix {summaryEntries.length === 1 ? "this field" : "these fields"} to save
+          </p>
+          <ul className="mt-1 flex flex-col gap-1">
+            {summaryEntries.map(({ key, inputId, label, message }) => (
+              <li key={key}>
+                <a
+                  href={`#${inputId}`}
+                  className="underline underline-offset-2"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    document.getElementById(inputId)?.focus();
+                  }}
+                >
+                  {label}: {message}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <FieldGroup>
         <Field data-invalid={Boolean(errors.content)}>
           <FieldLabel htmlFor={`${id}-type`}>Memory type</FieldLabel>

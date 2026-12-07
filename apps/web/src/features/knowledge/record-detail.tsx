@@ -642,8 +642,8 @@ export function MemoryRecordDetail({
       JSON.stringify(cached.data) !== JSON.stringify(snapshot)
         ? cached.data
         : undefined;
-    const observed = [cached?.data, localRecord].filter(
-      (entry): entry is KnowledgeRecord => Boolean(entry && entry.revision > snapshot.revision),
+    const observed = [cached?.data, localRecord].filter((entry): entry is KnowledgeRecord =>
+      Boolean(entry && entry.revision > snapshot.revision),
     );
     return observed.sort((left, right) => right.revision - left.revision)[0] ?? reprojected;
   }

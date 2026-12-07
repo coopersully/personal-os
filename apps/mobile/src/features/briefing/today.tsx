@@ -139,6 +139,13 @@ function BriefSection({
     </BriefCard>
   );
 }
+/** The hero states the day's actual load instead of a slogan; while tasks load it just says Today. */
+export function todayHeadline(open: number | undefined) {
+  if (open === undefined) return "Today";
+  if (open === 0) return "Nothing needs you";
+  return `${open} ${open === 1 ? "thing needs" : "things need"} you`;
+}
+
 export default function TodayHome() {
   const t = useTheme();
   const [decisionsEmpty, setDecisionsEmpty] = useState(false);
@@ -451,7 +458,7 @@ export default function TodayHome() {
               lineHeight: 39,
             }}
           >
-            Your day, at a glance.
+            {todayHeadline(data.tasks.data?.total)}
           </Text>
           <Pressable
             accessibilityRole="button"

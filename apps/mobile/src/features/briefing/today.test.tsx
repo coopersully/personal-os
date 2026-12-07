@@ -729,3 +729,11 @@ it("returns browser keyboard focus to the Today row that opened a task, or the r
     ),
   );
 });
+
+it("states the day's actual load in the hero instead of a slogan", async () => {
+  const { todayHeadline } = await import("./today");
+  expect(todayHeadline(undefined)).toBe("Today");
+  expect(todayHeadline(0)).toBe("Nothing needs you");
+  expect(todayHeadline(1)).toBe("1 thing needs you");
+  expect(todayHeadline(4)).toBe("4 things need you");
+});

@@ -58,7 +58,6 @@ import type {
   PinterestWallpaperSettings,
   Reminder,
   Task,
-  Theme,
   User,
   WeatherCoordinates,
   WeatherLocationOption,
@@ -123,7 +122,6 @@ import {
 } from "@/components/auth-fields";
 import { BrandMark, brandTitle, hasBrandMark, PersonalOsBrandMark } from "@/components/brand-marks";
 import { BrandPattern } from "@/components/brand-pattern";
-import { ChoiceCardGroup } from "@/components/choice-card-group";
 import { ConnectionCard } from "@/components/connection-card";
 import { DataViewEmpty, DataViewLoading, DataViewRecovery } from "@/components/data-view-state";
 import { DateInput } from "@/components/date-input";
@@ -169,7 +167,6 @@ import {
   MapPinIcon,
   MonitorIcon,
   MoonIcon,
-  PaintBrushIcon,
   PauseIcon,
   PinIcon,
   PlayIcon,
@@ -643,9 +640,7 @@ function SessionApp() {
   const me = useQuery({ queryFn: api.getMe, queryKey: ["me"] });
   return (
     <>
-      <Toaster
-        theme={typeof window.matchMedia === "function" ? (me.data?.theme ?? "system") : "light"}
-      />
+      <Toaster theme={typeof window.matchMedia === "function" ? "system" : "light"} />
       <AppRecovery
         owner={tokens.get("verifyEmail") || tokens.get("resetPassword") ? undefined : me.data?.id}
         accountBlocked={!me.isSuccess}
@@ -730,7 +725,7 @@ function sameWrittenLocation(
 
 function AuthenticatedExperience({ user }: { user: User }) {
   const expo = useContext(ExpoWorkspaceContext);
-  useDocumentTheme(user.theme);
+  useDocumentTheme();
   const location = useLocation();
   // The Expo host normalizes on entry through its own dispatch, which keeps screen addresses
   // such as `/task-editor` that only it serves; the Vite host normalizes here (NOH-156).
@@ -824,7 +819,7 @@ function useDeviceWeatherLocation(enabled: boolean): DeviceWeatherLocation {
 }
 
 function AuthScreen() {
-  useDocumentTheme("system");
+  useDocumentTheme();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const verificationToken = params.get("verifyEmail");
@@ -2116,7 +2111,6 @@ const navigationIcons = {
   "Activity Log": PulseIcon,
   Account: UserCircleIcon,
   "Connected Agents": PlugIcon,
-  Appearance: PaintBrushIcon,
   Calendar: CalendarIcon,
   Calendars: CalendarIcon,
   Connections: CloudIcon,
@@ -6068,7 +6062,6 @@ type SettingsSectionId =
   | "setup"
   | "activity"
   | "agent-connections"
-  | "appearance"
   | "calendar"
   | "connections"
   | "finances"
@@ -6136,7 +6129,6 @@ const settingsNavigation: Array<{
   {
     label: "App",
     items: [
-      { icon: PaintBrushIcon, id: "appearance", label: "Appearance" },
       { icon: PulseIcon, id: "notifications", label: "Notifications" },
       { ...textingSettingsNavigationItem, id: "texting", label: "Texting" },
       { icon: ImageIcon, id: "wallpaper", label: "Wallpaper" },
@@ -6336,7 +6328,7 @@ function SettingsPageContent({
     return <Navigate replace to={`/reviews${next.size ? `?${next}` : ""}`} />;
   }
   if (section === "wallpaper" && !isTauri()) {
-    return <Navigate replace to="/settings?page=appearance" />;
+    return <Navigate replace to="/settings?page=profile" />;
   }
   if (["pet", "notifications"].includes(section) && !isTauri()) {
     return <Navigate replace to="/settings?page=desktop" />;
@@ -6449,11 +6441,6 @@ function SettingsPageContent({
       {section === "agent-connections" ? <ConnectedAgentsSettings /> : null}
       {section === "workspace-access" ? <WorkspaceAccessSettings /> : null}
       {section === "activity" ? <ActivityPage /> : null}
-      {section === "appearance" ? (
-        <div className="settings-stack">
-          <ThemeSettings user={user} />
-        </div>
-      ) : null}
       {section === "rituals" ? (
         <RitualSettings view="overview" timeZone={user.planningTimezone} />
       ) : null}
@@ -8640,88 +8627,18 @@ function SessionsSettings() {
   );
 }
 
-const appearanceThemes: Array<{
-  icon: Icon;
-  label: string;
-  value: Theme;
-}> = [
-  {
-    icon: MonitorIcon,
-    label: "System",
-    value: "system",
-  },
-  {
-    icon: SunIcon,
-    label: "Light",
-    value: "light",
-  },
-  {
-    icon: MoonIcon,
-    label: "Dark",
-    value: "dark",
-  },
-];
-
-function ThemeSettings({ user }: { user: User }) {
-  const queryClient = useQueryClient();
-  const updateTheme = useFeedbackMutation({
-    feedback: { action: "save your appearance", safeToRetry: true },
-    mutationFn: (input: { theme: Theme }) => api.updateUser(input),
-    onSuccess: (nextUser) => queryClient.setQueryData(["me"], nextUser),
-  });
-  return (
-    <SettingsSection title="Appearance">
-      <ShadcnFieldSet className="settings-choice-group">
-        <ShadcnFieldLegend variant="label">Color mode</ShadcnFieldLegend>
-        <ChoiceCardGroup
-          aria-label="Color mode"
-          className="appearance-picker"
-          disabled={updateTheme.isPending}
-          onValueChange={(theme) => updateTheme.mutate({ theme: theme as Theme })}
-          options={appearanceThemes.map(({ icon: Icon, label, value }) => ({
-            icon: <Icon className="size-[18px]" />,
-            label,
-            preview: <AppearancePreview mode={value} />,
-            value,
-          }))}
-          value={user.theme}
-        />
-      </ShadcnFieldSet>
-
-      <MutationFeedback feedback={updateTheme.feedback} />
-    </SettingsSection>
-  );
-}
-
-function AppearancePreview({ mode }: { mode: Theme }) {
-  const panes = mode === "system" ? ["light", "dark"] : [mode];
-  return (
-    <span aria-hidden="true" className="appearance-preview" data-mode={mode}>
-      {panes.map((tone) => (
-        <span className={`appearance-preview__pane appearance-preview__pane--${tone}`} key={tone}>
-          <span className="appearance-preview__rail" />
-          <span className="appearance-preview__content">
-            <span />
-            <span />
-          </span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function useDocumentTheme(theme: Theme) {
+/** nohmi follows the system's light or dark setting; there is no in-app theme choice. */
+function useDocumentTheme() {
   useEffect(() => {
     const root = document.documentElement;
     const media = window.matchMedia?.("(prefers-color-scheme: dark)");
     const apply = () => {
-      const resolved = theme === "system" ? (media?.matches ? "dark" : "light") : theme;
+      const resolved = media?.matches ? "dark" : "light";
       root.classList.toggle("dark", resolved === "dark");
       root.style.colorScheme = resolved;
     };
     apply();
     if (
-      theme !== "system" ||
       !media ||
       typeof media.addEventListener !== "function" ||
       typeof media.removeEventListener !== "function"
@@ -8730,7 +8647,7 @@ function useDocumentTheme(theme: Theme) {
     }
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
-  }, [theme]);
+  }, []);
 }
 
 function SessionRow({ revoke, session }: { revoke: () => void; session: Session }) {

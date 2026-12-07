@@ -3487,10 +3487,8 @@ describe("Personal OS web app", () => {
     expect(within(header).getByRole("button", { name: "Switch workspace" })).toBeInTheDocument();
 
     await browser.click(screen.getByRole("link", { name: "app" }));
-    expect(screen.getByRole("link", { name: "Appearance" })).toHaveAttribute(
-      "href",
-      "/settings?page=appearance",
-    );
+    // nohmi follows the system theme, so Settings has no Appearance page.
+    expect(screen.queryByRole("link", { name: "Appearance" })).not.toBeInTheDocument();
     await browser.click(screen.getByRole("link", { name: "workspaces" }));
     expect(screen.getByRole("link", { name: "Mail" })).toHaveAttribute(
       "href",
@@ -5715,14 +5713,16 @@ describe("Personal OS web app", () => {
   });
 
   it("presents Settings as a neutral utility destination in the shared shell", async () => {
-    const view = setup("/settings?page=appearance");
+    const view = setup("/settings?page=security");
     const sidebar = await screen.findByRole("complementary", {
       name: "Account utility navigation",
     });
 
     // Settings shares the workspace title and search header.
     expect(screen.getByRole("navigation", { name: "Top navigation" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Appearance", level: 1 })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Security & Access", level: 1 }),
+    ).toBeInTheDocument();
     expect(
       within(screen.getByRole("navigation", { name: "Top navigation" })).getByRole("searchbox", {
         name: "Search settings",
@@ -5736,7 +5736,7 @@ describe("Personal OS web app", () => {
     ).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("heading", { name: "Test User" })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole("button", { name: "Account menu" })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole("link", { name: "Appearance" })).toHaveAttribute(
+    expect(within(sidebar).getByRole("link", { name: "Security & Access" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -5745,7 +5745,7 @@ describe("Personal OS web app", () => {
   });
 
   it("returns from Settings through the workspace rail", async () => {
-    const view = setup("/settings?page=appearance");
+    const view = setup("/settings?page=security");
     const browser = userEvent.setup();
 
     await screen.findByRole("complementary", {
@@ -5829,7 +5829,7 @@ describe("Personal OS web app", () => {
     });
     const browser = userEvent.setup();
     const view = setup("/finances/review");
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
     expect(view.location.value).toBe("/finances?review=open");
     await browser.click(screen.getByRole("button", { name: "Finance review history" }));
     expect(await screen.findByRole("heading", { name: "Review history" })).toBeInTheDocument();
@@ -5916,7 +5916,7 @@ describe("Personal OS web app", () => {
         resolution: { categoryId: id, meaning: "Household supplies", type: "classify_transaction" },
       }),
     );
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
     await browser.click(screen.getByRole("button", { name: "Close" }));
     await browser.click(
       within(screen.getByRole("complementary", { name: "Finances Sidebar" })).getByRole("link", {
@@ -6245,7 +6245,7 @@ describe("Personal OS web app", () => {
 
   it("keeps Finance Inbox empty states and source failures explicit", async () => {
     const empty = setup("/finances/review");
-    expect(await screen.findByText("You’re caught up")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing needs you")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Older questions and approvals" }),
     ).not.toBeInTheDocument();
@@ -9042,7 +9042,7 @@ describe("Personal OS web app", () => {
     );
   });
 
-  it("updates profile, appearance, security, authorization, and logout", async () => {
+  it("updates profile, security, authorization, and logout", async () => {
     setup("/settings?page=connections&subpage=agent-connections");
     const browser = userEvent.setup();
     const settingsNavigation = within(
@@ -9061,13 +9061,7 @@ describe("Personal OS web app", () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await browser.click(settingsNavigation.getByRole("link", { name: "Appearance" }));
-    expect(screen.queryByRole("radiogroup", { name: "Accent color" })).not.toBeInTheDocument();
-    await browser.click(screen.getByRole("radio", { name: "Dark" }));
-    await waitFor(() => expect(mocks.updateUser).toHaveBeenCalledWith({ theme: "dark" }));
-    mocks.updateUser.mockRejectedValueOnce(new Error("Appearance unavailable"));
-    await browser.click(screen.getByRole("radio", { name: "Light" }));
-    expect(await screen.findByText(/Couldn’t save your appearance/)).toBeInTheDocument();
+    expect(settingsNavigation.queryByRole("link", { name: "Appearance" })).not.toBeInTheDocument();
     await browser.click(settingsNavigation.getByRole("link", { name: "Security & Access" }));
     // Related rows write the canonical page, never a legacy `?section=` link (NOH-158).
     expect(screen.getByRole("link", { name: "Open Signed-In Devices" })).toHaveAttribute(
@@ -9170,7 +9164,7 @@ describe("Personal OS web app", () => {
     }
   });
 
-  it("follows a system appearance change for system-mode accounts", async () => {
+  it("follows the system appearance, whatever an account stored", async () => {
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
     const media = {
       addEventListener: vi.fn((_type: string, callback: (event: MediaQueryListEvent) => void) => {
@@ -9184,8 +9178,8 @@ describe("Personal OS web app", () => {
       ),
     };
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue(media));
-    const view = setup("/settings?page=appearance");
-    await screen.findByRole("heading", { name: "Appearance", level: 2 });
+    const view = setup("/settings?page=security");
+    await screen.findByRole("complementary", { name: "Account utility navigation" });
     expect(document.documentElement).not.toHaveClass("dark");
 
     media.matches = true;
@@ -9195,10 +9189,12 @@ describe("Personal OS web app", () => {
     view.unmount();
     expect(media.removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
 
+    // A theme stored by the retired picker no longer overrides the system.
+    media.matches = false;
     mocks.getMe.mockResolvedValue({ ...user, theme: "dark" });
-    const fixedView = setup("/settings?page=appearance");
-    await screen.findByRole("heading", { name: "Appearance", level: 2 });
-    expect(document.documentElement).toHaveClass("dark");
+    const fixedView = setup("/settings?page=security");
+    await screen.findByRole("complementary", { name: "Account utility navigation" });
+    expect(document.documentElement).not.toHaveClass("dark");
     fixedView.unmount();
   });
 

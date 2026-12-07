@@ -865,7 +865,7 @@ it("shows clear empty states and includes completed work only when preferences r
   h.items = [];
   h.preferences.showCompletedTasks = true;
   show();
-  await screen.findByText("You’re all caught up here.");
+  await screen.findByText("Nothing needs you here.");
   await waitFor(() =>
     expect(h.listTaskWorkspace).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: "open_and_completed" }),
@@ -1646,7 +1646,7 @@ it("pages and refreshes archived matches after the other matches, and retries a 
       : { items: [task("old", { title: "Garden shed" })], total: 2, nextCursor: "more" };
   });
   show({ standalone: true });
-  await screen.findByText("You’re all caught up here.");
+  await screen.findByText("Nothing needs you here.");
   search("garden");
   // The failed archived read is one Sonner error and a retry, never an empty result.
   const retry = await screen.findByRole("button", { name: "Retry loading" });

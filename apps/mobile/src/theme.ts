@@ -1,6 +1,5 @@
 import { colorRoles, radius, size, spacing } from "@personal-os/design-tokens/native";
 import { useColorScheme } from "react-native";
-import { useOptionalAuth } from "./features/auth/context";
 import { workspacePalette } from "./navigation/workspace-palette";
 
 // Spacing, radii and colors come from the shared design tokens; see docs/design/system.md.
@@ -17,10 +16,9 @@ const common = {
   white: "#ffffff",
 };
 export function useTheme() {
-  const system = useColorScheme();
-  const choice = useOptionalAuth()?.state.user?.theme ?? "system";
-  const dark = choice === "system" ? system === "dark" : choice === "dark";
-  // Theme preference is resolved here; the generated tokens only hold both themes' values.
+  // nohmi follows the system's light or dark setting; there is no in-app theme choice
+  // (docs/design/brand-kit.md, Color). Paper is the light theme and Graphite the dark one.
+  const dark = useColorScheme() === "dark";
   const roles = colorRoles[dark ? "dark" : "light"];
   return {
     ...common,

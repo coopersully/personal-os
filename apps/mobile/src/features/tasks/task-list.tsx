@@ -576,7 +576,7 @@ export function TaskListScreen({
             empty={
               debounced || Object.keys(filters).length
                 ? "No matches. Adjust your filters or search."
-                : "You’re all caught up here."
+                : "Nothing needs you here."
             }
           />
         }

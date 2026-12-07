@@ -77,7 +77,8 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   tasks: "/settings/tasks",
   mail: "/settings/mail",
   finances: "/settings/finances",
-  appearance: "/settings/appearance",
+  // nohmi follows the system theme, so the old Appearance page opens Settings itself.
+  appearance: "/settings",
   notifications: "/settings/notifications",
   texting: "/settings/texting",
   wallpaper: null,

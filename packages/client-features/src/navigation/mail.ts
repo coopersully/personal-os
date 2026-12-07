@@ -18,6 +18,14 @@ import {
  * `view=all` and `unread=0` mean the default scope and are dropped, a scope view outranks
  * `unread=1`, and an empty `q` is no search. `/mail/review?question=<id>` becomes `review`.
  */
+/**
+ * Browser handoff that opens a managed-mail decision in the workspace manager chat. The sender
+ * stores the tag on `window[mailDecisionChatGlobal]` so a chat that mounts later still receives
+ * it, then dispatches `mailDecisionChatEvent` for a chat that is already mounted.
+ */
+export const mailDecisionChatEvent = "personal-os:mail-decision-chat";
+export const mailDecisionChatGlobal = "personalOsMailDecisionChat";
+
 export const mailScopes = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
 export type MailScope = (typeof mailScopes)[number];
 export const mailManagedViews = ["lists", "decisions", "setup", "questions"] as const;

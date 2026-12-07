@@ -289,6 +289,14 @@ describe("Finances glance next bill and goal", () => {
         asOf,
       )?.coveredBeforePayday,
     ).toBeNull();
+    // Due after payday: never "not covered", even when left-to-spend is negative.
+    expect(
+      selectFinanceGlanceNextBill(
+        left,
+        { leftToSpend: { amountCents: -1, untilDate: "2026-12-08" } },
+        asOf,
+      )?.coveredBeforePayday,
+    ).toBeNull();
     expect(
       selectFinanceGlanceNextBill(left, { leftToSpend: null }, asOf)?.coveredBeforePayday,
     ).toBe(null);

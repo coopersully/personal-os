@@ -19,7 +19,6 @@ import {
 } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
 import type { createFinanceService } from "../finance-service.js";
-import { financeAccountConnectionStatus } from "./account-service.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
 import { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./setup-draft-service.js";
@@ -74,16 +73,14 @@ export function createFinanceGlanceService({
         const planContext = await readBudgetPlanContext(tx, userId, at);
         const attention = await readFinanceAttentionSnapshot(db, userId, at, tx);
         const itemsById = new Map(items.map((item) => [item.id, item]));
+        // Only a bank connection that failed in a way reconnecting repairs asks for sign-in.
+        // An account's own needs_reauth status also covers a Plaid link not yet completed.
         const reconnectInstitutions = facts.synced
           .filter(
             (account) =>
               account.includeInPlanning &&
-              financeAccountConnectionStatus(
-                account,
-                account.providerItemRecordId
-                  ? itemsById.get(account.providerItemRecordId)
-                  : undefined,
-              ) === "needs_reauth",
+              account.providerItemRecordId !== null &&
+              itemsById.get(account.providerItemRecordId)?.syncRecovery === "reconnect",
           )
           .map((account) => account.institution);
         const leftToSpend = projectFinanceLeftToSpend({

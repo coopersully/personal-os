@@ -392,6 +392,26 @@ describe.sequential("Finances glance", () => {
     ]);
   });
 
+  it("never calls a bill after payday not covered", async () => {
+    // $2,500 cash less a $3,000 savings transfer leaves -$500; the $90 bill on the 20th is after payday.
+    const { person, account, rentBill } = await ready();
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ status: "cancelled" })
+      .where(eq(financeRecurringObligations.id, rentBill.id));
+    await bill(person.id, account.id, "Power", 9_000, "2026-12-20");
+    // A $3,000 savings transfer before payday counts toward left-to-spend but is not a bill.
+    const sweep = await bill(person.id, account.id, "Savings sweep", 300_000, "2026-12-09");
+    await database.db
+      .update(financeRecurringObligations)
+      .set({ kind: "savings" })
+      .where(eq(financeRecurringObligations.id, sweep.id));
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "heads_up",
+      nextBill: { name: "Power", dueDate: "2026-12-20", coveredBeforePayday: null },
+    });
+  });
+
   it("can't tell without a regular payday", async () => {
     const person = await owner();
     const account = await checking(person.id);
@@ -406,21 +426,24 @@ describe.sequential("Finances glance", () => {
     });
   });
 
-  it("can't tell, with no amount, while a bank needs the person to sign in again", async () => {
-    const { person, account } = await ready();
-    await database.db
-      .update(financeAccounts)
-      .set({ status: "needs_reauth", institution: "Chase" })
-      .where(eq(financeAccounts.id, account.id));
-    expect(await service().getFinanceGlance(person.id)).toMatchObject({
-      state: "cant_tell",
-      reason: "Chase needs you to sign in again",
-      reasonCode: "reconnect_needed",
-      leftToSpend: null,
-      nextBill: { name: "Rent", coveredBeforePayday: null },
+  it("does not ask for sign-in while a Plaid link is still being completed", async () => {
+    const { person } = await ready();
+    // An account created for a connection that has not finished: needs_reauth, no connection.
+    await checking(person.id, {
+      status: "needs_reauth",
+      institution: "Chase",
+      syncState: "stale",
+      balance: null,
     });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "okay",
+      reasonCode: "okay",
+      leftToSpend: { amountCents: 130_000, untilDate: "2026-12-11" },
+    });
+  });
 
-    // A connection-wide failure that only reconnecting repairs counts the same way.
+  it("can't tell, with no amount, while a bank needs the person to sign in again", async () => {
+    // A connection-wide failure that only reconnecting repairs.
     const other = await ready();
     const [item] = await database.db
       .insert(financeProviderItems)
@@ -451,6 +474,7 @@ describe.sequential("Finances glance", () => {
       reason: "Ally needs you to sign in again",
       reasonCode: "reconnect_needed",
       leftToSpend: null,
+      nextBill: { name: "Rent", coveredBeforePayday: null },
     });
   });
 

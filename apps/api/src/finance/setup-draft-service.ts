@@ -57,14 +57,19 @@ export async function readFinancePlanningDate(tx: Reader, userId: string, at: Da
  * reads. Manual accounts never contribute. Guided setup and the Finances glance both use it.
  */
 export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
-  const [streams, obligations, accounts] = await Promise.all([
-    tx.select().from(financeIncomeStreams).where(eq(financeIncomeStreams.userId, userId)),
-    tx
-      .select()
-      .from(financeRecurringObligations)
-      .where(eq(financeRecurringObligations.userId, userId)),
-    tx.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-  ]);
+  // A transaction holds one connection: read one after another, never concurrently.
+  const streams = await tx
+    .select()
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId));
+  const obligations = await tx
+    .select()
+    .from(financeRecurringObligations)
+    .where(eq(financeRecurringObligations.userId, userId));
+  const accounts = await tx
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.userId, userId));
   const synced = accounts.filter((account) => account.provider !== "manual");
   const setupAccounts = synced.map((account) => ({
     id: account.id,

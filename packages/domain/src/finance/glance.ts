@@ -259,8 +259,9 @@ export function selectFinanceGlanceCategories(
 /* ---------- next bill ---------- */
 
 /**
- * The next confirmed bill or subscription on or after `asOf`. It is covered before payday when
- * it falls on or before payday and left-to-spend, which already subtracts it, is not negative.
+ * The next confirmed bill or subscription on or after `asOf`. When it falls on or before payday,
+ * it is covered if left-to-spend, which already subtracts it, is not negative, and not covered
+ * otherwise. A bill after payday, or any bill without a left-to-spend amount, is null.
  */
 export function selectFinanceGlanceNextBill(
   leftToSpend: Pick<FinanceLeftToSpend, "bills">,
@@ -283,13 +284,8 @@ export function selectFinanceGlanceNextBill(
     name: next.bill.name,
     amountCents: next.bill.amountCents,
     dueDate: next.dueDate,
-    coveredBeforePayday: !left
-      ? null
-      : left.amountCents < 0
-        ? false
-        : next.dueDate <= left.untilDate
-          ? true
-          : null,
+    // Only a bill due by payday is judged against left-to-spend; a later one is unknown.
+    coveredBeforePayday: !left || next.dueDate > left.untilDate ? null : left.amountCents >= 0,
   };
 }
 

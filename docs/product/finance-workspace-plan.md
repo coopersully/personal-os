@@ -296,7 +296,7 @@ The contract is `financeGlanceSchema` in `packages/domain/src/finance/glance.ts`
 | `reason`, `reasonCode` | One plain line and its code: `okay`, `short_before_payday`, `no_payday`, `no_balance`, `no_spending_account`, `mixed_currency`, `reconnect_needed`, `syncing`, `not_set_up` |
 | `leftToSpend` | Spending cash less bills before the next payday, until that date; null whenever the state is not `okay` or `heads_up` |
 | `categories` | Up to four flexible lines from the current month's approved budget; spent counts pending charges and subtracts refunds |
-| `nextBill` | The next confirmed bill or subscription and whether it is covered before payday (null when unknown) |
+| `nextBill` | The next confirmed bill or subscription. When due by payday, covered is whether left-to-spend is not negative; after payday or without an amount it is null |
 | `openQuestions` | The Finance attention snapshot's active decisions waiting on the person |
 | `goal` | The highest-priority active Finance goal |
 | `computedAt`, `lastVerdictChange` | When it was computed and the last stored change of `state` |
@@ -307,9 +307,10 @@ Rules:
 - Left to spend and the verdict reuse guided setup's shared projection
   (`projectFinanceLeftToSpend`) and its spending-account rule. A non-negative estimate is okay;
   a negative one is a heads up. Its unknown reasons become can't tell.
-- A planning account, or the bank connection it came through, that needs the person to sign in
-  again makes the glance can't tell ("Chase needs you to sign in again") with no amount. So does a
-  first sync with no current planning account.
+- A planning account whose bank connection failed in a way only reconnecting repairs
+  (`syncRecovery = "reconnect"`) makes the glance can't tell ("Chase needs you to sign in again")
+  with no amount. An account's own `needs_reauth` status is not enough, because a Plaid link that
+  has not finished uses it too. A first sync with no current planning account is also can't tell.
 - Categories follow the person's `financeGlanceCategoryIds` Finance setting (up to four of their own
   flexible categories) when set, otherwise the largest flexible budgets. Essential and financial
   category groups and subscriptions are fixed lines and never appear. Without an approved budget

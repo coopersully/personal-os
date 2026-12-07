@@ -66,38 +66,15 @@ function result<T>(
   };
 }
 
-/** The account's or its connection's sync record, whichever owns the current failure. */
-function accountSynchronization(
-  row: typeof financeAccounts.$inferSelect,
-  item?: typeof financeProviderItems.$inferSelect,
-) {
-  // A healthy Item cannot certify an account absent from its latest snapshot.
-  // Item-wide failures still take precedence so repair targets the connection.
-  return item?.syncState === "current" && row.syncState === "blocked" ? row : (item ?? row);
-}
-
-/**
- * Whether the person must sign in to the bank again: the account says so, or the connection it
- * arrived through failed in a way only reconnecting repairs.
- */
-export function financeAccountConnectionStatus(
-  row: typeof financeAccounts.$inferSelect,
-  item?: typeof financeProviderItems.$inferSelect,
-): FinanceAccount["status"] {
-  const synchronization = accountSynchronization(row, item);
-  return synchronization === row
-    ? row.status
-    : item?.syncRecovery === "reconnect"
-      ? "needs_reauth"
-      : "connected";
-}
-
 function account(
   row: typeof financeAccounts.$inferSelect,
   item?: typeof financeProviderItems.$inferSelect,
   includeArtwork = false,
 ): FinanceAccount {
-  const synchronization = accountSynchronization(row, item);
+  // A healthy Item cannot certify an account absent from its latest snapshot.
+  // Item-wide failures still take precedence so repair targets the connection.
+  const synchronization =
+    item?.syncState === "current" && row.syncState === "blocked" ? row : (item ?? row);
   return {
     balance: row.balance === null ? null : row.balance / 100,
     createdAt: row.createdAt.toISOString(),
@@ -124,7 +101,12 @@ function account(
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,
     providerConnectionId: row.providerItemRecordId ?? row.providerItemId ?? null,
-    status: financeAccountConnectionStatus(row, item),
+    status:
+      synchronization === row
+        ? row.status
+        : item?.syncRecovery === "reconnect"
+          ? "needs_reauth"
+          : "connected",
     synchronization: {
       failureCode: synchronization.syncErrorCode,
       failureCount: synchronization.syncFailureCount,

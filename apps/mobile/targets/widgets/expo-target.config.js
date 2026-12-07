@@ -17,7 +17,7 @@ module.exports = (config) => {
     displayName: "nohmi",
     bundleIdentifier: ".widgets",
     deploymentTarget: "17.0",
-    frameworks: ["SwiftUI", "WidgetKit", "AppIntents"],
+    frameworks: ["SwiftUI", "WidgetKit", "AppIntents", "ActivityKit"],
     colors: { $accent: mail, MailAccent: mail, TodayAccent: today },
     entitlements: {
       "com.apple.security.application-groups": [`group.${app}`],

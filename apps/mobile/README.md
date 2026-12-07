@@ -79,6 +79,12 @@ only while the iPhone is locked. iOS does not let an app create personal automat
 briefing automations (alarm stops, CarPlay connects) are explained in that screen and run the
 "Play my nohmi briefing" shortcut the person adds themselves.
 
+The due morning or evening ritual can show as a Live Activity ("Morning check-in · 4 steps"). The
+widget target draws it (`RitualLiveActivity.swift`); the local module `modules/ritual-activity`
+starts, updates and ends it, and JavaScript calls `syncRitualLiveActivity(ritual | null)` from
+`src/features/widgets/ritual-live-activity.ios.ts`. Both sides build one attributes type through
+symlinks to `apps/desktop/macos/Sources/PersonalOsNative/RitualActivityModel.swift`.
+
 Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
 `group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`
 is the app's own identifier, so existing Keychain items are unaffected. The app shares its session

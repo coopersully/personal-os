@@ -291,6 +291,7 @@ struct NohmiWidgets: WidgetBundle {
   var body: some Widget {
     MailNeedsYouWidget()
     TodayWidget()
+    RitualLiveActivity()
   }
 }
 

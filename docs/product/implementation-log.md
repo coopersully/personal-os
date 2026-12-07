@@ -1,5 +1,20 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Ritual Live Activity, ready for the iPhone ritual card
+
+The shared iPhone widget target can draw the due morning or evening ritual as a Live Activity on
+the Lock Screen and in the Dynamic Island: "Morning check-in · 4 steps", a tap opens
+`personal-os://today?ritual=due`, and there is no streak, missed-day count or countdown. A local
+Expo module (`modules/ritual-activity`) starts, updates and ends it; the app declares
+`NSSupportsLiveActivities`. JavaScript calls `syncRitualLiveActivity(ritual | null)`; nothing calls
+it yet. The iPhone ritual card (a separate change) will call it when a ritual becomes due and with
+null when it is done, skipped or no longer due.
+
+- Verified by Swift tests for the attributes' encoding and wording (Mac package), iOS simulator
+  type-checks of the widget sources and of the module against an ExpoModulesCore stand-in, and
+  focused mobile tests. Not built with Xcode, not run on a simulator or device. Tracking issue to
+  file (Nohmi Linear write access missing).
+
 ## 2026-12-07 — iPhone Today widgets and three Today Siri phrases
 
 The shared iPhone widget target gains a Today widget: Lock Screen inline ("2 need you · next 3:00")

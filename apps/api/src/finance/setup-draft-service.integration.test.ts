@@ -391,6 +391,11 @@ describe.sequential("Finance setup draft", () => {
     await expect(add(income.id)).rejects.toMatchObject({ code: "unprocessable" });
     const manual = await insert({ accountId: f.manual.id });
     await expect(add(manual.id)).rejects.toMatchObject({ code: "not_found" });
+    const cardPayment = await insert({
+      merchant: "Card autopay",
+      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+    });
+    await expect(add(cardPayment.id)).rejects.toMatchObject({ code: "unprocessable" });
     const pending = await insert({ pending: true });
     await expect(add(pending.id)).rejects.toMatchObject({ code: "unprocessable" });
     const theirs = await insert({ userId: other.owner.id, accountId: other.checking.id });

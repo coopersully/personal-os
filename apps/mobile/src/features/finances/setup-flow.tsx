@@ -485,6 +485,8 @@ export function FinanceSetupFlow() {
           synced={new Set(synced.map((account) => account.id))}
           categories={categories.data ?? []}
           added={(result) => {
+            // A refetch still in flight from an earlier save must not overwrite the new draft.
+            void client.cancelQueries({ queryKey: ["finances", owner, "setup-draft"] });
             client.setQueryData(["finances", owner, "setup-draft"], result.draft);
             // A confirmed draft is saved again with the new bill when setup moves on.
             setConfirmed(null);

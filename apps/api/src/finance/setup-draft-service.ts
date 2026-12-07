@@ -28,7 +28,11 @@ import {
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
+import {
+  isCreditCardPaymentMovement,
+  observesCardPurchases,
+  settledCardPaymentIds,
+} from "./card-payment.js";
 import {
   executeFinanceIdempotently,
   type FinanceMutationContext,
@@ -253,11 +257,15 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             .select({
               id: financeTransactions.id,
               accountId: financeTransactions.accountId,
+              category: financeTransactions.category,
               categoryId: financeTransactions.categoryId,
+              categorySource: financeTransactions.categorySource,
               direction: financeTransactions.direction,
               merchant: financeTransactions.merchant,
               merchantId: financeTransactions.merchantId,
+              pending: financeTransactions.pending,
               provider: financeAccounts.provider,
+              providerCategoryDetailed: financeTransactions.providerCategoryDetailed,
             })
             .from(financeTransactions)
             .innerJoin(financeAccounts, eq(financeAccounts.id, financeTransactions.accountId))
@@ -272,6 +280,11 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             throw new AppError("not_found", "That charge was not found in your linked accounts.");
           if (charge.direction !== "expense")
             throw new AppError("unprocessable", "Only spending can be added as a bill.");
+          if (isCreditCardPaymentMovement(charge, !charge.pending))
+            throw new AppError(
+              "unprocessable",
+              "A card payment isn't a bill: the charges on the card are counted instead.",
+            );
           const key = normalizedMerchant(charge.merchant);
           const existing = (
             await tx

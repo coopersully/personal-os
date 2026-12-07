@@ -1,285 +1,232 @@
 import {
-  type AgentAccessDomain,
-  type AgentAccessWorkItem,
-  localDayRange,
-} from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Ref, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+  applyFinanceDecision,
+  applyMailDecision,
+  applyScheduleDecision,
+  composeWorkspaceDecisions,
+  type DecisionOutcome,
+  readFinanceDecisions,
+  readMailDecisions,
+  type WorkspaceDecision,
+  workspaceDecisionKey,
+} from "@personal-os/api-client/decisions";
+import type { AgentAccessDomain, WorkspaceDecisionRef } from "@personal-os/domain";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Ref, useContext, useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
-import {
-  ResponsiveDialog,
-  ResponsiveDialogBody,
-  ResponsiveDialogContent,
-  ResponsiveDialogDescription,
-  ResponsiveDialogHeader,
-  ResponsiveDialogTitle,
-} from "@/components/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Item, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
-import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
+import { workspaceIdentities } from "@/components/workspace-identity";
 import { WorkspaceSearch, workspaceSearchFromParams } from "@/components/workspace-search";
+import { FeedbackMutationScope } from "@/lib/use-feedback-mutation";
 import { DecisionMutationScope } from "./decision-mutation";
 import type { ChatDecision } from "./decision-reply";
-import { FinanceDecisionCard } from "./finance-decision-card";
-import { AttentionActions, MailRuleActions, ReviewActions } from "./review-actions";
+import { MailRuleActions } from "./review-actions";
 import { SwipeDecisionCard } from "./swipe-decision-card";
 
-type Decision = {
-  id: string;
-  domain: AgentAccessDomain;
-  title: string;
-  summary: string;
-  choices?: [string, string];
-  record?: AgentAccessWorkItem;
-};
-const examples: Decision[] = [
-  {
-    id: "sample-focus",
-    domain: "calendar",
-    title: "Move your focus block to 3:30?",
-    summary:
-      "The workshop overlaps its first 30 minutes. Moving the block keeps the full hour open before pickup.",
-    choices: ["Move", "Keep as is"],
-  },
-  {
-    id: "sample-mail",
-    domain: "mail",
-    title: "Highlight replies from the workshop team?",
-    summary:
-      "Two people are coordinating the guest list. Their replies can appear together in your morning mail highlights.",
-    choices: ["Highlight", "Keep as is"],
-  },
-  {
-    id: "sample-task",
-    domain: "tasks",
-    title: "Put the program update first?",
-    summary: "The draft takes about 45 minutes and is due before tomorrow’s workshop.",
-    choices: ["Prioritize", "Keep as is"],
-  },
-  {
-    id: "sample-money",
-    domain: "finances",
-    title: "Use this category?",
-    summary: "The $32 receipt is for workshop handouts.",
-    choices: ["Accept", "Decline"],
-  },
-];
-type Mark = { answer: string } | { until: number };
-type Marks = Record<string, Mark>;
-function markKey(item: Decision) {
-  return item.id.startsWith("mail-rule:") && item.record
-    ? `${item.id}@${item.record.updatedAt}`
-    : item.id;
+/**
+ * The manager decision queue reads the same domain-owned sources, in the same order, as the
+ * Expo and iPhone queue (`composeWorkspaceDecisions`), so both clients show the same count and
+ * first card. It never adds sample cards: a pending count only counts real decisions.
+ */
+type Decision = WorkspaceDecision & { domain: AgentAccessDomain; title: string; summary: string };
+export function decisionsQueryKey(userId: string) {
+  return ["workspace-decisions", userId] as const;
 }
-function readMarks(key: string): Marks {
+function timeLabel(value: string, zone: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: zone,
+    timeZoneName: "short",
+  }).format(new Date(value));
+}
+function money(amount: number, currency: string | null | undefined) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: currency || "USD",
+  }).format(amount);
+}
+function present(card: WorkspaceDecision): Decision {
+  const domain = card.workspace;
+  if ("managed" in card)
+    return { ...card, domain, title: card.managed.title, summary: card.managed.sourceSender };
+  if ("schedule" in card)
+    return {
+      ...card,
+      domain,
+      title: `${card.workspace === "calendar" ? "Move" : "Schedule"} for ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`,
+      summary: `${card.schedule.title} · ${card.schedule.reason}`,
+    };
+  if ("rule" in card)
+    return {
+      ...card,
+      domain,
+      title: `Turn on ${card.rule.name}?`,
+      summary: card.rule.description ?? "",
+    };
+  const transaction = card.review.transaction;
+  return {
+    ...card,
+    domain,
+    title: `Use ${card.review.category}?`,
+    summary: `${transaction.merchant} · ${money(transaction.amount, transaction.currencyCode)}`,
+  };
+}
+type Source<T> = { workspace: WorkspaceDecisionRef["workspace"]; read: () => Promise<T> };
+async function settle<T>(source: Source<T>, unavailable: Set<AgentAccessDomain>) {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "{}") ?? {};
+    return await source.read();
   } catch {
-    return {};
+    unavailable.add(source.workspace);
+    return undefined;
   }
 }
+async function readDecisions() {
+  const unavailable = new Set<AgentAccessDomain>();
+  // A failed deferral read would show hidden cards, so it fails the whole queue.
+  const [deferrals, managed, finance, rules, calendar, tasks] = await Promise.all([
+    api.listDecisionDeferrals(),
+    api.getManagedMailState().then(
+      (state) => state.decisions,
+      // Hosts without the managed Mail route have no managed replies.
+      (error: unknown) => {
+        if ((error as { status?: number })?.status === 404) return [];
+        unavailable.add("mail");
+        return undefined;
+      },
+    ),
+    settle({ workspace: "finances", read: () => readFinanceDecisions(api) }, unavailable),
+    settle({ workspace: "mail", read: () => readMailDecisions(api) }, unavailable),
+    settle(
+      { workspace: "calendar", read: () => api.listScheduleProposals("calendar") },
+      unavailable,
+    ),
+    settle({ workspace: "tasks", read: () => api.listScheduleProposals("tasks") }, unavailable),
+  ]);
+  return {
+    date: deferrals.date,
+    rows: composeWorkspaceDecisions({
+      managed,
+      finance,
+      rules,
+      calendar,
+      tasks,
+      deferred: deferrals.deferred,
+    }).map(present),
+    unavailable: [...unavailable],
+  };
+}
+const outcomeCopy = {
+  accept: { finances: "Category accepted", mail: "Rule enabled", schedule: "Schedule updated" },
+} as const;
 
 function DecisionCard({
-  userId,
   item,
   replyRef,
   busy,
-  onAnswer,
   onChanged,
 }: {
   item: Decision;
-  userId: string;
   replyRef?: Ref<ChatDecision> | undefined;
   busy: boolean;
-  onAnswer: (answer: string) => void;
   onChanged: () => Promise<void>;
 }) {
-  const [panel, setPanel] = useState<"context" | "options" | null>(null);
-  const cardContainer = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLElement | null>(null);
-  function openPanel(value: "context" | "options") {
-    trigger.current =
-      cardContainer.current?.querySelector<HTMLButtonElement>(
-        value === "options"
-          ? ".decision-card button:last-child"
-          : ".decision-card button:first-child",
-      ) ?? null;
-    setPanel(value);
-  }
+  const navigate = useNavigate();
+  const scope = useContext(FeedbackMutationScope);
+  const answer = useMutation({
+    ...(scope ? { mutationKey: scope.mutationKey } : {}),
+    retry: false,
+    mutationFn: async (side: "accept" | "decline"): Promise<DecisionOutcome> => {
+      if ("review" in item) return applyFinanceDecision(api, item.review, side);
+      if ("rule" in item) return applyMailDecision(api, item.rule, undefined, "decline");
+      if ("schedule" in item) return applyScheduleDecision(api, item, side);
+      return "stale";
+    },
+    onMutate: () => toast.loading("Saving decision…", { id: workspaceDecisionKey(item) }),
+    onSettled: async (outcome, _error, side) => {
+      const id = workspaceDecisionKey(item);
+      if (outcome === "applied")
+        toast.success(
+          side === "decline"
+            ? "Proposal declined"
+            : "schedule" in item
+              ? outcomeCopy.accept.schedule
+              : outcomeCopy.accept[item.workspace === "mail" ? "mail" : "finances"],
+          { id },
+        );
+      else if (outcome === "stale")
+        toast.info("The decision changed. Check the latest proposal.", { id });
+      else toast.error("Couldn’t confirm this decision. You can retry.", { id });
+      await onChanged();
+    },
+  });
   const props = {
-    decisionId: markKey(item),
+    decisionId: workspaceDecisionKey(item),
     replyRef,
     domain: item.domain,
     title: item.title,
     summary: item.summary,
+    disabled: busy,
   };
-  if (item.id === "sample-money")
-    return (
-      <>
-        <SwipeDecisionCard
-          {...props}
-          summary=""
-          sample
-          disabled={busy}
-          primary={{ label: "Accept", run: () => onAnswer("Supplies") }}
-          secondary={{ label: "Decline", run: () => onAnswer("Decline") }}
-        >
-          <ItemGroup>
-            <Item size="xs">
-              <ItemContent>
-                <ItemTitle>Print shop · $32</ItemTitle>
-                <p>Workshop handouts</p>
-              </ItemContent>
-            </Item>
-            <Item size="xs">
-              <ItemContent>
-                <ItemTitle>Proposed category</ItemTitle>
-                <p>Supplies</p>
-              </ItemContent>
-            </Item>
-          </ItemGroup>
-          <Button variant="ghost" size="sm" onClick={() => setPanel("options")}>
-            Choose category
-          </Button>
-        </SwipeDecisionCard>
-        <ResponsiveDialog
-          open={panel === "options"}
-          onOpenChange={(open) => setPanel(open ? "options" : null)}
-        >
-          <ResponsiveDialogContent>
-            <ResponsiveDialogHeader>
-              <ResponsiveDialogTitle>Choose category</ResponsiveDialogTitle>
-              <ResponsiveDialogDescription>Print shop · $32</ResponsiveDialogDescription>
-            </ResponsiveDialogHeader>
-            <ResponsiveDialogBody>
-              {["Supplies", "Education", "Other"].map((label) => (
-                <Button variant="outline" key={label} onClick={() => onAnswer(label)}>
-                  {label}
-                </Button>
-              ))}
-            </ResponsiveDialogBody>
-          </ResponsiveDialogContent>
-        </ResponsiveDialog>
-      </>
-    );
-  if (item.choices) {
-    const [yes, no] = item.choices;
+  if ("managed" in item)
     return (
       <SwipeDecisionCard
         {...props}
-        sample
-        disabled={busy}
-        primary={{ label: yes, run: () => onAnswer(yes) }}
-        secondary={{ label: no, run: () => onAnswer(no) }}
+        primaryOnly
+        primary={{ label: "Reply in Mail", run: () => navigate("/mail/decisions") }}
+        secondary={{ label: "Reply in Mail", run: () => navigate("/mail/decisions") }}
       />
     );
-  }
-  const record = item.record;
-  if (!record) return null;
-  if (/^finance-(review|action|contextual):/.test(record.id))
-    return (
-      <FinanceDecisionCard
-        {...props}
-        disabled={busy}
-        item={record}
-        userId={userId}
-        onChanged={onChanged}
-      />
-    );
-  if (record.id.startsWith("mail-rule:"))
+  if ("rule" in item)
     return (
       <MailRuleActions
-        id={record.id.slice("mail-rule:".length)}
+        id={item.rule.id}
         onChanged={onChanged}
-        renderCard={(name, evidence, activate, activationDisabled) => (
+        renderCard={(_name, evidence, activate, activationDisabled) => (
           <SwipeDecisionCard
             {...props}
-            title={`Turn on ${name}?`}
             summary=""
             binary
-            disabled={busy}
             primary={{ label: "Accept", run: activate, disabled: activationDisabled }}
-            secondary={{ label: "Decline", run: () => onAnswer("Decline") }}
+            secondary={{ label: "Decline", run: () => answer.mutate("decline") }}
           >
             {evidence}
           </SwipeDecisionCard>
         )}
       />
     );
-  if (record.id.startsWith("attention:"))
-    return (
-      <AttentionActions
-        item={record}
-        onChanged={onChanged}
-        renderChoices={(resolve, dismiss, disabled) => (
-          <SwipeDecisionCard
-            {...props}
-            disabled={busy || disabled}
-            primary={{ label: "Resolve", run: resolve }}
-            secondary={{ label: "Dismiss", run: dismiss }}
-          />
-        )}
-      />
-    );
   return (
-    <div ref={cardContainer}>
-      <SwipeDecisionCard
-        {...props}
-        disabled={busy}
-        primary={{ label: "Review", run: () => openPanel("options") }}
-        secondary={{ label: "Context", run: () => openPanel("context") }}
-      />
-      <ResponsiveDialog
-        open={panel !== null}
-        dismissible={!busy}
-        onOpenChange={(open) => {
-          if (!open && !busy) setPanel(null);
-        }}
-      >
-        <ResponsiveDialogContent
-          onCloseAutoFocus={(event) => {
-            if (trigger.current?.isConnected && trigger.current !== document.body) {
-              event.preventDefault();
-              trigger.current.focus();
-            }
-          }}
-          className="flex min-h-0 flex-col overflow-hidden sm:max-w-2xl"
-          showCloseButton={!busy}
-        >
-          <ResponsiveDialogHeader className="shrink-0 pr-10">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <WorkspaceIcon size="sm" workspace={item.domain} />
-              {workspaceIdentities[item.domain].label} ·{" "}
-              {panel === "context" ? "Context" : "Review"}
-            </div>
-            <ResponsiveDialogTitle>{record.title}</ResponsiveDialogTitle>
-            <ResponsiveDialogDescription>{record.summary}</ResponsiveDialogDescription>
-          </ResponsiveDialogHeader>
-          <ResponsiveDialogBody>
-            {panel === "options" && <ReviewActions item={record} onChanged={onChanged} />}
-            {panel === "context" && Boolean(record.preview?.length) && (
-              <dl className="grid gap-2 rounded-lg bg-secondary p-3 text-sm">
-                {record.preview?.map((field) => (
-                  <div key={field.label}>
-                    <dt className="text-xs text-muted-foreground">{field.label}</dt>
-                    <dd>{field.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </ResponsiveDialogBody>
-        </ResponsiveDialogContent>
-      </ResponsiveDialog>
-    </div>
+    <SwipeDecisionCard
+      {...props}
+      summary={"review" in item ? "" : item.summary}
+      binary
+      primary={{ label: "Accept", run: () => answer.mutate("accept") }}
+      secondary={{ label: "Decline", run: () => answer.mutate("decline") }}
+    >
+      {"review" in item && (
+        <ItemGroup>
+          <Item size="xs">
+            <ItemContent>
+              <ItemTitle>{item.summary}</ItemTitle>
+              <p>
+                {item.review.transaction.accountName} · {item.review.transaction.date}
+              </p>
+            </ItemContent>
+          </Item>
+        </ItemGroup>
+      )}
+    </SwipeDecisionCard>
   );
 }
 
 export function DemoDecisions({
   userId,
-  timeZone,
   workspace,
   stack = false,
   chat = false,
@@ -297,69 +244,21 @@ export function DemoDecisions({
   const client = useQueryClient();
   const [params] = useSearchParams();
   const search = stack ? "" : workspaceSearchFromParams(params).trim().toLocaleLowerCase();
-  const storageKey = `personal-os:demo:decisions:${userId}`;
-  const marksKey = ["demo-decision-answers", userId];
-  const { data: marks } = useQuery({
-    queryKey: marksKey,
-    queryFn: () => readMarks(storageKey),
-    initialData: () => readMarks(storageKey),
-    staleTime: Infinity,
-  });
-  const [now, setNow] = useState(Date.now);
   const [selected, setSelected] = useState("");
+  const [deferring, setDeferring] = useState(false);
   const query = useQuery({
-    queryKey: ["agent-access-work-items", "demo-decisions", userId],
-    refetchInterval: chat ? 15_000 : false,
-    queryFn: async ({ signal }) => {
-      const rows: Decision[] = [];
-      const unavailable = new Set<AgentAccessDomain>();
-      let cursor: string | null = null;
-      do {
-        signal.throwIfAborted();
-        const page = await api.listAgentAccessWorkItems({
-          limit: 10,
-          ...(cursor ? { cursor } : {}),
-        });
-        for (const record of page.items) {
-          if (record.domain) rows.push({ ...record, domain: record.domain, record });
-        }
-        for (const domain of page.unavailableDomains) unavailable.add(domain);
-        cursor = page.nextCursor;
-      } while (cursor);
-      return { rows, unavailable: [...unavailable] };
-    },
+    queryKey: decisionsQueryKey(userId),
+    refetchInterval: 15_000,
+    queryFn: readDecisions,
   });
-  useEffect(() => {
-    const refresh = () => {
-      client.setQueryData(["demo-decision-answers", userId], readMarks(storageKey));
-      setNow(Date.now());
-    };
-    const timer = window.setTimeout(
-      refresh,
-      Math.max(1, Date.parse(localDayRange(new Date(now), timeZone).to) - Date.now()),
-    );
-    window.addEventListener("storage", refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("storage", refresh);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [client, now, storageKey, timeZone, userId]);
-
-  const items = [...examples, ...(query.data?.rows ?? [])].filter((item) => {
-    const mark = marks[markKey(item)] ?? marks[item.id];
-    if (
-      search &&
-      ![item.title, item.summary, workspaceIdentities[item.domain].label].some((value) =>
-        value.toLocaleLowerCase().includes(search),
-      )
-    )
-      return false;
-    return (
-      (!workspace || item.domain === workspace) && (!mark || ("until" in mark && mark.until <= now))
-    );
-  });
+  const items = (query.data?.rows ?? []).filter(
+    (item) =>
+      (!workspace || item.domain === workspace) &&
+      (!search ||
+        [item.title, item.summary, workspaceIdentities[item.domain].label].some((value) =>
+          value.toLocaleLowerCase().includes(search),
+        )),
+  );
   const index = Math.max(
     0,
     items.findIndex((item) => item.id === selected),
@@ -368,32 +267,32 @@ export function DemoDecisions({
   useEffect(() => {
     onDecision?.(current?.domain ?? null, items.length);
   }, [current?.domain, items.length, onDecision]);
-  function save(item: Decision, mark: Mark) {
-    try {
-      const next = { ...readMarks(storageKey), [markKey(item)]: mark };
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      client.setQueryData(marksKey, next);
-      if (stack) setSelected(items[(index + 1) % items.length]?.id ?? "");
-      toast.success("answer" in mark ? "Demo answer saved." : "Decision snoozed until tomorrow.");
-    } catch {
-      toast.error("Couldn’t save this decision.");
-    }
-  }
   async function refreshReviews() {
-    await client.invalidateQueries({ queryKey: ["agent-access-work-items"] });
-    if (stack && current?.record) {
-      const fresh = client.getQueryData<typeof query.data>([
-        "agent-access-work-items",
-        "demo-decisions",
-        userId,
-      ]);
-      if (
-        fresh &&
-        !fresh.unavailable.includes(current.domain) &&
-        !fresh.rows.some((row) => row.id === current.id)
-      ) {
-        setSelected(items[(index + 1) % items.length]?.id ?? "");
-      }
+    await Promise.all([
+      client.invalidateQueries({ queryKey: decisionsQueryKey(userId) }),
+      client.invalidateQueries({ queryKey: ["agent-access-work-items"] }),
+      client.invalidateQueries({ queryKey: ["mail-rules"] }),
+    ]);
+  }
+  async function defer(item: Decision) {
+    if (deferring || !query.data) return;
+    setDeferring(true);
+    const id = toast.loading("Scheduling reminder…");
+    try {
+      await api.deferWorkspaceDecision({
+        workspace: item.workspace,
+        id: item.id,
+        revision: item.revision,
+        date: query.data.date,
+      });
+      if (stack) setSelected(items[(index + 1) % items.length]?.id ?? "");
+      await refreshReviews();
+      toast.success("Hidden until tomorrow", { id });
+    } catch {
+      toast.error("Couldn’t confirm the reminder. Refresh and try again.", { id });
+      void refreshReviews();
+    } finally {
+      setDeferring(false);
     }
   }
   if (chat && !current && !query.isError && !query.data?.unavailable.length) return null;
@@ -445,7 +344,7 @@ export function DemoDecisions({
       )}
       {(stack && current ? [current] : items).map((item) => (
         <DecisionMutationScope
-          key={item.id}
+          key={workspaceDecisionKey(item)}
           userId={userId}
           workspace={item.domain}
           itemId={item.id}
@@ -454,10 +353,8 @@ export function DemoDecisions({
             <div className="grid min-w-0 gap-2">
               <DecisionCard
                 item={item}
-                userId={userId}
                 replyRef={chat ? replyRef : undefined}
                 busy={busy}
-                onAnswer={(answer) => save(item, { answer })}
                 onChanged={refreshReviews}
               />
               <fieldset
@@ -465,12 +362,10 @@ export function DemoDecisions({
                 aria-label="Queue controls"
               >
                 <Button
-                  disabled={busy}
+                  disabled={busy || deferring || "managed" in item}
                   variant="ghost"
                   size="sm"
-                  onClick={() =>
-                    save(item, { until: Date.parse(localDayRange(new Date(), timeZone).to) })
-                  }
+                  onClick={() => void defer(item)}
                 >
                   Remind me tomorrow
                 </Button>
@@ -479,7 +374,7 @@ export function DemoDecisions({
                     variant="outline"
                     size="sm"
                     disabled={busy || items.length < 2}
-                    onClick={() => setSelected(items[(index + 1) % items.length]!.id)}
+                    onClick={() => setSelected(items[(index + 1) % items.length]?.id ?? "")}
                   >
                     Next
                   </Button>

@@ -19,15 +19,71 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1796592514624,
-      "tag": "0170_finance_account_structure",
+      "when": 1796597323696,
+      "tag": "0170_mail_interrupt_setting",
       "breakpoints": true
     },
     {
       "idx": 3,
       "version": "7",
-      "when": 1796619118268,
-      "tag": "0171_finance_budget_line_groups",
+      "when": 1796598617857,
+      "tag": "0171_mail_rule_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796599718309,
+      "tag": "0172_mail_sender_screens",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796600869046,
+      "tag": "0173_mail_handled_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796607897895,
+      "tag": "0174_mail_handled_action_draft_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796608190858,
+      "tag": "0175_mail_learning",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796652750780,
+      "tag": "0176_mail_ingest_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796652948885,
+      "tag": "0177_imap_mail_provider",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796655348351,
+      "tag": "0178_finance_account_structure",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796657139789,
+      "tag": "0179_finance_budget_line_groups",
       "breakpoints": true
     }
   ]

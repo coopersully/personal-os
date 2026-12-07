@@ -1,12 +1,17 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { MAIL_MESSAGE_RESOURCE, resourceQueryMeta } from "@personal-os/client-features/query";
-import { type MailThreadSummary, mailThreadSummarySchema } from "@personal-os/domain";
+import {
+  getDefaultWorkspacePreferences,
+  type MailThreadSummary,
+  mailThreadSummarySchema,
+} from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
 import { useAuth } from "../auth/context";
+import { useSettingsResource } from "../settings/data";
 import {
   MAIL_PAGE_SIZE,
   type MailScope,
@@ -75,6 +80,8 @@ export function useMailThreads(
   accountIds: string[] = [],
   enabled = true,
   listId?: string,
+  /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
+  rules?: "sorted" | "filed",
 ) {
   const { api, owner } = useMail();
   const typed = search.trim();
@@ -93,6 +100,7 @@ export function useMailThreads(
       query,
       ...(accountIds.length || !enabled ? [accountIds] : []),
       ...(listId ? [{ listId }] : []),
+      ...(rules ? [{ rules }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
       ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
@@ -103,6 +111,7 @@ export function useMailThreads(
       const pagination = {
         limit: MAIL_PAGE_SIZE,
         ...(listId ? { listId } : {}),
+        ...(rules ? { rules } : {}),
         ...(query ? { query } : {}),
         ...pageParam,
       };
@@ -267,3 +276,22 @@ export function useMailRevalidation() {
 }
 
 export const managedMailKey = (owner?: string) => ["mail", owner, "managed"] as const;
+
+/**
+ * The account's Mail conversation layout, shared with Settings: `split` keeps the reader beside
+ * the list on a wide screen and `single` shows one at a time. A failed or pending read uses the
+ * product default.
+ */
+export function useMailConversationLayout() {
+  const settings = useSettingsResource(
+    "workspace-mail",
+    (api) => api.getWorkspaceSettings("mail"),
+    true,
+    true,
+  );
+  const preferences = settings.data?.workspace === "mail" ? settings.data.preferences : undefined;
+  return (
+    preferences?.mailConversationLayout ??
+    getDefaultWorkspacePreferences("mail").mailConversationLayout
+  );
+}

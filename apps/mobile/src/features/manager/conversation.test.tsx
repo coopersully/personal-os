@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceDecisionReply } from "@personal-os/api-client/decisions";
+import {
+  mailDecisionChatEvent,
+  mailDecisionChatGlobal,
+} from "@personal-os/client-features/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, RefObject } from "react";
@@ -558,25 +562,25 @@ it.each([
 
 it("keeps a decision selected in Mail until its own chat consumes it", async () => {
   const host = window as Window & {
-    nohmiMailDecisionChat?: { threadId: string; version: number; title: string };
+    [mailDecisionChatGlobal]?: { threadId: string; version: number; title: string };
   };
   const tag = { threadId: "thread", version: 2, title: "Review meeting time" };
   const today = mount();
   await ready();
-  host.nohmiMailDecisionChat = tag;
+  host[mailDecisionChatGlobal] = tag;
   try {
-    fireEvent(window, new Event("nohmi:mail-decision-chat"));
-    expect(host.nohmiMailDecisionChat).toEqual(tag);
+    fireEvent(window, new Event(mailDecisionChatEvent));
+    expect(host[mailDecisionChatGlobal]).toEqual(tag);
     today.unmount();
     mount(true, "mail");
     await ready();
-    expect(host.nohmiMailDecisionChat).toBeUndefined();
+    expect(host[mailDecisionChatGlobal]).toBeUndefined();
     expect(mailChatDraft.forOwner("owner").read().decision).toMatchObject({
       key: "mail-decision:thread@2",
       label: tag.title,
     });
   } finally {
-    delete host.nohmiMailDecisionChat;
+    delete host[mailDecisionChatGlobal];
     mailChatDraft.forOwner("owner").link(null);
   }
 });
@@ -589,9 +593,10 @@ it.each([
   mount(true, "mail");
   await ready();
   if (upkeepConnected) {
-    expect(screen.getByText(/Queued for Mail · Next upkeep/)).toBeTruthy();
+    expect(screen.getByText(/Queued for Mail · Your agent answers at its next check/)).toBeTruthy();
   } else {
-    expect(screen.getByText("Set up inbox upkeep")).toBeTruthy();
+    expect(screen.getByText("Add an agent")).toBeTruthy();
+    expect(screen.queryByText(/upkeep/i)).toBeNull();
   }
 });
 

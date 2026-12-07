@@ -42,7 +42,6 @@ const handlers = {
     drafts.set(id, draft);
     return draft;
   },
-  getMailThreadStewardship: async () => mail.stewardship,
   listCalendars: async () => [{ id: "studio", name: "Studio", isWritable: true }],
   async createEvent(input) {
     const event = record(input);

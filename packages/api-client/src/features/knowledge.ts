@@ -1,4 +1,5 @@
 import {
+  type KnowledgeDreamInput,
   type KnowledgeExportInput,
   type KnowledgeHistoryInput,
   type KnowledgeLifecycleInput,
@@ -9,12 +10,15 @@ import {
   type KnowledgeTagMergeInput,
   type KnowledgeTagUnmergeInput,
   knowledgeContextPackSchema,
+  knowledgeDreamPageSchema,
   knowledgeMutationResultSchema,
   knowledgePageSchema,
   knowledgeReadResultSchema,
   knowledgeSaveResultSchema,
   knowledgeTagIndexSchema,
   knowledgeTagMergeSchema,
+  memoryUseReceiptSchema,
+  type RecordMemoryUseInput,
 } from "@personal-os/domain";
 
 const knowledgePath = "/v1/knowledge";
@@ -54,6 +58,16 @@ export function createKnowledgeApiClient(
       if (cursor !== undefined) params.set("cursor", cursor);
       const query = params.toString() ? `?${params}` : "";
       return knowledgePageSchema.parse(await request(`${recordPath(recordId)}/history${query}`));
+    },
+    async recordMemoryUse(input: RecordMemoryUseInput) {
+      return memoryUseReceiptSchema.parse(
+        await request(`${knowledgePath}/usage`, json("POST", input)),
+      );
+    },
+    async dreamMemories(input: KnowledgeDreamInput) {
+      return knowledgeDreamPageSchema.parse(
+        await request(`${knowledgePath}/dream`, json("POST", input)),
+      );
     },
     async getKnowledgeContext(input: KnowledgeQuery) {
       return knowledgeContextPackSchema.parse(

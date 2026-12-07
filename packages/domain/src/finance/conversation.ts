@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { automationHostTriggerSchema } from "../automation-host-continuation.js";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { usedMemoriesSchema } from "../knowledge-retrieval.js";
 import { maintenanceRunStatusSchema } from "../maintenance.js";
 
 /** Decimal strings preserve PostgreSQL bigint sequences across JSON clients. */
@@ -128,6 +129,7 @@ export const financeConversationSendInputSchema = z
 export type FinanceConversationSendInput = z.infer<typeof financeConversationSendInputSchema>;
 /** An attributed card is informational; it does not acknowledge a host turn or approve an effect. */
 export const financeConversationAgentCardInputSchema = z.strictObject({
+  usedMemories: usedMemoriesSchema.optional(),
   text: z.string().trim().min(1).max(1200),
   idempotencyKey: z.string().trim().min(1).max(200),
   recordRefs: z.array(financeConversationRecordReferenceSchema).min(1).max(12),

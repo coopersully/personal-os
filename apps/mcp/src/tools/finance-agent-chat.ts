@@ -21,7 +21,7 @@ export function registerFinanceAgentChatTools(server: McpServer, api: PersonalOs
     {
       title: "Publish a linked Finance card",
       description:
-        "Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.",
+        "Publish a short attributed agent note with one to twelve actual saved record references. Use one question or result and at most three short sentences; details belong in linked cards. This is not a human message, financial approval, execution receipt or acknowledgment of an original routine's turn. Attach usedMemories when memory influenced the card, using the exact revisions consulted. Reuse the exact idempotency key on retry and read Chat to reconcile. Native notification delivery is queued, not confirmed displayed. Requires finances:read, finances:write and finances:maintain.",
       inputSchema: financeConversationAgentCardInputSchema,
     },
     async (input) => apiResult(() => api.publishFinanceAgentCard(input)),

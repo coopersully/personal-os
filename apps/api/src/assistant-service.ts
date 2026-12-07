@@ -309,6 +309,7 @@ export function createAssistantService({
     async getContext(
       principal: Principal,
       request: KnowledgeWorkflowRequest,
+      includeMemory = true,
     ): Promise<PersonalOsAgentContext> {
       const [user, readiness, memory] = await Promise.all([
         db
@@ -318,7 +319,7 @@ export function createAssistantService({
           .limit(1)
           .then(([record]) => record),
         getSetupStatus(principal),
-        sessionMemory(principal, request),
+        includeMemory ? sessionMemory(principal, request) : undefined,
       ]);
       if (!user) throw new AppError("not_found", "The nohmi account was not found.");
       const link = (path: string) => new URL(path, appBaseUrl).href;

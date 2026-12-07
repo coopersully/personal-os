@@ -1,12 +1,17 @@
+import type { RecordMemoryUseInput } from "@personal-os/domain";
 import {
   type KnowledgeContextPack,
   type KnowledgeContextReason,
+  type KnowledgeDreamInput,
   type KnowledgePurpose,
   type KnowledgeQuery,
   type KnowledgeRecord,
   knowledgeContextMaxBytes,
+  knowledgeDreamInputSchema,
+  knowledgeDreamReasons,
   knowledgeQuerySchema,
   knowledgeRetrievalMaxRecords,
+  knowledgeSummary,
   knowledgeWorkflowMemoryMaxBytes,
 } from "@personal-os/domain";
 import type { Principal } from "../types.js";
@@ -17,14 +22,28 @@ import {
   type KnowledgeRetrievalSession,
   knowledgeQueryFilter,
   knowledgeRecordVisibility,
+  pageAvailability,
   retrievalFingerprint,
 } from "./retrieval-session.js";
 import { selectKnowledgeCandidates } from "./search-service.js";
+import { dreamUsage, emptyUsage, recordApplied, recordExposure } from "./usage.js";
 
 function contextReason(record: KnowledgeRecord, at: Date): KnowledgeContextReason {
   if (record.status === "disputed" || record.conflictRecordIds.length > 0) return "conflicts";
   if (record.status !== "active" || !revisionIsCurrent(record, at)) return "tentative";
   return record.origin === "inferred" ? "inferred" : "stated";
+}
+
+function dreamReason(record: KnowledgeRecord, at: Date): (typeof knowledgeDreamReasons)[number] {
+  if (record.conflictRecordIds.length || record.status === "disputed") return "conflict";
+  if (
+    record.status === "expired" ||
+    (record.validUntil && Date.parse(record.validUntil) <= at.getTime())
+  )
+    return "validity_ended";
+  if (record.reviewAt && Date.parse(record.reviewAt) <= at.getTime()) return "review_due";
+  if (record.status === "proposed" || record.origin === "inferred") return "tentative";
+  return record.core ? "session_core" : "routine_review";
 }
 
 function reference(record: KnowledgeRecord) {
@@ -125,6 +144,100 @@ function packContext(
 export function createKnowledgeContextService(dependencies: KnowledgeRetrievalDependencies) {
   const run = createKnowledgeRetrievalSession(dependencies);
   return {
+    async recordUse(principal: Principal, input: RecordMemoryUseInput) {
+      return dependencies.db.transaction(async (tx) => {
+        await recordApplied(
+          tx,
+          principal,
+          dependencies.now(),
+          "chat",
+          input.outcomeId,
+          input.purpose,
+          input.usedMemories,
+        );
+        return { outcomeId: input.outcomeId, recorded: input.usedMemories.length };
+      });
+    },
+    async dream(principal: Principal, raw: KnowledgeDreamInput) {
+      const { limit = 10, cursor } = knowledgeDreamInputSchema.parse(raw);
+      return run(
+        principal,
+        { operation: "context", filter: ["dream", limit], cursor },
+        async (session) => {
+          const { records, unavailable } = await selectKnowledgeCandidates(
+            session,
+            principal,
+            {},
+            { workflow: {} },
+          );
+          const usage = await dreamUsage(
+            session.tx,
+            principal,
+            session.at,
+            records,
+            session.authorizedScopes,
+          );
+          const ranked = records
+            .filter((record) => record.status !== "superseded")
+            .map((record) => ({
+              record,
+              usage: usage.get(record.id) ?? emptyUsage(),
+              reason: dreamReason(record, session.at),
+            }))
+            .sort(
+              (a, b) =>
+                knowledgeDreamReasons.indexOf(a.reason) - knowledgeDreamReasons.indexOf(b.reason) ||
+                b.usage.applied30d - a.usage.applied30d ||
+                b.usage.staleApplied30d - a.usage.staleApplied30d ||
+                b.usage.corrected30d - a.usage.corrected30d ||
+                a.record.id.localeCompare(b.record.id),
+            );
+          const page = session.cursor(
+            retrievalFingerprint([
+              unavailable,
+              ranked.map(({ record, reason }) => [knowledgeRecordVisibility(record), reason]),
+            ]),
+          );
+          const end = page.offset + limit;
+          const items = ranked.slice(page.offset, end).map(({ record, reason, usage }) => {
+            const {
+              id,
+              revision,
+              status,
+              origin,
+              ownerHeld,
+              core,
+              reviewAt,
+              validUntil,
+              lastConfirmedAt,
+            } = record;
+            const { title, text } = knowledgeSummary(record.content);
+            return {
+              id,
+              revision,
+              status,
+              origin,
+              ownerHeld,
+              core,
+              reviewAt,
+              validUntil,
+              lastConfirmedAt,
+              usage,
+              reason,
+              title: Array.from(title).slice(0, 120).join(""),
+              excerpt: Array.from(text).slice(0, 240).join(""),
+            };
+          });
+          return {
+            schemaVersion: 1 as const,
+            epoch: session.epoch,
+            items,
+            state: pageAvailability(items, unavailable),
+            nextCursor: end < ranked.length ? page.encode(end) : null,
+          };
+        },
+      );
+    },
     async context(principal: Principal, raw: KnowledgeQuery): Promise<KnowledgeContextPack> {
       const input = knowledgeQuerySchema.parse(raw);
       return run(
@@ -141,7 +254,18 @@ export function createKnowledgeContextService(dependencies: KnowledgeRetrievalDe
             principal,
             input,
           );
-          return contextPage(session, records, unavailable, input.limit ?? 20);
+          const pack = contextPage(session, records, unavailable, input.limit ?? 20);
+          await recordExposure(
+            session.tx,
+            principal,
+            session.at,
+            "context",
+            [...pack.stated, ...pack.inferred, ...pack.conflicts, ...pack.tentative],
+            input.purpose,
+            "surfaced",
+            input.workspace,
+          );
+          return pack;
         },
       );
     },
@@ -173,13 +297,22 @@ export function createKnowledgeContextService(dependencies: KnowledgeRetrievalDe
             input,
             { workflow: { workspace } },
           );
-          return packContext(session, {
+          const pack = packContext(session, {
             ranked: rankContext(session, records),
             unavailable,
             limit: knowledgeRetrievalMaxRecords,
             page: unpaged,
             maxBytes: knowledgeWorkflowMemoryMaxBytes,
           });
+          await recordExposure(
+            session.tx,
+            principal,
+            session.at,
+            workspace,
+            [...pack.stated, ...pack.inferred, ...pack.conflicts, ...pack.tentative],
+            purpose,
+          );
+          return pack;
         },
       );
     },

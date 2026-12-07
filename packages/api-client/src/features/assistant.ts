@@ -39,8 +39,11 @@ export function createAssistantApiClient(request: Request, toQuery: ToQuery) {
       );
       return response.settings;
     },
-    async getPersonalOsContext(): Promise<PersonalOsAgentContext> {
-      const response = await request<{ context: PersonalOsAgentContext }>("/v1/assistant/context");
+    async getPersonalOsContext(options?: { omitMemory: boolean }): Promise<PersonalOsAgentContext> {
+      const response = await request<{ context: PersonalOsAgentContext }>(
+        "/v1/assistant/context",
+        options?.omitMemory ? { headers: { "X-Nohmi-Omit-Memory": "1" } } : undefined,
+      );
       return response.context;
     },
     async createAttentionItem(input: CreateAttentionItemInput): Promise<AttentionItem> {

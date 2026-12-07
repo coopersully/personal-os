@@ -57,6 +57,7 @@ import {
   replaceKnowledgeRecordTags,
   resolveKnowledgeTagRows,
 } from "./tag-service.js";
+import { recordExposure } from "./usage.js";
 
 type KnowledgeAccess = ReturnType<typeof createKnowledgeAccess>;
 type StoredReceipt = typeof knowledgeReceipts.$inferSelect;
@@ -630,7 +631,11 @@ export function createKnowledgeRecordService({ db, now }: { db: Database; now: (
         const record = await findOwnedKnowledgeRevision(tx, principal.userId, input.id, false, {
           includeTrashed: owner,
         });
-        if (record) return access.present(tx, principal, record);
+        if (record) {
+          const value = await access.present(tx, principal, record);
+          await recordExposure(tx, principal, now(), "read", [value], input.purpose);
+          return value;
+        }
         const [tombstone] = owner
           ? await tx
               .select()

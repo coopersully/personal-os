@@ -399,6 +399,11 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
     destructive: true,
   }),
+  record_memory_use: write("knowledge", ["knowledge:read", "knowledge:write"], {
+    policy: "approved_rule",
+    idempotent: true,
+  }),
+  dream_memories: read("knowledge", ["knowledge:read"]),
   search_user_knowledge: read("knowledge", ["knowledge:read"]),
   merge_knowledge_tags: write("knowledge", ["knowledge:read", "knowledge:write"], {
     policy: "approved_rule",

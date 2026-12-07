@@ -8,12 +8,15 @@ import {
   financeConversationMessages,
   financeReviewBatchRuns,
   financeTransactions,
+  knowledgeUsageEvents,
   migrateDatabase,
   nativePushEvents,
   users,
 } from "@personal-os/database";
+import { knowledgeReceiptSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
+import { createKnowledgeRecordService } from "../knowledge/record-service.js";
 import type { Principal } from "../types.js";
 import { createFinanceAttentionService } from "./attention-service.js";
 import { createFinanceConversationService } from "./conversation-persistence.js";
@@ -121,6 +124,50 @@ describe.sequential("authorized Finance agent cards", () => {
     await expect(
       service().publishAgentCard(f.context, { ...f.input, text: "Different intent" }),
     ).rejects.toMatchObject({ code: "conflict" });
+  });
+  it("attaches revision usage atomically and deduplicates card retries", async () => {
+    const { context, input } = await fixture();
+    const principal = context.principal;
+    principal.scopes = new Set([...principal.scopes, "knowledge:read", "knowledge:write"]);
+    await database.db
+      .update(accessTokens)
+      .set({ scopes: [...principal.scopes] })
+      .where(eq(accessTokens.id, principal.actorId));
+    const saved = knowledgeReceiptSchema.parse(
+      await createKnowledgeRecordService({ db: database.db, now }).create(principal, {
+        mutationKey: randomUUID(),
+        content: {
+          kind: "fact",
+          value: {
+            subject: "owner",
+            predicate: "budget cycle",
+            value: { type: "string", value: "monthly" },
+          },
+        },
+        scope: { workspace: "finances" },
+        tags: ["budget"],
+      }),
+    );
+    const usedMemories = [{ recordId: saved.record.id, revision: saved.record.revision }];
+    await expect(
+      service().publishAgentCard(context, {
+        ...input,
+        usedMemories: [{ recordId: randomUUID(), revision: 1 }],
+      }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await service().getAgentHistory(context, { limit: 10 })).toMatchObject({ messages: [] });
+    const card = await service().publishAgentCard(context, { ...input, usedMemories });
+    expect(await service().publishAgentCard(context, { ...input, usedMemories })).toEqual(card);
+    await expect(service().publishAgentCard(context, input)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    const events = await database.db
+      .select()
+      .from(knowledgeUsageEvents)
+      .where(eq(knowledgeUsageEvents.userId, principal.userId));
+    expect(events).toMatchObject([
+      { kind: "applied", surface: "finance_card", outcomeKey: card.id, revision: 1 },
+    ]);
   });
   it("counts a published starting-policy decision once and accepts the same preview after publishing", async () => {
     const f = await fixture();

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Database } from "@personal-os/database";
 import {
   type AccessScope,
@@ -36,6 +37,7 @@ import {
   writeKnowledgeRevision,
 } from "./record-service.js";
 import { createKnowledgeTrashService } from "./trash-service.js";
+import { recordExposure } from "./usage.js";
 
 /** Agents manage memory; every other action is the person's override. */
 const agentActions = new Set<KnowledgeLifecycleInput["action"]>(
@@ -382,6 +384,22 @@ export function createKnowledgeLifecycleService({ db, now }: { db: Database; now
             other.write.snapshot,
             receipt.id,
             other.before,
+          );
+        }
+        if (
+          !agent &&
+          ((input.action === "revise" &&
+            !isDeepStrictEqual(snapshot.content, write.snapshot.content)) ||
+            input.action === "resolve_conflict")
+        ) {
+          await recordExposure(
+            tx,
+            principal,
+            at,
+            "owner_edit",
+            [snapshot, ...related.map((item) => item.before)],
+            undefined,
+            "corrected",
           );
         }
         const result = await presentKnowledgeReceipt(tx, access, principal, receipt);

@@ -22,8 +22,7 @@ sizes, headers, loading states and section styles.
 
 ## Questions for Cooper
 
-Each has a recommended answer first. I'll build on the recommended answers unless you say
-otherwise.
+Decided: Cooper answered all ten as recommended on December 7, 2026.
 
 1. **Make filled primary buttons (save, send, add) monochrome ink, and keep workspace color for
    the tab bar, workspace icons, selected navigation and the workspace's own record icons?**

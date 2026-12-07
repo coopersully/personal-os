@@ -134,6 +134,36 @@ export const financeMailInstitutions: readonly Institution[] = [
   },
   { key: "usaa", name: "USAA", domains: ["usaa.com"], names: /\busaa\b/i },
   { key: "citizens", name: "Citizens", domains: ["citizensbank.com"], names: /\bcitizens bank\b/i },
+  { key: "huntington", name: "Huntington", domains: ["huntington.com"], names: /\bhuntington\b/i },
+  { key: "keybank", name: "KeyBank", domains: ["key.com", "keybank.com"], names: /\bkey ?bank\b/i },
+  { key: "regions", name: "Regions", domains: ["regions.com"], names: /\bregions bank\b/i },
+  { key: "fifth_third", name: "Fifth Third", domains: ["53.com"], names: /\bfifth third\b/i },
+  { key: "m_and_t", name: "M&T Bank", domains: ["mtb.com"], names: /\bm&t bank\b/i },
+  {
+    key: "santander",
+    name: "Santander",
+    domains: ["santanderbank.com", "santander.us"],
+    names: /\bsantander\b/i,
+  },
+  { key: "bmo", name: "BMO", domains: ["bmo.com"], names: /\bbmo\b/i },
+  { key: "penfed", name: "PenFed", domains: ["penfed.org"], names: /\bpenfed\b/i },
+  { key: "becu", name: "BECU", domains: ["becu.org"], names: /\bbecu\b/i },
+  { key: "varo", name: "Varo", domains: ["varomoney.com"], names: /\bvaro\b/i },
+  { key: "robinhood", name: "Robinhood", domains: ["robinhood.com"], names: /\brobinhood\b/i },
+  {
+    key: "wealthfront",
+    name: "Wealthfront",
+    domains: ["wealthfront.com"],
+    names: /\bwealthfront\b/i,
+  },
+  { key: "betterment", name: "Betterment", domains: ["betterment.com"], names: /\bbetterment\b/i },
+  { key: "etrade", name: "E*TRADE", domains: ["etrade.com"], names: /\be\*?trade\b/i },
+  { key: "sallie_mae", name: "Sallie Mae", domains: ["salliemae.com"], names: /\bsallie mae\b/i },
+  { key: "navient", name: "Navient", domains: ["navient.com"], names: /\bnavient\b/i },
+  { key: "nelnet", name: "Nelnet", domains: ["nelnet.com", "nelnet.net"], names: /\bnelnet\b/i },
+  { key: "mohela", name: "MOHELA", domains: ["mohela.com"], names: /\bmohela\b/i },
+  { key: "affirm", name: "Affirm", domains: ["affirm.com"], names: /\baffirm\b/i },
+  { key: "bilt", name: "Bilt", domains: ["biltrewards.com"], names: /\bbilt\b/i },
 ];
 
 const statementOrAlert =
@@ -252,4 +282,4 @@ export function financeMailAccountIsLinked(
 
 /** The provider search nohmi runs: statements and alerts over the last year. */
 export const financeMailSearchQuery =
-  'newer_than:1y (statement OR "account alert" OR "payment due" OR "ending in" OR "minimum payment" OR "available balance") -category:promotions -category:social';
+  'newer_than:1y (statement OR estatement OR "account alert" OR "payment due" OR "ending in" OR "minimum payment" OR "available balance" OR autopay OR "direct deposit" OR "payment received") -category:promotions -category:social';

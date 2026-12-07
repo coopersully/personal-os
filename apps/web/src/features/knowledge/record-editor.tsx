@@ -450,7 +450,7 @@ export function RecordEditor({
           ref={summaryRef}
           tabIndex={-1}
           aria-labelledby={`${id}-error-summary`}
-          className="rounded-md border border-destructive/50 p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="rounded-md border border-destructive/50 p-3 text-sm outline-none focus-visible:border-destructive"
         >
           <p id={`${id}-error-summary`} className="font-medium text-destructive">
             Fix {summaryEntries.length === 1 ? "this field" : "these fields"} to save

@@ -1156,6 +1156,58 @@ it("uses the latest memory after reviewing a conflicting edit", async () => {
   expect(await within(detail).findByText("plain")).toBeVisible();
 });
 
+it("never installs a reviewed revision over a later one the detail already read", async () => {
+  const reviewed = { ...record, revision: 4, content: preference("plain") };
+  const later = { ...record, revision: 5, content: preference("formal") };
+  vi.mocked(api.updateKnowledge)
+    .mockRejectedValueOnce(conflict())
+    .mockResolvedValue(readable({ ...later, revision: 6, content: preference("detailed") }));
+  vi.mocked(api.getKnowledge)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce(reviewed)
+    .mockResolvedValue(later);
+  const { client } = mount();
+  await openEditor();
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  expect(await screen.findByText("Current revision 4")).toBeVisible();
+  // Revision 5 reaches the detail while the review of revision 4 is still open.
+  await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  // The newer revision is offered for review instead of continuing from the older one.
+  expect(await screen.findByText("Current revision 5")).toBeVisible();
+  expect(screen.getByText("formal")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  expect(screen.getByLabelText("Value", { exact: true })).toHaveValue("detailed");
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  await waitFor(() =>
+    expect(api.updateKnowledge).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "revise", expectedRevision: 5 }),
+    ),
+  );
+});
+
+it("keeps a later revision when using the latest memory after an older review", async () => {
+  const reviewed = { ...record, revision: 4, content: preference("plain") };
+  const later = { ...record, revision: 5, content: preference("formal") };
+  vi.mocked(api.updateKnowledge).mockRejectedValueOnce(conflict());
+  vi.mocked(api.getKnowledge)
+    .mockResolvedValueOnce(record)
+    .mockResolvedValueOnce(reviewed)
+    .mockResolvedValue(later);
+  const { client } = mount();
+  await openEditor();
+  fireEvent.click(screen.getByRole("button", { name: "Save memory" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review latest memory" }));
+  expect(await screen.findByText("Current revision 4")).toBeVisible();
+  await act(() => client.refetchQueries({ queryKey: ["memory"], type: "active" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use latest memory" }));
+  const detail = await screen.findByRole("dialog", { name: "Communication style" });
+  expect(await within(detail).findByText("formal")).toBeVisible();
+  expect(within(detail).queryByText("plain")).not.toBeInTheDocument();
+  expect(within(detail).getByText(/revision 5/)).toBeVisible();
+});
+
 it("keeps another writer's tags when editing continues after a conflict", async () => {
   const latest = { ...record, revision: 4, tags: ["communication", "travel"] };
   vi.mocked(api.updateKnowledge)

@@ -599,6 +599,17 @@ export function MemoryRecordDetail({
     });
   }
 
+  /**
+   * The newest revision observed since the review, when it is later than the reviewed one. A
+   * reviewed snapshot never replaces a later revision the detail already holds.
+   */
+  function newerThanReviewed(snapshot: KnowledgeRecord) {
+    const observed = [cache.getQueryData<KnowledgeRecord>(detailKey), localRecord].filter(
+      (entry): entry is KnowledgeRecord => Boolean(entry && entry.revision > snapshot.revision),
+    );
+    return observed.sort((left, right) => right.revision - left.revision)[0];
+  }
+
   function identity(target: KnowledgeRecord) {
     return {
       recordId: target.id,
@@ -937,6 +948,12 @@ export function MemoryRecordDetail({
                   variant="secondary"
                   disabled={actions.busy}
                   onClick={() => {
+                    // A later revision arrived during the review: review that one instead.
+                    const newer = newerThanReviewed(reviewed);
+                    if (newer) {
+                      setReviewed(newer);
+                      return;
+                    }
                     cache.setQueryData(detailKey, reviewed);
                     setLocalRecord(reviewed);
                     setDraftRecord(reviewed);
@@ -951,8 +968,9 @@ export function MemoryRecordDetail({
                 disabled={actions.busy}
                 onClick={() => {
                   if (reviewed) {
-                    cache.setQueryData(detailKey, reviewed);
-                    setLocalRecord(reviewed);
+                    const latest = newerThanReviewed(reviewed) ?? reviewed;
+                    cache.setQueryData(detailKey, latest);
+                    setLocalRecord(latest);
                   }
                   goBack();
                   setConflict(null);

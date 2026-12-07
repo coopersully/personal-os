@@ -187,6 +187,10 @@ jobs:
       - id: typecheck
         run: pnpm typecheck
         timeout-minutes: 5
+        env:
+          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
+          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
+          NODE_OPTIONS: --max-old-space-size=4096
       - id: build
         run: pnpm build
         timeout-minutes: 10
@@ -371,6 +375,9 @@ jobs:
       - name: Build, stamp and check the candidate export
         run: pnpm build:web-release --target e2e --output "$RUNNER_TEMP/web-release" --max-workers 2
         timeout-minutes: 20
+        env:
+          # The web export also outgrows the runner's default ~2 GB heap (NOH-247).
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Check production nginx against the candidate's delivery contract
         run: node deploy/check-static-output.mjs "$RUNNER_TEMP/web-release"
       - name: Build the web image from the candidate

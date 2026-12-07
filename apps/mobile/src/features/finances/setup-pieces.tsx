@@ -158,3 +158,87 @@ export const card = (t: ReturnType<typeof useTheme>) => ({
   borderRadius: 20,
   padding: spacing.lg,
 });
+
+export function Question({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  detail?: string;
+  children: ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <View>
+        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 16, fontWeight: "700" }}>
+          {title}
+        </Text>
+        {detail && <Text style={{ color: t.secondary, fontSize: 14 }}>{detail}</Text>}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+export function Chips({
+  options,
+  selected,
+  onSelect,
+}: {
+  options: readonly { key: string; label: string }[];
+  selected: string | null;
+  onSelect: (key: string) => void;
+}) {
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}
+    >
+      {options.map((option) => (
+        <Chip
+          key={option.key}
+          label={option.label}
+          selected={selected === option.key}
+          role="radio"
+          onPress={() => onSelect(option.key)}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function Chip({
+  label,
+  selected,
+  onPress,
+  role = "checkbox",
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  role?: "radio" | "checkbox";
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole={role}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        paddingHorizontal: 14,
+        borderRadius: 22,
+        justifyContent: "center",
+        borderWidth: 1.5,
+        borderColor: selected ? financeSetupPrimary : t.line,
+        backgroundColor: selected ? financeSetupPrimary : "transparent",
+      }}
+    >
+      <Text style={{ color: selected ? "#ffffff" : t.ink, fontSize: 15, fontWeight: "600" }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}

@@ -9,7 +9,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
@@ -23,6 +23,8 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import { canLinkBank } from "./plaid-link";
 import { formatMoney } from "./presentation";
 import {
+  Chip,
+  Chips,
   card,
   financeSetupAccent,
   financeSetupPrimary,
@@ -30,6 +32,7 @@ import {
   Lead,
   Page,
   type PageProps,
+  Question,
 } from "./setup-pieces";
 
 /** The Finances chapter of the nohmi guide on the web. */
@@ -544,89 +547,5 @@ export function AccountStep({
         />
       </Question>
     </Page>
-  );
-}
-
-function Question({
-  title,
-  detail,
-  children,
-}: {
-  title: string;
-  detail?: string;
-  children: ReactNode;
-}) {
-  const t = useTheme();
-  return (
-    <View style={{ gap: spacing.sm }}>
-      <View>
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 16, fontWeight: "700" }}>
-          {title}
-        </Text>
-        {detail && <Text style={{ color: t.secondary, fontSize: 14 }}>{detail}</Text>}
-      </View>
-      {children}
-    </View>
-  );
-}
-
-function Chips({
-  options,
-  selected,
-  onSelect,
-}: {
-  options: readonly { key: string; label: string }[];
-  selected: string | null;
-  onSelect: (key: string) => void;
-}) {
-  return (
-    <View
-      accessibilityRole="radiogroup"
-      style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}
-    >
-      {options.map((option) => (
-        <Chip
-          key={option.key}
-          label={option.label}
-          selected={selected === option.key}
-          role="radio"
-          onPress={() => onSelect(option.key)}
-        />
-      ))}
-    </View>
-  );
-}
-
-function Chip({
-  label,
-  selected,
-  onPress,
-  role = "checkbox",
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-  role?: "radio" | "checkbox";
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole={role}
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={{
-        minHeight: 44,
-        paddingHorizontal: 14,
-        borderRadius: 22,
-        justifyContent: "center",
-        borderWidth: 1.5,
-        borderColor: selected ? financeSetupPrimary : t.line,
-        backgroundColor: selected ? financeSetupPrimary : "transparent",
-      }}
-    >
-      <Text style={{ color: selected ? "#ffffff" : t.ink, fontSize: 15, fontWeight: "600" }}>
-        {label}
-      </Text>
-    </Pressable>
   );
 }

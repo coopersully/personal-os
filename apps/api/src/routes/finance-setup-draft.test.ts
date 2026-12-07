@@ -10,6 +10,7 @@ const draft: FinanceSetupDraft = {
   asOf: "2026-12-06",
   currencyCode: "USD",
   source: "ready",
+  history: { months: 0 },
   verdict: { state: "unknown", reason: "no_payday" },
   pay: [],
   bills: [],

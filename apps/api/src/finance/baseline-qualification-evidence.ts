@@ -10,7 +10,7 @@ import {
   financeBudgetBaselineSnapshotSchema,
   type PrepareFinanceBudgetBaselineQualificationInput,
 } from "@personal-os/domain";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { financeActionFingerprint } from "../finance-action-identity.js";
 import type { FinanceTransaction } from "./context.js";
@@ -89,8 +89,11 @@ export async function prepareBaselineEvidence(
       "conflict",
       "Use this month's designated baseline and its exact period timezone.",
     );
+  // Presentation-only columns stay out of the evidence, so adding one never invalidates a review
+  // in flight or reads a column an older schema lacks.
+  const { lineGroup: _lineGroup, ...allocationColumns } = getTableColumns(financeBudgetAllocations);
   const allocations = await tx
-    .select()
+    .select(allocationColumns)
     .from(financeBudgetAllocations)
     .where(
       and(

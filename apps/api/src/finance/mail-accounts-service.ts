@@ -22,6 +22,7 @@ import {
   financeMailInstitutionFor,
   financeMailLinkedInstitutions,
   financeMailScanLimits,
+  financeMailSenderAddress,
   financeMailSenderDomains,
   financeMailSenderInstitution,
   findFinanceMailAccount,
@@ -101,7 +102,7 @@ function scanValue(run: RunRow): FinanceMailScan {
 }
 
 /** The sender's address alone, without a display name. */
-const address = (from: string) => (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().slice(0, 320);
+const address = (from: string) => (financeMailSenderAddress(from) ?? "").slice(0, 320);
 
 /**
  * One find per institution and last four, newest email first. A find without digits is dropped
@@ -241,9 +242,11 @@ export function createFinanceMailAccountsService({
         latest.mailboxes.every((row) =>
           mailboxes.some((mailbox) => mailbox.mailAccountId === row.mailAccountId),
         );
+      // A look where a mailbox failed is never reused: it may have been reconnected since.
       if (
         latest?.status === "done" &&
         sameMailboxes &&
+        latest.mailboxes.every((row) => row.state !== "failed") &&
         latest.finishedAt &&
         stamp.getTime() - latest.finishedAt.getTime() < financeMailScanTiming.reuseFinishedMs
       )

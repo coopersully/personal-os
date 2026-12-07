@@ -1685,6 +1685,45 @@ it("shows a running look's progress, adds finds as they arrive and names a faile
   }
 });
 
+it("tells a lone mailbox's failure once, not again when the whole look then fails", async () => {
+  const held = heldPolls();
+  try {
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [mailbox(90, "google")]),
+    });
+    mount();
+    await screen.findByText("Starting on Gmail…");
+    const failed = mailbox(90, "google", { state: "failed", failure: "reconnect" });
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [failed]),
+    });
+    await held.poll();
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail. Reconnect it in Settings."),
+    );
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("failed", [failed]),
+    });
+    await held.poll();
+    await screen.findByText("Look in Mail for accounts you haven’t linked?");
+    expect(h.error).toHaveBeenCalledTimes(1);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
+});
+
 it("lets setup continue while the look runs and offers Try again when every mailbox failed", async () => {
   const held = heldPolls();
   try {

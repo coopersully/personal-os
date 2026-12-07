@@ -566,6 +566,18 @@ describe.sequential("Finance accounts found in Mail", () => {
     expect(partial.finds).toEqual([
       expect.objectContaining({ institution: "Citi", last4: "6060" }),
     ]);
+    // A look where a mailbox failed isn't shown again: it may have been reconnected since.
+    f.advance(60_000);
+    const fresh = await f.service.scanFinanceMailAccounts(f.context);
+    expect(fresh.scan).toMatchObject({ state: "queued" });
+    expect(fresh.scan?.id).not.toBe(partial.scan?.id);
+    f.script(f.gmail.id, page([], null, 1, 1));
+    f.script(icloud.id, page([], null, 1, 1));
+    await f.service.runDueScans();
+    expect((await f.service.getFinanceMailAccounts(f.owner.id)).scan).toMatchObject({
+      id: fresh.scan?.id,
+      state: "done",
+    });
 
     // A transient failure waits, honouring the provider's Retry-After, and gives up after a few.
     const g = await fixture({ icloud: true });

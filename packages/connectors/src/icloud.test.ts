@@ -1632,7 +1632,7 @@ describe("iCloud look through Mail", () => {
         {
           remoteMessageId: "INBOX:5:9",
           remoteThreadId: "thread-9",
-          from: "Sender <alerts@chase.com>",
+          from: "alerts@chase.com",
           subject: "Statement",
           receivedAt: "2026-11-09T12:00:00.000Z",
           text: "Card ending in 0009",
@@ -1726,7 +1726,8 @@ describe("iCloud look through Mail", () => {
     });
     expect(imap.search).toHaveBeenCalledWith({ since, from: "chase.com" }, { uid: true });
 
-    // UIDVALIDITY changing between the search and the read keeps the cursor for the next page.
+    // UIDVALIDITY changing between the search and the read starts the folder again, under a new
+    // cursor so the caller sees progress rather than a stall.
     let locks = 0;
     imap.getMailboxLock.mockImplementation(async (path: string) => {
       locks += 1;
@@ -1739,7 +1740,7 @@ describe("iCloud look through Mail", () => {
       examined: 0,
       total: 4,
       opened: [],
-      cursor,
+      cursor: { folder: 0, path: "INBOX", uidValidity: "6", below: null },
     });
   });
 

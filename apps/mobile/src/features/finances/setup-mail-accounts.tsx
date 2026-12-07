@@ -98,12 +98,15 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   function show(result: FinanceMailAccounts) {
     const look = result.scan;
     if (look?.state === "failed") {
-      if (!told.current.has(look.id)) {
-        told.current.add(look.id);
-        for (const mailbox of look.mailboxes)
-          told.current.add(`${look.id}:${mailbox.mailAccountId}`);
+      // Told once: not again when each failed mailbox was already told by name.
+      const failed = look.mailboxes.filter((mailbox) => mailbox.state === "failed");
+      const alreadyTold =
+        failed.length > 0 &&
+        failed.every((mailbox) => told.current.has(`${look.id}:${mailbox.mailAccountId}`));
+      if (!told.current.has(look.id) && !alreadyTold)
         toast.error("Couldn’t look in Mail. Check the connection in Settings and try again.");
-      }
+      told.current.add(look.id);
+      for (const mailbox of look.mailboxes) told.current.add(`${look.id}:${mailbox.mailAccountId}`);
       setScan({ state: "failed" });
       return;
     }

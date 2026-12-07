@@ -595,7 +595,15 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
           const lock = await client.getMailboxLock(folder.path);
           try {
             const validity = client.mailbox ? String(client.mailbox.uidValidity) : "0";
-            if (validity !== folder.validity) return { examined: 0, total, opened: [], cursor };
+            // The folder was renumbered since the search: start it again under its new UIDVALIDITY.
+            // The cursor changes, so the caller reads this as progress rather than a stall.
+            if (validity !== folder.validity)
+              return {
+                examined: 0,
+                total,
+                opened: [],
+                cursor: { folder: index, path: folder.path, uidValidity: validity, below: null },
+              };
             const headers: Array<MailSearchHeader & { uid: number }> = [];
             for await (const message of client.fetch(
               page.join(","),
@@ -609,11 +617,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
                 uid: message.uid,
                 remoteMessageId: id,
                 remoteThreadId: message.threadId ?? id,
-                from: sender
-                  ? sender.name
-                    ? `${sender.name} <${sender.address ?? ""}>`
-                    : (sender.address ?? "")
-                  : "",
+                // The envelope's own address only: a display name can carry a look-alike address.
+                from: sender?.address ?? "",
                 subject: message.envelope?.subject ?? "",
                 receivedAt: (message.internalDate
                   ? new Date(message.internalDate)

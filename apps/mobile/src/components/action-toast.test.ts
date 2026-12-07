@@ -67,12 +67,19 @@ it.each([
   action.onClick();
   expect(h.toast.loading).toHaveBeenCalledWith("Undo", {
     id: "loading-id",
+    action: undefined,
     description: "Restoring the previous version…",
   });
   await vi.waitFor(() =>
-    expect(h.toast[kind]).toHaveBeenLastCalledWith("Undo", { id: "loading-id", ...detail }),
+    expect(h.toast[kind]).toHaveBeenLastCalledWith("Undo", {
+      id: "loading-id",
+      action: undefined,
+      ...detail,
+    }),
   );
   expect(revert).toHaveBeenCalledOnce();
+  // Sonner merges updates into the toast, so the spent Undo button is cleared explicitly.
+  expect(h.toast.loading.mock.calls.at(-1)?.[1]).toHaveProperty("action", undefined);
 });
 
 it("treats a thrown inverse as unconfirmed", async () => {
@@ -88,6 +95,7 @@ it("treats a thrown inverse as unconfirmed", async () => {
   await vi.waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Undo", {
       id: "id",
+      action: undefined,
       description: "Couldn’t confirm the undo. Check it before trying again.",
     }),
   );

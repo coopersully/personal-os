@@ -714,6 +714,7 @@ it("undoes a date correction once, against the revision the save produced", asyn
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Undo", {
       id: "feedback",
+      action: undefined,
       description: "It changed again since. Nothing was undone.",
     }),
   );

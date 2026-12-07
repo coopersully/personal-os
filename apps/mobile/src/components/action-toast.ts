@@ -75,15 +75,17 @@ export function confirmWithUndo(
     if (used || !current()) return;
     used = true;
     const undo = actionToast("Undo");
-    undo.loading({ id, description: "Restoring the previous version…" });
+    // Sonner merges an update into the existing toast, so clear the spent Undo button explicitly.
+    const spent = { id, action: undefined };
+    undo.loading({ ...spent, description: "Restoring the previous version…" });
     void revert()
       .catch((): UndoOutcome => "failed")
       .then((outcome) => {
         if (!current()) return void dismissToast(id);
-        if (outcome === "undone") undo.success({ id, description: "Change undone." });
+        if (outcome === "undone") undo.success({ ...spent, description: "Change undone." });
         else
           undo.error({
-            id,
+            ...spent,
             description:
               outcome === "changed"
                 ? "It changed again since. Nothing was undone."

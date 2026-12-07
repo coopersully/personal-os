@@ -415,6 +415,7 @@ it("offers a ten-second Undo for a Today setting and restores it against the sav
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Undo", {
       id: "refresh",
+      action: undefined,
       description: "Change undone.",
     }),
   );

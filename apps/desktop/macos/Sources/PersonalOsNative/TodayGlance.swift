@@ -225,7 +225,8 @@ enum TodayGlanceText {
 }
 
 /// What the menu bar item shows. Rust renders it into the tray; Swift owns the wording so the
-/// widget and the menu bar never disagree.
+/// widget and the menu bar never disagree. The dropdown comes in sections so a shared menu bar
+/// builder can put Calendar's events between `top` and `bottom` and leave out `nextEvent`.
 struct TodayMenuModel: Codable, Equatable {
   struct Item: Codable, Equatable {
     /// `text` (inert), `link` (opens `path` in the app) or `separator`.
@@ -239,11 +240,28 @@ struct TodayMenuModel: Codable, Equatable {
   /// The count beside the icon: a number when things need you, a dash when stale, else empty.
   var title: String
   var tooltip: String
-  var items: [Item]
+  /// The verdict line and up to five needs-you rows.
+  var top: [Item]
+  /// Today's own next-event row, shown only when no Calendar section is present.
+  var nextEvent: Item?
+  /// Money, handled count, per-source last checks and Open Today.
+  var bottom: [Item]
 
-  static let signedOut = TodayMenuModel(title: "", tooltip: "nohmi", items: [])
+  static let signedOut = TodayMenuModel(title: "", tooltip: "nohmi", top: [], nextEvent: nil, bottom: [])
   static let staleMark = "–"
   static let rowLimit = 72
+
+  /// The whole briefing as Today renders it alone, with Today's next-event row.
+  var items: [Item] {
+    guard !top.isEmpty || !bottom.isEmpty else { return [] }
+    var result: [Item] = []
+    for item in top + [.separator] + (nextEvent.map { [$0] } ?? []) + bottom {
+      if item == .separator, result.last == nil || result.last == .separator { continue }
+      result.append(item)
+    }
+    if result.last == .separator { result.removeLast() }
+    return result
+  }
 
   static func make(glance: TodayGlance?, hostStale: Bool, now: Date) -> TodayMenuModel {
     guard let glance else { return signedOut }
@@ -256,29 +274,29 @@ struct TodayMenuModel: Codable, Equatable {
     case .stale: title = staleMark
     case .clear, .notSetUp: title = ""
     }
-    var items: [Item] = [.text(line)]
+    var top: [Item] = [.text(line)]
     for row in glance.needsYou.prefix(5) {
       let text = [row.title, row.context].compactMap { $0 }.filter { !$0.isEmpty }
         .joined(separator: " · ")
-      items.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
+      top.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
     }
     let hidden = verdict.count - min(glance.needsYou.count, 5)
-    if verdict.kind != .notSetUp, hidden > 0 { items.append(.link("\(hidden) more in Today", "/today")) }
-    var details: [Item] = []
+    if verdict.kind != .notSetUp, hidden > 0 { top.append(.link("\(hidden) more in Today", "/today")) }
+    var next: Item?
     if let event = glance.nextEvent, (parseDate(event.endsAt) ?? .distantFuture) > now {
       let when = TodayGlanceText.nextEventWhen(event, timeZone: zone)
-      details.append(
-        .link(TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path))
+      next = .link(TodayGlanceText.clipped("Next: \(event.title) · \(when)", to: rowLimit), event.path)
     }
+    var bottom: [Item] = []
     if let money = glance.money {
-      details.append(.link(TodayGlanceText.clipped(money.text, to: rowLimit), money.path))
+      bottom.append(.link(TodayGlanceText.clipped(money.text, to: rowLimit), money.path))
     }
-    if glance.handledCount > 0 { details.append(.text("Handled for you: \(glance.handledCount)")) }
-    if !details.isEmpty { items += [.separator] + details }
+    if glance.handledCount > 0 { bottom.append(.text("Handled for you: \(glance.handledCount)")) }
     let sources = glance.sources.compactMap { TodayGlanceText.sourceLine($0, timeZone: zone) }
-    if !sources.isEmpty { items += [.separator] + sources.map(Item.text) }
-    items += [.separator, .link("Open Today", "/today")]
-    return TodayMenuModel(title: title, tooltip: "nohmi · \(line)", items: items)
+    if !sources.isEmpty { bottom += [.separator] + sources.map(Item.text) }
+    bottom += [.separator, .link("Open Today", "/today")]
+    return TodayMenuModel(
+      title: title, tooltip: "nohmi · \(line)", top: top, nextEvent: next, bottom: bottom)
   }
 
   var json: [String: Any] {

@@ -192,6 +192,13 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertTrue(later.items.contains(.text("Finances · check failed, open nohmi to repair")))
     XCTAssertFalse(later.items.contains { $0.text.hasPrefix("Calendar") })
     XCTAssertEqual(model.json["title"] as? String, "7")
+    // Sections for a shared builder: Calendar's events go between top and bottom.
+    XCTAssertEqual(model.top.count, 5)
+    XCTAssertEqual(model.nextEvent, .link("Next: Standup · Leave by 10:40 AM", "/calendar?event=e1"))
+    XCTAssertEqual(model.bottom.first, .link("$420 left to spend this month", "/finances"))
+    XCTAssertEqual(model.bottom.last, .link("Open Today", "/today"))
+    XCTAssertEqual((model.json["top"] as? [Any])?.count, 5)
+    XCTAssertNotNil(model.json["nextEvent"])
   }
 
   func testCoverageHintNamesWhatIsBehind() throws {

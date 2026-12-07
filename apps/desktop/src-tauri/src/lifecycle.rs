@@ -230,92 +230,40 @@ pub async fn resume_deferred(app: &tauri::AppHandle) {
         }
     }
 }
+use crate::today_menu::{self, ForeignRow, MenuEntry, TRAY_ID};
 fn menu_starts_interaction(id: &str) -> bool {
-    matches!(id, "open" | "settings" | "ritual" | "quick") || today_menu_path(id).is_some()
-}
-pub const TRAY_ID: &str = "nohmi";
-const TODAY_MENU_PREFIX: &str = "today-open:";
-/// One line of the menu bar briefing, as the Swift companion words it.
-#[derive(Debug, PartialEq)]
-pub enum TodayMenuEntry {
-    Text(String),
-    Link(String, String),
-    Separator,
-}
-fn clip(text: &str, limit: usize) -> String {
-    let line = text.replace(['\r', '\n'], " ");
-    if line.chars().count() <= limit {
-        return line;
-    }
-    line.chars().take(limit - 1).chain(['…']).collect()
-}
-/// Validates the companion's model: links must be safe app routes, text is one bounded line and
-/// separators never lead, trail or repeat.
-pub fn today_menu_entries(model: &Value) -> Vec<TodayMenuEntry> {
-    let mut entries = Vec::new();
-    for item in model["items"].as_array().into_iter().flatten().take(32) {
-        let text = clip(item["text"].as_str().unwrap_or(""), 96);
-        let entry = match item["kind"].as_str() {
-            Some("separator") => TodayMenuEntry::Separator,
-            Some("link") => match item["path"].as_str().filter(|path| safe_route(path)) {
-                Some(path) if !text.is_empty() => TodayMenuEntry::Link(text, path.to_string()),
-                _ if !text.is_empty() => TodayMenuEntry::Text(text),
-                _ => continue,
-            },
-            Some("text") if !text.is_empty() => TodayMenuEntry::Text(text),
-            _ => continue,
-        };
-        if entry == TodayMenuEntry::Separator
-            && matches!(entries.last(), None | Some(TodayMenuEntry::Separator))
-        {
-            continue;
-        }
-        entries.push(entry);
-    }
-    if entries.last() == Some(&TodayMenuEntry::Separator) {
-        entries.pop();
-    }
-    entries
-}
-/// The count beside the menu bar icon: digits, "99+", the stale dash, or nothing.
-pub fn today_menu_title(model: &Value) -> String {
-    let title = model["title"].as_str().unwrap_or("");
-    if title == "99+"
-        || title == "\u{2013}"
-        || (!title.is_empty() && title.len() <= 2 && title.chars().all(|c| c.is_ascii_digit()))
-    {
-        title.to_string()
-    } else {
-        String::new()
-    }
-}
-fn today_menu_path(id: &str) -> Option<&str> {
-    let (_, path) = id.strip_prefix(TODAY_MENU_PREFIX)?.split_once(':')?;
-    safe_route(path).then_some(path)
+    matches!(id, "open" | "settings" | "ritual" | "quick") || today_menu::route_for_id(id).is_some()
 }
 fn tray_menu(
     app: &tauri::AppHandle,
-    today: &[TodayMenuEntry],
+    today: &[MenuEntry],
 ) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let menu = Menu::new(app)?;
     for (index, entry) in today.iter().enumerate() {
         match entry {
-            TodayMenuEntry::Text(text) => menu.append(&MenuItem::with_id(
+            MenuEntry::Text(text) => menu.append(&MenuItem::with_id(
                 app,
                 format!("today-text:{index}"),
                 text,
                 false,
                 None::<&str>,
             )?)?,
-            TodayMenuEntry::Link(text, path) => menu.append(&MenuItem::with_id(
+            MenuEntry::Link(text, path) => menu.append(&MenuItem::with_id(
                 app,
-                format!("{TODAY_MENU_PREFIX}{index}:{path}"),
+                today_menu::link_id(index, path),
                 text,
                 true,
                 None::<&str>,
             )?)?,
-            TodayMenuEntry::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
+            MenuEntry::Foreign(row) => menu.append(&MenuItem::with_id(
+                app,
+                &row.id,
+                &row.text,
+                row.enabled,
+                None::<&str>,
+            )?)?,
+            MenuEntry::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
         }
     }
     if !today.is_empty() {
@@ -359,8 +307,12 @@ fn tray_menu(
     Ok(menu)
 }
 static LAST_TODAY_MENU: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
-/// Renders the companion's briefing into the menu bar item, skipping unchanged refreshes.
+/// Renders the composed title and dropdown into the menu bar item, skipping unchanged refreshes.
+/// Calendar's title fragment and rows join here through the seam once that model exists; until
+/// then they are empty.
 pub fn update_today_menu(app: &tauri::AppHandle, model: &Value) {
+    let calendar_fragment: Option<String> = None;
+    let calendar_rows: Vec<ForeignRow> = Vec::new();
     {
         let mut last = LAST_TODAY_MENU.lock().unwrap_or_else(|e| e.into_inner());
         if last.as_ref() == Some(model) {
@@ -371,17 +323,12 @@ pub fn update_today_menu(app: &tauri::AppHandle, model: &Value) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    if let Ok(menu) = tray_menu(app, &today_menu_entries(model)) {
+    if let Ok(menu) = tray_menu(app, &today_menu::compose_menu(model, &calendar_rows)) {
         let _ = tray.set_menu(Some(menu));
     }
-    let title = today_menu_title(model);
+    let title = today_menu::compose_title(model, calendar_fragment.as_deref());
     let _ = tray.set_title((!title.is_empty()).then_some(title));
-    let tooltip = clip(model["tooltip"].as_str().unwrap_or("nohmi"), 96);
-    let _ = tray.set_tooltip(Some(if tooltip.is_empty() {
-        "nohmi".into()
-    } else {
-        tooltip
-    }));
+    let _ = tray.set_tooltip(Some(today_menu::tooltip(model)));
 }
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
@@ -397,7 +344,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 crate::updates::external_intent(app, "open");
             }
             let app = app.clone();
-            if let Some(path) = today_menu_path(event.id.as_ref()) {
+            if let Some(path) = today_menu::route_for_id(event.id.as_ref()) {
                 let path = path.to_string();
                 crate::updates::schedule(&app);
                 show(&app);
@@ -544,66 +491,8 @@ mod tests {
         assert!(!menu_starts_interaction("unknown"));
     }
     #[test]
-    fn today_menu_renders_only_safe_bounded_entries() {
-        let model = json!({"title":"3","tooltip":"nohmi · 3 things need you","items":[
-            {"kind":"separator","text":""},
-            {"kind":"text","text":"3 things need you"},
-            {"kind":"link","text":"Pay rent · Overdue","path":"/tasks?task=t1"},
-            {"kind":"link","text":"Escape","path":"//evil.test"},
-            {"kind":"link","text":"Review","path":"/reviews"},
-            {"kind":"separator","text":""},
-            {"kind":"separator","text":""},
-            {"kind":"link","text":"x".repeat(200),"path":"/today"},
-            {"kind":"mystery","text":"ignored"},
-            {"kind":"separator","text":""}
-        ]});
-        let entries = today_menu_entries(&model);
-        assert_eq!(entries[0], TodayMenuEntry::Text("3 things need you".into()));
-        assert_eq!(
-            entries[1],
-            TodayMenuEntry::Link("Pay rent · Overdue".into(), "/tasks?task=t1".into())
-        );
-        assert_eq!(entries[2], TodayMenuEntry::Text("Escape".into()));
-        assert_eq!(
-            entries[3],
-            TodayMenuEntry::Link("Review".into(), "/reviews".into())
-        );
-        assert_eq!(entries[4], TodayMenuEntry::Separator);
-        match &entries[5] {
-            TodayMenuEntry::Link(text, path) => {
-                assert_eq!(text.chars().count(), 96);
-                assert!(text.ends_with('…'));
-                assert_eq!(path, "/today");
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-        assert_eq!(entries.len(), 6);
-        assert!(today_menu_entries(&json!({})).is_empty());
-    }
-    #[test]
-    fn today_menu_title_is_a_count_a_stale_dash_or_nothing() {
-        for (title, shown) in [
-            ("3", "3"),
-            ("99+", "99+"),
-            ("\u{2013}", "\u{2013}"),
-            ("", ""),
-            ("1000", ""),
-            ("hello", ""),
-        ] {
-            assert_eq!(today_menu_title(&json!({ "title": title })), shown);
-        }
-        assert_eq!(today_menu_title(&json!({})), "");
-    }
-    #[test]
-    fn today_menu_ids_open_only_safe_routes() {
-        assert_eq!(
-            today_menu_path("today-open:2:/mail?thread=m1"),
-            Some("/mail?thread=m1")
-        );
-        assert_eq!(today_menu_path("today-open:2://evil.test"), None);
-        assert_eq!(today_menu_path("today-text:1"), None);
-        assert_eq!(today_menu_path("open"), None);
-        assert!(menu_starts_interaction("today-open:0:/today"));
+    fn today_link_ids_start_an_interaction() {
+        assert!(menu_starts_interaction(&today_menu::link_id(0, "/today")));
         assert!(!menu_starts_interaction("today-text:0"));
     }
     #[test]

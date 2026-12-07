@@ -375,6 +375,9 @@ jobs:
       - name: Build, stamp and check the candidate export
         run: pnpm build:web-release --target e2e --output "$RUNNER_TEMP/web-release" --max-workers 2
         timeout-minutes: 20
+        env:
+          # The web export also outgrows the runner's default ~2 GB heap (NOH-247).
+          NODE_OPTIONS: --max-old-space-size=4096
       - name: Check production nginx against the candidate's delivery contract
         run: node deploy/check-static-output.mjs "$RUNNER_TEMP/web-release"
       - name: Build the web image from the candidate

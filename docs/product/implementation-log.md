@@ -1,5 +1,20 @@
 # nohmi — Implementation Log
 
+## 2026-12-06 — Mail shows what was handled for you (NOH-245)
+
+[NOH-245](https://linear.app/nohmi/issue/NOH-245) extends the Expo inbox status line to what needs
+you, what is waiting, what was handled today and when Mail was last checked. When anything was
+handled, the line opens a recap of receipts and newsletters the rules filed and conversations an
+agent archived, snoozed or drafted, each with Undo. Agent actions are recorded in
+`mail_handled_actions` (migration 0173) when an agent removes a conversation from the inbox, snoozes
+it or creates a draft. New routes `GET /v1/mail/recap` and `POST /v1/mail/recap/undo` back the MCP
+tools `get_mail_recap` and `undo_mail_recap_item`; `GET /v1/mail/inbox-summary` adds
+`handledToday` and `checkedAt`.
+
+- Verified with an MCP-through-PostgreSQL integration test (including a provider archive undo
+  through a mocked Gmail boundary) and the Expo Mail screen tests. The recap is not sent by text
+  or push. Not yet verified on a device.
+
 ## 2026-12-06 — Mail asks about new senders (NOH-242)
 
 [NOH-242](https://linear.app/nohmi/issue/NOH-242) adds the new-sender card to the Expo app's

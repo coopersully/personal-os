@@ -13,6 +13,7 @@ import {
   reconcileMailDraftInputSchema,
   screenMailSenderInputSchema,
   sendMailDraftInputSchema,
+  undoMailRecapItemInputSchema,
   updateMailDraftInputSchema,
   updateMailRuleInputSchema,
   updateMailThreadInputSchema,
@@ -64,6 +65,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
         draft: await mail.createDraft(
           context.get("principal").userId,
           await parseBody(context, createMailDraftInputSchema),
+          context.get("principal"),
         ),
       },
       201,
@@ -249,9 +251,23 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       context.get("principal").userId,
       context.req.param("id"),
       new Date(input.until),
+      context.get("principal"),
     );
     return context.body(null, 204);
   });
+  app.get("/v1/mail/recap", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({ recap: await mail.recap(context.get("principal").userId) });
+  });
+  app.post("/v1/mail/recap/undo", async (context) =>
+    context.json({
+      result: await mail.undoRecapItem(
+        context.get("principal").userId,
+        await parseBody(context, undoMailRecapItemInputSchema),
+        mutationContext(context),
+      ),
+    }),
+  );
   app.get("/v1/mail/inbox-summary", requireScope("mail:read"), async (context) => {
     context.header("Cache-Control", "no-store");
     return context.json({ summary: await mail.ruleSummary(context.get("principal").userId) });

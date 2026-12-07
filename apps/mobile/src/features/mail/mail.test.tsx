@@ -73,6 +73,8 @@ const h = vi.hoisted(() => ({
   ruleSummary: vi.fn(),
   screening: vi.fn(),
   screen: vi.fn(),
+  recap: vi.fn(),
+  undoRecap: vi.fn(),
   keep: vi.fn(),
   toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), info: vi.fn(), dismiss: vi.fn() },
 }));
@@ -163,6 +165,8 @@ vi.mock("../auth/context", () => ({
         getMailRuleSummary: h.ruleSummary,
         getMailSenderScreening: h.screening,
         screenMailSender: h.screen,
+        getMailRecap: h.recap,
+        undoMailRecapItem: h.undoRecap,
         keepMailInInbox: h.keep,
         listAttentionItems: async () => [],
         getMailThreadStewardship: async () => ({
@@ -274,7 +278,13 @@ beforeEach(() => {
   ]);
   h.accounts.mockResolvedValue({ accounts });
   h.drafts.mockResolvedValue([]);
-  h.ruleSummary.mockResolvedValue({ needReply: 0, waiting: 0, filedToday: 0 });
+  h.ruleSummary.mockResolvedValue({
+    needReply: 0,
+    waiting: 0,
+    filedToday: 0,
+    handledToday: 0,
+    checkedAt: null,
+  });
   h.keep.mockReset();
   h.screening.mockResolvedValue({ next: null, pending: 0 });
   h.screen.mockReset();
@@ -2117,7 +2127,13 @@ it("filters the iPhone inbox by checked account and keeps an empty selection emp
 });
 
 it("sorts the iPhone inbox by plain rules and moves a filed conversation back with Undo", async () => {
-  h.ruleSummary.mockResolvedValue({ needReply: 3, waiting: 1, filedToday: 41 });
+  h.ruleSummary.mockResolvedValue({
+    needReply: 3,
+    waiting: 1,
+    filedToday: 41,
+    handledToday: 41,
+    checkedAt: null,
+  });
   h.keep.mockResolvedValue({ kept: true });
   render(
     wrap(
@@ -2128,7 +2144,7 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
       </InboxControls.Provider>,
     ),
   );
-  expect(await screen.findByText("3 need a reply, 1 waiting, 41 filed today")).toBeTruthy();
+  expect(await screen.findByText("3 need a reply, 1 waiting, 41 handled today")).toBeTruthy();
   expect(h.summaries).toHaveBeenCalledWith(
     expect.objectContaining({ mailboxRole: "inbox", rules: "sorted" }),
   );
@@ -2139,7 +2155,7 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
     ),
   );
   // The status line belongs to the sorted inbox, not the Filed view.
-  expect(screen.queryByText("3 need a reply, 1 waiting, 41 filed today")).toBeNull();
+  expect(screen.queryByText("3 need a reply, 1 waiting, 41 handled today")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Actions for Board packet" }));
   fireEvent.click(screen.getByRole("button", { name: "Move to inbox" }));
   await waitFor(() => expect(h.keep).toHaveBeenCalledWith("one", true));
@@ -2219,6 +2235,84 @@ it("asks once about a new sender, records the answer and undoes it from the toas
   fireEvent.click(screen.getByRole("button", { name: "Yes" }));
   await waitFor(() => expect(h.screen).toHaveBeenLastCalledWith("pat@new.example", "allowed"));
   expect(screen.queryByText("Sender let in")).toBeNull();
+});
+
+it("opens today's recap from the status line and undoes one item with Sonner", async () => {
+  h.ruleSummary.mockResolvedValue({
+    needReply: 1,
+    waiting: 0,
+    filedToday: 1,
+    handledToday: 2,
+    checkedAt: "2026-11-09T14:40:00.000Z",
+  });
+  h.recap.mockResolvedValue({
+    since: "2026-11-09T05:00:00.000Z",
+    counts: { filed: 1, archived: 1, snoozed: 0, drafted: 0 },
+    items: [
+      {
+        id: "action-1",
+        kind: "archived",
+        threadId: "one",
+        subject: "Board packet",
+        from: { name: "Maya Chen", address: "maya@example.test" },
+        at: "2026-11-09T13:00:00.000Z",
+        undone: false,
+      },
+      {
+        id: "two",
+        kind: "filed",
+        threadId: "two",
+        subject: "Your receipt",
+        from: { name: null, address: "receipts@shop.example" },
+        at: "2026-11-09T12:00:00.000Z",
+        undone: false,
+      },
+    ],
+  });
+  h.undoRecap.mockResolvedValue({ id: "action-1", kind: "archived", undone: true });
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  const line = await screen.findByRole("button", {
+    name: /1 needs a reply, 2 handled today · Checked/,
+  });
+  fireEvent.click(line);
+  expect(await screen.findByText("1 filed, 1 archived")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open Your receipt" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Undo archived Board packet" }));
+  await waitFor(() => expect(h.undoRecap).toHaveBeenCalledWith("archived", "action-1"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Moved back to inbox", { id: "toast-1" }),
+  );
+  expect(screen.queryByText("Moved back to inbox")).toBeNull();
+});
+
+it("keeps the status line plain when nothing was handled today", async () => {
+  h.ruleSummary.mockResolvedValue({
+    needReply: 0,
+    waiting: 2,
+    filedToday: 0,
+    handledToday: 0,
+    checkedAt: null,
+  });
+  render(
+    wrap(
+      <InboxControls.Provider
+        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
+      >
+        <InboxRoute />
+      </InboxControls.Provider>,
+    ),
+  );
+  expect(await screen.findByText("2 waiting")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "2 waiting" })).toBeNull();
+  expect(h.recap).not.toHaveBeenCalled();
 });
 
 it("shows no new-sender card when nobody is waiting", async () => {

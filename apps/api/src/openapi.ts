@@ -2147,6 +2147,17 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/mail/recap": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Filed, archived, snoozed and drafted without the person today" },
+          },
+        },
+      },
+      "/v1/mail/recap/undo": {
+        post: { security, responses: { 200: { description: "Recap item undone" } } },
+      },
       "/v1/mail/senders/screening": {
         get: {
           security,

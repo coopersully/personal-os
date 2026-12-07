@@ -73,20 +73,32 @@ export const mailRuleSummarySchema = z.object({
   needReply: z.int().nonnegative(),
   waiting: z.int().nonnegative(),
   filedToday: z.int().nonnegative(),
+  /** Filed by rule plus archived, snoozed or drafted by an agent since local midnight, not undone. */
+  handledToday: z.int().nonnegative(),
+  /** When a connected inbox last finished a sync, or null before the first one. */
+  checkedAt: z.iso.datetime({ offset: true }).nullable(),
 });
 export type MailRuleSummary = z.infer<typeof mailRuleSummarySchema>;
 
 export const keepMailInInboxSchema = z.object({ kept: z.boolean() }).strict();
 export type KeepMailInInboxInput = z.infer<typeof keepMailInInboxSchema>;
 
-/** "3 need a reply, 2 waiting, 41 filed today", leaving out parts that are zero. */
-export function mailRuleSummaryLine(summary: MailRuleSummary): string {
+/**
+ * The inbox status line answers four things: what needs you, what is waiting, what was handled and
+ * when Mail was last checked. "3 need a reply, 2 waiting, 41 handled today · Checked 9:40 AM",
+ * leaving out parts that are zero. `checked` is the caller's local rendering of `checkedAt`.
+ */
+export function mailRuleSummaryLine(
+  summary: Pick<MailRuleSummary, "needReply" | "waiting" | "handledToday">,
+  checked?: string,
+): string {
   const parts = [
     summary.needReply
       ? `${summary.needReply} need${summary.needReply === 1 ? "s" : ""} a reply`
       : "",
     summary.waiting ? `${summary.waiting} waiting` : "",
-    summary.filedToday ? `${summary.filedToday} filed today` : "",
+    summary.handledToday ? `${summary.handledToday} handled today` : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(", ") : "Nothing needs you right now";
+  const line = parts.length ? parts.join(", ") : "Nothing needs you right now";
+  return checked ? `${line} · Checked ${checked}` : line;
 }

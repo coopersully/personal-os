@@ -6,6 +6,7 @@ import {
   idSchema,
   isoDateTimeSchema,
   mailboxRoleSchema,
+  mailHandledKindSchema,
   mailRuleSchema,
   mailSenderDecisionSchema,
   updateMailThreadInputSchema,
@@ -199,6 +200,38 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
       title: "Keep mail in inbox",
     },
     async ({ id: threadId, kept }) => apiResult(() => api.keepMailInInbox(threadId, kept)),
+  );
+  server.registerTool(
+    "get_mail_recap",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "Read today's handled-for-you recap: receipts and newsletters the plain rules filed and conversations an agent archived, snoozed or drafted since local midnight, with counts. Each item's kind and id undo it with undo_mail_recap_item.",
+      inputSchema: z.object({}),
+      title: "Get mail recap",
+    },
+    async () => apiResult(() => api.getMailRecap()),
+  );
+  server.registerTool(
+    "undo_mail_recap_item",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+        readOnlyHint: false,
+      },
+      description:
+        "Undo one recap item when the user asks: a filed conversation returns to the inbox, an archive is moved back at the provider, a snooze ends, an unsent draft is deleted. Repeating it changes nothing.",
+      inputSchema: z.object({ id, kind: mailHandledKindSchema }),
+      title: "Undo mail recap item",
+    },
+    async ({ id: itemId, kind }) => apiResult(() => api.undoMailRecapItem(kind, itemId)),
   );
   server.registerTool(
     "get_mail_sender_screening",

@@ -66,13 +66,13 @@ describe("plain Mail rules", () => {
   });
 
   it("writes the status line without zero parts and with a calm empty state", () => {
-    expect(mailRuleSummaryLine({ needReply: 3, waiting: 2, filedToday: 41 })).toBe(
-      "3 need a reply, 2 waiting, 41 filed today",
+    expect(mailRuleSummaryLine({ needReply: 3, waiting: 2, handledToday: 41 }, "9:40 AM")).toBe(
+      "3 need a reply, 2 waiting, 41 handled today · Checked 9:40 AM",
     );
-    expect(mailRuleSummaryLine({ needReply: 1, waiting: 0, filedToday: 0 })).toBe(
+    expect(mailRuleSummaryLine({ needReply: 1, waiting: 0, handledToday: 0 })).toBe(
       "1 needs a reply",
     );
-    expect(mailRuleSummaryLine({ needReply: 0, waiting: 0, filedToday: 0 })).toBe(
+    expect(mailRuleSummaryLine({ needReply: 0, waiting: 0, handledToday: 0 })).toBe(
       "Nothing needs you right now",
     );
   });

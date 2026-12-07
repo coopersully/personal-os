@@ -535,12 +535,32 @@ export function createMailService({
         and latest.received_at > ${from} and latest.received_at <= ${to}
     )`;
   }
+  /**
+   * The thread is still live Mail: its account reads Mail and it is in neither Trash nor Spam.
+   * Gmail marks those with labels; other providers with a trash or spam mailbox.
+   */
+  function ruleLiveSql() {
+    return sql`(
+      exists (
+        select 1 from calendar_accounts live
+        where live.id = ${mailThreads.accountId} and live.mail_enabled
+      )
+      and not (${mailThreads.remoteMailboxIds} ?| array['SPAM','TRASH'])
+      and not exists (
+        select 1 from mailboxes discarded
+        where discarded.account_id = ${mailThreads.accountId}
+          and discarded.role in ('trash','spam')
+          and discarded.deleted_at is null
+          and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(discarded.remote_mailbox_id)
+      )
+    )`;
+  }
   /** Unanswered long enough to come back to the inbox, but not so long ago that it is stale. */
   function ruleReturnedSql(at: Date) {
-    return ruleAwaitingSql(
+    return sql`(${ruleAwaitingSql(
       new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
       new Date(at.getTime() - MAIL_RULE_RETURN_AFTER_DAYS * 86_400_000),
-    );
+    )} and ${ruleLiveSql()})`;
   }
 
   async function threadConditions(userId: string, input: MailListQuery) {
@@ -683,6 +703,7 @@ export function createMailService({
         countThreads([
           eq(mailThreads.userId, userId),
           isNull(mailThreads.deletedAt),
+          ruleLiveSql(),
           ruleAwaitingSql(
             new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
             new Date(at.getTime() + 1),
@@ -2485,14 +2506,22 @@ export function createMailService({
           sql`(${mailThreads.receivedAt}, ${mailThreads.id}) < (${new Date(cursor.beforeReceivedAt)}, ${cursor.beforeId})`,
         );
       }
+      // The rule-sorted inbox marks what the rules brought back, which archive cannot dismiss.
+      const sorted = query.mailboxRole === "inbox" && query.rules === "sorted";
       const records = await db
-        .select()
+        .select({
+          thread: mailThreads,
+          returned: sorted ? sql<boolean>`${ruleReturnedSql(now())}` : sql<boolean>`false`,
+        })
         .from(mailThreads)
         .where(and(...conditions))
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(query.limit);
       const ids = await mailboxMap(userId);
-      const threads = records.map((record) => serializeMailThread(record, ids));
+      const threads = records.map(({ thread, returned }) => {
+        const serialized = serializeMailThread(thread, ids);
+        return returned ? { ...serialized, ruleReturned: true as const } : serialized;
+      });
       if (!query.snoozed || !threads.length) return threads;
       // The Snoozed list says when each conversation returns.
       const snoozes = await db

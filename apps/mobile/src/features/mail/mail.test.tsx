@@ -1039,6 +1039,16 @@ it("offers Archive only for a conversation that is in an inbox", async () => {
   expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
 });
 
+it("offers Snooze, not Archive, for a conversation the plain rules brought back", async () => {
+  h.summaries.mockResolvedValue([summary("back", { subject: "Quote", ruleReturned: true })]);
+  render(wrap(<InboxRoute />));
+  await screen.findByRole("button", readRow);
+
+  fireEvent.click(screen.getByRole("button", { name: "Actions for Quote" }));
+  expect(screen.getByRole("button", { name: "Snooze" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+});
+
 it.each([
   ["confirmed", () => Promise.resolve(confirmedThread("one"))],
   ["rejected", () => Promise.reject(rejection(422))],

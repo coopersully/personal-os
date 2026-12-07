@@ -242,6 +242,9 @@ describe("mail server resolution", () => {
       "fd00::1",
       "fe80::1",
       "::ffff:127.0.0.1",
+      // NAT64 local-use and 6to4 addresses can carry a private IPv4 address.
+      "64:ff9b:1::a00:1",
+      "2002:c0a8:101::1",
       "not-an-ip",
     ])
       expect(isPublicMailServerAddress(address)).toBe(false);

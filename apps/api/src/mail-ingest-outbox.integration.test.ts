@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type {
   GoogleConnector,
@@ -19,6 +20,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createConnectorService } from "./connector-service.js";
 import {
   drainMailIngestOutbox,
+  MAIL_INGEST_CLAIM_LEASE_MS,
+  MAIL_INGEST_CLAIM_MARGIN_MS,
   MAIL_INGEST_MAX_ATTEMPTS,
   MAIL_INGEST_OUTBOX_RETENTION_MS,
 } from "./mail-ingest-outbox.js";
@@ -342,5 +345,105 @@ describe.sequential("mail ingest outbox", () => {
       drainMailIngestOutbox({ consumers: [], db: database.db, now: () => later }),
     ).resolves.toMatchObject({ pruned: before });
     expect(await outbox()).toHaveLength(0);
+  });
+
+  it("claims only as many rows as every consumer's timeout fits inside the lease", async () => {
+    await sync([message("lease-a"), message("lease-b")]);
+    const consumers = [{ name: "ok", onMailMessageIngested: vi.fn(async () => undefined) }];
+    // 200 s a row leaves room for one row in the lease.
+    await expect(
+      drainMailIngestOutbox({
+        consumers,
+        consumerTimeoutMs: 200_000,
+        db: database.db,
+        now: () => clock,
+      }),
+    ).resolves.toMatchObject({ claimed: 1, delivered: 1 });
+    await expect(
+      drainMailIngestOutbox({ consumers, db: database.db, now: () => clock }),
+    ).resolves.toMatchObject({ claimed: 1, delivered: 1 });
+  });
+
+  it("hands back a row that could not finish before the lease ends", async () => {
+    await sync([message("deadline-a"), message("deadline-b")]);
+    let now = clock;
+    const consumers = [
+      {
+        name: "slow",
+        onMailMessageIngested: vi.fn(async () => {
+          // The first row leaves less of the lease than the next row could need (10 s).
+          now = new Date(
+            now.getTime() + MAIL_INGEST_CLAIM_LEASE_MS - MAIL_INGEST_CLAIM_MARGIN_MS - 5_000,
+          );
+        }),
+      },
+    ];
+    const result = await drainMailIngestOutbox({
+      consumers,
+      consumerTimeoutMs: 10_000,
+      db: database.db,
+      now: () => now,
+    });
+    expect(result).toMatchObject({ claimed: 2, delivered: 1 });
+    expect(consumers[0]?.onMailMessageIngested).toHaveBeenCalledTimes(1);
+    const pending = (await outbox()).filter((row) => row.status === "pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.claimId).toBeNull();
+    await drainMailIngestOutbox({ consumers, db: database.db, now: () => now });
+  });
+
+  it("does not count a delivery whose claim another drain took over", async () => {
+    await sync([message("stolen")]);
+    const consumers = [
+      {
+        name: "slow",
+        onMailMessageIngested: vi.fn(async (event: MailMessageIngestedEvent) => {
+          // The lease lapsed and another drain claimed the row meanwhile.
+          await database.db
+            .update(mailIngestOutbox)
+            .set({ claimId: randomUUID() })
+            .where(eq(mailIngestOutbox.messageId, event.messageId));
+        }),
+      },
+    ];
+    const logs: string[] = [];
+    await expect(
+      drainMailIngestOutbox({
+        consumers,
+        db: database.db,
+        log: (entry) => logs.push(entry.code),
+        now: () => clock,
+      }),
+    ).resolves.toMatchObject({ claimed: 1, delivered: 0, failed: 0, retried: 0 });
+    const [row] = (await outbox()).filter((candidate) => candidate.status === "pending");
+    expect(row?.claimId).not.toBeNull();
+    expect(row?.deliveredAt).toBeNull();
+
+    // A failure on a lost claim is neither written nor logged either.
+    consumers[0]?.onMailMessageIngested.mockImplementationOnce(async (event) => {
+      await database.db
+        .update(mailIngestOutbox)
+        .set({ claimId: randomUUID() })
+        .where(eq(mailIngestOutbox.messageId, event.messageId));
+      throw new Error("down");
+    });
+    await database.db
+      .update(mailIngestOutbox)
+      .set({ claimId: null, claimExpiresAt: null })
+      .where(eq(mailIngestOutbox.dedupeKey, "rfc822:<stolen@bank.example>"));
+    await expect(
+      drainMailIngestOutbox({
+        consumers,
+        db: database.db,
+        log: (entry) => logs.push(entry.code),
+        now: () => clock,
+      }),
+    ).resolves.toMatchObject({ claimed: 1, delivered: 0, failed: 0, retried: 0 });
+    expect(logs).toEqual([]);
+    const [after] = await database.db
+      .select()
+      .from(mailIngestOutbox)
+      .where(eq(mailIngestOutbox.dedupeKey, "rfc822:<stolen@bank.example>"));
+    expect(after).toMatchObject({ attemptCount: 0, lastErrorCode: null, status: "pending" });
   });
 });

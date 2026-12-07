@@ -212,6 +212,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
         kind: row.kind,
         cadence: row.cadence,
         expectedAmountCents: row.expectedAmount,
+        amountToleranceCents: row.amountTolerance,
         nextExpectedDate: row.nextExpectedDate,
         status: row.status,
       })),

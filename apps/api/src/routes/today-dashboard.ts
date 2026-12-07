@@ -182,7 +182,9 @@ export function registerTodayDashboard(
       // An hour-only change moves the minute-precision morning time to the top of that hour.
       // Other changes leave the minute alone (a new row takes the 7:30 default).
       const morning =
-        "morningHour" in change ? { morningHour, morningMinute: morningHour * 60 } : { morningHour };
+        "morningHour" in change
+          ? { morningHour, morningMinute: morningHour * 60 }
+          : { morningHour };
       await tx
         .insert(todayDashboardSettings)
         .values({ userId, revision: revision + 1, preferences, weeklyReviewEnabled, ...morning })

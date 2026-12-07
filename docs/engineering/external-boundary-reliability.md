@@ -372,6 +372,36 @@ verify APNs key authority, host HTTP/2 reachability, signed entitlement/environm
 phone's token registration and visible notification. Missing permission, Focus, device offline state,
 revoked credentials or wrong entitlements can still prevent presentation despite green tests.
 
+## Today morning briefing push
+
+The daily morning briefing reuses the iOS push path above: the same APNs transport, device
+registrations, outbox states, lease recovery and `NATIVE_PUSH_ENABLED` switch. It adds no provider,
+port, credential or agent schedule. The API's existing 30-second native-push pass notices when an
+account's morning time (`today_dashboard_settings.morning_minute`, default 7:30) has arrived in its
+planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
+revision is the local date. The unique event key is the per-user, per-local-date idempotency
+boundary, so later passes, restarts and a repeated fall-back hour are no-ops. Comparing wall-clock
+minutes keeps it DST-safe; a skipped spring-forward time sends at the first minute after it. A send
+missed by more than three hours (outage, restart) is skipped rather than delivered as a late
+"morning" briefing.
+
+The briefing goes to every live device registered for Finance or Mail notifications; there is no
+separate device opt-in. The body is computed from the Today glance at submission, never stored:
+the verdict line plus at most three counts ("Tasks 2 · Mail 1"), with no titles, senders, amounts
+or event names, because the lock screen shows it. A stale glance says "Last checked 6:10"; a glance
+that cannot be read says nohmi couldn't check the day; an account with no workspace set up is
+suppressed (`not_set_up`). Switching the briefing off, or account notifications off, suppresses a
+queued delivery. The person's chosen time is treated like an alarm and is not deferred by the quiet
+window (22:00 to 8:00 by default). Yesterday's queued briefing is suppressed once the local date
+changes. Delivery states are the existing `pending`, `submitting`, `accepted` (APNs accepted, not
+shown), `uncertain` (no replay), `failed` and `suppressed`, with redacted outcome codes.
+
+Database integration tests prove scheduling, idempotency, DST, suppression and honest failure
+recording with a stubbed transport. They do not prove APNs authority or reachability, that iOS
+presents the banner (permission, Focus, a sleeping or offline phone, the one-hour APNs expiry) or
+that a TestFlight build routes the tap to Today. Those need the deployment owner's APNs evidence
+and a device smoke at the briefing time.
+
 ## Finance host instruction delivery
 
 The API owns current Finance workflow instructions; external hosts retain their existing cadence and

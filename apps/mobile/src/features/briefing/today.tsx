@@ -28,6 +28,7 @@ import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { openGlancePath, setupRoute, useTodayData, workspaceName } from "./live-data";
 import { TodayRitualCard } from "./ritual-card";
+import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayHeroBackdrop } from "./today-hero";
 
@@ -365,6 +366,7 @@ export default function TodayHome() {
   const [heroVisible, setLocalHeroVisible] = useState(true);
   const data = useTodayData();
   const glance = data.glance;
+  const setupFlow = useTodaySetupFlow(glance ?? null);
   if (!timezone)
     return (
       <Screen chrome>
@@ -476,7 +478,16 @@ export default function TodayHome() {
           )}
           {glance && (
             <>
+              {setupFlow.step && setupFlow.setup && (
+                <TodaySetupPanel
+                  glance={glance}
+                  setup={setupFlow.setup}
+                  step={setupFlow.step}
+                  onStep={setupFlow.onStep}
+                />
+              )}
               <DecisionStack glance={glance} data={data} />
+              {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
               <Checklist items={glance.checklist} data={data} />
               <ComingUp glance={glance} />

@@ -74,6 +74,8 @@ function AuthenticatedLayout() {
             <Stack.Screen name="finance-reviews" options={{ title: "Finance reviews" }} />
             <Stack.Screen name="finance-goal-progress" options={{ title: "Goal progress" }} />
             <Stack.Screen name="today" options={{ title: "Today" }} />
+            <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
+            <Stack.Screen name="today-widgets" options={{ title: "Widgets" }} />
             <Stack.Screen name="finances/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions" }} />
             <Stack.Screen name="calendar/decisions" options={{ title: "Decisions" }} />

@@ -28,10 +28,12 @@ describe("Today glance API client", () => {
     expect(await api.getTodaySetup()).toEqual(setup);
     await api.updateMorningBriefing({ enabled: false });
     await api.recordTodaySetupStep("seen");
-    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET", init?.body])).toEqual([
-      ["https://example.test/v1/today/setup", "GET", undefined],
-      ["https://example.test/v1/today/morning-briefing", "PATCH", '{"enabled":false}'],
-      ["https://example.test/v1/today/setup", "POST", '{"step":"seen"}'],
-    ]);
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET", init?.body])).toEqual(
+      [
+        ["https://example.test/v1/today/setup", "GET", undefined],
+        ["https://example.test/v1/today/morning-briefing", "PATCH", '{"enabled":false}'],
+        ["https://example.test/v1/today/setup", "POST", '{"step":"seen"}'],
+      ],
+    );
   });
 });

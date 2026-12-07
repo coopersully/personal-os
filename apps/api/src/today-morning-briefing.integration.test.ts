@@ -103,7 +103,8 @@ describe.sequential("daily morning briefing notification", () => {
     transport.mockClear();
     providerResult = "accepted";
     clock = morning;
-    briefing = async () => glance({ kind: "clear", count: 0, lastCheckedAt: morning.toISOString() });
+    briefing = async () =>
+      glance({ kind: "clear", count: 0, lastCheckedAt: morning.toISOString() });
   });
 
   async function owner(options: { device?: "finance" | "mail" | "none" } = {}) {

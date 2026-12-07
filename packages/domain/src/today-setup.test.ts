@@ -135,7 +135,9 @@ describe("morningBriefingBody", () => {
 
   it("sends nothing before any workspace is set up", () => {
     expect(
-      morningBriefingBody(glance({ verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null } })),
+      morningBriefingBody(
+        glance({ verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null } }),
+      ),
     ).toBeNull();
   });
 });

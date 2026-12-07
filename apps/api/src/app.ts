@@ -226,6 +226,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
   runFinanceNotifications: () => Promise<void> | null;
   runKnowledgePurge: () => Promise<void>;
   dispatchNativePush: () => Promise<void> | null;
+  /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
+  runFinanceMailScans: () => Promise<{ claimed: number }> | null;
   quiesceTextingRecovery: () => void;
   superviseICloudMail: () => Promise<void>;
   syncDueConnectors: () => Promise<{
@@ -898,6 +900,22 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     origin: dependencies.config.appBaseUrl,
     texting,
   });
+  // Looks through Mail run as durable, leased jobs; the 30-second scheduler is authoritative and
+  // a newly queued look only wakes the same single-flight runtime sooner.
+  let financeMailScanRuntime: ReturnType<typeof createTextingRecoveryRuntime<{ claimed: number }>>;
+  const financeMailAccounts = createFinanceMailAccountsService({
+    db: dependencies.db,
+    now,
+    gateway: connectors.mailGateway,
+    wake: () => {
+      dependencies.runtimeLifecycle?.startBackgroundTask("finance-mail-scan", async () => {
+        await financeMailScanRuntime.run();
+      });
+    },
+  });
+  financeMailScanRuntime = createTextingRecoveryRuntime((shouldContinue) =>
+    financeMailAccounts.runDueScans({ continuing: shouldContinue }),
+  );
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
@@ -1817,11 +1835,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerFinanceSetupMailAccountRoutes({
     app,
-    mailAccounts: createFinanceMailAccountsService({
-      db: dependencies.db,
-      now,
-      gateway: connectors.mailGateway,
-    }),
+    mailAccounts: financeMailAccounts,
     authorize: (context) =>
       loadFinanceAuthorization({
         db: dependencies.db,
@@ -1936,7 +1950,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     dispatchNativePush() {
       return nativePushRuntime.run();
     },
+    runFinanceMailScans() {
+      return financeMailScanRuntime.run();
+    },
     quiesceTextingRecovery() {
+      financeMailScanRuntime.quiesce();
       nativePushRuntime.quiesce();
       financeNotificationRuntime.quiesce();
       textingRecoveryRuntime.quiesce();

@@ -26,6 +26,9 @@ import { type MailHostLookup, resolveMailServerEndpoint } from "./mail-server.js
 import type {
   ICloudConnector,
   ICloudCredentials,
+  ImapScanCursor,
+  MailScanPage,
+  MailSearchHeader,
   MailSearchMessage,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
@@ -116,6 +119,12 @@ const MAX_CALDAV_SYNC_PAGES = 10;
 const MAX_CALDAV_SYNC_RESOURCES = 500;
 const MAX_CALDAV_MULTIGET_RESOURCES = 100;
 const MAX_CALDAV_SYNC_TOKEN_LENGTH = 8_192;
+/** Sender domains in one IMAP search; each extra domain nests one more OR. */
+const IMAP_SCAN_DOMAINS_PER_SEARCH = 15;
+/** A statement or alert body larger than this is skipped rather than opened. */
+const IMAP_SCAN_SOURCE_BYTES = 1_024 * 1_024;
+/** The UIDs one look keeps per folder, newest first. */
+const IMAP_SCAN_UIDS_PER_FOLDER = 2_000;
 
 export function createICloudConnector(options: ICloudConnectorOptions = {}): ICloudConnector {
   /* v8 ignore start -- default factories are exercised only against Apple's live services */
@@ -582,9 +591,12 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       }
     },
 
-    /* v8 ignore start -- IMAP projection edge variants are covered by live provider compatibility tests */
-    /** Searches the inbox and archive by subject and date, then reads each match's text. */
-    async searchMail(credentials, query, operation) {
+    /**
+     * One page of a look through Mail. Searches the inbox and archive since `since` by subject
+     * and, a few domains at a time, by sender; reads each match's envelope; and opens a body only
+     * when `open` accepts its sender. The connection is always closed.
+     */
+    async scanMailPage(credentials, query, operation): Promise<MailScanPage<ImapScanCursor>> {
       throwIfProviderOperationCancelled(operation);
       const client = imapFactory(credentials);
       const close = () => {
@@ -600,72 +612,156 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
       try {
         await client.connect();
         throwIfProviderOperationCancelled(operation);
-        const listed = await client.list();
-        const searched = listed.filter(
+        const folders = (await client.list()).filter(
           (mailbox) =>
             !mailbox.flags.has("\\Noselect") &&
             (mailbox.path.toUpperCase() === "INBOX" || mailbox.specialUse === "\\Archive"),
         );
-        const found: Array<MailSearchMessage & { order: number }> = [];
-        for (const mailbox of searched) {
+        const searches: SearchObject[] = [
+          { since: query.since, or: query.subjects.map((subject) => ({ subject })) },
+        ];
+        for (
+          let offset = 0;
+          offset < query.senderDomains.length;
+          offset += IMAP_SCAN_DOMAINS_PER_SEARCH
+        ) {
+          const domains = query.senderDomains.slice(offset, offset + IMAP_SCAN_DOMAINS_PER_SEARCH);
+          const [only] = domains;
+          searches.push(
+            domains.length === 1 && only
+              ? { since: query.since, from: only }
+              : { since: query.since, or: domains.map((from) => ({ from })) },
+          );
+        }
+        // Every folder is searched each page, so the total stays honest as mail arrives.
+        const matches: Array<{ path: string; validity: string; uids: number[] }> = [];
+        for (const folder of folders) {
           throwIfProviderOperationCancelled(operation);
-          const lock = await client.getMailboxLock(mailbox.path);
+          const lock = await client.getMailboxLock(folder.path);
           try {
             const validity = client.mailbox ? String(client.mailbox.uidValidity) : "0";
-            const [only] = query.subjects;
-            const criteria: SearchObject =
-              query.subjects.length === 1 && only
-                ? { since: query.since, subject: only }
-                : { since: query.since, or: query.subjects.map((subject) => ({ subject })) };
-            const uids = (await client.search?.(criteria, { uid: true })) || [];
-            const newest = [...uids].sort((a, b) => b - a).slice(0, query.limit);
-            if (!newest.length) continue;
-            for await (const message of client.fetch(
-              newest.join(","),
-              {
-                envelope: true,
-                internalDate: true,
-                source: { maxLength: MAX_MAIL_SOURCE_BYTES + 1 },
-                threadId: true,
-                uid: true,
-              },
-              { uid: true },
-            )) {
+            const matched = new Set<number>();
+            for (const criteria of searches) {
               throwIfProviderOperationCancelled(operation);
-              if (!message.source || message.source.length > MAX_MAIL_SOURCE_BYTES) continue;
-              const parsed = await simpleParser(message.source, { skipImageLinks: true });
-              const sender = message.envelope?.from?.[0];
-              const date = message.internalDate ? new Date(message.internalDate) : new Date(0);
-              const id = `${mailbox.path}:${validity}:${message.uid}`;
-              found.push({
-                remoteMessageId: id,
-                remoteThreadId: message.threadId ?? id,
-                from: sender
-                  ? sender.name
-                    ? `${sender.name} <${sender.address ?? ""}>`
-                    : (sender.address ?? "")
-                  : "",
-                subject: message.envelope?.subject ?? parsed.subject ?? "",
-                receivedAt: date.toISOString(),
-                text: (parsed.text || (typeof parsed.html === "string" ? parsed.html : "")).slice(
-                  0,
-                  MAIL_SEARCH_TEXT_LIMIT,
-                ),
-                authenticationResults: rawHeaderValues(
-                  parsed.headerLines,
-                  "authentication-results",
-                ),
-                order: date.getTime(),
-              });
+              for (const uid of (await client.search?.(criteria, { uid: true })) || [])
+                matched.add(uid);
             }
+            matches.push({
+              path: folder.path,
+              validity,
+              uids: [...matched].sort((a, b) => b - a).slice(0, IMAP_SCAN_UIDS_PER_FOLDER),
+            });
           } finally {
             lock.release();
           }
         }
-        return found
-          .sort((a, b) => b.order - a.order)
-          .slice(0, query.limit)
-          .map(({ order: _order, ...message }) => message);
+        const total = matches.reduce((sum, folder) => sum + folder.uids.length, 0);
+        const cursor = query.cursor;
+        for (let index = cursor?.folder ?? 0; index < matches.length; index += 1) {
+          const folder = matches[index];
+          if (!folder) break;
+          // Resume below the cursor's UID only in the same folder with the same UIDVALIDITY.
+          const resume =
+            cursor &&
+            cursor.folder === index &&
+            cursor.path === folder.path &&
+            cursor.uidValidity === folder.validity
+              ? cursor.below
+              : null;
+          const remaining = folder.uids.filter((uid) => resume === null || uid < resume);
+          const page = remaining.slice(0, Math.max(1, query.pageSize));
+          if (!page.length) continue;
+          throwIfProviderOperationCancelled(operation);
+          const lock = await client.getMailboxLock(folder.path);
+          try {
+            const validity = client.mailbox ? String(client.mailbox.uidValidity) : "0";
+            // The folder was renumbered since the search: start it again under its new UIDVALIDITY.
+            // The cursor changes, so the caller reads this as progress rather than a stall.
+            if (validity !== folder.validity)
+              return {
+                examined: 0,
+                total,
+                opened: [],
+                cursor: { folder: index, path: folder.path, uidValidity: validity, below: null },
+              };
+            const headers: Array<MailSearchHeader & { uid: number }> = [];
+            for await (const message of client.fetch(
+              page.join(","),
+              { envelope: true, internalDate: true, threadId: true, uid: true },
+              { uid: true },
+            )) {
+              throwIfProviderOperationCancelled(operation);
+              const sender = message.envelope?.from?.[0];
+              const id = `${folder.path}:${validity}:${message.uid}`;
+              headers.push({
+                uid: message.uid,
+                remoteMessageId: id,
+                remoteThreadId: message.threadId ?? id,
+                // The envelope's own address only: a display name can carry a look-alike address.
+                from: sender?.address ?? "",
+                subject: message.envelope?.subject ?? "",
+                receivedAt: (message.internalDate
+                  ? new Date(message.internalDate)
+                  : new Date(0)
+                ).toISOString(),
+              });
+            }
+            const wanted = headers
+              .filter((header) => query.open(header))
+              .sort((a, b) => b.uid - a.uid)
+              .slice(0, Math.max(0, query.maxBodies));
+            const opened: MailSearchMessage[] = [];
+            if (wanted.length) {
+              const byUid = new Map(wanted.map((header) => [header.uid, header]));
+              for await (const message of client.fetch(
+                wanted.map((header) => header.uid).join(","),
+                { source: { maxLength: IMAP_SCAN_SOURCE_BYTES + 1 }, uid: true },
+                { uid: true },
+              )) {
+                throwIfProviderOperationCancelled(operation);
+                const header = byUid.get(message.uid);
+                if (!header || !message.source || message.source.length > IMAP_SCAN_SOURCE_BYTES)
+                  continue;
+                const parsed = await simpleParser(message.source, { skipImageLinks: true });
+                const { uid: _uid, ...rest } = header;
+                opened.push({
+                  ...rest,
+                  text: (parsed.text || (typeof parsed.html === "string" ? parsed.html : "")).slice(
+                    0,
+                    MAIL_SEARCH_TEXT_LIMIT,
+                  ),
+                  authenticationResults: rawHeaderValues(
+                    parsed.headerLines,
+                    "authentication-results",
+                  ),
+                });
+              }
+            }
+            const nextFolder = matches.findIndex(
+              (later, at) => at > index && later.uids.length > 0,
+            );
+            const next: ImapScanCursor | null =
+              remaining.length > page.length
+                ? {
+                    folder: index,
+                    path: folder.path,
+                    uidValidity: folder.validity,
+                    below: Math.min(...page),
+                  }
+                : nextFolder >= 0
+                  ? {
+                      folder: nextFolder,
+                      path: matches[nextFolder]?.path ?? "",
+                      uidValidity: matches[nextFolder]?.validity ?? "",
+                      below: null,
+                    }
+                  : null;
+            return { examined: page.length, total, opened, cursor: next };
+          } finally {
+            lock.release();
+          }
+        }
+        return { examined: 0, total, opened: [], cursor: null };
       } catch (error) {
         if (operation?.signal?.aborted) throw operation.signal.reason;
         throw providerError("mail", error);
@@ -674,6 +770,8 @@ export function createICloudConnector(options: ICloudConnectorOptions = {}): ICl
         close();
       }
     },
+
+    /* v8 ignore start -- IMAP projection edge variants are covered by live provider compatibility tests */
     async syncMail(credentials, _syncToken, operation) {
       throwIfProviderOperationCancelled(operation);
       const client = await imapClient(credentials);

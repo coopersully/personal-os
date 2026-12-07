@@ -149,7 +149,25 @@ it("reads, scans and answers accounts found in Mail through validated endpoints"
     mailAccountId: "00000000-0000-4000-8000-000000000022",
     answer: null,
   };
-  const accounts = { mailConnected: true, finds: [find] };
+  const scan = {
+    id: "00000000-0000-4000-8000-000000000023",
+    state: "running",
+    startedAt: "2026-12-07T12:00:00.000Z",
+    finishedAt: null,
+    found: 1,
+    mailboxes: [
+      {
+        mailAccountId: find.mailAccountId,
+        provider: "google",
+        address: "me@gmail.com",
+        state: "running",
+        examined: 340,
+        total: 1_200,
+        failure: null,
+      },
+    ],
+  };
+  const accounts = { mailConnected: true, finds: [find], scan };
   const request = vi
     .fn()
     .mockResolvedValueOnce(accounts)
@@ -169,7 +187,7 @@ it("reads, scans and answers accounts found in Mail through validated endpoints"
       { method: "POST", body: JSON.stringify({ revision: 1, answer: "closed" }) },
     ],
   ]);
-  request.mockResolvedValue({ mailConnected: true, finds: [{ ...find, text: "message" }] });
+  request.mockResolvedValue({ mailConnected: true, finds: [{ ...find, text: "message" }], scan });
   await expect(api.getFinanceMailAccounts()).rejects.toThrow();
   await expect(
     api.answerFinanceMailAccount(find.id, { revision: 1, answer: "maybe" } as never),

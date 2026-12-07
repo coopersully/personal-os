@@ -16,11 +16,13 @@ import {
 } from "./mail-attachments.js";
 import type {
   CredentialResult,
+  GmailScanPageQuery,
   GoogleAuthorizationService,
   GoogleConnector,
   GoogleCredentials,
+  MailScanPage,
+  MailSearchHeader,
   MailSearchMessage,
-  MailSearchQuery,
   MailSyncResult,
   NormalizedRemoteEvent,
   NormalizedRemoteMailThread,
@@ -218,6 +220,8 @@ type GoogleConnectorOptions = {
 const MAX_GMAIL_HISTORY_PAGES = 10;
 const MAX_GMAIL_FULL_SYNC_PAGES = 10;
 const MAX_GMAIL_SYNC_THREADS = 100;
+/** Gmail reads a look through Mail makes at once; keeps one page well inside the per-user quota. */
+const GMAIL_SCAN_CONCURRENCY = 5;
 const MAX_GMAIL_BATCH_THREADS = 25;
 const GMAIL_BATCH_COOLDOWN_MS = 65_000;
 const GMAIL_CURSOR_PREFIX = "nohmi:gmail-sync:v1:";
@@ -432,49 +436,145 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
     };
   }
 
-  const gmailSearchListSchema = z.object({
-    messages: z.array(z.object({ id: z.string(), threadId: z.string() })).default([]),
-  });
   const gmailSearchMessageSchema = gmailMessageSchema.extend({ threadId: z.string() });
-  /** Runs a Gmail search and reads each message's text, newest first. Nothing is stored. */
-  async function searchMail(
+  const gmailScanListSchema = z.object({
+    messages: z.array(z.object({ id: z.string(), threadId: z.string() })).default([]),
+    nextPageToken: z.string().max(1_024).optional(),
+    resultSizeEstimate: z.number().int().nonnegative().optional(),
+  });
+  const gmailMetadataSchema = z.object({
+    id: z.string(),
+    threadId: z.string(),
+    internalDate: z.string().optional(),
+    payload: z
+      .object({ headers: z.array(z.object({ name: z.string(), value: z.string() })).default([]) })
+      .default({ headers: [] }),
+  });
+
+  /**
+   * Reads one message for a look through Mail: `metadata` reads only From, Subject, Date and
+   * Authentication-Results;
+   * `full` reads the body. A message deleted since the list is skipped.
+   */
+  async function readScanMessage(
     credentials: GoogleCredentials,
-    query: MailSearchQuery,
+    id: string,
+    format: "metadata" | "full",
     operation?: ProviderOperationOptions,
-  ): Promise<CredentialResult<MailSearchMessage[]>> {
+  ) {
+    const url = new URL(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}`,
+    );
+    url.searchParams.set("format", format);
+    if (format === "metadata")
+      for (const header of ["From", "Subject", "Date", "Authentication-Results"])
+        url.searchParams.append("metadataHeaders", header);
+    const result = await authenticatedRequest(credentials, url.toString(), {}, operation);
+    if (result.response.status === 404) {
+      await result.response.body?.cancel().catch(() => undefined);
+      return { credentials: result.credentials, value: null };
+    }
+    return { credentials: result.credentials, value: await parseResponse(result.response) };
+  }
+
+  /** Runs `read` over `items` a few at a time, keeping the newest credentials any of them saw. */
+  async function bounded<T, R>(
+    credentials: GoogleCredentials,
+    items: readonly T[],
+    read: (credentials: GoogleCredentials, item: T) => Promise<CredentialResult<R>>,
+    operation?: ProviderOperationOptions,
+  ): Promise<CredentialResult<R[]>> {
+    let current = credentials;
+    const values: R[] = [];
+    for (let offset = 0; offset < items.length; offset += GMAIL_SCAN_CONCURRENCY) {
+      throwIfProviderOperationCancelled(operation);
+      // Refresh once before the batch so its requests don't each refresh the same token.
+      current = await validCredentials(current, operation);
+      const batch = await Promise.all(
+        items.slice(offset, offset + GMAIL_SCAN_CONCURRENCY).map((item) => read(current, item)),
+      );
+      for (const result of batch) {
+        values.push(result.value);
+        if (
+          new Date(result.credentials.expiresAt).getTime() > new Date(current.expiresAt).getTime()
+        )
+          current = result.credentials;
+      }
+    }
+    return { credentials: current, value: values };
+  }
+
+  /**
+   * One page of a look through Mail. Lists matches, reads each one's sender and subject
+   * (`format=metadata`), and opens a body only for a sender `open` accepts. Nothing is stored.
+   */
+  async function scanMailPage(
+    credentials: GoogleCredentials,
+    query: GmailScanPageQuery,
+    operation?: ProviderOperationOptions,
+  ): Promise<CredentialResult<MailScanPage<string>>> {
     throwIfProviderOperationCancelled(operation);
     const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
     url.searchParams.set("q", query.gmailQuery);
-    url.searchParams.set("maxResults", String(Math.min(query.limit, 100)));
+    url.searchParams.set("maxResults", String(Math.max(1, Math.min(query.pageSize, 100))));
+    if (query.pageToken) url.searchParams.set("pageToken", query.pageToken);
     const listed = await authenticatedRequest(credentials, url.toString(), {}, operation);
-    let current = listed.credentials;
-    const page = gmailSearchListSchema.parse(await parseResponse(listed.response));
-    const messages: MailSearchMessage[] = [];
-    for (const { id } of page.messages.slice(0, query.limit)) {
-      throwIfProviderOperationCancelled(operation);
-      const result = await authenticatedRequest(
-        current,
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`,
-        {},
-        operation,
-      );
-      current = result.credentials;
-      if (result.response.status === 404) {
-        await result.response.body?.cancel().catch(() => undefined);
-        continue;
-      }
-      const message = gmailSearchMessageSchema.parse(await parseResponse(result.response));
-      messages.push({
-        remoteMessageId: message.id,
-        remoteThreadId: message.threadId,
-        from: gmailHeader(message, "from"),
-        subject: gmailHeader(message, "subject"),
-        receivedAt: new Date(Number(message.internalDate ?? 0)).toISOString(),
-        text: gmailBodies(message.payload).bodyText.slice(0, MAIL_SEARCH_TEXT_LIMIT),
-        authenticationResults: gmailHeaders(message, "authentication-results"),
-      });
-    }
-    return { credentials: current, value: messages };
+    const page = gmailScanListSchema.parse(await parseResponse(listed.response));
+    const ids = page.messages.slice(0, Math.max(1, Math.min(query.pageSize, 100)));
+    const headers = await bounded(
+      listed.credentials,
+      ids,
+      async (current, { id }) => {
+        const result = await readScanMessage(current, id, "metadata", operation);
+        if (!result.value) return { credentials: result.credentials, value: null };
+        const message = gmailMetadataSchema.parse(result.value);
+        const header = (name: string) =>
+          message.payload.headers.find((row) => row.name.toLowerCase() === name)?.value ?? "";
+        const value: MailSearchHeader = {
+          remoteMessageId: message.id,
+          remoteThreadId: message.threadId,
+          from: header("from"),
+          subject: header("subject"),
+          receivedAt: new Date(Number(message.internalDate ?? 0)).toISOString(),
+          authenticationResults: message.payload.headers
+            .filter((row) => row.name.toLowerCase() === "authentication-results")
+            .slice(0, 20)
+            .map((row) => row.value.slice(0, 4_096)),
+        };
+        return { credentials: result.credentials, value };
+      },
+      operation,
+    );
+    const wanted = headers.value
+      .filter((header): header is MailSearchHeader => header !== null && query.open(header))
+      .slice(0, Math.max(0, query.maxBodies));
+    const bodies = await bounded(
+      headers.credentials,
+      wanted,
+      async (current, header) => {
+        const result = await readScanMessage(current, header.remoteMessageId, "full", operation);
+        if (!result.value) return { credentials: result.credentials, value: null };
+        const message = gmailSearchMessageSchema.parse(result.value);
+        return {
+          credentials: result.credentials,
+          value: {
+            ...header,
+            text: gmailBodies(message.payload).bodyText.slice(0, MAIL_SEARCH_TEXT_LIMIT),
+            authenticationResults: gmailHeaders(message, "authentication-results"),
+          } satisfies MailSearchMessage,
+        };
+      },
+      operation,
+    );
+    return {
+      credentials: bodies.credentials,
+      value: {
+        examined: ids.length,
+        total: page.resultSizeEstimate ?? null,
+        opened: bodies.value.filter((message): message is MailSearchMessage => message !== null),
+        cursor: page.nextPageToken ?? null,
+      },
+    };
   }
 
   async function fetchMailThread(
@@ -925,7 +1025,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       };
     },
 
-    searchMail,
+    scanMailPage,
     async syncMail(credentials, syncToken, operation) {
       throwIfProviderOperationCancelled(operation);
       let pending: GmailSyncCursor | undefined;

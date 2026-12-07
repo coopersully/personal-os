@@ -7,8 +7,9 @@ import type {
   ICloudCredentials,
   ImapConnector,
   ImapCredentials,
-  MailSearchMessage,
-  MailSearchQuery,
+  ImapScanCursor,
+  MailScanPage,
+  MailSearchHeader,
   MailSyncResult,
   NormalizedRemoteEvent,
   ProviderOperationOptions,
@@ -223,18 +224,45 @@ export type ConnectedEventGateway = {
   ) => Promise<NormalizedRemoteEvent>;
 };
 
-/** One connected mailbox's search results, or why it couldn't be searched. */
-export type MailSearchByAccount = {
+/** A connected mailbox a look through Mail can search. */
+export type ScannableMailbox = {
   mailAccountId: string;
-  /** Whose Authentication-Results stamp the messages carry. */
   provider: "google" | "icloud";
-  messages: MailSearchMessage[];
-  failed: boolean;
+  address: string;
 };
 
+/** One page of a look through one mailbox; both providers' cursors are opaque to the caller. */
+export type MailboxScanRequest = {
+  since: Date;
+  gmailQuery: string;
+  subjects: readonly string[];
+  senderDomains: readonly string[];
+  cursor: string | ImapScanCursor | null;
+  pageSize: number;
+  maxBodies: number;
+  open: (header: MailSearchHeader) => boolean;
+};
+
+/**
+ * What one page did. A failure carries only who can recover it: `reconnect` needs the person,
+ * `retry` may succeed later (after `retryAfterMs` when the provider said so), `unavailable` won't.
+ */
+export type MailboxScanOutcome =
+  | { ok: true; page: MailScanPage<string | ImapScanCursor> }
+  | { ok: false; recovery: "reconnect" | "retry" | "unavailable"; retryAfterMs: number | null };
+
+/** The time one page of a look through Mail may take, inside the scheduler's lease. */
+export const MAILBOX_SCAN_PAGE_TIMEOUT_MS = 45_000;
+
 export type ConnectedMailGateway = {
-  /** Searches every connected mailbox once; a mailbox that fails is reported, not thrown. */
-  searchConnectedMail?: (userId: string, query: MailSearchQuery) => Promise<MailSearchByAccount[]>;
+  /** The person's connected mailboxes a look through Mail can search. */
+  listScannableMailboxes?: (userId: string) => Promise<ScannableMailbox[]>;
+  /** Reads one bounded page of one mailbox; a provider failure is classified, never thrown. */
+  scanMailboxPage?: (
+    userId: string,
+    mailAccountId: string,
+    request: MailboxScanRequest,
+  ) => Promise<MailboxScanOutcome>;
   readOriginalBodies?: (
     userId: string,
     accountId: string,
@@ -727,9 +755,14 @@ export function createConnectorService({
   };
 
   const mailGateway: ConnectedMailGateway = {
-    async searchConnectedMail(userId, query) {
-      const accounts = await db
-        .select()
+    async listScannableMailboxes(userId) {
+      const rows = await db
+        .select({
+          id: calendarAccounts.id,
+          provider: calendarAccounts.provider,
+          email: calendarAccounts.email,
+          encrypted: sql<boolean>`${calendarAccounts.encryptedCredentials} IS NOT NULL`,
+        })
         .from(calendarAccounts)
         .where(
           and(
@@ -737,71 +770,105 @@ export function createConnectorService({
             eq(calendarAccounts.mailEnabled, true),
             ne(calendarAccounts.provider, "local"),
           ),
-        );
-      const results: MailSearchByAccount[] = [];
-      for (const row of accounts) {
-        if (!row.encryptedCredentials) continue;
-        const account = { ...row, encryptedCredentials: row.encryptedCredentials };
-        const timeout = 45_000;
-        const operation = {
-          signal: AbortSignal.timeout(timeout),
-          deadlineMs: Date.now() + timeout,
-        };
-        try {
-          if (account.provider === "icloud") {
-            if (!icloud.searchMail) continue;
-            results.push({
-              mailAccountId: account.id,
-              provider: "icloud",
-              messages: await icloud.searchMail(
-                credentials<ICloudCredentials>(account),
-                query,
-                operation,
-              ),
-              failed: false,
-            });
-            continue;
-          }
-          // Generic IMAP has no search here, and no stamp nohmi could trust if it did.
-          if (account.provider !== "google" || !google.searchMail) continue;
-          const result = await google.searchMail(
-            credentials<GoogleCredentials>(account),
-            query,
-            operation,
-          );
-          await saveGoogleCredentials(account.id, result.credentials, true);
-          results.push({
-            mailAccountId: account.id,
-            provider: "google",
-            messages: result.value,
-            failed: false,
-          });
-        } catch (error) {
-          const failure = classifyConnectorSyncFailure(
-            error,
-            account.provider === "icloud" ? "icloud" : "google",
-          );
-          log?.({
-            event: "mail_search_failed",
-            accountId: account.id,
-            category: failure.category,
-            disposition: failure.recovery,
-            durationMs: 0,
-            method: "CONNECTOR",
-            path: "/internal/connectors/mail/search",
-            provider: account.provider === "icloud" ? "icloud" : "google",
-            requestId: randomUUID(),
-            status: 503,
-          });
-          results.push({
-            mailAccountId: account.id,
-            provider: account.provider === "icloud" ? "icloud" : "google",
-            messages: [],
-            failed: true,
-          });
+        )
+        .orderBy(asc(calendarAccounts.createdAt), asc(calendarAccounts.id));
+      return rows.flatMap((row) =>
+        row.encrypted && (row.provider === "google" || row.provider === "icloud")
+          ? [
+              {
+                mailAccountId: row.id,
+                provider: row.provider,
+                address: (row.email ?? "").slice(0, 320),
+              },
+            ]
+          : [],
+      );
+    },
+    async scanMailboxPage(userId, mailAccountId, request) {
+      const [row] = await db
+        .select()
+        .from(calendarAccounts)
+        .where(
+          and(
+            eq(calendarAccounts.id, mailAccountId),
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.mailEnabled, true),
+          ),
+        )
+        .limit(1);
+      // A mailbox disconnected or switched off since the look began can't be read any more.
+      if (!row?.encryptedCredentials || (row.provider !== "google" && row.provider !== "icloud"))
+        return { ok: false, recovery: "unavailable", retryAfterMs: null };
+      const account = { ...row, encryptedCredentials: row.encryptedCredentials };
+      const provider = account.provider === "icloud" ? "icloud" : "google";
+      const operation: ProviderOperationOptions = {
+        signal: AbortSignal.timeout(MAILBOX_SCAN_PAGE_TIMEOUT_MS),
+        deadlineMs: Date.now() + MAILBOX_SCAN_PAGE_TIMEOUT_MS,
+        // A refresh is saved before the next request uses it, even when a later read fails.
+        persistGoogleCredentials: (value) => saveGoogleCredentials(account.id, value, true),
+      };
+      const startedAt = Date.now();
+      try {
+        if (provider === "icloud") {
+          if (!icloud.scanMailPage)
+            return { ok: false, recovery: "unavailable", retryAfterMs: null };
+          const cursor = typeof request.cursor === "string" ? null : request.cursor;
+          return {
+            ok: true,
+            page: await icloud.scanMailPage(
+              credentials<ICloudCredentials>(account),
+              {
+                since: request.since,
+                subjects: request.subjects,
+                senderDomains: request.senderDomains,
+                cursor,
+                pageSize: request.pageSize,
+                maxBodies: request.maxBodies,
+                open: request.open,
+              },
+              operation,
+            ),
+          };
         }
+        if (!google.scanMailPage) return { ok: false, recovery: "unavailable", retryAfterMs: null };
+        const result = await google.scanMailPage(
+          credentials<GoogleCredentials>(account),
+          {
+            gmailQuery: request.gmailQuery,
+            pageToken: typeof request.cursor === "string" ? request.cursor : null,
+            pageSize: request.pageSize,
+            maxBodies: request.maxBodies,
+            open: request.open,
+          },
+          operation,
+        );
+        await saveGoogleCredentials(account.id, result.credentials, true);
+        return { ok: true, page: result.value };
+      } catch (error) {
+        const failure = classifyConnectorSyncFailure(error, provider);
+        log?.({
+          event: "mail_search_failed",
+          accountId: account.id,
+          category: failure.category,
+          disposition: failure.recovery,
+          durationMs: Date.now() - startedAt,
+          method: "CONNECTOR",
+          path: "/internal/connectors/mail/scan",
+          provider,
+          requestId: randomUUID(),
+          status: 503,
+        });
+        return {
+          ok: false,
+          recovery:
+            failure.recovery === "reconnect"
+              ? "reconnect"
+              : failure.recovery === "operator"
+                ? "unavailable"
+                : "retry",
+          retryAfterMs: failure.retryAfterMs ?? null,
+        };
       }
-      return results;
     },
     async readOriginalBodies(userId, accountId, remoteThreadId) {
       const account = await getAccount(userId, accountId);

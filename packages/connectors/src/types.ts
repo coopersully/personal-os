@@ -203,7 +203,7 @@ export type SyncResult = CredentialResult<{
   reset: boolean;
 }>;
 
-/** One email a provider search returned, with its text. Callers read it and keep nothing. */
+/** One email a look through Mail opened, with its text. Callers read it and keep nothing. */
 export type MailSearchMessage = {
   remoteMessageId: string;
   remoteThreadId: string;
@@ -215,15 +215,64 @@ export type MailSearchMessage = {
   authenticationResults: string[];
 };
 
+/** Who sent one email, its subject and when, read without its body. */
+export type MailSearchHeader = {
+  remoteMessageId: string;
+  remoteThreadId: string;
+  from: string;
+  subject: string;
+  receivedAt: string;
+  /**
+   * Raw Authentication-Results values, topmost first, when the provider returns them with the
+   * header (Gmail does; IMAP reads them only with the body).
+   */
+  authenticationResults?: string[];
+};
+
 /**
- * A bounded provider search: Gmail runs `gmailQuery`; IMAP searches the inbox and archive for
- * messages since `since` whose subject contains any of `subjects`. Newest first, at most `limit`.
+ * One bounded page of a look through a mailbox. Every match's sender and subject are read; a
+ * body is opened only when `open` accepts its header, and at most `maxBodies` are opened.
  */
-export type MailSearchQuery = {
+export type MailScanPageQuery = {
+  pageSize: number;
+  maxBodies: number;
+  open: (header: MailSearchHeader) => boolean;
+};
+
+export type GmailScanPageQuery = MailScanPageQuery & {
   gmailQuery: string;
+  /** Gmail's opaque page token; `null` starts from the newest match. */
+  pageToken: string | null;
+};
+
+/**
+ * Where an IMAP look got to: the folder (by its position among the searched folders) and the UID
+ * below which it continues. A changed UIDVALIDITY restarts that folder.
+ */
+export type ImapScanCursor = {
+  folder: number;
+  path: string;
+  uidValidity: string;
+  below: number | null;
+};
+
+export type ImapScanPageQuery = MailScanPageQuery & {
   since: Date;
   subjects: readonly string[];
-  limit: number;
+  /** Domains searched by sender, a few at a time, alongside the subjects. */
+  senderDomains: readonly string[];
+  cursor: ImapScanCursor | null;
+};
+
+export type MailScanPage<Cursor> = {
+  /** Headers read on this page. */
+  examined: number;
+  /** About how many messages match in all; `null` when the provider can't say. */
+  total: number | null;
+  /** The bodies opened on this page, from senders `open` accepted. */
+  opened: MailSearchMessage[];
+  /** Where the next page starts; `null` when nothing is left. */
+  cursor: Cursor | null;
 };
 
 export type MailSyncResult = CredentialResult<{
@@ -325,11 +374,11 @@ export type GoogleConnector = {
     remoteThreadId: string,
     operation?: ProviderOperationOptions,
   ) => Promise<CredentialResult<NormalizedRemoteMailThread | null>>;
-  searchMail?: (
+  scanMailPage?: (
     credentials: GoogleCredentials,
-    query: MailSearchQuery,
+    query: GmailScanPageQuery,
     operation?: ProviderOperationOptions,
-  ) => Promise<CredentialResult<MailSearchMessage[]>>;
+  ) => Promise<CredentialResult<MailScanPage<string>>>;
   getMailThreadState?: (
     credentials: GoogleCredentials,
     remoteThreadId: string,
@@ -394,11 +443,11 @@ export type GoogleConnector = {
 };
 
 export type ICloudConnector = {
-  searchMail?: (
+  scanMailPage?: (
     credentials: ICloudCredentials,
-    query: MailSearchQuery,
+    query: ImapScanPageQuery,
     operation?: ProviderOperationOptions,
-  ) => Promise<MailSearchMessage[]>;
+  ) => Promise<MailScanPage<ImapScanCursor>>;
   readMailHtml?: (
     credentials: ICloudCredentials,
     messageId: string,

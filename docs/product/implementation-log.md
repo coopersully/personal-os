@@ -1,5 +1,20 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
+
+- Finance setup's Missed accounts page no longer searches Mail inside the request. Migration
+  `0182_finance_mail_scan_runs` adds a durable, leased look per person with per-mailbox progress
+  and resume cursors; the API scheduler works it every 30 seconds and a crashed pass resumes
+  when its lease expires. A failed mailbox doesn't fail the others.
+- Gmail reads only From, Subject and Date for each match and opens a body only from a known
+  bank's domain; iCloud also searches by sender domain and reads envelopes first. Each mailbox
+  stops at 2,000 headers or 300 bodies over the last year. The known list gains reviewed large
+  US credit unions, and a person's own Plaid-linked banks count for them by their website's
+  domain. Forwarded statements still aren't read.
+- iPhone shows per-mailbox progress, finds as they arrive and one Sonner error per failed
+  mailbox, and lets setup continue while the look runs. Verified with unit, connector and
+  PostgreSQL integration tests only; not observed against real Gmail or iCloud.
+
 ## 2026-12-07 — Budget rollover settings (NOH-256, not merged)
 
 - Finance preferences gain rollover settings: flexible lines reset and goal lines and set-asides

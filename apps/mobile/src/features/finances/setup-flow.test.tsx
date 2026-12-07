@@ -10,12 +10,13 @@ import type {
 } from "@personal-os/domain";
 import { workspacePreferenceSchemas } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { chargeGroups } from "./setup-add-bill";
 import { budgetRuleRows } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
+import { mailScanPollMs } from "./setup-mail-accounts";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -1620,6 +1621,199 @@ it("keeps a find whose answer wasn't confirmed and re-reads after a conflict", a
   );
   await waitFor(() => expect(h.api.getFinanceMailAccounts.mock.calls.length).toBe(reads + 1));
   expectNoInlineResult();
+});
+
+const mailbox = (
+  n: number,
+  provider: "google" | "icloud",
+  overrides: Record<string, unknown> = {},
+) => ({
+  mailAccountId: id(n),
+  provider,
+  address: provider === "google" ? "me@gmail.com" : "me@icloud.com",
+  state: "running",
+  examined: 0,
+  total: null,
+  failure: null,
+  ...overrides,
+});
+const look = (state: string, mailboxes: unknown[], found = 0) => ({
+  id: id(95),
+  state,
+  startedAt: "2026-12-07T12:00:00.000Z",
+  finishedAt: state === "done" || state === "failed" ? "2026-12-07T12:05:00.000Z" : null,
+  found,
+  mailboxes,
+});
+
+/** Holds the page's progress reads so a test runs each one when it chooses. */
+function heldPolls() {
+  const polls: Array<() => void> = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+    callback: () => void,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    if (ms === mailScanPollMs) {
+      polls.push(callback);
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }
+    return realSetTimeout(callback, ms, ...rest);
+  }) as typeof setTimeout);
+  return {
+    polls,
+    async poll() {
+      await waitFor(() => expect(polls.length).toBeGreaterThan(0));
+      await act(async () => polls.shift()?.());
+    },
+    restore: () => spy.mockRestore(),
+  };
+}
+
+it("shows a running look's progress, adds finds as they arrive and names a failed mailbox once", async () => {
+  const held = heldPolls();
+  try {
+    const card = mailFind(80);
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [
+        mailbox(90, "google", { state: "queued" }),
+        mailbox(91, "icloud", { examined: 340, total: 1_200 }),
+      ]),
+    });
+    mount();
+    await screen.findByText("Looked through 340 of about 1,200 emails in iCloud Mail");
+    screen.getByText("Looking in Mail…");
+    screen.getByText("Starting on Gmail…");
+    screen.getByText("You can continue while nohmi looks. Anything it finds waits for you here.");
+    expect(button("Continue").disabled).toBe(false);
+
+    const failed = mailbox(90, "google", { state: "failed", failure: "reconnect", examined: 100 });
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [card],
+      scan: look("running", [failed, mailbox(91, "icloud", { examined: 700, total: 1_200 })], 1),
+    });
+    await held.poll();
+    await screen.findByText("Your Mail has 1 account that isn’t linked.");
+    screen.getByText("Chase ••9911");
+    screen.getByText("Looked through 700 of about 1,200 emails in iCloud Mail");
+    expect(screen.queryByText(/emails in Gmail/)).toBeNull();
+    expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail. Reconnect it in Settings.");
+
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [card],
+      scan: look(
+        "done",
+        [failed, mailbox(91, "icloud", { state: "done", examined: 1_180, total: 1_180 })],
+        1,
+      ),
+    });
+    await held.poll();
+    await screen.findByText("Leave one for now and nohmi asks again next time.");
+    expect(screen.queryByText(/Looked through/)).toBeNull();
+    expect(h.error).toHaveBeenCalledTimes(1);
+    // A finished look isn't read again.
+    await act(async () => {});
+    expect(held.polls).toHaveLength(0);
+    expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(1);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
+});
+
+it("tells a lone mailbox's failure once, not again when the whole look then fails", async () => {
+  const held = heldPolls();
+  try {
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [mailbox(90, "google")]),
+    });
+    mount();
+    await screen.findByText("Starting on Gmail…");
+    const failed = mailbox(90, "google", { state: "failed", failure: "reconnect" });
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", [failed]),
+    });
+    await held.poll();
+    await waitFor(() =>
+      expect(h.error).toHaveBeenCalledWith("Couldn’t look in Gmail. Reconnect it in Settings."),
+    );
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look("failed", [failed]),
+    });
+    await held.poll();
+    await screen.findByText("Look in Mail for accounts you haven’t linked?");
+    expect(h.error).toHaveBeenCalledTimes(1);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
+});
+
+it("lets setup continue while the look runs and offers Try again when every mailbox failed", async () => {
+  const held = heldPolls();
+  try {
+    const both = [mailbox(90, "google"), mailbox(91, "google", { address: "work@gmail.com" })];
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: null,
+    });
+    h.api.scanFinanceMailAccounts.mockResolvedValue({
+      mailConnected: true,
+      finds: [],
+      scan: look("running", both),
+    });
+    mount();
+    // Two of the same kind are told apart by address.
+    await screen.findByText("Starting on Gmail (me@gmail.com)…");
+    screen.getByText("Starting on Gmail (work@gmail.com)…");
+    // A missed read is tried again on the next tick.
+    h.api.getFinanceMailAccounts.mockRejectedValueOnce(new TypeError("Network request failed"));
+    await held.poll();
+    h.api.getFinanceMailAccounts.mockResolvedValueOnce({
+      mailConnected: true,
+      finds: [],
+      scan: look(
+        "failed",
+        both.map((row) => ({ ...row, state: "failed", failure: "unavailable" })),
+      ),
+    });
+    await held.poll();
+    await screen.findByText("Look in Mail for accounts you haven’t linked?");
+    expect(h.error).toHaveBeenCalledTimes(1);
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t look in Mail. Check the connection in Settings and try again.",
+    );
+    press("Try again");
+    await screen.findByText("Starting on Gmail (me@gmail.com)…");
+    press("Continue");
+    await screen.findByText("Draft");
+    expect(h.api.scanFinanceMailAccounts).toHaveBeenCalledTimes(2);
+    expectNoInlineResult();
+  } finally {
+    held.restore();
+  }
 });
 
 const withSetAside: FinanceSetupDraft = {

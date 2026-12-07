@@ -2002,11 +2002,16 @@ it("shows an inference's uncertainty and partial history, and retries history", 
   expect(await within(detail).findByText("Two weeks of calendar data")).toBeVisible();
   fireEvent.click(within(detail).getByRole("button", { name: "Show history" }));
   fireEvent.click(await within(detail).findByRole("button", { name: "Retry history" }));
-  expect(
-    await within(detail).findByText(
-      "Some revisions are unavailable because their sources are unavailable.",
-    ),
-  ).toBeVisible();
+  // Partial history stays usable and its notice is a Sonner toast with an explicit retry.
+  const notice = await expectToastOnly(
+    "Some revisions are unavailable because their sources are unavailable.",
+  );
+  const history = within(detail).getByRole("region", { name: "Revision history" });
+  expect(within(history).getByText("Revision 3")).toBeVisible();
+  const toastElement = notice.closest("[data-sonner-toast]") as HTMLElement;
+  fireEvent.click(within(toastElement).getByRole("button", { name: "Retry history" }));
+  await waitFor(() => expect(api.getKnowledgeHistory).toHaveBeenCalledTimes(3));
+  await expectToastOnly("Some revisions are unavailable because their sources are unavailable.");
 });
 
 it("starts a new download when memory changes between pages", async () => {

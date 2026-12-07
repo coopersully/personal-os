@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "sonner";
 import { api } from "@/api";
 import { QueryFeedback } from "@/components/async-state";
 import { ArchiveIcon, HistoryIcon, TrashIcon } from "@/components/icons";
@@ -383,15 +384,32 @@ function MemoryHistory({
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     retry: false,
   });
+  // Partial history keeps its revisions and pagination usable; a Sonner notice says what is
+  // missing and offers to read it again.
+  // Each completed read that is still partial shows the notice again.
+  const partialReadAt = history.data?.pages.some((page) => page.state !== "available")
+    ? history.dataUpdatedAt
+    : undefined;
+  const [noticeId] = useState(() => crypto.randomUUID());
+  const { finishToast } = actions;
+  const { refetch } = history;
+  useEffect(() => {
+    if (partialReadAt === undefined) {
+      toast.dismiss(noticeId);
+      return;
+    }
+    finishToast(noticeId, {
+      message: "Some revisions are unavailable because their sources are unavailable.",
+      tone: "info",
+      persistent: true,
+      action: { label: "Retry history", onClick: () => void refetch() },
+    });
+  }, [partialReadAt, noticeId, finishToast, refetch]);
+  useEffect(() => () => void toast.dismiss(noticeId), [noticeId]);
   return (
     <section aria-label="Revision history" className="flex flex-col items-start gap-2">
       <QueryFeedback query={history} title="Couldn’t load memory history." />
       {history.isPending ? <Spinner aria-label="Loading revision history" /> : null}
-      {history.data?.pages.some((page) => page.state !== "available") ? (
-        <p className="text-muted-foreground">
-          Some revisions are unavailable because their sources are unavailable.
-        </p>
-      ) : null}
       <ol className="flex w-full flex-col gap-2">
         {history.data?.pages
           .flatMap((page) => page.items)

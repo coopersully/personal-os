@@ -29,6 +29,8 @@ type Outcome = {
   tone?: "success" | "info" | "error";
   description?: string;
   persistent?: boolean;
+  /** An explicit follow-up, such as retrying a partial read. */
+  action?: { label: string; onClick: () => void };
 };
 type RunOptions<T> = {
   pending: string;
@@ -144,6 +146,7 @@ export function useMemoryActions(
         onAutoClose: onClose,
         onDismiss: onClose,
         description: outcome.description,
+        ...(outcome.action ? { action: outcome.action } : {}),
         duration: outcome.persistent ? Number.POSITIVE_INFINITY : 4000,
       });
     },

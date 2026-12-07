@@ -18292,8 +18292,8 @@ Answer the new-sender card for an address: allowed lets them into the inbox, blo
   "properties": {
     "address": {
       "type": "string",
-      "format": "email",
-      "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+      "maxLength": 320,
+      "pattern": "^[^@\\s]+@[^@\\s]+$"
     },
     "decision": {
       "anyOf": [

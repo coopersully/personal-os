@@ -14,4 +14,24 @@ describe("Today glance API client", () => {
     expect(init?.method ?? "GET").toBe("GET");
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-token");
   });
+
+  it("reads setup, changes the morning briefing and records setup steps", async () => {
+    const setup = {
+      morningBriefing: { enabled: true, minute: 450 },
+      status: "not_started",
+      agentOrderAskedAt: null,
+    };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(async () => Response.json(setup));
+    const api = createApiClient({ baseUrl: "https://example.test", token: "test-token", fetch });
+    expect(await api.getTodaySetup()).toEqual(setup);
+    await api.updateMorningBriefing({ enabled: false });
+    await api.recordTodaySetupStep("seen");
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method ?? "GET", init?.body])).toEqual([
+      ["https://example.test/v1/today/setup", "GET", undefined],
+      ["https://example.test/v1/today/morning-briefing", "PATCH", '{"enabled":false}'],
+      ["https://example.test/v1/today/setup", "POST", '{"step":"seen"}'],
+    ]);
+  });
 });

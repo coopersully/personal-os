@@ -1,4 +1,5 @@
 import type { Database } from "@personal-os/database";
+import { morningBriefingDueDate, TODAY_MORNING_DEFAULT_MINUTE } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import { enqueueNativePushEvent } from "./native-push-service.js";
 import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
@@ -8,10 +9,57 @@ export function createNativePushRuntime(options: {
   db: Database;
   enabled: () => boolean;
   dispatch: (continuing: () => boolean) => Promise<void>;
+  now?: () => Date;
 }) {
+  const now = options.now ?? (() => new Date());
   let cursor: string | null = null;
+  let morningCursor: string | null = null;
+  /**
+   * The daily morning briefing. nohmi runs no agent schedule here: it only notices that an
+   * account's local morning time has arrived and commits one event per user per local date. The
+   * unique event key makes every later pass that day (and a repeated fall-back hour) a no-op.
+   */
+  async function discoverMorningBriefings(continuing: () => boolean) {
+    const result = await options.db.execute<{
+      userId: string;
+      zone: string;
+      minute: number | null;
+      key: string;
+    }>(sql`
+      SELECT u.id::text AS "userId",u.planning_timezone AS zone,s.morning_minute AS minute,u.id::text AS key
+      FROM users u LEFT JOIN today_dashboard_settings s ON s.user_id=u.id
+      WHERE COALESCE(s.morning_briefing_enabled,true)
+        AND EXISTS(SELECT 1 FROM native_push_devices d JOIN sessions se ON se.id=d.session_id WHERE d.user_id=u.id AND (d.finance_enabled OR d.mail_enabled) AND se.expires_at>now())
+        AND ${morningCursor ? sql`u.id::text>${morningCursor}` : sql`true`}
+      ORDER BY key LIMIT 100
+    `);
+    for (const owner of result.rows) {
+      if (!continuing()) break;
+      const instant = now();
+      const date = morningBriefingDueDate(
+        instant,
+        owner.zone,
+        owner.minute ?? TODAY_MORNING_DEFAULT_MINUTE,
+      );
+      if (date)
+        await options.db.transaction((tx) =>
+          enqueueNativePushEvent(tx, {
+            userId: owner.userId,
+            sourceId: owner.userId,
+            kind: "activity",
+            sourceType: "today_briefing",
+            sourceRevision: date,
+            createdAt: instant,
+          }),
+        );
+      morningCursor = owner.key;
+    }
+    if (result.rows.length < 100) morningCursor = null;
+  }
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
+    await discoverMorningBriefings(continuing);
+    if (!continuing()) return;
     const result = await options.db.execute<{
       userId: string;
       sourceId: string;

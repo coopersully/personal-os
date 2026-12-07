@@ -179,12 +179,16 @@ export function registerTodayDashboard(
             set: { composition },
           });
       }
+      // An hour-only change moves the minute-precision morning time to the top of that hour.
+      // Other changes leave the minute alone (a new row takes the 7:30 default).
+      const morning =
+        "morningHour" in change ? { morningHour, morningMinute: morningHour * 60 } : { morningHour };
       await tx
         .insert(todayDashboardSettings)
-        .values({ userId, revision: revision + 1, preferences, morningHour, weeklyReviewEnabled })
+        .values({ userId, revision: revision + 1, preferences, weeklyReviewEnabled, ...morning })
         .onConflictDoUpdate({
           target: todayDashboardSettings.userId,
-          set: { revision: revision + 1, preferences, morningHour, weeklyReviewEnabled },
+          set: { revision: revision + 1, preferences, weeklyReviewEnabled, ...morning },
         });
       return resolveTodayDashboard(
         date,

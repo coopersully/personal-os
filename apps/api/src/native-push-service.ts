@@ -11,18 +11,20 @@ import {
   nativePushEvents,
   notificationPreferences,
   sessions,
+  todayDashboardSettings,
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
   defaultNotificationPreferences,
+  localClockAt,
   type NativePushDeviceInput,
   type NativePushDeviceRegistration,
   type NativePushEventDestination,
   type NativePushEventDetail,
   nativePushDeviceInputSchema,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
 import type { ApnsConfig, NativePushTransport } from "./native-push-transport.js";
 import { decryptJson, encryptJson, hashToken } from "./security.js";
@@ -44,6 +46,25 @@ function mailAlert(source?: string) {
   return source && Object.hasOwn(mailAlerts, source)
     ? mailAlerts[source as keyof typeof mailAlerts]
     : undefined;
+}
+/** The daily morning briefing. Its source is the user and its revision is the local date. */
+const TODAY_BRIEFING = "today_briefing";
+const isToday = (source?: string) => source === TODAY_BRIEFING;
+/** Any registered device (Finance or Mail opted in) has notifications allowed on that iPhone. */
+function deviceAllows(
+  source: string | undefined,
+  device: { financeEnabled: boolean; mailEnabled: boolean },
+) {
+  if (isToday(source)) return device.financeEnabled || device.mailEnabled;
+  return mailAlert(source) ? device.mailEnabled : device.financeEnabled;
+}
+/** The person's morning setting; an account without a settings row has the default (on). */
+async function morningEnabled(tx: Store, userId: string) {
+  const [settings] = await tx
+    .select({ enabled: todayDashboardSettings.morningBriefingEnabled })
+    .from(todayDashboardSettings)
+    .where(eq(todayDashboardSettings.userId, userId));
+  return settings?.enabled ?? true;
 }
 async function optedIn(
   tx: Store,
@@ -69,13 +90,15 @@ export async function enqueueNativePushEvent(
       | "maintenance_run"
       | "contextual_question"
       | "review_case"
-      | "action_review";
+      | "action_review"
+      | typeof TODAY_BRIEFING;
     sourceRevision: string;
     createdAt: Date;
   },
 ) {
   const alert = mailAlert(input.sourceType);
   if (alert && !(await optedIn(tx, input.userId, alert))) return;
+  if (isToday(input.sourceType) && !(await morningEnabled(tx, input.userId))) return;
   const [inserted] = await tx
     .insert(nativePushEvents)
     .values({ ...input, sourceType: input.sourceType ?? "conversation_message" })
@@ -90,7 +113,9 @@ export async function enqueueNativePushEvent(
       and(
         eq(nativePushDevices.userId, input.userId),
         eq(sessions.userId, input.userId),
-        eq(alert ? nativePushDevices.mailEnabled : nativePushDevices.financeEnabled, true),
+        isToday(input.sourceType)
+          ? or(eq(nativePushDevices.financeEnabled, true), eq(nativePushDevices.mailEnabled, true))
+          : eq(alert ? nativePushDevices.mailEnabled : nativePushDevices.financeEnabled, true),
         gt(sessions.expiresAt, input.createdAt),
         lte(nativePushDevices.enrolledAt, input.createdAt),
       ),
@@ -123,6 +148,11 @@ export function createNativePushService(options: {
   config: ApnsConfig;
   transport: NativePushTransport;
   now?: () => Date;
+  /**
+   * The morning briefing text from the person's current Today glance, or null when nothing is set
+   * up. Read at submission so the notification reflects the day as it is when it goes out.
+   */
+  todayBriefingBody?: (userId: string, timeZone: string) => Promise<string | null>;
 }) {
   const { db } = options;
   const now = options.now ?? (() => new Date());
@@ -142,6 +172,19 @@ export function createNativePushService(options: {
     return session;
   }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
+    if (isToday(event.sourceType)) {
+      // Only today's briefing, while the person still wants it. Yesterday's never goes out late.
+      const [owner] = await tx
+        .select({ zone: users.planningTimezone })
+        .from(users)
+        .where(eq(users.id, event.userId));
+      const clock = owner ? localClockAt(now(), owner.zone) : null;
+      return (
+        event.sourceId === event.userId &&
+        clock?.date === event.sourceRevision &&
+        (await morningEnabled(tx, event.userId))
+      );
+    }
     const alert = mailAlert(event.sourceType);
     if (alert) {
       if (!(await optedIn(tx, event.userId, alert))) return false;
@@ -392,11 +435,14 @@ export function createNativePushService(options: {
           );
         if (
           !row ||
-          !(mailAlert(row.event.sourceType) ? row.device.mailEnabled : row.device.financeEnabled) ||
+          !deviceAllows(row.event.sourceType, row.device) ||
           row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
-          !(await sourceCurrent(tx, row.event))
+          // A tap on an earlier morning's briefing still opens Today; it carries no record.
+          !(isToday(row.event.sourceType) || (await sourceCurrent(tx, row.event)))
         )
           throw new AppError("not_found", "This notification is no longer available.");
+        if (isToday(row.event.sourceType))
+          return { audience: row.device.audience, destination: "today" };
         if (mailAlert(row.event.sourceType))
           return {
             audience: row.device.audience,
@@ -517,9 +563,7 @@ export function createNativePushService(options: {
             !row ||
             row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
             !shouldContinue() ||
-            !(mailAlert(row.event.sourceType)
-              ? row.device.mailEnabled
-              : row.device.financeEnabled) ||
+            !deviceAllows(row.event.sourceType, row.device) ||
             row.device.userId !== row.event.userId ||
             row.session.userId !== row.event.userId ||
             row.session.expiresAt <= now() ||
@@ -539,7 +583,9 @@ export function createNativePushService(options: {
                 eq(notificationPreferences.userId, row.event.userId),
                 inArray(
                   notificationPreferences.scope,
-                  mailAlert(row.event.sourceType) ? ["global"] : ["global", "finances"],
+                  mailAlert(row.event.sourceType) || isToday(row.event.sourceType)
+                    ? ["global"]
+                    : ["global", "finances"],
                 ),
               ),
             );
@@ -572,7 +618,11 @@ export function createNativePushService(options: {
           }
           const start = preferences.quietStartMinute,
             end = preferences.quietEndMinute;
+          // The morning briefing's time is the person's own explicit choice, like an alarm, so the
+          // quiet window (22:00 to 8:00 by default) does not hold it; switching notifications off
+          // above still does.
           if (
+            !isToday(row.event.sourceType) &&
             preferences.quietMode === "window" &&
             (start < end ? minute >= start && minute < end : minute >= start || minute < end)
           ) {
@@ -582,6 +632,23 @@ export function createNativePushService(options: {
               .where(eq(nativePushDeliveries.id, claimed.id));
             await finish("pending", "quiet_hours");
             return;
+          }
+          let body = mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.";
+          if (isToday(row.event.sourceType)) {
+            let briefing: string | null;
+            try {
+              briefing = options.todayBriefingBody
+                ? await options.todayBriefingBody(row.event.userId, row.user.planningTimezone)
+                : null;
+            } catch {
+              // Never fall back to an all-clear: say plainly that Today could not be checked.
+              briefing = "nohmi couldn't check your day. Open Today to try again.";
+            }
+            if (briefing === null) {
+              await finish("suppressed", "not_set_up");
+              return;
+            }
+            body = briefing;
           }
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {
@@ -596,12 +663,16 @@ export function createNativePushService(options: {
                 aps: {
                   alert: {
                     title: "nohmi",
-                    body: mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.",
+                    body,
                   },
                   sound: "default",
                 },
                 version: 1,
-                kind: mailAlert(row.event.sourceType) ? "mail" : "finance",
+                kind: isToday(row.event.sourceType)
+                  ? "today"
+                  : mailAlert(row.event.sourceType)
+                    ? "mail"
+                    : "finance",
                 eventId: row.event.id,
                 audience: row.device.audience,
               },

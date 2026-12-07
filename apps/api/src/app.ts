@@ -18,6 +18,7 @@ import {
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
+  morningBriefingBody,
   pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
@@ -190,6 +191,7 @@ import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
+import { registerTodaySetup } from "./routes/today-setup.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -934,11 +936,26 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     config: pushConfig,
     transport: createApnsTransport(pushConfig),
     ...(dependencies.now ? { now: dependencies.now } : {}),
+    // The briefing reads the glance as the account owner would see it on Today.
+    todayBriefingBody: async (userId, timeZone) =>
+      morningBriefingBody(
+        await todayGlance.glance(
+          {
+            actorId: userId,
+            actorType: "user",
+            scopes: new Set(["tasks:read", "reminders:read", "calendar:read", "mail:read", "finances:read"]),
+            userId,
+          },
+          timeZone,
+          `morning-briefing-${userId}`,
+        ),
+      ),
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
     enabled: () => pushConfig.enabled,
     dispatch: nativePush.dispatch,
+    now,
   });
   const dispatchFinanceNotifications = createFinanceNotificationDispatcher({
     db: dependencies.db,
@@ -1718,9 +1735,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
   const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
-  registerTodayGlance(app, {
-    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
-    glance: createTodayGlanceService({
+  const todayGlance = createTodayGlanceService({
       agentConnected: async (principal) =>
         principal.actorType === "agent" ||
         (await agentAccounts.list(principal)).connections.some((connection) => connection.active),
@@ -1786,8 +1801,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
           source: entry.source,
           status: 503,
         }),
-    }),
   });
+  registerTodayGlance(app, {
+    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
+    glance: todayGlance,
+  });
+  registerTodaySetup(app, dependencies.db, now);
   registerWorkspaceSearchRoutes({
     app,
     now,

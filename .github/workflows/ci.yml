@@ -187,6 +187,10 @@ jobs:
       - id: typecheck
         run: pnpm typecheck
         timeout-minutes: 5
+        env:
+          # The integration and API type checks already need about 2.3 and 2.9 GB, above the
+          # runner's default ~2 GB heap (NOH-247). Cutting that type load is the lasting fix.
+          NODE_OPTIONS: --max-old-space-size=4096
       - id: build
         run: pnpm build
         timeout-minutes: 10

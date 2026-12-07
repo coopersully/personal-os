@@ -1,3 +1,8 @@
+import {
+  calendarEventRevision,
+  calendarOccurrenceTarget,
+  calendarOccurrenceUpdate,
+} from "@personal-os/client-features/calendar";
 import type {
   Calendar,
   CalendarEvent,
@@ -50,12 +55,16 @@ function wallClock(instant: Date, timeZone: string) {
   };
 }
 
-/** A new event starts at the next whole hour today, or at 9 AM on another chosen day. */
+/**
+ * A new event starts at the next whole hour today, or at 9 AM on another chosen day. A slot
+ * picked on the browser grid also names its start `time` ("HH:MM"), which then wins.
+ */
 export function newEventDraft(
   day: string | undefined,
   now: Date,
   timeZone: string,
   durationMinutes: number,
+  time?: string,
 ): EventDraft {
   const current = wallClock(now, timeZone);
   // Only a real calendar date is taken from the link; "2026-02-31" is not one.
@@ -65,8 +74,10 @@ export function newEventDraft(
     localDateToIso(addLocalDays(parseLocalDate(day), 0)) === day;
   const date = real ? (day as string) : current.date;
   const nextHour = (Math.floor(minuteOf(current.time) / 60) + 1) * 60;
-  const start =
-    date !== current.date
+  const picked = !!time && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const start = picked
+    ? instantOf(date, time, timeZone)
+    : date !== current.date
       ? instantOf(date, "09:00", timeZone)
       : localDateTimeToUtc(
           addLocalDays(parseLocalDate(date), nextHour >= 1440 ? 1 : 0),
@@ -243,7 +254,8 @@ export function createInput(
 
 /**
  * Only what the person changed is sent, so untouched provider fields are never rewritten. The
- * revisions make the API refuse the save if the event or its busy blocks changed meanwhile.
+ * revisions make the API refuse the save if the event or its busy blocks changed meanwhile. The
+ * shared occurrence contract builds the request, so web and Expo send the same thing.
  */
 export function updateInput(
   draft: EventDraft,
@@ -251,30 +263,23 @@ export function updateInput(
   timeZone: string,
 ): UpdateEventInput {
   const before = draftFromEvent(event, timeZone);
+  // Compared on the wall clock the form shows: a provider all-day date read back as a calendar
+  // date need not equal the instant the form would send for it.
   const timing = (["allDay", "startDate", "endDate"] as const).some(
     (key) => draft[key] !== before[key],
   );
   const clock =
     !draft.allDay && (draft.startTime !== before.startTime || draft.endTime !== before.endTime);
-  return {
-    title: draft.title.trim(),
-    ...(optional(draft.location) !== optional(before.location) && {
-      location: optional(draft.location),
-    }),
-    ...(optional(draft.notes) !== optional(before.notes) && { notes: optional(draft.notes) }),
-    ...((timing || clock) && eventTimes(draft, event.provider, timeZone)),
-    ...eventRevision(event),
-  };
+  return calendarOccurrenceUpdate(calendarOccurrenceTarget(event), event, {
+    title: draft.title,
+    location: draft.location,
+    notes: draft.notes,
+    ...((timing || clock) && { timing: eventTimes(draft, event.provider, timeZone) }),
+  });
 }
 
-export function eventRevision(event: CalendarEvent) {
-  return {
-    expectedUpdatedAt: event.updatedAt,
-    expectedBlockUpdatedAtById: Object.fromEntries(
-      event.blocks.map((block) => [block.eventId, block.updatedAt]),
-    ),
-  };
-}
+/** The revision a write is conditioned on; the shared contract owns its shape. */
+export const eventRevision = calendarEventRevision;
 
 /** A person may change an event on a calendar they can write to, unless it mirrors another event. */
 export function canChangeEvent(event: CalendarEvent, calendar: Calendar | undefined) {

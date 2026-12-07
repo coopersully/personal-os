@@ -129,6 +129,11 @@ export const mailThreadSchema = z.object({
   snippet: z.string(),
   /** When nohmi's snooze ends. Present only on conversations listed as snoozed. */
   snoozedUntil: isoDateTimeSchema.optional(),
+  /**
+   * Present on the rule-sorted inbox when the plain rules brought the conversation back because
+   * nobody answered the person. Archiving cannot dismiss it, so clients offer Snooze instead.
+   */
+  ruleReturned: z.literal(true).optional(),
   starred: z.boolean(),
   subject: z.string(),
   to: z.array(mailAddressSchema),
@@ -249,6 +254,12 @@ export const mailListQuerySchema = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  /**
+   * Applies the plain Mail rules to the inbox: `sorted` hides receipts and newsletters and brings
+   * back unanswered threads; `filed` lists only what the rules filed. Clients that omit both see
+   * the provider inbox unchanged.
+   */
+  rules: z.enum(["sorted", "filed"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type MailListQuery = z.infer<typeof mailListQuerySchema>;

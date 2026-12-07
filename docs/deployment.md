@@ -174,10 +174,16 @@ update to `packages/domain/src/personal-os-setup-release.json`. Check the
 external HTTPS reference independently of the authenticated MCP setup. A
 reference download failure does not block a host that can call the setup tool.
 
-Build with the public API address compiled into the PWA:
+Build with the public API address compiled into the PWA. The web image is a release build:
+it stamps the source commit into `/release.json` and refuses to build without a full SHA,
+because the Docker context carries no Git metadata. A local, non-release image may pass
+`--build-arg PERSONAL_OS_RELEASE_TARGET=local --build-arg PERSONAL_OS_RELEASE_SHA=local`
+instead.
 
 ```bash
-docker build --target web --build-arg VITE_API_BASE_URL=https://api.example.com -t personal-os-web .
+docker build --target web --build-arg VITE_API_BASE_URL=https://api.example.com \
+  --build-arg PERSONAL_OS_APP_URL=https://app.example.com \
+  --build-arg PERSONAL_OS_RELEASE_SHA="$(git rev-parse HEAD)" -t personal-os-web .
 docker build --target api -t personal-os-api .
 docker build --target mcp -t personal-os-mcp .
 ```

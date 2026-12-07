@@ -810,6 +810,43 @@ Record the user's answer against its exact case. A classify or link resolution a
 }
 ```
 
+## answer_mail_learning
+
+Record the user's answer about a learned preference by its key: accept or decline a domain suggestion, remove a habit or accepted rule, or restore to undo an earlier answer. Record only what the user decided; never accept a suggestion on your own.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `answerMailLearning`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "answer": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "decline",
+        "remove",
+        "restore"
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "answer"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## answer_mail_question
 
 Answer a stewardship question from established evidence; uncertainty is not permission to invent an answer. Requires mail:write. Agents also require mail:execute and enabled review bypass.
@@ -8008,6 +8045,23 @@ Read one memory record with its sources. Workspace and source read scopes remain
 }
 ```
 
+## get_mail_learning
+
+Read what Mail has learned about which senders need the user, from plain counts of replies, reply speed, stars, card answers, opened-then-archived and never-opened mail over 180 days. habits are single-sender habits in effect; suggestions are domain-wide rules waiting for the user's yes or no; rules are domain rules the user accepted. Learning never sends mail or changes the provider.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailLearning`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_mail_maintenance_run
 
 Read one durable maintenance run and its actual terminal or pending state. Requires mail:read.
@@ -8087,6 +8141,23 @@ Read an owned stewardship question and the evidence needed to answer it. Require
 }
 ```
 
+## get_mail_recap
+
+Read today's handled-for-you recap: receipts and newsletters the plain rules filed and conversations an agent archived, snoozed or drafted since local midnight, with counts. Each item's kind and id undo it with undo_mail_recap_item.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailRecap`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_mail_review
 
 Read an immutable maintenance review and its evidence. Requires mail:read.
@@ -8109,6 +8180,40 @@ Read an immutable maintenance review and its evidence. Requires mail:read.
   "required": [
     "reviewId"
   ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_mail_rule_summary
+
+Read the counts behind the inbox status line, all from plain rules with no model: conversations that need a reply, conversations waiting on someone else, and receipts or newsletters filed since local midnight.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailRuleSummary`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_mail_sender_screening
+
+Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailSenderScreening`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -8645,6 +8750,37 @@ Persist the current server-issued prompt for an existing schedule with its origi
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## keep_mail_in_inbox
+
+Keep a conversation the plain rules filed in the sorted inbox (kept: true), or let the rules file it again (kept: false). Only nohmi's local view changes; provider mail is untouched. Use only when the user asks.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `keepMailInInbox`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "kept": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "kept"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 
@@ -9610,6 +9746,14 @@ List or search cached conversations across connected accounts. Preserve each con
       "minLength": 1,
       "maxLength": 200
     },
+    "rules": {
+      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+      "type": "string",
+      "enum": [
+        "sorted",
+        "filed"
+      ]
+    },
     "unread": {
       "type": "boolean"
     }
@@ -9768,6 +9912,23 @@ List a bounded page of the user's reminders. Pass a returned nextCursor as curso
       "maxLength": 200
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_screened_mail_senders
+
+List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox; their mail is not deleted.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `listScreenedMailSenders`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -18170,6 +18331,47 @@ Save this week's dated check-in once. Goals are measured as of the observation d
 }
 ```
 
+## screen_mail_sender
+
+Answer the new-sender card for an address: allowed lets them into the inbox, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Record only what the user decided.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `screenMailSender`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "address": {
+      "type": "string",
+      "maxLength": 320,
+      "pattern": "^[^@\\s]+@[^@\\s]+$"
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "allowed",
+            "blocked"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "address",
+    "decision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## search_calendar
 
 Search owned calendar content and reviews. Follow returned pagination metadata; retain the same filters.
@@ -19878,6 +20080,43 @@ Remove one linked destination block without deleting the source event.
     "expectedBlockUpdatedAt",
     "expectedUpdatedAt",
     "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_mail_recap_item
+
+Undo one recap item when the user asks: a filed conversation returns to the inbox, an archive is moved back at the provider, a snooze ends, an unsent draft is deleted. Repeating it changes nothing.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `undoMailRecapItem`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "filed",
+        "archived",
+        "snoozed",
+        "drafted"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "kind"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }

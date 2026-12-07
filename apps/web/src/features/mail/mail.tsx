@@ -264,7 +264,7 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
                 <SidebarMenuItem key={view}>
                   <SidebarMenuButton asChild isActive={params.get("managed") === view}>
                     <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
-                      {title}
+                      {view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>

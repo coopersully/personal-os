@@ -18,8 +18,10 @@ import {
   financeAccounts,
   financeProviderItems,
   financeTransactions,
+  mailMessages,
   mailReviews,
   mailRuleWorkItems,
+  mailSenderSignals,
   mailStewardshipQuestions,
   mailThreadDispositions,
   mailThreads,
@@ -28,6 +30,7 @@ import {
   notificationIntents,
   notificationPreferences,
   reminders,
+  sessions,
   taskLists,
   taskProjects,
   textMessages,
@@ -8558,6 +8561,85 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  it("seeds learned Mail habits from history when the owner finishes Mail setup", async () => {
+    // Signed in directly: another registration or login would trip the file's shared auth limit.
+    const own = "mail-learning-owner@example.test";
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail learning owner",
+        email: own,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    const userId = user?.id ?? "";
+    const token = `sess_${crypto.randomUUID().replaceAll("-", "")}`;
+    await database.db.insert(sessions).values({
+      expiresAt: new Date("2026-08-13T12:00:00.000Z"),
+      tokenHash: hashToken(token),
+      userId,
+    });
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ email: own, label: "Learning", mailEnabled: true, provider: "google", userId })
+      .returning();
+    for (const [index, day] of [3, 2].entries()) {
+      const receivedAt = new Date(`2026-07-0${day}T12:00:00.000Z`);
+      const [thread] = await database.db
+        .insert(mailThreads)
+        .values({
+          accountId: account?.id ?? "",
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          provider: "google",
+          receivedAt,
+          remoteThreadId: `learning-${index}`,
+          snippet: "Snippet",
+          subject: "Lunch",
+          userId,
+        })
+        .returning();
+      await database.db.insert(mailMessages).values([
+        {
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          receivedAt,
+          remoteMessageId: `learning-${index}-1`,
+          threadId: thread?.id ?? "",
+        },
+        {
+          bodyText: "Reply",
+          from: { address: own, name: null },
+          receivedAt: new Date(receivedAt.getTime() + 600_000),
+          remoteMessageId: `learning-${index}-2`,
+          threadId: thread?.id ?? "",
+        },
+      ]);
+    }
+    const alex = () =>
+      database.db
+        .select()
+        .from(mailSenderSignals)
+        .where(
+          and(
+            eq(mailSenderSignals.userId, userId),
+            eq(mailSenderSignals.address, "alex@learning.example"),
+          ),
+        );
+    const save = (body: object) =>
+      request("/v1/mail/managed/profile", {
+        auth: "none",
+        body,
+        headers: { authorization: `Session ${token}` },
+        method: "PATCH",
+      });
+    expect((await save({ goal: "Inbox zero" })).status).toBe(200);
+    expect(await alex()).toEqual([]);
+    expect((await save({ setupComplete: true })).status).toBe(200);
+    expect(await alex()).toMatchObject([{ conversations: 2, replies: 2, replyMinutes: 10 }]);
   });
 
   it("rejects HTTP work after runtime quiesce", async () => {

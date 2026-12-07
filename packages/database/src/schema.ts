@@ -1547,6 +1547,124 @@ export const mailSnoozes = pgTable(
   ],
 );
 
+/** A conversation the person kept in the inbox although the plain Mail rules would file it. */
+export const mailRuleOverrides = pgTable(
+  "mail_rule_overrides",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    keptAt: timestamp("kept_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
+);
+
+/** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */
+export const mailSenderScreens = pgTable(
+  "mail_sender_screens",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    decision: text("decision").$type<"allowed" | "blocked">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.address] }),
+    check("mail_sender_screens_decision_check", sql`${table.decision} in ('allowed', 'blocked')`),
+  ],
+);
+
+/**
+ * Something an agent did in Mail without the person: archived, snoozed or drafted. The daily recap
+ * lists these with Undo; `before` keeps what Undo needs (the mailbox IDs an archive removed).
+ */
+export const mailHandledActions = pgTable(
+  "mail_handled_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").references(() => mailThreads.id, { onDelete: "cascade" }),
+    draftId: uuid("draft_id").references(() => mailDrafts.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"archived" | "snoozed" | "drafted">().notNull(),
+    actorId: text("actor_id"),
+    /** Archive: the mailboxes before. Snooze: the snooze end the agent set, to undo only its own. */
+    before: jsonb("before")
+      .$type<{ mailboxIds?: string[]; snoozedUntil?: string }>()
+      .notNull()
+      .default({}),
+    handledAt: timestamp("handled_at", { withTimezone: true }).notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("mail_handled_actions_user_time_idx").on(table.userId, table.handledAt),
+    // A draft appears in the recap once, however often its create is retried.
+    uniqueIndex("mail_handled_actions_draft_idx")
+      .on(table.draftId)
+      .where(sql`${table.draftId} is not null`),
+    check(
+      "mail_handled_actions_kind_check",
+      sql`${table.kind} in ('archived', 'snoozed', 'drafted')`,
+    ),
+  ],
+);
+
+/**
+ * Per-sender counts behind "needs you": replies, reply speed, stars, decision answers, mail opened
+ * then archived and mail never opened. Recomputed from Mail history; never calls a model.
+ */
+export const mailSenderSignals = pgTable(
+  "mail_sender_signals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    conversations: integer("conversations").notNull().default(0),
+    replies: integer("replies").notNull().default(0),
+    /** Median minutes from their message to the person's reply, when there were replies. */
+    replyMinutes: integer("reply_minutes"),
+    stars: integer("stars").notNull().default(0),
+    answeredYes: integer("answered_yes").notNull().default(0),
+    answeredNo: integer("answered_no").notNull().default(0),
+    openedThenArchived: integer("opened_then_archived").notNull().default(0),
+    neverOpened: integer("never_opened").notNull().default(0),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.address] })],
+);
+
+/**
+ * The person's answers about what Mail learned: a removed habit is never relearned silently, and a
+ * broader rule applies only once accepted.
+ */
+export const mailLearningChoices = pgTable(
+  "mail_learning_choices",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    choice: text("choice").$type<"removed" | "accepted" | "declined">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    check(
+      "mail_learning_choices_choice_check",
+      sql`${table.choice} in ('removed', 'accepted', 'declined')`,
+    ),
+  ],
+);
+
 export const mailRules = pgTable(
   "mail_rules",
   {

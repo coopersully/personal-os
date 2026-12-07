@@ -68,21 +68,21 @@ UI renders it. "Vite release" is the behavior on the shipping artifact for the s
 | ID | URL shape | Local result | Vite release | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
 | A-C1 | `/calendar?view=day`, `?view=agenda&date=YYYY-MM-DD` (real date), in any key order, with optional `follow` and `weekends` (`0` or `1`) | Expo; `follow` and `weekends` are kept on every change so the grid gets them back (NOH-149) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
-| A-C2 | `/calendar?event=<id>` with no `view`; `?view=day\|agenda&event=<id>` | Expo; closing keeps date, view and options. A recurring occurrence is replaced by `?view=week&…&event=<id>` (Web grid) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
-| A-C3 | Bare `/calendar`, or only `date`/`follow`/`weekends` | Web: the default layout follows the account's view preference and viewport, and the DOM grid is not yet composed in Expo | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts` |
-| A-C4 | `?view=week`, `?view=month` | Web (DOM grid with keyboard navigation) | Web Calendar | CAL | `calendar/web-route.test.ts`; round trip in `calendar/browser-route.test.ts` |
+| A-C2 | `/calendar?event=<id>` with no `view`; `?view=day\|agenda&event=<id>` | Expo; closing keeps date, view and options. A repeating event opens in Expo like any other record (NOH-150 retired the week-grid handoff) | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
+| A-C3 | Bare `/calendar`, or only `date`/`follow`/`weekends` | Expo (I-4): the default layout follows the account's view preference, else week on a wide viewport and day at 560 px or narrower; the address is not rewritten | Web Calendar (default layout) | CAL | `calendar/web-route.test.ts`; `calendar/browser-route-screen.test.tsx` |
+| A-C4 | `?view=week`, `?view=month` | Expo (I-4): DOM week and month grids with page keys, drag and Alt+arrow moves | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/grid.web.test.tsx`; round trip in `calendar/browser-route.test.ts` |
 | A-C5 | Unmodeled keys (`series`, `layout`, …) and `review` | Web | Web Calendar | CAL | `calendar/web-route.test.ts` |
-| A-C6 | Impossible date (`2026-02-30`, `2027-02-29`), unknown `view`, malformed event id, `follow`/`weekends` other than `0`/`1`, repeated keys | Recovery to `/calendar` with a notice (shared contract), then Web | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
+| A-C6 | Impossible date (`2026-02-30`, `2027-02-29`), unknown `view`, malformed event id, `follow`/`weekends` other than `0`/`1`, repeated keys | Recovery to `/calendar` with a notice (shared contract), then Expo's default layout | Web Calendar | CAL | `calendar/web-route.test.ts`; `calendar/browser-route.test.ts` |
 | A-C7 | Server search link `/calendar?follow=0&date=<d>&event=<id>` (`apps/api/src/workspace-search/sources.ts:27`) | Reordered to canonical, then Expo; closing opens the grid at `<d>` without following now | Web Calendar | CAL | `navigation/dispatch.test.ts`; `calendar/browser-route.test.ts` |
 
 ### A-M. Mail guard (`mail/web-route.ts`)
 
 | ID | URL shape | Local result | Vite release | Owner | Verification |
 | --- | --- | --- | --- | --- | --- |
-| A-M1 | `/mail`; `?q=<=200 chars>`; `?unread=1`; `?view=drafts|sent|starred|snoozed`; `?compose=new` | Expo | Web Mail | MAIL | `mail/web-route.test.ts` |
+| A-M1 | `/mail`; `?q=<=200 chars>`; `?unread=1`; `?view=drafts|sent|starred|snoozed`; `?compose=new` (with or without `thread`); `?thread=<id>&compose=reply` (NOH-153) | Expo | Web Mail | MAIL | `mail/web-route.test.ts` |
 | A-M2 | `?thread=<id>&account=<id>`, `?mailbox=<id>`; repeated `account` allowed | Expo | Web Mail | MAIL | `mail/web-route.test.ts` (single account); repeated `account` gap |
-| A-M3 | `?layout=desktop`, `?compose=reply`, malformed id, `?view=starred&unread=1`, `?view=snoozed&mailbox=<id>`, repeated `view`, `?unread=0` | Web | Web Mail | MAIL | `mail/web-route.test.ts` |
-| A-M4 | `q` longer than 200 characters; `view=drafts` with `thread` | Web | Web Mail | MAIL | gap |
+| A-M3 | `?layout=desktop`, `?compose=reply` without `thread`, malformed id, `?view=starred&unread=1`, `?view=snoozed&mailbox=<id>`, repeated `view`, `?unread=0` | Web | Web Mail | MAIL | `mail/web-route.test.ts` |
+| A-M4 | `q` longer than 200 characters; `view=drafts` with `thread` or `mailbox` | Long search: Web. Drafts with a conversation or mailbox: Expo since NOH-163 (drafts list beside the open conversation; the mailbox is ignored, as the web reader does) | Web Mail | MAIL | `mail/web-route.test.ts`; `mail/browser-workspace.test.tsx` (draft conversations) |
 | A-M5 | Server search `?view=all&thread=<id>` (`sources.ts:96`); `?view=questions` (`apps/api/src/mail-stewardship-service.ts:1581`); `?review=<id>` | Web | Web Mail | MAIL | gap |
 | A-M6 | `/mail/decisions` (guard returns false; path is in the layout allowlist, B-4) | Expo through B-4 | Demo decisions or `/mail?review=open` | TODAY | `mail/web-route.test.ts` (false); `app-tests/web-layout.test.tsx` (owned) |
 
@@ -115,7 +115,7 @@ On the Vite release none has a route, so each reaches the workspace wildcard and
 | B-6 | `/calendar-event`, `/calendar-event-blocks`, `/calendar-event-edit` | Wildcard to Today | CAL | gap |
 | B-7 | `/finance-account`, `-account-duplicate`, `-account-edit`, `-automation-new`, `-automations`, `-budget-category`, `-budget-edit`, `-budget-plan`, `-cashflow`, `-chat-reference`, `-goal`, `-goal-edit`, `-goal-progress`, `-import`, `-notification`, `-reviews`, `-setup`, `-transaction`, `-transaction-edit` | Wildcard to Today | FIN | gap |
 | B-8 | Navigation owner for these paths: `navigationOwnerForLocation` treats `/task-*`, `/calendar-event*`, `/finance-*` as workspace routes (`apps/web/src/navigation/manifest.ts:46-81`) | n/a | SHELL | `apps/web/src/navigation/manifest.test.ts` |
-| B-9 | Native-only screens with no browser owner: `/sign-in`, `/profile`, `/monitoring`, `/settings/*` (agents, calendar, connections, finances, goals, mail, notifications, rituals, security, plus `app`, `guidance`, `personal`, `workspaces`, `workspace-tour`), `/mail/{chat,compose,mailboxes,review}`, `/finances/{manage,money,planning}`. On web these fall to the compatibility router; `/settings` is Web Settings through the `settings` navigator group | `/settings` is Web; deeper paths hit the wildcard | SET | gap: record that no browser shape maps to them |
+| B-9 | Native-only screens with no browser owner: `/sign-in`, `/profile`, `/monitoring`, `/settings/*` (agents, calendar, connections, finances, goals, mail, notifications, rituals, security, plus `app`, `guidance`, `personal`, `workspaces`, `workspace-tour`), `/mail/{chat,compose,mailboxes,review}`, `/finances/{manage,money,planning}`. On web these fall to the compatibility router; `/settings` is Web Settings through the `settings` navigator group | `/settings` is Web; deeper paths hit the wildcard | SET | Browser: none (gap recorded). iPhone: `nativeDestination` maps every canonical Settings section to its native screen (`navigation/destinations.test.ts`); `desktop`, `pet` and `wallpaper` have none; search keeps record screens for Settings links (`search/destinations.test.ts`) |
 
 ## C. Web React Router tree (`apps/web/src/app.tsx`)
 
@@ -142,7 +142,7 @@ the shipping Vite artifact serves.
 | W-16 | `/messages` | Demo or account conversation (`app.tsx:1889`) | TODAY | `app.test.tsx:3208`; `e2e/texting-conversation.spec.ts` |
 | W-17 | `/reviews` | Demo decisions, otherwise `/settings?page=profile` (`app.tsx:1857-1866`) | TODAY | `app.test.tsx:5510` ("hides the former global Reviews page") |
 | W-18 | `/automations` | `/settings?page=security&subpage=workspace-access` (`app.tsx:1852`) | SET | gap |
-| W-19 | `/activity`, `/goals`, `/motives` | `/settings?section=<id>` then canonicalized (`app.tsx:1856`, `:1867-1868`, `:1921-1925`) | SET | `app.test.tsx:8503`, `:10483` |
+| W-19 | `/activity`, `/goals`, `/motives` | `/settings?page=<page>[&subpage=<child>]` directly, keeping other keys and the fragment (NOH-158) (`app.tsx:1856`, `:1867-1868`, `:1921-1925`) | SET | `app.test.tsx:8503`, `:10483` |
 | W-20 | `/settings` | Canonicalizes `?section=` to `?page=` and `?subpage=`, preserving other keys and the fragment (`app.tsx:6176-6192`; `features/settings/settings-routes.ts`) | SET | `features/settings/settings-routes.test.ts`; `app.test.tsx:5588` |
 | W-21 | `/settings?section=mail&reviewRule=<id>` | `/settings?page=mail&review=mail-rule:<id>` (`app.tsx:6186`) | SET | `app.test.tsx` (mail rule review); `e2e/product.spec.ts:361-371` |
 | W-22 | `/settings?section=reviews` | `/reviews` with remaining query (`app.tsx:6194-6199`) | SET | gap |
@@ -158,12 +158,12 @@ the shipping Vite artifact serves.
 | D-2 | Workspace search (`sources.ts:63`, `:73`) | `/tasks?list=<id>[&archive=list]`, `/tasks?project=<id>[&archive=project]` | Expo, with or without `archive` (A-T6) | TASKS | `tasks/web-route.test.ts`; `navigation/dispatch.test.ts` |
 | D-3 | Workspace search (`sources.ts:27`) | `/calendar?follow=0&date=<d>&event=<id>` | Expo (A-C7) | CAL | `navigation/dispatch.test.ts` |
 | D-4 | Workspace search (`sources.ts:96`, `:108`) | `/mail?view=all&thread=<id>`, `/mail?mailbox=<id>` | `view=all` Web; mailbox Expo (A-M5, A-M2) | MAIL | gap for `view=all` |
-| D-5 | Workspace search (`sources.ts:121`, `:131`, `:37`, `:86`) | `/finances/transactions?transactionId=<id>`, `/finances/accounts`, `/settings?section=calendar`, `/settings?section=mail&reviewRule=<id>` | Transaction link Web (A-F8); accounts Expo; settings Web | FIN | gap for the transaction link |
+| D-5 | Workspace search (`sources.ts:121`, `:131`, `:37`, `:86`) | `/finances/transactions?transactionId=<id>`, `/finances/accounts`, `/settings?section=calendar`, `/settings?section=mail&reviewRule=<id>` | Transaction link Expo (A-F8); accounts Expo; settings Web | FIN | `navigation/dispatch.test.ts` (transaction link) |
 | D-6 | Apple association file (`apps/web/public/.well-known/apple-app-site-association`) | `/tasks?task=`, `/reminders?reminder=`, `/finances/transactions?transactionId=`, `/calendar?event=`, `/mail?thread=`, `/plaid/return` | Browser keeps the web URL; iPhone maps through `apps/mobile/src/features/links/parse.ts:22-50` | IOS | `features/links/parse.test.ts`; `deploy/mac-mini/public-nginx.test.mjs` (serves the file as JSON) |
 | D-7 | Native link intent (`apps/mobile/src/app/+native-intent.ts:5`, `features/links/intent.ts:10-16`) | Any https URL on the app origin; queued in `pending.ts` and opened by `opener.tsx:19-32` after sign-in; custom-scheme paths keep router handling | n/a on web | IOS | `features/links/opener.test.tsx` |
-| D-8 | Push (`apps/api/src/native-push-service.ts:209`, `:233`, `:253`, `:275`) | `/finances/review?contextualQuestion=<id>`, `?case=<id>`, `?approval=<id>`, `/finances/review`, `/finances/activity` | Web through W-12 and W-13 | IOS | gap: no test follows these through the web redirect |
+| D-8 | Push (`apps/api/src/native-push-service.ts:209`, `:233`, `:253`, `:275`) | `/finances/review?contextualQuestion=<id>`, `?case=<id>`, `?approval=<id>`, `/finances/review`, `/finances/activity` | Expo through the aliases in I-2 (NOH-163); the Vite release still uses W-12 and W-13 | IOS | `navigation/dispatch.test.ts`; `finances/web-route.test.ts` |
 | D-9 | Review projections (`apps/api/src/mail-review-projection.ts:87`, `:116`, `:140`; `calendar-review-projection.ts:6`; `task-review-projection.ts:6`) | `/mail/review`, `/mail/review?question=<id>`, `/settings?section=mail&reviewRule=<id>`, `/calendar`, `/tasks` | Web redirect then page | TODAY | `app.test.tsx` redirect cases; gap for `?question=` |
-| D-10 | Finance work (`apps/api/src/finance/work-resolver.ts:59`, `:366`; `finance-sms-acknowledgement.ts:162`; `finance-status-service.ts:1069-1080`; `finance-period-review-service.ts:298`) | `/finances/review?contextualQuestion=<id>`, `/finances?review=open`, `/finances/accounts`, `/finances`, `/finances/reviews` | Web or Expo per A-F | FIN | `app.test.tsx:5762` |
+| D-10 | Finance work (`apps/api/src/finance/work-resolver.ts:59`, `:366`; `finance-sms-acknowledgement.ts:162`; `finance-status-service.ts:1069-1080`; `finance-period-review-service.ts:298`) | `/finances/review?contextualQuestion=<id>`, `/finances?review=open`, `/finances/accounts`, `/finances`, `/finances/reviews` | Review links and `/finances/reviews`: alias (I-2); `/finances/accounts` and `/finances`: Expo | FIN | `app.test.tsx:5762`; `navigation/dispatch.test.ts` |
 | D-11 | Assistant and notices (`apps/api/src/assistant-service.ts:340-343`; `mail-managed-notices.ts:160`; `today-dashboard-notices.ts`) | `/settings?section=workspace-access`, `/reviews`, `/settings?section=connections`, `/today`, `/mail/decisions` | Web redirects; `/reviews`, `/today`, `/mail/decisions` Expo | TODAY | `apps/api/src/mail-managed-notices.ts` tests; gap for the redirect chain |
 | D-12 | Connector callbacks (`apps/api/src/app.ts:452`, `:485`, `:1089`, `:1188`; `connector-service.ts:3669-3672`; `x-bookmarks-service.ts:233`) | Return to `/setup` or `/settings?section=connections` | Web (W-6, W-20) | SHELL | `app.test.tsx` connector flows; gap for an Expo-host return |
 | D-13 | Email links (`apps/api/src/app.ts:1823`, `:1833`) | `/?verifyEmail=<t>`, `/?resetPassword=<t>` | Web (W-3) | SHELL | `e2e/account-recovery.spec.ts` |
@@ -176,8 +176,8 @@ the shipping Vite artifact serves.
 | --- | --- | --- | --- | --- | --- |
 | E-1 | `nohmi://open?path=<route>` (`apps/desktop/src-tauri/src/lifecycle.rs:74-83`) | Route must pass `safe_route`: starts with `/today`, `/tasks`, `/reminders`, `/calendar`, `/settings`, `/finances`, `/mail`, `/goals`, `/motives`; rejects `\`, `#`, line breaks, `..` (`lifecycle.rs:51-72`) | Web handler calls `navigate(path)` (`apps/web/src/features/desktop/events.ts:31`). `/messages`, `/reviews`, `/setup`, `/downloads` and native-style paths cannot be opened this way | MAC | Rust tests `lifecycle.rs:393-394` |
 | E-2 | `nohmi://join?url=&serverUrl=&accountId=` | Non-route action | Deferred until an account exists (`lifecycle.rs:97-107`) | MAC | gap: no migration-specific check |
-| E-3 | Tray and menu (`lifecycle.rs:264`, `:275`) | `/settings?section=desktop`, `/settings?section=rituals` | Canonicalized by W-20 | MAC | gap |
-| E-4 | Pet (`apps/desktop/macos/Sources/PersonalOsNative/PetScene.swift:127-128`) | `/settings?section=pet`, `/today` | Browser-only redirect rules do not apply inside Tauri (W-23) | MAC | gap |
+| E-3 | Tray and menu (`lifecycle.rs` `DESKTOP_SETTINGS_ROUTE`, `RITUAL_SETTINGS_ROUTE`) | `/settings?page=desktop`, `/settings?page=rituals` | Canonical (NOH-158) | MAC | `lifecycle.rs` `tray_settings_routes_are_canonical_and_safe` |
+| E-4 | Pet (`apps/desktop/macos/Sources/PersonalOsNative/PetScene.swift`) | `/settings?page=pet`, `/today` | Canonical (NOH-158); browser-only redirect rules do not apply inside Tauri (W-23) | MAC | gap: no Swift test for the pet menu path |
 | E-5 | Notifications (`Notifications.swift:549`, `:655`, `:691`; `Models.swift:289`, `:299`, `:317`; `coordinator.rs:500`, `:508`) | `/mail?thread=<id>`, `/mail`, `/tasks`, `/reminders`, `/calendar`, `/today`; `Bridge.swift:323` requires the `/mail` prefix | Expo for `/mail?thread` (A-M2) | MAC | `apps/desktop/macos/Tests/PersonalOsNativeTests/NativeTests.swift` |
 | E-6 | Widgets (`apps/desktop/macos/Widgets/PersonalOsWidgets.swift:56-61`, `:193`, `:241-323`) | `nohmi://open?path=` with `/today`, `/tasks`, `/reminders`, `/calendar`, `/finances`, `/mail` | Same as E-1 | MAC | `pnpm test:native` (Swift); gap for a candidate Expo build |
 | E-7 | Tauri build config (`apps/desktop/src-tauri/tauri.conf.json:7-10`) | `beforeBuildCommand` runs the Vite web build; `frontendDist` is `apps/web/dist`; `devUrl` is Vite on 5173 | Release remains Vite | MAC | `.github/workflows/ci.yml:372-375` builds it |
@@ -193,15 +193,15 @@ the shipping Vite artifact serves.
 | F-3 | Old-worker upgrade: a Vite-installed `/sw.js` controlling an origin later served by Expo, and the reverse | Vite dev middleware clears `/sw.js`; the Expo host retires only `/expo-sw.js` in development (`apps/web/src/expo-host.tsx:10-27`) | n/a | PWA | gap: no production upgrade test (plan stage 5) |
 | F-4 | `manifest.webmanifest` / `apps/web/pwa-manifest.json`: `start_url: /today` | Vite PWA; Expo copies the same file (`export-app.mjs:15`) | Yes | PWA | `e2e/check-expo-pwa.mjs` |
 | F-5 | `offline.html`, `register-pwa.js` | Expo export only | Yes | PWA | `e2e/check-expo-pwa.mjs` |
-| F-6 | Public documents: `/about`, `/docs`, `/docs/{today,mail,tasks,calendar,finances,agents}`, `/privacy`, `/terms`, `/data-use`, `/sms`, `/support` (HTML in `apps/web/content/public`; rendered by `apps/web/scripts/generate-public-documents.tsx` into gitignored `apps/web/public/<slug>/index.html`; stylesheet link rewritten in `vite.config.ts` `generateBundle`) | Vite build plus generator | No; `webOnly` set excludes them from the Expo copy | PUB | `e2e/public-documentation.spec.ts:40`, `:83`; `deploy/mac-mini/public-nginx.test.mjs` (directory redirect) |
-| F-7 | Landing prerender: `.public-site/landing.fragment` injected into `index.html` (`vite.config.ts` `transformIndexHtml`) | Vite build plus generator | No; `apps/mobile/public/index.html` has an empty root | PUB | `e2e/public-documentation.spec.ts:17` |
-| F-8 | Agent skill files at `/skills/nohmi-setup/v<version>/…` (copied by `agentSkillSitePlugin` in `vite.config.ts`; version from `packages/domain/src/personal-os-setup-release.json`; nginx caches `/skills/` immutably at `deploy/nginx.conf:32-35`) | Vite plugin | No equivalent | PUB | gap: no HTTP-level check of the published skill path |
+| F-6 | Public documents: `/about`, `/docs`, `/docs/{today,mail,tasks,calendar,finances,agents}`, `/privacy`, `/terms`, `/data-use`, `/sms`, `/support` (HTML in `apps/web/content/public`; rendered by `apps/web/scripts/generate-public-documents.tsx` into gitignored `apps/web/public/<slug>/index.html`; stylesheet link rewritten in `vite.config.ts` `generateBundle`) | Vite build plus generator | Yes; `export:web` runs the generator with `--export`, linking the export's own stylesheets (NOH-159) | PUB | `e2e/public-documentation.spec.ts:40`, `:83`; `deploy/mac-mini/public-nginx.test.mjs` (directory redirect); `e2e/compare-static-output.ts` with `e2e/fixtures/static-output-responses.json` (NOH-159) |
+| F-7 | Landing prerender: `.public-site/landing.fragment` injected into `index.html` (`vite.config.ts` `transformIndexHtml`) | Vite build plus generator | Yes; `--export` fills the empty root and adds the landing metadata from `apps/web/index.html` (NOH-159) | PUB | `e2e/public-documentation.spec.ts:17`; `e2e/compare-static-output.ts` with `e2e/fixtures/static-output-responses.json` (NOH-159) |
+| F-8 | Agent skill files at `/skills/nohmi-setup/v<version>/…` (copied by `agentSkillSitePlugin` in `vite.config.ts`; version from `packages/domain/src/personal-os-setup-release.json`; nginx caches `/skills/` immutably at `deploy/nginx.conf:32-35`) | Vite plugin | Yes; `--export` copies the versioned tree (NOH-159) | PUB | `e2e/compare-static-output.ts` with `e2e/fixtures/static-output-responses.json` (NOH-159) |
 | F-9 | `/previews/tasks/*` (landing demo; built by `apps/mobile/scripts/build-task-preview.mjs`, gitignored `.gitignore:65`, referenced at `public-site/premiere-tasks.tsx:26`) | `pnpm public:generate` and `sync-web-public` | Yes (copied, not in `webOnly`) | PUB | gap |
 | F-10 | `/.well-known/apple-app-site-association` (`apps/web/public/.well-known/…`; `deploy/nginx.conf:21-25` serves JSON with `no-cache`) | Static copy | Yes (copied) | IOS | `deploy/mac-mini/public-nginx.test.mjs:102-108` |
 | F-11 | Icons, wordmark, brand and device imagery (`apps/web/public/*`, `public/brand/**`) | Static copy | Yes; the Expo worker precaches matching extensions (`export-app.mjs:25-31`) | PWA | `e2e/check-expo-pwa.mjs` |
-| F-12 | Hashed bundles: Vite emits `/assets/*` (immutable at `deploy/nginx.conf:27-30`); Expo emits `/_expo/static/**` and `/assets/**` with a different cache contract | Vite or Expo | Expo only | REL | gap: no immutable-cache rule for `/_expo/static/` |
+| F-12 | Hashed bundles: Vite emits `/assets/*` (immutable at `deploy/nginx.conf:27-30`); Expo emits `/_expo/static/**` and `/assets/**` with a different cache contract | Vite or Expo | Expo only | REL | contract and export host serve `/_expo/` immutably with real 404s; production nginx gap recorded in `static-output.ts` `productionGaps` for NOH-164 |
 | F-13 | SPA fallback: `try_files $uri $uri/ /index.html` (`deploy/nginx.conf:37-40`), `/health/live` (`:13-17`) | nginx | Applies to either artifact | REL | `deploy/mac-mini/public-nginx.test.mjs` |
-| F-14 | Unknown static paths: nginx falls back to `index.html` for any extensionless path; `e2e/check-expo-pwa.mjs` returns 404 for any path with an extension | nginx or test server | n/a | PUB | gap: plan section 14 package 21 requires real errors for missing assets |
+| F-14 | Unknown static paths: nginx falls back to `index.html` for any extensionless path; `e2e/check-expo-pwa.mjs` returns 404 for any path with an extension | nginx or test server | n/a | PUB | contract `resolveStaticResponse` returns 404 for a missing extensioned path (export host and fixture); production nginx gap recorded for NOH-164 |
 
 ## G. Build, test and release consumers
 
@@ -236,6 +236,180 @@ the shipping Vite artifact serves.
 | H-7 | Dependabot [429](https://github.com/coopersully/personal-os/pull/429) (Vite), [187](https://github.com/coopersully/personal-os/pull/187) (react-dom), [145](https://github.com/coopersully/personal-os/pull/145) (react), [181](https://github.com/coopersully/personal-os/pull/181) (vitest) | Open | Lockfile and manifests | REL | The web/Expo React version split (19.2 versus 19.3) is a package 26 prerequisite; do not merge these ad hoc |
 | H-8 | [452](https://github.com/coopersully/personal-os/pull/452), [366](https://github.com/coopersully/personal-os/pull/366), [362](https://github.com/coopersully/personal-os/pull/362), [139](https://github.com/coopersully/personal-os/pull/139), [109](https://github.com/coopersully/personal-os/pull/109), [424](https://github.com/coopersully/personal-os/pull/424) | Open | API, finance, release-receipt, contributor and documentation changes | none | No route, artifact or build-consumer overlap found; no migration row |
 
+## I. Route convergence audit (NOH-163)
+
+Package 25. Taken against `dispatch(location)` and `owns(path, search)` in
+`apps/mobile/src/navigation/dispatch.ts` on branch `claude/noh-163-route-convergence` (base
+`d43147ef`). Where a row's **Local result** in sections A to D differs from this table, this table is
+current. Every disposition is a case in `navigation/dispatch.test.ts`, the family guard test, or
+`app-tests/web-layout.test.tsx`. Dispatch takes no account input, so signed-out, ordinary and demo
+browsers get the same owner and href; signed-out entry goes to `/login?next=` with the dispatched
+href, and `navigationReturnTarget` returns that href unchanged for every alias (`dispatch.test.ts`,
+"Expo aliases"). Demo content differs only inside the decisions screens (B-4).
+
+Dispositions: **Expo** (a guard or `expoPaths` owns the shape), **alias** (`expoAlias` replaces the
+address with an Expo screen, history replace, fragment kept), **web** (the compatibility renderer
+keeps it; listed in I-3 with its exit).
+
+### I-1. Inventory rows
+
+| Rows | Disposition | Reason |
+| --- | --- | --- |
+| A-T1 to A-T6, A-T11 to A-T13 | Expo | Tasks guard accepts every canonical workspace, record, directory and archived-container shape; `/tasks/` and `/reminders/` are stripped first |
+| A-T6b, A-T8 to A-T10 | web (A-T8 invalid ids recover to `/tasks` in Expo) | Archive links with extra keys, unknown views and invalid directory values have no Expo reading; recovery is handled by the shared contract |
+| A-T7 `?review=open` alone | alias → `/tasks/decisions` | The web host already treats `/tasks/decisions` and `/tasks?review=open` as one page (B-4, W-14); the iPhone decision stack wins |
+| A-T7 `?review=<item>` or `review` beside other keys | web | Item-level review cards exist only in the web review overlay (`features/reviews/flow.tsx`) |
+| A-C1, A-C2, A-C7 | Expo | Day, agenda and linked-event shapes (NOH-149, NOH-150) |
+| A-C3, A-C4 | Expo | Week and month grids and the preference-driven default layout (I-4) |
+| A-C5 `review=open` alone (also `/calendar/review`) | alias → `/calendar/decisions` | Same equivalence as A-T7 |
+| A-C5 other keys, item reviews | web | Unmodeled keys; item review overlay |
+| A-C6 | Expo after recovery to `/calendar` with a notice | Recovery lands on the bare layout (A-C3) |
+| A-M1, A-M2, A-M4 drafts | Expo | Mail guard; draft conversations moved in NOH-163 |
+| A-M3 | Expo except `compose=reply` with no `thread` (web) | `layout=desktop`, legacy spellings and repeated `account` are read by the shared Mail destination (NOH-151) |
+| A-M4 long search | web | The Mail API rejects searches over 200 characters |
+| A-M5 `view=all&thread` | Expo after canonicalization | Shared contract drops `view=all` |
+| A-M5 `?review=open` (also bare `/mail/review`) | alias → `/mail/decisions` | Same equivalence as A-T7 |
+| A-M5 `view=questions\|lists\|decisions\|setup`, `?review=mail-question:<id>` | web | Managed Mail pages and the question review card are web-only |
+| A-M6, B-1 to B-7 | Expo | `expoPaths` |
+| A-F1 to A-F5, A-F6 `?message=<id>` | Expo | Finance guard |
+| A-F6 `?review=open` (also bare `/finances/review`) | alias → `/finances/assistant?view=For+you` | The Assistant's "For you" page is the iPhone review hub: transaction reviews, approvals, review backlog and checks |
+| A-F6 `financeTask`, `period=year`, `layout=expanded`, other keys | web | Expanded desktop views and task deep links have no Expo screen |
+| A-F7 | Expo recovery to `/finances` with a notice | Repeated keys are ambiguous in the shared contract |
+| A-F8 `/finances/transactions?transactionId=<id>` | Expo | Linked transaction |
+| A-F8 `/finances/activity` | alias → `/finances/assistant?view=Activity` | iPhone activity list with evidence |
+| A-F8 `/finances/reviews/<id>`, `/finances/reviews` | alias → `/finance-reviews?view=period&id=<id>`, `/finances` | iPhone period review; the web list path already redirects to `/finances` |
+| A-F8 `/finances/review?contextualQuestion\|case\|item=<id>` | alias → `/finance-chat-reference?id=<id>&kind=contextual_question\|review_case` | The iPhone reference screens answer the question or open the case's transaction |
+| A-F8 `/finances/review?approval\|question=<id>` | alias → `/finances/assistant?view=For+you` | Approvals are decided from the "For you" list; there is no single-approval screen, so the id is not kept |
+| A-F8 `/finances/transactions` (ledger), `/cashflow`, `/subscriptions`, `/wealth`, `/automations`, `/setup`, `/imports`, `/health`, `/profile`, `/review/legacy` | web | Ledger, bulk tools and setup sections are web-only (I-3) |
+| B-8 | n/a | Navigation owner metadata, not a route |
+| B-9 | web (Settings), iPhone-only screens | Settings stays web until package 20 completes its browser move |
+| W-1 to W-8 | web | Shell, auth, setup, downloads and dev pages (packages 18, 21) |
+| W-9, W-14 to W-17 | Expo | `/today`, decisions, `/messages`, `/reviews` |
+| W-10, W-11 | Expo for the shapes above, else web | Per family rows |
+| W-12, W-13 | Expo, alias or web per the A-F rows | Per-shape, above |
+| W-18 to W-23 | web | Settings and its redirects |
+| W-24 | web wildcard | Every path no guard, alias or `expoPaths` entry claims |
+| W-25 | alias for `review=open`, web for item tokens | See A-T7, A-C5, A-M5, A-F6 |
+| D-1, D-2 | Expo | Task, reminder, list and project links (Tasks guard) |
+| D-3 | Expo after reordering | Calendar search link (Calendar guard) |
+| D-4 | Expo: `view=all&thread` after canonicalization, `mailbox` as written | Mail guard |
+| D-5 | Expo: `/finances/transactions?transactionId=<id>` and `/finances/accounts`; web: `/settings?section=calendar` and `/settings?section=mail&reviewRule=<id>` | Finance guard; Settings is web (package 20) |
+| D-8 | alias for every shape | Finance push links (I-2) |
+| D-10 | alias: `/finances/review?contextualQuestion=<id>`, `/finances?review=open`, `/finances/reviews`; Expo: `/finances/accounts`, `/finances` | Finance work, SMS and status links; the last two are owned by the Finance guard as written |
+| D-15 | Expo | `/task-editor` (`expoPaths`) |
+| D-9 | alias for bare `/mail/review`; `/calendar` and `/tasks` follow their family rows; web for `?question=<id>` | Question review cards are web-only |
+| D-11 | Expo for `/reviews`, `/today`, `/mail/decisions`; web for Settings links | Settings is web (package 20) |
+| D-6, D-7, D-12 to D-14 | n/a or web | iPhone link handling, connector returns and email tokens are outside browser dispatch |
+
+### I-2. Paths and queries Expo now owns (NOH-163)
+
+| Written location | Expo location |
+| --- | --- |
+| `/tasks?review=open` | `/tasks/decisions` |
+| `/calendar?review=open`, `/calendar/review` | `/calendar/decisions` |
+| `/mail?review=open`, `/mail/review` | `/mail/decisions` |
+| `/finances?review=open`, `/finances/review` | `/finances/assistant?view=For+you` |
+| `/finances?review=finance-contextual:<id>`, `/finances/review?contextualQuestion=<id>` | `/finance-chat-reference?id=<id>&kind=contextual_question` |
+| `/finances?review=finance-review:<id>`, `/finances/review?case=<id>` or `?item=<id>` | `/finance-chat-reference?id=<id>&kind=review_case` |
+| `/finances?review=finance-action:<id>`, `/finances/review?approval=<id>` or `?question=<id>` | `/finances/assistant?view=For+you` |
+| `/finances/activity` (no query) | `/finances/assistant?view=Activity` |
+| `/finances/reviews/<id>` (no query) | `/finance-reviews?view=period&id=<id>` |
+| `/finances/reviews` (no query) | `/finances` |
+| `/mail?[account=…&]thread=<id>&view=drafts[&compose=reply][&layout=desktop]` | Same address: drafts list with the conversation open beside it |
+| `/mail?mailbox=<id>&view=drafts` | Same address: drafts for the selected accounts, mailbox ignored |
+
+Aliases accept only the keys shown; anything extra stays with the family's normal rule. A
+conversation whose last message was removed (404, 403 or 410 on reread) now asks an open reply's
+composer guard (NOH-153) before returning to the list; while the person keeps the reply, the
+reader stays with the notice and **Return to mailbox**.
+
+### I-3. Remaining web fallbacks
+
+| Family | Fallback shapes | Disposition and exit |
+| --- | --- | --- |
+| Tasks | `?review=<item>`; `review` with other keys; `archive` with extra or unknown keys; unknown `view`, `sort`, `containerStatus`, `containerSort`, `details`; directory paths with a query | Keep until item review cards move (package 19); the invalid-value shapes have no Expo reading and retire with the Vite host (package 32) |
+| Calendar | Unmodeled keys (for example `layout`); `?review=<item>` | Item reviews with package 19; unmodeled keys retire with the Vite host (package 32). The grids and default layout moved in I-4 |
+| Mail | `view=lists\|decisions\|setup\|questions`; `?review=mail-question:<id>`; `compose=reply` without `thread`; `q` over 200 characters | Managed pages and question review move with packages 14 and 19; reply without a conversation has no defined target (keep, recover in package 32); long search is an API limit (keep) |
+| Finance | `/finances/transactions` ledger and its filters, imports and checks; `layout=expanded` on overview, accounts, spending and plan; `period=year`; `financeTask`; `/cashflow`, `/subscriptions`, `/wealth`, `/automations`, `/setup`, `/imports`, `/health`, `/profile`, `/review/legacy`; `?review=` tokens other than the four above | Ledger and expanded views move with package 17 (NOH-155); setup and profile with package 20; the rest retire with the Vite host |
+| Settings | `/settings` and every redirect into it (W-18 to W-23), `/settings/*`, `/profile`, `/monitoring` | Package 20 (NOH-158) |
+| Shell and public | `/`, `/login`, `/signup`, `/forgot-password`, token links, `/setup`, `/downloads`, `/dev/errors`, the W-24 wildcard | Packages 18 and 21; the wildcard retires with the Vite host |
+
+### I-4. Calendar week and month grid
+
+The web grid is about 1,500 lines inside `apps/web/src/app.tsx` (`DayCalendarView`,
+`WeekCalendarView`, `TimeAxis`, `TimelineNow`, `CalendarDropPreview`, `CalendarCreateSelection`,
+`TimelineEvent*`, both context menus, `CalendarAllDayEvents`, `MonthCalendarView`). Expo now owns
+every Calendar view in the browser; the Vite release keeps shipping the web grid until package 32.
+
+Done (NOH-149 grid follow-up):
+
+- Step 2: `@personal-os/client-features/calendar` `grid.ts` holds the period math
+  (`calendarGridDays`, `calendarGridStep`), the default layout (`calendarDefaultView`,
+  `compactCalendarWidth`), drop snapping (`calendarDropMinute`) and `calendarMovedTimes`. The web
+  `calendarPeriodDays` delegates to it.
+- Step 3: `apps/mobile/src/features/calendar/grid.web.tsx` (toolbar, page keys, data, moves),
+  `week-grid.web.tsx` and `month-grid.web.tsx`, DOM-rendered on the mobile data hooks. A writable,
+  non-repeating timed event moves by drag (15-minute snap, any shown day) or Alt+arrow keys
+  (15 minutes, one day) through `useEventWrites().move`: conditioned on the dragged revision, one
+  Sonner toast, ten-second Undo that moves it back on the new revision. An empty hour slot opens
+  `/calendar-event-edit?day&time`. Page keys: Left/Right page, `t` today, `d`/`a`/`w`/`m` views.
+- Steps 4 to 6: `calendar.web.tsx` resolves the layout (written `view`, else the account
+  preference, else viewport) without rewriting the address; the guard accepts every valid
+  destination except `review`. Tests: guard and `dispatch.test.ts` positives,
+  `browser-route-screen.test.tsx`, `grid.web.test.tsx`, `grid-move.test.tsx`.
+
+Remaining:
+
+1. Step 1, moving the web grid out of `app.tsx` into `apps/web/src/features/calendar/grid/`, is
+   not needed for Expo and can wait for package 32, which deletes it with the Vite host.
+2. Parity gaps in the Expo grid: range selection to create (a click opens a one-hour slot),
+   resizing an event's end, dragging all-day events and month-cell moves, the web context menus,
+   follow-scroll snapping (`snapToFollow`, `followSnapSensitivity`) and the reconnect-account
+   toast. A repeating event is moved only from its editor.
+3. Browser acceptance: `e2e/expo-workstation.spec.ts` ("Expo Calendar week grid …") covers page
+   keys, opening and closing an event, and an Alt+ArrowDown move with one toast and Undo on the
+   export host. `e2e/product.spec.ts` finds timeline events by `data-testid="calendar-timeline-event"`
+   on both renderers; the rest of that spec (Today's "up next" login wait and the desktop shell
+   geometry test's web view picker and grid classes) is still Vite-only.
+4. Step 7: delete `CalendarPage`'s grid at package 32.
+
+### I-5. React Router imports and web-host bridge callers
+
+`apps/web` has 97 non-test modules importing `react-router-dom` after this change. None of the route
+modules can be deleted while the Vite artifact ships (G-1 to G-6): it serves every family through
+the same tree. Dispositions: **delete-now** (dead), **delete-after X** (the retirement that frees
+it), **keep** (with reason).
+
+| Module (under `apps/web/src`) | Disposition |
+| --- | --- |
+| `features/reviews/entry.tsx` | Deleted in NOH-163: no importer, no test |
+| `features/mail/thread-stewardship.tsx`, `features/finances/profile-editor.tsx` | Dead (imported only by their own tests); delete with a `docs/design/library` catalog regeneration, because `design-kit.html` links them |
+| `web-root.tsx` (`BrowserRouter`), `expo-host.tsx` (bridge re-exports `Link`, `useLocation`, `useNavigate`), `components/expo-workspace.tsx` | Keep: the compatibility host and the Expo bridge. Delete after package 32 |
+| `navigation/destinations.ts` | Keep: React Router adapter of the shared contract. Delete after package 32 |
+| `app.tsx` | Delete after package 32; its route tree is the fallback list in I-3, and its Calendar grid follows I-4 |
+| `components/app-recovery.tsx`, `components/error-page-preview.tsx`, `features/public-site/login-destination.tsx`, `features/setup/page.tsx` | Delete after package 18 (NOH-156) moves sign-in, setup and recovery. Prerequisite: remove `app.tsx`'s static imports of `LoginDestination` and `AppRecovery` and its lazy loads of `error-page-preview` and `features/setup/page`; until then these modules are live |
+| `components/key-metrics.tsx`, `components/mobile-workspace-dock.tsx`, `components/workspace-breadcrumbs.tsx`, `components/workspace-search.tsx`, `features/workspace-search/search.tsx` | Delete after package 32: the compatibility shell chrome still wraps Expo bodies |
+| `features/activity/page.tsx`, `features/settings/{agent-access,profile-rows,settings-field-focus,settings-layout,settings-search}.tsx`, `features/settings/dev/data-state-preview.tsx` | Delete after package 20 (NOH-158) |
+| `features/connections/authorization-outcome.tsx` | Delete after connector callbacks return to the Expo host (D-12, package 18) |
+| `features/desktop/downloads.tsx` | Delete after package 21 (NOH-159) |
+| `features/desktop/events.ts` | Delete after package 23 (NOH-161): `nohmi://open` navigates the compatibility router |
+| `features/calendar/stewardship-page.tsx`, `features/calendar/workspace-header.tsx` | Delete after package 32 (I-4 is done for the Expo host) |
+| `features/mail/{floating-compose,mail,managed-deck,managed-lists,managed-page,stewardship-page,workspace-header}.tsx` | Delete after the Mail managed pages and question review move (packages 14 and 19), then package 32 |
+| `features/finances/workspace-access.tsx` | Keep: exported to Expo (`FinanceWorkspaceAccess`) through the bridge; delete after the Finance access gate is ported (package 17) |
+| The other 40 `features/finances/*` modules (`accounts-page`, `accounts-view`, `activity-entry`, `automation-verification`, `automations-page`, `budget-approval`, `budget-pace-graph`, `cashflow-page`, `cashflow-planning-views`, `cashflow-planning`, `cashflow-timeline`, `contextual-question`, `conversation-host-summary`, `conversation-page`, `conversation-review-batch`, `conversation-thread`, `finance-recovery-return`, `host-settings`, `navigation`, `overview-page`, `overview-settings`, `page`, `period-review-page`, `plan-page`, `position-material`, `prerequisite-screen`, `presentation-preferences`, `recurring-cost-ladder`, `reimbursement-journey`, `review-backlog`, `review-page`, `setup-maintenance`, `setup-page`, `spending-detail`, `spending-page`, `spending-transactions-link`, `transaction-checks`, `transaction-controls`, `workspace-header`, `workspace-page`) | Delete after package 17 (ledger, expanded views, setup sections) and package 32 |
+| `features/reminders/page.tsx`, `features/tasks/{container-pins,containers-page,create-flow,page,presentation-preferences,task-dialog,task-navigation,workspace-controls,workspace-header,workspace-page}.tsx` | Delete after package 32: Expo owns every Tasks shape it reads, and the rest are I-3 fallbacks |
+| `features/reviews/{demo-decisions,flow,navigation,page,review-actions}.tsx` | Delete after item review cards move (package 19); the overlay serves every `?review=<item>` fallback |
+| `features/texting/{agent-settings,conversation-setup,conversation-view,conversation,page}.tsx` | Delete after package 32: `/messages` is Expo on the Expo host, but the Vite release still serves it |
+
+Web-host bridge callers in `apps/mobile` (imports from `@personal-os/web/*`):
+
+| Caller | Imports | Disposition |
+| --- | --- | --- |
+| `app/_layout.web.tsx` | `ExpoWebHost`, `expoRendererTransport`, `useRendererLocation` | Keep until package 32: the compatibility shell owns history, auth gates and chrome |
+| `features/tasks/browser-workspace.web.tsx`, `features/mail/browser-workspace.web.tsx`, `app/(workspaces)/calendar.web.tsx` | `useRendererLocation`, `useRendererNavigate`, `RendererLink` (Mail) | Keep until package 32: these screens read and write the address the compatibility router holds; switch to Expo Router params when the shell leaves |
+| `app/(workspaces)/finances/_layout.web.tsx` | `FinanceWorkspaceAccess`, `RendererLink`, `useRendererLocation` | Delete after package 17 moves the expanded Finance views |
+| `components/dashboard-ui.web.tsx`, `features/manager/message-body.web.tsx` | `@personal-os/web/dashboard-ui`, `@personal-os/web/message-markdown` | Keep: shared UI, not routing; move into a package before package 32 |
+
 ## Windows workflow disposition
 
 `.github/workflows/release-windows.yml` is manual (`workflow_dispatch` only) and builds the Vite
@@ -252,7 +426,7 @@ macOS release, that needs `apps/web/dist` and the Vite builder.
 1. **Task detail return drops the task on Vite.** `/task-editor` is Expo-only, so the sign-in return from Today through `/task-editor?…` reaches the wildcard and lands on Today on any Vite-served build. The Expo host returns correctly. See the trace in [expo-web-migration.md](expo-web-migration.md#today-to-task-detail-and-sign-in-return-trace). Owner: TASKS with SHELL.
 2. **No test sends an Expo detail path through sign-in.** Only `/settings?page=security` is covered (`app.test.tsx:1975`). Owner: SHELL.
 3. **`/finances/assistant` is Expo-owned but has no Vite destination** (A-F5). Owner: FIN.
-4. **Server-emitted links hit fallbacks.** `calendar?follow=0&…` (D-3), `mail?view=all&thread=…` (D-4) and `finances/transactions?transactionId=…` (D-5) always render the web UI. Each needs an explicit Expo destination or a recorded keep-on-web decision. Owners: CAL, MAIL, FIN. Tasks archive links (D-2) are Expo-owned since NOH-148.
+4. **Server-emitted links (resolved on the Expo host).** At the original snapshot, `calendar?follow=0&…` (D-3), `mail?view=all&thread=…` (D-4) and `finances/transactions?transactionId=…` (D-5) rendered the web UI. On the Expo host they are now Expo-owned (NOH-149, NOH-151, NOH-154), as are Tasks archive links (D-2, NOH-148), and the Finance push links (D-8) are aliased (NOH-163, section I). D-5's Settings links stay on web. The Vite release still renders all of them with the web UI until package 26. Owners: CAL, MAIL, FIN.
 5. **Public outputs have no Expo source** (F-6 to F-8): documents, landing prerender and agent skill files exist only in the Vite build. Owner: PUB.
 6. **Cache headers differ** between Vite `/assets/` and Expo `/_expo/static/` (F-12). Owner: REL.
 7. **The Expo worker's exclusion list omits `/previews/`** that the Vite worker denies (F-1, F-2). Navigation falls through to the network, but the contract differs. Owner: PWA.

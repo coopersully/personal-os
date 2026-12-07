@@ -32,6 +32,7 @@ import {
   mailInboxStatusSchema,
   mailMaintenanceRequestSchema,
   maintenanceRunStatusSchema,
+  managedMailCalibrationCandidateSchema,
   managedMailDecisionSchema,
   managedMailListSchema,
   managedMailProfileSchema,
@@ -144,6 +145,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         ManagedMailList: z.toJSONSchema(z.object({ list: managedMailListSchema }), { io: "input" }),
+        ManagedMailCalibration: z.toJSONSchema(
+          z.object({ candidates: z.array(managedMailCalibrationCandidateSchema) }),
+        ),
         ManagedMailDecision: z.toJSONSchema(z.object({ decision: managedMailDecisionSchema }), {
           io: "input",
         }),
@@ -1415,6 +1419,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           false,
         ),
       },
+      "/v1/mail/managed/calibration": {
+        get: workspaceOperation(
+          "Owner reads recent inbox conversations for the setup check",
+          "ManagedMailCalibration",
+          ["mail:read"],
+          undefined,
+          200,
+          false,
+        ),
+      },
       "/v1/mail/managed/hosts": {
         get: workspaceOperation(
           "Read external Mail schedules and install instructions",
@@ -2124,6 +2138,66 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       },
       "/v1/mail/threads/{id}/messages": {
         get: { security, responses: { 200: { description: "Mail conversation messages" } } },
+      },
+      "/v1/mail/inbox-summary": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Plain-rule inbox counts: need a reply, waiting, filed today" },
+          },
+        },
+      },
+      "/v1/mail/recap": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Filed, archived, snoozed and drafted without the person today" },
+          },
+        },
+      },
+      "/v1/mail/recap/undo": {
+        post: { security, responses: { 200: { description: "Recap item undone" } } },
+      },
+      "/v1/mail/senders/screening": {
+        get: {
+          security,
+          responses: { 200: { description: "Newest new sender waiting for a yes/no answer" } },
+        },
+      },
+      "/v1/mail/senders/screened": {
+        get: { security, responses: { 200: { description: "Answered senders, newest first" } } },
+      },
+      "/v1/mail/senders/screen": {
+        put: {
+          security,
+          responses: {
+            200: { description: "Sender let in, screened out, or returned to unanswered" },
+          },
+        },
+      },
+      "/v1/mail/learning": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Learned sender habits, domain suggestions and accepted rules" },
+          },
+        },
+      },
+      "/v1/mail/learning/answer": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Suggestion answered, habit or rule removed, or answer undone" },
+          },
+        },
+      },
+      "/v1/mail/threads/{id}/keep-in-inbox": {
+        post: {
+          security,
+          responses: {
+            200: { description: "Conversation kept in the inbox, or returned to the rules" },
+          },
+        },
       },
       "/v1/mail/threads/{id}/snooze": {
         post: { security, responses: { 204: { description: "Mail conversation snoozed" } } },

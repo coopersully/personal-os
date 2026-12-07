@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   params: {} as { id?: string; day?: string },
   push: vi.fn(),
   back: vi.fn(),
+  replace: vi.fn(),
+  history: true,
   guard: { active: false },
   error: vi.fn(),
   success: vi.fn(),
@@ -48,7 +50,13 @@ vi.mock("react-native", async () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back, navigate: vi.fn() },
+  router: {
+    push: h.push,
+    back: h.back,
+    replace: h.replace,
+    canGoBack: () => h.history,
+    navigate: vi.fn(),
+  },
   useLocalSearchParams: () => h.params,
   usePreventRemove: (active: boolean) => {
     h.guard.active = active;
@@ -168,6 +176,7 @@ beforeEach(() => {
   h.timezone = zone;
   h.epoch = 1;
   h.params = {};
+  h.history = true;
   h.guard.active = false;
   h.api.listEvents.mockReset().mockResolvedValue([standup]);
   h.api.listCalendars.mockReset().mockResolvedValue([work, personal, holidays]);
@@ -612,7 +621,7 @@ it("stops on a conflict and reloads the current event only when the person asks"
 
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining("This changed elsewhere"),
+      "This event changed elsewhere. Your changes are still here.",
       { id: "toast-1" },
     ),
   );
@@ -636,30 +645,94 @@ it("stops on a conflict and reloads the current event only when the person asks"
   );
 });
 
-it("keeps the draft and its original revision when an edit cannot be confirmed", async () => {
+it("locks an unconfirmed edit until the event is reloaded, never resending the draft", async () => {
   h.api.updateEvent.mockRejectedValueOnce(offline());
   await openStandup();
   type("Event title", "Standup (late)");
-  // The save did land: the re-read returns a newer revision than the form opened with.
-  h.api.getEvent.mockResolvedValue({ ...standup, updatedAt: "2026-11-13T15:00:01.000Z" });
   press("Save changes");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t confirm the event was saved. Check your calendar.",
+      "Couldn’t confirm the event was saved. Your changes are still here.",
       { id: "toast-1" },
     ),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
+  // A provider write whose local commit failed would pass the same revision check again.
   expect(field("Event title").value).toBe("Standup (late)");
+  expect(button("Save changes")).toBeDisabled();
+  expectNoInlineResult();
 
-  // Retrying is safe: it still carries the revision the person reviewed, so the API can refuse.
-  press("Save changes");
-  await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalledTimes(2));
-  expect(h.api.updateEvent).toHaveBeenLastCalledWith(
-    "Standup",
-    expect.objectContaining({ expectedUpdatedAt: "2026-11-12T10:00:00.000Z" }),
+  // The reread fails first: the draft stays locked and Reload stays offered.
+  h.api.getEvent.mockRejectedValueOnce(offline());
+  press("Reload event (discard changes)");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenLastCalledWith(
+      "Couldn’t reload this event. Your changes are still here.",
+    ),
   );
+  expect(field("Event title").value).toBe("Standup (late)");
+  expect(button("Save changes")).toBeDisabled();
+
+  // The save did land: the reread shows it, and the form starts again from that revision.
+  h.api.getEvent.mockResolvedValue({
+    ...standup,
+    title: "Standup (late)",
+    updatedAt: "2026-11-13T15:00:01.000Z",
+  });
+  press("Reload event (discard changes)");
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Reload event/ })).toBeNull());
+  expect(field("Event title").value).toBe("Standup (late)");
+  expect(h.api.updateEvent).toHaveBeenCalledOnce();
+});
+
+it("leaves a landed edit for the event's date even with no history", async () => {
+  h.history = false;
+  h.api.updateEvent.mockRejectedValue(
+    new ApiClientError({
+      code: "service_unavailable",
+      message: "A Calendar provider mutation failed.",
+      status: 503,
+      details: { partialEffect: "provider_event_updated", pendingEffects: [] },
+    }),
+  );
+  await openStandup();
+  type("Location", "Room 9");
+  press("Save changes");
+  await screen.findByRole("button", { name: "Close and review calendar" });
+  press("Close and review calendar");
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/calendar",
+    params: { date: "2026-11-13", event: "Standup" },
+  });
+});
+
+it("locks a multi-calendar edit that stopped part way and offers Reload", async () => {
+  h.api.updateEvent.mockRejectedValue(
+    new ApiClientError({
+      code: "forbidden",
+      message: "Refused",
+      status: 403,
+      details: {
+        partialEffect: "provider_event_updated",
+        completedEffects: [{ action: "update", role: "source" }],
+        pendingEffects: [{ action: "update", role: "block" }],
+      },
+    }),
+  );
+  await openStandup();
+  type("Location", "Room 9");
+  press("Save changes");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledExactlyOnceWith(
+      "Only part of this change reached your calendars. Your changes are still here.",
+      { id: "toast-1" },
+    ),
+  );
+  expect(button("Save changes")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Reload event (discard changes)" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Close and review calendar" })).toBeNull();
 });
 
 it("offers no form for events the person cannot change", async () => {
@@ -855,7 +928,7 @@ it("sends no restore once the account session has changed", async () => {
   expect(h.loading).toHaveBeenCalledOnce();
 });
 
-it("treats a refusal after part of a write reached a provider as unconfirmed", async () => {
+it("says the provider has an edit that nohmi has not recorded, and keeps the draft locked", async () => {
   h.api.updateEvent.mockRejectedValue(
     new ApiClientError({
       code: "forbidden",
@@ -870,7 +943,7 @@ it("treats a refusal after part of a write reached a provider as unconfirmed", a
   press("Save changes");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t confirm the event was saved. Check your calendar.",
+      "Waiting for your calendar to confirm. Your calendar provider has this change, but nohmi hasn’t recorded it yet. It appears after the next sync.",
       { id: "toast-1" },
     ),
   );
@@ -878,6 +951,25 @@ it("treats a refusal after part of a write reached a provider as unconfirmed", a
     expect.objectContaining({ queryKey: ["calendar", "owner-a", 1] }),
   );
   expect(h.back).not.toHaveBeenCalled();
+  expect(h.success).not.toHaveBeenCalled();
+  // The typed draft stays, but a second save would only conflict with the landed change.
+  expect(field("Location").value).toBe("Room 9");
+  expect(button("Save changes")).toBeDisabled();
+  expectNoInlineResult();
+  press("Close and review calendar");
+  expect(h.back).toHaveBeenCalledOnce();
+});
+
+it("treats a refusal after part of a block write reached a provider as unconfirmed", () => {
+  const partial = new ApiClientError({
+    code: "forbidden",
+    message: "Refused",
+    status: 403,
+    details: { completedEffects: [{ action: "update" }] },
+  });
+  // Only an event update names a landed change; other writes keep reporting it as unconfirmed.
+  expect(eventWriteFailure(partial)).toBe("uncertain");
+  expect(eventWriteFailure(partial, "update")).toBe("landed");
 });
 
 it("stays on the event and offers no Undo when a delete or restore is not confirmed", async () => {
@@ -962,4 +1054,32 @@ it("reports nothing for a failure that arrives after the account session changed
   await waitFor(() => expect(h.dismiss).toHaveBeenCalledExactlyOnceWith("toast-1"));
   expect(h.error).not.toHaveBeenCalled();
   expect(h.api.createEvent).toHaveBeenCalledOnce();
+});
+
+it("returns a deep-linked edit to the saved occurrence's date with it selected", async () => {
+  h.history = false;
+  // The other session moved it to Monday; the confirmed record decides where the edit returns.
+  const saved = {
+    ...standup,
+    title: "Standup (renamed)",
+    startsAt: "2026-11-16T14:00:00.000Z",
+    endsAt: "2026-11-16T14:30:00.000Z",
+    updatedAt: "2026-11-13T15:00:01.000Z",
+  };
+  h.api.updateEvent.mockResolvedValue(saved);
+  await openStandup();
+  type("Event title", "Standup (renamed)");
+  press("Save changes");
+  await waitFor(() => expect(h.replace).toHaveBeenCalledOnce());
+  expect(h.replace).toHaveBeenCalledWith({
+    pathname: "/calendar",
+    params: { date: "2026-11-16", event: "Standup" },
+  });
+  expect(h.back).not.toHaveBeenCalled();
+  // Only the changed title travels, with the revision the form opened with.
+  expect(h.api.updateEvent).toHaveBeenCalledWith("Standup", {
+    title: "Standup (renamed)",
+    expectedUpdatedAt: standup.updatedAt,
+    expectedBlockUpdatedAtById: {},
+  });
 });

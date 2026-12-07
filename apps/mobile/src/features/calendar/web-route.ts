@@ -4,9 +4,10 @@ import { parseCalendarDestination } from "@personal-os/client-features/navigatio
 /**
  * The Calendar destination Expo renders in the browser, or null when the compatibility renderer
  * keeps it. Built on the shared destination contract, so key order does not matter and `follow`
- * and `weekends` round-trip to the desktop grid unchanged. Expo renders the day and agenda views
- * and a linked event with no view; the week and month grids, the default layout (bare
- * `/calendar`, which follows the account's view preference) and the review overlay stay DOM.
+ * and `weekends` round-trip unchanged. Expo renders every view (day, agenda, the week and month
+ * grids), the default layout of bare `/calendar` (the account's view preference, else the
+ * viewport) and a linked event. The review overlay (`review`) and unmodeled or invalid keys stay
+ * with the compatibility renderer.
  */
 export function expoCalendarDestination(
   pathname: string,
@@ -15,13 +16,7 @@ export function expoCalendarDestination(
   if (pathname !== "/calendar") return null;
   const parsed = parseCalendarDestination(pathname, new URLSearchParams(search));
   if (parsed?.status !== "valid") return null;
-  const destination = parsed.destination;
-  if (destination.review !== undefined) return null;
-  const owned =
-    destination.view === "day" ||
-    destination.view === "agenda" ||
-    (destination.view === undefined && destination.event !== undefined);
-  return owned ? destination : null;
+  return parsed.destination.review === undefined ? parsed.destination : null;
 }
 
 export function isExpoCalendarRoute(pathname: string, search: string | URLSearchParams = "") {

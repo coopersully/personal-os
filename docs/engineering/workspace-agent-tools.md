@@ -3215,15 +3215,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "categoryId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3232,27 +3247,42 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
             },
             "required": [
               "amount",
-              "categoryId",
               "key",
+              "categoryId",
               "kind"
             ]
           },
           {
             "type": "object",
             "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "accountId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "amount": {
-                "type": "number",
-                "minimum": 0
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3260,9 +3290,9 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
               }
             },
             "required": [
-              "accountId",
               "amount",
               "key",
+              "accountId",
               "kind"
             ]
           },
@@ -3273,15 +3303,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3290,8 +3335,8 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
             },
             "required": [
               "amount",
-              "goalId",
               "key",
+              "goalId",
               "kind"
             ]
           },
@@ -3302,15 +3347,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3329,6 +3389,21 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
               "amount": {
                 "type": "number",
                 "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
               },
               "key": {
                 "type": "string",
@@ -16283,15 +16358,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "categoryId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16300,27 +16390,42 @@ Create a balanced successor budget version after priorities or evidence change. 
             },
             "required": [
               "amount",
-              "categoryId",
               "key",
+              "categoryId",
               "kind"
             ]
           },
           {
             "type": "object",
             "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "accountId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "amount": {
-                "type": "number",
-                "minimum": 0
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16328,9 +16433,9 @@ Create a balanced successor budget version after priorities or evidence change. 
               }
             },
             "required": [
-              "accountId",
               "amount",
               "key",
+              "accountId",
               "kind"
             ]
           },
@@ -16341,15 +16446,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16358,8 +16478,8 @@ Create a balanced successor budget version after priorities or evidence change. 
             },
             "required": [
               "amount",
-              "goalId",
               "key",
+              "goalId",
               "kind"
             ]
           },
@@ -16370,15 +16490,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16397,6 +16532,21 @@ Create a balanced successor budget version after priorities or evidence change. 
               "amount": {
                 "type": "number",
                 "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
               },
               "key": {
                 "type": "string",

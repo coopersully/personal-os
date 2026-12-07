@@ -1,3 +1,4 @@
+import { financeMonthSpendingBasis } from "@personal-os/api-client";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
@@ -69,7 +70,7 @@ export function FinanceOverviewScreen() {
         {spending.data && (
           <OverviewMetric
             label="Spent this month"
-            basis="Your share · includes pending · refunds subtracted"
+            basis={financeMonthSpendingBasis}
             accent
             value={formatMoney(spending.data.snapshot.netCents / 100, "USD")}
             status={

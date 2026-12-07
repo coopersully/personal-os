@@ -296,3 +296,17 @@ it("focuses the tags when they are the only invalid field", () => {
   expect(screen.getByLabelText("Tags", { exact: true })).toHaveFocus();
   expect(onSave).not.toHaveBeenCalled();
 });
+
+it("keeps the Tags error when only the memory type changes", () => {
+  const { save, fill } = setup();
+  fill("Fact", "age");
+  fill("Value", "40");
+  save();
+  const tags = screen.getByLabelText("Tags", { exact: true });
+  expect(tags).toHaveAttribute("aria-invalid", "true");
+  fill("Memory type", "preference");
+  expect(tags).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByText("Enter 1 to 8 tags, separated by commas.")).toBeVisible();
+  fill("Tags", "profile");
+  expect(tags).toHaveAttribute("aria-invalid", "false");
+});

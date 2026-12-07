@@ -491,7 +491,8 @@ export function RecordEditor({
             change={(entry) => {
               setKind(entry as Kind);
               setDraft(fieldDraft());
-              setMarked([]);
+              // A new type replaces the content fields, so only their marks go; Tags is unchanged.
+              setMarked((previous) => previous.filter((key) => key === "tags"));
             }}
           />
           {errors.content ? (

@@ -171,6 +171,14 @@ reply and who the person is waiting on, by name and longest first, the next new 
 handled today and when Mail last checked. It has no unread count and uses the same rules as the
 status line, so the widget and the inbox never disagree.
 
+The main Mail widget is "Needs you" on the Mac and iPhone: names first, then subject, then how
+long. There is never an unread-count widget. On the iPhone Lock Screen it shows names only, unless
+the person turns subjects on. "Handled today" appears only in the footer. A "New sender" widget asks
+the inbox's new-sender question with No and Yes, offers Undo, and deletes nothing. Siri answers
+"What needs me?" out loud and can save a draft reply for review; it never sends mail. The app
+registers only Mail's two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for
+Spotlight or Siri, and there is no "watch this thread" Live Activity for now.
+
 ### What needs you
 
 Mail learns which senders need the person from plain counts, with no model: replies and reply

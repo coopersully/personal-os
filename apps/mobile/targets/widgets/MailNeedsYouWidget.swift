@@ -288,7 +288,10 @@ struct MailNeedsYouWidget: Widget {
 
 @main
 struct NohmiWidgets: WidgetBundle {
-  var body: some Widget { MailNeedsYouWidget() }
+  var body: some Widget {
+    MailNeedsYouWidget()
+    MailNewSenderWidget()
+  }
 }
 
 extension MailGlance {

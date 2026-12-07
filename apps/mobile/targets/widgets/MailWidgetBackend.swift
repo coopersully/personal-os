@@ -1,0 +1,31 @@
+import SwiftUI
+
+/// The iPhone side of the widgets shared with the Mac (MailNewSenderWidget.swift).
+enum MailWidgetBackend {
+  static var mailAccent: Color { Color("MailAccent") }
+  static var mailURL: URL { mailInboxURL }
+  static func threadURL(_ threadId: String) -> URL { mailThreadURL(threadId) }
+  static var identity: String? { MailWidgetSession.identity }
+  static var answers: MailScreenAnswerStore? {
+    MailWidgetSession.appGroup
+      .flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+      .map(MailScreenAnswerStore.init)
+  }
+
+  static func state(accountIds: [String]) async -> MailWidgetState {
+    do {
+      let result = try await MailGlanceLoader.load(accountIds: accountIds)
+      return .ready(result.glance, stale: result.stale)
+    } catch MailGlanceLoader.Failure.signedOut {
+      return .signedOut
+    } catch MailGlanceLoader.Failure.locked {
+      return .message("Unlock to check Mail")
+    } catch {
+      return .message("Mail isn't available right now")
+    }
+  }
+
+  static func screen(address: String, decision: MailSenderDecision?) async throws {
+    try await MailGlanceLoader.screen(address: address, decision: decision)
+  }
+}

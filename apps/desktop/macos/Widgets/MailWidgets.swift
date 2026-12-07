@@ -334,3 +334,40 @@ enum MailIntentAnswer {
     }
   }
 }
+
+/// The Mac side of the widgets shared with the iPhone (MailNewSenderWidget.swift).
+enum MailWidgetBackend {
+  static var mailAccent: Color { DesignTokens.Role.workspaceMail }
+  static var mailURL: URL { widgetRoute("/mail") }
+  static func threadURL(_ threadId: String) -> URL { widgetRoute(mailThreadPath(threadId)) }
+  static var identity: String? { SharedSnapshotStore.read()?.identity }
+  static var answers: MailScreenAnswerStore? {
+    SharedSnapshotStore.container.map(MailScreenAnswerStore.init)
+  }
+
+  static func state(accountIds: [String]) async -> MailWidgetState {
+    do {
+      let result = try await MailGlanceSource.load(accountIds: accountIds)
+      return .ready(result.glance, stale: result.stale)
+    } catch MailGlanceSource.Failure.signedOut {
+      return .signedOut
+    } catch MailGlanceSource.Failure.needsKeychain {
+      return .message("Open nohmi to finish setting up widgets")
+    } catch {
+      return .message("Mail isn't available right now")
+    }
+  }
+
+  static func screen(address: String, decision: MailSenderDecision?) async throws {
+    guard let snapshot = SharedSnapshotStore.read() else {
+      throw NativeError.message("Sign in to nohmi first")
+    }
+    let origin = try canonicalOrigin(snapshot.serverUrl)
+    guard let token = try SessionKeychain.getCurrent(origin) else {
+      throw NativeError.message("Open nohmi to finish setting up widgets")
+    }
+    _ = try await WidgetTransport(account: snapshot.accountId).request(
+      origin: origin, path: "/v1/mail/senders/screen", token: token, method: "PUT",
+      body: mailScreenBody(address: address, decision: decision))
+  }
+}

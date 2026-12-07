@@ -826,7 +826,8 @@ export function createMailService({
       // Learned habits refine "needs a reply": a sender who usually needs the person counts even
       // when read, and one who usually doesn't (or a domain the person accepted) never counts.
       const learned = await learning.applied(userId);
-      const sender = sql`lower(${mailThreads.from}->>'address')`;
+      // Coalesced so a thread with no sender address is compared, not dropped by `not in`.
+      const sender = sql`lower(trim(coalesce(${mailThreads.from}->>'address', '')))`;
       const list = (values: string[]) =>
         sql.join(
           values.map((value) => sql`${value}`),

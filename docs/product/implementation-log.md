@@ -4,7 +4,7 @@
 
 [NOH-244](https://linear.app/nohmi/issue/NOH-244) counts, per sender over 180 days, replies, median
 reply time, stars, setup and decision-card answers, opened-then-archived and never-opened mail into
-`mail_sender_signals`, and stores the person's answers in `mail_learning_choices` (migration 0174).
+`mail_sender_signals`, and stores the person's answers in `mail_learning_choices` (migration 0175).
 Finishing Mail setup seeds the counts; `GET /v1/mail/learning` rebuilds them when older than a day.
 Single-sender habits adjust the inbox's “need a reply” count without asking and can be removed with
 Undo in the Expo Mail settings. Domain-wide rules are suggested from three senders and apply only

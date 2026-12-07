@@ -2939,6 +2939,44 @@ it("removes a learned habit with Undo and turns on a domain rule only after a ye
   expect(screen.queryByText("Rule on")).toBeNull();
 });
 
+it("undoes removing a domain rule by turning the rule back on", async () => {
+  const profile = {
+    interrupt: "when_it_cant_wait" as const,
+    calibration: [],
+    setupComplete: true,
+    goal: "",
+    instructions: "",
+  };
+  h.managed.mockResolvedValue({ profile, lists: [], decisions: [], suggestions: [] });
+  const rule = {
+    key: "not_needed_domain:deals.example",
+    domain: "deals.example",
+    summary: "Mail from anyone at deals.example usually doesn’t need you.",
+    senders: ["ana@deals.example", "ben@deals.example", "cal@deals.example"],
+  };
+  const learned = { refreshedAt: null, habits: [], suggestions: [], rules: [rule] };
+  h.learning.mockResolvedValue(learned);
+  h.answerLearning.mockResolvedValue(learned);
+  render(wrap(<ManagedMailScreen />));
+  fireEvent.click(await screen.findByText("Mail settings"));
+  fireEvent.click(await screen.findByRole("button", { name: `Remove: ${rule.summary}` }));
+  await waitFor(() =>
+    expect(h.answerLearning).toHaveBeenCalledWith({ key: rule.key, answer: "remove" }),
+  );
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Preference removed", expect.anything()),
+  );
+  const undo = h.toast.success.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
+  undo.action.onClick();
+  await waitFor(() =>
+    expect(h.answerLearning).toHaveBeenLastCalledWith({ key: rule.key, answer: "accept" }),
+  );
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Answer undone", expect.anything()),
+  );
+  expect(h.answerLearning).not.toHaveBeenCalledWith({ key: rule.key, answer: "restore" });
+});
+
 it("adopts and removes a learned preference and saves the interrupt setting", async () => {
   const profile = {
     interrupt: "when_it_cant_wait" as const,

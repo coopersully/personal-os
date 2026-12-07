@@ -29,6 +29,9 @@ export function createMailLearningService(db: Database, now: () => Date) {
     const since = new Date(at.getTime() - MAIL_LEARNING_WINDOW_DAYS * 86_400_000);
     const unopened = new Date(at.getTime() - MAIL_NEVER_OPENED_AFTER_DAYS * 86_400_000);
     await db.transaction(async (tx) => {
+      // One rebuild per person at a time: a concurrent refresh waits here, then replaces the
+      // rows this one wrote instead of colliding with them on insert.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`mail-learning:${userId}`}))`);
       await tx.delete(mailSenderSignals).where(eq(mailSenderSignals.userId, userId));
       await tx.execute(sql`
         with own as (
@@ -36,7 +39,8 @@ export function createMailLearningService(db: Database, now: () => Date) {
           where user_id = ${userId} and mail_enabled
         ),
         messages as (
-          select m.thread_id, lower(m.from_address->>'address') as address, m.received_at
+          select m.thread_id, lower(trim(coalesce(m.from_address->>'address', ''))) as address,
+            m.received_at
           from mail_messages m
           join mail_threads t on t.id = m.thread_id
           where t.user_id = ${userId} and t.deleted_at is null and m.received_at >= ${since}
@@ -121,16 +125,21 @@ export function createMailLearningService(db: Database, now: () => Date) {
     return new Map(rows.map((row) => [row.key, row.choice]));
   }
 
-  async function state(userId: string): Promise<MailLearning> {
-    let rows = await signals(userId);
+  /** The person's signals, rebuilt first when they are missing or older than a day. */
+  async function freshSignals(userId: string) {
+    const rows = await signals(userId);
     const refreshedAt = rows.reduce<Date | null>(
       (latest, row) => (!latest || row.refreshedAt > latest ? row.refreshedAt : latest),
       null,
     );
-    if (!refreshedAt || now().getTime() - refreshedAt.getTime() > STALE_AFTER_MS) {
-      await refresh(userId);
-      rows = await signals(userId);
-    }
+    if (refreshedAt && now().getTime() - refreshedAt.getTime() <= STALE_AFTER_MS) return rows;
+    await refresh(userId);
+    return signals(userId);
+  }
+
+  /** Learned habits and every domain suggestion they support, answered or not. */
+  async function learn(userId: string) {
+    const rows = await freshSignals(userId);
     const chosen = await choices(userId);
     const learned: MailLearnedHabit[] = [];
     for (const row of rows) {
@@ -157,7 +166,11 @@ export function createMailLearningService(db: Database, now: () => Date) {
       });
     }
     learned.sort((a, b) => a.sender.localeCompare(b.sender));
-    const suggestions = mailDomainSuggestions(learned);
+    return { chosen, learned, rows, suggestions: mailDomainSuggestions(learned) };
+  }
+
+  async function state(userId: string): Promise<MailLearning> {
+    const { chosen, learned, rows, suggestions } = await learn(userId);
     return {
       refreshedAt: (rows[0]?.refreshedAt ?? now()).toISOString(),
       habits: learned.filter((habit) => chosen.get(habit.key) !== "removed"),
@@ -175,12 +188,16 @@ export function createMailLearningService(db: Database, now: () => Date) {
       const habit = current.habits.some((h) => h.key === input.key);
       const suggestion = current.suggestions.some((s) => s.key === input.key);
       const rule = current.rules.some((r) => r.key === input.key);
+      // A removed rule is declined, so the Undo for that removal accepts it again.
+      const declinedRule =
+        chosen.get(input.key) === "declined" &&
+        (await learn(userId)).suggestions.some((s) => s.key === input.key);
       const allowed =
         input.answer === "restore"
           ? chosen.has(input.key)
           : input.answer === "remove"
             ? habit || rule
-            : suggestion;
+            : suggestion || (input.answer === "accept" && declinedRule);
       if (!allowed)
         throw new AppError("not_found", "That learned preference isn’t available to change.");
       if (input.answer === "restore")
@@ -212,7 +229,8 @@ export function createMailLearningService(db: Database, now: () => Date) {
      * for the inbox's status line. Removed habits are left out.
      */
     async applied(userId: string) {
-      const [rows, chosen] = await Promise.all([signals(userId), choices(userId)]);
+      const rows = await freshSignals(userId);
+      const chosen = await choices(userId);
       const needsYou: string[] = [];
       const notNeeded: string[] = [];
       for (const row of rows) {

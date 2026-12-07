@@ -537,6 +537,18 @@ it("answers “Not this kind” in one tap and says where to change it, with no 
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
 
+it("never offers “Not this kind” for an important decision", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [{ ...repairDecision, consequential: true, urgency: "urgent" }],
+  });
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  expect(screen.getAllByRole("button", { name: "Dismiss permanently" }).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Not this kind" })).toBeNull();
+});
+
 it("validates custom snooze days, keeps the card on failure and retries its reviewed version", async () => {
   h.listMailRules.mockResolvedValue([]);
   h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });

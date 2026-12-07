@@ -1555,39 +1555,27 @@ describe("iCloud attachment retrieval", () => {
   });
 });
 
-describe("iCloud mail search", () => {
-  it("searches the inbox and archive by subject and date and reads each match, newest first", async () => {
+describe("iCloud look through Mail", () => {
+  const since = new Date("2025-12-06T00:00:00.000Z");
+  const source = (text: string) =>
+    Buffer.from(`From: Bank <alerts@chase.com>\r\nSubject: Statement\r\n\r\n${text}`);
+  const envelope = (uid: number, address: string, subject = "Statement") => ({
+    uid,
+    threadId: `thread-${uid}`,
+    internalDate: new Date(`2026-11-${String(uid).padStart(2, "0")}T12:00:00.000Z`),
+    envelope: { subject, from: [{ name: "Sender", address }] },
+  });
+  /** A fake IMAP server: `uids` are the search matches per folder, `senders` their senders. */
+  function server(uids: Record<string, number[]>, senders: Record<number, string>) {
     let selected = "";
-    const search = vi.fn(async () => (selected === "INBOX" ? [3, 9] : [4]));
-    const source = (subject: string, text: string) =>
-      Buffer.from(`From: Bank <alerts@chase.com>\r\nSubject: ${subject}\r\n\r\n${text}`);
-    const fetch = vi.fn(async function* (range: string) {
-      if (selected === "INBOX") {
-        expect(range).toBe("9,3");
-        yield {
-          uid: 9,
-          threadId: "thread-9",
-          internalDate: new Date("2026-11-09T12:00:00.000Z"),
-          envelope: {
-            subject: "Statement",
-            from: [{ name: "Chase", address: "alerts@chase.com" }],
-          },
-          source: source("Statement", "Card ending in 9911"),
-        };
-        yield {
-          uid: 3,
-          internalDate: new Date("2026-10-01T12:00:00.000Z"),
-          envelope: { from: [{ address: "no-reply@ally.com" }] },
-          source: source("Your eStatement", "Savings"),
-        };
-      } else {
-        yield {
-          uid: 4,
-          internalDate: new Date("2026-11-01T12:00:00.000Z"),
-          envelope: { subject: "Old alert" },
-          source: source("Old alert", "Account ending 1234"),
-        };
-      }
+    const search = vi.fn(async (_criteria: unknown) => uids[selected] ?? []);
+    const fetched: Array<{ range: string; source: boolean }> = [];
+    const fetch = vi.fn(async function* (range: string, query: { source?: unknown }) {
+      fetched.push({ range, source: Boolean(query.source) });
+      for (const uid of range.split(",").map(Number))
+        yield query.source
+          ? { uid, source: source(`Card ending in ${String(uid).padStart(4, "0")}`) }
+          : envelope(uid, senders[uid] ?? "someone@example.com");
     });
     const imap = {
       close: vi.fn(),
@@ -1606,70 +1594,182 @@ describe("iCloud mail search", () => {
         { flags: new Set<string>(), path: "INBOX" },
         { flags: new Set<string>(), path: "Archive", specialUse: "\\Archive" },
         { flags: new Set<string>(), path: "Sent Messages", specialUse: "\\Sent" },
-        { flags: new Set(["\\Noselect"]), path: "INBOX" },
       ]),
     };
-    const since = new Date("2025-12-06T00:00:00.000Z");
-    const found = await connector(davClient(), imap).value.searchMail?.(credentials, {
-      gmailQuery: "unused",
-      since,
-      subjects: ["statement", "alert"],
-      limit: 2,
-    });
-    expect(search).toHaveBeenCalledWith(
+    return { imap, search, fetched };
+  }
+  const query = (cursor: unknown = null) => ({
+    since,
+    subjects: ["statement", "alert"],
+    senderDomains: Array.from({ length: 16 }, (_, n) => `bank${n}.com`),
+    cursor: cursor as never,
+    pageSize: 2,
+    maxBodies: 10,
+    open: (header: { from: string }) => header.from.includes("@chase.com"),
+  });
+
+  it("searches by subject and sender domain, reads envelopes and opens only known senders", async () => {
+    const f = server({ INBOX: [3, 9, 7], Archive: [4] }, { 9: "alerts@chase.com" });
+    const page = await connector(davClient(), f.imap).value.scanMailPage?.(credentials, query());
+    // Subjects in one search, then domains fifteen at a time; the sixteenth searched alone.
+    expect(f.search).toHaveBeenCalledWith(
       { since, or: [{ subject: "statement" }, { subject: "alert" }] },
       { uid: true },
     );
-    expect(imap.getMailboxLock).toHaveBeenCalledTimes(2);
-    expect(found).toEqual([
-      {
-        remoteMessageId: "INBOX:5:9",
-        remoteThreadId: "thread-9",
-        from: "Chase <alerts@chase.com>",
-        subject: "Statement",
-        receivedAt: "2026-11-09T12:00:00.000Z",
-        text: "Card ending in 9911",
-      },
-      expect.objectContaining({
-        remoteMessageId: "Archive:5:4",
-        remoteThreadId: "Archive:5:4",
-        from: "",
-        subject: "Old alert",
-      }),
+    expect(f.search).toHaveBeenCalledWith(
+      { since, or: Array.from({ length: 15 }, (_, n) => ({ from: `bank${n}.com` })) },
+      { uid: true },
+    );
+    expect(f.search).toHaveBeenCalledWith({ since, from: "bank15.com" }, { uid: true });
+    expect(f.fetched).toEqual([
+      { range: "9,7", source: false },
+      { range: "9", source: true },
     ]);
-    expect(imap.close).toHaveBeenCalled();
+    expect(page).toEqual({
+      examined: 2,
+      total: 4,
+      opened: [
+        {
+          remoteMessageId: "INBOX:5:9",
+          remoteThreadId: "thread-9",
+          from: "Sender <alerts@chase.com>",
+          subject: "Statement",
+          receivedAt: "2026-11-09T12:00:00.000Z",
+          text: "Card ending in 0009",
+        },
+      ],
+      cursor: { folder: 0, path: "INBOX", uidValidity: "5", below: 7 },
+    });
+    expect(f.imap.close).toHaveBeenCalled();
   });
 
-  it("searches one subject directly and reports a provider failure as a mail error", async () => {
-    const search = vi.fn(async () => false as const);
+  it("resumes below its cursor, moves on to the archive and ends there", async () => {
+    const f = server({ INBOX: [3, 9, 7], Archive: [4] }, {});
+    const value = connector(davClient(), f.imap).value;
+    const inbox = await value.scanMailPage?.(credentials, {
+      ...query({ folder: 0, path: "INBOX", uidValidity: "5", below: 7 }),
+    });
+    expect(inbox).toMatchObject({
+      examined: 1,
+      opened: [],
+      cursor: { folder: 1, path: "Archive", uidValidity: "5", below: null },
+    });
+    const archive = await value.scanMailPage?.(credentials, query(inbox?.cursor));
+    expect(archive).toMatchObject({ examined: 1, total: 4, cursor: null });
+    // A cursor from before UIDVALIDITY changed starts that folder over.
+    const restarted = await value.scanMailPage?.(credentials, {
+      ...query({ folder: 0, path: "INBOX", uidValidity: "4", below: 3 }),
+    });
+    expect(restarted?.cursor).toMatchObject({ folder: 0, below: 7 });
+    const empty = server({}, {});
+    await expect(
+      connector(davClient(), empty.imap).value.scanMailPage?.(credentials, query()),
+    ).resolves.toEqual({ examined: 0, total: 0, opened: [], cursor: null });
+  });
+
+  it("reads envelopes without names or dates, skips oversized bodies and reads HTML-only mail", async () => {
+    let selected = "";
+    let validity = 5n;
+    const html = Buffer.from(
+      "From: alerts@chase.com\r\nContent-Type: text/html\r\n\r\n<p>Card ending in 4242</p>",
+    );
     const imap = {
-      close: vi.fn(),
+      close: vi.fn(() => {
+        throw new Error("already closed");
+      }),
       connect: vi.fn(async () => {}),
       on: vi.fn(),
-      search,
-      fetch: vi.fn(),
-      mailbox: { path: "INBOX", uidValidity: 5n },
-      getMailboxLock: vi.fn(async () => ({ release: vi.fn() })),
+      search: vi.fn(async () => (selected === "INBOX" ? [1, 2, 3, 4] : false)),
+      fetch: vi.fn(async function* (range: string, query: { source?: unknown }) {
+        if (query.source) {
+          yield { uid: 1, source: html };
+          yield { uid: 2, source: Buffer.alloc(1_024 * 1_024 + 1) };
+          yield { uid: 3 };
+          yield { uid: 99, source: html };
+          return;
+        }
+        for (const uid of range.split(",").map(Number))
+          yield uid === 4
+            ? { uid }
+            : { uid, envelope: { from: [{ address: "alerts@chase.com" }] } };
+      }),
+      get mailbox() {
+        return selected ? { path: selected, uidValidity: validity } : undefined;
+      },
+      getMailboxLock: vi.fn(async (path: string) => {
+        selected = path;
+        return { release: vi.fn() };
+      }),
       list: vi.fn(async () => [{ flags: new Set<string>(), path: "INBOX" }]),
     };
-    const since = new Date("2025-12-06T00:00:00.000Z");
+    const value = connector(davClient(), imap).value;
+    const page = await value.scanMailPage?.(credentials, {
+      ...query(),
+      senderDomains: ["chase.com"],
+      pageSize: 10,
+      open: (header) => header.from === "alerts@chase.com",
+    });
+    expect(page).toEqual({
+      examined: 4,
+      total: 4,
+      cursor: null,
+      opened: [
+        {
+          remoteMessageId: "INBOX:5:1",
+          remoteThreadId: "INBOX:5:1",
+          from: "alerts@chase.com",
+          subject: "",
+          receivedAt: "1970-01-01T00:00:00.000Z",
+          text: expect.stringContaining("Card ending in 4242"),
+        },
+      ],
+    });
+    expect(imap.search).toHaveBeenCalledWith({ since, from: "chase.com" }, { uid: true });
+
+    // UIDVALIDITY changing between the search and the read keeps the cursor for the next page.
+    let locks = 0;
+    imap.getMailboxLock.mockImplementation(async (path: string) => {
+      locks += 1;
+      if (locks === 2) validity = 6n;
+      selected = path;
+      return { release: vi.fn() };
+    });
+    const cursor = { folder: 0, path: "INBOX", uidValidity: "5", below: 3 };
+    await expect(value.scanMailPage?.(credentials, query(cursor))).resolves.toEqual({
+      examined: 0,
+      total: 4,
+      opened: [],
+      cursor,
+    });
+  });
+
+  it("stops and closes when the operation is cancelled", async () => {
+    const f = server({ INBOX: [1] }, {});
+    const controller = new AbortController();
+    f.imap.connect.mockImplementationOnce(async () => controller.abort(new Error("deadline")));
     await expect(
-      connector(davClient(), imap).value.searchMail?.(credentials, {
-        gmailQuery: "unused",
-        since,
-        subjects: ["statement"],
-        limit: 5,
+      connector(davClient(), f.imap).value.scanMailPage?.(credentials, query(), {
+        signal: controller.signal,
       }),
-    ).resolves.toEqual([]);
-    expect(search).toHaveBeenCalledWith({ since, subject: "statement" }, { uid: true });
-    imap.connect.mockRejectedValueOnce(new Error("Authentication failed"));
+    ).rejects.toThrow("deadline");
+    expect(f.imap.close).toHaveBeenCalled();
+    expect(f.imap.on).toHaveBeenCalledWith("error", expect.any(Function));
+    // A socket error closes the connection without escaping.
+    const onError = f.imap.on.mock.calls[0]?.[1] as (() => void) | undefined;
+    onError?.();
+  });
+
+  it("always closes the connection, including when the provider fails", async () => {
+    const f = server({ INBOX: [1] }, {});
+    f.imap.connect.mockRejectedValueOnce(new Error("Authentication failed"));
     await expect(
-      connector(davClient(), imap).value.searchMail?.(credentials, {
-        gmailQuery: "unused",
-        since,
-        subjects: ["statement"],
-        limit: 5,
-      }),
+      connector(davClient(), f.imap).value.scanMailPage?.(credentials, query()),
     ).rejects.toBeInstanceOf(Error);
+    expect(f.imap.close).toHaveBeenCalledTimes(1);
+    f.search.mockRejectedValueOnce(new Error("Too many commands"));
+    await expect(
+      connector(davClient(), f.imap).value.scanMailPage?.(credentials, query()),
+    ).rejects.toBeInstanceOf(Error);
+    expect(f.imap.close).toHaveBeenCalledTimes(2);
   });
 });

@@ -37,12 +37,49 @@ export const financeMailAccountFindSchema = z
   .strict();
 export type FinanceMailAccountFind = z.infer<typeof financeMailAccountFindSchema>;
 
+/** Where a background look through Mail has got to. */
+export const financeMailScanStateSchema = z.enum(["queued", "running", "done", "failed"]);
+export type FinanceMailScanState = z.infer<typeof financeMailScanStateSchema>;
+
+export const financeMailScanMailboxSchema = z
+  .object({
+    mailAccountId: idSchema,
+    provider: z.enum(["google", "icloud"]),
+    /** The mailbox's own address, to tell two of the same kind apart. */
+    address: z.string().max(320),
+    state: financeMailScanStateSchema,
+    /** Emails whose sender and subject have been looked at so far. */
+    examined: z.number().int().nonnegative(),
+    /** About how many emails match the search; `null` until the first page. */
+    total: z.number().int().nonnegative().nullable(),
+    /** Why a failed mailbox stopped: it needs reconnecting, or it couldn't be reached. */
+    failure: z.enum(["reconnect", "unavailable"]).nullable(),
+  })
+  .strict();
+export type FinanceMailScanMailbox = z.infer<typeof financeMailScanMailboxSchema>;
+
+export const financeMailScanSchema = z
+  .object({
+    id: idSchema,
+    /** `done` when at least one mailbox finished; `failed` only when every mailbox failed. */
+    state: financeMailScanStateSchema,
+    startedAt: isoDateTimeSchema,
+    finishedAt: isoDateTimeSchema.nullable(),
+    mailboxes: z.array(financeMailScanMailboxSchema),
+    /** Accounts this look has found so far, answered or not. */
+    found: z.number().int().nonnegative(),
+  })
+  .strict();
+export type FinanceMailScan = z.infer<typeof financeMailScanSchema>;
+
 export const financeMailAccountsSchema = z
   .object({
     /** False when no mailbox is connected; setup then skips the page. */
     mailConnected: z.boolean(),
     /** Finds still waiting for an answer, newest first. */
     finds: z.array(financeMailAccountFindSchema),
+    /** The latest look through Mail, running or finished; `null` before the first. */
+    scan: financeMailScanSchema.nullable(),
   })
   .strict();
 export type FinanceMailAccounts = z.infer<typeof financeMailAccountsSchema>;
@@ -62,7 +99,14 @@ export const answerFinanceMailAccountResultSchema = z
 
 /* ---------- reading an email ---------- */
 
-type Institution = { key: string; name: string; domains: readonly string[]; names: RegExp };
+export type FinanceMailInstitution = {
+  key: string;
+  name: string;
+  domains: readonly string[];
+  /** How a linked account's institution name refers to it; absent for a person's own bank. */
+  names?: RegExp;
+};
+type Institution = FinanceMailInstitution;
 
 /**
  * Banks and card issuers nohmi recognises, by the domains they send from. Mail from any other
@@ -164,6 +208,72 @@ export const financeMailInstitutions: readonly Institution[] = [
   { key: "mohela", name: "MOHELA", domains: ["mohela.com"], names: /\bmohela\b/i },
   { key: "affirm", name: "Affirm", domains: ["affirm.com"], names: /\baffirm\b/i },
   { key: "bilt", name: "Bilt", domains: ["biltrewards.com"], names: /\bbilt\b/i },
+  /*
+   * Large US credit unions, reviewed 2026-12-07: each domain is the credit union's own public
+   * website and mail domain. Navy Federal, PenFed and BECU are listed above. Only domains we are
+   * sure of are here; Alliant's .com address and others we couldn't confirm are left out.
+   */
+  {
+    key: "schoolsfirst",
+    name: "SchoolsFirst FCU",
+    domains: ["schoolsfirstfcu.org"],
+    names: /\bschoolsfirst\b/i,
+  },
+  {
+    key: "ncsecu",
+    name: "State Employees’ Credit Union",
+    domains: ["ncsecu.org"],
+    names: /\bstate employees[’']? credit union\b/i,
+  },
+  {
+    key: "alliant",
+    name: "Alliant Credit Union",
+    domains: ["alliantcreditunion.org"],
+    names: /\balliant credit union\b/i,
+  },
+  {
+    key: "america_first",
+    name: "America First Credit Union",
+    domains: ["americafirst.com"],
+    names: /\bamerica first credit union\b/i,
+  },
+  { key: "golden1", name: "Golden 1", domains: ["golden1.com"], names: /\bgolden ?1\b/i },
+  {
+    key: "suncoast",
+    name: "Suncoast Credit Union",
+    domains: ["suncoast.com"],
+    names: /\bsuncoast credit union\b/i,
+  },
+  {
+    key: "mountain_america",
+    name: "Mountain America",
+    domains: ["macu.com"],
+    names: /\bmountain america\b/i,
+  },
+  {
+    key: "rbfcu",
+    name: "Randolph-Brooks FCU",
+    domains: ["rbfcu.org"],
+    names: /\b(randolph[- ]brooks|rbfcu)\b/i,
+  },
+  {
+    key: "security_service",
+    name: "Security Service FCU",
+    domains: ["ssfcu.org"],
+    names: /\bsecurity service\b/i,
+  },
+  {
+    key: "dcu",
+    name: "Digital Federal Credit Union",
+    domains: ["dcu.org"],
+    names: /\b(digital federal credit union|dcu)\b/i,
+  },
+  {
+    key: "lmcu",
+    name: "Lake Michigan Credit Union",
+    domains: ["lmcu.org"],
+    names: /\b(lake michigan credit union|lmcu)\b/i,
+  },
 ];
 
 const statementOrAlert =
@@ -171,21 +281,89 @@ const statementOrAlert =
 const marketing =
   /\b(pre-?approved|pre-?qualified|apply now|special offer|you'?re invited|limited[- ]time|earn \$?\d+ bonus|open an account)\b/i;
 
-/** The institution a sender's address belongs to, by its domain or a parent domain. */
-function bySender(from: string): Institution | null {
+/** The sender's domain, lowercased, from `Name <a@b.c>` or a bare address. */
+function senderDomain(from: string): string | null {
   const address = /<([^>]+)>/.exec(from)?.[1] ?? from;
-  const domain = address.split("@")[1]?.trim().toLowerCase();
+  const domain = address.split("@")[1]?.trim().toLowerCase().replace(/\.$/, "");
+  return domain || null;
+}
+
+const domainMatches = (domain: string, known: string) =>
+  domain === known || domain.endsWith(`.${known}`);
+
+/**
+ * The institution a sender's address belongs to, by its domain or a parent domain. `own` adds the
+ * banks this person has linked, so their mail is read only for them.
+ */
+export function financeMailSenderInstitution(
+  from: string,
+  own: readonly FinanceMailInstitution[] = [],
+): FinanceMailInstitution | null {
+  const domain = senderDomain(from);
   if (!domain) return null;
   return (
-    financeMailInstitutions.find((row) =>
-      row.domains.some((known) => domain === known || domain.endsWith(`.${known}`)),
+    [...financeMailInstitutions, ...own].find((row) =>
+      row.domains.some((known) => domainMatches(domain, known)),
     ) ?? null
   );
 }
 
 /** The institution an account's own institution name refers to, if nohmi knows it. */
 export function financeMailInstitutionFor(name: string): string | null {
-  return financeMailInstitutions.find((row) => row.names.test(name))?.key ?? null;
+  return financeMailInstitutions.find((row) => row.names?.test(name))?.key ?? null;
+}
+
+/**
+ * The domain a bank's website lives on, from its URL: `https://www.online.navyfederal.org/x` is
+ * `navyfederal.org`. Two labels are kept, or three under a two-letter country code with a short
+ * second level such as `co.uk`. Returns `null` for anything that isn't an https URL.
+ */
+export function financeMailDomainFromUrl(url: string): string | null {
+  let host: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return null;
+    host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return null;
+  }
+  if (!/^[a-z0-9.-]+$/.test(host) || /^\d+(\.\d+){3}$/.test(host)) return null;
+  const labels = host.split(".").filter(Boolean);
+  if (labels.length < 2) return null;
+  const tld = labels.at(-1) ?? "";
+  const second = labels.at(-2) ?? "";
+  const keep = tld.length === 2 && second.length <= 3 && labels.length >= 3 ? 3 : 2;
+  return labels.slice(-keep).join(".");
+}
+
+/**
+ * The banks a person has linked through Plaid, as institutions their own mail may be read for.
+ * A bank already on the reviewed list keeps that entry; any other becomes `linked:<domain>` and
+ * counts only for this person, since it comes from their own linked account.
+ */
+export function financeMailLinkedInstitutions(
+  linked: readonly { institution: string; url: string | null }[],
+): FinanceMailInstitution[] {
+  const own = new Map<string, FinanceMailInstitution>();
+  for (const account of linked) {
+    const domain = account.url ? financeMailDomainFromUrl(account.url) : null;
+    if (!domain || own.has(domain)) continue;
+    if (
+      financeMailInstitutions.some((row) =>
+        row.domains.some((known) => domainMatches(domain, known)),
+      )
+    )
+      continue;
+    const name = account.institution.trim().slice(0, 120);
+    if (!name) continue;
+    own.set(domain, { key: `linked:${domain}`, name, domains: [domain] });
+  }
+  return [...own.values()];
+}
+
+/** Every domain a search should look for mail from: the reviewed list and the person's own. */
+export function financeMailSenderDomains(own: readonly FinanceMailInstitution[] = []): string[] {
+  return [...new Set([...financeMailInstitutions, ...own].flatMap((row) => row.domains))];
 }
 
 /**
@@ -243,18 +421,17 @@ export type FinanceMailAccountEvidence = {
  * Reads one email for a bank or card account: the institution from the sender's domain, and the kind and last four digits from the statement or alert itself. Returns
  * `null` for anything that isn't clearly a statement or alert from a known institution.
  */
-export function findFinanceMailAccount(message: {
-  from: string;
-  subject: string;
-  text: string;
-}): FinanceMailAccountEvidence | null {
+export function findFinanceMailAccount(
+  message: { from: string; subject: string; text: string },
+  own: readonly FinanceMailInstitution[] = [],
+): FinanceMailAccountEvidence | null {
+  const institution = financeMailSenderInstitution(message.from, own);
+  if (!institution) return null;
   const subject = message.subject;
   if (marketing.test(subject)) return null;
   const body = plain(message.text).slice(0, 20_000);
   const content = `${subject} ${body}`;
   if (!statementOrAlert.test(content)) return null;
-  const institution = bySender(message.from);
-  if (!institution) return null;
   return {
     institutionKey: institution.key,
     institution: institution.name,
@@ -269,10 +446,12 @@ export function findFinanceMailAccount(message: {
  */
 export function financeMailAccountIsLinked(
   evidence: Pick<FinanceMailAccountEvidence, "institutionKey" | "last4">,
-  linked: readonly { institution: string; mask: string | null }[],
+  linked: readonly { institution: string; mask: string | null; institutionKey?: string | null }[],
 ): boolean {
   const same = linked.filter(
-    (account) => financeMailInstitutionFor(account.institution) === evidence.institutionKey,
+    (account) =>
+      (account.institutionKey ?? financeMailInstitutionFor(account.institution)) ===
+      evidence.institutionKey,
   );
   if (!same.length) return false;
   // Without digits to compare, a linked account at the same bank is taken to be this one.
@@ -280,6 +459,38 @@ export function financeMailAccountIsLinked(
   return same.some((account) => account.mask === evidence.last4);
 }
 
-/** The provider search nohmi runs: statements and alerts over the last year. */
-export const financeMailSearchQuery =
-  'newer_than:1y (statement OR estatement OR "account alert" OR "payment due" OR "ending in" OR "minimum payment" OR "available balance" OR autopay OR "direct deposit" OR "payment received") -category:promotions -category:social';
+const statementTerms =
+  'statement OR estatement OR "account alert" OR "payment due" OR "ending in" OR "minimum payment" OR "available balance" OR autopay OR "direct deposit" OR "payment received"';
+
+/**
+ * The Gmail search for a look through Mail: statements and alerts, or anything from a known
+ * bank's domain, over the last year. Only senders and subjects are read for every match; a body
+ * is opened only when the sender is a known bank.
+ */
+export function financeMailGmailQuery(domains: readonly string[]): string {
+  const from = domains.filter((domain) => /^[a-z0-9.-]+$/.test(domain));
+  const senders = from.length ? ` OR from:(${from.join(" OR ")})` : "";
+  return `newer_than:1y (${statementTerms}${senders}) -category:promotions -category:social`;
+}
+
+/** The subjects an IMAP mailbox is searched for, alongside the known senders. */
+export const financeMailImapSubjects = [
+  "statement",
+  "alert",
+  "payment due",
+  "ending in",
+  "balance",
+  "autopay",
+  "payment received",
+  "direct deposit",
+] as const;
+
+/**
+ * How far one look through a mailbox goes: a year back, at most this many senders and subjects
+ * read, and at most this many bodies opened, all from known banks.
+ */
+export const financeMailScanLimits = {
+  lookbackDays: 365,
+  messagesPerMailbox: 2_000,
+  bodiesPerMailbox: 300,
+} as const;

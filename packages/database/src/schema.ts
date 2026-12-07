@@ -4093,6 +4093,77 @@ export const financeMailAccountFinds = pgTable(
   ],
 );
 
+/** Where one mailbox's part of a look through Mail has got to. Never holds message content. */
+export type FinanceMailScanMailboxProgress = {
+  mailAccountId: string;
+  provider: "google" | "icloud";
+  address: string;
+  state: "queued" | "running" | "done" | "failed";
+  examined: number;
+  total: number | null;
+  opened: number;
+  /** Gmail's page token, or the IMAP folder and UID to continue below. */
+  cursor:
+    | string
+    | { folder: number; path: string; uidValidity: string; below: number | null }
+    | null;
+  failure: "reconnect" | "unavailable" | null;
+  /** Consecutive transient failures; the mailbox fails after a few. */
+  attempts: number;
+  /** A provider's rate limit can hold one mailbox back without holding the others. */
+  notBefore: string | null;
+};
+
+/**
+ * A durable look through a person's connected Mail for bank and card accounts. One open run per
+ * person; the scheduler claims it under a lease, works a page per mailbox, and commits progress
+ * and cursors so a run interrupted by a crash or deploy resumes when its lease expires.
+ */
+export const financeMailScanRuns = pgTable(
+  "finance_mail_scan_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").$type<"queued" | "running" | "done" | "failed">().notNull(),
+    mailboxes: jsonb("mailboxes").$type<FinanceMailScanMailboxProgress[]>().notNull(),
+    found: integer("found").notNull().default(0),
+    leaseClaimId: uuid("lease_claim_id"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "finance_mail_scan_runs_status_check",
+      sql`${table.status} IN ('queued', 'running', 'done', 'failed')`,
+    ),
+    check(
+      "finance_mail_scan_runs_lease_check",
+      sql`(${table.status} = 'running') = (${table.leaseClaimId} IS NOT NULL AND ${table.leaseExpiresAt} IS NOT NULL) AND (${table.leaseClaimId} IS NULL) = (${table.leaseExpiresAt} IS NULL)`,
+    ),
+    check(
+      "finance_mail_scan_runs_finished_check",
+      sql`(${table.status} IN ('done', 'failed')) = (${table.finishedAt} IS NOT NULL)`,
+    ),
+    check("finance_mail_scan_runs_found_check", sql`${table.found} >= 0`),
+    check(
+      "finance_mail_scan_runs_mailboxes_check",
+      sql`jsonb_typeof(${table.mailboxes}) = 'array' AND jsonb_array_length(${table.mailboxes}) <= 20`,
+    ),
+    uniqueIndex("finance_mail_scan_runs_open_user_idx")
+      .on(table.userId)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_due_idx")
+      .on(table.status, table.nextAttemptAt, table.leaseExpiresAt)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_user_created_idx").on(table.userId, table.createdAt),
+  ],
+);
+
 /** Explicit user evidence, immutable except for owner-account erasure. No implicit backfill. */
 export const financePlanningEvidence = pgTable(
   "finance_planning_evidence",

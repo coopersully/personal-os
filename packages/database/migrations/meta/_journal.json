@@ -43,6 +43,13 @@
       "when": 1796624892404,
       "tag": "0173_finance_budget_rollover",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796629579942,
+      "tag": "0174_finance_mail_scan_runs",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,8 @@ import type {
   FinanceMailAccountFind,
   FinanceMailAccountKind,
   FinanceMailAccounts,
+  FinanceMailScan,
+  FinanceMailScanMailbox,
 } from "@personal-os/domain";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
@@ -38,8 +40,44 @@ const answerCopy: Record<Exclude<FinanceMailAccountAnswer, "connected">, string>
 
 type Scan =
   | { state: "looking" }
-  | { state: "done"; result: FinanceMailAccounts }
+  | { state: "ready"; result: FinanceMailAccounts }
   | { state: "failed" };
+
+/** How often the page reads the look's progress while it runs and the page is open. */
+export const mailScanPollMs = 4_000;
+
+const providerName: Record<FinanceMailScanMailbox["provider"], string> = {
+  google: "Gmail",
+  icloud: "iCloud Mail",
+};
+
+/** A mailbox's name; its address tells two of the same kind apart. */
+export function mailboxName(
+  mailbox: FinanceMailScanMailbox,
+  all: readonly FinanceMailScanMailbox[],
+) {
+  const name = providerName[mailbox.provider];
+  return all.filter((other) => other.provider === mailbox.provider).length > 1
+    ? `${name} (${mailbox.address})`
+    : name;
+}
+
+const count = (value: number) => value.toLocaleString("en-US");
+
+/** Where a running look has got to in one mailbox, as plain state. */
+export function mailboxProgress(
+  mailbox: FinanceMailScanMailbox,
+  all: readonly FinanceMailScanMailbox[],
+) {
+  const name = mailboxName(mailbox, all);
+  if (mailbox.state === "done")
+    return `Looked through ${count(mailbox.examined)} ${mailbox.examined === 1 ? "email" : "emails"} in ${name}`;
+  if (mailbox.total === null) return `Starting on ${name}…`;
+  return `Looked through ${count(mailbox.examined)} of about ${count(mailbox.total)} emails in ${name}`;
+}
+
+const running = (scan: FinanceMailScan | null) =>
+  scan?.state === "queued" || scan?.state === "running";
 
 /**
  * Accounts nohmi found in connected Mail that no linked bank covers: statements and alerts from a
@@ -53,12 +91,42 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
   const [scan, setScan] = useState<Scan>({ state: "looking" });
   const [answering, setAnswering] = useState<string | null>(null);
   const started = useRef(false);
+  /** Mailboxes whose failure has been told already, by look and mailbox. */
+  const told = useRef(new Set<string>());
+
+  /** Shows what the server says: a look that failed everywhere offers Try again or Skip. */
+  function show(result: FinanceMailAccounts) {
+    const look = result.scan;
+    if (look?.state === "failed") {
+      if (!told.current.has(look.id)) {
+        told.current.add(look.id);
+        for (const mailbox of look.mailboxes)
+          told.current.add(`${look.id}:${mailbox.mailAccountId}`);
+        toast.error("Couldn’t look in Mail. Check the connection in Settings and try again.");
+      }
+      setScan({ state: "failed" });
+      return;
+    }
+    // One mailbox failing is told once, by name; the others carry on.
+    for (const mailbox of look?.mailboxes ?? []) {
+      const key = `${look?.id}:${mailbox.mailAccountId}`;
+      if (mailbox.state !== "failed" || told.current.has(key)) continue;
+      told.current.add(key);
+      const name = mailboxName(mailbox, look?.mailboxes ?? []);
+      toast.error(
+        mailbox.failure === "reconnect"
+          ? `Couldn’t look in ${name}. Reconnect it in Settings.`
+          : `Couldn’t look in ${name} right now.`,
+      );
+    }
+    setScan({ state: "ready", result });
+  }
 
   async function look() {
     setScan({ state: "looking" });
     try {
       const result = await api.scanFinanceMailAccounts();
-      if (current()) setScan({ state: "done", result });
+      if (current()) show(result);
     } catch (error) {
       if (!current()) return;
       setScan({ state: "failed" });
@@ -76,11 +144,33 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     void look();
   });
 
+  // While the look runs, its progress and finds are read again every few seconds.
+  const lookRunning = scan.state === "ready" && running(scan.result.scan);
+  const [reads, setReads] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` re-arms the timer after each read.
+  useEffect(() => {
+    if (!lookRunning) return;
+    const timer = setTimeout(() => {
+      void api
+        .getFinanceMailAccounts()
+        .then((result) => {
+          if (current()) show(result);
+        })
+        .catch(() => {
+          // A missed read is tried again on the next tick; the look itself carries on.
+        })
+        .finally(() => {
+          if (current()) setReads((n) => n + 1);
+        });
+    }, mailScanPollMs);
+    return () => clearTimeout(timer);
+  }, [lookRunning, reads]);
+
   /** Re-reads the finds without searching Mail again, after a link or an Undo. */
   async function reread() {
     try {
       const result = await api.getFinanceMailAccounts();
-      if (current()) setScan({ state: "done", result });
+      if (current()) show(result);
     } catch {
       // The list on screen stays as it was; the next visit reads it again.
     }
@@ -98,9 +188,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       });
       if (!current()) return void toast.dismiss(id);
       setScan((before) =>
-        before.state === "done"
+        before.state === "ready"
           ? {
-              state: "done",
+              state: "ready",
               result: {
                 ...before.result,
                 finds: before.result.finds.filter((row) => row.id !== find.id),
@@ -160,7 +250,11 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     await reread();
   }
 
-  const finds = scan.state === "done" ? scan.result.finds : [];
+  const finds = scan.state === "ready" ? scan.result.finds : [];
+  const progress = scan.state === "ready" && running(scan.result.scan) ? scan.result.scan : null;
+  const progressLines = (progress?.mailboxes ?? [])
+    .filter((mailbox) => mailbox.state !== "failed")
+    .map((mailbox) => mailboxProgress(mailbox, progress?.mailboxes ?? []));
   const linking = canLinkBank();
   return (
     <Page
@@ -172,14 +266,22 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
       secondaryLabel={scan.state === "failed" ? "Skip" : common.secondaryLabel}
       disabled={common.disabled || scan.state === "looking" || link.pending}
     >
-      {scan.state === "looking" ? (
+      {scan.state === "looking" || (progress && finds.length === 0) ? (
         <>
           <Lead>Looking in Mail…</Lead>
           <ActivityIndicator accessibilityLabel="Looking in Mail for bank and card accounts" />
+          {progressLines.map((line) => (
+            <Text key={line} style={{ color: t.secondary, fontSize: 15 }}>
+              {line}
+            </Text>
+          ))}
           <Hint>
             nohmi reads statements and alerts from the last year. It keeps only the bank, the kind
             of account and its last four digits.
           </Hint>
+          {progress && (
+            <Hint>You can continue while nohmi looks. Anything it finds waits for you here.</Hint>
+          )}
         </>
       ) : scan.state === "failed" ? (
         <Lead>Look in Mail for accounts you haven’t linked?</Lead>
@@ -230,7 +332,19 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
               </View>
             </View>
           ))}
-          <Hint>Leave one for now and nohmi asks again next time.</Hint>
+          {progress ? (
+            <>
+              <ActivityIndicator accessibilityLabel="Still looking in Mail" />
+              {progressLines.map((line) => (
+                <Text key={line} style={{ color: t.secondary, fontSize: 15 }}>
+                  {line}
+                </Text>
+              ))}
+              <Hint>You can continue while nohmi looks. Anything it finds waits for you here.</Hint>
+            </>
+          ) : (
+            <Hint>Leave one for now and nohmi asks again next time.</Hint>
+          )}
         </>
       )}
     </Page>

@@ -25,7 +25,7 @@ export const workspaceApiExceptions = {
   scanFinanceMailAccounts: {
     kind: "owner_interaction",
     reason:
-      "The owner starts a search of their own mailboxes during setup. Agents search Mail through the Mail tools.",
+      "The owner starts a background look through their own mailboxes during setup. Agents search Mail through the Mail tools.",
   },
   answerFinanceMailAccount: {
     kind: "owner_interaction",

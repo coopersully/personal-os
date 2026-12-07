@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   answerFinanceMailAccountInputSchema,
   financeMailAccountIsLinked,
+  financeMailAccountsSchema,
+  financeMailDomainFromUrl,
+  financeMailGmailQuery,
   financeMailInstitutionFor,
+  financeMailInstitutions,
+  financeMailLinkedInstitutions,
+  financeMailSenderDomains,
+  financeMailSenderInstitution,
   findFinanceMailAccount,
 } from "./mail-accounts.js";
 
@@ -133,6 +140,123 @@ describe("reading an email for an account", () => {
   });
 });
 
+describe("knowing a bank by its sender", () => {
+  it("knows reviewed large credit unions by their own domains", () => {
+    for (const [from, name] of [
+      ["alerts@navyfederal.org", "Navy Federal"],
+      ["estatements@schoolsfirstfcu.org", "SchoolsFirst FCU"],
+      ["notices@ncsecu.org", "State Employees’ Credit Union"],
+      ["alerts@alliantcreditunion.org", "Alliant Credit Union"],
+      ["statements@americafirst.com", "America First Credit Union"],
+      ["alerts@golden1.com", "Golden 1"],
+      ["no-reply@suncoast.com", "Suncoast Credit Union"],
+      ["alerts@macu.com", "Mountain America"],
+      ["alerts@mail.rbfcu.org", "Randolph-Brooks FCU"],
+      ["alerts@ssfcu.org", "Security Service FCU"],
+      ["alerts@dcu.org", "Digital Federal Credit Union"],
+      ["alerts@lmcu.org", "Lake Michigan Credit Union"],
+    ] as const)
+      expect(financeMailSenderInstitution(from)?.name).toBe(name);
+    expect(
+      findFinanceMailAccount({
+        from: "Golden 1 <alerts@golden1.com>",
+        subject: "Your statement is ready",
+        text: "Your Visa card ending in 2020 statement is ready.",
+      }),
+    ).toEqual({
+      institutionKey: "golden1",
+      institution: "Golden 1",
+      kind: "credit_card",
+      last4: "2020",
+    });
+    expect(financeMailInstitutionFor("Randolph-Brooks Federal Credit Union")).toBe("rbfcu");
+    // Every reviewed domain is unique, so a sender belongs to one bank.
+    const domains = financeMailInstitutions.flatMap((row) => row.domains);
+    expect(new Set(domains).size).toBe(domains.length);
+  });
+
+  it("reads a bank's domain from its website and treats a linked bank as the owner's own", () => {
+    expect(financeMailDomainFromUrl("https://www.online.hometowncu.org/login")).toBe(
+      "hometowncu.org",
+    );
+    expect(financeMailDomainFromUrl("https://bank.example.co.uk/")).toBe("example.co.uk");
+    expect(financeMailDomainFromUrl("http://hometowncu.org")).toBeNull();
+    expect(financeMailDomainFromUrl("https://10.0.0.1/")).toBeNull();
+    expect(financeMailDomainFromUrl("https://localhost/")).toBeNull();
+    expect(financeMailDomainFromUrl("not a url")).toBeNull();
+    const own = financeMailLinkedInstitutions([
+      { institution: "Hometown Credit Union", url: "https://www.hometowncu.org" },
+      { institution: "Hometown again", url: "https://hometowncu.org/" },
+      // Already on the reviewed list: nothing extra.
+      { institution: "Chase", url: "https://www.chase.com" },
+      { institution: " ", url: "https://blank.org" },
+      { institution: "No site", url: null },
+    ]);
+    expect(own).toEqual([
+      { key: "linked:hometowncu.org", name: "Hometown Credit Union", domains: ["hometowncu.org"] },
+    ]);
+    expect(financeMailSenderInstitution("Hometown <notices@hometowncu.org>")).toBeNull();
+    expect(financeMailSenderInstitution("notices@e.hometowncu.org", own)?.key).toBe(
+      "linked:hometowncu.org",
+    );
+    expect(
+      findFinanceMailAccount(
+        { from: "notices@hometowncu.org", subject: "Statement", text: "Card ending in 7788" },
+        own,
+      ),
+    ).toMatchObject({ institutionKey: "linked:hometowncu.org", last4: "7788" });
+    expect(
+      findFinanceMailAccount({
+        from: "notices@hometowncu.org",
+        subject: "Statement",
+        text: "Card ending in 7788",
+      }),
+    ).toBeNull();
+    expect(financeMailSenderInstitution("no address")).toBeNull();
+    expect(financeMailSenderDomains(own)).toContain("hometowncu.org");
+    expect(financeMailSenderDomains()).not.toContain("hometowncu.org");
+  });
+
+  it("searches Gmail for statements or mail from known domains over the last year", () => {
+    const query = financeMailGmailQuery(["chase.com", "bad domain", "golden1.com"]);
+    expect(query).toMatch(/^newer_than:1y \(statement OR /);
+    expect(query).toContain("OR from:(chase.com OR golden1.com))");
+    expect(query).toMatch(/-category:promotions -category:social$/);
+    expect(financeMailGmailQuery([])).not.toContain("from:");
+  });
+
+  it("describes a look through Mail with its progress", () => {
+    const scan = {
+      id: "00000000-0000-4000-8000-000000000001",
+      state: "running",
+      startedAt: "2026-12-07T12:00:00.000Z",
+      finishedAt: null,
+      found: 1,
+      mailboxes: [
+        {
+          mailAccountId: "00000000-0000-4000-8000-000000000002",
+          provider: "google",
+          address: "me@gmail.com",
+          state: "running",
+          examined: 340,
+          total: 1_200,
+          failure: null,
+        },
+      ],
+    };
+    expect(financeMailAccountsSchema.parse({ mailConnected: true, finds: [], scan }).scan).toEqual(
+      scan,
+    );
+    expect(
+      financeMailAccountsSchema.safeParse({
+        mailConnected: true,
+        finds: [],
+        scan: { ...scan, mailboxes: [{ ...scan.mailboxes[0], cursor: "token" }] },
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe("matching a find against linked accounts", () => {
   it("knows linked banks by name and compares last four when both are known", () => {
     expect(financeMailInstitutionFor("JPMorgan Chase")).toBe("chase");
@@ -151,6 +275,20 @@ describe("matching a find against linked accounts", () => {
         { institution: "Chase", mask: null },
       ]),
     ).toBe(true);
+    // A bank known only by its website is matched by the key its domain gave it.
+    const own = [
+      {
+        institution: "Hometown Credit Union",
+        mask: "1100",
+        institutionKey: "linked:hometowncu.org",
+      },
+    ];
+    expect(
+      financeMailAccountIsLinked({ institutionKey: "linked:hometowncu.org", last4: "1100" }, own),
+    ).toBe(true);
+    expect(
+      financeMailAccountIsLinked({ institutionKey: "linked:hometowncu.org", last4: "7788" }, own),
+    ).toBe(false);
   });
 
   it("takes an answer or takes it back", () => {

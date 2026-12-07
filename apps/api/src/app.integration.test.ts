@@ -66,8 +66,11 @@ describe.sequential("Personal OS API", () => {
     const tick = createApp({ db: database.db, config: appConfig });
     const finances = tick.runFinanceNotifications();
     expect(tick.runFinanceNotifications()).toBe(finances);
+    const mailScans = tick.runFinanceMailScans();
+    expect(tick.runFinanceMailScans()).toBe(mailScans);
     await Promise.all([
       finances,
+      mailScans,
       tick.dispatchNativePush(),
       tick.dispatchDueMailMaintenance(),
       tick.superviseICloudMail(),
@@ -75,6 +78,7 @@ describe.sequential("Personal OS API", () => {
     tick.quiesceTextingRecovery();
     expect(tick.runFinanceNotifications()).toBeNull();
     expect(tick.dispatchNativePush()).toBeNull();
+    expect(tick.runFinanceMailScans()).toBeNull();
   });
 
   let container: StartedPostgreSqlContainer;
@@ -4618,6 +4622,61 @@ describe.sequential("Personal OS API", () => {
       }),
     ]);
     expect(JSON.stringify(callbackLogs.mock.calls)).not.toContain("raw-provider-canary");
+  });
+
+  it("queues a look through Mail from setup and works it in the background, never in the request", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail look owner",
+        email: "mail-look-owner@example.test",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Mail look owner was not created.");
+    const token = await createAuthService({
+      db: database.db,
+      now: () => new Date("2026-07-13T12:00:00.000Z"),
+      sessionTtlDays: 30,
+    }).createAccessToken(owner.id, {
+      name: "Mail look",
+      scopes: ["finances:read", "finances:write"],
+    });
+    await database.db.insert(calendarAccounts).values({
+      calendarEnabled: false,
+      email: "look@icloud.com",
+      encryptedCredentials: encryptJson(
+        { email: "look@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+        appConfig.encryptionKey,
+      ),
+      label: "iCloud",
+      mailEnabled: true,
+      provider: "icloud",
+      providerAccountId: "mail-look-icloud",
+      userId: owner.id,
+    });
+    const headers = { authorization: `Bearer ${token.token}` };
+    const started = await app.request("/v1/finances/setup/mail-accounts/scan", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(started.status).toBe(200);
+    const queued = (await started.json()).scan;
+    // The request returns the queued look; the woken pass may already be working on it.
+    expect(["queued", "running", "failed"]).toContain(queued.state);
+    expect(queued.mailboxes).toEqual([
+      expect.objectContaining({ provider: "icloud", address: "look@icloud.com", examined: 0 }),
+    ]);
+    // This iCloud connector can't page through Mail, so the woken pass reports it, honestly.
+    await vi.waitFor(async () => {
+      const read = await app.request("/v1/finances/setup/mail-accounts", { headers });
+      expect((await read.json()).scan).toMatchObject({
+        state: "failed",
+        mailboxes: [{ state: "failed", failure: "unavailable" }],
+      });
+    });
   });
 
   it("authenticates Gmail push and acknowledges only after durable coalescing", async () => {

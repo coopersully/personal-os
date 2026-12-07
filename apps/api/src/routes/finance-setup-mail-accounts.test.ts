@@ -9,8 +9,13 @@ function fixture(scopes = ["finances:read", "finances:write"]) {
   const app = new Hono<AppEnv>();
   const context = { userId: owner };
   const mailAccounts = {
-    getFinanceMailAccounts: vi.fn().mockResolvedValue({ mailConnected: true, finds: [] }),
-    scanFinanceMailAccounts: vi.fn().mockResolvedValue({ mailConnected: true, finds: [] }),
+    getFinanceMailAccounts: vi
+      .fn()
+      .mockResolvedValue({ mailConnected: true, finds: [], scan: null }),
+    // Starting a look only queues it; the route returns at once with its progress.
+    scanFinanceMailAccounts: vi
+      .fn()
+      .mockResolvedValue({ mailConnected: true, finds: [], scan: { state: "queued" } }),
     answerFinanceMailAccount: vi.fn().mockResolvedValue({ find: { id: findId } }),
   };
   app.use("*", async (c, next) => {
@@ -43,7 +48,9 @@ it("reads, scans and answers for the authenticated owner without caching", async
   expect(read.status).toBe(200);
   expect(read.headers.get("cache-control")).toBe("no-store");
   expect(f.mailAccounts.getFinanceMailAccounts).toHaveBeenCalledWith(owner);
-  expect((await f.app.request("/v1/finances/setup/mail-accounts/scan", post({}))).status).toBe(200);
+  const started = await f.app.request("/v1/finances/setup/mail-accounts/scan", post({}));
+  expect(started.status).toBe(200);
+  expect(await started.json()).toMatchObject({ scan: { state: "queued" } });
   expect(f.mailAccounts.scanFinanceMailAccounts).toHaveBeenCalledWith(f.context);
   const answer = { revision: 1, answer: "not_mine" };
   const response = await f.app.request(

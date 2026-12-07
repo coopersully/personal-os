@@ -812,18 +812,31 @@ ask, are:
    `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
    field it touched. A confirmed role sets the account's kind and overrides the provider subtype
    in the draft.
-4. Missed accounts, only when a mailbox is connected: on opening, "Looking in Mail…" while
-   `POST /v1/finances/setup/mail-accounts/scan` searches the last year of each connected mailbox
-   through the provider's own search (Gmail query; iCloud subject search in the inbox and archive)
-   for statements and alerts from known banks and card issuers. Marketing is ignored, and an email
-   only counts when it comes from the institution's own domain; a bank named by anyone else is not. Only the
-   institution, kind, last four digits, sender address and email reference are kept, never the
-   message. A find a linked account covers (same institution and last four, or no digits to compare)
-   is left out. Each card offers Link it (Plaid; a linked bank answers its own find), Not mine and
-   Closed; an answer is saved through `POST /v1/finances/setup/mail-accounts/:id/answer` with one
-   Sonner toast and a ten-second Undo that takes the answer back. An answered find is never asked
-   again; an unanswered one is asked on the next visit. When Mail can't be searched, one Sonner
-   error and Try again or Skip; setup never waits on Mail.
+4. Missed accounts, only when a mailbox is connected: on opening,
+   `POST /v1/finances/setup/mail-accounts/scan` queues a background look through each connected
+   mailbox, or returns the one already running (or one that finished within the hour with the same
+   mailboxes). The request never searches Mail itself. While the look runs, the page reads
+   `GET /v1/finances/setup/mail-accounts` every four seconds and shows plain progress per mailbox
+   ("Looked through 340 of about 1,200 emails in iCloud Mail"; "Starting on Gmail…" before the first
+   page); finds appear as they arrive. Leaving and coming back shows the same look. Continue stays
+   available while it runs, with a hint that anything found waits on this page. The look covers the
+   last year: Gmail lists matches for statements and alerts or mail from a known bank's domain,
+   reads only From, Subject and Date for each (`format=metadata`), and opens a body only when the
+   sender's domain (or a parent) is a known bank; iCloud searches the inbox and archive by subject
+   and, fifteen domains at a time, by sender, reads envelopes, and opens bodies only for known
+   senders. Known banks are the reviewed list (large banks, card issuers and reviewed large credit
+   unions) plus the person's own linked banks by the website Plaid gave for them; a bank learned
+   that way counts only for that person. Marketing is ignored, and a forwarded statement never
+   counts because its sender isn't the bank (reading forwarded statements is a follow-up). Only
+   the institution, kind, last four digits, sender address and email reference are kept, never the
+   message or its subject. A find a linked account covers (same institution and last four, or no
+   digits to compare) is left out. Each card offers Link it (Plaid; a linked bank answers its own
+   find), Not mine and Closed; an answer is saved through
+   `POST /v1/finances/setup/mail-accounts/:id/answer` with one Sonner toast and a ten-second Undo
+   that takes the answer back. An answered find is never asked again; an unanswered one is asked
+   on the next visit. A mailbox that fails is named in one Sonner error ("Couldn’t look in Gmail.
+   Reconnect it in Settings.") while the others carry on; when every mailbox failed, or the look
+   couldn't start, one Sonner error and Try again or Skip. Setup never waits on Mail.
 5. About you, only when nohmi doesn't yet know where the person lives, who their money supports
    or their home: Where you live comes from the phone's home location and can be edited; Who your
    money supports is Just me, Me and a partner, or A family (which asks how many people);

@@ -10,6 +10,22 @@ import { idSchema, isoDateTimeSchema } from "./common.js";
 
 const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+/**
+ * How much of a private event the today answer shows. `full` (the default) shows everything the
+ * caller may read; `redacted` is for places others can see, such as a lock screen widget, and
+ * shows a private event only as busy time.
+ */
+export const calendarTodayPrivacySchema = z.enum(["full", "redacted"]);
+export type CalendarTodayPrivacy = z.infer<typeof calendarTodayPrivacySchema>;
+
+export const calendarTodayQuerySchema = z.object({
+  privacy: calendarTodayPrivacySchema.default("full"),
+});
+export type CalendarTodayQuery = z.infer<typeof calendarTodayQuerySchema>;
+
+/** The title a redacted view shows in place of a private event's. */
+export const calendarBusyTitle = "Busy";
+
 /** Free blocks shorter than this are not offered as free time. */
 export const calendarFreeBlockMinimumMinutes = 15;
 
@@ -117,6 +133,11 @@ export const calendarTodaySchema = z.object({
     .object({
       occurrence: calendarOccurrenceSchema,
       startsInMinutes: z.number().int().nonnegative(),
+      /**
+       * Where to join the next commitment: its conference link, or its location when that is
+       * itself a web address. Null when it has neither, or when a redacted view hides it.
+       */
+      joinUrl: z.string().nullable(),
     })
     .nullable(),
   /** Timed events in progress now, earliest first. */

@@ -136,7 +136,11 @@ describe("Calendar routes", () => {
     const response = await app.request("/v1/calendars/today");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ today: answer });
-    expect(today.today).toHaveBeenCalledWith(id, scopes);
+    expect(today.today).toHaveBeenCalledWith(id, scopes, "full");
+    expect((await app.request("/v1/calendars/today?privacy=redacted")).status).toBe(200);
+    expect(today.today).toHaveBeenLastCalledWith(id, scopes, "redacted");
+    expect((await app.request("/v1/calendars/today?privacy=nothing")).status).toBe(400);
+    expect(today.today).toHaveBeenCalledTimes(2);
   });
 
   it("keeps status and read-only review creation Calendar-read scoped", async () => {

@@ -1,4 +1,5 @@
 import {
+  calendarTodayQuerySchema,
   createCalendarReviewInputSchema,
   createEventBlockInputSchema,
   createEventInputSchema,
@@ -77,11 +78,16 @@ export function registerCalendarRoutes({
       ),
     }),
   );
-  app.get("/v1/calendars/today", async (context) =>
-    context.json({
-      today: await today.today(context.get("principal").userId, context.get("principal").scopes),
-    }),
-  );
+  app.get("/v1/calendars/today", async (context) => {
+    const { privacy } = calendarTodayQuerySchema.parse(context.req.query());
+    return context.json({
+      today: await today.today(
+        context.get("principal").userId,
+        context.get("principal").scopes,
+        privacy,
+      ),
+    });
+  });
   app.get("/v1/calendars/status", async (context) =>
     context.json({ status: await stewardship.getStatus(context.get("principal").userId) }),
   );

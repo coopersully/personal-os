@@ -2380,6 +2380,13 @@ describe("Personal OS API client", () => {
     await expect(api.listCalendars()).resolves.toEqual([calendar]);
     await expect(api.getCalendarStatus()).resolves.toEqual(calendarStatus);
     await expect(api.getCalendarToday()).resolves.toEqual({ date: "2026-12-09" });
+    await expect(api.getCalendarToday({ privacy: "redacted" })).resolves.toEqual({
+      date: "2026-12-09",
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      "https://api.example.com/v1/calendars/today?privacy=redacted",
+      expect.anything(),
+    );
     await expect(api.createCalendarReview()).resolves.toEqual(calendarReview);
     expect(fetch).toHaveBeenCalledWith(
       "https://api.example.com/v1/calendars/reviews",

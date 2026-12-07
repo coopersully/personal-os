@@ -4,13 +4,14 @@ import type {
   Calendar,
   CalendarEvent,
   CalendarToday,
+  CalendarTodayPrivacy,
   EventListQuery,
   Task,
   TaskListQuery,
 } from "@personal-os/domain";
 import { localDateAt, localDateRange } from "@personal-os/domain";
 import { eq } from "drizzle-orm";
-import { buildCalendarToday, nextWeekStart } from "./calendar-today.js";
+import { applyCalendarTodayPrivacy, buildCalendarToday, nextWeekStart } from "./calendar-today.js";
 import { AppError } from "./errors.js";
 import { createWorkspaceSettingsService } from "./workspace-settings/service.js";
 
@@ -58,7 +59,11 @@ async function openTasksDueBefore(
 export function createCalendarTodayService(options: CalendarTodayServiceOptions) {
   const settings = createWorkspaceSettingsService(options.db, options.now);
   return {
-    async today(userId: string, scopes?: ReadonlySet<AccessScope>): Promise<CalendarToday> {
+    async today(
+      userId: string,
+      scopes?: ReadonlySet<AccessScope>,
+      privacy: CalendarTodayPrivacy = "full",
+    ): Promise<CalendarToday> {
       const now = options.now();
       const [user] = await options.db
         .select({
@@ -81,7 +86,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
         options.listEvents(userId, range, { includeRepeating: true }),
         canReadTasks ? openTasksDueBefore(options, userId, range.to) : Promise.resolve(null),
       ]);
-      return buildCalendarToday({
+      const answer = buildCalendarToday({
         now,
         timeZone: user.timeZone,
         weekStartsOn: preferences.weekStartsOn,
@@ -90,6 +95,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
         events,
         tasks,
       });
+      return applyCalendarTodayPrivacy(answer, privacy);
     },
   };
 }

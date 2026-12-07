@@ -1,0 +1,96 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { shareSessionWithWidgets as elsewhere } from "./mail-widget-session";
+import { shareSessionWithWidgets } from "./mail-widget-session.ios";
+
+const h = vi.hoisted(() => ({
+  ios: { bundleIdentifier: "app.personal-os.mobile", appleTeamId: "TEAM" } as
+    | { bundleIdentifier?: string; appleTeamId?: string }
+    | undefined,
+  setItemAsync: vi.fn(),
+  deleteItemAsync: vi.fn(),
+  set: vi.fn(),
+  remove: vi.fn(),
+  groups: [] as string[],
+  reloadWidget: vi.fn(),
+}));
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digestStringAsync: async (_: string, value: string) => `digest(${value})`,
+}));
+vi.mock("expo-secure-store", () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device-only",
+  setItemAsync: h.setItemAsync,
+  deleteItemAsync: h.deleteItemAsync,
+}));
+vi.mock("@bacons/apple-targets", () => ({
+  ExtensionStorage: class {
+    static reloadWidget = h.reloadWidget;
+    constructor(group: string) {
+      h.groups.push(group);
+    }
+    set = h.set;
+    remove = h.remove;
+  },
+}));
+vi.mock("expo-constants", () => ({
+  default: {
+    get expoConfig() {
+      return { ios: h.ios };
+    },
+  },
+}));
+
+const keychain = {
+  keychainService: "app.personal-os.widget-session",
+  accessGroup: "TEAM.app.personal-os.mobile",
+  keychainAccessible: "device-only",
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.groups = [];
+  h.ios = { bundleIdentifier: "app.personal-os.mobile", appleTeamId: "TEAM" };
+});
+
+it("shares the session through the app's own groups, keeping the token unlock-only", async () => {
+  await shareSessionWithWidgets("https://api.example.test", "session");
+  expect(h.groups).toEqual(["group.app.personal-os.mobile"]);
+  expect(h.setItemAsync).toHaveBeenCalledWith(
+    "current",
+    JSON.stringify({ origin: "https://api.example.test", token: "session" }),
+    keychain,
+  );
+  // Only an identity marker reaches the App Group, never the token itself.
+  expect(h.set).toHaveBeenCalledWith(
+    "mailGlanceIdentity",
+    "https://api.example.test|digest(session)",
+  );
+  expect(h.reloadWidget).toHaveBeenCalledOnce();
+});
+
+it("withdraws the marker before the token at sign-out", async () => {
+  const order: string[] = [];
+  h.remove.mockImplementation(() => order.push("marker"));
+  h.deleteItemAsync.mockImplementation(async () => order.push("token"));
+  await shareSessionWithWidgets("https://api.example.test", null);
+  expect(order).toEqual(["marker", "token"]);
+  expect(h.deleteItemAsync).toHaveBeenCalledWith("current", keychain);
+  expect(h.setItemAsync).not.toHaveBeenCalled();
+  expect(h.reloadWidget).toHaveBeenCalledOnce();
+});
+
+it("never lets an unprovisioned Keychain group fail the app's sign-in", async () => {
+  h.setItemAsync.mockRejectedValue(new Error("missing entitlement"));
+  await expect(shareSessionWithWidgets("https://api.example.test", "session")).resolves.toBe(
+    undefined,
+  );
+  expect(h.set).not.toHaveBeenCalled();
+  expect(h.reloadWidget).toHaveBeenCalledOnce();
+});
+
+it("shares nothing without a bundle ID and team, or off iPhone", async () => {
+  h.ios = { bundleIdentifier: "app.personal-os.mobile" };
+  await shareSessionWithWidgets("https://api.example.test", "session");
+  await elsewhere("https://api.example.test", "session");
+  expect(h.setItemAsync).not.toHaveBeenCalled();
+  expect(h.reloadWidget).not.toHaveBeenCalled();
+});

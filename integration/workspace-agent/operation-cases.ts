@@ -17,6 +17,20 @@ export const workspaceApiExceptions = {
     reason:
       "The owner adds a repeating charge setup missed from their own transactions. Agents add and change bills through the reviewed recurring tools.",
   },
+  getFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "Accounts found in the owner's Mail drive their own setup screen. Agents read linked accounts through the account tools and Mail through the Mail tools.",
+  },
+  scanFinanceMailAccounts: {
+    kind: "owner_interaction",
+    reason:
+      "The owner starts a search of their own mailboxes during setup. Agents search Mail through the Mail tools.",
+  },
+  answerFinanceMailAccount: {
+    kind: "owner_interaction",
+    reason: "Only the owner says whether a found account is theirs or closed.",
+  },
   updateManagedMailProfile: {
     kind: "owner_consent",
     reason:

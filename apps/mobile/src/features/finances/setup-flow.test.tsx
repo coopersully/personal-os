@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import type { FinanceOnboardingSnapshot, FinanceSetupDraft } from "@personal-os/domain";
+import type {
+  FinanceGoal,
+  FinanceOnboardingSnapshot,
+  FinanceProfile,
+  FinanceProfileVersion,
+  FinanceSetupDraft,
+} from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -48,6 +54,12 @@ const h = vi.hoisted(() => ({
     getFinanceBudget: vi.fn(),
     createFinanceBudget: vi.fn(),
     approveFinanceBudget: vi.fn(),
+    getFinancialProfile: vi.fn(),
+    getFinanceProfile: vi.fn(),
+    listFinanceGoals: vi.fn(),
+    updateFinancialProfile: vi.fn(),
+    updateFinanceProfile: vi.fn(),
+    manageFinanceGoal: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -92,7 +104,13 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { user: { id: h.owner, planningTimezone: "America/New_York" } },
+    state: {
+      user: {
+        id: h.owner,
+        planningTimezone: "America/New_York",
+        homeLocation: { label: "Durham, NC", coordinates: { latitude: 36, longitude: -79 } },
+      },
+    },
     session: { api: () => h.api, epoch: () => h.owner },
   }),
 }));
@@ -108,6 +126,7 @@ const draft: FinanceSetupDraft = {
   asOf: "2026-12-06",
   currencyCode: "USD",
   source: "ready",
+  history: { months: 3 },
   verdict: {
     state: "estimate",
     amountCents: 130_000,
@@ -231,6 +250,46 @@ const done: FinanceOnboardingSnapshot = {
   revision: 4,
   completedAt: "2026-12-06T17:00:00.000Z",
 };
+const knownProfile: FinanceProfileVersion = {
+  createdAt: "2026-12-01T00:00:00.000Z",
+  debts: [],
+  dependents: 0,
+  expectedMonthlyTakeHome: null,
+  householdSize: 1,
+  id: id(70),
+  incomeStability: "unknown",
+  insurance: [],
+  jurisdiction: "Durham, NC",
+  liquidReserves: null,
+  preferences: {
+    bufferTarget: null,
+    debtPriority: null,
+    emergencyReserveMonths: null,
+    notes: ["I forget yearly renewals"],
+  },
+  provenance: {},
+  userId: id(71),
+  version: 4,
+};
+const knownPayroll: FinanceProfile = {
+  effectiveDate: "2026-12-01",
+  employer: "Harbor",
+  employmentType: "full_time",
+  expectedNetPay: null,
+  grossAnnualIncome: null,
+  housingStatus: "renting",
+  nextPayday: null,
+  payAccountId: null,
+  payFrequency: null,
+  role: null,
+  updatedAt: "2026-12-01T00:00:00.000Z",
+};
+const knownGoal = {
+  id: id(72),
+  name: "Emergency fund",
+  status: "active",
+  version: 1,
+} as unknown as FinanceGoal;
 const result = <T,>(data: T, outcome = "completed", headline = "Done.") => ({
   outcome,
   data,
@@ -253,6 +312,10 @@ function expectNoInlineResult() {
 
 beforeEach(() => {
   h.notifications = null;
+  // Everything About you, goals and keep in mind ask is already known, so those steps are skipped.
+  h.api.getFinancialProfile.mockResolvedValue(result(knownProfile));
+  h.api.getFinanceProfile.mockResolvedValue(knownPayroll);
+  h.api.listFinanceGoals.mockResolvedValue(result([knownGoal]));
   h.api.getFinanceSetupDraft.mockResolvedValue(draft);
   h.api.getFinanceOnboarding.mockResolvedValue(snapshot);
   h.api.listFinanceAccounts.mockResolvedValue({ accounts: [] });
@@ -738,4 +801,175 @@ it("won't approve a plan it can't split into categories", async () => {
   expect(button("Approve").disabled).toBe(true);
   expect(screen.getByText(/Can’t tell yet: nohmi needs categorized spending/)).toBeTruthy();
   expect(h.api.createFinanceBudget).not.toHaveBeenCalled();
+});
+
+const undoOf = (_toast: typeof h.success, call: number) =>
+  (h.success.mock.calls[call] as unknown as [string, { action: { onClick: () => void } }])[1].action
+    .onClick;
+
+it("asks about you, goals and what to keep in mind, saving each with an Undo", async () => {
+  h.api.getFinancialProfile.mockResolvedValue(result(null));
+  h.api.getFinanceProfile.mockResolvedValue(null);
+  h.api.listFinanceGoals.mockResolvedValue(result([]));
+  const aboutSaved = {
+    ...knownProfile,
+    householdSize: 2,
+    preferences: { ...knownProfile.preferences, notes: [] },
+    version: 1,
+  };
+  h.api.updateFinancialProfile
+    .mockResolvedValueOnce(result(aboutSaved))
+    .mockResolvedValueOnce(result({ ...aboutSaved, version: 2 }))
+    .mockResolvedValueOnce(result({ ...aboutSaved, version: 3 }))
+    .mockResolvedValueOnce(result({ ...aboutSaved, version: 4 }));
+  h.api.updateFinanceProfile
+    .mockResolvedValueOnce({ ...knownPayroll, updatedAt: "2026-12-06T10:00:00.000Z" })
+    .mockResolvedValueOnce(knownPayroll);
+  const car = { ...knownGoal, id: id(80), name: "A car", version: 1 };
+  h.api.manageFinanceGoal.mockResolvedValueOnce(result(car)).mockResolvedValueOnce(result(car));
+  mount();
+
+  await screen.findByText("A few things about you");
+  expect(screen.getByText("Your history · 3 of 12 months")).toBeTruthy();
+  expect((screen.getByLabelText("Where you live") as HTMLInputElement).value).toBe("Durham, NC");
+  expect(screen.getByText("From your phone. For cost of living and taxes.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Me and a partner" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Rent" }));
+  press("Continue");
+  await screen.findByText("What are you saving for?");
+  expect(h.api.updateFinancialProfile).toHaveBeenCalledWith({
+    expectedVersion: 0,
+    idempotencyKey: expect.any(String),
+    changes: { jurisdiction: "Durham, NC", householdSize: 2, dependents: 0 },
+  });
+  expect(h.api.updateFinanceProfile).toHaveBeenCalledWith(
+    expect.objectContaining({ housingStatus: "renting", expectedUpdatedAt: null }),
+  );
+  expect(h.success).toHaveBeenCalledWith(
+    "Saved about you",
+    expect.objectContaining({ duration: 10_000 }),
+  );
+  undoOf(h.success, 0)();
+  await waitFor(() =>
+    expect(h.api.updateFinancialProfile).toHaveBeenLastCalledWith({
+      expectedVersion: 1,
+      idempotencyKey: expect.any(String),
+      changes: { jurisdiction: null, householdSize: null, dependents: null },
+    }),
+  );
+  await waitFor(() =>
+    expect(h.api.updateFinanceProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        housingStatus: null,
+        expectedUpdatedAt: "2026-12-06T10:00:00.000Z",
+      }),
+    ),
+  );
+
+  expect(button("Skip")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "A car" }));
+  expect(button("Save goals").disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("A car amount"), { target: { value: "8000" } });
+  press("Save goals");
+  await screen.findByText("What should nohmi keep in mind?");
+  expect(h.api.manageFinanceGoal).toHaveBeenCalledWith({
+    operation: "create",
+    name: "A car",
+    targetAmount: 8000,
+    deadline: null,
+    priority: "medium",
+    idempotencyKey: expect.any(String),
+  });
+  undoOf(h.success, 2)();
+  await waitFor(() =>
+    expect(h.api.manageFinanceGoal).toHaveBeenLastCalledWith({
+      operation: "remove",
+      goalId: id(80),
+      expectedVersion: 1,
+      idempotencyKey: expect.any(String),
+    }),
+  );
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "My income changes" }));
+  fireEvent.change(screen.getByLabelText("Write your own"), {
+    target: { value: "Saving for a move" },
+  });
+  press("Save");
+  await screen.findByText("Draft");
+  // The Undo above saved version 2; keep in mind writes on top of it.
+  expect(h.api.updateFinancialProfile).toHaveBeenLastCalledWith({
+    expectedVersion: 2,
+    idempotencyKey: expect.any(String),
+    changes: {
+      preferences: {
+        bufferTarget: null,
+        debtPriority: null,
+        emergencyReserveMonths: null,
+        notes: ["My income changes", "Saving for a move"],
+      },
+    },
+  });
+  expectNoInlineResult();
+});
+
+it("skips each ask without saving anything", async () => {
+  h.api.getFinancialProfile.mockResolvedValue(result(null));
+  h.api.getFinanceProfile.mockResolvedValue(null);
+  h.api.listFinanceGoals.mockResolvedValue(result([]));
+  mount();
+  await screen.findByText("A few things about you");
+  fireEvent.change(screen.getByLabelText("Where you live"), { target: { value: "" } });
+  press("Continue");
+  await screen.findByText("What are you saving for?");
+  press("Skip");
+  await screen.findByText("What should nohmi keep in mind?");
+  press("Skip");
+  await screen.findByText("Draft");
+  expect(h.api.updateFinancialProfile).not.toHaveBeenCalled();
+  expect(h.api.updateFinanceProfile).not.toHaveBeenCalled();
+  expect(h.api.manageFinanceGoal).not.toHaveBeenCalled();
+});
+
+it("keeps the person on goals when one couldn't be added, and adds only the rest on retry", async () => {
+  h.api.listFinanceGoals.mockResolvedValue(result([]));
+  const trip = { ...knownGoal, id: id(81), name: "A big trip", version: 1 };
+  const car = { ...knownGoal, id: id(82), name: "A car", version: 1 };
+  h.api.manageFinanceGoal
+    .mockResolvedValueOnce(result(trip))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(result(car));
+  mount();
+  await screen.findByText("What are you saving for?");
+  fireEvent.click(screen.getByRole("checkbox", { name: "A big trip" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "A car" }));
+  fireEvent.change(screen.getByLabelText("A big trip amount"), { target: { value: "3000" } });
+  fireEvent.change(screen.getByLabelText("A car amount"), { target: { value: "8000" } });
+  press("Save goals");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm goal was saved. Try again; it won’t be saved twice. 1 was added; saving again adds only the rest.",
+      { id: "feedback" },
+    ),
+  );
+  expect(screen.getByText("What are you saving for?")).toBeTruthy();
+  const [, , firstCar] = h.api.manageFinanceGoal.mock.calls.map(([input]) => input);
+  expect(firstCar).toBeUndefined();
+  press("Save goals");
+  await screen.findByText("Draft");
+  const calls = h.api.manageFinanceGoal.mock.calls.map(([input]) => input);
+  expect(calls.map((input) => input.name)).toEqual(["A big trip", "A car", "A car"]);
+  expect(calls[2].idempotencyKey).toBe(calls[1].idempotencyKey);
+  expectNoInlineResult();
+});
+
+it("shows the history read so far while the bank is still syncing", async () => {
+  h.api.getFinanceSetupDraft.mockResolvedValue({
+    ...draft,
+    source: "syncing",
+    history: { months: 7 },
+  });
+  h.api.listFinanceGoals.mockResolvedValue(result([]));
+  mount();
+  await screen.findByText("Reading your history · 7 of 12 months");
+  expect(screen.queryByText("That’s all your bank has shared so far.")).toBeNull();
 });

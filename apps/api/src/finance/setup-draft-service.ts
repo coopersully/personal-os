@@ -97,6 +97,17 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           .orderBy(desc(financeTransactions.transactionDate))
           .limit(5_000)
       : [];
+    const [earliest] = connectedIds.length
+      ? await tx
+          .select({ date: sql<string | null>`min(${financeTransactions.transactionDate})` })
+          .from(financeTransactions)
+          .where(
+            and(
+              eq(financeTransactions.userId, userId),
+              inArray(financeTransactions.accountId, connectedIds),
+            ),
+          )
+      : [];
     const cards = new Set(
       synced.filter((account) => observesCardPurchases(account)).map((account) => account.id),
     );
@@ -198,6 +209,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           notSpending: cardPayments.has(row.id),
         })),
       notSpending,
+      earliestTransactionDate: earliest?.date ?? null,
     });
   }
 

@@ -176,6 +176,8 @@ describe.sequential("Finance setup draft", () => {
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
     expect(draft.source).toBe("ready");
     expect(draft.asOf).toBe("2026-12-06");
+    // From September 1, the earliest synced charge; manual rows don't count.
+    expect(draft.history).toEqual({ months: 3 });
     expect(draft.verdict).toMatchObject({
       state: "estimate",
       balanceCents: 250_000,

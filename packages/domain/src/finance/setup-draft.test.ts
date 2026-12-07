@@ -6,6 +6,7 @@ import {
   financeSetupMonthlyCents,
   financeSetupOccurrencesBetween,
   projectFinanceSetupDraft,
+  wholeMonthsBetween,
 } from "./setup-draft.js";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -223,6 +224,19 @@ describe("projectFinanceSetupDraft", () => {
     expect(
       projectFinanceSetupDraft(base({ accounts: [{ ...checking, syncCurrent: false }] })).source,
     ).toBe("syncing");
+  });
+
+  it("reports whole months of history read, up to a year", () => {
+    expect(projectFinanceSetupDraft(base()).history).toEqual({ months: 0 });
+    expect(
+      projectFinanceSetupDraft(base({ earliestTransactionDate: "2026-07-07" })).history,
+    ).toEqual({ months: 4 });
+    expect(
+      projectFinanceSetupDraft(base({ earliestTransactionDate: "2024-12-06" })).history,
+    ).toEqual({ months: 12 });
+    expect(wholeMonthsBetween("2026-11-06", "2026-12-06")).toBe(1);
+    expect(wholeMonthsBetween("2026-11-07", "2026-12-06")).toBe(0);
+    expect(wholeMonthsBetween("2026-12-07", "2026-12-06")).toBe(0);
   });
 
   it("marks low-confidence or irregular pay as not steady and leaves monthly income unknown", () => {

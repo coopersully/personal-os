@@ -29,6 +29,15 @@ Today is the cross-workspace operating surface, not a fifth workspace. It presen
 commitments, decisions, exceptions, and completed work that matter now without flattening the four
 workspace models into one generic record type.
 
+As decided on December 7, 2026 (target scope), Today answers “what needs me today, and is
+everything else fine?” It owns no records: only the briefing order, the morning and evening
+rituals and the morning notification. Workspace-specific rituals stay with their workspace
+(Sunday planning in Tasks, the payday stack in Finances); Today shows their card only when due.
+Each workspace contributes rows, a checked-at time and a coverage state to one shared glance
+payload that feeds Today, widgets, the morning notification, the Mac menu bar and Siri. Without
+an agent, Today orders rows by fixed rules; ranking with reasons appears only after an agent is
+added. See [master design 6.2](master-design.md#62-today-the-daily-operating-surface).
+
 ## Shared agent conversation
 
 The target is a manager conversation available across windows. Each specialist retains

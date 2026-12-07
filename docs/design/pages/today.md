@@ -9,6 +9,53 @@ Today is not a dashboard and does not compete with Calendar, Tasks, Mail, or
 Finances. It is an ordered operating surface that links to those domains when a
 deeper decision is needed.
 
+## Briefing decisions (December 7, 2026)
+
+Target scope, decided by Cooper on December 7, 2026. It supersedes the schedule-first web
+layout below (information hierarchy, block contracts, the `schedule` block and its state rows)
+once implemented. Until then, those sections describe the current web implementation. The
+product contract lives in [master design 6.2](../../product/master-design.md#62-today-the-daily-operating-surface).
+
+```text
+Verdict (one line)
+└── “2 things need you” · “You're clear” · “Last checked 6:10” when stale
+
+Needs you (at most 5, across workspaces)
+└── title · one line of context · workspace mark · one tap to the record
+
+Daily checklist (at most 3 Tasks items, checkable in place)
+
+Coming up
+└── the next event only, with leave-by time, linking to Calendar
+
+Handled for you (count, expandable)
+
+Due ritual card (morning, evening; Sunday plan and payday only when due)
+
+Coverage
+└── per source: last checked, or not connected / failed with one-tap repair
+```
+
+| Rule | Detail |
+| --- | --- |
+| Verdict | One line. A stale or missing source replaces the verdict with “Last checked 6:10”; an unconnected or failed source is never counted as clear. |
+| Order without an agent | Overdue, then timed today, then due today. Mail rows follow Mail's plain rules. No per-row reasons and no decision stack until an agent is added. |
+| Order with an agent | Cross-workspace ranking with a reason per row, the single yes/no decision stack and ritual pre-fill. Hidden before an agent exists. |
+| Checklist | Up to three items from the Tasks daily checklist. Checking writes to Tasks and offers Undo. |
+| Next event | Title, start time and leave-by time. No timeline. |
+| Ritual | A resting card. Never full screen, never opens itself, skip is one confirmation, no streak warnings. |
+| Web | Same briefing and order as iPhone. |
+
+**Setup on the real briefing** (first visit after any one workspace is set up): “Here's your
+day” with unconnected workspaces as one-tap rows at the bottom → “Send your morning briefing at
+7:30?” → morning check-in yes/no → evening check-in yes/no → “You're set up” with the widget
+walkthrough and “add an agent”. No typing. Abandoned setup keeps the briefing at 7:30 and
+rituals off.
+
+**Glance surfaces.** iPhone lock screen inline and rectangular, home small and medium widgets;
+Mac “Today at a Glance” and a menu bar count; the morning notification; and Siri all read one
+glance payload. Locked surfaces show counts only unless titles are turned on.
+
 ## Expo mobile briefing (accepted November 5, 2026)
 
 The mobile homepage is a short briefing for an always-on monitoring assistant: **needs you →

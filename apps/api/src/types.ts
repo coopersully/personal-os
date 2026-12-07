@@ -103,6 +103,7 @@ export type RequestLog = TransportDiagnostics & {
     | "finance_configuration_section_failed"
     | "finance_onboarding_chat_unavailable"
     | "workspace_review_search_source_failed"
+    | "today_glance_source_failed"
     | "mail_attachment_download_failed"
     | "knowledge_workflow_memory_failed"
     | "knowledge_core_failed"

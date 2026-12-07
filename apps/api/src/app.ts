@@ -153,7 +153,10 @@ import { registerNativePushRoutes } from "./routes/native-push.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
-import { registerScheduleProposals } from "./routes/schedule-proposals.js";
+import {
+  listPendingScheduleProposals,
+  registerScheduleProposals,
+} from "./routes/schedule-proposals.js";
 import { registerSpecialistRequests } from "./routes/specialist-requests.js";
 import {
   requestMetadata as metadata,
@@ -170,6 +173,7 @@ import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -185,6 +189,7 @@ import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
+import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -1712,6 +1717,89 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  registerTodayGlance(app, {
+    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
+    glance: createTodayGlanceService({
+      agentConnected: async (principal) =>
+        principal.actorType === "agent" ||
+        (await agentAccounts.list(principal)).connections.some((connection) => connection.active),
+      listBudgetStatus: (userId, month) => finances.getBudgetStatus(userId, month),
+      listCalendars: (userId) => calendar.list(userId),
+      listEvents: (userId, range) => calendar.listEvents(userId, range),
+      listFinanceAccounts: async (userId) =>
+        (
+          await finances.listFinanceAccounts(userId, {
+            includeExcluded: true,
+          })
+        ).accounts,
+      listMailAccounts: async (userId) =>
+        (await mail.listSetupContext(userId)).accounts.map((account) => ({
+          health: account.health.state,
+          lastSyncedAt: account.lastSyncedAt,
+        })),
+      readMailNeedingReply: async (userId, limit) => {
+        const mailGlance = await mail.glance(userId);
+        return {
+          handledToday: mailGlance.counts.handledToday,
+          needReply: mailGlance.counts.needReply,
+          threads: mailGlance.needsReply.slice(0, limit).map((thread) => ({
+            from: thread.from,
+            id: thread.threadId,
+            openDecisionTitle: thread.reason,
+            receivedAt: thread.waitingSince,
+            subject: thread.subject,
+          })),
+        };
+      },
+      listReminders: async (userId, dueBefore) =>
+        (
+          await collectPages((cursor) =>
+            reminders.list(userId, {
+              completed: false,
+              dueBefore,
+              limit: 100,
+              ...(cursor ? { cursor } : {}),
+            }),
+          )
+        ).map((reminder) => ({
+          dueAt: reminder.dueAt,
+          id: reminder.id,
+          kind: "reminder" as const,
+          scheduledAt: null,
+          title: reminder.title,
+        })),
+      listScheduleDecisions: (userId, workspace) =>
+        listPendingScheduleProposals(dependencies.db, userId, workspace),
+      listTasks: async (userId) =>
+        (
+          await collectPages((cursor) =>
+            tasks.list(userId, { limit: 100, view: "today", ...(cursor ? { cursor } : {}) }),
+          )
+        )
+          .filter((task) => task.lifecycle === "open" && task.deletedAt === null)
+          .map((task) => ({
+            dueAt: task.dueAt,
+            id: task.id,
+            kind: "task" as const,
+            scheduledAt: task.scheduledAt,
+            title: task.title,
+          })),
+      now,
+      observeSourceFailure: (entry) =>
+        dependencies.log?.({
+          durationMs: entry.durationMs,
+          errorName: entry.error instanceof Error ? entry.error.name : "UnknownError",
+          ...(entry.error instanceof AppError ? { errorCode: entry.error.code } : {}),
+          event: "today_glance_source_failed",
+          method: "GET",
+          path: "/v1/today/glance",
+          requestId: entry.requestId,
+          source: entry.source,
+          status: 503,
+        }),
+    }),
+  });
   registerWorkspaceSearchRoutes({
     app,
     now,
@@ -1847,7 +1935,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerAgentAccountRoutes({
     app,
-    accounts: createAgentAccountService({ db: dependencies.db, now }),
+    accounts: agentAccounts,
   });
   registerAutomationHostRoutes({
     app,

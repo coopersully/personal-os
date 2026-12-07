@@ -38,13 +38,30 @@ Both exist to remove effort from the day. If a ritual becomes something to dread
 
 ## Current contract vs. target
 
-[master-design: Morning and evening rituals](../../../docs/product/master-design.md) still describes
-the earlier full-viewport ritual, the 30-second skip hold and streak warnings. The forgiving card
-in NOH-59 changes that and must update the master design in the same change when it ships. Don't
-copy the older behavior into new surfaces; don't claim the new behavior shipped until the
-[implementation log](../../../docs/product/implementation-log.md) says so. The
-[rituals plan](../../../docs/implementation/plans/2026-09-29-morning-night-rituals.md) records how the
-original ritual was built.
+Cooper settled Today and rituals on December 7, 2026. The target is recorded in
+[master design 6.2](../../../docs/product/master-design.md#62-today-the-daily-operating-surface),
+the ritual part of 6.6 and the [Today page spec](../../../docs/design/pages/today.md#briefing-decisions-december-7-2026).
+In short:
+
+- Verdict first (“2 things need you”, “You're clear”, or “Last checked 6:10” when stale), then
+  needs you (at most 5), up to 3 checkable Tasks checklist items, the next event with leave-by
+  (no timeline), and handled for you.
+- Unconnected or failed sources never count as clear; every source shows when it was checked.
+- No agent: fixed order (overdue, timed today, due today). Ranking with reasons, the decision
+  stack and ritual pre-fill appear only after an agent is added.
+- Rituals are resting cards everywhere, including iPhone; a Live Activity follows. Only morning
+  and evening live in Today; Sunday plan is Tasks', payday stack is Finances'.
+- One morning notification daily, quiet days included, default 7:30, with an off switch.
+- One glance payload feeds widgets, the notification, the Mac menu bar and Siri. Locked
+  surfaces show counts only unless titles are opted in.
+- Siri: “What needs me today in nohmi?”, “Play my nohmi briefing”, “Add to nohmi: …” (Tasks
+  inbox without an agent). Siri reads only.
+
+The master design still records the shipped full-viewport ritual, 30-second skip hold and streak
+warnings as current implementation. Don't copy them into new surfaces; don't claim the new
+behavior shipped until the [implementation log](../../../docs/product/implementation-log.md) says
+so. The [rituals plan](../../../docs/implementation/plans/2026-09-29-morning-night-rituals.md)
+records how the original ritual was built.
 
 ## Designing a ritual or Today change
 

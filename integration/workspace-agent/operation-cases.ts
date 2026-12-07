@@ -132,6 +132,12 @@ export const workspaceApiExceptions = {
     reason:
       "Only the authenticated human may confirm the account balance basis and historical inclusion statement; agents cannot manufacture this evidence.",
   },
+  getFinanceBudgetRollover: {
+    kind: "equivalent",
+    tool: "maintain_finances",
+    reason:
+      "A start returns monthlyWork.rollover: the owner's rollover settings, last month's close by those settings and what carried into this month. get_finance_budget_status adds the carry to each category's remaining amount.",
+  },
   listFinanceRecurringOccurrences: {
     kind: "equivalent",
     tool: "get_finance_cashflow",

@@ -51,6 +51,7 @@ import type {
   FinanceBudgetPolicyRecord,
   FinanceBudgetReadResult,
   FinanceBudgetRevisionProposalRecord,
+  FinanceBudgetRolloverResponse,
   FinanceBudgetStatus,
   FinanceBudgetVersion,
   FinanceCashflowProjectionQuery,
@@ -769,6 +770,12 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/budgets/pace?period=${encodeURIComponent(period)}`,
       );
       return response.pace;
+    },
+    /** A closed month by the person's rollover settings; omit month for last month. */
+    async getFinanceBudgetRollover(month?: string): Promise<FinanceBudgetRolloverResponse> {
+      return request(
+        `/v1/finances/budget/rollover${month ? `?month=${encodeURIComponent(month)}` : ""}`,
+      );
     },
     async getFinanceWealthSummary(): Promise<FinanceWealthSummary> {
       const response = await request<{ wealth: FinanceWealthSummary }>("/v1/finances/wealth");

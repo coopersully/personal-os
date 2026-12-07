@@ -44,6 +44,8 @@ export const financeBudgetAllocationSchema = z.discriminatedUnion("kind", [
     categoryId: idSchema.optional(),
     kind: z.literal("spending"),
     legacyCategory: z.string().trim().min(1).max(240).optional(),
+    /** Money put aside each month for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: z.boolean().optional(),
   }),
   allocationBase.extend({ goalId: idSchema.optional(), kind: z.literal("savings") }),
   allocationBase.extend({ accountId: idSchema, kind: z.literal("debt") }),

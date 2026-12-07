@@ -728,6 +728,15 @@ every account. In Settings the "Finance layout" group says the Spending view app
 that grouping and transaction layout apply on web and desktop, and the "Calendar layout" group says
 week start applies on iPhone too, to the Calendar week and to where the Spending week begins.
 
+Finance settings also hold the "Budget rollover" group (flexible spending, goal money and
+set-asides left over: Starts fresh or Carries over; everything else left over: Savings or one of
+the person's active goals; when a month runs over: Lowest priority gives way or Never touch goals)
+and the "Weekly check-in" day, which starts the weekly budget pace. Each choice autosaves silently
+like the other preferences; a failed save is one Sonner error and the Reload and review action,
+never inline copy. A leftover goal that is gone stays listed as "A goal that's gone · savings for
+now". How a month closes under these settings is in the
+[Finance workspace plan](../product/finance-workspace-plan.md#monthly-rollover).
+
 The period control offers Today, Week, Month and Custom. A visit opens on the saved
 default period unless a link names one; choosing another period lasts for the visit and is not
 saved. The week follows the account's "Week starts on" choice. Custom shows From and Through date
@@ -862,18 +871,23 @@ ask, are:
 11. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
 12. How your budget works: every dollar gets a job (pay = fixed + flexible + saving, the rest is a
-   buffer), flexible left over resets each month, and what's saved toward goals stays saved. It
-   never borrows from next month. These describe how budgets work today; none is a setting yet.
+   buffer), then a row for each of the person's rollover settings, read from their Finance
+   preferences: flexible left over, goals, set-asides, everything else left over (savings or the
+   goal's name; a goal that's gone says it goes to savings for now), what gives way when a month
+   runs over, and the weekly check-in day. It never borrows from next month, and bills and
+   set-asides never cover an overspend. The page says each can be changed in Settings › Finances.
+   If the settings don't load, one Sonner error offers Try again and the rows are left out.
 13. Your budget for <month>: monthly, with flexible spending from the average of up to three full
    months (fixable). Lines are grouped Fixed (confirmed bills, by category), Flexible (that amount
-   split by how the person spends in each category; resets monthly) and Goals (carry over). Each
+   split by how the person spends in each category) and Goals; what carries over follows the
+   rollover settings. Each
    active goal with a date gets what it needs each month to reach its target, highest priority
    first, capped by what's left; the line's reason says when it's short. The rest is the buffer.
    Every line carries its reason and group (`description`, `group` on the allocation).
    Start with: This month or Next month; in the last seven days of a month Next month is chosen and
    the page says why (`financeSetupBudgetStart`). The budget's `effectiveFrom` is that month, and
    goals are paced from its first day. Bills every 3 months or once a year become a Fixed
-   "<name> set-aside" line of a third or a twelfth of the bill, with the amount and next due month
+   "<name> set-aside" line (marked `setAside` on the allocation) of a third or a twelfth of the bill, with the amount and next due month
    as its reason (`plan.setAsides` on the draft); their charges are left out of category bills so
    they aren't counted twice, and a set-aside with no recent charge has no category rather than a
    guessed one. Keep-in-mind presets change lines only by a stated rule, named in the reason:

@@ -42,6 +42,7 @@ import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
 import { formatTargetDate, itemCount } from "./presentation";
 import { SearchableChoice } from "./searchable-choice";
+import { LeavingRow } from "../../components/completion";
 import { useTaskCompletion } from "./task-completion";
 import { TaskRow } from "./task-row";
 import {
@@ -111,6 +112,7 @@ export function TaskListScreen({
   // One task's completion follows the shared contract from the container it was listed in;
   // reminders, reopening and multi-select keep the revision-guarded batch with Undo.
   const completion = useTaskCompletion({
+    animated: true,
     origin: scope.projectId
       ? {
           view: "project",
@@ -621,26 +623,30 @@ export function TaskListScreen({
                   {groupTitle === "none" || !groupTitle ? "Ungrouped" : groupTitle}
                 </Text>
               )}
-              <TaskRow
-                item={item}
-                details={browser?.details ?? preferences?.taskRowDetails}
-                list={task && !query.listId ? listNames.get(task.listId) : undefined}
-                project={
-                  task?.projectId && !query.projectId ? projectNames.get(task.projectId) : undefined
-                }
-                marked={marked}
-                selecting={selectedItems.length > 0}
-                pending={action.pending || completion.pending}
-                first={starts(index)}
-                last={index === items.length - 1 || starts(index + 1)}
-                onSelect={toggle}
-                onOpen={() => edit(item, index)}
-                openRef={(row) => {
-                  if (row) openRows.current.set(itemKey(item), row);
-                  else openRows.current.delete(itemKey(item));
-                }}
-                onComplete={() => perform([item], done ? "reopen" : "complete")}
-              />
+              <LeavingRow>
+                <TaskRow
+                  item={item}
+                  details={browser?.details ?? preferences?.taskRowDetails}
+                  list={task && !query.listId ? listNames.get(task.listId) : undefined}
+                  project={
+                    task?.projectId && !query.projectId
+                      ? projectNames.get(task.projectId)
+                      : undefined
+                  }
+                  marked={marked}
+                  selecting={selectedItems.length > 0}
+                  pending={action.pending || completion.pending}
+                  first={starts(index)}
+                  last={index === items.length - 1 || starts(index + 1)}
+                  onSelect={toggle}
+                  onOpen={() => edit(item, index)}
+                  openRef={(row) => {
+                    if (row) openRows.current.set(itemKey(item), row);
+                    else openRows.current.delete(itemKey(item));
+                  }}
+                  onComplete={() => perform([item], done ? "reopen" : "complete")}
+                />
+              </LeavingRow>
             </View>
           );
         }}

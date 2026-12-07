@@ -6,6 +6,11 @@ import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TaskRow } from "./task-row";
 
+vi.mock("react-native-reanimated", () => import("../../../test/reanimated"));
+vi.mock("expo-haptics", () => ({
+  impactAsync: vi.fn(async () => undefined),
+  ImpactFeedbackStyle: { Light: "light" },
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

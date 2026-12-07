@@ -1,7 +1,8 @@
 import { taskRowColors } from "@personal-os/design-tokens/native";
 import type { TaskWorkspaceItem } from "@personal-os/domain";
-import type { ComponentRef, Ref } from "react";
+import { type ComponentRef, type Ref, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { CompletionPop, completionHaptic } from "../../components/completion";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -51,7 +52,13 @@ export function TaskRow({
 }) {
   const t = useTheme();
   const roles = taskRowColors[t.dark ? "dark" : "light"];
-  const done = !isOpen(item);
+  // The check draws the moment it's tapped, before the server answers; a failed or abandoned
+  // completion clears it again when the list's pending state settles.
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    if (!pending) setChecking(false);
+  }, [pending]);
+  const done = !isOpen(item) || (checking && !selecting);
   const overdue = !done && !item.deletedAt && isPastDue(item.record.dueAt);
   const { state } = useAuth();
   const timezone = state.user?.planningTimezone;
@@ -92,7 +99,14 @@ export function TaskRow({
         }}
         hitSlop={{ left: 8 }}
         disabled={pending || (!selecting && (item.readOnly || !!item.deletedAt))}
-        onPress={() => (selecting ? onSelect() : onComplete())}
+        onPress={() => {
+          if (selecting) return onSelect();
+          if (!done) {
+            setChecking(true);
+            completionHaptic();
+          }
+          onComplete();
+        }}
         style={{
           minWidth: compact ? 24 : 36,
           minHeight: compact ? 32 : 44,
@@ -100,20 +114,22 @@ export function TaskRow({
           alignItems: "flex-start",
         }}
       >
-        <View
-          style={{
-            width: compact ? 16 : 25,
-            height: compact ? 16 : 25,
-            borderRadius: 13,
-            borderWidth: 1.5,
-            borderColor: done || marked ? roles.statusCompleted : roles.statusOpen,
-            backgroundColor: done || marked ? roles.statusCompleted : "transparent",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
-        </View>
+        <CompletionPop checked={done || marked}>
+          <View
+            style={{
+              width: compact ? 16 : 25,
+              height: compact ? 16 : 25,
+              borderRadius: 13,
+              borderWidth: 1.5,
+              borderColor: done || marked ? roles.statusCompleted : roles.statusOpen,
+              backgroundColor: done || marked ? roles.statusCompleted : "transparent",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
+          </View>
+        </CompletionPop>
       </Pressable>
       <Pressable
         ref={openRef}

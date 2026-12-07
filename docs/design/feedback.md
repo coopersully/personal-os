@@ -52,6 +52,12 @@ not proof of visible delivery or audible sound. Keep diagnostic next steps in th
 Errors reach Sonner, including validation, local load, autosave, and native failures; deduplicate
 unchanged polling failures. Background autosave success stays silent.
 
+Completing an item from a list row is Cooper's second exception (December 7, 2026): the row's
+check, light haptic and leaving motion are the pending feedback, so a first attempt shows no
+loading toast and ends in one result toast carrying the ten-second Undo. Failure still reaches
+Sonner, and a retry of an unknown result shows its loading toast as usual. Editors and other
+entry points keep the loading → result toast.
+
 Routine native pull-to-refresh is Cooper's explicit exception: retain the native refreshing
 spinner, stay silent on success, and announce a failure once through Sonner. Do not add a loading
 or success toast for that gesture. When several reads belong to one refresh, keep error feedback

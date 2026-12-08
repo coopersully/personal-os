@@ -23,13 +23,13 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import {
   Chip,
   Chips,
-  financeSetupAccent,
-  financeSetupPrimary,
   Hint,
   Lead,
   Page,
   type PageProps,
   Question,
+  setupTint,
+  setupWash,
 } from "./setup-pieces";
 
 type Common = Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
@@ -78,7 +78,7 @@ export function HistoryProgress({ months, syncing }: { months: number; syncing: 
         style={{
           height: 6,
           borderRadius: 3,
-          backgroundColor: `${financeSetupAccent}66`,
+          backgroundColor: setupWash(t),
           overflow: "hidden",
         }}
       >
@@ -87,7 +87,7 @@ export function HistoryProgress({ months, syncing }: { months: number; syncing: 
             width: `${(shown / financeSetupHistoryMonths) * 100}%`,
             height: 6,
             borderRadius: 3,
-            backgroundColor: financeSetupPrimary,
+            backgroundColor: setupTint(t),
           }}
         />
       </View>

@@ -44,15 +44,17 @@ import {
   Chips,
   Choice,
   card,
-  financeSetupAccent,
-  financeSetupPrimary,
   Hint,
   Lead,
   Line,
+  onSetupTint,
   Page,
   type PageProps,
   Question,
   Stack,
+  setupPlace,
+  setupTint,
+  setupWash,
   TextButton,
   YesNo,
 } from "./setup-pieces";
@@ -423,6 +425,8 @@ export function FinanceSetupFlow() {
     secondary: leave,
     secondaryLabel: "Finish later",
     disabled: pending,
+    later: leave,
+    place: setupPlace(steps, active),
   };
 
   if (active === "connect") return <ConnectAccountsStep common={common} />;
@@ -929,8 +933,8 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
           testID="setup-draft-badge"
           style={{
             alignSelf: "flex-start",
-            color: financeSetupPrimary,
-            backgroundColor: `${financeSetupAccent}66`,
+            color: setupTint(t),
+            backgroundColor: setupWash(t),
             borderRadius: 999,
             paddingHorizontal: 10,
             paddingVertical: 3,
@@ -961,7 +965,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
         <Text style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>What nohmi found</Text>
         {found.map((line) => (
           <View key={line} style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}>
-            <Icon name="check" size={18} color={financeSetupPrimary} />
+            <Icon name="check" size={18} color={setupTint(t)} />
             <Text style={{ flex: 1, color: t.ink, fontSize: 16, lineHeight: 22 }}>{line}</Text>
           </View>
         ))}
@@ -1108,13 +1112,13 @@ function BillRow({
             height: 28,
             borderRadius: 8,
             borderWidth: 2,
-            borderColor: decision.keep ? financeSetupPrimary : t.line,
-            backgroundColor: decision.keep ? financeSetupPrimary : "transparent",
+            borderColor: decision.keep ? setupTint(t) : t.line,
+            backgroundColor: decision.keep ? setupTint(t) : "transparent",
             alignItems: "center",
             justifyContent: "center",
           }}
         >
-          {decision.keep && <Icon name="check" size={16} color="#ffffff" />}
+          {decision.keep && <Icon name="check" size={16} color={onSetupTint(t)} />}
         </Pressable>
         <Pressable
           accessibilityRole="button"

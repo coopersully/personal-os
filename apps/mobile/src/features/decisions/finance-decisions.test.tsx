@@ -259,6 +259,26 @@ it("keeps the category list open on a stale save, then saves the verified catego
     }),
   );
 });
+it("opens the category list on a focused search that narrows it as you type", async () => {
+  h.getFinanceInbox.mockResolvedValue({ data: [financeRow] });
+  h.getFinanceCategories.mockResolvedValue([
+    { id: categoryId, name: "Groceries" },
+    { id: "other", name: "Gifts" },
+  ]);
+  mountWorkspace("finances");
+  fireEvent.click(await screen.findByRole("button", { name: "Choose another category" }));
+  const search = screen.getByRole("textbox", { name: "Search categories" });
+  expect(search).toHaveAttribute("data-autofocus", "true");
+  await screen.findByRole("button", { name: "Gifts" });
+  fireEvent.change(search, { target: { value: "gif" } });
+  expect(screen.getByRole("button", { name: "Gifts" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Groceries" })).toBeNull();
+  fireEvent.change(search, { target: { value: "zzz" } });
+  expect(screen.getByText("No matching categories.")).toBeVisible();
+  fireEvent.click(btn("Close"));
+  fireEvent.click(btn("Choose another category"));
+  expect(screen.getByRole("textbox", { name: "Search categories" })).toHaveValue("");
+});
 it("swipes a task proposal and advances a calendar card, deferring it only after the server confirms", async () => {
   const proposal = {
     timezone: "UTC",

@@ -1,8 +1,18 @@
 import { type FinanceDecision, recordFinanceChoice } from "@personal-os/api-client/decisions";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { toast } from "sonner-native";
+import { SearchField } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "../finances/category-presentation";
@@ -24,7 +34,12 @@ export function FinanceChoiceEditor({
     t = useTheme();
   const accent = workspaceColor(t, "finances");
   const [open, setOpen] = useState(false),
+    [search, setSearch] = useState(""),
     [saving, setSaving] = useState(false);
+  const close = () => {
+    setOpen(false);
+    setSearch("");
+  };
   const busy = useRef(false);
   const { width } = useWindowDimensions();
   const categories = useQuery({
@@ -32,6 +47,10 @@ export function FinanceChoiceEditor({
     queryFn: () => api.getFinanceCategories(),
     enabled: open && !!owner,
   });
+  const query = search.trim().toLowerCase();
+  const matches = (categories.data ?? []).filter((c) =>
+    categoryLabel(c.name).toLowerCase().includes(query),
+  );
   async function save(category: { id: string; name: string }) {
     if (busy.current) return;
     busy.current = true;
@@ -47,7 +66,7 @@ export function FinanceChoiceEditor({
       );
       if (outcome === "applied") {
         toast.success("Category saved", { id });
-        setOpen(false);
+        close();
       } else
         toast.error(
           outcome === "stale"
@@ -97,11 +116,12 @@ export function FinanceChoiceEditor({
           transparent
           animationType="fade"
           onRequestClose={() => {
-            if (!saving) setOpen(false);
+            if (!saving) close();
           }}
         >
-          <View
+          <KeyboardAvoidingView
             accessibilityViewIsModal
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
             style={{
               flex: 1,
               backgroundColor: "rgba(0,0,0,.45)",
@@ -138,7 +158,7 @@ export function FinanceChoiceEditor({
                   accessibilityRole="button"
                   accessibilityLabel="Close"
                   disabled={saving}
-                  onPress={() => setOpen(false)}
+                  onPress={close}
                   hitSlop={8}
                   style={{
                     width: 32,
@@ -152,12 +172,26 @@ export function FinanceChoiceEditor({
                   <Icon name="cancel" color={t.secondary} size={16} />
                 </Pressable>
               </View>
+              <SearchField
+                accessibilityLabel="Search categories"
+                placeholder="Search categories"
+                // Opening the list starts a search, so typing narrows it at once.
+                autoFocus
+                value={search}
+                onChangeText={setSearch}
+              />
               <ReadState query={categories}>
                 <ScrollView
                   keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="on-drag"
                   style={{ backgroundColor: t.surface, borderRadius: radius.menu }}
                 >
-                  {categories.data?.map((c, index) => {
+                  {matches.length === 0 && categories.data && (
+                    <Text style={{ color: t.secondary, padding: spacing.md }}>
+                      No matching categories.
+                    </Text>
+                  )}
+                  {matches.map((c, index) => {
                     const current = c.name === review.category;
                     return (
                       <Pressable
@@ -188,7 +222,7 @@ export function FinanceChoiceEditor({
                 </ScrollView>
               </ReadState>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       )}
     </>

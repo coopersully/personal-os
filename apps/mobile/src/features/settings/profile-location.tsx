@@ -69,6 +69,8 @@ export function ProfileLocation({
             <View style={{ paddingHorizontal: 20 }}>
               <SearchField
                 accessibilityLabel="Search locations"
+                // Opening a choice starts a search, so typing narrows the list at once.
+                autoFocus
                 placeholder="Chicago"
                 value={search}
                 onChangeText={setSearch}

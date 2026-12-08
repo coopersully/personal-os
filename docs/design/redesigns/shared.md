@@ -131,6 +131,13 @@ A due ritual is its own card above Needs you: owner ("Ritual · Tasks"), name, o
 ready, streak, Skip and Start. It never opens by itself or covers the screen. Full rules are in
 [rituals/spec.md](rituals/spec.md).
 
+### Select lists
+
+Every list of choices opens with a search field at the top that already has focus, so typing
+narrows it at once: categories, lists, projects, accounts, places. The keyboard comes up with the
+sheet, dragging the list puts it away, and a search with no match says so in one line. Very short
+fixed choices (three or four options) may use the platform's native menu instead.
+
 ### Toasts
 
 All action feedback is one compact Sonner toast with a short title on one line, updated from

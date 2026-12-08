@@ -136,9 +136,11 @@ export function TextInput({
   editable,
   secureTextEntry,
   accessibilityHint,
+  autoFocus,
   ref,
 }: {
   accessibilityHint?: string;
+  autoFocus?: boolean;
   ref?: Ref<HTMLInputElement>;
   value?: string;
   onChangeText?: (value: string) => void;
@@ -155,6 +157,8 @@ export function TextInput({
       ref={ref}
       aria-label={accessibilityLabel}
       aria-description={accessibilityHint}
+      // Records the native prop so tests can check which field opens focused.
+      data-autofocus={autoFocus ? "true" : undefined}
       placeholder={placeholder}
       value={value ?? ""}
       type={secureTextEntry ? "password" : "text"}

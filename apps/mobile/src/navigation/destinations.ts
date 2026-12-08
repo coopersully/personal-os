@@ -68,6 +68,7 @@ const settingsScreens: Readonly<Record<SettingsDestination["section"], string | 
   invitations: "/settings/security/invitations",
   activity: "/settings/activity",
   goals: "/settings/goals",
+  memory: "/memory",
   "completed-outcomes": "/settings/goals",
   rituals: "/settings/rituals",
   "ritual-morning": "/settings/rituals/edit",

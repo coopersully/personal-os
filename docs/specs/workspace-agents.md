@@ -20,10 +20,39 @@ talks to nohmi as a whole.
 | Agent | Each hour it… | Its channel | Seen on |
 | --- | --- | --- | --- |
 | Mail | Works toward the person's inbox goal (inbox zero by default): files into lists, prepares replies, flags what needs them | Mail channel (shipped) | Mail, Today |
-| Tasks | Suggests tasks, closes out tasks that evidence shows are done, asks about stale ones | Tasks channel | Tasks, Today |
-| Finances | Today's Finance upkeep: sync, categorize, budget pace, questions, chat | Finance chat | Finances, Today |
-| Calendar | Conflicts, day checks, Sunday planning proposals | Calendar channel | Calendar, Today |
+| Tasks | Adds to-dos found in Mail as cards, closes out tasks that evidence shows are done, asks about stale ones | Tasks channel | Tasks, Today |
+| Finances | Finance upkeep: sync, categorize, bills found in Mail, budget pace, questions | Finance channel | Finances, Today |
+| Calendar | Adds events found in Mail, finds conflicts between events, task times and dates in Mail, day checks | Calendar channel | Calendar, Today |
 | Coordinator | Reads every workspace's state, ranks Today with a reason per row, keeps one yes/no decision stack, passes requests to workspace agents | Main Agent Chat | Today at a Glance |
+
+## Who owns what
+
+Several agents read the same Mail and touch the same day. To keep them from doing the same job
+twice, every kind of thing has exactly one owner, decided by **where the result lives**.
+
+| Thing found | Owner | Example |
+| --- | --- | --- |
+| Something to answer, file or archive | Mail | "Reply to Sam about the lease" stays a Mail decision, not a task |
+| Something to do with no fixed time | Tasks | "Renew passport" becomes a task card |
+| A deadline | Tasks, as a due date | "Form due Friday" becomes a task due Friday |
+| Something at a fixed time | Calendar | Invite, flight, dinner booking, "call at 3 on Tuesday" |
+| Money: a bill, receipt, charge or missing account | Finances | Card statement, Venmo request, new subscription |
+| A clash in time: two events, an event over a task's slot, a Mail date against the calendar | Calendar | "Dentist overlaps your 2:00 call" |
+| Which tasks get time this week | Tasks picks what, Calendar picks when | Sunday plan |
+| Ranking across workspaces, and anything that fits no owner | Coordinator | Today's order, "your flight moved and your 9:00 task is now impossible" |
+
+Rules that keep it clean:
+
+- **Read anything, write only your own.** Any agent may read another workspace's records it has
+  scope for. It writes only its own records and cards.
+- **One owner per Mail message and kind.** A Mail message can yield at most one card per owner,
+  using the existing once-per-message rule. A flight confirmation can give Calendar an event and
+  Finances a charge, because those are different kinds; it never gives Tasks a duplicate.
+- **Mail never creates tasks or events.** It files the message. The owner finds it on its own
+  hourly run.
+- **Cross-workspace asks go through the owner's channel.** If Calendar notices a missing task, it
+  asks Tasks with a specialist request, not by creating the task.
+- **The coordinator never acts inside a workspace.** It ranks, explains and routes.
 
 ## What exists on main (December 8)
 
@@ -78,7 +107,7 @@ into steps with a test that the rendered text is unchanged.
 
 `workspace_chat_messages` is the channel. `process_workspace_chat { workspace, ... }`
 generalizes `process_mail_chat`: claim pending messages once, reply as the workspace's name,
-with a label for which run answered. Finance chat moves onto it after the beta (see Open 2).
+with a label for which run answered. Finance chat moves onto it now (decided December 8).
 
 ### 5. The coordinator
 
@@ -105,8 +134,9 @@ The same four steps everywhere:
    the channel.
 4. Agent surfaces appear. The first run's questions arrive as yes/no cards.
 
-The coordinator is added at step (d) of Today setup ("add an agent"), and its first message
-offers each workspace agent that isn't set up yet as a one-tap row.
+The coordinator is the first agent, set up during first-run onboarding (decided December 8).
+Its first message in the main chat offers each workspace agent that isn't set up yet as a one-tap
+row, so connecting Claude or Codex once leads into every other agent.
 
 ## Build order
 
@@ -117,12 +147,12 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
 | 1 | This spec | None |
 | 2 | Registry and scope check from the registry; Finance and Mail entries | None |
 | 3 | `register_workspace_agent` and `load_workspace_instructions`; Mail moves onto them | None |
-| 4 | `process_workspace_chat`; Mail moves onto it | None |
+| 4 | `process_workspace_chat`; Mail moves onto it, then Finance chat moves from its own tables onto it | Finance chat becomes the Finance channel |
 | 5 | Coordinator entry, registration, hourly instructions, Today ranking and decision stack | Today ranks with reasons once added |
-| 6 | Coordinator in Today setup step (d) | "Add an agent" on Today |
+| 6 | Coordinator in first-run onboarding, offering each workspace agent | One setup step leads into every agent |
 | 7 | Finance pack split into steps behind the shared loader | None |
 | 8 | Tasks on the registry (rebases PR 466), close-out with evidence (draft) | Tasks agent |
-| 9 | Calendar entry, pack and `maintain_calendar` (draft) | Calendar agent |
+| 9 | Calendar entry, pack and `maintain_calendar`: events from Mail, conflicts across events, tasks and Mail (draft) | Calendar agent |
 
 ## Open decisions
 
@@ -130,13 +160,15 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
    when evidence shows it is done, with Undo and a line in "handled for you". It still asks
    with a yes/no card for every other change. This changes PR 466, which forbade any change
    without a yes.
-2. **Finance chat.** Keep Finance's chat tables until the beta settles, and move them onto the
-   shared channel later? Recommended: yes.
-3. **Coordinator is the main chat.** The main Agent Chat becomes the coordinator's channel, and
-   workspace channels are separate places. Recommended: yes.
-4. **Coordinator setup.** Added at Today setup step (d), not in first-run app onboarding.
-   Recommended: yes.
-5. **Calendar starts at Suggest.** Calendar changes reach other people. Recommended: yes.
+2. **Finance chat. Decided December 8:** move it onto the shared channel now.
+3. **Coordinator is the main chat. Decided December 8: yes.** Workspace channels are separate
+   places.
+4. **Coordinator setup. Decided December 8:** first-run onboarding, before any workspace agent.
+5. **Calendar adds events from Mail by itself.** It adds them to the person's own calendar with
+   Undo, and asks before anything that reaches other people (replying to an invite, moving a
+   shared event). Recommended: yes.
+6. **Sunday plan.** Tasks picks which tasks, Calendar picks the slots. Today PR 473 does both in
+   Tasks. Recommended: split it this way.
 
 ## Tracking
 

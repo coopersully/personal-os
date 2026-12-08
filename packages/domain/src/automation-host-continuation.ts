@@ -89,6 +89,9 @@ export const registerManagedMailHostSchema = z.discriminatedUnion("hostSurface",
     .strict(),
 ]);
 export type RegisterManagedMailHostInput = z.input<typeof registerManagedMailHostSchema>;
+/** Every workspace agent registers the same way Mail does. */
+export const registerWorkspaceAgentHostSchema = registerManagedMailHostSchema;
+export type RegisterWorkspaceAgentHostInput = RegisterManagedMailHostInput;
 export const loadManagedMailHostSchema = z
   .object({
     scheduleId: idSchema,
@@ -97,6 +100,8 @@ export const loadManagedMailHostSchema = z
   })
   .strict();
 export type LoadManagedMailHostInput = z.input<typeof loadManagedMailHostSchema>;
+export const loadWorkspaceAgentInstructionsSchema = loadManagedMailHostSchema;
+export type LoadWorkspaceAgentInstructionsInput = LoadManagedMailHostInput;
 
 const automationHostScheduleCreateCommonFields = {
   tenantAuthorizationConnectionId: idSchema,

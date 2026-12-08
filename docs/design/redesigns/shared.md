@@ -46,7 +46,10 @@ Today's stack.
 - No and Yes. Yes is filled with the owning workspace's color.
 - **Glint border:** every decision wears a thin border in its workspace's color with a slow,
   soft gradient that drifts around it. Visible but never distracting. Reduce Motion keeps the
-  still border and drops the movement. Reference: `decision-glint.tsx` on the iPhone branch.
+  still border and drops the movement. The iPhone draws it as a faint base line (30% of the
+  workspace color) under a glow covering about half the border, built from 16 slices whose
+  strength rises and falls on a smooth curve, so it reads as one gradient. It makes one unbroken
+  lap every seven seconds. Reference: `components/decision-glint.tsx` on the iPhone branch.
 - Every answer comes back as a toast with Undo.
 
 ### Decision preview, then open in chat
@@ -58,6 +61,12 @@ chat**: the workspace's channel opens with the full card docked at the bottom, a
 about this…" field. Typing folds the card into an attachment chip so the conversation stays
 about that item. Reference: `DecisionPreview` in `features/finances/needs-you.tsx`.
 
+The crop and fade are one shared part, `components/decision-peek.tsx` (`DecisionPeek`): the
+whole glimpse is a single button, its contents take no touches and are hidden from assistive
+technology, and the fade steps into the page's canvas color. On Today the preview opens agent
+chat with the decision expanded above the composer, even if it had been collapsed there
+(`/agent-chat?decision=open`). Inside a workspace it opens that workspace's chat.
+
 - iPhone: swipe right for the main answer, left for the other, down or close keeps it for later.
 - Mac: Y and N answer, J and K move through the stack, Escape keeps it for later.
 
@@ -65,8 +74,10 @@ about that item. Reference: `DecisionPreview` in `features/finances/needs-you.ts
 
 The floating chat and add buttons use the one Liquid Glass button (`glass-button.tsx`): primary
 ink on glass, an icon-only control is always a circle, and size is fixed (bar 44, floating 56,
-dock 62 points). Chat sits at the bottom right. Add sits directly above chat where there is a
-chat button, otherwise as low as it can go. Today has chat only. The Mac draws the same buttons
+dock 62 points). Floating buttons use the dock size, 20 points from the right and bottom edges.
+Add sits directly above chat (12 points apart) where there is a chat button, otherwise as low as
+it can go: just above the tab bar where there is one. Reference: `WorkspaceFloatingButton` in
+`components/workspace-add-button.tsx`. Today has chat only. The Mac draws the same buttons
 with the system glass material where available.
 
 ### Account menu
@@ -132,13 +143,13 @@ autosaves stay silent. The rules are in [feedback.md](../feedback.md).
 [loading-and-motion.md](../loading-and-motion.md) is the contract. In short: the frame stays
 mounted, each region shows a skeleton in its own shape, content fades in where the skeleton was,
 cached content shows at once, and a refresh never replays the entrance. The iPhone adds a short
-staggered rise for page sections (under half a second in all); the desktop spec proposes the same
-for the Mac. Reduce Motion turns all of it off.
+staggered rise for page sections (under half a second in all), and the Mac uses the same
+(Cooper, December 8). Reduce Motion turns all of it off.
 
 ## Where each redo lives
 
 | Surface | Folder | Status |
 | --- | --- | --- |
-| iPhone | [iphone/](iphone/) | Building, branch in the "Redesign iPhone Finances workspace" thread |
-| Mac | [desktop/](desktop/) | Mockups for review |
+| iPhone | [iphone/](iphone/spec.md) | Building on `claude/project-thread-ck9oak` |
+| Mac | [desktop/](desktop/spec.md) | Mockups for review on `claude/project-thread-0ze178` |
 | Rituals | [rituals/](rituals/) | Spec drafted, PR 526 |

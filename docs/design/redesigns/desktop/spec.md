@@ -1,6 +1,6 @@
 # Desktop app redesign
 
-- **Status:** Draft for review, December 8, 2026. Mockups only; nothing is built.
+- **Status:** Draft for review, December 8, 2026. Open questions answered the same day. Mockups only; nothing is built.
 - **Owner:** Cooper
 - **Canvas:** [nohmi desktop redesign](https://claude.ai/artifact/SSKHRURjZmACcrrmpjitqz)
 - **Audit it answers:** [nohmi desktop UX audit](https://claude.ai/artifact/Kt2ECagK5S7pYgnDzmrwjQ)
@@ -84,7 +84,9 @@ Two glass buttons float at the bottom right of every workspace, as on the iPhone
 - **Chat panel.** ⌘J or the chat button opens the workspace's channel as a panel on the right,
   400 points wide, pushing the page over. On Today it is the coordinator ("nohmi"). A decision
   opened from a preview docks at the bottom of the panel, above "Ask about this…", exactly like
-  the iPhone. Escape closes the panel; an open decision stays for later.
+  the iPhone. Escape closes the panel; an open decision stays for later. A pop-out button in the
+  panel's header moves the chat into its own window, which you can keep beside other apps; closing
+  that window puts chat back in the panel (Cooper, December 8).
 - **Inspector.** Selecting a record (an event, a task, a transaction) shows its detail in the
   same right-hand place, replacing chat. One right panel at a time.
 - **Toasts** at the bottom center of the page, clear of the glass buttons, using the shared
@@ -214,14 +216,13 @@ sidebar showing settings sections instead of workspaces.
   the decision allows it. Never a follow-up for the same thing.
 - **The pet and floating card** from earlier builds become settings, off by default.
 
-## Open questions for Cooper
+## Decided
 
-1. **Load-in stagger on the Mac.** The iPhone uses a short staggered rise (Cooper, December 8);
-   the web contract says no stagger. This spec follows the iPhone. Keep it on the Mac?
-2. **Chat as a panel or a window.** The spec opens chat as a right panel. Should ⌘J instead open
-   a separate small chat window you can keep beside other apps?
-3. **Quick add from anywhere.** Is ⌥Space the right default shortcut, or should it be off until
-   set?
+Cooper answered the three open questions on December 8:
+
+1. **Load-in stagger on the Mac: yes.** The Mac uses the iPhone's short staggered rise.
+2. **Chat: a side panel that can pop out into its own window.**
+3. **Quick add from anywhere: ⌥Space**, on by default.
 
 ## Build order (after review)
 

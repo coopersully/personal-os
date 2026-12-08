@@ -316,6 +316,54 @@ or jurisdiction-sensitive advice requires separately researched applicability an
 promise. Correcting source evidence recomputes current projections; an issued review remains an
 immutable snapshot with a superseding review when necessary.
 
+### F8 — Glance: "Am I okay?"
+
+**Target.** A person can tell whether they are okay without opening Finances. Widgets (Mac first,
+iPhone later) and Siri read one small server answer per person. The verdict leads, words come
+before numbers, and no number is made up. When nohmi can't tell, it says so and why; it never sends
+an old figure as if it were current. The glance carries no account numbers and no list of charges.
+
+The contract is `financeGlanceSchema` in `packages/domain/src/finance/glance.ts`, served by
+`GET /v1/finances/glance` (`finances:read`, `Cache-Control: no-store`), the API client's
+`getFinanceGlance` and the read-only MCP tool `get_finance_glance`:
+
+| Field | Meaning |
+| --- | --- |
+| `state`, `headline` | `okay` "You’re okay", `heads_up` "Heads up", `cant_tell` "Can’t tell yet" or `not_set_up` "Set up Finances" |
+| `reason`, `reasonCode` | One plain line and its code: `okay`, `short_before_payday`, `no_payday`, `no_balance`, `no_spending_account`, `mixed_currency`, `reconnect_needed`, `syncing`, `not_set_up` |
+| `leftToSpend` | The Finances page's Safe to spend until the next payday, or the shortfall when the lowest balance before payday is negative; null whenever the state is not `okay` or `heads_up` |
+| `categories` | Up to four flexible lines from the current month's approved budget; spent counts pending charges and subtracts refunds |
+| `nextBill` | The next confirmed bill or subscription. When due by payday, covered is whether left-to-spend is not negative; after payday or without an amount it is null |
+| `openQuestions` | The Finance attention snapshot's active decisions waiting on the person |
+| `goal` | The highest-priority active Finance goal |
+| `computedAt`, `lastVerdictChange` | When the oldest spending balance behind it was read (a bank account's last sync, a manual account's last edit), and the last stored change of `state` |
+
+Rules:
+
+- Not set up means Finance onboarding is unfinished and no bank was ever connected.
+- Left to spend comes from the same basis as the Finances page's Safe to spend
+  (`getSafeToSpendBasis`): its spending accounts, manual ones included; the saved next payday,
+  else the earliest expected pay; and only active bills. When the forecast's lowest balance
+  through payday is not negative, left to spend equals Safe to spend and the glance is okay; below
+  zero it is the shortfall and a heads up. No payday, no spending account, a missing balance or
+  mixed currencies are can't tell.
+- A planning account whose bank connection failed in a way only reconnecting repairs
+  (`syncRecovery = "reconnect"`) makes the glance can't tell ("Chase needs you to sign in again")
+  with no amount. An account's own `needs_reauth` status is not enough, because a Plaid link that
+  has not finished uses it too. Any connected spending account whose sync is not current is also
+  can't tell ("syncing"), with no amount.
+- Categories follow the person's `financeGlanceCategoryIds` Finance setting (up to four of their own
+  flexible categories) when set, otherwise the largest flexible budgets. Essential and financial
+  category groups and subscriptions are fixed lines and never appear. Without an approved budget
+  for the month the list is empty.
+- Reading is not side-effect free: each read of `GET /v1/finances/glance` or the MCP tool
+  `get_finance_glance` stores the verdict in `finance_glance_verdicts`, and a different state
+  records the previous state and the change time in the same transaction. A later widget refresh push will key off that
+  change; no push is sent yet.
+
+**Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
+a settings screen for the category choice and the refresh push are not built.
+
 ## 5. Architecture and failure behavior
 
 - `packages/domain`: validated shared contracts and money/lifecycle invariants.

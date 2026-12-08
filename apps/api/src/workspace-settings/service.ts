@@ -3,6 +3,7 @@ import {
   calendarWorkspaceSettings,
   type Database,
   financeAccounts,
+  financeCategories,
   financeGoals,
   financesWorkspaceSettings,
   mailWorkspaceSettings,
@@ -11,6 +12,7 @@ import {
   tasksWorkspaceSettings,
 } from "@personal-os/database";
 import {
+  isFinanceGlanceFlexibleCategory,
   resolveWorkspaceSettings,
   type Workspace,
   type WorkspaceSettings,
@@ -126,6 +128,27 @@ export function createWorkspaceSettingsService(db: Database, now: () => Date = (
               throw new AppError(
                 "invalid_request",
                 "Choose your own eligible accounts for this view.",
+              );
+          }
+          const glanceIds = changes.financeGlanceCategoryIds;
+          if (glanceIds?.length) {
+            const owned = await tx
+              .select({
+                id: financeCategories.id,
+                group: financeCategories.group,
+                slug: financeCategories.slug,
+              })
+              .from(financeCategories)
+              .where(
+                and(eq(financeCategories.userId, userId), inArray(financeCategories.id, glanceIds)),
+              );
+            if (
+              owned.length !== glanceIds.length ||
+              !owned.every((category) => isFinanceGlanceFlexibleCategory(category))
+            )
+              throw new AppError(
+                "invalid_request",
+                "Choose up to four of your own spending categories, not bills or fixed costs.",
               );
           }
           if (changes.financeRolloverLeftoverGoalId) {

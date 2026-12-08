@@ -67,6 +67,7 @@ import type {
   FinanceDomainOutcome,
   FinanceExport,
   FinanceForecast,
+  FinanceGlance,
   FinanceGoal,
   FinanceGuidedSetupContext,
   FinanceInboxCase,
@@ -164,6 +165,7 @@ import {
   type FinanceProviderTransactionEvidenceInput,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
+  financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
   financeMailAccountsSchema,
@@ -266,6 +268,10 @@ export function createFinanceApi(request: FinanceRequest) {
           body: JSON.stringify(input),
         }),
       );
+    },
+    /** The "Am I okay?" glance for widgets and Siri; never cached by the API. */
+    async getFinanceGlance(): Promise<FinanceGlance> {
+      return financeGlanceResponseSchema.parse(await request("/v1/finances/glance")).glance;
     },
     async getFinanceSetupDraft(): Promise<FinanceSetupDraft> {
       return financeSetupDraftResponseSchema.parse(await request("/v1/finances/setup/draft")).draft;

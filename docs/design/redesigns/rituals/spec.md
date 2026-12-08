@@ -4,7 +4,13 @@
 - **Owner:** Cooper
 - **Related:** Today decisions (draft PR 502), ritual resting card (draft PR 509), iPhone Today
   (draft PR 515), ritual Live Activity (draft PR 518), Sunday plan (draft PR 473), workspace
-  agents (draft PR 525), [rituals skill](../../.agents/skills/nohmi-rituals/SKILL.md)
+  agents (draft PR 525), [rituals skill](../../../../.agents/skills/nohmi-rituals/SKILL.md)
+
+**Shared design rules.** This redo lives with the other UX redos in `docs/design/redesigns/`
+(iPhone, desktop, rituals). Common components and style rules, including the decision card, glint
+and glass buttons, are in [shared.md](../shared.md) and win over anything here. Where designs
+conflict, the iPhone Finances redesign is the source of truth (Cooper, December 8). Desktop ritual
+behavior in this spec must stay in line with the desktop redesign in [../desktop/](../desktop/).
 
 This spec plans the rituals redo. It covers what a ritual is for, what one is made of, how the
 person makes and changes one, how agents fill one in ahead of time, and how it looks on iPhone,

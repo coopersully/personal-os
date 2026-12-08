@@ -319,10 +319,14 @@ Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged u
 | 1 | Can people make their own rituals? | **Yes** |
 | 2 | Cap rituals at 7 steps? | **No cap.** Show a suggestion from the 8th step; any number is allowed |
 | 3 | Show and Decide steps, not just questions? | **Yes** |
-| 4 | Sunday plan and payday become rituals? | **Leaning yes.** Waiting on a mockup of what it would look like |
+| 4 | Sunday plan and payday become rituals? | **Leaning yes.** Mockup: [Sunday plan and payday as rituals](https://claude.ai/artifact/CCwyYojUERb7vzFX4L9Sco) |
 | 5 | Ritual finishes itself after the last step? | **Yes, unless an optional step is unanswered.** Then it waits for Done so optional steps aren't skipped by accident |
 | 6 | Skip is one tap with Undo, no dialog? | **Yes** |
 | 7 | Drop the streak number, keep 7-day dots? | **No.** Keep the streak number (no warnings); the dots go |
+
+Keeping the streak conflicts with the brand kit, which bans streaks outright
+(`docs/design/brand-kit.md`, "No hooks"). The brand kit needs the same change: streaks are allowed
+as a quiet number, and streak warnings stay banned.
 | 8 | Remove snooze from the API too? | **Yes** |
 | 9 | Remove the sky background? | **No, simplify it** to match the iPhone app |
 | 10 | Mac floating card off by default, menu bar dot as the signal? | **Yes** |

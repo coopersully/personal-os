@@ -123,6 +123,8 @@ enum MailGlanceLoader {
     /// Locked with nothing cached yet.
     case locked
     case unavailable(String)
+    /// None of the requested accounts is connected any more.
+    case notFound
   }
   struct Result {
     var glance: MailGlance
@@ -130,7 +132,16 @@ enum MailGlanceLoader {
     var stale: Bool
   }
 
-  static func load(accountIds: [String]) async throws -> Result {
+  /// With no accounts chosen, follows the current Focus's account filter unless `followFocus` is
+  /// false. A Focus naming only accounts that are gone falls back to every account.
+  static func load(accountIds: [String], followFocus: Bool = true) async throws -> Result {
+    if accountIds.isEmpty, followFocus, !MailFocus.accountIds.isEmpty {
+      do {
+        return try await load(accountIds: MailFocus.accountIds, followFocus: false)
+      } catch Failure.notFound {
+        return try await load(accountIds: [], followFocus: false)
+      }
+    }
     guard let identity = MailWidgetSession.identity else {
       // Signed out: forget what the last person's widgets showed.
       MailWidgetSession.cache?.clear()
@@ -157,6 +168,8 @@ enum MailGlanceLoader {
       return Result(glance: glance, stale: false)
     } catch Failure.signedOut {
       throw Failure.signedOut
+    } catch Failure.notFound where !accountIds.isEmpty {
+      throw Failure.notFound
     } catch {
       if let cached { return Result(glance: cached, stale: true) }
       throw Failure.unavailable(error.localizedDescription)
@@ -230,6 +243,7 @@ enum MailGlanceLoader {
       throw NativeError.message("nohmi did not respond")
     }
     if response.statusCode == 401 { throw Failure.signedOut }
+    if response.statusCode == 404 { throw Failure.notFound }
     guard (200..<300).contains(response.statusCode), data.count <= 1024 * 1024 else {
       throw NativeError.message("nohmi could not complete this (\(response.statusCode))")
     }

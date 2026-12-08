@@ -178,8 +178,11 @@ the inbox's new-sender question with No and Yes, offers Undo, and deletes nothin
 from; tapping one opens that conversation with a reply started. Siri answers "What needs me?" out
 loud, and "Draft a reply to…" saves a nohmi draft on the conversation and opens it for review; Siri
 never sends mail. The app
-registers only Mail's two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for
-Spotlight or Siri, and there is no "watch this thread" Live Activity for now.
+registers only Mail's two phrases, "What needs me?" and "Draft a reply to…". On iPhone a Mail Focus filter
+narrows which accounts widgets and Siri show and applies one of the interrupt answers on the
+device while that Focus is on; Finance is never held back. Shortcuts gets three plain actions with
+no phrase of their own: Get mail that needs me, Check mail now and Snooze thread. Mail is not
+indexed for Spotlight or Siri, and there is no "watch this thread" Live Activity for now.
 
 ### What needs you
 

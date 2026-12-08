@@ -1,5 +1,6 @@
 import AppIntents
 import UIKit
+import WidgetKit
 
 // Mail's two Siri phrases, built into the app itself (plugins/with-app-shortcuts.cjs): App
 // Shortcuts can only be registered by an app, not by its widgets. Mail may use at most these two
@@ -32,6 +33,15 @@ struct MailReplyEntity: AppEntity {
   var address: String
   var subject: String
   var display: String { MailGlancePerson(name: name, address: address).display }
+  init(id: String, accountId: String, name: String?, address: String, subject: String) {
+    (self.id, self.accountId, self.name, self.address, self.subject) =
+      (id, accountId, name, address, subject)
+  }
+  init(_ row: MailGlanceNeedsReply) {
+    self.init(
+      id: row.threadId, accountId: row.accountId, name: row.from.name, address: row.from.address,
+      subject: row.subject)
+  }
   var displayRepresentation: DisplayRepresentation {
     DisplayRepresentation(title: "\(display)", subtitle: "\(subject)")
   }
@@ -40,11 +50,7 @@ struct MailReplyEntity: AppEntity {
 struct MailReplyQuery: EntityStringQuery {
   func suggestedEntities() async throws -> [MailReplyEntity] {
     let result = try await MailGlanceLoader.load(accountIds: [])
-    return result.glance.needsReply.map {
-      MailReplyEntity(
-        id: $0.threadId, accountId: $0.accountId, name: $0.from.name, address: $0.from.address,
-        subject: $0.subject)
-    }
+    return result.glance.needsReply.map(MailReplyEntity.init)
   }
   func entities(for identifiers: [String]) async throws -> [MailReplyEntity] {
     try await suggestedEntities().filter { identifiers.contains($0.id) }
@@ -139,6 +145,67 @@ enum MailReplyDrafts {
   }
 }
 
+// Plain Shortcuts actions. They have no Siri phrase of their own, so Mail still registers only the
+// two phrases below; people add these to their own shortcuts.
+
+/// Returns the people who need a reply, longest waiting first, for use in a shortcut.
+struct GetMailThatNeedsMeIntent: AppIntent {
+  static var title: LocalizedStringResource = "Get mail that needs me"
+  static var description = IntentDescription(
+    "Get the conversations that need your reply, longest waiting first.")
+  static var openAppWhenRun = false
+
+  func perform() async throws -> some IntentResult & ReturnsValue<[MailReplyEntity]> {
+    let result = try await MailGlanceLoader.load(accountIds: [])
+    return .result(value: result.glance.needsReply.map(MailReplyEntity.init))
+  }
+}
+
+/// Reads Mail's latest state, refreshes the widgets, and says when Mail last checked.
+struct CheckMailNowIntent: AppIntent {
+  static var title: LocalizedStringResource = "Check mail now"
+  static var description = IntentDescription(
+    "Get Mail's latest state from nohmi and refresh the Mail widgets.")
+  static var openAppWhenRun = false
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    do {
+      let result = try await MailGlanceLoader.load(accountIds: [])
+      WidgetCenter.shared.reloadAllTimelines()
+      let answer = MailGlanceText.needsYouSpoken(result.glance, now: Date())
+      return .result(dialog: "\(result.stale ? "From the last check: " + answer : answer)")
+    } catch {
+      return .result(dialog: "\(MailGlanceSpokenFailure.text(error))")
+    }
+  }
+}
+
+/// Snoozes a conversation until a chosen time; it returns to the inbox then.
+struct SnoozeThreadIntent: AppIntent {
+  static var title: LocalizedStringResource = "Snooze thread"
+  static var description = IntentDescription(
+    "Snooze a conversation that needs your reply until a time you choose.")
+  static var openAppWhenRun = false
+
+  @Parameter(title: "Conversation", requestValueDialog: "Which conversation?")
+  var conversation: MailReplyEntity
+
+  @Parameter(title: "Until", requestValueDialog: "Until when?")
+  var until: Date
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    guard until > Date() else {
+      throw NativeError.message("Choose a time in the future.")
+    }
+    _ = try await MailGlanceLoader.authorized(
+      path: "/v1/mail/threads/\(conversation.id)/snooze", method: "POST",
+      body: try mailSnoozeBody(until: until))
+    WidgetCenter.shared.reloadAllTimelines()
+    let when = until.formatted(date: .abbreviated, time: .shortened)
+    return .result(dialog: "Snoozed \(conversation.display) until \(when).")
+  }
+}
+
 struct NohmiShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -148,4 +215,11 @@ struct NohmiShortcuts: AppShortcutsProvider {
       intent: DraftReplyIntent(), phrases: ["Draft a reply to \(\.$person) in \(.applicationName)"],
       shortTitle: "Draft a reply", systemImageName: "arrowshape.turn.up.left")
   }
+}
+
+/// `{"until": "2026-12-08T08:00:00Z"}` for `POST /v1/mail/threads/:id/snooze`.
+func mailSnoozeBody(until: Date) throws -> Data {
+  let formatter = ISO8601DateFormatter()
+  formatter.formatOptions = [.withInternetDateTime]
+  return try JSONEncoder().encode(["until": formatter.string(from: until)])
 }

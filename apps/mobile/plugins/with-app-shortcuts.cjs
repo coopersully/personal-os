@@ -3,7 +3,10 @@
 const path = require("node:path");
 const { IOSConfig, withXcodeProject } = require("expo/config-plugins");
 
-const sources = ["native/app-shortcuts/MailShortcuts.swift"];
+const sources = [
+  "native/app-shortcuts/MailShortcuts.swift",
+  "native/app-shortcuts/MailFocusFilter.swift",
+];
 
 module.exports = function withAppShortcuts(config) {
   return withXcodeProject(config, (next) => {

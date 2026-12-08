@@ -228,6 +228,15 @@ clients that do not ask for rules see the provider inbox unchanged.
   conversation, reusing an unsent one if there is one, and opens it for review. When an agent can
   write drafts, it fills this one in. Siri never sends mail. Before Mail's first sync, Siri never
   says that nothing needs the person.
+- **Focus.** On iPhone, a Mail Focus filter can choose which accounts Mail's widgets and Siri show
+  and how often Mail may interrupt during that Focus, using the same three answers as the interrupt
+  setting. Only when it can't wait holds back "You have new mail"; Once a day also holds back agent
+  replies and keeps only the inbox summary; As it happens holds nothing back. iOS applies this on
+  the device, and Finance notifications are never held back. A widget's own account choice wins
+  over the Focus.
+- **Shortcuts actions.** Get mail that needs me, Check mail now and Snooze thread are plain
+  actions for people's own shortcuts. They have no Siri phrase of their own. Check mail now reads
+  nohmi's latest Mail state and refreshes the widgets; it does not make the mail provider sync.
 - **Not for now.** No Spotlight or Siri indexing of mail, no "watch this thread" Live Activity and
   no unread-count widget. A Mac menu bar item comes later.
 

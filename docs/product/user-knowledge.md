@@ -300,7 +300,10 @@ merged or deployed; the [implementation log](implementation-log.md) records what
 - **Conflicts.** An agent's revision or supersession of memory the person holds becomes a linked
   `proposed` record. The person settles it only with `resolve_conflict`: confirming, disputing or
   revising a pending proposal returns 409, and accepting one whose original another proposal
-  already replaced returns 409, while keeping the current memory still retires it.
+  already replaced returns 409, while keeping the current memory still retires it. The proposal's
+  `proposalTargetId` names the record it changes, apart from other same-claim conflicts, and
+  `resolve_conflict` carries `expectedTargetRevision`, that record's revision as the person
+  compared it; if it has moved since, either choice returns 409 and the person decides again.
 - **Agent access.** `knowledge:read` and `knowledge:write` are default grants for new OAuth
   consents and personal access tokens. Migration `0146` backfills both onto every live agent
   credential that holds a workspace scope and no memory scope, with an audit row each. A credential

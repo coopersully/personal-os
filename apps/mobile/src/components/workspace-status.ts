@@ -64,6 +64,12 @@ export function useWorkspaceStatuses(enabled: boolean): Partial<Record<string, s
     queryFn: () => api.listFinanceActionReviews(200),
     staleTime: 30_000,
   });
+  const questions = useQuery({
+    ...common,
+    queryKey: ["finances", owner, "questions"],
+    queryFn: () => api.listFinanceQuestions(50),
+    staleTime: 30_000,
+  });
 
   const left =
     events.data && timezone
@@ -83,8 +89,9 @@ export function useWorkspaceStatuses(enabled: boolean): Partial<Record<string, s
     .filter((mailbox) => mailbox.role === "inbox")
     .reduce((total, mailbox) => total + mailbox.unreadCount, 0);
   const waiting =
-    decisions.data && approvals.data
+    decisions.data && approvals.data && questions.data
       ? decisions.data.length +
+        questions.data.length +
         approvals.data.filter((review) => review.status === "pending").length
       : undefined;
   const late = overdue.data?.total ?? 0;

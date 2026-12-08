@@ -1,7 +1,7 @@
 import { applyFinanceDecision } from "@personal-os/api-client/decisions";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
+import { Animated, PanResponder, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { DecisionGlint } from "../../components/decision-glint";
 import { Icon } from "../../components/icons";
@@ -9,6 +9,7 @@ import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { FinanceChoiceEditor } from "../decisions/finance-choice-editor";
 import { useFinance } from "./data";
 import { useDockJoin } from "./dock-join";
+import { confirmedRejection, rejectionReason } from "./mutations";
 import { FaceBody, Meta, type NeedsYouItem, needsYouFace } from "./needs-you";
 import { localToday } from "./pieces";
 import { useActionReviewDecision } from "./review-approvals";
@@ -67,6 +68,7 @@ function OpenShell({
   position,
   locked,
   extra,
+  answers,
   onAnswer,
   onClose,
 }: {
@@ -75,6 +77,8 @@ function OpenShell({
   position: number;
   locked: boolean;
   extra?: ReactNode;
+  /** Its own answer controls in place of the two buttons; the card then has no swipe answer. */
+  answers?: ReactNode;
   onAnswer: (side: "yes" | "no") => void;
   onClose: () => void;
 }) {
@@ -85,8 +89,9 @@ function OpenShell({
   const face = needsYouFace(item, localToday(timezone));
   const [drag] = useState(() => new Animated.ValueXY());
   const width = useRef(320);
-  const latest = useRef({ locked, onAnswer, onClose });
-  latest.current = { locked, onAnswer, onClose };
+  const swipes = !answers;
+  const latest = useRef({ locked, onAnswer, onClose, swipes });
+  latest.current = { locked, onAnswer, onClose, swipes };
   const restore = () =>
     Animated.spring(drag, { toValue: { x: 0, y: 0 }, useNativeDriver: false }).start();
   const [pan] = useState(() =>
@@ -97,12 +102,19 @@ function OpenShell({
         Math.abs(g.dx) + Math.abs(g.dy) > 16,
       onPanResponderMove: (_, g) => {
         const sideways = Math.abs(g.dx) > Math.abs(g.dy);
-        drag.setValue({ x: sideways ? g.dx : 0, y: sideways ? 0 : Math.max(0, g.dy) });
+        drag.setValue({
+          x: sideways && latest.current.swipes ? g.dx : 0,
+          y: sideways ? 0 : Math.max(0, g.dy),
+        });
       },
       onPanResponderTerminate: restore,
       onPanResponderRelease: (_, g) => {
         const sideways = Math.abs(g.dx) > Math.abs(g.dy);
-        if (sideways && Math.abs(g.dx) >= Math.min(100, width.current * 0.28)) {
+        if (
+          sideways &&
+          latest.current.swipes &&
+          Math.abs(g.dx) >= Math.min(100, width.current * 0.28)
+        ) {
           const side = g.dx > 0 ? "yes" : "no";
           Animated.timing(drag, {
             toValue: { x: Math.sign(g.dx) * (width.current + 32), y: 0 },
@@ -186,22 +198,24 @@ function OpenShell({
           <FaceBody item={item} face={face} full />
         </ScrollView>
         {extra}
-        <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <AnswerButton
-            label={face.no}
-            primary={false}
-            disabled={locked}
-            accessibilityLabel={`${face.no}: ${face.title}`}
-            onPress={() => onAnswer("no")}
-          />
-          <AnswerButton
-            label={face.yes}
-            primary
-            disabled={locked}
-            accessibilityLabel={`${face.yes}: ${face.title}`}
-            onPress={() => onAnswer("yes")}
-          />
-        </View>
+        {answers ?? (
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <AnswerButton
+              label={face.no}
+              primary={false}
+              disabled={locked}
+              accessibilityLabel={`${face.no}: ${face.title}`}
+              onPress={() => onAnswer("no")}
+            />
+            <AnswerButton
+              label={face.yes}
+              primary
+              disabled={locked}
+              accessibilityLabel={`${face.yes}: ${face.title}`}
+              onPress={() => onAnswer("yes")}
+            />
+          </View>
+        )}
         {!join && <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />}
       </Animated.View>
     </View>
@@ -291,11 +305,139 @@ function OpenApproval({
   );
 }
 
+/** A pill for one offered answer, styled like the card's edit control. */
+function ChoiceButton({
+  label,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        minHeight: 44,
+        borderRadius: 22,
+        borderWidth: 1,
+        borderColor: t.line,
+        backgroundColor: t.canvas,
+        paddingHorizontal: spacing.lg,
+        justifyContent: "center",
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * Something nohmi has to know before it can go on: one of its offered answers, or the missing
+ * detail in the person's words. Answering never approves a queued change by itself.
+ */
+function OpenQuestion({
+  item,
+  ...rest
+}: OpenProps & { item: Extract<NeedsYouItem, { kind: "question" }> }) {
+  const t = useTheme();
+  const { api, owner } = useFinance();
+  const client = useQueryClient();
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const busy = useRef(false);
+  const { question } = item;
+  async function answer(value: string) {
+    if (!owner || busy.current || !value.trim()) return;
+    busy.current = true;
+    setPending(true);
+    const id = toast.loading("Sending answer…");
+    try {
+      const outcome = await api.answerFinanceQuestion(question.id, value.trim());
+      toast.success(
+        outcome.status === "applied"
+          ? "Answer saved and applied"
+          : outcome.status === "pending_review"
+            ? "Answer saved. The change now waits for your approval."
+            : "Answer saved. nohmi has one more question.",
+        { id },
+      );
+      rest.onAnswered();
+    } catch (error) {
+      toast.error(
+        confirmedRejection(error)
+          ? `Couldn’t save this answer.${rejectionReason(error)}`
+          : "Couldn’t confirm the answer. Checking for the latest question.",
+        { id },
+      );
+    } finally {
+      busy.current = false;
+      setPending(false);
+      void client.invalidateQueries({ queryKey: ["finances", owner] });
+    }
+  }
+  const answers = question.choices.length ? (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+      {question.choices.map((choice) => (
+        <ChoiceButton
+          key={choice.value}
+          label={choice.label}
+          disabled={pending}
+          onPress={() => void answer(choice.value)}
+        />
+      ))}
+    </View>
+  ) : (
+    <View style={{ gap: spacing.sm }}>
+      <TextInput
+        accessibilityLabel="Your answer"
+        placeholder="Add the missing detail"
+        placeholderTextColor={t.secondary}
+        value={text}
+        onChangeText={setText}
+        editable={!pending}
+        multiline
+        style={{
+          color: t.ink,
+          backgroundColor: t.canvas,
+          borderRadius: radius.menu,
+          minHeight: 48,
+          paddingHorizontal: spacing.md,
+          paddingVertical: spacing.sm,
+          fontSize: 16,
+        }}
+      />
+      <AnswerButton
+        label="Answer"
+        primary
+        disabled={pending || !text.trim()}
+        accessibilityLabel="Send this answer"
+        onPress={() => void answer(text)}
+      />
+    </View>
+  );
+  return (
+    <OpenShell
+      item={item}
+      count={rest.count}
+      position={rest.position}
+      locked={pending}
+      onClose={rest.onClose}
+      onAnswer={() => undefined}
+      answers={answers}
+    />
+  );
+}
+
 /** The decision in full, as it sits above the chat. */
 export function OpenDecision({ item, ...rest }: OpenProps & { item: NeedsYouItem }) {
-  return item.kind === "category" ? (
-    <OpenCategory key={item.key} item={item} {...rest} />
-  ) : (
-    <OpenApproval key={item.key} item={item} {...rest} />
-  );
+  if (item.kind === "category") return <OpenCategory key={item.key} item={item} {...rest} />;
+  if (item.kind === "question") return <OpenQuestion key={item.key} item={item} {...rest} />;
+  return <OpenApproval key={item.key} item={item} {...rest} />;
 }

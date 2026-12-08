@@ -1,5 +1,5 @@
 import { type FinanceDecision, readFinanceDecisions } from "@personal-os/api-client/decisions";
-import type { FinanceActionReview } from "@personal-os/domain";
+import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
@@ -17,17 +17,22 @@ import {
   TransactionGlyph,
   TransactionRecord,
 } from "./pieces";
+import { financeLabel } from "./presentation";
 import { actionReviewTitle } from "./review-approvals";
 
 /** One thing in Finances that waits on the person, whatever kind of record it comes from. */
 export type NeedsYouItem =
   | { key: string; kind: "category"; decision: FinanceDecision }
-  | { key: string; kind: "approval"; review: FinanceActionReview; readAt: number };
+  | { key: string; kind: "approval"; review: FinanceActionReview; readAt: number }
+  | { key: string; kind: "question"; question: FinanceQuestion };
 
 export const needsYouDecisionsKey = (owner: string | undefined) =>
   ["decisions", owner, "finances"] as const;
 
-/** Everything that needs the person, in the order it is shown: questions, then approvals. */
+/**
+ * Everything that needs the person, in the order it is shown: category questions, then what
+ * nohmi asks before it can go on, then approvals.
+ */
 export function useNeedsYou() {
   const { api, owner } = useFinance();
   const decisions = useQuery({
@@ -38,9 +43,13 @@ export function useNeedsYou() {
     meta: { scopedReadFeedback: true },
   });
   const approvals = useFinanceRead(["action-reviews"], (api) => api.listFinanceActionReviews(200));
+  const questions = useFinanceRead(["questions"], (api) => api.listFinanceQuestions(50));
   const items: NeedsYouItem[] = [
     ...(decisions.data ?? []).map(
       (decision): NeedsYouItem => ({ key: `category:${decision.id}`, kind: "category", decision }),
+    ),
+    ...(questions.data ?? []).map(
+      (question): NeedsYouItem => ({ key: `question:${question.id}`, kind: "question", question }),
     ),
     ...(approvals.data ?? [])
       .filter((review) => review.status === "pending")
@@ -56,11 +65,12 @@ export function useNeedsYou() {
   return {
     items,
     /** Unknown until both sources answer; a failed source never reads as "nothing waiting". */
-    settled: decisions.isSuccess && approvals.isSuccess,
-    failed: decisions.isError || approvals.isError,
-    refetch: () => Promise.all([decisions.refetch(), approvals.refetch()]),
+    settled: decisions.isSuccess && approvals.isSuccess && questions.isSuccess,
+    failed: decisions.isError || approvals.isError || questions.isError,
+    refetch: () => Promise.all([decisions.refetch(), approvals.refetch(), questions.refetch()]),
     /** The read behind one item, so a screen showing it can report that read's failure. */
-    queryFor: (item: NeedsYouItem) => (item.kind === "category" ? decisions : approvals),
+    queryFor: (item: NeedsYouItem) =>
+      item.kind === "category" ? decisions : item.kind === "question" ? questions : approvals,
   };
 }
 
@@ -105,6 +115,17 @@ export function needsYouFace(item: NeedsYouItem, today: string): Face {
       },
       yes: "Yes",
       no: "No",
+    };
+  }
+  if (item.kind === "question") {
+    const { question } = item;
+    return {
+      icon: "agent",
+      title: `nohmi asks · ${financeLabel(question.actionKind)}`,
+      question: question.prompt,
+      detail: question.why,
+      yes: "",
+      no: "",
     };
   }
   const changes = item.review.changes.length;
@@ -211,6 +232,11 @@ export function FaceBody({ item, face, full }: { item: NeedsYouItem; face: Face;
             </Text>
           )}
         </View>
+      )}
+      {item.kind === "question" && full && item.question.sourceRefs.length > 0 && (
+        <Text style={{ color: t.secondary, fontSize: 15 }}>
+          {`Based on ${item.question.sourceRefs.length} ${item.question.sourceRefs.length === 1 ? "ledger record" : "ledger records"}`}
+        </Text>
       )}
       {item.kind === "category" && item.decision.note && (
         <Text style={{ color: t.secondary, fontSize: 15 }}>Your note · {item.decision.note}</Text>

@@ -1573,7 +1573,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         )
           throw new AppError("service_unavailable", "Invitation email is unavailable.");
         const url = new URL("/signup", dependencies.config.appBaseUrl);
-        url.searchParams.set("inviteCode", invitation.code);
+        url.hash = new URLSearchParams({ inviteCode: invitation.code }).toString();
         await email.send({
           to: invitation.email,
           subject: "Your nohmi invitation",

@@ -134,6 +134,13 @@
       "when": 1796696848486,
       "tag": "0186_waitlist_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796697466190,
+      "tag": "0187_seal_invitation_phones",
+      "breakpoints": true
     }
   ]
 }

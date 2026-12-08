@@ -19,7 +19,10 @@ export async function assertPhoneAvailable(
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${fingerprint}, 0))`);
   const account = await tx.query.users.findFirst({
     columns: { id: true },
-    where: and(eq(users.verifiedPhone, phone), ownerId ? ne(users.id, ownerId) : undefined),
+    where: and(
+      eq(users.verifiedPhoneFingerprint, fingerprint),
+      ownerId ? ne(users.id, ownerId) : undefined,
+    ),
   });
   const connection = await tx.query.textingConnections.findFirst({
     columns: { id: true },

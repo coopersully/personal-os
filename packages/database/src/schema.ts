@@ -147,7 +147,10 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  // Transitional source for accounts created with migration 0186. Startup seals and clears it.
   verifiedPhone: text("verified_phone").unique(),
+  encryptedVerifiedPhone: jsonb("encrypted_verified_phone").$type<EncryptedCredentials>(),
+  verifiedPhoneFingerprint: text("verified_phone_fingerprint").unique(),
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   setupStatus: text("setup_status").$type<AccountSetupStatus>().notNull().default("dismissed"),

@@ -49,7 +49,10 @@ import type { EmailMessage } from "./email-delivery.js";
 import { GooglePubSubAuthError } from "./google-pubsub-auth.js";
 import { DEMO_QA_PASSWORD, loadQaFixtures, qaFixtureAccounts } from "./qa-fixtures.js";
 import { createRuntimeLifecycle, type RuntimeLifecycle } from "./runtime-lifecycle.js";
-import { encryptJson, hashToken, verifyPassword } from "./security.js";
+import { decryptJson, encryptJson, hashToken, verifyPassword } from "./security.js";
+import { textingPhoneFingerprint } from "./texting-security.js";
+
+import { createWaitlist, purgeWaitlistChallenges, sealLegacySignupPhones } from "./waitlist.js";
 
 const invalidLowercasePassword = ["alllowercase", "123", "!"].join("");
 
@@ -62,6 +65,61 @@ type RequestOptions = {
 };
 
 describe.sequential("Personal OS API", () => {
+  it("clears undelivered and expired confirmation data and seals transitional account phones", async () => {
+    const entry = {
+      firstName: "Sam",
+      lastName: "Lee",
+      email: "retention@example.com",
+      intendedUse: "My week",
+    };
+    const now = () => new Date();
+    const deps = {
+      config: appConfig,
+      db: database.db,
+      email: {
+        send: async () => {
+          throw new Error("rejected");
+        },
+      },
+    };
+    await expect(createWaitlist(deps, deps.email, now).request(entry)).rejects.toThrow(
+      "Couldn’t send",
+    );
+    const challenge = () =>
+      database.db.query.waitlistEmailChallenges.findFirst({
+        where: eq(waitlistEmailChallenges.email, entry.email),
+      });
+    expect(await challenge()).toBeUndefined();
+    await database.db
+      .insert(waitlistEmailChallenges)
+      .values({ ...entry, tokenHash: "expired-test", expiresAt: new Date(0) });
+    await purgeWaitlistChallenges(database.db, now());
+    expect(await challenge()).toBeUndefined();
+    const phone = "+12025550127";
+    await database.db.insert(users).values({
+      email: entry.email,
+      displayName: "Sam",
+      passwordHash: "unused",
+      verifiedPhone: phone,
+    });
+    try {
+      await sealLegacySignupPhones(database.db, appConfig.encryptionKey);
+      const record = await database.db.query.users.findFirst({
+        where: eq(users.email, entry.email),
+      });
+      expect(record?.verifiedPhone).toBeNull();
+      expect(record?.verifiedPhoneFingerprint).toBe(
+        createHmac("sha256", appConfig.encryptionKey).update(phone).digest("hex"),
+      );
+      if (!record?.encryptedVerifiedPhone) throw new Error("Missing sealed phone");
+      expect(decryptJson(record.encryptedVerifiedPhone, appConfig.encryptionKey)).toEqual({
+        e164: phone,
+      });
+    } finally {
+      await database.db.delete(users).where(eq(users.email, entry.email));
+    }
+  });
+
   it("only admits confirmed waitlist emails and preserves the verified profile on retries", async () => {
     const entry = {
       firstName: "Alex",
@@ -184,7 +242,7 @@ describe.sequential("Personal OS API", () => {
       expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(500);
       const failedUrl = messages.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
       if (!failedUrl) throw new Error("Missing signup link");
-      const failedCode = new URL(failedUrl).searchParams.get("inviteCode");
+      const failedCode = new URLSearchParams(new URL(failedUrl).hash.slice(1)).get("inviteCode");
       expect(
         await (await post("/v1/auth/invitations/validate", { inviteCode: failedCode })).json(),
       ).toEqual({ valid: false });
@@ -196,7 +254,7 @@ describe.sequential("Personal OS API", () => {
       } = await issue.json();
       expect(messages.at(-1)).toMatchObject({
         to: address,
-        text: expect.stringContaining(`/signup?inviteCode=${inviteCode}`),
+        text: expect.stringContaining(`/signup#inviteCode=${inviteCode}`),
       });
       expect(await (await post("/v1/auth/invitations/validate", { inviteCode })).json()).toEqual({
         valid: true,
@@ -251,8 +309,13 @@ describe.sequential("Personal OS API", () => {
       ).toBe(true);
       const saved = await database.db.query.users.findFirst({ where: eq(users.email, address) });
       expect(saved).toMatchObject({
-        verifiedPhone: "+12025550133",
+        verifiedPhoneFingerprint: textingPhoneFingerprint("+12025550133", appConfig.encryptionKey),
         emailVerifiedAt: expect.any(Date),
+      });
+      if (!saved?.encryptedVerifiedPhone) throw new Error("Missing encrypted verified phone");
+      expect(JSON.stringify(saved)).not.toContain("+12025550133");
+      expect(decryptJson(saved.encryptedVerifiedPhone, appConfig.encryptionKey)).toEqual({
+        e164: "+12025550133",
       });
     } finally {
       await database.db.delete(invitations).where(inArray(invitations.email, [address, second]));

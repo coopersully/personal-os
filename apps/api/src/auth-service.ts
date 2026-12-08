@@ -27,6 +27,7 @@ import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
 import { assertPhoneAvailable } from "./invitation-phone.js";
 import {
+  encryptJson,
   generateInvitationCode,
   generateToken,
   hashPassword,
@@ -34,6 +35,7 @@ import {
   verifyPassword,
 } from "./security.js";
 import { serializeUser } from "./serialization.js";
+import { textingPhoneFingerprint } from "./texting-security.js";
 import type { Principal } from "./types.js";
 
 const allScopes = new Set<AccessScope>([
@@ -644,7 +646,14 @@ export function createAuthService(options: AuthServiceOptions) {
                   displayName: input.displayName,
                   email: input.email,
                   ...(entry && verified
-                    ? { verifiedPhone: verified.phone, emailVerifiedAt: now() }
+                    ? {
+                        encryptedVerifiedPhone: encryptJson({ e164: verified.phone }, verified.key),
+                        verifiedPhoneFingerprint: textingPhoneFingerprint(
+                          verified.phone,
+                          verified.key,
+                        ),
+                        emailVerifiedAt: now(),
+                      }
                     : {}),
                   passwordHash,
                   planningTimezone: input.planningTimezone,

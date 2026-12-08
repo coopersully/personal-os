@@ -1,11 +1,17 @@
-import { users, waitlistEmailChallenges, waitlistEntries } from "@personal-os/database";
+import {
+  type Database,
+  users,
+  waitlistEmailChallenges,
+  waitlistEntries,
+} from "@personal-os/database";
 import { emailAddressSchema } from "@personal-os/domain";
-import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { EmailDelivery } from "./email-delivery.js";
 import { AppError } from "./errors.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
-import { generateToken, hashToken } from "./security.js";
+import { encryptJson, generateToken, hashToken } from "./security.js";
+import { textingPhoneFingerprint } from "./texting-security.js";
 import type { AppDependencies } from "./types.js";
 
 export const waitlistInput = z.object({
@@ -14,6 +20,38 @@ export const waitlistInput = z.object({
   email: z.string().trim().max(254).pipe(emailAddressSchema),
   intendedUse: z.string().trim().min(1).max(2000),
 });
+
+export async function purgeWaitlistChallenges(db: Database, now: Date) {
+  await db.delete(waitlistEmailChallenges).where(lte(waitlistEmailChallenges.expiresAt, now));
+}
+
+/** Finish the 0186 transition using the API's encryption key before opening the listener. */
+export async function sealLegacySignupPhones(db: Database, key: string) {
+  for (;;) {
+    const sealed = await db.transaction(async (tx) => {
+      const rows = await tx
+        .select({ id: users.id, phone: users.verifiedPhone })
+        .from(users)
+        .where(isNotNull(users.verifiedPhone))
+        .orderBy(users.id)
+        .limit(100)
+        .for("update");
+      for (const row of rows) {
+        if (row.phone === null) continue;
+        await tx
+          .update(users)
+          .set({
+            encryptedVerifiedPhone: encryptJson({ e164: row.phone }, key),
+            verifiedPhoneFingerprint: textingPhoneFingerprint(row.phone, key),
+            verifiedPhone: null,
+          })
+          .where(eq(users.id, row.id));
+      }
+      return rows.length;
+    });
+    if (sealed < 100) return;
+  }
+}
 
 export function createWaitlist(deps: AppDependencies, email: EmailDelivery, now: () => Date) {
   const perRecipient = createFixedWindowRateLimiter({
@@ -28,9 +66,6 @@ export function createWaitlist(deps: AppDependencies, email: EmailDelivery, now:
       if (!perRecipient.check(hashToken(entry.email)).allowed) return;
       const token = generateToken("waitlist");
       const current = now();
-      await deps.db
-        .delete(waitlistEmailChallenges)
-        .where(lte(waitlistEmailChallenges.expiresAt, current));
       await deps.db.insert(waitlistEmailChallenges).values({
         ...entry,
         tokenHash: hashToken(token),
@@ -38,12 +73,19 @@ export function createWaitlist(deps: AppDependencies, email: EmailDelivery, now:
       });
       const url = new URL("/", deps.config.appBaseUrl);
       url.hash = "waitlist-confirm=" + token;
-      await email.send({
-        to: entry.email,
-        subject: "Confirm your nohmi waitlist request",
-        text: `Confirm your email to join the nohmi waitlist. This link expires in 30 minutes.\n\n${url.href}`,
-        html: `<p><a href="${url.href}">Confirm your waitlist request</a></p><p>This link expires in 30 minutes.</p>`,
-      });
+      try {
+        await email.send({
+          to: entry.email,
+          subject: "Confirm your nohmi waitlist request",
+          text: `Confirm your email to join the nohmi waitlist. This link expires in 30 minutes.\n\n${url.href}`,
+          html: `<p><a href="${url.href}">Confirm your waitlist request</a></p><p>This link expires in 30 minutes.</p>`,
+        });
+      } catch {
+        await deps.db
+          .delete(waitlistEmailChallenges)
+          .where(eq(waitlistEmailChallenges.tokenHash, hashToken(token)));
+        throw new AppError("service_unavailable", "Couldn’t send your confirmation email.");
+      }
     },
     async confirm(token: string) {
       const current = now();

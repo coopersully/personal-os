@@ -64,10 +64,10 @@ const steps = [
   },
 ];
 
-export function ProductLanding() {
+export function ProductLanding({ playIntro = false }: { playIntro?: boolean } = {}) {
   useEffect(() => {
-    void startLandingIntro()?.(heroReady(document)).catch(() => {});
-  }, []);
+    if (playIntro) void startLandingIntro()?.(heroReady(document)).catch(() => {});
+  }, [playIntro]);
   return (
     <PublicSiteLayout contentId="product-content">
       <main id="product-content" tabIndex={-1} className="public-landing">

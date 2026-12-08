@@ -2470,7 +2470,8 @@ describe("Personal OS web app", () => {
     mocks.startInvitationPhoneVerification
       .mockResolvedValueOnce({ challenge: "first" })
       .mockResolvedValueOnce({ challenge: "second" });
-    setup("/signup?inviteCode=ABCD2345");
+    Object.assign(window, { nohmiSignupCode: "ABCD2345" });
+    setup("/signup");
     const browser = userEvent.setup();
     expect(await screen.findByDisplayValue("Alex Rivera")).toBeInTheDocument();
     expect(screen.getByLabelText("Email")).toHaveValue("invitee@example.com");

@@ -693,7 +693,7 @@ function AppContent({ me }: { me: UseQueryResult<User> }) {
     );
   }
   if (location.pathname === "/" && !isTauri()) {
-    return me.data ? <Navigate replace to="/today" /> : <ProductLanding />;
+    return me.data ? <Navigate replace to="/today" /> : <ProductLanding playIntro={signedOut} />;
   }
   if (signedOut) {
     if (isAuthenticationPath(location.pathname)) return <AuthScreen />;
@@ -847,10 +847,10 @@ function CredentialsScreen() {
   const authPath = location.pathname.replace(/\/$/, "");
   const mode =
     authPath === "/signup" ? "register" : authPath === "/forgot-password" ? "recovery" : "login";
-  const linkedCode =
-    mode === "register"
-      ? (new URLSearchParams(location.search).get("inviteCode")?.toUpperCase() ?? "")
-      : "";
+  const [linkedCode] = useState(() => {
+    const boot = window as Window & { nohmiSignupCode?: string };
+    return mode === "register" ? (boot.nohmiSignupCode ?? "") : "";
+  });
   const [inviteBlurred, setInviteBlurred] = useState(false);
   const [phone, setPhone] = useState("");
   const [phoneCode, setPhoneCode] = useState("");
@@ -870,6 +870,7 @@ function CredentialsScreen() {
   useEffect(() => {
     if (linkedCode === checkedLink.current) return;
     checkedLink.current = linkedCode;
+    delete (window as Window & { nohmiSignupCode?: string }).nohmiSignupCode;
     if (!/^[A-Z0-9]{8}$/.test(linkedCode)) return;
     setCredentials((current) => ({ ...current, inviteCode: linkedCode }));
     setInviteBlurred(true);

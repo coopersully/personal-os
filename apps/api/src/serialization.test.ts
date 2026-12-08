@@ -154,6 +154,8 @@ describe("auditSnapshot", () => {
         email: "coverage@example.com",
         emailVerifiedAt: null,
         verifiedPhone: null,
+        encryptedVerifiedPhone: null,
+        verifiedPhoneFingerprint: null,
         homeLocation: null,
         id: "user-1",
         passwordHash: "test-password-hash",

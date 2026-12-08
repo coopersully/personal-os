@@ -38,7 +38,8 @@ try {
     assert.equal(await selected.inputValue(), workspace);
     assert.equal(await page.locator(".family:visible").count(), 1);
     await page
-      .frameLocator(kit.hash + " iframe").first()
+      .frameLocator(kit.hash + " iframe")
+      .first()
       .locator(workspace === "tasks" ? '[role="dialog"]' : "#root > *")
       .first()
       .waitFor();
@@ -51,8 +52,8 @@ try {
   const bounds = await firstRow.boundingBox();
   assert.equal(Math.round((await secondRow.boundingBox()).y - bounds.y - bounds.height), 0);
   assert.equal(await secondRow.evaluate((row) => getComputedStyle(row).borderTopWidth), "1px");
-  await firstRow.getByRole("button", {name: "Return library books options"}).click();
-  await tasks.getByRole("menuitem", {name:"Open task"}).waitFor();
+  await firstRow.getByRole("button", { name: "Return library books options" }).click();
+  await tasks.getByRole("menuitem", { name: "Open task" }).waitFor();
   await page.keyboard.press("Escape");
   await firstRow.click({ position: { x: 2, y: bounds.height - 3 } });
   await tasks.getByRole("dialog").waitFor();
@@ -73,14 +74,20 @@ try {
     for (const card of await page.locator(".palette").all()) {
       const name = await card.locator("h3").textContent();
       const trigger = card.getByRole("button", { name: "View " + name + " color values" });
-      const actionOffset = () => card.evaluate((node) =>
-        node.querySelector(".theme-library").offsetTop - node.querySelector(".swatches").offsetTop
-      );
+      const actionOffset = () =>
+        card.evaluate(
+          (node) =>
+            node.querySelector(".theme-library").offsetTop -
+            node.querySelector(".swatches").offsetTop,
+        );
       const originalOffset = await actionOffset();
       await trigger.click();
       const dialog = page.getByRole("dialog");
       await dialog.waitFor();
-      assert.equal(await dialog.getAttribute("data-presentation"), width < 768 ? "drawer" : "dialog");
+      assert.equal(
+        await dialog.getAttribute("data-presentation"),
+        width < 768 ? "drawer" : "dialog",
+      );
       assert.equal(await dialog.locator("dt i").count(), 18);
       assert.equal(await dialog.locator(".kit-token-group h3").count(), 4);
       assert.equal(await actionOffset(), originalOffset);
@@ -118,7 +125,8 @@ try {
   await page.goto(kit.href.split("#")[0] + "?theme=mid#workspace-mail-drafts");
   await expect(page.locator("#workspace-mail-drafts iframe")).toHaveCount(2);
   await page
-    .frameLocator("#workspace-mail-drafts iframe").nth(1)
+    .frameLocator("#workspace-mail-drafts iframe")
+    .nth(1)
     .getByText("No drafts", { exact: true })
     .waitFor();
   // Exercise both top-level guidance and a source inspector inside a catalog entry.
@@ -137,10 +145,16 @@ try {
         await trigger.click();
         const dialog = page.getByRole("dialog");
         await dialog.waitFor();
-        assert.equal(await dialog.getAttribute("data-presentation"), width < 768 ? "drawer" : "dialog");
+        assert.equal(
+          await dialog.getAttribute("data-presentation"),
+          width < 768 ? "drawer" : "dialog",
+        );
         assert.equal(await page.locator("html").getAttribute("data-nohmi-theme"), theme);
         const source = dialog.locator("a[href]").first();
-        assert.equal(await source.evaluate(node => getComputedStyle(node).textDecorationLine), "none");
+        assert.equal(
+          await source.evaluate((node) => getComputedStyle(node).textDecorationLine),
+          "none",
+        );
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
         await expect(trigger).toBeFocused();

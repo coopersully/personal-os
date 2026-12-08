@@ -1,8 +1,8 @@
-import { previewSpending } from "./preview-spending";
-import { taskApi } from "./task-fixtures";
 import { getDefaultWorkspacePreferences } from "@personal-os/domain";
 import finance from "./finance-fixtures.json";
 import mail from "./mail-fixtures.json";
+import { previewSpending } from "./preview-spending";
+import { taskApi } from "./task-fixtures";
 
 const settings = new Map();
 const drafts = new Map([[mail.draft.id, mail.draft]]);

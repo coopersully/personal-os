@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ExternalLinkIcon } from "../../components/icons.js";
 import { BrandMark } from "../../components/brand-marks.js";
+import { ExternalLinkIcon } from "../../components/icons.js";
 import { Button } from "../../components/ui/button.js";
 import { MessageBubble } from "../texting/message-bubble.js";
 import { AskDemo } from "./ask-demo.js";
@@ -8,8 +8,8 @@ import { DeviceFrame, DeviceScreen } from "./device-screen.js";
 import { LandingGrid } from "./landing-grid.js";
 import { heroReady, startLandingIntro } from "./landing-intro.js";
 import { PublicSiteLayout } from "./layout.js";
-import { Waitlist } from "./waitlist.js";
 import { ProductPreviews } from "./product-previews.js";
+import { Waitlist } from "./waitlist.js";
 
 const heroQuestions = [
   ["how’s my spending this month?", "which subscriptions went up since last month?"],

@@ -516,7 +516,11 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                     buffer.link(null);
                     buffer.change(`Carry forward ${item.kind}`, null, proposals);
                   }}
-                  style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", backgroundColor: pressed ? theme.surface : "transparent" })}
+                  style={({ pressed }) => ({
+                    minHeight: 44,
+                    justifyContent: "center",
+                    backgroundColor: pressed ? theme.surface : "transparent",
+                  })}
                 >
                   <Text
                     style={{

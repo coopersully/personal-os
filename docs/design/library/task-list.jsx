@@ -4,8 +4,8 @@ import { ItemGroup } from "@/components/ui/item";
 import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
 import { TaskDialog } from "@/features/tasks/task-dialog";
 import { TodayCommitmentRow } from "@/features/tasks/today-row";
-import { WorkspaceRow } from "@/features/tasks/workspace-row";
 import { runWorkspaceBatch } from "@/features/tasks/workspace-actions";
+import { WorkspaceRow } from "@/features/tasks/workspace-row";
 import { readTasks, subscribeTasks, taskUser } from "./stories/task-fixtures";
 
 export function TaskListPreview({ single = false, today = false }) {

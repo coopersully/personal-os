@@ -1,4 +1,5 @@
 import React from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   ReminderItem,
   ReminderItemCompletion,
@@ -9,19 +10,17 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ItemGroup } from "@/components/ui/item";
+import { TaskContainersPage } from "@/features/tasks/containers-page";
 import { ProjectConflictDialog } from "@/features/tasks/project-conflict-dialog";
-
 import { TaskDialog } from "@/features/tasks/task-dialog";
 import { TaskListDialog } from "@/features/tasks/task-list-dialog";
 import { TaskNavigation } from "@/features/tasks/task-navigation";
-import { TaskContainersPage } from "@/features/tasks/containers-page";
 import {
-  WorkspaceFilters,
-  WorkspaceFilterChips,
-  WorkspaceSort,
   WorkspaceDisplay,
+  WorkspaceFilterChips,
+  WorkspaceFilters,
+  WorkspaceSort,
 } from "@/features/tasks/workspace-controls";
-import { useSearchParams } from "react-router-dom";
 import { Reopen } from "./stories/host";
 import { readTasks, taskLists, taskUser } from "./stories/task-fixtures";
 import { TaskListPreview } from "./task-list";
@@ -77,7 +76,11 @@ export const workspaceSpecimens = {
     </ItemGroup>
   ),
   "workspace-tasks-editor": ({ value: editing }) => (
-    <Reopen label={editing ? "Edit task" : "New task"}>{(close) => <TaskDialog task={editing ? readTasks()[0] : undefined} user={taskUser} close={close} />}</Reopen>
+    <Reopen label={editing ? "Edit task" : "New task"}>
+      {(close) => (
+        <TaskDialog task={editing ? readTasks()[0] : undefined} user={taskUser} close={close} />
+      )}
+    </Reopen>
   ),
   "workspace-tasks-container": () => <TaskContainersPage kind="lists" />,
   "workspace-tasks-filters": FilterExample,
@@ -87,7 +90,9 @@ export const workspaceSpecimens = {
   ),
   "workspace-tasks-list-editor": ({ value: editing }) => (
     <Reopen label={editing ? "Edit list" : "New list"}>
-      {(close) => <TaskListDialog list={editing ? taskLists[1] : undefined} lists={taskLists} close={close} />}
+      {(close) => (
+        <TaskListDialog list={editing ? taskLists[1] : undefined} lists={taskLists} close={close} />
+      )}
     </Reopen>
   ),
   "workspace-today-commitment": () => <TaskListPreview single today />,

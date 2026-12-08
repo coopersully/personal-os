@@ -41,7 +41,7 @@ export function subscribeTasks(listener) {
 }
 function publish(next) {
   tasks = next;
-  listeners.forEach((listener) => listener());
+  for (const listener of listeners) listener();
 }
 function update(id, changes) {
   const task = tasks.find((item) => item.id === id);

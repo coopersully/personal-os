@@ -27,7 +27,6 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { mountDisclosures, mountKitInspectors, mountSelect } from "./kit-controls";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -157,6 +156,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { WorkspaceIcon, workspaceIdentities, workspaceIds } from "@/components/workspace-identity";
 import { TaskCreationProgress } from "@/features/tasks/creation-progress";
+import { mountDisclosures, mountKitInspectors, mountSelect } from "./kit-controls";
 import { TaskListPreview } from "./task-list";
 import { LibraryToolbar } from "./toolbar";
 import { workspaceSpecimens } from "./workspace-specimens";
@@ -169,11 +169,24 @@ function CalendarExample() {
 }
 function ButtonExample({ value = "default", label = "save changes" }) {
   const [done, setDone] = React.useState(false);
-  const outcome = { default: "saved", secondary: "editing", ghost: "List details", destructive: "list deleted" };
-  return <div className="flex flex-wrap items-center gap-2">
-    <Button variant={value} onClick={() => setDone(true)} disabled={done}>{done ? outcome[value] : label}</Button>
-    {done && <Button variant="ghost" onClick={() => setDone(false)}>reset preview</Button>}
-  </div>;
+  const outcome = {
+    default: "saved",
+    secondary: "editing",
+    ghost: "List details",
+    destructive: "list deleted",
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button variant={value} onClick={() => setDone(true)} disabled={done}>
+        {done ? outcome[value] : label}
+      </Button>
+      {done && (
+        <Button variant="ghost" onClick={() => setDone(false)}>
+          reset preview
+        </Button>
+      )}
+    </div>
+  );
 }
 function PaginationExample() {
   const [page, setPage] = React.useState(1);
@@ -363,8 +376,15 @@ const specimens = {
   field: ({ value: invalid = false }) => (
     <Field>
       <FieldLabel htmlFor="account">account name</FieldLabel>
-      <Input id="account" aria-invalid={invalid} aria-describedby="account-hint" defaultValue={invalid ? "" : "personal"} />
-      <FieldDescription id="account-hint">{invalid ? "Enter an account name." : "Visible only to you."}</FieldDescription>
+      <Input
+        id="account"
+        aria-invalid={invalid}
+        aria-describedby="account-hint"
+        defaultValue={invalid ? "" : "personal"}
+      />
+      <FieldDescription id="account-hint">
+        {invalid ? "Enter an account name." : "Visible only to you."}
+      </FieldDescription>
     </Field>
   ),
   "hover-card": ({ value = true }) => (
@@ -375,7 +395,9 @@ const specimens = {
       <HoverCardContent>Alex James · shared calendar owner</HoverCardContent>
     </HoverCard>
   ),
-  input: ({ value }) => <Input readOnly={value === "readonly"} aria-label="list name" defaultValue="weekend tasks" />,
+  input: ({ value }) => (
+    <Input readOnly={value === "readonly"} aria-label="list name" defaultValue="weekend tasks" />
+  ),
   "input-group": () => (
     <InputGroup>
       <InputGroupAddon>$</InputGroupAddon>
@@ -564,7 +586,11 @@ const specimens = {
     </Tabs>
   ),
   textarea: ({ value }) => (
-    <Textarea aria-label="note" placeholder="Add a note" defaultValue={value === "empty" ? "" : "Bring the signed copy to the meeting."} />
+    <Textarea
+      aria-label="note"
+      placeholder="Add a note"
+      defaultValue={value === "empty" ? "" : "Bring the signed copy to the meeting."}
+    />
   ),
   toggle: ({ value = true }) => (
     <Toggle aria-label="bold" defaultPressed={value}>
@@ -573,11 +599,13 @@ const specimens = {
   ),
   "toggle-group": ({ value = "single" }) => (
     <ToggleGroup type={value} defaultValue={value === "single" ? "week" : ["bold", "italic"]}>
-      {(value === "single" ? ["day", "week", "month"] : ["bold", "italic", "underline"]).map((v) => (
-        <ToggleGroupItem key={v} value={v}>
-          {v}
-        </ToggleGroupItem>
-      ))}
+      {(value === "single" ? ["day", "week", "month"] : ["bold", "italic", "underline"]).map(
+        (v) => (
+          <ToggleGroupItem key={v} value={v}>
+            {v}
+          </ToggleGroupItem>
+        ),
+      )}
     </ToggleGroup>
   ),
   tooltip: ({ value = true }) => (
@@ -646,7 +674,8 @@ if (document.body.hasAttribute("data-brand-kit")) {
       return;
     }
     const exampleIndex = Number(new URLSearchParams(location.search).get("example"));
-    const args = catalog.find(entry => entry.id === id || entry.id === "component-" + id)?.examples?.[exampleIndex]?.args;
+    const args = catalog.find((entry) => entry.id === id || entry.id === "component-" + id)
+      ?.examples?.[exampleIndex]?.args;
     const Preview = specimens[id];
     if (Preview)
       root.render(

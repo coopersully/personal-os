@@ -1,10 +1,11 @@
+import { joinWaitlist, waitlistPath } from "@personal-os/api-client/waitlist";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
+import { EmailField, TextField } from "../../components/auth-fields.js";
 import { Button } from "../../components/ui/button.js";
+import { Field, FieldGroup, FieldLabel } from "../../components/ui/field.js";
 import { Input } from "../../components/ui/input.js";
 import { Textarea } from "../../components/ui/textarea.js";
-import { EmailField, TextField } from "../../components/auth-fields.js";
-import { Field, FieldGroup, FieldLabel } from "../../components/ui/field.js";
 
 export function Waitlist() {
   const [pending, setPending] = useState(false);
@@ -12,18 +13,13 @@ export function Waitlist() {
     event.preventDefault();
     if (pending) return;
     const form = event.currentTarget;
-    const data = Object.fromEntries(new FormData(form));
+    const data = new FormData(form);
     setPending(true);
     const id = toast.loading("Joining the waitlist…");
     try {
-      const response = await fetch(
-        new URL("/v1/waitlist", import.meta.env.VITE_API_BASE_URL || window.location.origin),
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-          signal: AbortSignal.timeout(15000),
-        },
+      const response = await joinWaitlist(
+        new URL(import.meta.env.VITE_API_BASE_URL || "/", window.location.origin).href,
+        data,
       );
       if (response.status !== 204) {
         toast.error(
@@ -56,7 +52,7 @@ export function Waitlist() {
         <h2 id="waitlist-heading">Join the waitlist.</h2>
         <p>Request early access to nohmi.</p>
       </div>
-      <form method="post" action="/v1/waitlist" onSubmit={join}>
+      <form method="post" action={waitlistPath} onSubmit={join}>
         <FieldGroup className="gap-4">
           <div className="grid gap-3 min-[360px]:grid-cols-2">
             <TextField

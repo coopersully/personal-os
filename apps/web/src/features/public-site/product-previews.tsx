@@ -11,6 +11,7 @@ function WorkspaceHeadline() {
   const [index, setIndex] = useState(0);
   const [width, setWidth] = useState<number>();
   const word = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each word mounts a new observed element.
   useEffect(() => {
     const node = word.current;
     if (!node || typeof ResizeObserver === "undefined") return;

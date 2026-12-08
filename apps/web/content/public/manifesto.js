@@ -23,7 +23,7 @@
         });
       }
     });
-    document.querySelectorAll(".manifesto-figure").forEach((figure) => observer.observe(figure));
+    for (const figure of document.querySelectorAll(".manifesto-figure")) observer.observe(figure);
   }
 
   for (const trigger of document.querySelectorAll(".manifesto-tool")) {

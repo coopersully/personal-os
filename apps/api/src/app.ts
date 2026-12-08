@@ -1,4 +1,3 @@
-import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import {
   createGoogleConnector,
@@ -24,7 +23,6 @@ import {
   createInvitationInputSchema,
   desktopActivityQuerySchema,
   emailAddressSchema,
-  waitlistPhoneSchema,
   featureAccessPolicies,
   loginInputSchema,
   pinterestPinsQuerySchema,
@@ -37,11 +35,13 @@ import {
   updatePinterestWallpaperSettingsInputSchema,
   updateUserInputSchema,
   validateInvitationInputSchema,
+  waitlistPhoneSchema,
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
 } from "@personal-os/domain";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
 import { secureHeaders } from "hono/secure-headers";
@@ -50,7 +50,6 @@ import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
-import { textingPhoneFingerprint } from "./texting-security.js";
 import { createAuthService } from "./auth-service.js";
 import { createAutomationHostService } from "./automation-host-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
@@ -194,6 +193,7 @@ import { createTextingAgentService } from "./texting-agent-service.js";
 import { createTextingRecoveryDispatcher } from "./texting-recovery-dispatcher.js";
 import { createTextingRecoveryRuntime } from "./texting-recovery-runtime.js";
 import { createTextingRecoveryService } from "./texting-recovery-service.js";
+import { textingPhoneFingerprint } from "./texting-security.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";

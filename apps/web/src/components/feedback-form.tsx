@@ -244,7 +244,11 @@ export function FeedbackForm({
             ))}
             {errors.map(({ field, message }) => (
               <li key={field.name || field.id}>
-                <button type="button" className="rounded-sm px-1 hover:bg-accent focus-visible:bg-accent" onClick={() => field.focus()}>
+                <button
+                  type="button"
+                  className="rounded-sm px-1 hover:bg-accent focus-visible:bg-accent"
+                  onClick={() => field.focus()}
+                >
                   {fieldLabel(field)}: {message}
                 </button>
               </li>

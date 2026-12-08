@@ -1,8 +1,15 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { ResponsiveDialog, ResponsiveDialogBody, ResponsiveDialogContent, ResponsiveDialogHeader, ResponsiveDialogTitle, ResponsiveDialogTrigger } from "@/components/responsive-dialog";
 import { ChevronDownIcon, ChevronRightIcon, InfoIcon } from "@/components/icons";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogBody,
+  ResponsiveDialogContent,
+  ResponsiveDialogHeader,
+  ResponsiveDialogTitle,
+  ResponsiveDialogTrigger,
+} from "@/components/responsive-dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -51,15 +58,35 @@ function PaletteReference({ style }) {
   return paletteGroups.map(([name, tokens]) => (
     <div className="kit-token-group" key={name}>
       <h3>{name}</h3>
-      {name === "Surfaces and text" && <div className="kit-pair-examples"><span>Page text</span><span>Secondary text</span></div>}
-      {name === "Controls and focus" && <div className="kit-control-examples" aria-label="Control appearance samples"><span>Save</span><span>Focused field</span></div>}
+      {name === "Surfaces and text" && (
+        <div className="kit-pair-examples">
+          <span>Page text</span>
+          <span>Secondary text</span>
+        </div>
+      )}
+      {name === "Controls and focus" && (
+        <fieldset className="kit-control-examples" aria-label="Control appearance samples">
+          <span>Save</span>
+          <span>Focused field</span>
+        </fieldset>
+      )}
       {name === "Status" && <span className="kit-status-example">Delete</span>}
-      <dl className="kit-token-values">{tokens.map(token => (
-        <React.Fragment key={token}>
-          <dt><i aria-hidden="true" style={{ backgroundColor: "var(--" + token + ")" }} />{token}</dt>
-          <dd>{style.getPropertyValue("--" + token).trim().toUpperCase()}</dd>
-        </React.Fragment>
-      ))}</dl>
+      <dl className="kit-token-values">
+        {tokens.map((token) => (
+          <React.Fragment key={token}>
+            <dt>
+              <i aria-hidden="true" style={{ backgroundColor: "var(--" + token + ")" }} />
+              {token}
+            </dt>
+            <dd>
+              {style
+                .getPropertyValue("--" + token)
+                .trim()
+                .toUpperCase()}
+            </dd>
+          </React.Fragment>
+        ))}
+      </dl>
     </div>
   ));
 }
@@ -67,11 +94,24 @@ function PaletteReference({ style }) {
 function KitInspector({ label, title, portal, theme, contextual, children }) {
   return (
     <ResponsiveDialog container={portal}>
-      <ResponsiveDialogTrigger className={contextual ? "kit-info" : "kit-disclosure"} aria-label={contextual ? label : undefined} title={contextual ? label : undefined}>
-        {contextual ? <InfoIcon aria-hidden="true" /> : <>{label}<ChevronRightIcon aria-hidden="true" /></>}
+      <ResponsiveDialogTrigger
+        className={contextual ? "kit-info" : "kit-disclosure"}
+        aria-label={contextual ? label : undefined}
+        title={contextual ? label : undefined}
+      >
+        {contextual ? (
+          <InfoIcon aria-hidden="true" />
+        ) : (
+          <>
+            {label}
+            <ChevronRightIcon aria-hidden="true" />
+          </>
+        )}
       </ResponsiveDialogTrigger>
       <ResponsiveDialogContent data-nohmi-theme={theme} aria-describedby={undefined}>
-        <ResponsiveDialogHeader><ResponsiveDialogTitle>{title}</ResponsiveDialogTitle></ResponsiveDialogHeader>
+        <ResponsiveDialogHeader>
+          <ResponsiveDialogTitle>{title}</ResponsiveDialogTitle>
+        </ResponsiveDialogHeader>
         <ResponsiveDialogBody>{children}</ResponsiveDialogBody>
       </ResponsiveDialogContent>
     </ResponsiveDialog>
@@ -82,7 +122,7 @@ export function mountKitInspectors() {
   const portal = document.createElement("div");
   portal.dataset.kitPortal = "";
   document.body.append(portal);
-  document.querySelectorAll("a.theme-library").forEach(link => {
+  document.querySelectorAll("a.theme-library").forEach((link) => {
     const icon = document.createElement("span");
     icon.setAttribute("aria-hidden", "true");
     link.append(icon);
@@ -94,29 +134,44 @@ export function mountKitInspectors() {
     const name = card.querySelector("h3").textContent;
     const style = getComputedStyle(card);
     createRoot(host).render(
-      <KitInspector contextual label={"View " + name + " color values"} title={name + " color values"} portal={portal} theme={theme}>
+      <KitInspector
+        contextual
+        label={"View " + name + " color values"}
+        title={name + " color values"}
+        portal={portal}
+        theme={theme}
+      >
         <PaletteReference style={style} />
-      </KitInspector>
+      </KitInspector>,
     );
   });
-  document.querySelectorAll("details:not(.component)").forEach(details => {
+  document.querySelectorAll("details:not(.component)").forEach((details) => {
     const summary = details.querySelector(":scope > summary");
     const label = summary.textContent;
     const component = details.closest(".component");
-    const title = component ? component.querySelector("summary strong").textContent + " · " + label : label;
+    const title = component
+      ? component.querySelector("summary strong").textContent + " · " + label
+      : label;
     summary.remove();
-    const content = details.innerHTML;
+    const content = Array.from(details.childNodes);
     const host = document.createElement("div");
     host.className = details.className;
     if (details.id) host.id = details.id;
     host.dataset.kitInspector = "";
     if (component) component.dataset.sourceText = details.textContent;
     details.replaceWith(host);
-    flushSync(() => createRoot(host).render(
-      <KitInspector label={label} title={title} portal={portal}>
-        <div className="kit-reference" dangerouslySetInnerHTML={{ __html: content }} />
-      </KitInspector>
-    ));
+    flushSync(() =>
+      createRoot(host).render(
+        <KitInspector label={label} title={title} portal={portal}>
+          <div
+            className="kit-reference"
+            ref={(node) => {
+              if (node) node.replaceChildren(...content);
+            }}
+          />
+        </KitInspector>,
+      ),
+    );
   });
 }
 
@@ -137,7 +192,12 @@ function Disclosure({ summary, nodes, initiallyOpen, entry }) {
       <CollapsibleTrigger className="kit-disclosure">
         <span
           className="kit-disclosure-label"
-          dangerouslySetInnerHTML={{ __html: summary.innerHTML }}
+          ref={(node) => {
+            if (node)
+              node.replaceChildren(
+                ...Array.from(summary.childNodes, (child) => child.cloneNode(true)),
+              );
+          }}
         />
         <ChevronDownIcon aria-hidden="true" />
       </CollapsibleTrigger>

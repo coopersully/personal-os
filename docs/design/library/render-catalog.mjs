@@ -18,7 +18,6 @@ for (const entry of entries) {
   const i = html.indexOf(start),
     end = html.indexOf("</dl>", html.indexOf('<dl class="criteria">', i));
   if (i < 0 || end < 0) throw Error("Missing component " + entry.id);
-  const block = html.slice(i, end + 5);
   const summary =
     start +
     "><summary><strong>" +
@@ -40,12 +39,24 @@ for (const entry of entries) {
   const examples = entry.examples ?? [{ label: "", useWhen: entry.useWhen }];
   const rows = examples.map((example, index) => {
     const label = example.label ? "<strong>" + escapeHtml(example.label) + "</strong>" : "";
-    return '<div class="example-row"><div class="example-caption">' + label +
-      '<p>' + escapeHtml(example.useWhen) + '</p></div><div data-live-preview data-example="' +
-      index + '" data-story="' + escapeHtml(example.story ?? "") + '"></div></div>';
+    return (
+      '<div class="example-row"><div class="example-caption">' +
+      label +
+      "<p>" +
+      escapeHtml(example.useWhen) +
+      '</p></div><div data-live-preview data-example="' +
+      index +
+      '" data-story="' +
+      escapeHtml(example.story ?? "") +
+      '"></div></div>'
+    );
   });
-  const next = summary + '<div class="component-body"><div class="example-list">' +
-    rows.join("") + "</div>" + dl;
+  const next =
+    summary +
+    '<div class="component-body"><div class="example-list">' +
+    rows.join("") +
+    "</div>" +
+    dl;
   html = html.slice(0, i) + next + html.slice(end + 5);
   if (entry.storyFile) {
     const a = html.indexOf('<details class="anatomy">', i),
@@ -55,9 +66,13 @@ for (const entry of entries) {
     const path = "../../" + escapeHtml(entry.sources[0].path);
     const primary = anatomy.includes('href="' + path + '"')
       ? ""
-      : '<a href="' + path + '">' + escapeHtml(entry.sources[0].label) + '</a> · ';
-    const links = '<p class="story-source">' + primary + '<a href="../../' +
-      escapeHtml(entry.storyFile) + '">Preview story</a></p>';
+      : '<a href="' + path + '">' + escapeHtml(entry.sources[0].label) + "</a> · ";
+    const links =
+      '<p class="story-source">' +
+      primary +
+      '<a href="../../' +
+      escapeHtml(entry.storyFile) +
+      '">Preview story</a></p>';
     html = html.slice(0, boundary) + links + afterSummary;
   }
 }

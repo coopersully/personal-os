@@ -1,13 +1,13 @@
 import React, { useState } from "react";
 import { CalendarPage, EventDialog } from "@/app";
 import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
-import { FinanceSpendingPage } from "@/features/finances/spending-page";
 import {
-  CalendarAppBarIdentity,
   CalendarAppBarControls,
+  CalendarAppBarIdentity,
 } from "@/features/calendar/workspace-header";
-import { MailAppBarTitle } from "@/features/mail/workspace-header";
+import { FinanceSpendingPage } from "@/features/finances/spending-page";
 import { MailPage } from "@/features/mail/mail";
+import { MailAppBarTitle } from "@/features/mail/workspace-header";
 import { studioCalendar } from "./offline-api";
 
 const user = { email: "me@example.com", timezone: "UTC", planningTimezone: "UTC" };

@@ -96,8 +96,8 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
         <body>
           <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
           {(slug === "docs" || slug === "manifesto") && (
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time repository-owned script.
             <script
+              // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time repository-owned script.
               dangerouslySetInnerHTML={{ __html: slug === "docs" ? guideScript : manifestoScript }}
             />
           )}

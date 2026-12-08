@@ -1,4 +1,4 @@
-import lists from "../../../../../design-assets/campaign/task-lists.json";
+import lists from "./task-lists.json";
 
 export const storyIds = ["premiere", "ride", "books"] as const;
 export type StoryId = (typeof storyIds)[number];

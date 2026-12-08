@@ -588,7 +588,7 @@
 <script>
   const families = [...document.querySelectorAll(".family")];
   const count = document.querySelector("#result-count");
-  function mount(entry) {
+  window.mount = function mount(entry) {
     const key = entry.id.replace(/^component-/, "");
     for (const host of entry.querySelectorAll("[data-live-preview]")) {
       const frame = document.createElement("iframe");
@@ -644,4 +644,4 @@
   document.querySelector("#component-button").open = true;
 </script>
 <script src="library/specimens.js"></script>
-</html>
+</body></html>

@@ -16,8 +16,8 @@ export function StoryDecision({ decision }: { decision: LandingStory["decision"]
   useEffect(() => setReady(true), []);
   const editor = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    editor.current?.focus();
-  }, [editing, active]);
+    if (editing || active === replies.length - 1) editor.current?.focus();
+  }, [editing, active, replies.length]);
   const body = drafts[active] ?? "";
   return (
     <div>

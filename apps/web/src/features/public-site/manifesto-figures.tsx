@@ -1,7 +1,7 @@
-import { BRAND_LINE } from "../../brand.js";
 import { PersonalOsBrandMark } from "@/components/brand-marks";
 import { Button } from "@/components/ui/button";
 import { WorkspaceIcon } from "@/components/workspace-identity";
+import { BRAND_LINE } from "../../brand.js";
 import { SwipeDecisionCard } from "../reviews/swipe-decision-card.js";
 import { MessageBubble } from "../texting/message-bubble.js";
 import { GuideContent } from "./guide-visuals.js";
@@ -23,6 +23,7 @@ function ArticleFigure() {
               {value}
               <span className="flex gap-1" aria-hidden="true">
                 {Array.from({ length: count }, (_, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: each mark has a fixed ordinal in this static chart.
                   <i key={i} className="h-4 w-2 rounded-sm bg-foreground" />
                 ))}
               </span>

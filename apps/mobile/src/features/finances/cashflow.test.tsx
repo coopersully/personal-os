@@ -61,6 +61,10 @@ const h = vi.hoisted(() => ({
     listFinanceIncomeStreams: vi.fn(),
     updateFinanceIncomeStream: vi.fn(),
     refreshFinanceInsights: vi.fn(),
+    getFinanceCashflowProjection: vi.fn(),
+    listFinanceBalanceBasisSources: vi.fn(),
+    listFinanceBalanceBases: vi.fn(),
+    confirmFinanceBalanceBasis: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -396,6 +400,15 @@ beforeEach(() => {
   h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-1", name: "Groceries" }]);
   h.api.getFinanceForecast.mockResolvedValue(forecast);
   h.api.listFinanceIncomeStreams.mockResolvedValue([stream("needs_review"), paycheck]);
+  h.api.getFinanceCashflowProjection.mockResolvedValue({
+    schedule: {},
+    projection: {
+      status: "unavailable",
+      reasons: [{ code: "balance_basis_unavailable", evidenceId: null }],
+    },
+  });
+  h.api.listFinanceBalanceBasisSources.mockResolvedValue(balanceSources());
+  h.api.listFinanceBalanceBases.mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -2047,4 +2060,137 @@ it("refreshes patterns through one toast and reports a refusal", async () => {
       id: "feedback",
     }),
   );
+});
+
+// Until payday: the outlook from a confirmed starting balance
+
+function balanceSources(complete = true) {
+  return {
+    accounts: [
+      {
+        id: account.id,
+        name: "Joint checking",
+        currencyCode: "USD",
+        kind: "cash",
+        includeInPlanning: true,
+        ownershipType: "joint",
+        ownershipShare: null,
+        accountRevision: "7",
+      },
+    ],
+    transactions: [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        accountId: account.id,
+        merchant: "Corner market",
+        date: "2026-12-07",
+        amountCents: 4210,
+        currencyCode: "USD",
+        direction: "expense",
+        pending: true,
+        transactionRevision: "3",
+        reimbursementRelationshipRevision: "0",
+        incomeEligibility: { eligible: false, reasons: [] },
+        allocations: [],
+      },
+    ],
+    coverage: { complete, truncated: false, transactionLimit: 1000 },
+  };
+}
+
+it("says which fact the payday outlook is missing and where to supply it", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [{ ...account, kind: "cash", includeInPlanning: true, name: "Joint checking" }],
+  });
+  mount(<FinanceCashflow />);
+  expect(
+    await screen.findByText("Confirm a starting balance for your spending accounts."),
+  ).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /Joint checking/ }));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-cashflow",
+    params: { view: "balance", account: account.id },
+  });
+});
+
+it("shows the balance on payday and the lowest point once it can be worked out", async () => {
+  h.api.getFinanceCashflowProjection.mockResolvedValue({
+    schedule: {},
+    projection: {
+      status: "estimated",
+      currencyCode: "USD",
+      endLocalDate: "2026-12-15",
+      endingBalanceMinorUnits: 152_000,
+      lowestEndOfDayBalance: {
+        amountMinorUnits: 31_000,
+        localDate: "2026-12-11",
+        basis: "end_of_day",
+      },
+      protectedFloor: { status: "unknown" },
+    },
+  });
+  mount(<FinanceCashflow />);
+  expect(await screen.findByText("$1,520.00")).toBeTruthy();
+  expect(screen.getByText("Lowest point")).toBeTruthy();
+  expect(screen.getByText("$310.00")).toBeTruthy();
+});
+
+it("confirms a starting balance only once every listed movement is answered", async () => {
+  h.api.confirmFinanceBalanceBasis.mockResolvedValue({ id: "basis" });
+  open("balance", { account: account.id });
+  const balance = await screen.findByRole("textbox", { name: "Balance" });
+  fireEvent.change(balance, { target: { value: "1250.40" } });
+  const confirmButton = () => screen.getByRole("button", { name: "Confirm balance" });
+  expect(confirmButton()).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: /Corner market/ }));
+  expect(confirmButton()).not.toBeDisabled();
+  fireEvent.click(confirmButton());
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Balance confirmed", { id: "feedback" }),
+  );
+  expect(h.api.confirmFinanceBalanceBasis).toHaveBeenCalledWith(
+    expect.objectContaining({
+      accountId: account.id,
+      expectedAccountRevision: "7",
+      expectedBasisRevision: 0,
+      kind: "current",
+      amountCents: 125_040,
+      protectedFloorCents: null,
+      reflections: [expect.objectContaining({ transactionRevision: "3", reflection: "included" })],
+    }),
+  );
+});
+
+it("keeps the same key when a lost confirmation is retried, and refuses incomplete history", async () => {
+  h.api.confirmFinanceBalanceBasis.mockRejectedValueOnce(new Error("offline"));
+  h.api.confirmFinanceBalanceBasis.mockResolvedValueOnce({ id: "basis" });
+  h.api.listFinanceBalanceBasisSources.mockResolvedValue({
+    ...balanceSources(),
+    transactions: [],
+  });
+  open("balance", { account: account.id });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Balance" }), {
+    target: { value: "10" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Confirm balance" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm the balance was recorded. Try again; it won’t be recorded twice.",
+      { id: "feedback" },
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Confirm balance" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  const [first, second] = h.api.confirmFinanceBalanceBasis.mock.calls.map(
+    ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+  );
+  expect(first).toBe(second);
+  cleanup();
+  h.api.listFinanceBalanceBasisSources.mockResolvedValue(balanceSources(false));
+  open("balance", { account: account.id });
+  expect(
+    await screen.findByText(
+      "This account’s history isn’t fully loaded, so the balance can’t be confirmed yet.",
+    ),
+  ).toBeTruthy();
 });

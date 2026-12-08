@@ -19,6 +19,7 @@ import { useFinance, useUpcoming } from "./data";
 import { FinanceForecast, FinanceIncomePatterns } from "./forecast";
 import { localToday } from "./mutations";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
+import { BalanceBasisScreen, PaydayOutlook } from "./payday";
 import { dayWords, EmptyRegion, TransactionGlyph } from "./pieces";
 import { expectedAmount, formatLocalDate, formatMoney, upcomingScope } from "./presentation";
 import { FinanceRecurringCost } from "./recurring-cost-editor";
@@ -55,6 +56,7 @@ export function FinanceCashflow() {
   return (
     <>
       <FinanceForecast />
+      <PaydayOutlook />
       <ReadState query={query}>
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
         <Section title="Next 30 days">
@@ -270,6 +272,8 @@ export function FinanceCashflowRoute() {
       return <FinanceOccurrenceMatch />;
     case "scenarios":
       return <FinanceScenarios />;
+    case "balance":
+      return <BalanceBasisScreen />;
     default:
       return (
         <>

@@ -3,6 +3,7 @@ import { useFinance } from "./data";
 import { LedgerChecks } from "./ledger-checks";
 import { ReimbursementCorrection, ReimbursementDetail, Reimbursements } from "./reimbursements";
 import { ReviewBacklog, ReviewHistory, ReviewHistoryItem } from "./review-backlog";
+import { FinancePlaybook, ReviewBatches } from "./review-extras";
 import { PeriodReview } from "./review-period";
 import { Copy, FinanceScreen } from "./ui";
 
@@ -21,6 +22,8 @@ export function FinanceReviewsScreen() {
     if (view === "history") return <ReviewHistory key={key} />;
     if (view === "checks") return <LedgerChecks key={key} />;
     if (view === "reimbursements") return <Reimbursements key={key} />;
+    if (view === "batches") return <ReviewBatches key={key} />;
+    if (view === "playbook") return <FinancePlaybook key={key} />;
     if (id) {
       if (view === "period") return <PeriodReview key={key} id={id} />;
       if (view === "history-item") return <ReviewHistoryItem key={key} id={id} />;

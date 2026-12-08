@@ -65,6 +65,7 @@ export function FinanceSettingsScreen() {
           centered
           onPress={() => router.push("/finance-activity")}
         />
+        <FinanceRow title="Priorities" icon="target" centered onPress={() => review("playbook")} />
       </Card>
       <Heading title="Reviews" />
       <Card rows>
@@ -85,6 +86,12 @@ export function FinanceSettingsScreen() {
           icon="attention"
           centered
           onPress={() => review("backlog")}
+        />
+        <FinanceRow
+          title="Grouped reviews"
+          icon="categoryLayers"
+          centered
+          onPress={() => review("batches")}
         />
         <FinanceRow
           title="Review history"

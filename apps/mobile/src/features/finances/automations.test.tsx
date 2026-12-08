@@ -41,7 +41,15 @@ const h = vi.hoisted(() => ({
     updateAutomationHostSchedule: vi.fn(),
     cancelAutomationHostSchedule: vi.fn(),
     revokeAutomationHostSchedule: vi.fn(),
+    listFinanceAnswerContinuations: vi.fn(),
+    listFinanceHostRuns: vi.fn(),
+    recoverFinanceHostRun: vi.fn(),
+    reconcileFinanceHostDelivery: vi.fn(),
+    bindFinanceAnswerContinuation: vi.fn(),
+    saveAutomationHostFireToken: vi.fn(),
+    issueAutomationHostPrompt: vi.fn(),
   },
+  share: vi.fn(),
 }));
 vi.mock("react-native", () => {
   const Box = ({
@@ -68,6 +76,7 @@ vi.mock("react-native", () => {
       <span role="progressbar" aria-label={accessibilityLabel} />
     ),
     Alert: { alert: h.alert },
+    Share: { share: h.share },
     Platform: {
       get OS() {
         return h.platform;
@@ -275,6 +284,9 @@ beforeEach(() => {
   h.timezone = ZONE;
   h.api.listAutomationHostSchedules.mockResolvedValue([]);
   h.api.listAutomationHostConnections.mockResolvedValue(connections);
+  h.api.listFinanceAnswerContinuations.mockResolvedValue([]);
+  h.api.listFinanceHostRuns.mockResolvedValue([]);
+  h.share.mockResolvedValue({ action: "sharedAction" });
 });
 afterEach(() => {
   cleanup();
@@ -300,10 +312,8 @@ it("lists each registration with its state, next expected start and last observa
   expect(rowValue("Last observed")).toMatch(/Nov 18, 2026, 8:05/);
   expect(screen.getByText("Codex desktop · Every 1440 minutes · America/New_York")).toBeTruthy();
   expect(screen.queryByText("Overdue")).toBeNull();
-  // What stays on the web is said once, in plain copy.
-  expect(
-    screen.getByText("Fire tokens, host prompts and run recovery are managed on the web."),
-  ).toBeTruthy();
+  // Tokens, instructions and recovery live here too; nothing is sent to the web.
+  expect(screen.queryByText(/managed on the web/)).toBeNull();
   expect(h.error).not.toHaveBeenCalled();
 });
 
@@ -917,4 +927,109 @@ it("keeps the form open when registration is refused or not confirmed", async ()
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(2);
   expect(h.back).not.toHaveBeenCalled();
   expectNoInlineResult();
+});
+
+// Host instructions, trigger tokens and work waiting on a host
+
+const RUN = "33333333-3333-4333-8333-333333333333";
+
+it("moves a stopped run to another Codex host only after the person says they checked", async () => {
+  h.api.listFinanceHostRuns.mockResolvedValue([
+    {
+      id: RUN,
+      status: "waiting_for_host",
+      automationScheduleId: "old-schedule",
+      authorizationConnectionId: CONNECTION,
+      updatedAt: "2026-12-08T10:00:00.000Z",
+    },
+  ]);
+  h.api.recoverFinanceHostRun.mockResolvedValue({ id: RUN });
+  await list(status("active"));
+  await screen.findByRole("button", { name: /Finance run/ });
+  press(/Finance run/);
+  expect(h.alert.mock.calls.at(-1)?.[0]).toBe("Move this run to");
+  confirm("Morning check");
+  expect(h.alert.mock.calls.at(-1)?.[0]).toBe("Did you stop it on the original host?");
+  expect(h.api.recoverFinanceHostRun).not.toHaveBeenCalled();
+  confirm("I checked, move it");
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Run moved to Morning check.", { id: "feedback" }),
+  );
+  expect(h.api.recoverFinanceHostRun).toHaveBeenCalledWith(RUN, {
+    scheduleId: SCHEDULE,
+    expectedScheduleId: "old-schedule",
+    expectedConnectionId: CONNECTION,
+    expectedUpdatedAt: "2026-12-08T10:00:00.000Z",
+    hostChecked: true,
+  });
+  expectNoInlineResult();
+});
+
+it("releases an unconfirmed answer delivery, or sends a waiting answer to a chosen host", async () => {
+  const answer = {
+    id: "44444444-4444-4444-8444-444444444444",
+    state: "pending",
+    reviewCaseId: "case",
+    updatedAt: "2026-12-08T10:00:00.000Z",
+    automationScheduleId: null,
+    maintenanceRunId: null,
+  };
+  h.api.listFinanceAnswerContinuations.mockResolvedValue([
+    { ...answer, fireState: "uncertain" },
+    { ...answer, id: "55555555-5555-4555-8555-555555555555", fireState: "pending" },
+  ]);
+  h.api.reconcileFinanceHostDelivery.mockResolvedValue({});
+  h.api.bindFinanceAnswerContinuation.mockResolvedValue({ id: answer.id });
+  await list(status("active"));
+  await screen.findByRole("button", { name: /may not have started it/ });
+  press(/may not have started it/);
+  confirm("I checked, release it");
+  await waitFor(() =>
+    expect(h.api.reconcileFinanceHostDelivery).toHaveBeenCalledWith(answer.id, {
+      expectedUpdatedAt: answer.updatedAt,
+      hostChecked: true,
+    }),
+  );
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  press(/Choose a host to continue/);
+  confirm("Morning check");
+  await waitFor(() =>
+    expect(h.api.bindFinanceAnswerContinuation).toHaveBeenCalledWith(
+      "55555555-5555-4555-8555-555555555555",
+      SCHEDULE,
+    ),
+  );
+});
+
+it("saves a routine trigger token typed by the person, then clears the field", async () => {
+  h.api.saveAutomationHostFireToken.mockResolvedValue({});
+  await list(status("active", { schedule: claudeEvent }));
+  press("Add routine trigger token for Morning check");
+  type("Trigger token", "  tok-123  ");
+  press("Save token");
+  await waitFor(() =>
+    expect(h.api.saveAutomationHostFireToken).toHaveBeenCalledWith(SCHEDULE, {
+      token: "tok-123",
+      expectedVersion: 4,
+    }),
+  );
+  await waitFor(() => expect(screen.queryByLabelText("Trigger token")).toBeNull());
+});
+
+it("saves the newer host instructions and opens them in the share sheet", async () => {
+  h.api.issueAutomationHostPrompt.mockResolvedValue({ text: "Run nohmi maintenance" });
+  await list({
+    ...status("active"),
+    prompt: {
+      externalAdoption: "unknown",
+      latestIssued: null,
+      currentTemplateVersion: 3,
+      upgradeAvailable: false,
+    },
+  });
+  press(/Save instructions/);
+  await waitFor(() => expect(h.share).toHaveBeenCalledWith({ message: "Run nohmi maintenance" }));
+  expect(h.api.issueAutomationHostPrompt).toHaveBeenCalledWith(SCHEDULE, 3, {
+    expectedScheduleVersion: 4,
+  });
 });

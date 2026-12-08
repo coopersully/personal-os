@@ -45,6 +45,8 @@ const h = vi.hoisted(() => ({
     getFinanceStatus: vi.fn(),
     listFinanceActionReviews: vi.fn(),
     listFinanceQuestions: vi.fn(),
+    listFinanceReviewBatches: vi.fn(),
+    getFinancePlaybook: vi.fn(),
     answerFinanceQuestion: vi.fn(),
     approveFinanceActionReview: vi.fn(),
     dismissFinanceActionReview: vi.fn(),
@@ -519,7 +521,9 @@ it("links the review destinations from Finances settings", async () => {
   fireEvent.click(await screen.findByText("Monthly review"));
   pushed({ view: "period", id: "pr-1" });
   for (const [title, view] of [
+    ["Priorities", "playbook"],
     ["Open reviews", "backlog"],
+    ["Grouped reviews", "batches"],
     ["Review history", "history"],
     ["Ledger checks", "checks"],
     ["Reimbursements", "reimbursements"],
@@ -1924,4 +1928,57 @@ it("says access ended when an action review approval is refused for permission",
   expect(h.success).not.toHaveBeenCalled();
   // The card is not held: the refusal is definitive and the list is read again.
   expect(button("Approve: Categorization").disabled).toBe(false);
+});
+
+// Grouped reviews and priorities, reached from Finances settings
+
+it("lists grouped reviews and opens one where it is processed", async () => {
+  h.api.listFinanceReviewBatches.mockResolvedValue([
+    {
+      id: "66666666-6666-4666-8666-666666666666",
+      decisions: [{}, {}, {}],
+      status: "in_progress",
+      pendingCount: 2,
+      createdAt: "2026-12-07T12:00:00.000Z",
+    },
+  ]);
+  h.params = { view: "batches" };
+  mount(<FinanceReviewsScreen />);
+  fireEvent.click(await screen.findByText("3 decisions"));
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-chat-reference",
+    params: { id: "66666666-6666-4666-8666-666666666666", kind: "review_batch" },
+  });
+  expect(screen.getByText("2 waiting")).toBeTruthy();
+});
+
+it("shows the playbook in order with how the record stands on each check", async () => {
+  h.api.getFinancePlaybook.mockResolvedValue({
+    playbook: {
+      version: "1.1.0",
+      steps: [
+        { id: "b", rank: 2, title: "Build a reserve", why: "Covers surprises.", actions: ["x"] },
+        { id: "a", rank: 1, title: "Spend less than you earn", why: "The base.", actions: ["x"] },
+      ],
+      rubric: [{ id: "reserve_months", title: "Emergency reserve" }],
+    },
+    assessment: {
+      readiness: "incomplete",
+      nextActions: ["Confirm your take-home pay."],
+      rubric: [{ id: "reserve_months", status: "watch", detail: "1.4 months of spending saved." }],
+      uncertainty: [],
+      blockers: [],
+    },
+  });
+  h.params = { view: "playbook" };
+  mount(<FinanceReviewsScreen />);
+  expect(await screen.findByText("Playbook 1.1.0 · Incomplete")).toBeTruthy();
+  const titles = screen.getAllByText(/^(Spend less than you earn|Build a reserve)$/);
+  expect(titles.map((node) => node.textContent)).toEqual([
+    "Spend less than you earn",
+    "Build a reserve",
+  ]);
+  expect(screen.getByText("Emergency reserve")).toBeTruthy();
+  expect(screen.getByText("1.4 months of spending saved.")).toBeTruthy();
+  expect(screen.getByText("Confirm your take-home pay.")).toBeTruthy();
 });

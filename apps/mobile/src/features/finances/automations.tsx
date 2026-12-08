@@ -11,6 +11,7 @@ import {
 } from "./automation-registration";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { activeHosts, HostFireToken, HostInstructions, HostWaitingWork } from "./host-controls";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 const stateLabels: Record<HostStatus["schedule"]["state"], string> = {
@@ -168,6 +169,8 @@ function Automation({
           </Actions>
         </>
       )}
+      <HostInstructions status={status} pending={pending} perform={perform} />
+      <HostFireToken schedule={schedule} pending={pending} perform={perform} />
       {binding && waiting && (
         <AutomationBinding
           status={status}
@@ -223,7 +226,6 @@ export function FinanceAutomationsScreen() {
           Your host runs on its own schedule. nohmi records what to expect; create, change or stop
           the job in the host itself.
         </Copy>
-        <Copy secondary>Fire tokens, host prompts and run recovery are managed on the web.</Copy>
         <Card rows>
           <FinanceRow
             title="Register automation"
@@ -244,6 +246,11 @@ export function FinanceAutomationsScreen() {
               perform={perform}
             />
           ))}
+          <HostWaitingWork
+            hosts={activeHosts(schedules.data)}
+            pending={pending}
+            perform={perform}
+          />
         </ReadState>
       </SettingsAccentProvider>
     </FinanceScreen>

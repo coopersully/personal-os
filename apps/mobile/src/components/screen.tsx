@@ -10,6 +10,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { regionMotion, useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
+import { RevealSections } from "./load-in";
 import { PageRefreshControl } from "./page-refresh";
 import { useWorkspaceHeaderInset } from "./workspace-header-inset";
 
@@ -89,7 +90,7 @@ export function Screen({
                   },
                 ]}
               >
-                {children}
+                {edgeToEdge ? children : <RevealSections>{children}</RevealSections>}
               </ScrollView>
             ) : (
               <View

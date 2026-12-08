@@ -8,11 +8,12 @@ import {
   useId,
   useRef,
 } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
+import { Reveal, Skeleton } from "../../components/load-in";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
@@ -276,6 +277,8 @@ export function ReadState({
   const latest = useRef(query);
   latest.current = query;
   const busy = useRef(false);
+  // Content that arrives after a skeleton reveals in its place; cached content shows at once.
+  const arrived = useRef(query.isPending);
   const retry = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
@@ -332,14 +335,7 @@ export function ReadState({
         onPress={() => router.navigate("/settings")}
       />
     );
-  if (query.isPending)
-    return (
-      <ActivityIndicator
-        color={t.secondary}
-        accessibilityLabel="Loading finance data"
-        style={{ padding: 24 }}
-      />
-    );
+  if (query.isPending) return <Skeleton label="Loading finance data" />;
   const unavailable =
     query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
   if (query.isError && (!query.data || unavailable))
@@ -361,7 +357,7 @@ export function ReadState({
         />
       </View>
     );
-  return <>{children}</>;
+  return arrived.current ? <Reveal>{children}</Reveal> : <>{children}</>;
 }
 
 /** The capture button of a Finance tab, lifted clear of the native tab bar. */

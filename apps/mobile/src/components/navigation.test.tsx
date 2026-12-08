@@ -32,6 +32,8 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  hint: false,
+  seen: vi.fn(),
   path: "/",
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
@@ -90,6 +92,16 @@ vi.mock("./workspace-picker", () => ({
     <span data-testid="native-picker" data-selected={selected} />
   ),
 }));
+vi.mock("./workspace-status", () => ({
+  useWorkspaceStatuses: () => ({ tasks: "2 due today · 1 done", mail: "Inbox read" }),
+}));
+vi.mock("./switcher-hint", () => ({
+  useSwitcherHint: () => h.hint,
+  markSwitcherSeen: h.seen,
+  SwitcherHintRing: () => <span data-testid="hint-ring" />,
+  SwitcherHintBubble: () => <p>Tap here to switch workspaces</p>,
+}));
+vi.mock("./nohmi-mark", () => ({ NohmiMark: () => <span data-testid="nohmi-mark" /> }));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
   GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
@@ -183,6 +195,7 @@ vi.mock("react-native", async () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  h.hint = false;
   h.path = "/";
   h.params = {};
   h.platform.OS = "web";
@@ -244,13 +257,16 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   const search = screen.getByLabelText("Search today");
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
   expect(screen.getByLabelText("Search today")).toBe(search);
+  // Each workspace carries its one-line status.
+  expect(screen.getByText("2 due today · 1 done")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open tasks" }));
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Open mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
     ["agent chat", "/agent-chat"],
     ["settings", "/settings"],
-    ["workspace settings", "/settings"],
+    // The workspace row names the workspace you are in.
+    ["today settings", "/settings"],
     ["agent settings", "/settings/agents"],
   ]) {
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
@@ -794,4 +810,21 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
     </WorkspaceMotion>,
   );
   expect(h.animations).toHaveLength(count + 1);
+});
+
+it("points at the switcher until it is opened, and never on settings", async () => {
+  h.hint = true;
+  const view = render(<Shell />);
+  await act(async () => {});
+  expect(screen.getByText("Tap here to switch workspaces")).toBeVisible();
+  expect(screen.getByTestId("hint-ring")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
+  expect(h.seen).toHaveBeenCalled();
+  // The open menu replaces the tip rather than stacking on it.
+  expect(screen.queryByText("Tap here to switch workspaces")).not.toBeInTheDocument();
+  view.unmount();
+  h.path = "/settings";
+  render(<Shell />);
+  await act(async () => {});
+  expect(screen.queryByText("Tap here to switch workspaces")).not.toBeInTheDocument();
 });

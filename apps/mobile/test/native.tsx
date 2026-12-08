@@ -51,6 +51,20 @@ export const Animated = {
     start: (done?: (result: { finished: boolean }) => void) => done?.({ finished: true }),
   }),
   spring: () => ({ start: () => {} }),
+  Value: class {
+    setValue() {}
+    interpolate() {
+      return undefined;
+    }
+  },
+  loop: () => ({ start: () => {}, stop: () => {} }),
+  sequence: () => ({ start: () => {}, stop: () => {} }),
+};
+const curve = () => (t: number) => t;
+export const Easing = { out: curve, inOut: curve, in: curve, cubic: curve(), quad: curve() };
+export const AccessibilityInfo = {
+  isReduceMotionEnabled: async () => false,
+  addEventListener: () => ({ remove: () => {} }),
 };
 export const PanResponder = { create: () => ({ panHandlers: {} }) };
 export const KeyboardAvoidingView = View;

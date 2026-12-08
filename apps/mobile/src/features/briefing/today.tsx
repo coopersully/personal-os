@@ -9,7 +9,7 @@ import {
 } from "@personal-os/domain";
 import { type Href, router, Stack, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SecondaryItem } from "../../components/dashboard-ui";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
@@ -480,7 +480,14 @@ export default function TodayHome() {
             gap: spacing.md,
           }}
         >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {/* One scrolling row, bled to the screen edges, so the glance never grows taller. */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            accessibilityLabel="Today at a glance"
+            style={{ marginHorizontal: -spacing.lg, flexGrow: 0 }}
+            contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}
+          >
             {chips.map((chip) => (
               <Pressable
                 key={chip.label}
@@ -515,7 +522,7 @@ export default function TodayHome() {
                 </View>
               </Pressable>
             ))}
-          </View>
+          </ScrollView>
           <TodayCards
             status={
               <View

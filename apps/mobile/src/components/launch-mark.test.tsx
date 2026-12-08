@@ -27,6 +27,9 @@ vi.mock("react-native", async () => {
     setValue(value: number) {
       this.value = value;
     }
+    interpolate() {
+      return this;
+    }
   }
   return {
     ...native,
@@ -34,6 +37,7 @@ vi.mock("react-native", async () => {
     Animated: {
       Value,
       View: native.View,
+      multiply: (value: Value) => value,
       timing: (_value: Value, { toValue }: { toValue: number }) => step(`timing:${toValue}`),
       sequence: (steps: Step[]) => step(`sequence:${steps.length}`),
       loop: () => step("loop"),

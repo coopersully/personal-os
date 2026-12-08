@@ -44,10 +44,8 @@ const h = vi.hoisted(() => ({
     updateFinanceTransaction: vi.fn(),
     getFinanceStatus: vi.fn(),
     listFinanceActionReviews: vi.fn(),
-    listFinanceQuestions: vi.fn(),
     listFinanceReviewBatches: vi.fn(),
     getFinancePlaybook: vi.fn(),
-    answerFinanceQuestion: vi.fn(),
     approveFinanceActionReview: vi.fn(),
     dismissFinanceActionReview: vi.fn(),
     getFinancePeriodReview: vi.fn(),
@@ -487,7 +485,6 @@ beforeEach(() => {
     status({ id: "pr-1", status: "completed", completedAt: "2026-11-02T12:00:00.000Z" }),
   );
   h.api.listFinanceActionReviews.mockResolvedValue([actionReview]);
-  h.api.listFinanceQuestions.mockResolvedValue([]);
   h.api.getFinancePeriodReview.mockResolvedValue(periodReview);
   h.api.getFinanceReviewBacklog.mockResolvedValue(backlog);
   h.api.listFinanceReviewBacklogItems.mockResolvedValue({
@@ -577,82 +574,6 @@ it.each([
   await waitFor(() => expect(h.info).toHaveBeenCalledWith(message, { id: "feedback" }));
   expect(h.success).not.toHaveBeenCalled();
   expectNoInlineResult();
-});
-
-// Questions nohmi asks before it can go on, opened the same way
-
-const agentQuestion = (choices: { label: string; value: string }[] = []) => ({
-  id: "q-1",
-  actionKind: "categorization",
-  prompt: "Which account pays the rent?",
-  why: "Two checking accounts paid it this year.",
-  choices,
-  expectedAnswer: [],
-  sourceRefs: [],
-});
-
-it("answers one of nohmi's offered choices once, through one toast", async () => {
-  h.api.listFinanceQuestions.mockResolvedValue([
-    agentQuestion([
-      { label: "Joint checking", value: "joint" },
-      { label: "Personal checking", value: "personal" },
-    ]),
-  ]);
-  h.api.answerFinanceQuestion.mockResolvedValue({ status: "applied", result: {} });
-  h.params = { decision: "question:q-1" };
-  mount(<FinanceAssistantScreen />);
-  expect(await screen.findByText("Two checking accounts paid it this year.")).toBeTruthy();
-  // The question brings its own answers, so there is no Yes or No to give.
-  expect(screen.queryByRole("button", { name: /^Yes:/ })).toBeNull();
-  h.api.listFinanceQuestions.mockResolvedValue([]);
-  press("Joint checking");
-  press("Joint checking");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Answer saved and applied", { id: "feedback" }),
-  );
-  expect(h.api.answerFinanceQuestion).toHaveBeenCalledTimes(1);
-  expect(h.api.answerFinanceQuestion).toHaveBeenCalledWith("q-1", "joint");
-  expectNoInlineResult();
-});
-
-it("sends a typed answer and says when the change still waits for approval", async () => {
-  h.api.listFinanceQuestions.mockResolvedValue([agentQuestion()]);
-  h.api.answerFinanceQuestion.mockResolvedValue({ status: "pending_review", review: {} });
-  h.params = { decision: "question:q-1" };
-  mount(<FinanceAssistantScreen />);
-  const field = await screen.findByRole("textbox", { name: "Your answer" });
-  expect(screen.getByRole("button", { name: "Send this answer" })).toBeDisabled();
-  fireEvent.change(field, { target: { value: "  Joint checking  " } });
-  press("Send this answer");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith(
-      "Answer saved. The change now waits for your approval.",
-      { id: "feedback" },
-    ),
-  );
-  expect(h.api.answerFinanceQuestion).toHaveBeenCalledWith("q-1", "Joint checking");
-});
-
-it("reports an answer the server refused without claiming it was saved", async () => {
-  h.api.listFinanceQuestions.mockResolvedValue([agentQuestion([{ label: "Joint", value: "j" }])]);
-  h.api.answerFinanceQuestion.mockRejectedValue(
-    new ApiClientError({
-      code: "conflict",
-      message: "This question was already answered.",
-      status: 409,
-    }),
-  );
-  h.params = { decision: "question:q-1" };
-  mount(<FinanceAssistantScreen />);
-  await screen.findByRole("button", { name: "Joint" });
-  press("Joint");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t save this answer. This question was already answered.",
-      { id: "feedback" },
-    ),
-  );
-  expect(h.success).not.toHaveBeenCalled();
 });
 
 it("says nothing was applied when the review was already resolved", async () => {

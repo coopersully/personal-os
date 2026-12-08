@@ -487,6 +487,11 @@ beforeEach(() => {
 afterEach(cleanup);
 // Only the five Finances tab pages ask the shared screen to clear the native tab bar.
 const tabBar = () => screen.getByRole("main").getAttribute("data-tab-bar");
+/** The question with its suggestion set apart in color: the whole sentence, matched once. */
+const question = (text: string) => (_: string, element: Element | null) =>
+  element?.textContent === text &&
+  ![...element.children].some((child) => child.textContent === text);
+
 it("shows real amounts and source qualifications without a duplicate review read", async () => {
   mount(<FinanceOverviewScreen />);
   expect(await screen.findByText("$42.00")).toBeTruthy();
@@ -938,7 +943,7 @@ it("docks an opened decision over the composer and folds it into an attachment f
   });
   mount(<FinanceAssistantScreen />);
   // Docked: the decision and its controls sit on the composer with the transcript hidden.
-  expect(await screen.findByText("Is this Groceries?")).toBeTruthy();
+  expect(await screen.findByText(question("Is this Groceries?"))).toBeTruthy();
   expect(screen.queryByText("Earlier reply")).toBeNull();
   // Turning to the chat folds the decision into an attachment and brings the transcript back.
   fireEvent.focus(screen.getByLabelText("Message nohmi"));
@@ -963,7 +968,7 @@ it("shows a waiting decision without the chat while the Finance assistant is dis
   });
   h.api.getFinanceCategories.mockResolvedValue([{ id: decisionCategory, name: "Groceries" }]);
   mount(<FinanceAssistantScreen />);
-  expect(await screen.findByText("Is this Groceries?")).toBeTruthy();
+  expect(await screen.findByText(question("Is this Groceries?"))).toBeTruthy();
   expect(await screen.findByText("Chat needs your Finance assistant")).toBeTruthy();
   expect(screen.queryByLabelText("Message nohmi")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Connect your Finance assistant" }));
@@ -976,7 +981,7 @@ it("names provider-coded categories as words on decisions and budget rows", asyn
   });
   h.api.getFinanceCategories.mockResolvedValue([{ id: decisionCategory, name: "MEDICAL" }]);
   const view = mount(<FinanceOverviewScreen />);
-  expect(await screen.findByText("Is this Medical?")).toBeTruthy();
+  expect(await screen.findByText(question("Is this Medical?"))).toBeTruthy();
   expect(screen.queryByText(/MEDICAL/)).toBeNull();
   view.unmount();
   h.api.getFinanceBudgetStatus.mockResolvedValueOnce([

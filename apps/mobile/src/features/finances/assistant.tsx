@@ -122,7 +122,7 @@ export function FinanceAssistantScreen() {
         }
         docked={
           opened && !folded ? (
-            <View style={{ paddingBottom: spacing.sm }}>
+            <View>
               <ReadState query={queryFor(opened)}>
                 <OpenDecision
                   item={opened}

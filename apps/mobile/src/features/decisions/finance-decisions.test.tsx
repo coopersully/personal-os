@@ -220,7 +220,7 @@ const financeRow = {
   resolution: { type: "clarify", clarification: "Shared purchase" },
 };
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
-it("keeps the editor open on a stale note, then saves the verified note and an alternative category", async () => {
+it("keeps the category list open on a stale save, then saves the verified category", async () => {
   h.getFinanceInbox.mockResolvedValue({ data: [financeRow] });
   h.getFinanceCategories.mockResolvedValue([
     { id: categoryId, name: "Groceries" },
@@ -229,19 +229,18 @@ it("keeps the editor open on a stale note, then saves the verified note and an a
   h.getFinanceReviewHistoryItem
     .mockResolvedValueOnce({ status: "open", revision: "3", resolution: null })
     .mockResolvedValueOnce({
-      status: "open",
-      resolution: { type: "clarify", clarification: "For Sam", answer: "For Sam" },
-    })
-    .mockResolvedValueOnce({
       status: "resolved",
       resolution: { type: "confirm_classification", categoryId: "other", answer: "Use Gifts" },
     });
   mountWorkspace("finances");
   await screen.findByText("Your note · Shared purchase");
-  fireEvent.click(btn("Add info"));
-  expect(btn("Save note")).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Transaction note"), { target: { value: " For Sam " } });
-  fireEvent.click(btn("Save note"));
+  // Notes go to the agent in chat; the card offers no separate way to add one.
+  expect(screen.queryByRole("button", { name: "Add info" })).toBeNull();
+  fireEvent.click(btn("Choose another category"));
+  fireEvent.click(btn("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(btn("Choose another category"));
+  fireEvent.click(await screen.findByRole("button", { name: "Gifts" }));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("The decision changed. Check the current card.", {
       id: "toast",
@@ -249,15 +248,9 @@ it("keeps the editor open on a stale note, then saves the verified note and an a
   );
   expect(screen.queryByText("The decision changed. Check the current card.")).toBeNull();
   expect(screen.getByRole("dialog")).toBeVisible();
-  fireEvent.click(btn("Save note"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(h.success).toHaveBeenCalledWith("Note saved", { id: "toast" });
-  fireEvent.click(btn("Choose category"));
-  fireEvent.click(btn("Close"));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(btn("Choose category"));
   fireEvent.click(await screen.findByRole("button", { name: "Gifts" }));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Category saved", { id: "toast" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(h.answerFinanceReview).toHaveBeenLastCalledWith(
     "pending",
     expect.objectContaining({

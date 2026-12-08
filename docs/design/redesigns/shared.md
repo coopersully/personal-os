@@ -41,8 +41,14 @@ Today's stack.
 - The item at the top, drawn the way that record is drawn elsewhere (a transaction looks like a
   transaction row), with one line of context ("Due Wed · found in Mail").
 - The question in large type, with the suggested value in it: "File it under **Subscriptions**?"
-- One or two small edit links under the question that change the suggestion before you answer
-  (Pick another category, Pick another time).
+- The record is drawn as that record, on its own inset inside the card: a transaction is a
+  transaction row (glyph, merchant, account and day, signed amount), never a line of plain text.
+- The suggestion inside the question is set apart in the workspace's color.
+- At most one edit control under the question, and it looks like a button: a bordered pill with
+  an icon and a chevron ("Choose another category"). It opens a list that shows each option's
+  glyph and checks the current suggestion. Never plain secondary-text links.
+- No free-text "Add info" on the card. Anything worth saying about the item goes to the agent in
+  chat, which already carries the decision with the message.
 - No and Yes. Yes is filled with the owning workspace's color.
 - **Glint border:** every decision wears a thin border in its workspace's color with a slow,
   soft gradient that drifts around it. Visible but never distracting. Reduce Motion keeps the
@@ -60,6 +66,11 @@ you · 1 of 3" sits above it when there are more. Tapping or clicking it **opens
 chat**: the workspace's channel opens with the full card docked at the bottom, above an "Ask
 about this…" field. Typing folds the card into an attachment chip so the conversation stays
 about that item. Reference: `DecisionPreview` in `features/finances/needs-you.tsx`.
+
+While a decision is open on the chat field, the two are one shape: the card's bottom corners and
+the field's top corners square off where they meet, a hairline separates them, and a single glint
+runs around both. Opening and folding animate the corners (about 220 ms) rather than jumping.
+Reference: `DockJoin` in `features/finances/dock-join.ts`.
 
 The crop and fade are one shared part, `components/decision-peek.tsx` (`DecisionPeek`): the
 whole glimpse is a single button, its contents take no touches and are hidden from assistive

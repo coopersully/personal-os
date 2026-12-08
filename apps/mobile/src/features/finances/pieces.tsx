@@ -104,6 +104,56 @@ export function TransactionGlyph({
   );
 }
 
+/**
+ * A transaction inside something else, such as a decision: drawn the way it is drawn in a list,
+ * glyph, merchant, account and day, signed amount, on its own inset so it reads as a record.
+ */
+export function TransactionRecord({
+  icon,
+  category,
+  title,
+  detail,
+  amount,
+  lines = 1,
+}: {
+  icon?: IconName;
+  category?: string | null;
+  title: string;
+  detail: string;
+  amount: { value: number; currency: string | null; direction: MoneyDirection };
+  lines?: number;
+}) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        padding: spacing.md,
+        borderRadius: radius.menu,
+        backgroundColor: t.canvas,
+      }}
+    >
+      <TransactionGlyph {...(icon ? { icon } : { category })} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={lines} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+          {title}
+        </Text>
+        <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+          {detail}
+        </Text>
+      </View>
+      <Amount
+        value={amount.value}
+        currency={amount.currency}
+        direction={amount.direction}
+        size={16}
+      />
+    </View>
+  );
+}
+
 /** A region with nothing in it, or one that could not load: no fill, a dotted outline. */
 export function EmptyRegion({ children }: PropsWithChildren) {
   const t = useTheme();

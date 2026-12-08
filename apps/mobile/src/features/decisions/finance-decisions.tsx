@@ -19,7 +19,7 @@ import { DecisionGlint } from "../../components/decision-glint";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
-import { formatMoney } from "../finances/presentation";
+import { dayWords, localToday, TransactionRecord } from "../finances/pieces";
 import { ReadState } from "../finances/ui";
 import { managedMailKey } from "../mail/data";
 import { MailLoading } from "../mail/loading";
@@ -419,7 +419,7 @@ function DecisionCard({
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
 }) {
-  const { api, owner } = useFinance(),
+  const { api, owner, timezone } = useFinance(),
     t = useTheme(),
     color = workspaceColor(t, card.workspace);
   const rule = card.workspace === "mail" ? card.rule : undefined;
@@ -590,13 +590,21 @@ function DecisionCard({
           </View>
           {card.workspace === "finances" ? (
             <>
-              <Text style={{ color: t.ink }}>
-                {card.review.transaction.merchant} ·{" "}
-                {formatMoney(card.review.transaction.amount, card.review.transaction.currencyCode)}
-              </Text>
-              <Text style={{ color: t.secondary }}>
-                {card.review.transaction.accountName} · {card.review.transaction.date}
-              </Text>
+              <TransactionRecord
+                icon="categoryCircleHelp"
+                title={card.review.transaction.merchant}
+                detail={`${card.review.transaction.accountName} · ${dayWords(card.review.transaction.date, localToday(timezone))}`}
+                amount={{
+                  value: card.review.transaction.amount,
+                  currency: card.review.transaction.currencyCode,
+                  direction:
+                    card.review.transaction.direction === "income"
+                      ? "in"
+                      : card.review.transaction.direction === "expense"
+                        ? "out"
+                        : "neutral",
+                }}
+              />
               {card.review.note && (
                 <Text style={{ color: t.secondary }}>Your note · {card.review.note}</Text>
               )}

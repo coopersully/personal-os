@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
+import { ActivityIndicator, Animated, Pressable, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
@@ -32,11 +32,14 @@ export type ComposerAttachment = {
 export function ConversationComposer({
   placeholder = "How much did I spend on groceries this month?",
   subject,
+  joinedAbove,
   onDraftChange,
   onFocus,
 }: {
   placeholder?: string;
   subject?: ComposerAttachment | undefined;
+  /** How far an open decision above has joined this field; its top corners square off as it does. */
+  joinedAbove?: Animated.Value | undefined;
   onDraftChange?: ((text: string) => void) | undefined;
   onFocus?: (() => void) | undefined;
 } = {}) {
@@ -174,12 +177,29 @@ export function ConversationComposer({
             removeLabel="Remove decision attachment"
           />
         )}
-        <View
+        <Animated.View
           style={{
             flexDirection: "row",
             alignItems: "flex-end",
             backgroundColor: t.surface,
             borderRadius: radius.panel,
+            ...(joinedAbove
+              ? {
+                  borderTopLeftRadius: joinedAbove.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [radius.panel, 0],
+                  }),
+                  borderTopRightRadius: joinedAbove.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [radius.panel, 0],
+                  }),
+                  borderTopWidth: joinedAbove.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0, 1],
+                  }),
+                  borderTopColor: t.line,
+                }
+              : {}),
             paddingRight: 4,
           }}
         >
@@ -240,7 +260,7 @@ export function ConversationComposer({
               <Icon name="send" filled size={32} color={workspaceColor(t, "finances")} />
             )}
           </Pressable>
-        </View>
+        </Animated.View>
       </View>
     </ReadState>
   );

@@ -10,7 +10,13 @@ import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
-import { Amount, dayWords, localToday, type MoneyDirection, TransactionGlyph } from "./pieces";
+import {
+  dayWords,
+  localToday,
+  type MoneyDirection,
+  TransactionGlyph,
+  TransactionRecord,
+} from "./pieces";
 import { actionReviewTitle } from "./review-approvals";
 
 /** One thing in Finances that waits on the person, whatever kind of record it comes from. */
@@ -73,6 +79,8 @@ export type Face = {
   icon: IconName;
   title: string;
   question: string;
+  /** The part of the question that is the suggestion, drawn in the workspace's color. */
+  emphasis?: string;
   detail: string;
   amount?: { value: number; currency: string | null; direction: MoneyDirection };
   yes: string;
@@ -88,6 +96,7 @@ export function needsYouFace(item: NeedsYouItem, today: string): Face {
       icon: "categoryCircleHelp",
       title: transaction.merchant,
       question: `Is this ${categoryLabel(category)}?`,
+      emphasis: categoryLabel(category),
       detail: `${transaction.accountName} · ${dayWords(transaction.date, today)}`,
       amount: {
         value: transaction.amount,
@@ -123,6 +132,25 @@ export function needsYouAttachment(item: NeedsYouItem, today: string) {
     : { ...shown, caseId: null, refs: [], preface: `About “${face.title}”:` };
 }
 
+/** The question in large type, with the suggestion in it set apart in the workspace's color. */
+function Question({ text, emphasis }: { text: string; emphasis?: string | undefined }) {
+  const t = useTheme();
+  const at = emphasis ? text.indexOf(emphasis) : -1;
+  return (
+    <Text style={{ color: t.ink, fontSize: 22, lineHeight: 28, fontWeight: "700" }}>
+      {at < 0 || !emphasis ? (
+        text
+      ) : (
+        <>
+          {text.slice(0, at)}
+          <Text style={{ color: workspaceColor(t, "finances") }}>{emphasis}</Text>
+          {text.slice(at + emphasis.length)}
+        </>
+      )}
+    </Text>
+  );
+}
+
 /**
  * The top of every decision: what it is about, drawn the way that record is drawn elsewhere (a
  * transaction looks like a transaction row), then the question in large type.
@@ -131,31 +159,31 @@ export function FaceTop({ face, full }: { face: Face; full: boolean }) {
   const t = useTheme();
   return (
     <>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        <TransactionGlyph icon={face.icon} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            numberOfLines={full ? 2 : 1}
-            style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}
-          >
-            {face.title}
-          </Text>
-          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
-            {face.detail}
-          </Text>
+      {face.amount ? (
+        <TransactionRecord
+          icon={face.icon}
+          title={face.title}
+          detail={face.detail}
+          amount={face.amount}
+          lines={full ? 2 : 1}
+        />
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <TransactionGlyph icon={face.icon} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              numberOfLines={full ? 2 : 1}
+              style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}
+            >
+              {face.title}
+            </Text>
+            <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+              {face.detail}
+            </Text>
+          </View>
         </View>
-        {face.amount && (
-          <Amount
-            value={face.amount.value}
-            currency={face.amount.currency}
-            direction={face.amount.direction}
-            size={16}
-          />
-        )}
-      </View>
-      <Text style={{ color: t.ink, fontSize: 22, lineHeight: 28, fontWeight: "700" }}>
-        {face.question}
-      </Text>
+      )}
+      <Question text={face.question} emphasis={face.emphasis} />
     </>
   );
 }

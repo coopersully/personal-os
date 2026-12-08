@@ -8,6 +8,7 @@ import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { FinanceChoiceEditor } from "../decisions/finance-choice-editor";
 import { useFinance } from "./data";
+import { useDockJoin } from "./dock-join";
 import { FaceBody, Meta, type NeedsYouItem, needsYouFace } from "./needs-you";
 import { localToday } from "./pieces";
 import { useActionReviewDecision } from "./review-approvals";
@@ -79,6 +80,8 @@ function OpenShell({
 }) {
   const t = useTheme();
   const { timezone } = useFinance();
+  // Docked on the composer, the card's bottom corners square off to meet it.
+  const join = useDockJoin();
   const face = needsYouFace(item, localToday(timezone));
   const [drag] = useState(() => new Animated.ValueXY());
   const width = useRef(320);
@@ -122,7 +125,7 @@ function OpenShell({
   );
   return (
     <View
-      style={{ marginBottom: spacing.md }}
+      style={{ marginBottom: join ? 0 : spacing.md }}
       onLayout={(event) => {
         width.current = event.nativeEvent.layout.width;
       }}
@@ -131,6 +134,19 @@ function OpenShell({
         {...pan.panHandlers}
         style={{
           borderRadius: radius.panel,
+          ...(join
+            ? {
+                borderBottomLeftRadius: join.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [radius.panel, 0],
+                }),
+                borderBottomRightRadius: join.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [radius.panel, 0],
+                }),
+                opacity: join.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1] }),
+              }
+            : {}),
           padding: spacing.lg,
           gap: spacing.md,
           backgroundColor: drag.x.interpolate({
@@ -186,7 +202,7 @@ function OpenShell({
             onPress={() => onAnswer("yes")}
           />
         </View>
-        <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />
+        {!join && <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />}
       </Animated.View>
     </View>
   );

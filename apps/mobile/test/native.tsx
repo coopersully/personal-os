@@ -49,6 +49,7 @@ export const Animated = {
   },
   timing: () => ({
     start: (done?: (result: { finished: boolean }) => void) => done?.({ finished: true }),
+    stop: () => {},
   }),
   spring: () => ({ start: () => {} }),
   Value: class {

@@ -3,9 +3,19 @@ import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Keyboard, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  Animated,
+  AppState,
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { toast } from "sonner-native";
 import { agentMessageText } from "../../components/agent-message-text";
+import { DecisionGlint } from "../../components/decision-glint";
 import { Icon, type IconName } from "../../components/icons";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
@@ -14,6 +24,7 @@ import { categoryIcon } from "./category-presentation";
 import { type ComposerAttachment, ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance, useFinanceRead } from "./data";
+import { DockJoin } from "./dock-join";
 import { dayWords, localToday } from "./pieces";
 import { recordAmount } from "./presentation";
 import { Copy, FinanceRow, ReadState } from "./ui";
@@ -216,6 +227,19 @@ export function Conversation({
   const nearBottom = useRef(!target);
   const targetShown = useRef(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
+  // An open decision and the composer under it join into one shape; folding it apart animates.
+  const joined = !!docked && !blocked;
+  const [join] = useState(() => new Animated.Value(joined ? 1 : 0));
+  const [dockTop, setDockTop] = useState(0);
+  useEffect(() => {
+    const animation = Animated.timing(join, {
+      toValue: joined ? 1 : 0,
+      duration: 220,
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [joined, join]);
   const client = useQueryClient();
   const unread = useConversationUnread();
   // Native tabs stay mounted, so a mounted transcript is not necessarily one being read.
@@ -358,7 +382,11 @@ export function Conversation({
             <ConnectAssistant compact={!!(docked || below)} />
           </View>
         ) : docked ? (
-          <View style={{ flex: 1, minHeight: 0, justifyContent: "flex-end" }}>{docked}</View>
+          <View style={{ flex: 1, minHeight: 0, justifyContent: "flex-end" }}>
+            <View onLayout={(event) => setDockTop(event.nativeEvent.layout.y)}>
+              <DockJoin.Provider value={join}>{docked}</DockJoin.Provider>
+            </View>
+          </View>
         ) : (
           <View style={{ flex: 1, minHeight: 0 }}>
             <ReadState
@@ -479,21 +507,38 @@ export function Conversation({
           </View>
         )}
         {!blocked && (
-          <View
+          <Animated.View
             style={{
-              paddingTop: spacing.sm,
+              paddingTop: join.interpolate({ inputRange: [0, 1], outputRange: [spacing.sm, 0] }),
               paddingBottom: spacing.sm,
-              borderTopWidth: 1,
+              borderTopWidth: joined ? 0 : 1,
               borderTopColor: t.line,
             }}
           >
             <ConversationComposer
               {...(placeholder ? { placeholder } : {})}
               subject={subject}
+              joinedAbove={join}
               onDraftChange={onDraftChange}
               onFocus={onComposerFocus}
             />
-          </View>
+          </Animated.View>
+        )}
+        {joined && (
+          // One glint around the decision and the composer together, so they read as one.
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: dockTop,
+              bottom: keyboardInset + spacing.sm,
+              opacity: join,
+            }}
+          >
+            <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />
+          </Animated.View>
         )}
       </View>
     </View>

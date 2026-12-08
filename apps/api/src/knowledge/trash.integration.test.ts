@@ -649,6 +649,7 @@ describe("memory trash and purge", () => {
       await f.lifecycle.mutate(f.owner, {
         action: "resolve_conflict",
         keep: "proposed",
+        expectedTargetRevision: original.revision,
         recordId: proposal.id,
         expectedRevision: proposal.revision,
         mutationKey: randomUUID(),

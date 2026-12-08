@@ -384,6 +384,28 @@ it("opens the supported onboarding review when the server lacks the draft endpoi
   expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
 });
 
+it("keeps unanswered questions visible and distinguishes draft selections from saved answers", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValue(
+    new ApiClientError({
+      code: "not_found",
+      message: "Endpoint unavailable",
+      status: 404,
+    }),
+  );
+  mount();
+  await screen.findByText("1 of 2 reviewed");
+  expect(screen.queryByText("Take-home")).toBeNull();
+  press("Debts, Needs an answer");
+  fireEvent.click(screen.getByRole("radio", { name: "Not sure" }));
+  expect(screen.getByRole("button", { name: "Debts, Unsaved · Not sure" })).toBeTruthy();
+  expect(screen.getByText("1 of 2 reviewed")).toBeTruthy();
+  press("Show 1 saved answer");
+  expect(screen.getByRole("button", { name: "Take-home, Reviewed · $4,333.33" })).toBeTruthy();
+  press("Hide 1 saved answer");
+  expect(screen.queryByText("Take-home")).toBeNull();
+  expect(h.api.saveFinanceOnboardingAnswers).not.toHaveBeenCalled();
+});
+
 it("keeps a failed draft request retryable", async () => {
   h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(503));
   mount();

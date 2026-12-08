@@ -8,11 +8,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { Action, Actions, Group, SectionNote, ToggleRow } from "../../components/forms/form-rows";
+import { formBlock, formRow } from "../../components/forms/form-row";
+import { Action, Actions, Group, ToggleRow } from "../../components/forms/form-rows";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { Icon } from "../../components/icons";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { SettingLabel } from "../../components/settings-row-content";
+import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, type useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -55,6 +60,10 @@ export function SetupReview({
   initial: FinanceOnboardingSnapshot;
   refetch: ReturnType<typeof useFinanceRead<FinanceOnboardingSnapshot>>["refetch"];
 }) {
+  const theme = useTheme();
+  const accent = workspaceColor(theme, "finances");
+  const [showReviewed, setShowReviewed] = useState(false);
+  const [showDisplay, setShowDisplay] = useState(false);
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const current = useCurrentSession();
@@ -191,6 +200,48 @@ export function SetupReview({
     }
   }
 
+  const savedReviews = snapshot.questions.filter(
+    (question) => question.disposition !== "unreviewed",
+  );
+  const questionsToReview = snapshot.questions.filter(
+    (question) => question.disposition === "unreviewed",
+  );
+
+  function questionRow(question: FinanceOnboardingSnapshot["questions"][number]) {
+    const value = answers[question.questionId] ?? question.disposition;
+    const edited = value !== question.disposition;
+    const answer =
+      value === "answered" ? question.answerSummary : value === "none" ? "None" : "Not sure";
+    const status = edited ? "Unsaved" : "Reviewed";
+    const valueLabel =
+      value === "unreviewed" ? "Needs an answer" : [status, answer].filter(Boolean).join(" · ");
+    return (
+      <EnumChoice
+        key={question.questionId}
+        stacked
+        label={question.label}
+        value={value}
+        valueLabel={valueLabel}
+        {...(value !== "unreviewed" && !edited && { icon: "check" as const })}
+        valueColor={value === "unreviewed" ? accent : theme.secondary}
+        disabled={locked}
+        options={[
+          ...(question.answerSummary !== null || question.disposition === "answered"
+            ? [{ value: "answered", label: question.answerSummary ?? "Answered" }]
+            : []),
+          ...(question.allowsNone ? [{ value: "none", label: "None" }] : []),
+          { value: "unknown", label: "Not sure" },
+        ]}
+        onChange={(next) =>
+          setAnswers((previous) => ({
+            ...previous,
+            [question.questionId]: next as FinanceOnboardingDisposition,
+          }))
+        }
+      />
+    );
+  }
+
   return (
     <Page
       title="Review your setup"
@@ -206,64 +257,71 @@ export function SetupReview({
       }
     >
       <SettingsAccentProvider workspace="finances">
-        <Copy secondary>
-          Use your saved financial context, including anything you do not know yet.
-        </Copy>
-        <Copy>{snapshot.source.summary}</Copy>
-        {snapshot.questions.map((question) => {
-          const answerable = question.answerSummary !== null || question.disposition === "answered";
-          return (
-            <Group key={question.questionId}>
-              <EnumChoice
-                label={question.label}
-                icon="info"
-                value={answers[question.questionId] ?? "unreviewed"}
-                valueLabel={
-                  (answers[question.questionId] ?? "unreviewed") === "unreviewed"
-                    ? "Choose an answer"
-                    : undefined
-                }
-                disabled={locked}
-                options={[
-                  ...(answerable ? [{ value: "answered", label: "Answered" }] : []),
-                  ...(question.allowsNone ? [{ value: "none", label: "None" }] : []),
-                  { value: "unknown", label: "Not sure" },
-                ]}
-                onChange={(disposition) =>
-                  setAnswers({
-                    ...answers,
-                    [question.questionId]: disposition as FinanceOnboardingDisposition,
-                  })
-                }
-              />
-              {question.answerSummary !== null && (
-                <SectionNote>{`Saved answer: ${question.answerSummary}`}</SectionNote>
-              )}
-            </Group>
-          );
-        })}
-        <Section title="Display preferences">
-          {snapshot.displayPreferences.summary.map((item) => (
-            <Copy key={item} secondary>
-              {item}
+        {snapshot.questions.length > 0 && (
+          <Section title="Financial questions">
+            <Copy secondary>
+              {savedReviews.length} of {snapshot.questions.length} reviewed
             </Copy>
-          ))}
+            {questionsToReview.length > 0 && <Group>{questionsToReview.map(questionRow)}</Group>}
+            {savedReviews.length > 0 && (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showReviewed }}
+                  onPress={() => setShowReviewed(!showReviewed)}
+                  style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs }}
+                >
+                  <Text style={{ color: accent, fontSize: 16, fontWeight: "500" }}>
+                    {showReviewed ? "Hide" : "Show"} {savedReviews.length} saved{" "}
+                    {savedReviews.length === 1 ? "answer" : "answers"}
+                  </Text>
+                </Pressable>
+                {showReviewed && <Group>{savedReviews.map(questionRow)}</Group>}
+              </>
+            )}
+          </Section>
+        )}
+        <Section title="Preferences">
           <Group>
-            <ToggleRow
-              label="I reviewed my display preferences"
-              value={displayReviewed}
-              disabled={locked}
-              onChange={setDisplayReviewed}
-            />
-          </Group>
-        </Section>
-        <Section title="Automation">
-          <Group>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showDisplay }}
+              onPress={() => setShowDisplay(!showDisplay)}
+              style={formRow}
+            >
+              <SettingLabel>
+                {displayReviewed ? "Display preferences reviewed" : "Review display preferences"}
+              </SettingLabel>
+              <View style={{ transform: [{ rotate: showDisplay ? "90deg" : "0deg" }] }}>
+                <Icon name="chevron" size={16} color={theme.secondary} />
+              </View>
+            </Pressable>
+            {showDisplay && (
+              <View>
+                {snapshot.displayPreferences.summary.length > 0 && (
+                  <View style={formBlock}>
+                    {snapshot.displayPreferences.summary.map((item) => (
+                      <Copy key={item} secondary>
+                        {item}
+                      </Copy>
+                    ))}
+                  </View>
+                )}
+                <ToggleRow
+                  label="I reviewed my display preferences"
+                  value={displayReviewed}
+                  disabled={locked}
+                  onChange={setDisplayReviewed}
+                />
+              </View>
+            )}
             <EnumChoice
               label="Automation"
               icon="agent"
               value={choice}
-              valueLabel={choice ? undefined : "Choose when"}
+              valueLabel={
+                choice === "later" ? "Later" : choice === "now" ? "Set up now" : "Choose when"
+              }
               disabled={locked}
               options={automationOptions}
               onChange={(next) => setChoice(next as "later" | "now")}
@@ -283,20 +341,22 @@ export function SetupReview({
         {complete ? (
           <Copy>Setup is complete. Your workspace remains available.</Copy>
         ) : (
-          <>
-            {readiness.blockers.map((blocker) => (
+          readiness.blockers
+            .filter(
+              (blocker) =>
+                blocker !== "display_review_required" &&
+                blocker !== "automation_choice_required" &&
+                (blocker !== "context_review_required" || questionsToReview.length === 0),
+            )
+            .map((blocker) => (
               <Copy key={blocker} secondary>
                 {blockerCopy[blocker]}
               </Copy>
-            ))}
-          </>
+            ))
         )}
-        {!complete && (
+        {!complete && mustReload && (
           <>
-            <Copy secondary>
-              Reload this review to use the latest saved values. Reloading replaces any unsaved
-              review choices.
-            </Copy>
+            <Copy secondary>Reload the saved answers before trying again.</Copy>
             <Actions inset={false}>
               <Action
                 label="Reload setup review"

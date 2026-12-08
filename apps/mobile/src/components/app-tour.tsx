@@ -35,8 +35,8 @@ export const tourSteps: readonly {
   {
     target: "account",
     icon: "settings",
-    title: "Settings and your agent",
-    detail: "Open agent chat, this workspace’s settings, or how your agent works.",
+    title: "Settings live here",
+    detail: "Open settings for this workspace, or for how your agent works.",
   },
   {
     target: "none",

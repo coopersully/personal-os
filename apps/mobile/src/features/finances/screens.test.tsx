@@ -673,7 +673,7 @@ it("keeps each signed-in owner's read cache separate", async () => {
       <FinanceAccountsScreen />
     </QueryClientProvider>,
   );
-  await screen.findByText("No accounts yet. Connect a bank or add one yourself.");
+  await screen.findByText("No accounts yet. Tap Add account to connect your bank.");
   expect(screen.queryByText("Everyday checking")).toBeNull();
   expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(2);
 });
@@ -1472,7 +1472,7 @@ it("keeps successful data visible when manual refresh fails again and offers ano
   await act(async () => {
     retry?.[1].action.onClick();
   });
-  await screen.findByText("No accounts yet. Connect a bank or add one yourself.");
+  await screen.findByText("No accounts yet. Tap Add account to connect your bank.");
   expect(h.success).toHaveBeenCalledWith("Finance data refreshed", { id: first?.[1].id });
 });
 it("shows signs and unknown currency without losing income or transfer records", async () => {
@@ -3438,7 +3438,7 @@ it("opens the account behind a missing balance and does not call net worth zero"
     },
   });
   mount(<FinanceAccountsScreen />);
-  await screen.findByText("No accounts yet. Connect a bank or add one yourself.");
+  await screen.findByText("No accounts yet. Tap Add account to connect your bank.");
   expect(screen.queryByText("Net worth")).toBeNull();
   expect(screen.queryByText("$0.00")).toBeNull();
 });

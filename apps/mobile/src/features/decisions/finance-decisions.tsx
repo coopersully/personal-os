@@ -15,6 +15,7 @@ import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react
 import { toast } from "sonner-native";
 import { CardHeaderActions } from "../../components/card-header-actions";
 import { CardActionsDropdown } from "../../components/dashboard-ui";
+import { DecisionGlint } from "../../components/decision-glint";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
@@ -546,8 +547,6 @@ function DecisionCard({
             paddingTop: 8,
             paddingBottom: 12,
             gap: 8,
-            borderWidth: joined ? 0 : 1,
-            borderColor: color,
             borderRadius: 14,
             backgroundColor: drag.interpolate({
               inputRange: [-90, 0, 90],
@@ -702,6 +701,7 @@ function DecisionCard({
               </Text>
             </Animated.View>
           ))}
+          {!joined && <DecisionGlint color={color} radius={14} />}
         </Animated.View>
       </View>
     </View>

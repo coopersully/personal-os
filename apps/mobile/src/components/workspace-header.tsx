@@ -403,15 +403,8 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                 </Text>
               </View>
             </View>
-            <AccountItem
-              label="agent chat"
-              icon="star"
-              onPress={() => {
-                close();
-                router.navigate("/agent-chat");
-              }}
-            />
-            {/* Settings and the two scopes beneath it read as one group between dividers. */}
+            <View style={[styles.divider, { backgroundColor: t.line }]} />
+            {/* Settings and the two scopes beneath it read as one group above a divider. */}
             <View style={[styles.group, { borderColor: t.line }]}>
               <AccountItem
                 label="settings"
@@ -443,7 +436,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             </View>
             <AccountItem
               label="log out"
-              icon="disconnected"
+              icon="logOut"
               muted
               disabled={signingOut}
               onPress={() => void logout()}
@@ -586,10 +579,10 @@ const styles = StyleSheet.create({
   },
   trunk: { position: "absolute", left: 20, top: -12, bottom: -1, borderLeftWidth: 1.5 },
   group: {
-    borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    marginVertical: 4,
-    paddingVertical: 4,
+    marginBottom: 4,
+    paddingBottom: 4,
   },
+  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 10, marginBottom: 4 },
   identity: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, paddingBottom: 10 },
 });

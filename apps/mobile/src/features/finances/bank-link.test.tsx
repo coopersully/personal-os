@@ -264,9 +264,9 @@ it("connects a bank through Plaid Link and reports the accounts the server confi
   h.api.exchangePlaidToken.mockResolvedValue([linked, { ...linked, id: "linked-2" }]);
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press("Connect a bank or card with Plaid");
+  press("Add account");
   expect(h.loading).toHaveBeenCalledWith("Opening bank sign-in…");
-  expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "Add account" })).toHaveProperty("disabled", true);
   await finishLink("success");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Connected 2 accounts.", { id: "feedback" }),
@@ -290,14 +290,14 @@ it("connects a bank through Plaid Link and reports the accounts the server confi
   expect(h.api.completePlaidReconnect).not.toHaveBeenCalled();
   // The list is re-read after the connection.
   await waitFor(() => expect(h.api.listFinanceAccounts.mock.calls.length).toBeGreaterThan(1));
-  expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty("disabled", false);
+  expect(screen.getByRole("button", { name: "Add account" })).toHaveProperty("disabled", false);
   expectNoInlineResult();
 });
 
 it("says nothing was connected when the person closes Link", async () => {
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await finishLink("cancel");
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith("Bank sign-in cancelled. Nothing was connected.", {
@@ -313,7 +313,7 @@ it("says nothing was connected when the person closes Link", async () => {
 it("reports a provider error without exchanging anything or repeating Plaid's text", async () => {
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await finishLink("error");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Bank sign-in didn’t finish. Nothing was connected.", {
@@ -332,7 +332,7 @@ it("shows the server's reason when it refuses the connection", async () => {
   );
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await finishLink("success");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -348,7 +348,7 @@ it("never repeats an exchange whose outcome is unknown", async () => {
   h.api.exchangePlaidToken.mockRejectedValue(new Error("network"));
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await finishLink("success");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -365,7 +365,7 @@ it("does not open Link when the server has no bank connection or cannot issue a 
   h.api.getPlaidStatus.mockResolvedValueOnce({ available: false });
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Bank connections aren’t set up on this server. Nothing was connected.",
@@ -375,12 +375,9 @@ it("does not open Link when the server has no bank connection or cannot issue a 
   expect(h.api.getPlaidLinkToken).not.toHaveBeenCalled();
   h.api.getPlaidLinkToken.mockRejectedValueOnce(new Error("network"));
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty(
-      "disabled",
-      false,
-    ),
+    expect(screen.getByRole("button", { name: "Add account" })).toHaveProperty("disabled", false),
   );
-  press(/Connect a bank/);
+  press("Add account");
   await waitFor(() =>
     expect(h.error).toHaveBeenLastCalledWith(
       "Couldn’t start bank sign-in. Nothing was connected.",
@@ -395,7 +392,7 @@ it("reports a native Link that cannot open", async () => {
   h.link.create.mockRejectedValue(new Error("native module missing"));
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Bank sign-in couldn’t open on this iPhone. Nothing was connected.",
@@ -409,7 +406,7 @@ it("reports a native Link that cannot open", async () => {
 it("drops the result when the signed-in person changes while Link is open", async () => {
   const view = mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await waitFor(() => expect(h.link.open).toHaveBeenCalledOnce());
   h.owner = "owner-b";
   view.rerender(
@@ -429,7 +426,9 @@ it("offers no bank connection outside the iPhone build", async () => {
   h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
   const view = mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  expect(screen.queryByRole("button", { name: /Connect a bank/ })).toBeNull();
+  // Add account still exists there, but it opens the typed-in form, never Plaid.
+  press("Add account");
+  expect(h.api.getPlaidLinkToken).not.toHaveBeenCalled();
   view.unmount();
   mount(<FinanceAccountScreen />);
   await screen.findByText("Reconnect needed");
@@ -548,7 +547,7 @@ it("reports the connection even when the screen is left while accounts are conne
   h.api.exchangePlaidToken.mockReturnValue(new Promise((resolve) => (settle = resolve)));
   const view = mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await finishLink("success");
   await waitFor(() => expect(h.api.exchangePlaidToken).toHaveBeenCalledOnce());
   view.unmount();
@@ -595,7 +594,7 @@ it("sends only names the server accepts, so a linked bank is not refused for its
   h.api.exchangePlaidToken.mockResolvedValue([linked]);
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await waitFor(() => expect(h.link.open).toHaveBeenCalledOnce());
   await act(async () =>
     h.link.config?.onSuccess({
@@ -629,7 +628,7 @@ it("says access ended when the server refuses the connection for permission", as
   h.api.exchangePlaidToken.mockRejectedValue(rejection(403, "Agent tokens cannot connect banks."));
   mount(<FinanceAccountsScreen />);
   await screen.findByRole("button", { name: /Everyday checking/ });
-  press(/Connect a bank/);
+  press("Add account");
   await finishLink("success");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -661,4 +660,18 @@ it("does not say nothing changed when a finished bank sign-in cannot be recorded
   );
   expect(h.success).not.toHaveBeenCalled();
   expectNoInlineResult();
+});
+
+it("adds an account through Plaid, and types one in only where Plaid cannot run", async () => {
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press("Add account");
+  await waitFor(() => expect(h.api.getPlaidLinkToken).toHaveBeenCalled());
+  expect(h.push).not.toHaveBeenCalledWith("/finance-account-edit");
+  cleanup();
+  h.platform = "web";
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press("Add account");
+  expect(h.push).toHaveBeenCalledWith("/finance-account-edit");
 });

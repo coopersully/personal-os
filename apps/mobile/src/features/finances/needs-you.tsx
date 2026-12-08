@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
+import { DecisionGlint } from "../../components/decision-glint";
 import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryLabel } from "./category-presentation";
@@ -239,6 +240,7 @@ export function PreviewShell({
         }}
       >
         {children}
+        <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />
       </View>
       <View
         pointerEvents="none"

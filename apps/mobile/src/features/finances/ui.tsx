@@ -16,6 +16,7 @@ import { Icon, type IconName } from "../../components/icons";
 import { Reveal, Skeleton } from "../../components/load-in";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { WorkspaceFloatingButton } from "../../components/workspace-add-button";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useFinanceRefresh } from "./data";
 
@@ -360,27 +361,25 @@ export function ReadState({
   return arrived.current ? <Reveal>{children}</Reveal> : <>{children}</>;
 }
 
-/** The capture button of a Finance tab, lifted clear of the native tab bar. */
-export function FinanceFloatingAdd({ label, onPress }: { label: string; onPress: () => void }) {
-  const insets = useSafeAreaInsets();
+/** The capture button of a Finance tab, stacked directly above the tab bar's chat button. */
+export function FinanceFloatingAdd({
+  label,
+  onPress,
+  disabled = false,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const t = useTheme();
   return (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: Platform.OS === "ios" ? 96 - Math.max(insets.bottom, 16) : 0,
-      }}
-    >
-      <FormSave
-        workspace="finances"
-        keyboardOffset={0}
-        label={label}
-        icon="add"
-        disabled={false}
-        onPress={onPress}
-      />
-    </View>
+    <WorkspaceFloatingButton
+      label={label}
+      icon="add"
+      tint={workspaceColor(t, "finances")}
+      aboveTabBar
+      disabled={disabled}
+      onPress={onPress}
+    />
   );
 }

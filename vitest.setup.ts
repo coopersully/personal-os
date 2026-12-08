@@ -63,3 +63,7 @@ vi.mock("./apps/mobile/src/components/load-in", async () => {
       createElement("div", { role: "progressbar", "aria-label": label }),
   };
 });
+
+// The decision glint is an SVG border with a reanimated lap; jsdom draws neither, and the card
+// it decorates is what tests read.
+vi.mock("./apps/mobile/src/components/decision-glint", () => ({ DecisionGlint: () => null }));

@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
+import { DecisionGlint } from "../../components/decision-glint";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { FinanceChoiceEditor } from "../decisions/finance-choice-editor";
@@ -185,6 +186,7 @@ function OpenShell({
             onPress={() => onAnswer("yes")}
           />
         </View>
+        <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />
       </Animated.View>
     </View>
   );

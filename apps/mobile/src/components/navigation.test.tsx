@@ -266,7 +266,6 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   expect(h.replace).toHaveBeenCalledWith("/tasks");
   expect(screen.queryByRole("button", { name: "Open mail" })).not.toBeInTheDocument();
   for (const [label, path] of [
-    ["agent chat", "/agent-chat"],
     ["settings", "/settings"],
     // The workspace row names the workspace you are in.
     ["today settings", "/settings"],
@@ -280,8 +279,9 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   }
   // Short menu controls use lowercase labels, matching the brand casing rule.
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  expect(screen.queryByText("Agent chat")).not.toBeInTheDocument();
-  expect(screen.getByText("agent chat")).toBeVisible();
+  expect(screen.getByText("today settings")).toBeVisible();
+  // Agent chat lives on Today's corner chat button, not in the account menu.
+  expect(screen.queryByText(/agent chat/i)).not.toBeInTheDocument();
 });
 it("keeps Tasks search in its live list without a results overlay", async () => {
   h.path = "/tasks";
@@ -641,6 +641,11 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   rerender(<Shell />);
   // Calendar is browse-only until event creation ships; an idle add button would overlay the day.
   expect(screen.queryByRole("button", { name: /Add|Compose/ })).not.toBeInTheDocument();
+  // Today's corner button opens agent chat.
+  h.path = "/";
+  rerender(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Agent chat" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/agent-chat");
 });
 it("routes dock dragging to a page and ignores a release outside its bounds", async () => {
   h.path = "/tasks";

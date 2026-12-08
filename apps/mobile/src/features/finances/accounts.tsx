@@ -4,12 +4,13 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { balanceHint, balancesFor } from "./balances";
-import { ConnectBank } from "./bank-link";
+import { useBankLink } from "./bank-link";
 import { csvFed } from "./csv-import";
 import { useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { QuestionPreview } from "./needs-you";
 import { EmptyRegion, Heading } from "./pieces";
+import { canLinkBank } from "./plaid-link";
 import { formatMoney } from "./presentation";
 import { Card, FinanceFloatingAdd, FinanceRow, FinanceScreen, ReadState, Segments } from "./ui";
 
@@ -200,7 +201,7 @@ function AccountList() {
             {search
               ? "No matching accounts."
               : !all.length
-                ? "No accounts yet. Connect a bank or add one yourself."
+                ? "No accounts yet. Tap Add account to connect your bank."
                 : "No accounts here yet."}
           </EmptyRegion>
         )}
@@ -213,18 +214,20 @@ function AccountList() {
           ) : null,
         )}
       </ReadState>
-      <ConnectBank />
       <View style={{ height: 80 }} />
     </FinanceScreen>
   );
 }
 export function FinanceAccountsScreen() {
+  const link = useBankLink();
   return (
     <View style={{ flex: 1 }}>
       <AccountList />
+      {/* Accounts are connected through Plaid; typing one in is only for builds without it. */}
       <FinanceFloatingAdd
         label="Add account"
-        onPress={() => router.push("/finance-account-edit")}
+        disabled={link.pending}
+        onPress={() => (canLinkBank() ? void link.start() : router.push("/finance-account-edit"))}
       />
     </View>
   );

@@ -127,6 +127,13 @@
       "when": 1796696652138,
       "tag": "0185_waitlist_contact_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796696848486,
+      "tag": "0186_waitlist_verification",
+      "breakpoints": true
     }
   ]
 }

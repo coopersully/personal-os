@@ -153,6 +153,7 @@ describe("auditSnapshot", () => {
         displayName: "Coverage User",
         email: "coverage@example.com",
         emailVerifiedAt: null,
+        verifiedPhone: null,
         homeLocation: null,
         id: "user-1",
         passwordHash: "test-password-hash",

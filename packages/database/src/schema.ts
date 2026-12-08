@@ -117,7 +117,8 @@ export const waitlistEntries = pgTable(
     email: text("email").primaryKey(),
     firstName: text("first_name").notNull(),
     lastName: text("last_name").notNull(),
-    phone: text("phone").notNull().unique(),
+    phone: text("phone").unique(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
     intendedUse: text("intended_use").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -127,12 +128,26 @@ export const waitlistEntries = pgTable(
   ],
 );
 
+export const waitlistEmailChallenges = pgTable(
+  "waitlist_email_challenges",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    email: text("email").notNull(),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    intendedUse: text("intended_use").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("waitlist_email_challenges_expiry").on(table.expiresAt)],
+);
+
 export const users = pgTable("users", {
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+  verifiedPhone: text("verified_phone").unique(),
   passwordHash: text("password_hash").notNull(),
   displayName: text("display_name").notNull(),
   setupStatus: text("setup_status").$type<AccountSetupStatus>().notNull().default("dismissed"),

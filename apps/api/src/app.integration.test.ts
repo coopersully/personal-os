@@ -33,9 +33,9 @@ import {
   sessions,
   taskLists,
   taskProjects,
-  textingConnections,
   textMessages,
   users,
+  waitlistEmailChallenges,
   waitlistEntries,
 } from "@personal-os/database";
 import type { Task, TaskListQuery } from "@personal-os/domain";
@@ -61,68 +61,193 @@ type RequestOptions = {
 };
 
 describe.sequential("Personal OS API", () => {
-  it("saves a waitlist entry once and preserves it on an anonymous retry", async () => {
+  it("only admits confirmed waitlist emails and preserves the verified profile on retries", async () => {
     const entry = {
       firstName: "Alex",
       lastName: "Lee",
       email: "visitor@example.com",
-      phone: "+1 202 555 0100",
       intendedUse: "Planning my week.",
     };
-    const submit = (body: typeof entry) =>
-      app.request("/v1/waitlist", {
+    const post = (path: string, body: unknown) =>
+      app.request(path, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-    expect((await submit({ ...entry, email: "bad" })).status).toBe(400);
-    expect((await submit({ ...entry, phone: "+1 123 000 0000" })).status).toBe(400);
-    expect(
-      (await submit({ ...entry, phone: "(202) 555-0100", email: " VISITOR@example.com " })).status,
-    ).toBe(204);
-    expect((await submit({ ...entry, firstName: "Other" })).status).toBe(204);
-    expect((await submit({ ...entry, phone: "+44 20 7946 0958" })).status).toBe(409);
-    expect((await submit({ ...entry, email: "other@example.com" })).status).toBe(409);
-    const stored = await database.db
-      .select()
-      .from(waitlistEntries)
-      .where(eq(waitlistEntries.email, entry.email));
-    expect(stored).toEqual([{ ...entry, phone: "+12025550100", createdAt: expect.any(Date) }]);
-    const outcomes = await Promise.all(
-      ["one@example.com", "two@example.com"].map((email) =>
-        submit({ ...entry, email, phone: "+44 20 7946 0958" }),
-      ),
+    const latestToken = () => {
+      const address = deliveredEmails.at(-1)?.text.split("\n").at(-1);
+      if (!address) throw new Error("Missing waitlist confirmation");
+      return new URL(address).hash.slice("#waitlist-confirm=".length);
+    };
+    const confirm = (token: string) => post("/v1/waitlist/confirm", { token });
+    const lookup = () =>
+      database.db.query.waitlistEntries.findFirst({
+        where: eq(waitlistEntries.email, entry.email),
+      });
+    expect((await post("/v1/waitlist", { ...entry, email: "bad" })).status).toBe(400);
+    expect((await post("/v1/waitlist", { ...entry, email: " VISITOR@EXAMPLE.COM " })).status).toBe(
+      204,
     );
-    expect(outcomes.map((r) => r.status).sort()).toEqual([204, 409]);
-    const [owner] = await database.db
+    expect(await lookup()).toBeUndefined();
+    expect(deliveredEmails.at(-1)?.to).toBe(entry.email);
+    const first = latestToken();
+    expect((await confirm("invalid")).status).toBe(400);
+    await database.db
+      .insert(waitlistEntries)
+      .values({ ...entry, firstName: "Unverified", phone: "+12025550100" });
+    expect((await confirm(first)).status).toBe(204);
+    expect((await confirm(first)).status).toBe(400);
+    expect((await post("/v1/waitlist", { ...entry, firstName: "Other" })).status).toBe(204);
+    expect((await confirm(latestToken())).status).toBe(204);
+    expect(await lookup()).toMatchObject({ ...entry, phone: null, verifiedAt: expect.any(Date) });
+    expect((await post("/v1/waitlist", { ...entry, email: "expired@example.com" })).status).toBe(
+      204,
+    );
+    const expired = latestToken();
+    await database.db
+      .update(waitlistEmailChallenges)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(waitlistEmailChallenges.tokenHash, hashToken(expired)));
+    expect((await confirm(expired)).status).toBe(400);
+    const [account] = await database.db
       .insert(users)
       .values({
-        displayName: "Waitlist fixture",
-        email: "account@example.com",
+        displayName: "Existing",
+        email: "existing-waitlist@example.com",
         passwordHash: "unused",
       })
       .returning();
-    if (!owner) throw new Error("Missing fixture");
+    if (!account) throw new Error("Missing account fixture");
     try {
-      const phone = "+12025550123";
-      await database.db.insert(textingConnections).values({
-        userId: owner.id,
-        encryptedPhoneNumber: encryptJson({ e164: phone }, appConfig.encryptionKey),
-        phoneFingerprint: createHmac("sha256", appConfig.encryptionKey).update(phone).digest("hex"),
-        country: "US",
-        phoneLastFour: "0123",
-        verifiedAt: new Date(),
-        consentVersion: "test",
-      });
+      expect((await post("/v1/waitlist", { ...entry, email: account.email })).status).toBe(204);
+      expect((await confirm(latestToken())).status).toBe(204);
       expect(
-        (await submit({ ...entry, email: "Account@Example.com", phone: "+12025550124" })).status,
-      ).toBe(409);
-      expect(
-        (await submit({ ...entry, email: "different@example.com", phone: "202-555-0123" })).status,
-      ).toBe(409);
+        await database.db.query.waitlistEntries.findFirst({
+          where: eq(waitlistEntries.email, account.email),
+        }),
+      ).toBeUndefined();
     } finally {
-      await database.db.delete(users).where(eq(users.id, owner.id));
+      await database.db.delete(users).where(eq(users.id, account.id));
     }
+  });
+
+  it("redeems a verified waitlist invitation once with its email and a verified phone", async () => {
+    const address = "verified-invite@example.com";
+    const owner = "invite-keeper@example.com";
+    const messages: EmailMessage[] = [];
+    let rejectInvitation = true;
+    const startVerification = vi.fn(async () => ({ sid: "VEexample", status: "pending" }));
+    const site = createApp({
+      config: { ...appConfig, ownerEmails: [owner], registrationMode: "invite" },
+      db: database.db,
+      email: {
+        send: async (message) => {
+          messages.push(message);
+          if (rejectInvitation && message.to === address) throw new Error("Test delivery failure");
+        },
+      },
+      twilio: {
+        startVerification,
+        checkVerification: async (_sid, code) => (code === "123456" ? "approved" : "pending"),
+        sendMessage: vi.fn(),
+        getMessageOccurredAt: vi.fn(),
+        validateWebhook: vi.fn(),
+      },
+    });
+    const post = (path: string, body: unknown, session?: string) =>
+      site.request(path, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(session ? { authorization: `Session ${session}` } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const account = {
+      displayName: "Test Person",
+      password: "LocalTestOnly123!",
+      planningTimezone: "UTC",
+    };
+    const { sessionToken } = await (
+      await post("/v1/auth/register", { ...account, email: owner })
+    ).json();
+    await database.db.insert(waitlistEntries).values({
+      firstName: "Avery",
+      lastName: "Lee",
+      email: address,
+      intendedUse: "Projects",
+      verifiedAt: new Date(),
+    });
+    expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(500);
+    const failedUrl = messages.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
+    if (!failedUrl) throw new Error("Missing signup link");
+    const failedCode = new URL(failedUrl).searchParams.get("inviteCode");
+    expect(
+      await (await post("/v1/auth/invitations/validate", { inviteCode: failedCode })).json(),
+    ).toEqual({ valid: false });
+    rejectInvitation = false;
+    const issue = await post("/v1/invitations", { email: address }, sessionToken);
+    expect(issue.status).toBe(201);
+    const {
+      invitation: { code: inviteCode },
+    } = await issue.json();
+    expect(messages.at(-1)).toMatchObject({
+      to: address,
+      text: expect.stringContaining(`/signup?inviteCode=${inviteCode}`),
+    });
+    expect(await (await post("/v1/auth/invitations/validate", { inviteCode })).json()).toEqual({
+      valid: true,
+      waitlist: { displayName: "Avery Lee", email: address },
+    });
+    const registration = { ...account, email: address, inviteCode };
+    expect((await post("/v1/auth/register", registration)).status).toBe(403);
+    const { challenge: phoneChallenge } = await (
+      await post("/v1/auth/invitations/phone", { inviteCode, phone: "(202) 555-0133" })
+    ).json();
+    expect(startVerification).toHaveBeenCalledWith("+12025550133");
+    expect(
+      (await post("/v1/auth/register", { ...registration, phoneChallenge, phoneCode: "999999" }))
+        .status,
+    ).toBe(400);
+    const verified = { ...registration, phoneChallenge, phoneCode: "123456" };
+    expect(
+      (await post("/v1/auth/register", { ...verified, email: "other@example.com" })).status,
+    ).toBe(403);
+    expect((await post("/v1/auth/register", verified)).status).toBe(201);
+    expect((await post("/v1/auth/register", verified)).status).toBe(403);
+    expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(409);
+    const second = "another-invite@example.com";
+    await database.db.insert(waitlistEntries).values({
+      firstName: "Sam",
+      lastName: "Liu",
+      email: second,
+      intendedUse: "Mail",
+      verifiedAt: new Date(),
+    });
+    const { invitation: next } = await (
+      await post("/v1/invitations", { email: second }, sessionToken)
+    ).json();
+    const { challenge } = await (
+      await post("/v1/auth/invitations/phone", { inviteCode: next.code, phone: "+1 202-555-0133" })
+    ).json();
+    expect(
+      (
+        await post("/v1/auth/register", {
+          ...verified,
+          inviteCode: next.code,
+          email: second,
+          phoneChallenge: challenge,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await (await post("/v1/auth/invitations/validate", { inviteCode: next.code })).json()).valid,
+    ).toBe(true);
+    const saved = await database.db.query.users.findFirst({ where: eq(users.email, address) });
+    expect(saved).toMatchObject({
+      verifiedPhone: "+12025550133",
+      emailVerifiedAt: expect.any(Date),
+    });
   });
 
   it("serves public desktop distribution status without requiring a session", async () => {

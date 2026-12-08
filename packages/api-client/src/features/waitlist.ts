@@ -8,9 +8,17 @@ export function joinWaitlist(baseUrl: string, form: FormData) {
       firstName: form.get("firstName"),
       lastName: form.get("lastName"),
       email: form.get("email"),
-      phone: form.get("phone"),
       intendedUse: form.get("intendedUse"),
     }),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+
+export function confirmWaitlist(baseUrl: string, token: string) {
+  return fetch(new URL(waitlistPath + "/confirm", baseUrl), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token }),
     signal: AbortSignal.timeout(15000),
   });
 }

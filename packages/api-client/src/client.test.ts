@@ -619,6 +619,7 @@ function apiFetch() {
     if (method === "DELETE" || url.pathname === "/v1/auth/logout")
       return new Response(null, { status: 204 });
     if (url.pathname === "/v1/auth/invitations/validate") return json({ valid: true });
+    if (url.pathname === "/v1/auth/invitations/phone") return json({ challenge: "opaque-token" });
     if (url.pathname === "/v1/auth/login" || url.pathname === "/v1/auth/register")
       return json(
         { sessionToken: "sess_new", user },
@@ -3224,6 +3225,17 @@ describe("Personal OS API client", () => {
     await api.logout();
     expect(onSessionToken).toHaveBeenLastCalledWith(null);
     await expect(api.validateInvitation({ inviteCode: "ABCD2345" })).resolves.toBe(true);
+    await expect(api.invitationDetails({ inviteCode: "ABCD2345" })).resolves.toEqual({
+      valid: true,
+    });
+    const phoneRequest = { inviteCode: "ABCD2345", phone: "+12025550123" };
+    await expect(api.startInvitationPhoneVerification(phoneRequest)).resolves.toEqual({
+      challenge: "opaque-token",
+    });
+    expect(fetch).toHaveBeenLastCalledWith(
+      "https://api.example.com/v1/auth/invitations/phone",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(phoneRequest) }),
+    );
     await expect(
       api.register({
         displayName: "Test",

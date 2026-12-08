@@ -1,41 +1,69 @@
-import { joinWaitlist, waitlistPath } from "@personal-os/api-client/waitlist";
-import { type FormEvent, useState } from "react";
+import { confirmWaitlist, joinWaitlist, waitlistPath } from "@personal-os/api-client/waitlist";
+import { type FormEvent, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { EmailField, TextField } from "../../components/auth-fields.js";
 import { Button } from "../../components/ui/button.js";
 import { Field, FieldGroup, FieldLabel } from "../../components/ui/field.js";
-import { Input } from "../../components/ui/input.js";
 import { Textarea } from "../../components/ui/textarea.js";
 
 export function Waitlist() {
   const [pending, setPending] = useState(false);
+  const [token, setToken] = useState("");
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const pendingToken = fragment.get("waitlist-confirm");
+    if (pendingToken) {
+      setToken(pendingToken);
+      document.getElementById("waitlist")?.scrollIntoView?.();
+    }
+  }, []);
+  const apiBase = () =>
+    new URL(import.meta.env.VITE_API_BASE_URL || "/", window.location.origin).href;
+  async function confirm() {
+    if (pending) return;
+    setPending(true);
+    const id = toast.loading("Confirming your email…");
+    try {
+      const response = await confirmWaitlist(apiBase(), token);
+      if (!response.ok) {
+        if (response.status === 400) {
+          setToken("");
+          window.history.replaceState(null, "", "#waitlist");
+          toast.error("This link has expired or was used. Request a new email.", { id });
+        } else toast.error("Couldn’t confirm your email. Try again.", { id });
+        return;
+      }
+      window.history.replaceState(null, "", "#waitlist");
+      setToken("");
+      toast.success("Email confirmed.", { id });
+    } catch {
+      toast.error("Couldn’t confirm your email. Try again.", { id });
+    } finally {
+      setPending(false);
+    }
+  }
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     setPending(true);
-    const id = toast.loading("Joining the waitlist…");
+    const id = toast.loading("Sending confirmation…");
     try {
-      const response = await joinWaitlist(
-        new URL(import.meta.env.VITE_API_BASE_URL || "/", window.location.origin).href,
-        data,
-      );
+      const response = await joinWaitlist(apiBase(), data);
       if (response.status !== 204) {
         toast.error(
           response.status === 429
             ? "Too many requests. Try again shortly."
-            : response.status === 409
-              ? "These contact details are already in use. Check them or sign in."
-              : response.status === 400
-                ? "Check your email and phone number. Include the country code outside the US."
-                : "Couldn’t join the waitlist. Try again.",
+            : response.status === 400
+              ? "Check your email address and required fields."
+              : "Couldn’t send your confirmation. Try again.",
           { id },
         );
         return;
       }
       form.reset();
-      toast.success("You’re on the waitlist.", { id });
+      toast.success("Check your email to confirm your waitlist request.", { id });
     } catch {
       toast.error("Couldn’t join the waitlist. Try again.", { id });
     } finally {
@@ -52,48 +80,48 @@ export function Waitlist() {
         <h2 id="waitlist-heading">Join the waitlist.</h2>
         <p>Request early access to nohmi.</p>
       </div>
-      <form method="post" action={waitlistPath} onSubmit={join}>
-        <FieldGroup className="gap-4">
-          <div className="grid gap-3 min-[360px]:grid-cols-2">
-            <TextField
+      {token ? (
+        <Button onClick={confirm} disabled={pending}>
+          Confirm email
+        </Button>
+      ) : (
+        <form method="post" action={waitlistPath} onSubmit={join}>
+          <FieldGroup className="gap-4">
+            <div className="grid gap-3 min-[360px]:grid-cols-2">
+              <TextField
+                className="h-8"
+                label="First name"
+                name="firstName"
+                autoComplete="given-name"
+                required
+                maxLength={100}
+              />
+              <TextField
+                className="h-8"
+                label="Last name"
+                name="lastName"
+                autoComplete="family-name"
+                required
+                maxLength={100}
+              />
+            </div>
+            <EmailField
               className="h-8"
-              label="First name"
-              name="firstName"
-              autoComplete="given-name"
+              name="email"
+              autoComplete="email"
               required
-              maxLength={100}
+              maxLength={254}
             />
-            <TextField
-              className="h-8"
-              label="Last name"
-              name="lastName"
-              autoComplete="family-name"
-              required
-              maxLength={100}
-            />
-          </div>
-          <EmailField className="h-8" name="email" autoComplete="email" required maxLength={254} />
-          <Field>
-            <FieldLabel htmlFor="waitlist-phone">Phone</FieldLabel>
-            <Input
-              id="waitlist-phone"
-              name="phone"
-              type="tel"
-              placeholder="+1 202 555 0123"
-              autoComplete="tel"
-              required
-              maxLength={40}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="waitlist-use">How will you use nohmi?</FieldLabel>
-            <Textarea id="waitlist-use" name="intendedUse" required maxLength={2000} rows={2} />
-          </Field>
-          <Button type="submit" disabled={pending} className="w-full">
-            join the waitlist
-          </Button>
-        </FieldGroup>
-      </form>
+            <Field>
+              <FieldLabel htmlFor="waitlist-use">How will you use nohmi?</FieldLabel>
+              <Textarea id="waitlist-use" name="intendedUse" required maxLength={2000} rows={2} />
+            </Field>
+            <Button type="submit" disabled={pending} className="w-full">
+              join the waitlist
+            </Button>
+          </FieldGroup>
+        </form>
+      )}
       <Button asChild variant="ghost" className="site-waitlist__invite">
         <a href="/signup">use invite code</a>
       </Button>

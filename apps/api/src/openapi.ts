@@ -1051,11 +1051,28 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             204: { description: "Waitlist request received" },
             400: { description: "Invalid contact details" },
-            409: { description: "Contact details already in use" },
+            429: { description: "Too many requests" },
+          },
+        },
+      },
+      "/v1/waitlist/confirm": {
+        post: {
+          security: [],
+          responses: {
+            204: { description: "Email confirmed" },
+            400: { description: "Expired or invalid confirmation" },
           },
         },
       },
       "/v1/auth/register": { post: { responses: { 201: { description: "Account created" } } } },
+      "/v1/auth/invitations/phone": {
+        post: {
+          security: [],
+          responses: {
+            200: { description: "Phone verification challenge issued for a waitlist invitation" },
+          },
+        },
+      },
       "/v1/auth/invitations/validate": {
         post: { responses: { 200: { description: "Invitation validity checked" } } },
       },

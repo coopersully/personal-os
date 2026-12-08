@@ -34,7 +34,7 @@ export function isValidPassword(value: string): boolean {
 type TextFieldProps = Omit<ComponentProps<"input">, "type"> & {
   error?: string | undefined;
   label: string;
-  type?: "email" | "text";
+  type?: "email" | "tel" | "text";
 };
 
 export function TextField({

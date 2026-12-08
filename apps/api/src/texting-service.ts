@@ -31,6 +31,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "d
 import { auditValues } from "./audit.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError, isUniqueViolation } from "./errors.js";
+import { assertPhoneAvailable } from "./invitation-phone.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
 import { decryptJson, encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
@@ -222,6 +223,11 @@ export function createTextingService(options: Options) {
     try {
       await options.db.transaction(async (tx) => {
         await lockTextingOwner(tx, userId);
+        const { e164 } = decryptJson<EncryptedPhone>(
+          challenge.encryptedPhoneNumber,
+          options.encryptionKey,
+        );
+        await assertPhoneAvailable(tx, e164, options.encryptionKey, userId);
         // Atomically claim the still-pending challenge before changing consent.
         // UPDATE locks the row and rechecks the predicate after concurrent cancellation.
         const [claimed] = await tx

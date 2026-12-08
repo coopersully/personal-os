@@ -73,6 +73,7 @@ import {
   localDateToIso,
   parseLocalDate,
   sameLocalDate,
+  waitlistPhoneSchema,
 } from "@personal-os/domain";
 import { type UseQueryResult, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
@@ -846,18 +847,56 @@ function CredentialsScreen() {
   const authPath = location.pathname.replace(/\/$/, "");
   const mode =
     authPath === "/signup" ? "register" : authPath === "/forgot-password" ? "recovery" : "login";
+  const linkedCode =
+    mode === "register"
+      ? (new URLSearchParams(location.search).get("inviteCode")?.toUpperCase() ?? "")
+      : "";
   const [inviteBlurred, setInviteBlurred] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [phoneCode, setPhoneCode] = useState("");
   const [credentials, setCredentials] = useState({
     confirmPassword: "",
     displayName: "",
     email: "",
-    inviteCode: "",
+    inviteCode: linkedCode,
     password: "",
   });
   const invitationValidation = useFeedbackMutation({
     feedback: { action: "check this invitation", form: true },
-    mutationFn: (inviteCode: string) => api.validateInvitation({ inviteCode }),
+    mutationFn: (inviteCode: string) => api.invitationDetails({ inviteCode }),
   });
+  const validateInvite = invitationValidation.mutate;
+  const checkedLink = useRef("");
+  useEffect(() => {
+    if (linkedCode === checkedLink.current) return;
+    checkedLink.current = linkedCode;
+    if (!/^[A-Z0-9]{8}$/.test(linkedCode)) return;
+    setCredentials((current) => ({ ...current, inviteCode: linkedCode }));
+    setInviteBlurred(true);
+    validateInvite(linkedCode);
+  }, [linkedCode, validateInvite]);
+  const waitlistProfile =
+    mode === "register" && invitationValidation.variables === credentials.inviteCode
+      ? invitationValidation.data?.waitlist
+      : undefined;
+  const email = waitlistProfile?.email ?? credentials.email;
+  const displayName = waitlistProfile?.displayName ?? credentials.displayName;
+  const phoneValidation = waitlistPhoneSchema.safeParse(phone);
+  const phoneVerification = useFeedbackMutation({
+    feedback: {
+      action: "send a verification code",
+      pending: "Sending code…",
+      success: "Code sent",
+    },
+    mutationFn: (input: { inviteCode: string; phone: string }) =>
+      api.startInvitationPhoneVerification(input),
+  });
+  const phoneChallenge =
+    phoneVerification.variables?.inviteCode === credentials.inviteCode &&
+    phoneVerification.variables.phone === phoneValidation.data
+      ? phoneVerification.data?.challenge
+      : undefined;
+  const phoneReady = Boolean(phoneChallenge && /^\d{4,10}$/.test(phoneCode));
   const mutation = useFeedbackMutation({
     feedback: {
       action:
@@ -885,8 +924,9 @@ function CredentialsScreen() {
         return null;
       }
       return api.register({
-        displayName: credentials.displayName,
-        email: credentials.email,
+        displayName,
+        email,
+        ...(waitlistProfile && phoneChallenge ? { phoneChallenge, phoneCode } : {}),
         inviteCode: credentials.inviteCode,
         password: credentials.password,
         planningTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -896,7 +936,7 @@ function CredentialsScreen() {
       if (user) queryClient.setQueryData(["me"], user);
     },
   });
-  const emailValid = isValidEmailAddress(credentials.email);
+  const emailValid = isValidEmailAddress(email);
   const passwordValid = isValidPassword(credentials.password);
   const passwordsMatch =
     credentials.confirmPassword.length > 0 && credentials.password === credentials.confirmPassword;
@@ -906,7 +946,7 @@ function CredentialsScreen() {
   const invitationValid =
     invitationResultIsCurrent &&
     invitationValidation.isSuccess &&
-    invitationValidation.data === true;
+    invitationValidation.data?.valid === true;
   const invitationError = !inviteBlurred
     ? undefined
     : credentials.inviteCode.length !== 8
@@ -915,7 +955,7 @@ function CredentialsScreen() {
         ? "Couldn’t check this invitation. Try again."
         : invitationResultIsCurrent &&
             invitationValidation.isSuccess &&
-            invitationValidation.data === false
+            invitationValidation.data?.valid === false
           ? "This invitation is invalid or expired."
           : undefined;
   const invitationStatus =
@@ -942,7 +982,8 @@ function CredentialsScreen() {
       : mode === "recovery"
         ? emailValid
         : emailValid &&
-          credentials.displayName.trim().length > 0 &&
+          displayName.trim().length > 0 &&
+          (!waitlistProfile || phoneReady) &&
           invitationValid &&
           passwordValid &&
           passwordsMatch;
@@ -954,6 +995,9 @@ function CredentialsScreen() {
   const selectMode = (nextMode: "login" | "recovery" | "register") => {
     mutation.reset();
     invitationValidation.reset();
+    phoneVerification.reset();
+    setPhone("");
+    setPhoneCode("");
     setInviteBlurred(false);
     setCredentials((current) => ({
       ...current,
@@ -963,7 +1007,9 @@ function CredentialsScreen() {
     }));
     const path =
       nextMode === "register" ? "/signup" : nextMode === "recovery" ? "/forgot-password" : "/login";
-    navigate(`${path}${location.search}`);
+    const params = new URLSearchParams(location.search);
+    params.delete("inviteCode");
+    navigate({ pathname: path, search: params.toString() });
   };
   return (
     <AuthLayout>
@@ -975,7 +1021,11 @@ function CredentialsScreen() {
           const errors: Record<string, string> = {};
           if (!emailValid) errors.email = "Enter an email address in the format name@example.com.";
           if (mode === "register") {
-            if (!credentials.displayName.trim()) errors.displayName = "Enter your name.";
+            if (!displayName.trim()) errors.displayName = "Enter your name.";
+            if (waitlistProfile && !phoneChallenge)
+              errors.phone = "Request a code for your phone number.";
+            if (waitlistProfile && phoneChallenge && !phoneReady)
+              errors.phoneCode = "Enter the code from your text message.";
             if (!invitationValid && invitationStatus !== "checking")
               errors.inviteCode =
                 invitationError ?? "Enter a valid invitation and wait for it to be checked.";
@@ -1016,6 +1066,8 @@ function CredentialsScreen() {
               }}
               onChange={(inviteCode) => {
                 invitationValidation.reset();
+                phoneVerification.reset();
+                setPhoneCode("");
                 setInviteBlurred(false);
                 setCredentials((current) => ({ ...current, inviteCode }));
               }}
@@ -1031,7 +1083,8 @@ function CredentialsScreen() {
               }
               placeholder="Sam Rivera"
               required
-              value={credentials.displayName}
+              value={displayName}
+              readOnly={Boolean(waitlistProfile)}
             />
           </>
         )}
@@ -1042,8 +1095,55 @@ function CredentialsScreen() {
             setCredentials((current) => ({ ...current, email: event.target.value }))
           }
           required
-          value={credentials.email}
+          value={email}
+          readOnly={Boolean(waitlistProfile)}
         />
+        {waitlistProfile && (
+          <>
+            <TextField
+              label="Phone number"
+              name="phone"
+              type="tel"
+              autoComplete="tel"
+              placeholder="+1 202 555 0123"
+              required
+              maxLength={40}
+              value={phone}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                setPhoneCode("");
+                phoneVerification.reset();
+              }}
+            />
+            <ShadcnButton
+              type="button"
+              variant="secondary"
+              disabled={!phoneValidation.success || phoneVerification.isPending}
+              onClick={() => {
+                if (!phoneValidation.success) return;
+                setPhoneCode("");
+                phoneVerification.mutate({
+                  inviteCode: credentials.inviteCode,
+                  phone: phoneValidation.data,
+                });
+              }}
+            >
+              {phoneChallenge ? "Send another code" : "Text me a code"}
+            </ShadcnButton>
+            {phoneChallenge && (
+              <TextField
+                label="Verification code"
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                name="phoneCode"
+                required
+                maxLength={10}
+                value={phoneCode}
+                onChange={(event) => setPhoneCode(event.target.value)}
+              />
+            )}
+          </>
+        )}
         {mode !== "recovery" ? (
           <PasswordFields
             autoComplete={mode === "login" ? "current-password" : "new-password"}

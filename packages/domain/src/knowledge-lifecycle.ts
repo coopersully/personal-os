@@ -106,12 +106,15 @@ export const knowledgeLifecycleInputSchema = z.discriminatedUnion("action", [
   /**
    * Called on a pending proposal. `proposed` activates it and supersedes the record it
    * proposes to change; `current` retires the proposal and leaves that record as it is.
+   * `expectedTargetRevision` is the revision of that record the person compared; if it has
+   * changed since, the resolution returns 409 and the person decides again.
    */
   z
     .object({
       ...mutationIdentity,
       action: z.literal("resolve_conflict"),
       keep: z.enum(["current", "proposed"]),
+      expectedTargetRevision: z.int().positive(),
     })
     .strict(),
   knowledgeTrashInputSchema.extend({ action: z.literal("trash") }),

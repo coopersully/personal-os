@@ -14,6 +14,7 @@ import { toast } from "sonner-native";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
 import { Reveal, Skeleton } from "../../components/load-in";
+import { readFailure } from "../../components/read-failure";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { WorkspaceFloatingButton } from "../../components/workspace-add-button";
@@ -255,6 +256,13 @@ function retryRead(key: string) {
   void readHosts.get(key)?.values().next().value?.();
 }
 
+/** The reason and next step for a failed read, as one toast description. */
+function explain(error: unknown) {
+  const { reason, detail } = readFailure(error);
+  const sentence = reason.replace(/[.!?]$/u, "");
+  return detail ? `${sentence}. ${detail}` : `${sentence}.`;
+}
+
 export function ReadState({
   query,
   children,
@@ -266,9 +274,9 @@ export function ReadState({
     isError: boolean;
     error?: unknown;
     data: unknown;
-    refetch: () => Promise<{ isError: boolean }>;
+    refetch: () => Promise<{ isError: boolean; error?: unknown }>;
     isFetchNextPageError?: boolean;
-    fetchNextPage?: () => Promise<{ isError: boolean }>;
+    fetchNextPage?: () => Promise<{ isError: boolean; error?: unknown }>;
   };
   children: ReactNode;
 }) {
@@ -290,12 +298,13 @@ export function ReadState({
         ? current.fetchNextPage()
         : current.refetch());
       if (!readHosts.has(toastId)) return;
-      if (result.isError) throw new Error("Read failed");
+      if (result.isError) throw result.error ?? new Error("Read failed");
       toast.success("Finance data refreshed", { id: toastId });
-    } catch {
+    } catch (error) {
       if (readHosts.has(toastId))
         toast.error("Couldn’t refresh finance data", {
           id: toastId,
+          description: explain(error),
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
     } finally {
@@ -320,6 +329,7 @@ export function ReadState({
       readNotices.set(toastId, query.error);
       toast.error("Couldn’t load finance data", {
         id: toastId,
+        description: explain(query.error),
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });
     } else if (!query.isError && readNotices.has(toastId) && !busy.current) {
@@ -352,6 +362,7 @@ export function ReadState({
       >
         <FinanceRow
           title="Retry loading"
+          subtitle={explain(query.error)}
           icon="disconnected"
           centered
           onPress={() => void retry()}

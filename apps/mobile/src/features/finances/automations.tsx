@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { clock, relative, zoneName } from "../../components/when";
 import { TextRow } from "./account-editor";
 import {
   type AutomationAction,
@@ -22,33 +23,29 @@ const stateLabels: Record<HostStatus["schedule"]["state"], string> = {
   revoked: "Revoked",
 };
 
-/** A time the host or its declared cadence gave, in the schedule's own zone when it has one. */
-function when(value: string | null, timeZone?: string) {
-  if (!value) return "Not reported";
-  return new Date(value).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    ...(timeZone ? { timeZone, timeZoneName: "short" } : {}),
-  });
+/** "in 3h" or "5 min ago"; a time the host never reported says so. */
+function when(value: string | null) {
+  return value ? relative(value) : "Not reported";
 }
-function scheduleZone(trigger: HostStatus["schedule"]["trigger"]) {
-  return trigger.type === "recurring"
-    ? trigger.recurrence.timeZone
-    : trigger.type === "scheduled"
-      ? trigger.timeZone
-      : undefined;
+function times(values: string[]) {
+  const spoken = values.map(clock);
+  return spoken.length <= 2
+    ? spoken.join(" and ")
+    : `${spoken.slice(0, -1).join(", ")} and ${spoken.at(-1)}`;
+}
+function every(minutes: number) {
+  if (minutes % 1440 === 0) return minutes === 1440 ? "Every day" : `Every ${minutes / 1440} days`;
+  if (minutes % 60 === 0) return minutes === 60 ? "Every hour" : `Every ${minutes / 60} hours`;
+  return `Every ${minutes} minutes`;
 }
 function cadence({ hostSurface, trigger }: HostStatus["schedule"]) {
   const host = hostSurface === "codex_desktop" ? "Codex desktop" : "Claude routine";
   return `${host} · ${
     trigger.type === "recurring"
-      ? `Every ${trigger.recurrence.everyMinutes} minutes · ${trigger.recurrence.timeZone}`
+      ? every(trigger.recurrence.everyMinutes)
       : trigger.type === "scheduled"
-        ? `Daily at ${trigger.localTimes.join(" and ")} · ${trigger.timeZone}`
-        : "Event-based · next run unknown"
+        ? `${trigger.localTimes.length === 2 ? "Twice a day" : "Daily"} at ${times(trigger.localTimes)} ${zoneName(trigger.timeZone)}`
+        : "Runs when its trigger fires"
   }`;
 }
 /** What the person can do about the state the server reports; the host itself is theirs to fix. */
@@ -83,7 +80,6 @@ function Automation({
   const [binding, setBinding] = useState(false);
   const live = schedule.state === "active" || schedule.state === "paused";
   const waiting = schedule.state === "setup_pending";
-  const timeZone = scheduleZone(schedule.trigger);
   const reason = cause(status);
   const label = name?.trim() ?? "";
 
@@ -118,21 +114,16 @@ function Automation({
       <Card rows>
         <FinanceRow title="State" value={stateLabels[schedule.state]} icon="info" />
         <FinanceRow
-          // A start worked out from a declared daily cadence is a projection, not a host report.
-          title={
-            schedule.trigger.type === "scheduled" ? "Projected next start" : "Next expected start"
+          title="Next"
+          value={
+            health.state === "overdue" && health.nextExpectedAt
+              ? `Due ${relative(health.nextExpectedAt)}`
+              : when(health.nextExpectedAt)
           }
-          value={when(health.nextExpectedAt, timeZone)}
+          valueTone={health.state === "overdue" ? "attention" : undefined}
           icon="calendar"
         />
-        <FinanceRow
-          title="Last observed"
-          value={when(health.lastObservedAt, timeZone)}
-          icon="history"
-        />
-        {health.state === "overdue" && (
-          <FinanceRow title="Check-in" value="Overdue" valueTone="attention" icon="attention" />
-        )}
+        <FinanceRow title="Last run" value={when(health.lastObservedAt)} icon="history" />
       </Card>
       <Copy secondary>{cadence(schedule)}</Copy>
       {reason && <Copy secondary>{reason}</Copy>}

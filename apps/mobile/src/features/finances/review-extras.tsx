@@ -1,5 +1,6 @@
 import { router, Stack } from "expo-router";
 import { Text, View } from "react-native";
+import { day } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
 import { useFinanceRead } from "./data";
 import { EmptyRegion, Heading } from "./pieces";
@@ -29,7 +30,7 @@ export function ReviewBatches() {
               <FinanceRow
                 key={run.id}
                 title={`${run.decisions.length} ${run.decisions.length === 1 ? "decision" : "decisions"}`}
-                subtitle={`${new Date(run.createdAt).toLocaleDateString()} · ${sentence(run.status)}`}
+                subtitle={`${day(run.createdAt)} · ${sentence(run.status)}`}
                 value={run.pendingCount ? `${run.pendingCount} waiting` : undefined}
                 valueTone={run.pendingCount ? "attention" : undefined}
                 icon="categoryLayers"

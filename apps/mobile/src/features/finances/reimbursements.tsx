@@ -14,6 +14,7 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
 import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { day } from "../../components/when";
 import { useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
 import { useFinance, useFinanceRead } from "./data";
@@ -141,7 +142,7 @@ export function ReimbursementDetail({ id }: { id: string }) {
                       <FinanceRow
                         centered
                         title={money(match.amount)}
-                        subtitle={`${match.rationale} · ${new Date(match.createdAt).toLocaleDateString()}`}
+                        subtitle={`${match.rationale} · ${day(match.createdAt)}`}
                         icon="receipt"
                       />
                       {/* A cancelled claim cannot be corrected, so no correction is offered. */}
@@ -175,7 +176,7 @@ export function ReimbursementDetail({ id }: { id: string }) {
                             : "Expectation corrected"
                         }
                         subtitle={entry.rationale}
-                        value={new Date(entry.recordedAt).toLocaleDateString()}
+                        value={day(entry.recordedAt)}
                         icon="history"
                       />
                     ))}

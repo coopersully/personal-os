@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { relative } from "../../components/when";
 import { useFinance, useFinanceRead } from "./data";
 import { appliedRecord, confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -145,7 +146,7 @@ export function LedgerChecks() {
                   }
                 />
               </Card>
-              <Copy secondary>{`Checked ${new Date(checks.asOf).toLocaleString()}.`}</Copy>
+              <Copy secondary>{`Checked ${relative(checks.asOf)}.`}</Copy>
             </>
           ) : (
             <Copy secondary>Ledger checks are unavailable.</Copy>

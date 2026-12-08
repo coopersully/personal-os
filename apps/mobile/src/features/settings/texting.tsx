@@ -13,6 +13,7 @@ import { toast } from "sonner-native";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { relative } from "../../components/when";
 import { useAuth } from "../auth/context";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
@@ -239,9 +240,7 @@ function Texting() {
             <>
               <SectionNote>
                 Code requested for {challenge.maskedPhoneNumber}.{" "}
-                {expired
-                  ? "This code has expired."
-                  : `Expires ${new Date(challenge.expiresAt).toLocaleTimeString()}.`}
+                {expired ? "This code has expired." : `Expires ${relative(challenge.expiresAt)}.`}
               </SectionNote>
               <Field
                 label="Verification code"

@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner-native";
+import { day } from "../../components/when";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -276,14 +277,14 @@ export function ReviewHistoryItem({ id }: { id: string }) {
               <FinanceRow
                 centered
                 title="First seen"
-                value={new Date(item.firstSeenAt).toLocaleDateString()}
+                value={day(item.firstSeenAt)}
                 icon="calendar"
               />
               {item.resolvedAt ? (
                 <FinanceRow
                   centered
                   title="Resolved"
-                  value={new Date(item.resolvedAt).toLocaleDateString()}
+                  value={day(item.resolvedAt)}
                   icon="calendar"
                 />
               ) : null}

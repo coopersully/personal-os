@@ -288,7 +288,11 @@ beforeEach(() => {
   h.api.listFinanceHostRuns.mockResolvedValue([]);
   h.share.mockResolvedValue({ action: "sharedAction" });
 });
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-19T10:00:00.000Z") });
+});
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
@@ -308,9 +312,10 @@ it("lists each registration with its state, next expected start and last observa
   );
   expect(screen.getByText("Morning check")).toBeTruthy();
   expect(rowValue("State")).toBe("Active");
-  expect(rowValue("Next expected start")).toMatch(/Nov 19, 2026, 8:00/);
-  expect(rowValue("Last observed")).toMatch(/Nov 18, 2026, 8:05/);
-  expect(screen.getByText("Codex desktop · Every 1440 minutes · America/New_York")).toBeTruthy();
+  // Times read as distances from now, never as clipped date stamps.
+  expect(rowValue("Next")).toBe("in 3h");
+  expect(rowValue("Last run")).toBe("21h ago");
+  expect(screen.getByText("Codex desktop · Every day")).toBeTruthy();
   expect(screen.queryByText("Overdue")).toBeNull();
   // Tokens, instructions and recovery live here too; nothing is sent to the web.
   expect(screen.queryByText(/managed on the web/)).toBeNull();
@@ -323,8 +328,8 @@ it("marks a registration overdue only when its health says so", async () => {
       health: { state: "overdue", nextExpectedAt: "2026-11-17T13:00:00.000Z" },
     }),
   );
-  expect(rowValue("Check-in")).toBe("Overdue");
-  expect(rowValue("Last observed")).toBe("Not reported");
+  expect(rowValue("Next")).toBe("Due 2d ago");
+  expect(rowValue("Last run")).toBe("Not reported");
   expect(
     screen.getByText(
       "This host missed its expected check-in. Check that the external job is enabled and connected.",
@@ -340,12 +345,11 @@ it("labels a start projected from a declared daily cadence as projected", async 
     }),
     status("setup_pending", { schedule: { id: OTHER, label: "On reply", ...claudeEvent } }),
   );
-  expect(rowValue("Projected next start")).toMatch(/Nov 19, 2026, 8:00/);
-  expect(
-    screen.getByText("Claude routine · Daily at 08:00 and 20:00 · America/New_York"),
-  ).toBeTruthy();
-  expect(screen.getByText("Claude routine · Event-based · next run unknown")).toBeTruthy();
-  expect(rowValue("Next expected start")).toBe("Not reported");
+  expect(screen.getAllByText("Next").map((title) => title.nextElementSibling?.textContent)).toEqual(
+    ["in 3h", "Not reported"],
+  );
+  expect(screen.getByText("Claude routine · Twice a day at 8 AM and 8 PM ET")).toBeTruthy();
+  expect(screen.getByText("Claude routine · Runs when its trigger fires")).toBeTruthy();
 });
 
 it("says so when nothing is registered and opens the registration form", async () => {

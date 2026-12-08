@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, Platform, Share } from "react-native";
 import { toast } from "sonner-native";
 import { Action, Actions, Group } from "../../components/forms/form-rows";
+import { day } from "../../components/when";
 import { TextRow } from "./account-editor";
 import type { AutomationAction, HostStatus } from "./automation-registration";
 import { useFinance, useFinanceRead } from "./data";
@@ -62,7 +63,7 @@ export function HostInstructions({
         title="Host instructions"
         subtitle={
           latest
-            ? `Version ${latest.templateVersion}, saved ${new Date(latest.issuedAt).toLocaleDateString()}`
+            ? `Version ${latest.templateVersion}, saved ${day(latest.issuedAt)}`
             : "None saved yet"
         }
         value={prompt.upgradeAvailable ? "Update ready" : undefined}

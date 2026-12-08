@@ -1,4 +1,5 @@
 import { router, Stack } from "expo-router";
+import { moment } from "../../components/when";
 import { useFinanceRead } from "./data";
 import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
@@ -57,7 +58,7 @@ export function PeriodReview({ id }: { id: string }) {
               />
             </Card>
             <Copy secondary>
-              {`Recorded ${new Date(review.createdAt).toLocaleString()}. Evidence through ${new Date(review.cutoff).toLocaleString()}.`}
+              {`Recorded ${moment(review.createdAt)}. Evidence through ${moment(review.cutoff)}.`}
             </Copy>
             <Section title="Findings and recommendations">
               {review.recommendations.length ? (

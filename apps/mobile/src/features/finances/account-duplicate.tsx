@@ -6,13 +6,14 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
+import { relative } from "../../components/when";
 import { useFinance, useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection } from "./mutations";
 import { financeLabel } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
-const observed = (value: string | null) => (value ? new Date(value).toLocaleDateString() : "never");
+const observed = (value: string | null) => (value ? relative(value) : "never");
 
 function Identity({ account, count }: { account: FinanceAccount; count: number }) {
   return (

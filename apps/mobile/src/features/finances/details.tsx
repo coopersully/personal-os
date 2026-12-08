@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 import { editorActionsOptions } from "../../components/editor-header";
+import { relative } from "../../components/when";
 import { useTheme } from "../../theme";
 import { AccountActions } from "./account-actions";
 import { accountKindLabel, accountStructure } from "./account-kind";
@@ -92,11 +93,7 @@ export function FinanceAccountScreen() {
                         ? "attention"
                         : undefined
                     }
-                    value={
-                      account.lastSyncedAt
-                        ? new Date(account.lastSyncedAt).toLocaleString()
-                        : "Not synced"
-                    }
+                    value={account.lastSyncedAt ? relative(account.lastSyncedAt) : "Not synced"}
                     icon="clock"
                   />
                 </>

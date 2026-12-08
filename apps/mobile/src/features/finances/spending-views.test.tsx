@@ -652,11 +652,11 @@ it("does not read spending before the saved preferences are known, or after they
   h.api.getFinanceSpending.mockClear();
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<FinanceSpendingScreen />);
-  await screen.findByRole("button", { name: "Retry loading" });
+  await screen.findByRole("button", { name: /^Retry loading/ });
   expect(h.api.getFinanceSpending).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything());
   settings({ financeSpendingBasis: "full_outflow" });
-  press("Retry loading");
+  press(/^Retry loading/);
   await screen.findByText(/^Full outflow · /);
   expect(lastScope().basis).toBe("full_outflow");
 });
@@ -667,15 +667,15 @@ it("keeps the preference read in view in Transactions while a custom range is un
   h.api.getFinanceCategories.mockResolvedValue([]);
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<FinanceSpendingScreen />);
-  await screen.findByRole("button", { name: "Retry loading" });
+  await screen.findByRole("button", { name: /^Retry loading/ });
   fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "" } });
   expect(screen.getByText("Choose a start and an end date.")).toBeVisible();
   // Without the saved preferences there is no range to list, only the read to retry.
-  expect(screen.getByRole("button", { name: "Retry loading" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Retry loading/ })).toBeVisible();
   expect(screen.queryByText(/until these dates are corrected/)).toBeNull();
   expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
   settings();
-  press("Retry loading");
+  press(/^Retry loading/);
   // Once they load, the last usable range is listed while the fields are corrected.
   await screen.findByText("Showing Nov 18 until these dates are corrected.");
   await screen.findByText("No transactions here.");
@@ -926,12 +926,12 @@ it("keeps the trend visible when the comparison period cannot be read, and retri
   mount(<FinanceSpendingScreen />);
   await screen.findByRole("button", { name: /Groceries/ });
   press("Trends");
-  await screen.findByRole("button", { name: "Retry loading" });
+  await screen.findByRole("button", { name: /^Retry loading/ });
   expect(screen.getByText("Daily spending")).toBeVisible();
   expect(screen.queryByText(/this period/)).toBeNull();
   expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything());
   fail = false;
-  press("Retry loading");
+  press(/^Retry loading/);
   await screen.findByText("No change");
 });
 

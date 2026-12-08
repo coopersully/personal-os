@@ -3,7 +3,13 @@ import { Pressable, Text, View } from "react-native";
 import { useTheme } from "../theme";
 import { Icon } from "./icons";
 
-/** Trailing values belong to the heading line, never the description's width track. */
+/** A trailing value longer than this moves under the title instead of being cut off. */
+const TRAILING_VALUE_LIMIT = 14;
+
+/**
+ * Short trailing values belong to the heading line, never the description's width track. A
+ * longer value moves to its own line under the title so it is always shown in full.
+ */
 export function RecordRow({
   title,
   subtitle,
@@ -30,6 +36,15 @@ export function RecordRow({
   interactive?: boolean;
 }) {
   const t = useTheme();
+  const stacked = !!value && value.length > TRAILING_VALUE_LIMIT;
+  const valueColor =
+    valueTone === "attention"
+      ? t.warning
+      : valueTone === "incorrect" || valueTone === "negative"
+        ? t.destructive
+        : valueTone === "positive"
+          ? t.success
+          : t.ink;
   const body = (
     <View
       style={{
@@ -55,7 +70,7 @@ export function RecordRow({
           >
             {title}
           </Text>
-          {(!!value || !!onPress) && (
+          {((!!value && !stacked) || !!onPress) && (
             <View
               style={{
                 flexDirection: "row",
@@ -65,18 +80,11 @@ export function RecordRow({
                 flexShrink: 0,
               }}
             >
-              {!!value && (
+              {!!value && !stacked && (
                 <Text
                   numberOfLines={1}
                   style={{
-                    color:
-                      valueTone === "attention"
-                        ? t.warning
-                        : valueTone === "incorrect" || valueTone === "negative"
-                          ? t.destructive
-                          : valueTone === "positive"
-                            ? t.success
-                            : t.ink,
+                    color: valueColor,
                     fontSize: 15,
                     fontWeight: "600",
                     maxWidth: 148,
@@ -91,6 +99,19 @@ export function RecordRow({
             </View>
           )}
         </View>
+        {stacked && (
+          <Text
+            style={{
+              color: valueColor,
+              fontSize: 15,
+              lineHeight: 21,
+              fontWeight: "600",
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {value}
+          </Text>
+        )}
         {!!subtitle && (
           <Text
             numberOfLines={subtitleLines}

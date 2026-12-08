@@ -2,22 +2,28 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
-import { Icon } from "../../components/icons";
+import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { AttachmentChip } from "./attachment-chip";
 import { categoryIcon } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
-import { financeLabel, recordAmount } from "./presentation";
+import { dayWords, localToday } from "./pieces";
+import { recordAmount } from "./presentation";
 import { ReadState } from "./ui";
 
 /** Something a message is about, carried with it and shown above the field until it is sent. */
 export type ComposerAttachment = {
-  label: string;
+  icon: IconName;
+  title: string;
+  detail: string;
   caseId: string | null;
   refs: { kind: "review_case"; id: string }[];
   /** Written before the message when no record reference can carry the subject. */
   preface: string | null;
+  /** Opens what the attachment stands for again, when it can be opened. */
+  onPress?: (() => void) | undefined;
   onRemove: () => void;
   onSent: () => void;
 };
@@ -27,12 +33,14 @@ export function ConversationComposer({
   placeholder = "How much did I spend on groceries this month?",
   subject,
   onDraftChange,
+  onFocus,
 }: {
   placeholder?: string;
   subject?: ComposerAttachment | undefined;
   onDraftChange?: ((text: string) => void) | undefined;
+  onFocus?: (() => void) | undefined;
 } = {}) {
-  const { api, owner } = useFinance();
+  const { api, owner, timezone } = useFinance();
   const client = useQueryClient();
   const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
   const attachment = useFinanceRead(
@@ -71,6 +79,7 @@ export function ConversationComposer({
       active.current = undefined;
     };
   }, [owner]);
+  const subjectKey = subject ? `${subject.title}\n${subject.detail}` : undefined;
   const send = async () => {
     if (
       !owner ||
@@ -85,13 +94,13 @@ export function ConversationComposer({
       !attempt.current ||
       attempt.current.text !== text.trim() ||
       attempt.current.transactionId !== transactionId ||
-      attempt.current.subject !== subject?.label
+      attempt.current.subject !== subjectKey
     )
       attempt.current = {
         text: text.trim(),
         key: randomUUID(),
         transactionId,
-        subject: subject?.label,
+        subject: subjectKey,
       };
     const current = attempt.current;
     busy.current = true;
@@ -133,80 +142,37 @@ export function ConversationComposer({
   return (
     <ReadState query={readiness}>
       <View style={{ gap: spacing.sm }}>
-        {readiness.data && !readiness.data.canSend && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Connect your Finance assistant"
-            accessibilityHint={financeLabel(readiness.data.reason)}
-            onPress={() => router.navigate("/settings")}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 }}
-          >
-            <Icon name="settings" color={t.secondary} size={18} />
-            <Text style={{ flex: 1, color: t.secondary, fontSize: 14 }}>
-              Connect your Finance assistant
-            </Text>
-            <Icon name="chevron" color={t.secondary} size={16} />
-          </Pressable>
-        )}
         {!!transactionId && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingLeft: 12,
-              backgroundColor: t.surface,
-              borderRadius: radius.panel,
-            }}
-          >
-            <Icon
-              name={categoryIcon(attached?.category ?? "Uncategorized")}
-              color={t.secondary}
-              size={20}
-            />
-            <Text numberOfLines={2} style={{ flex: 1, color: t.ink, fontSize: 14 }}>
-              {attached && !attachmentBlocked
-                ? `${attached.merchant} · ${recordAmount(attached.amount, attached.currencyCode)}`
+          <AttachmentChip
+            icon={categoryIcon(attached?.category ?? "Uncategorized")}
+            title={
+              attached && !attachmentBlocked
+                ? attached.merchant
                 : attachment.isPending
                   ? "Loading transaction…"
-                  : "Transaction unavailable"}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove transaction attachment"
-              disabled={pending}
-              onPress={removeAttachment}
-              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-            >
-              <Icon name="cancel" color={t.secondary} size={18} />
-            </Pressable>
-          </View>
+                  : "Transaction unavailable"
+            }
+            detail={
+              attached && !attachmentBlocked
+                ? `${recordAmount(attached.amount, attached.currencyCode)} · ${dayWords(attached.date, localToday(timezone))}`
+                : null
+            }
+            disabled={pending}
+            onRemove={removeAttachment}
+            removeLabel="Remove transaction attachment"
+          />
         )}
         {subject && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingLeft: 12,
-              backgroundColor: t.surface,
-              borderRadius: radius.panel,
-            }}
-          >
-            <Icon name="hand" color={workspaceColor(t, "finances")} size={18} />
-            <Text numberOfLines={1} style={{ flex: 1, color: t.ink, fontSize: 14 }}>
-              {subject.label}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove decision attachment"
-              disabled={pending}
-              onPress={subject.onRemove}
-              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-            >
-              <Icon name="cancel" color={t.secondary} size={18} />
-            </Pressable>
-          </View>
+          <AttachmentChip
+            icon={subject.icon}
+            title={subject.title}
+            detail={subject.detail}
+            hint="Opens this decision again"
+            disabled={pending}
+            onPress={subject.onPress}
+            onRemove={subject.onRemove}
+            removeLabel="Remove decision attachment"
+          />
         )}
         <View
           style={{
@@ -225,6 +191,7 @@ export function ConversationComposer({
             value={text}
             editable={!pending}
             onChangeText={setText}
+            onFocus={onFocus}
             placeholderTextColor={t.secondary}
             style={{
               color: t.ink,

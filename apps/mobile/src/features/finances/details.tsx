@@ -148,6 +148,10 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
     (api) => api.getFinanceCategories(),
     splits.length > 0,
   );
+  // Chat stays off until the Finance assistant is connected, so there is nothing to ask yet.
+  const chat = useFinanceRead(["conversation-readiness"], (api) =>
+    api.getFinanceConversationReadiness(),
+  );
   const review = reviews.data?.find(
     (entry) => entry.transaction.id === id && entry.status !== "resolved",
   );
@@ -202,16 +206,18 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
               )}
             </Card>
             <Card rows>
-              <FinanceRow
-                title="Ask about this"
-                icon="mail"
-                onPress={() =>
-                  router.navigate({
-                    pathname: "/finances/assistant",
-                    params: { transactionId: id },
-                  })
-                }
-              />
+              {chat.data?.canSend !== false && (
+                <FinanceRow
+                  title="Ask about this"
+                  icon="comment"
+                  onPress={() =>
+                    router.navigate({
+                      pathname: "/finances/assistant",
+                      params: { transactionId: id },
+                    })
+                  }
+                />
+              )}
               <TransactionNotes key={item.id} item={item} />
             </Card>
             {splits.length > 0 && (

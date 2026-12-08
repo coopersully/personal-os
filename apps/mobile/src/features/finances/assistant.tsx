@@ -2,7 +2,7 @@ import type { FinanceActivityEntry } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Keyboard, Text, View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
 import { spacing, useTheme } from "../../theme";
 import { ActivityEvidence } from "./activity-evidence";
@@ -71,9 +71,9 @@ export function FinanceActivity({ onConversation }: { onConversation: () => void
 }
 
 /**
- * Ask: the Finance conversation. A decision opened from anywhere sits in full above the chat;
- * typing folds it into the message as an attachment, and closing it leaves it as a preview at
- * the end of the chat.
+ * Ask: the Finance conversation. A decision opened from anywhere docks on the composer with the
+ * transcript hidden. Turning to the chat folds it into an attachment and brings the transcript
+ * back; tapping the attachment opens it again. Closing it leaves it as a preview in the chat.
  */
 export function FinanceAssistantScreen() {
   const { owner, timezone } = useFinance();
@@ -86,7 +86,10 @@ export function FinanceAssistantScreen() {
     router.push("/finance-activity");
   }, [view]);
   const { items, queryFor } = useNeedsYou();
-  const [draft, setDraft] = useState("");
+  const [chatting, setChatting] = useState(false);
+  // Each newly opened decision starts docked, whatever happened to the last one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the decision changes
+  useEffect(() => setChatting(false), [decision]);
   const opened = decision ? items.find((item) => item.key === decision) : undefined;
   const position = opened ? items.indexOf(opened) + 1 : 0;
   const close = () => router.setParams({ decision: undefined });
@@ -95,7 +98,7 @@ export function FinanceAssistantScreen() {
     const following = items.find((item) => item.key !== decision);
     router.setParams({ decision: following?.key });
   };
-  const typing = !!opened && draft.trim().length > 0;
+  const folded = !!opened && chatting;
   const waiting = items.filter((item) => item.key !== opened?.key);
   return (
     <FinanceScreen title="Ask" scroll={false} tabBar bare>
@@ -103,18 +106,22 @@ export function FinanceAssistantScreen() {
       <Conversation
         key={owner}
         placeholder={opened ? "Ask about this decision" : "Ask about your money"}
-        onDraftChange={setDraft}
+        onComposerFocus={() => setChatting(true)}
         subject={
-          opened && typing
+          opened && folded
             ? {
                 ...needsYouAttachment(opened, localToday(timezone)),
+                onPress: () => {
+                  Keyboard.dismiss();
+                  setChatting(false);
+                },
                 onRemove: close,
                 onSent: close,
               }
             : undefined
         }
-        above={
-          opened && !typing ? (
+        docked={
+          opened && !folded ? (
             <View style={{ paddingBottom: spacing.sm }}>
               <ReadState query={queryFor(opened)}>
                 <OpenDecision

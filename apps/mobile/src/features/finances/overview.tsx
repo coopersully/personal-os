@@ -239,7 +239,7 @@ export function FinanceOverviewScreen() {
       </ReadState>
       <Heading title="Needs you" count={needsYou.items.length} />
       {first ? (
-        <DecisionPreview item={first} count={needsYou.items.length} />
+        <DecisionPreview item={first} count={needsYou.items.length} height={136} meta={false} />
       ) : (
         <EmptyRegion>
           {needsYou.settled

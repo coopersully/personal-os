@@ -79,7 +79,7 @@ export function RecordRow({
                             : t.ink,
                     fontSize: 15,
                     fontWeight: "600",
-                    maxWidth: 112,
+                    maxWidth: 148,
                     textAlign: "right",
                     fontVariant: ["tabular-nums"],
                   }}

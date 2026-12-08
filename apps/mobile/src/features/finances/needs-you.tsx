@@ -4,11 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Icon } from "../../components/icons";
+import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
-import { Amount, dayWords, localToday, type MoneyDirection } from "./pieces";
+import { Amount, dayWords, localToday, type MoneyDirection, TransactionGlyph } from "./pieces";
 import { actionReviewTitle } from "./review-approvals";
 
 /** One thing in Finances that waits on the person, whatever kind of record it comes from. */
@@ -67,6 +67,8 @@ export function useNeedsYouBadge() {
 }
 
 export type Face = {
+  /** The glyph beside the title: a question mark while the category is what is being asked. */
+  icon: IconName;
   title: string;
   question: string;
   detail: string;
@@ -81,6 +83,7 @@ export function needsYouFace(item: NeedsYouItem, today: string): Face {
   if (item.kind === "category") {
     const { transaction, category } = item.decision;
     return {
+      icon: "categoryCircleHelp",
       title: transaction.merchant,
       question: `Is this ${categoryLabel(category)}?`,
       detail: `${transaction.accountName} · ${dayWords(transaction.date, today)}`,
@@ -95,6 +98,7 @@ export function needsYouFace(item: NeedsYouItem, today: string): Face {
   }
   const changes = item.review.changes.length;
   return {
+    icon: "agent",
     title: actionReviewTitle(item.review),
     question: "Approve this change?",
     detail: `${changes} ${changes === 1 ? "change" : "changes"} prepared by nohmi`,
@@ -106,40 +110,59 @@ export function needsYouFace(item: NeedsYouItem, today: string): Face {
 /** What a chat message says it is about when a decision rides along as its attachment. */
 export function needsYouAttachment(item: NeedsYouItem, today: string) {
   const face = needsYouFace(item, today);
+  const shown = { icon: face.icon, title: face.title, detail: face.question };
   return item.kind === "category"
     ? {
-        label: `${face.title} · ${face.question}`,
+        ...shown,
         caseId: item.decision.id,
         refs: [{ kind: "review_case" as const, id: item.decision.id }],
         preface: null,
       }
-    : { label: face.title, caseId: null, refs: [], preface: `About “${face.title}”:` };
+    : { ...shown, caseId: null, refs: [], preface: `About “${face.title}”:` };
 }
 
-export function FaceBody({ item, face, full }: { item: NeedsYouItem; face: Face; full: boolean }) {
+/**
+ * The top of every decision: what it is about, drawn the way that record is drawn elsewhere (a
+ * transaction looks like a transaction row), then the question in large type.
+ */
+export function FaceTop({ face, full }: { face: Face; full: boolean }) {
   const t = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
-        <Text
-          numberOfLines={full ? 2 : 1}
-          style={{ flex: 1, minWidth: 0, color: t.ink, fontSize: 17, fontWeight: "600" }}
-        >
-          {face.title}
-        </Text>
+    <>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+        <TransactionGlyph icon={face.icon} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            numberOfLines={full ? 2 : 1}
+            style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}
+          >
+            {face.title}
+          </Text>
+          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+            {face.detail}
+          </Text>
+        </View>
         {face.amount && (
           <Amount
             value={face.amount.value}
             currency={face.amount.currency}
             direction={face.amount.direction}
-            size={17}
+            size={16}
           />
         )}
       </View>
       <Text style={{ color: t.ink, fontSize: 22, lineHeight: 28, fontWeight: "700" }}>
         {face.question}
       </Text>
-      <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>{face.detail}</Text>
+    </>
+  );
+}
+
+export function FaceBody({ item, face, full }: { item: NeedsYouItem; face: Face; full: boolean }) {
+  const t = useTheme();
+  return (
+    <View style={{ gap: spacing.md }}>
+      <FaceTop face={face} full={full} />
       {item.kind === "approval" && (
         <View style={{ gap: 4 }}>
           <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
@@ -239,19 +262,21 @@ export function PreviewShell({
 
 /** A question about the accounts themselves, shown the way every other decision is. */
 export function QuestionPreview({
+  icon = "finances",
   title,
   question,
   detail,
-  height = 148,
+  height = 164,
   onPress,
 }: {
+  icon?: IconName;
   title: string;
   question: string;
   detail: string;
   height?: number;
   onPress: () => void;
 }) {
-  const t = useTheme();
+  const _t = useTheme();
   return (
     <PreviewShell
       label={`Needs you: ${title}. ${question}`}
@@ -260,13 +285,9 @@ export function QuestionPreview({
       onPress={onPress}
     >
       <Meta count={1} />
-      <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
-        {title}
-      </Text>
-      <Text style={{ color: t.ink, fontSize: 22, lineHeight: 28, fontWeight: "700" }}>
-        {question}
-      </Text>
-      <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>{detail}</Text>
+      <View style={{ gap: spacing.md }}>
+        <FaceTop face={{ icon, title, question, detail, yes: "", no: "" }} full={false} />
+      </View>
     </PreviewShell>
   );
 }
@@ -279,11 +300,14 @@ export function DecisionPreview({
   item,
   count,
   height = 164,
+  meta = true,
 }: {
   item: NeedsYouItem;
   /** How many things wait in all, this one included. */
   count: number;
   height?: number;
+  /** Left off under a heading that already says "Needs you". */
+  meta?: boolean;
 }) {
   const { timezone } = useFinance();
   const face = needsYouFace(item, localToday(timezone));
@@ -296,7 +320,7 @@ export function DecisionPreview({
         router.navigate({ pathname: "/finances/assistant", params: { decision: item.key } })
       }
     >
-      <Meta count={count} position={count > 1 ? 1 : undefined} />
+      {meta && <Meta count={count} position={count > 1 ? 1 : undefined} />}
       <FaceBody item={item} face={face} full={false} />
     </PreviewShell>
   );

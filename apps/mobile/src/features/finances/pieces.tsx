@@ -238,11 +238,14 @@ export function Heading({
   title,
   count,
   action,
+  actionLabel,
   onPress,
 }: {
   title: string;
   count?: number | undefined;
   action?: string | undefined;
+  /** Spoken name when the visible word alone is too short, such as "Add goal". */
+  actionLabel?: string | undefined;
   onPress?: (() => void) | undefined;
 }) {
   const t = useTheme();
@@ -274,7 +277,12 @@ export function Heading({
       )}
       <View style={{ flex: 1 }} />
       {!!action && !!onPress && (
-        <Pressable accessibilityRole="button" onPress={onPress} hitSlop={10}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          onPress={onPress}
+          hitSlop={10}
+        >
           <Text style={{ color: t.secondary, fontSize: 15 }}>{action}</Text>
         </Pressable>
       )}

@@ -72,8 +72,9 @@ multiple choice) all become the first kind.
 
 ### The decision card
 
-Every Decide card uses the same card as Finances decisions (Cooper, December 8), so a decision
-looks and works the same everywhere in nohmi:
+Every Decide card is the shared decision card in [shared.md](../shared.md#decision-card) (Cooper,
+December 8): glint border in the owning workspace's color, Yes in that color, every answer a toast
+with Undo, swipe on iPhone and Y / N / J / K / Escape on the Mac. What rituals add:
 
 - The card docks at the bottom of the screen, above an "Ask about this…" field.
 - It shows the item (icon, title, one line of context such as "Due Wed · found in Mail"), the
@@ -112,7 +113,8 @@ one-tap extras you can add.
 - **It is offered, never imposed, and it looks special.** A due ritual is not one more row in
   "Needs you". It gets its own card at the top of Today, above Needs you, on the simplified sky:
   owner ("Ritual · Tasks"), name, one line of what's ready ("Your agent lined up 4 tasks with free
-  times this week. About 2 minutes."), streak, and Start. The owning workspace shows the same card.
+  times this week. About 2 minutes."), streak, Skip and Start (the shared
+  [ritual card](../shared.md#ritual-card)). The owning workspace shows the same card.
   Rituals due later sit in "Coming up". Nothing opens by itself or covers the screen.
 - **Nothing breaks if you ignore it.** When the window ends, the ritual quietly ends as "not done".
   No notification follows up, nothing counts misses, and the next one replaces it. Old rituals
@@ -235,8 +237,10 @@ it on all of them.
 
 - **Due:** one dot on the menu bar item and a "Morning check-in" row at the top of its dropdown.
   No floating window by default.
-- **In the app:** the same resting card on Today. Opening it shows all steps as one short list,
-  keyboard first: Return confirms a suggestion, Tab moves on, Escape closes and keeps answers.
+- **In the app:** the same ritual card on Today and in the owning workspace's sidebar page.
+  Opening it shows the steps in the desktop redesign's layout ([../desktop/](../desktop/)),
+  keyboard first: Return confirms a suggestion, Y and N answer a decision, J and K move through
+  the stack, Escape closes and keeps answers.
 - **The floating card from PR 509** (a small card in the lower-right corner of the screen) becomes
   an opt-in setting, "Show due rituals on the desktop", off by default. The desktop app redo may
   change this further; this spec only asks that rituals don't need it.

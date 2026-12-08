@@ -52,6 +52,11 @@ not proof of visible delivery or audible sound. Keep diagnostic next steps in th
 Errors reach Sonner, including validation, local load, autosave, and native failures; deduplicate
 unchanged polling failures. Background autosave success stays silent.
 
+In Expo the shared toaster shows one toast at a time, so a newer outcome replaces the last instead
+of stacking. A short title and its action share one line; a description wraps to the full width
+below. An Undo continues in the toast that offered it (loading, then the undo's result) and drops
+the spent Undo button, so one action and its reversal stay one toast.
+
 Routine native pull-to-refresh is Cooper's explicit exception: retain the native refreshing
 spinner, stay silent on success, and announce a failure once through Sonner. Do not add a loading
 or success toast for that gesture. When several reads belong to one refresh, keep error feedback

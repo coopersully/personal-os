@@ -212,7 +212,7 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
           onClick: () => {
             if (used) return;
             used = true;
-            void undo(result.find);
+            void undo(result.find, id);
           },
         },
       });
@@ -231,8 +231,9 @@ export function MailAccountsStep({ common, next }: { common: Common; next: () =>
     }
   }
 
-  async function undo(find: FinanceMailAccountFind) {
-    const id = toast.loading("Undoing…");
+  async function undo(find: FinanceMailAccountFind, toastId: string | number) {
+    // The undo continues in the toast that offered it, so one action stays one toast.
+    const id = toast.loading("Undoing…", { id: toastId, action: undefined });
     try {
       await api.answerFinanceMailAccount(find.id, { revision: find.revision, answer: null });
       toast.success(`${mailFindName(find)} is back on the list`, { id });

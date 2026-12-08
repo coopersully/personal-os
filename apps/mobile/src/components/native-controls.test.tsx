@@ -493,14 +493,21 @@ it("selects filled icons when available and keeps unsupported glyphs as outlines
   expect(screen.getByRole("img")).toHaveAttribute("src", expect.stringContaining("Trash.png"));
   expect(screen.getByRole("img")).toHaveAttribute("data-tint", "red");
 });
-it("hosts stacked high-contrast feedback only on the active screen layer", () => {
+it("hosts one compact high-contrast toast only on the active screen layer", () => {
   const { rerender } = render(<AppToaster />);
   expect(h.toaster).toMatchObject({
-    enableStacking: true,
-    visibleToasts: 3,
+    visibleToasts: 1,
     fullWindowOverlay: true,
     closeButton: true,
     theme: "dark",
+  });
+  expect(h.toaster).not.toHaveProperty("enableStacking");
+  // A short title and its Undo share one line; a description wraps to its own.
+  expect(h.toaster).toMatchObject({
+    toastOptions: {
+      textContainerStyle: { flexDirection: "row", flexWrap: "wrap" },
+      descriptionStyle: { width: "100%" },
+    },
   });
   h.path = "/task-editor";
   rerender(<AppToaster />);

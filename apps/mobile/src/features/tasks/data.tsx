@@ -146,7 +146,8 @@ export function useTaskAction() {
             onClick: () => {
               if (used) return;
               used = true;
-              const undoId = toast.loading("Undoing…");
+              // The undo continues in the toast that offered it, so one action stays one toast.
+              const undoId = toast.loading("Undoing…", { id, action: undefined });
               void undo(value)
                 .then(() => toast.success("Action undone", { id: undoId }))
                 .catch((error: unknown) => toast.error(errorMessage(error), { id: undoId }))

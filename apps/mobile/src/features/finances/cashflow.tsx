@@ -16,6 +16,7 @@ import {
   shiftDate,
 } from "./cashflow-rules";
 import { useFinance, useUpcoming } from "./data";
+import { FinanceForecast, FinanceIncomePatterns } from "./forecast";
 import { localToday } from "./mutations";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
 import { dayWords, EmptyRegion, TransactionGlyph } from "./pieces";
@@ -53,6 +54,7 @@ export function FinanceCashflow() {
       .sort((a, b) => a.localDate.localeCompare(b.localDate)) ?? [];
   return (
     <>
+      <FinanceForecast />
       <ReadState query={query}>
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
         <Section title="Next 30 days">
@@ -114,6 +116,7 @@ export function FinanceCashflow() {
           <FinanceRow centered title="Scenarios" icon="views" onPress={() => page("scenarios")} />
         </Card>
       </Section>
+      <FinanceIncomePatterns />
     </>
   );
 }

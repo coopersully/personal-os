@@ -57,6 +57,10 @@ const h = vi.hoisted(() => ({
     confirmFinanceRecurringSchedule: vi.fn(),
     manageFinanceOccurrenceMatch: vi.fn(),
     compareFinanceScenarios: vi.fn(),
+    getFinanceForecast: vi.fn(),
+    listFinanceIncomeStreams: vi.fn(),
+    updateFinanceIncomeStream: vi.fn(),
+    refreshFinanceInsights: vi.fn(),
   },
 }));
 vi.mock("react-native", () => {
@@ -390,6 +394,8 @@ beforeEach(() => {
     coverage: { truncated: false, transactionLimit: 1000 },
   });
   h.api.getFinanceCategories.mockResolvedValue([{ id: "cat-1", name: "Groceries" }]);
+  h.api.getFinanceForecast.mockResolvedValue(forecast);
+  h.api.listFinanceIncomeStreams.mockResolvedValue([stream("needs_review"), paycheck]);
 });
 afterEach(cleanup);
 
@@ -1939,4 +1945,106 @@ it("does not reuse an unanswered change's key once the item has changed", async 
   expect(calls[1].idempotencyKey).toBe(calls[0].idempotencyKey);
   expect(calls[3].idempotencyKey).not.toBe(calls[0].idempotencyKey);
   expect(calls[3]).not.toHaveProperty("revision");
+});
+
+// The forecast and the paychecks nohmi found, at the top and foot of Cash flow
+
+const forecast = {
+  asOf: "2026-12-08T12:00:00Z",
+  lowestProjectedBalance: -120.5,
+  lowestProjectedDate: "2026-12-20",
+  projectedBalanceAtNextPayday: 410,
+  safeToSpend: 640.25,
+  upcomingIncome: 4125,
+  upcomingObligations: 2900,
+  spendingAssumptions: ["Joint checking is money to spend."],
+};
+function stream(status: "active" | "needs_review" | "paused", id = "is-1") {
+  return {
+    id,
+    accountId: null,
+    cadence: "biweekly",
+    confidence: 0.62,
+    displayName: "Side gig",
+    expectedAmount: 300,
+    lastObservedDate: "2026-11-28",
+    nextExpectedDate: "2026-12-12",
+    payer: "Side gig",
+    source: "inferred",
+    status,
+  };
+}
+const paycheck = { ...stream("active", "is-2"), displayName: "Harbor Arts payroll", confidence: 1 };
+
+it("shows what is safe to spend, the lowest expected balance and what it assumes", async () => {
+  mount(<FinanceCashflow />);
+  expect(await screen.findByText("$640.25")).toBeTruthy();
+  expect(screen.getByText("$4,125.00 coming in · $2,900.00 going out")).toBeTruthy();
+  expect(screen.getByText("Lowest expected balance")).toBeTruthy();
+  expect(screen.getByText("-$120.50")).toBeTruthy();
+  expect(screen.getByText("Assumes Joint checking is money to spend.")).toBeTruthy();
+});
+
+it("confirms a found paycheck with no Undo, since it cannot go back to unconfirmed", async () => {
+  h.api.updateFinanceIncomeStream.mockResolvedValue(stream("active"));
+  mount(<FinanceCashflow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm Side gig" }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Paycheck confirmed", { id: "feedback" }),
+  );
+  expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledWith("is-1", { status: "active" });
+});
+
+it("pauses a paycheck and undoes it once from the same toast", async () => {
+  h.api.updateFinanceIncomeStream.mockResolvedValue(stream("paused", "is-2"));
+  mount(<FinanceCashflow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Pause Harbor Arts payroll" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  const [title, options] = h.success.mock.calls[0] as [
+    string,
+    { duration: number; action: { onClick: () => void } },
+  ];
+  expect(title).toBe("Paycheck paused");
+  expect(options.duration).toBe(10_000);
+  h.api.updateFinanceIncomeStream.mockResolvedValue(stream("active", "is-2"));
+  options.action.onClick();
+  options.action.onClick();
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Undone", { id: "feedback" }));
+  expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledTimes(2);
+  expect(h.api.updateFinanceIncomeStream).toHaveBeenLastCalledWith("is-2", { status: "active" });
+});
+
+it("says a paycheck change waits for approval instead of calling it done", async () => {
+  h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "pending_review", review: {} });
+  mount(<FinanceCashflow />);
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm Side gig" }));
+  await waitFor(() =>
+    expect(h.info).toHaveBeenCalledWith(
+      "Not changed yet. nohmi needs your approval first; it waits in Needs you.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+});
+
+it("refreshes patterns through one toast and reports a refusal", async () => {
+  h.api.refreshFinanceInsights.mockResolvedValueOnce({ refreshed: true });
+  mount(<FinanceCashflow />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Look for income and bill patterns again" }),
+  );
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Patterns refreshed", { id: "feedback" }),
+  );
+  h.api.refreshFinanceInsights.mockRejectedValueOnce(
+    new ApiClientError({ code: "rate_limited", message: "Try again later.", status: 429 }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Look for income and bill patterns again" }),
+  );
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t refresh patterns. Try again later.", {
+      id: "feedback",
+    }),
+  );
 });

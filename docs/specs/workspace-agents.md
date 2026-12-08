@@ -1,6 +1,8 @@
 # Workspace agents and the coordinator
 
-- Status: Proposed plan, December 8, 2026. Decisions marked **Open** wait on Cooper.
+**Draft**
+
+- Written December 8, 2026. The open decisions at the end wait on Cooper.
 - Scope: one hourly upkeep agent for each of Mail, Tasks, Finances and Calendar, plus a
   coordinator agent set up during onboarding and shown on Today.
 - Builds on: the December 4 per-workspace channel decision in
@@ -134,3 +136,7 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
 4. **Coordinator setup.** Added at Today setup step (d), not in first-run app onboarding.
    Recommended: yes.
 5. **Calendar starts at Suggest.** Calendar changes reach other people. Recommended: yes.
+
+## Tracking
+
+No issues yet. Slices are split into GitHub Issues once the open decisions are answered.

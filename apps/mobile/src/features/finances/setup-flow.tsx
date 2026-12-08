@@ -41,6 +41,7 @@ import {
 } from "./setup-budget";
 import { FinanceSetupFinished, type FinishedSummary } from "./setup-finished";
 import { MailAccountsStep } from "./setup-mail-accounts";
+import { leaveFinanceSetup as leave } from "./setup-navigation";
 import {
   Chips,
   Choice,
@@ -105,11 +106,6 @@ const cadenceCopy: Record<string, string> = {
   yearly: "every year",
   irregular: "on no fixed schedule",
 };
-
-function leave() {
-  if (router.canGoBack()) router.back();
-  else router.replace("/finances");
-}
 
 const money = (cents: number | null, currency: string | null) =>
   cents === null ? "Can’t tell yet" : formatMoney(cents / 100, currency);

@@ -134,6 +134,7 @@ vi.mock("../auth/context", () => ({
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
   router: h,
+  usePreventRemove: () => () => {},
   useFocusEffect: () => undefined,
   Stack: { Screen: () => null },
 }));
@@ -366,7 +367,12 @@ it("opens the supported onboarding review when the server lacks the draft endpoi
   h.api.getFinanceOnboarding.mockResolvedValue(saved);
   mount();
   await screen.findByText("Review your setup");
-  expect(screen.getByRole("button", { name: "Save review" })).toBeTruthy();
+  press("Finish later");
+  expect(h.back).toHaveBeenCalledOnce();
+  expect(h.api.completeFinanceOnboarding).not.toHaveBeenCalled();
+  h.canGoBack.mockReturnValueOnce(false);
+  press("Later");
+  expect(h.replace).toHaveBeenCalledWith("/finances");
   expect(h.api.getFinanceMailAccounts).not.toHaveBeenCalled();
   press("Finish setup");
   await screen.findByText("Setup is complete. Your workspace remains available.");

@@ -11,11 +11,14 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, Group, SectionNote, ToggleRow } from "../../components/forms/form-rows";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, type useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
-import { Card, Copy, FinanceRow, FinanceScreen, Section } from "./ui";
+import { leaveFinanceSetup } from "./setup-navigation";
+import { Page } from "./setup-pieces";
+import { Card, Copy, FinanceRow, Section } from "./ui";
 
 const blockerCopy: Record<FinanceOnboardingBlocker, string> = {
   source_required: "Add an account or import records to continue.",
@@ -72,6 +75,7 @@ export function SetupReview({
     choice !== snapshot.automationChoice ||
     snapshot.questions.some((question) => answers[question.questionId] !== question.disposition);
   const locked = pending || complete;
+  useDirtyDismiss(dirty, pending);
 
   function adopt(next: FinanceOnboardingSnapshot) {
     setSnapshot(next);
@@ -188,7 +192,19 @@ export function SetupReview({
   }
 
   return (
-    <FinanceScreen title="Review your setup">
+    <Page
+      title="Review your setup"
+      step={0}
+      back={leaveFinanceSetup}
+      backLabel={complete ? "Back" : "Later"}
+      secondary={complete ? () => void reload() : leaveFinanceSetup}
+      secondaryLabel={complete ? "Reload review" : "Finish later"}
+      next={complete ? leaveFinanceSetup : () => void write(dirty ? "save" : "complete")}
+      nextLabel={complete ? "Done" : dirty ? "Save review" : "Finish setup"}
+      disabled={
+        pending || (!complete && (mustReload || (dirty ? !choice : !readiness.canComplete)))
+      }
+    >
       <SettingsAccentProvider workspace="finances">
         <Copy secondary>
           Use your saved financial context, including anything you do not know yet.
@@ -273,28 +289,24 @@ export function SetupReview({
                 {blockerCopy[blocker]}
               </Copy>
             ))}
+          </>
+        )}
+        {!complete && (
+          <>
+            <Copy secondary>
+              Reload this review to use the latest saved values. Reloading replaces any unsaved
+              review choices.
+            </Copy>
             <Actions inset={false}>
               <Action
-                label="Save review"
-                disabled={locked || mustReload || !choice || !dirty}
-                onPress={() => void write("save")}
-              />
-              <Action
-                label="Finish setup"
-                disabled={locked || mustReload || dirty || !readiness.canComplete}
-                onPress={() => void write("complete")}
+                label="Reload setup review"
+                disabled={pending}
+                onPress={() => void reload()}
               />
             </Actions>
           </>
         )}
-        <Copy secondary>
-          Reload this review to use the latest saved values. Reloading replaces any unsaved review
-          choices.
-        </Copy>
-        <Actions inset={false}>
-          <Action label="Reload setup review" disabled={pending} onPress={() => void reload()} />
-        </Actions>
       </SettingsAccentProvider>
-    </FinanceScreen>
+    </Page>
   );
 }

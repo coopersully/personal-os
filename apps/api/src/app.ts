@@ -77,6 +77,7 @@ import { createFinanceConversationEvidenceService } from "./finance/conversation
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceGlanceService } from "./finance/glance-service.js";
 import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
@@ -149,6 +150,7 @@ import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
+import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
@@ -1888,6 +1890,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         principal: context.get("principal"),
         requestId: context.get("requestId"),
       }),
+  });
+  registerFinanceGlanceRoutes({
+    app,
+    glance: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
   });
   registerFinanceSetupMailAccountRoutes({
     app,

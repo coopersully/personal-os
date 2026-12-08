@@ -1,6 +1,6 @@
 {
-  "id": "c0857bd0-80e4-480c-967f-bf3b4af2586e",
-  "prevId": "daae4407-415f-4bad-94b6-41417d7ae56c",
+  "id": "225b687d-6267-4717-bcf1-0f5490eb850a",
+  "prevId": "d6112232-cb40-4c0c-af6a-2eb60a6eddd9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11694,6 +11694,66 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.finance_glance_verdicts": {
+      "name": "finance_glance_verdicts",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_state": {
+          "name": "previous_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_glance_verdicts_user_id_users_id_fk": {
+          "name": "finance_glance_verdicts_user_id_users_id_fk",
+          "tableFrom": "finance_glance_verdicts",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_glance_verdicts_state_check": {
+          "name": "finance_glance_verdicts_state_check",
+          "value": "\"finance_glance_verdicts\".\"state\" IN ('okay', 'heads_up', 'cant_tell', 'not_set_up')"
+        },
+        "finance_glance_verdicts_previous_state_check": {
+          "name": "finance_glance_verdicts_previous_state_check",
+          "value": "\"finance_glance_verdicts\".\"previous_state\" IS NULL OR (\"finance_glance_verdicts\".\"previous_state\" IN ('okay', 'heads_up', 'cant_tell', 'not_set_up') AND \"finance_glance_verdicts\".\"previous_state\" <> \"finance_glance_verdicts\".\"state\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.finance_goals": {
       "name": "finance_goals",
       "schema": "",
@@ -20531,6 +20591,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "finance_glance_category_ids": {
+          "name": "finance_glance_category_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "finance_transaction_view": {
           "name": "finance_transaction_view",
           "type": "text",
@@ -20717,6 +20783,10 @@
         "finances_check_in_day_check": {
           "name": "finances_check_in_day_check",
           "value": "\"finances_workspace_settings\".\"finance_check_in_day\" IN ('sunday','monday','tuesday','wednesday','thursday','friday','saturday')"
+        },
+        "finances_glance_category_ids_check": {
+          "name": "finances_glance_category_ids_check",
+          "value": "\"finances_workspace_settings\".\"finance_glance_category_ids\" IS NULL OR cardinality(\"finances_workspace_settings\".\"finance_glance_category_ids\") <= 4"
         }
       },
       "isRLSEnabled": false
@@ -34285,26 +34355,9 @@
       "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "waitlist_entries_phone_unique": {
-          "name": "waitlist_entries_phone_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "phone"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "waitlist_phone_e164": {
-          "name": "waitlist_phone_e164",
-          "value": "\"waitlist_entries\".\"phone\" ~ '^[+][1-9][0-9]{1,14}$'"
-        },
-        "waitlist_email_normalized": {
-          "name": "waitlist_email_normalized",
-          "value": "\"waitlist_entries\".\"email\" = lower(btrim(\"waitlist_entries\".\"email\"))"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

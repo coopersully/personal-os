@@ -15,6 +15,7 @@ import {
 /** Mail's entry on the shared workspace agent host. Mail owns only these values. */
 export const mailAgentHostConfig: WorkspaceAgentHostConfig = {
   key: "mail",
+  workspace: "mail",
   scopes: managedMailHostScopes,
   noun: "Mail",
   label: "Mail agent",

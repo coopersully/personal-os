@@ -48,6 +48,7 @@ import { createCalendarService } from "./calendar-service.js";
 import { createCalendarStewardshipService } from "./calendar-stewardship-service.js";
 import { officialAgentSkill } from "./config.js";
 import { createConnectorService } from "./connector-service.js";
+import { createCoordinatorHostService } from "./coordinator-host-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
 import { createDesktopActivityService } from "./desktop-activity-service.js";
 import { createDesktopReleaseService } from "./desktop-release-service.js";
@@ -135,6 +136,7 @@ import { registerAgentAccountRoutes } from "./routes/agent-accounts.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAutomationHostRoutes } from "./routes/automation-hosts.js";
 import { registerCalendarRoutes } from "./routes/calendar.js";
+import { registerCoordinatorHostRoutes } from "./routes/coordinator-hosts.js";
 import { registerDecisionDeferrals } from "./routes/decision-deferrals.js";
 import { registerFinanceActivityRoutes } from "./routes/finance-activity.js";
 import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
@@ -688,6 +690,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const goalService = createGoalsService({ db: dependencies.db, now });
   const maintenance = createWorkspaceMaintenanceService({ db: dependencies.db, now });
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
+  const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
     refreshManagedMail: mail.managed.state,
@@ -1749,6 +1752,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerMailRoutes({ app, db: dependencies.db, mail, mutationContext });
   registerManagedMailHostRoutes(app, managedMailHosts);
+  registerCoordinatorHostRoutes(app, coordinatorHosts);
   registerMailStewardshipRoutes({
     app,
     db: dependencies.db,

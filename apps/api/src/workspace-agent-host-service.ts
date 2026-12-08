@@ -15,6 +15,7 @@ import {
   nextScheduledAutomationHostSlot,
   type RegisterWorkspaceAgentHostInput,
   type SpecialistWorkspace,
+  type WorkspaceAgentKey,
 } from "@personal-os/domain";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -30,8 +31,13 @@ import {
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 /** What differs between workspace agents. Everything else about hosting them is shared. */
 export type WorkspaceAgentHostConfig = {
-  /** Registry key; also the maintenance domain and the chat channel. */
-  key: SpecialistWorkspace;
+  /** Registry key (see workspace-agents.ts). */
+  key: WorkspaceAgentKey;
+  /**
+   * The workspace whose channel and maintenance runs this agent owns. Null for the coordinator:
+   * its chat is the main Agent Chat and it runs no workspace maintenance.
+   */
+  workspace: SpecialistWorkspace | null;
   /** Exact scope set that identifies this agent's host (see workspace-agents.ts). */
   scopes: readonly AccessScope[];
   /** Person-facing workspace noun used in messages, such as "Mail". */
@@ -63,6 +69,11 @@ export function createWorkspaceAgentHostService(
   const agentSchedules = sql`${automationHostSchedules.schedule}->'effectiveScopes' = ${JSON.stringify(config.scopes)}::jsonb`;
   // This signal only shortens an existing host wait. PostgreSQL remains authoritative.
   const chatArrivals = new EventEmitter();
+  function ownWorkspace(): SpecialistWorkspace {
+    if (!config.workspace)
+      throw new AppError("not_found", `The ${config.noun} agent has no workspace channel.`);
+    return config.workspace;
+  }
   function liveGrant(at: Date) {
     return sql<boolean>`EXISTS (${db
       .select({ id: accessTokens.id })
@@ -144,6 +155,7 @@ export function createWorkspaceAgentHostService(
     scheduleId: string,
     reason: "owner_cancelled" | "host_unavailable",
   ) {
+    if (!config.workspace) return null;
     const [open] = await tx
       .select({
         id: workspaceMaintenanceRuns.id,
@@ -153,7 +165,7 @@ export function createWorkspaceAgentHostService(
       .where(
         and(
           eq(workspaceMaintenanceRuns.userId, principal.userId),
-          eq(workspaceMaintenanceRuns.domain, config.key),
+          eq(workspaceMaintenanceRuns.domain, ownWorkspace()),
           eq(workspaceMaintenanceRuns.automationScheduleId, scheduleId),
           inArray(workspaceMaintenanceRuns.status, [...openMaintenanceStatuses]),
         ),
@@ -194,6 +206,7 @@ export function createWorkspaceAgentHostService(
     return open.id;
   }
   async function retireOrphan(tx: Tx, principal: Principal, newScheduleId: string) {
+    if (!config.workspace) return;
     const [old] = await tx
       .select({
         id: automationHostSchedules.id,
@@ -212,7 +225,7 @@ export function createWorkspaceAgentHostService(
       .where(
         and(
           eq(workspaceMaintenanceRuns.userId, principal.userId),
-          eq(workspaceMaintenanceRuns.domain, config.key),
+          eq(workspaceMaintenanceRuns.domain, ownWorkspace()),
           inArray(workspaceMaintenanceRuns.status, [...openMaintenanceStatuses]),
         ),
       );
@@ -242,7 +255,7 @@ export function createWorkspaceAgentHostService(
   return {
     chatHistory(userId: string, before?: string) {
       return db.transaction(async (tx) => {
-        const history = await workspaceChat(tx, userId, config.key).history(before);
+        const history = await workspaceChat(tx, userId, ownWorkspace()).history(before);
         const [active] = await tx
           .select({ id: automationHostSchedules.id })
           .from(automationHostSchedules)
@@ -260,7 +273,7 @@ export function createWorkspaceAgentHostService(
     },
     async sendChat(userId: string, id: string, text: string) {
       const receipt = await db.transaction(async (tx) => {
-        const result = await workspaceChat(tx, userId, config.key).send(id, text);
+        const result = await workspaceChat(tx, userId, ownWorkspace()).send(id, text);
         if (result.created) await config.onChatSent?.(tx, userId, text);
         return result;
       });
@@ -277,7 +290,7 @@ export function createWorkspaceAgentHostService(
       const read = (answer?: { deliveryId: string; messageId: string; text: string }) =>
         db.transaction(async (tx) => {
           await boundHost(tx, principal, host, now());
-          const chat = workspaceChat(tx, principal.userId, config.key);
+          const chat = workspaceChat(tx, principal.userId, ownWorkspace());
           if (answer) {
             await chat.reply(
               host.scheduleId,
@@ -506,7 +519,7 @@ export function createWorkspaceAgentHostService(
               and(
                 eq(workspaceMaintenanceRuns.userId, principal.userId),
                 eq(workspaceMaintenanceRuns.id, host.runId),
-                eq(workspaceMaintenanceRuns.domain, config.key),
+                eq(workspaceMaintenanceRuns.domain, ownWorkspace()),
                 eq(workspaceMaintenanceRuns.automationScheduleId, row.id),
                 eq(
                   workspaceMaintenanceRuns.authorizationConnectionId,
@@ -524,7 +537,7 @@ export function createWorkspaceAgentHostService(
           return workspace.getOwnedRun(principal.userId, record.id);
         }
         await retireOrphan(tx, principal, row.id);
-        return workspace.createOrResume(principal.userId, config.key, scope, rulebookVersion, {
+        return workspace.createOrResume(principal.userId, ownWorkspace(), scope, rulebookVersion, {
           automationScheduleId: row.id,
           authorizationConnectionId: row.authorizationConnectionId,
         });

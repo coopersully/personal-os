@@ -493,6 +493,8 @@ export const personalOsToolCatalog = {
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
   process_mail_chat: write("mail", ["mail:read", "mail:write"]),
   load_mail_host_instructions: write("mail", ["mail:read", "mail:write"]),
+  register_workspace_agent: write("today", ["today:read", "today:publish"]),
+  load_workspace_instructions: write("today", ["today:read", "today:publish"]),
   publish_mail_inbox_status: write("mail", ["mail:read", "mail:write"], {
     policy: "approved_rule",
     idempotent: true,

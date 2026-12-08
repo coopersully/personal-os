@@ -1,8 +1,8 @@
 # Workspace agents and the coordinator
 
-**Draft**
+**Approved**
 
-- Written December 8, 2026. The open decisions at the end wait on Cooper.
+- Written December 8, 2026. Cooper answered every decision the same day.
 - Scope: one hourly upkeep agent for each of Mail, Tasks, Finances and Calendar, plus a
   coordinator agent set up during onboarding and shown on Today.
 - Builds on: the December 4 per-workspace channel decision in
@@ -35,10 +35,10 @@ twice, every kind of thing has exactly one owner, decided by **where the result 
 | Something to answer, file or archive | Mail | "Reply to Sam about the lease" stays a Mail decision, not a task |
 | Something to do with no fixed time | Tasks | "Renew passport" becomes a task card |
 | A deadline | Tasks, as a due date | "Form due Friday" becomes a task due Friday |
-| Something at a fixed time | Calendar | Invite, flight, dinner booking, "call at 3 on Tuesday" |
+| Something at a time that was agreed or given | Calendar | Invite, flight, dinner booking, "call at 3 on Tuesday". Calendar never picks the time itself. |
 | Money: a bill, receipt, charge or missing account | Finances | Card statement, Venmo request, new subscription |
 | A clash in time: two events, an event over a task's slot, a Mail date against the calendar | Calendar | "Dentist overlaps your 2:00 call" |
-| Which tasks get time this week | Tasks picks what, Calendar picks when | Sunday plan |
+| Which tasks get time this week | Tasks picks what, Calendar picks when, coordinator may refine | Sunday plan |
 | Ranking across workspaces, and anything that fits no owner | Coordinator | Today's order, "your flight moved and your 9:00 task is now impossible" |
 
 Rules that keep it clean:
@@ -164,11 +164,12 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
 3. **Coordinator is the main chat. Decided December 8: yes.** Workspace channels are separate
    places.
 4. **Coordinator setup. Decided December 8:** first-run onboarding, before any workspace agent.
-5. **Calendar adds events from Mail by itself.** It adds them to the person's own calendar with
-   Undo, and asks before anything that reaches other people (replying to an invite, moving a
-   shared event). Recommended: yes.
-6. **Sunday plan.** Tasks picks which tasks, Calendar picks the slots. Today PR 473 does both in
-   Tasks. Recommended: split it this way.
+5. **Calendar and times from Mail. Decided December 8.** Calendar adds an event by itself only
+   when Mail shows a time that was agreed or given (an invite, a booking, "see you at 3 on
+   Tuesday"), with Undo. It never picks a time on its own, and it asks before anything that
+   reaches other people, such as answering an invite.
+6. **Sunday plan. Decided December 8.** Tasks picks which tasks, Calendar picks the slots, and the
+   coordinator may refine the combined plan before it reaches the person.
 
 ## Tracking
 

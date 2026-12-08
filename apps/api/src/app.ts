@@ -1134,8 +1134,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     const invite = await auth.invitationDetails(inviteCode);
     if (!invite.waitlist)
       throw new AppError("forbidden", "A current waitlist invitation is required.");
-    if (!authRateLimiter.check(`invite-phone:${inviteCode}`).allowed)
-      throw new AppError("rate_limited", "Try again shortly.");
     context.header("Cache-Control", "no-store");
     return context.json({ challenge: await invitePhone.start(inviteCode, phone) });
   });

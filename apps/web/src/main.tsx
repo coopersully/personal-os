@@ -35,8 +35,13 @@ async function start(container: HTMLElement) {
     isLandingRequest(window.location, isDesktopShell()) &&
     (await probeSession(import.meta.env.VITE_API_BASE_URL || window.location.origin)) === "absent"
   ) {
-    const { mountLanding } = await import("./features/public-site/landing-entry.js");
-    mountLanding(container);
+    const reveal = startLandingIntro();
+    const ready = import("./features/public-site/landing-entry.js").then(({ mountLanding }) => {
+      mountLanding(container);
+      return heroReady(container);
+    });
+    void reveal?.(ready).catch(() => {});
+    await ready;
     return;
   }
   const { mountApp } = await import("./app-entry.js");
@@ -47,13 +52,7 @@ async function start(container: HTMLElement) {
 // screen while the application chunk loads.
 if (isDesktopShell()) root.replaceChildren();
 
-const boot = start(root);
-if (isLandingRequest(window.location, isDesktopShell())) {
-  const reveal = startLandingIntro();
-  void reveal?.(boot.then(() => heroReady(root))).catch(() => {});
-}
-
-boot.catch((error: unknown) => {
+start(root).catch((error: unknown) => {
   // A chunk can fail to load after a deploy or on a poor connection. Say so and offer a reload.
   console.error("nohmi could not start.", error);
   const message = document.createElement("p");

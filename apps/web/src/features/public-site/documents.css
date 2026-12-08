@@ -1274,21 +1274,6 @@
   font-size: 0.875rem;
   line-height: 1.4;
 }
-.premiere-records details {
-  border-bottom: 1px solid var(--border);
-  padding-block: 0.5rem;
-}
-.premiere-records summary {
-  cursor: pointer;
-  font-weight: 500;
-}
-.premiere-records summary span {
-  float: right;
-}
-.premiere-records details p {
-  padding: 0.5rem 0;
-  color: var(--muted-foreground);
-}
 .premiere-records > * + *,
 .premiere-records form > * + * {
   margin-top: 0.5rem;

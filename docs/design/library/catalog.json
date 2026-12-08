@@ -1255,15 +1255,15 @@
   {
     "id": "workspace-mail-stewardship",
     "workspace": "mail",
-    "name": "Thread stewardship",
-    "definition": "Makes a thread’s disposition and follow-up explicit.",
-    "how": "Keep the disposition beside the thread. Show the obligation and expose its source before someone accepts a follow-up.",
-    "useWhen": "A conversation leaves a decision or commitment unresolved.",
-    "chooseInstead": "Use the task workspace for delivery once the commitment has been captured.",
+    "name": "Mail stewardship review",
+    "definition": "Summarizes a published review of the inbox.",
+    "how": "Keep the evidence cutoff, review scope and open question count together.",
+    "useWhen": "Someone needs to see what a mail review covered and when it was published.",
+    "chooseInstead": "Use the thread reader to inspect the messages behind one decision.",
     "sources": [
       {
         "path": "apps/web/src/features/mail/stewardship-page.tsx",
-        "label": "MailStewardshipPage"
+        "label": "MailStewardshipReview"
       }
     ],
     "storyFile": "docs/design/library/stories/mail.stories.jsx",
@@ -1322,7 +1322,7 @@
     "definition": "Sets standing preferences for mail handling.",
     "how": "Identify the scope of each preference. Put a one-thread exception on the thread itself.",
     "useWhen": "Setting an ongoing instruction for how mail should be handled.",
-    "chooseInstead": "Use thread stewardship to resolve one conversation.",
+    "chooseInstead": "Use the thread reader to inspect one conversation.",
     "sources": [
       {
         "path": "apps/web/src/features/mail/profile-preference-fields.tsx",

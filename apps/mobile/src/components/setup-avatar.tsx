@@ -6,11 +6,11 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import orb from "../../assets/welcome-orb.png";
+import mark from "../../assets/icon.png";
 
 const Position = createContext<SharedValue<number> | null>(null);
 
-/** Keep the orb's position when navigation replaces a setup page. */
+/** Keep the mark’s position when navigation replaces a setup page. */
 export function SetupAvatarMotion({ children }: PropsWithChildren) {
   const position = useSharedValue(0);
   return <Position.Provider value={position}>{children}</Position.Provider>;
@@ -33,8 +33,7 @@ export function SetupAvatar({ step }: { step: number }) {
       style={styles.slot}
     >
       <Animated.View style={[styles.art, movement]}>
-        <View style={styles.glow} />
-        <Image accessible={false} source={orb} style={styles.art} />
+        <Image accessible={false} source={mark} style={styles.mark} />
       </Animated.View>
     </View>
   );
@@ -43,12 +42,5 @@ export function SetupAvatar({ step }: { step: number }) {
 const styles = StyleSheet.create({
   slot: { width: 84, height: 64, alignItems: "center", justifyContent: "center" },
   art: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
-  glow: {
-    position: "absolute",
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "#e4f5ff",
-    boxShadow: "0 0 10px 5px rgba(242, 250, 255, 0.85)",
-  },
+  mark: { width: 52, height: 52, borderRadius: 12 },
 });

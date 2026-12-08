@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { Animated } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import orb from "../../../assets/welcome-orb.png";
+import mark from "../../../assets/icon.png";
 
 export function MailRefreshMark() {
   const reduced = useReducedMotion();
@@ -26,8 +26,15 @@ export function MailRefreshMark() {
   return (
     <Animated.Image
       accessible={false}
-      source={orb}
-      style={{ width: 32, height: 32, alignSelf: "center", marginVertical: 4, opacity }}
+      source={mark}
+      style={{
+        width: 32,
+        height: 32,
+        borderRadius: 7,
+        alignSelf: "center",
+        marginVertical: 4,
+        opacity,
+      }}
     />
   );
 }

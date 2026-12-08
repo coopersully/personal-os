@@ -18,6 +18,7 @@ import {
   financeAccounts,
   financeProviderItems,
   financeTransactions,
+  invitations,
   mailMessages,
   mailReviews,
   mailRuleWorkItems,
@@ -133,6 +134,7 @@ describe.sequential("Personal OS API", () => {
 
   it("redeems a verified waitlist invitation once with its email and a verified phone", async () => {
     const address = "verified-invite@example.com";
+    const second = "another-invite@example.com";
     const owner = "invite-keeper@example.com";
     const messages: EmailMessage[] = [];
     let rejectInvitation = true;
@@ -168,87 +170,98 @@ describe.sequential("Personal OS API", () => {
       password: "LocalTestOnly123!",
       planningTimezone: "UTC",
     };
-    const { sessionToken } = await (
-      await post("/v1/auth/register", { ...account, email: owner })
-    ).json();
-    await database.db.insert(waitlistEntries).values({
-      firstName: "Avery",
-      lastName: "Lee",
-      email: address,
-      intendedUse: "Projects",
-      verifiedAt: new Date(),
-    });
-    expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(500);
-    const failedUrl = messages.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
-    if (!failedUrl) throw new Error("Missing signup link");
-    const failedCode = new URL(failedUrl).searchParams.get("inviteCode");
-    expect(
-      await (await post("/v1/auth/invitations/validate", { inviteCode: failedCode })).json(),
-    ).toEqual({ valid: false });
-    rejectInvitation = false;
-    const issue = await post("/v1/invitations", { email: address }, sessionToken);
-    expect(issue.status).toBe(201);
-    const {
-      invitation: { code: inviteCode },
-    } = await issue.json();
-    expect(messages.at(-1)).toMatchObject({
-      to: address,
-      text: expect.stringContaining(`/signup?inviteCode=${inviteCode}`),
-    });
-    expect(await (await post("/v1/auth/invitations/validate", { inviteCode })).json()).toEqual({
-      valid: true,
-      waitlist: { displayName: "Avery Lee", email: address },
-    });
-    const registration = { ...account, email: address, inviteCode };
-    expect((await post("/v1/auth/register", registration)).status).toBe(403);
-    const { challenge: phoneChallenge } = await (
-      await post("/v1/auth/invitations/phone", { inviteCode, phone: "(202) 555-0133" })
-    ).json();
-    expect(startVerification).toHaveBeenCalledWith("+12025550133");
-    expect(
-      (await post("/v1/auth/register", { ...registration, phoneChallenge, phoneCode: "999999" }))
-        .status,
-    ).toBe(400);
-    const verified = { ...registration, phoneChallenge, phoneCode: "123456" };
-    expect(
-      (await post("/v1/auth/register", { ...verified, email: "other@example.com" })).status,
-    ).toBe(403);
-    expect((await post("/v1/auth/register", verified)).status).toBe(201);
-    expect((await post("/v1/auth/register", verified)).status).toBe(403);
-    expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(409);
-    const second = "another-invite@example.com";
-    await database.db.insert(waitlistEntries).values({
-      firstName: "Sam",
-      lastName: "Liu",
-      email: second,
-      intendedUse: "Mail",
-      verifiedAt: new Date(),
-    });
-    const { invitation: next } = await (
-      await post("/v1/invitations", { email: second }, sessionToken)
-    ).json();
-    const { challenge } = await (
-      await post("/v1/auth/invitations/phone", { inviteCode: next.code, phone: "+1 202-555-0133" })
-    ).json();
-    expect(
-      (
-        await post("/v1/auth/register", {
-          ...verified,
+    try {
+      const { sessionToken } = await (
+        await post("/v1/auth/register", { ...account, email: owner })
+      ).json();
+      await database.db.insert(waitlistEntries).values({
+        firstName: "Avery",
+        lastName: "Lee",
+        email: address,
+        intendedUse: "Projects",
+        verifiedAt: new Date(),
+      });
+      expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(500);
+      const failedUrl = messages.at(-1)?.text.match(/https:\/\/\S+/)?.[0];
+      if (!failedUrl) throw new Error("Missing signup link");
+      const failedCode = new URL(failedUrl).searchParams.get("inviteCode");
+      expect(
+        await (await post("/v1/auth/invitations/validate", { inviteCode: failedCode })).json(),
+      ).toEqual({ valid: false });
+      rejectInvitation = false;
+      const issue = await post("/v1/invitations", { email: address }, sessionToken);
+      expect(issue.status).toBe(201);
+      const {
+        invitation: { code: inviteCode },
+      } = await issue.json();
+      expect(messages.at(-1)).toMatchObject({
+        to: address,
+        text: expect.stringContaining(`/signup?inviteCode=${inviteCode}`),
+      });
+      expect(await (await post("/v1/auth/invitations/validate", { inviteCode })).json()).toEqual({
+        valid: true,
+        waitlist: { displayName: "Avery Lee", email: address },
+      });
+      const registration = { ...account, email: address, inviteCode };
+      expect((await post("/v1/auth/register", registration)).status).toBe(403);
+      const { challenge: phoneChallenge } = await (
+        await post("/v1/auth/invitations/phone", { inviteCode, phone: "(202) 555-0133" })
+      ).json();
+      expect(startVerification).toHaveBeenCalledWith("+12025550133");
+      expect(
+        (await post("/v1/auth/register", { ...registration, phoneChallenge, phoneCode: "999999" }))
+          .status,
+      ).toBe(400);
+      const verified = { ...registration, phoneChallenge, phoneCode: "123456" };
+      expect(
+        (await post("/v1/auth/register", { ...verified, email: "other@example.com" })).status,
+      ).toBe(403);
+      expect((await post("/v1/auth/register", verified)).status).toBe(201);
+      expect((await post("/v1/auth/register", verified)).status).toBe(403);
+      expect((await post("/v1/invitations", { email: address }, sessionToken)).status).toBe(409);
+      await database.db.insert(waitlistEntries).values({
+        firstName: "Sam",
+        lastName: "Liu",
+        email: second,
+        intendedUse: "Mail",
+        verifiedAt: new Date(),
+      });
+      const { invitation: next } = await (
+        await post("/v1/invitations", { email: second }, sessionToken)
+      ).json();
+      const { challenge } = await (
+        await post("/v1/auth/invitations/phone", {
           inviteCode: next.code,
-          email: second,
-          phoneChallenge: challenge,
+          phone: "+1 202-555-0133",
         })
-      ).status,
-    ).toBe(409);
-    expect(
-      (await (await post("/v1/auth/invitations/validate", { inviteCode: next.code })).json()).valid,
-    ).toBe(true);
-    const saved = await database.db.query.users.findFirst({ where: eq(users.email, address) });
-    expect(saved).toMatchObject({
-      verifiedPhone: "+12025550133",
-      emailVerifiedAt: expect.any(Date),
-    });
-  });
+      ).json();
+      expect(
+        (
+          await post("/v1/auth/register", {
+            ...verified,
+            inviteCode: next.code,
+            email: second,
+            phoneChallenge: challenge,
+          })
+        ).status,
+      ).toBe(409);
+      expect(
+        (await (await post("/v1/auth/invitations/validate", { inviteCode: next.code })).json())
+          .valid,
+      ).toBe(true);
+      const saved = await database.db.query.users.findFirst({ where: eq(users.email, address) });
+      expect(saved).toMatchObject({
+        verifiedPhone: "+12025550133",
+        emailVerifiedAt: expect.any(Date),
+      });
+    } finally {
+      await database.db.delete(invitations).where(inArray(invitations.email, [address, second]));
+      await database.db
+        .delete(waitlistEntries)
+        .where(inArray(waitlistEntries.email, [address, second]));
+      await database.db.delete(users).where(inArray(users.email, [owner, address, second]));
+    }
+  }, 20_000);
 
   it("serves public desktop distribution status without requiring a session", async () => {
     const response = await app.request("/v1/desktop-release");

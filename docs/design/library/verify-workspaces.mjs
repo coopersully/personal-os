@@ -74,13 +74,15 @@ try {
     for (const card of await page.locator(".palette").all()) {
       const name = await card.locator("h3").textContent();
       const trigger = card.getByRole("button", { name: "View " + name + " color values" });
-      const actionOffset = () =>
-        card.evaluate(
-          (node) =>
-            node.querySelector(".theme-library").offsetTop -
-            node.querySelector(".swatches").offsetTop,
-        );
-      const originalOffset = await actionOffset();
+      await expect(card.locator(".theme-library")).toHaveCount(0);
+      const controlOffset = () =>
+        card.evaluate((node) => {
+          const button = node.querySelector("[data-color-values] button").getBoundingClientRect();
+          const swatches = node.querySelector(".swatches").getBoundingClientRect();
+          return Math.round(button.top + button.height / 2 - swatches.top - swatches.height / 2);
+        });
+      const initialOffset = await controlOffset();
+      assert.ok(Math.abs(initialOffset) <= 2, "Color inspector must align with the swatches");
       await trigger.click();
       const dialog = page.getByRole("dialog");
       await dialog.waitFor();
@@ -90,7 +92,7 @@ try {
       );
       assert.equal(await dialog.locator("dt i").count(), 18);
       assert.equal(await dialog.locator(".kit-token-group h3").count(), 4);
-      assert.equal(await actionOffset(), originalOffset);
+      assert.equal(await controlOffset(), initialOffset);
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       await expect(trigger).toBeFocused();
@@ -181,7 +183,16 @@ try {
         preview.hash = job.id;
         preview.search = new URLSearchParams({ theme: job.theme, variant: job.variant }).toString();
         await sample.goto(preview.href);
-        await sample.locator("#root > *").first().waitFor({ state: "attached" });
+        await sample
+          .locator("#root > *")
+          .first()
+          .waitFor({ state: "attached" })
+          .catch((cause) => {
+            throw new Error(
+              `Failed to render ${job.id} (${job.variant}, ${job.theme}, ${width}px): ${errors.join("; ")}`,
+              { cause },
+            );
+          });
         const visible = sample
           .locator("body")
           .getByRole("button")

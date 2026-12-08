@@ -232,7 +232,7 @@ Start with the decision a person came here to make. Keep the record, current sta
 | Choose one of a few values | Select, radio group or anchored picker | Switch the workspace used in the preview. |
 | Inspect optional detail or finish one bounded edit, then return | A named trigger opens a responsive dialog or mobile drawer | “Color values” opens the selected palette’s tokens. |
 | Complete a sequence with dependencies | Steps within one surface, with Back and preserved input | Select an account before choosing what to import. |
-| Browse, revisit, share or work independently | A destination with a URL and normal Back navigation | “Explore components” opens the library in the same theme. |
+| Browse, revisit, share or work independently | A destination with a URL and normal Back navigation | “Component library” opens the full reference. |
 
 Reserve inline accordions for a list of peer sections when browsing their headings is the task and pushing the next heading down is expected. Keep ordinary cards and forms stable. Name the trigger after its contents or action. A chevron supports the label. Put steps inside one flow and close or replace a surface before opening another.
 

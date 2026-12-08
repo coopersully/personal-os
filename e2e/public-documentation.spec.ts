@@ -188,9 +188,23 @@ test("login restores a protected destination and does not replace the product ro
   await page.getByLabel("Password", { exact: true }).fill("#%YxqD2Kz%8S#3");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\?page=security$/);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    new MutationObserver((records) => {
+      if (
+        records.some((record) =>
+          [...record.addedNodes].some(
+            (node) => node instanceof Element && node.matches(".landing-curtain"),
+          ),
+        )
+      )
+        document.documentElement.dataset.sawLandingCurtain = "true";
+    }).observe(document, { childList: true, subtree: true });
+  });
   for (const destination of ["/", "/login", "/signup"]) {
     await page.goto(destination);
     await expect(page).toHaveURL(/\/today$/);
+    await expect(page.locator("html")).not.toHaveAttribute("data-saw-landing-curtain", "true");
   }
   await page.goto("/privacy/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy policy");

@@ -2,6 +2,7 @@ import type { TwilioConnector } from "@personal-os/connectors";
 import { type Database, textingConnections, users } from "@personal-os/database";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
+import { createFixedWindowRateLimiter } from "./rate-limit.js";
 import { decryptJson, encryptJson, hashToken } from "./security.js";
 import { textingPhoneFingerprint } from "./texting-security.js";
 
@@ -44,12 +45,22 @@ export function invitationPhoneVerification(
   key: string,
   now: () => Date,
 ) {
+  const sends = createFixedWindowRateLimiter({
+    maxRequests: 3,
+    windowMs: 15 * 60_000,
+    now: () => now().getTime(),
+  });
   function provider() {
     if (!twilio) throw new AppError("service_unavailable", "Phone verification is unavailable.");
     return twilio;
   }
   return {
     async start(inviteCode: string, phone: string) {
+      if (
+        !sends.check(hashToken(inviteCode)).allowed ||
+        !sends.check(textingPhoneFingerprint(phone, key)).allowed
+      )
+        throw new AppError("rate_limited", "Try again shortly.");
       const { sid } = await provider().startVerification(phone);
       const payload: Challenge = {
         purpose: "waitlist-redemption",

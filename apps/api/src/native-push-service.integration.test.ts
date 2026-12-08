@@ -142,9 +142,13 @@ describe.sequential("private native Finance delivery", () => {
     await database.db
       .insert(workspaceChatMessages)
       .values({ ...channel, id: questionId, body: "Review this." });
-    await database.db
-      .insert(workspaceChatMessages)
-      .values({ ...channel, id: replyId, replyTo: questionId, body: "Private reply" });
+    await database.db.insert(workspaceChatMessages).values({
+      ...channel,
+      id: replyId,
+      replyTo: questionId,
+      body: "Private reply",
+      authorKind: "agent",
+    });
     await database.db.transaction((tx) =>
       enqueueNativePushEvent(tx, {
         userId: principal.userId,

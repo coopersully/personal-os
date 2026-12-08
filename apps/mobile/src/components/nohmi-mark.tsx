@@ -1,4 +1,4 @@
-import Svg, { G, Path, Rect } from "react-native-svg";
+import Svg, { Circle, G, Path, Rect } from "react-native-svg";
 import { useTheme } from "../theme";
 
 // The app mark from apps/web/public/icon.svg: a tile with the italic n. Light mode draws an ink
@@ -20,6 +20,22 @@ export function NohmiMark({ size, inverted = false }: { size: number; inverted?:
       <Rect width={512} height={512} rx={116} fill={inverted ? t.canvas : t.ink} />
       <G transform={GLYPH_PLACEMENT}>
         <Path d={GLYPH} fill={inverted ? t.ink : t.canvas} />
+      </G>
+    </Svg>
+  );
+}
+
+/**
+ * The account avatar. People have no pictures, so "you" is a round avatar carrying the n in
+ * the secondary color: the brand stays present without shouting the full app tile.
+ */
+export function NohmiAvatar({ size }: { size: number }) {
+  const t = useTheme();
+  return (
+    <Svg width={size} height={size} viewBox="0 0 512 512">
+      <Circle cx={256} cy={256} r={250} fill={t.surface} stroke={t.line} strokeWidth={12} />
+      <G transform={GLYPH_PLACEMENT}>
+        <Path d={GLYPH} fill={t.secondary} />
       </G>
     </Svg>
   );

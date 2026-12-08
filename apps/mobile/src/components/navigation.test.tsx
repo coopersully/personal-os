@@ -32,8 +32,8 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
-  hint: false,
-  seen: vi.fn(),
+  tour: null as number | null,
+  used: vi.fn(),
   path: "/",
   params: {} as { accountSearch?: string; mailSearch?: string },
   accessibilityTap: undefined as undefined | (() => void),
@@ -95,13 +95,16 @@ vi.mock("./workspace-picker", () => ({
 vi.mock("./workspace-status", () => ({
   useWorkspaceStatuses: () => ({ tasks: "2 due today · 1 done", mail: "Inbox read" }),
 }));
-vi.mock("./switcher-hint", () => ({
-  useSwitcherHint: () => h.hint,
-  markSwitcherSeen: h.seen,
-  SwitcherHintRing: () => <span data-testid="hint-ring" />,
-  SwitcherHintBubble: () => <p>Tap here to switch workspaces</p>,
+vi.mock("./app-tour", () => ({
+  useAppTour: () => h.tour,
+  tourUsed: h.used,
+  tourSteps: [{ target: "switcher" }, { target: "search" }, { target: "account" }],
+  TourRing: ({ shape }: { shape?: string }) => (
+    <span data-testid={`tour-ring-${shape ?? "circle"}`} />
+  ),
+  TourCard: ({ index }: { index: number }) => <p>Tour step {index + 1}</p>,
 }));
-vi.mock("./nohmi-mark", () => ({ NohmiMark: () => <span data-testid="nohmi-mark" /> }));
+vi.mock("./nohmi-mark", () => ({ NohmiAvatar: () => <span data-testid="nohmi-avatar" /> }));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
   GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
@@ -195,7 +198,7 @@ vi.mock("react-native", async () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
-  h.hint = false;
+  h.tour = null;
   h.path = "/";
   h.params = {};
   h.platform.OS = "web";
@@ -812,19 +815,30 @@ it("leaves Settings transitions to the native stack and resets workspace motion 
   expect(h.animations).toHaveLength(count + 1);
 });
 
-it("points at the switcher until it is opened, and never on settings", async () => {
-  h.hint = true;
+it("rings the control each tour step points at, moves on when it is used, and skips settings", async () => {
+  h.tour = 0;
   const view = render(<Shell />);
   await act(async () => {});
-  expect(screen.getByText("Tap here to switch workspaces")).toBeVisible();
-  expect(screen.getByTestId("hint-ring")).toBeInTheDocument();
+  expect(screen.getByText("Tour step 1")).toBeVisible();
+  expect(screen.getByTestId("tour-ring-circle")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, today" }));
-  expect(h.seen).toHaveBeenCalled();
-  // The open menu replaces the tip rather than stacking on it.
-  expect(screen.queryByText("Tap here to switch workspaces")).not.toBeInTheDocument();
+  expect(h.used).toHaveBeenCalledWith("switcher");
+  // The open menu replaces the card rather than stacking on it.
+  expect(screen.queryByText("Tour step 1")).not.toBeInTheDocument();
   view.unmount();
+  h.tour = 1;
+  const search = render(<Shell />);
+  await act(async () => {});
+  expect(screen.getByTestId("tour-ring-bar")).toBeInTheDocument();
+  search.unmount();
+  h.tour = 2;
+  render(<Shell />);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  expect(h.used).toHaveBeenCalledWith("account");
+  cleanup();
   h.path = "/settings";
   render(<Shell />);
   await act(async () => {});
-  expect(screen.queryByText("Tap here to switch workspaces")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Tour step/)).not.toBeInTheDocument();
 });

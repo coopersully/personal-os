@@ -20,15 +20,10 @@ import { useTaskSearch } from "../features/tasks/data";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { regionMotion, useWorkspaceMotion, workspaceOrder } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor, workspaces } from "../theme";
+import { TourCard, TourRing, tourSteps, tourUsed, useAppTour } from "./app-tour";
 import { GlassSurface } from "./glass-surface";
 import { Icon, type IconName } from "./icons";
-import { NohmiMark } from "./nohmi-mark";
-import {
-  markSwitcherSeen,
-  SwitcherHintBubble,
-  SwitcherHintRing,
-  useSwitcherHint,
-} from "./switcher-hint";
+import { NohmiAvatar } from "./nohmi-mark";
 import { WorkspacePicker } from "./workspace-picker";
 import { WORKSPACE_ROW } from "./workspace-row";
 import { useWorkspaceStatuses } from "./workspace-status";
@@ -84,11 +79,16 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
   const [query, setQuery] = useState("");
   const taskSearch = useTaskSearch();
   const statuses = useWorkspaceStatuses(open);
-  const hint = useSwitcherHint() && !isSettings && !open && !accountOpen;
-  // Opening the switcher any way at all means the tip has done its job.
+  const tourStep = useAppTour();
+  const tour = !isSettings && !open && !accountOpen ? tourStep : null;
+  const touring = tour === null ? null : tourSteps[tour]?.target;
+  // Using the control a step points at, any way at all, moves the tour on.
   useEffect(() => {
-    if (open) markSwitcherSeen();
+    if (open) tourUsed("switcher");
   }, [open]);
+  useEffect(() => {
+    if (accountOpen) tourUsed("account");
+  }, [accountOpen]);
   const menu = useRef<ComponentRef<typeof View>>(null);
   const geometry = useRef({ x: 0, y: 0, width: 0, rows: [] as { y: number; height: number }[] });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -219,6 +219,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
       <View style={styles.bar}>
         {/* Keep glass outside the menu ancestry so iOS cannot lift the whole search bar. */}
         <GlassSurface pointerEvents="none" colorScheme="auto" style={StyleSheet.absoluteFill} />
+        {touring === "search" && <TourRing shape="bar" color={color(current)} />}
         <Animated.View
           style={[styles.barContents, motion && regionMotion(motion.workspaceProgress, 10)]}
         >
@@ -239,7 +240,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
               }}
               style={styles.workspaceButton}
             >
-              {hint && <SwitcherHintRing color={color(current)} />}
+              {touring === "switcher" && <TourRing color={color(current)} />}
               <Icon
                 name={isSettings ? "settings" : current.icon}
                 size={23}
@@ -291,11 +292,12 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
             }}
             style={styles.accountButton}
           >
-            <NohmiMark size={30} />
+            {touring === "account" && <TourRing color={color(current)} />}
+            <NohmiAvatar size={32} />
           </Pressable>
         </Animated.View>
       </View>
-      {hint && <SwitcherHintBubble accent={color(current)} />}
+      {tour !== null && <TourCard index={tour} accent={color(current)} />}
       {open && (
         <View
           {...menuPan.panHandlers}
@@ -391,7 +393,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
         <View style={[styles.menu, { left: undefined, right: 0, width: 276 }]}>
           <GlassSurface glassEffectStyle="regular" style={styles.material}>
             <View style={styles.identity}>
-              <NohmiMark size={36} />
+              <NohmiAvatar size={38} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text numberOfLines={1} style={[styles.label, { color: t.ink }]}>
                   {auth.user?.displayName}
@@ -420,7 +422,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                 }}
               />
               <AccountItem
-                nested
+                nested="middle"
                 label={`${current.label} settings`}
                 icon={current.icon}
                 color={color(current)}
@@ -430,7 +432,7 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
                 }}
               />
               <AccountItem
-                nested
+                nested="last"
                 label="agent settings"
                 icon="agent"
                 onPress={() => {
@@ -462,12 +464,15 @@ export function WorkspaceHeader({ chromeDark }: { chromeDark?: boolean } = {}) {
     </View>
   );
 }
-/** One account menu row. Nested rows sit indented and a little smaller under the row above. */
+/**
+ * One account menu row. Nested rows sit indented and a little smaller under the row above,
+ * and a curved branch line runs from that row's icon to each of them.
+ */
 function AccountItem({
   label,
   icon,
   onPress,
-  nested = false,
+  nested,
   muted = false,
   disabled = false,
   color,
@@ -475,7 +480,7 @@ function AccountItem({
   label: string;
   icon: IconName;
   onPress: () => void;
-  nested?: boolean;
+  nested?: "middle" | "last";
   muted?: boolean;
   disabled?: boolean;
   color?: string;
@@ -494,6 +499,14 @@ function AccountItem({
         pressed && { backgroundColor: t.surface },
       ]}
     >
+      {nested && (
+        <>
+          <View pointerEvents="none" style={[styles.branch, { borderColor: t.line }]} />
+          {nested === "middle" && (
+            <View pointerEvents="none" style={[styles.trunk, { borderColor: t.line }]} />
+          )}
+        </>
+      )}
       <Icon name={icon} color={color ?? t.secondary} size={nested ? 18 : 21} />
       <Text
         style={[styles.label, nested && { fontSize: 15 }, { color: muted ? t.secondary : t.ink }]}
@@ -559,6 +572,19 @@ const styles = StyleSheet.create({
   mark: { width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center" },
   label: { fontSize: 17, fontWeight: "500", flex: 1 },
   nested: { minHeight: 42, paddingLeft: 40, paddingVertical: 6 },
+  // The branch starts under the parent row's icon center (x 20) and curves into the nested
+  // row's middle; a middle row continues the trunk down to the next branch.
+  branch: {
+    position: "absolute",
+    left: 20,
+    top: -12,
+    width: 14,
+    height: 33,
+    borderLeftWidth: 1.5,
+    borderBottomWidth: 1.5,
+    borderBottomLeftRadius: 10,
+  },
+  trunk: { position: "absolute", left: 20, top: -12, bottom: -1, borderLeftWidth: 1.5 },
   group: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,

@@ -24,6 +24,9 @@ vi.mock("react-native", async () => {
   });
   class Value {
     constructor(public value: number) {}
+    setValue(value: number) {
+      this.value = value;
+    }
   }
   return {
     ...native,
@@ -48,14 +51,15 @@ afterEach(() => {
   h.finish = [];
 });
 
-it("pulses while loading, then jumps at the screen and reports when it is done", () => {
+it("pulses while loading, then zooms into the mark's center and reports when it is done", () => {
   const onDone = vi.fn();
   const { rerender } = render(<LaunchMark ready={false} onDone={onDone} />);
   expect(screen.getByRole("progressbar", { name: "Loading nohmi" })).toBeVisible();
-  expect(h.steps).toEqual(["start:loop"]);
+  // The ink screen eases in from the system launch screen while the mark pulses.
+  expect(h.steps).toEqual(["start:timing:1", "start:loop"]);
   rerender(<LaunchMark ready onDone={onDone} />);
-  // Dip, jump and fade run as one sequence after the pulse stops.
-  expect(h.steps).toEqual(["start:loop", "stop:loop", "start:sequence:3"]);
+  // Dip, zoom and fade run as one sequence after the pulse stops.
+  expect(h.steps).toEqual(["start:timing:1", "start:loop", "stop:loop", "start:sequence:3"]);
   act(() => h.finish[0]?.({ finished: false }));
   expect(onDone).not.toHaveBeenCalled();
   act(() => h.finish[0]?.({ finished: true }));

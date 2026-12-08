@@ -12,23 +12,38 @@ const GLYPH =
 // (110, 137) and centered.
 const GLYPH_PLACEMENT = "translate(130.16 137) scale(0.50638) translate(-12 456)";
 const TILE = 88;
-// A point inside the n's right stem, as a fraction of the tile. Scaling the mark about this point
-// makes the stem, which is the canvas color, cover the whole screen.
-const FOCUS = "64.8% 49.1%";
+// The launch mark zooms into the exact center of the tile, which falls in the open counter of the
+// n: about 7% of the tile from the nearest stroke. 150 times covers any phone or tablet screen.
 const COVER_SCALE = 150;
 
 /**
- * The launch mark. While the session is checked only the mark moves: a slow pulse. Once
- * `ready`, it dips, then jumps at the screen until the n fills it with the canvas color, and the
- * app underneath fades in as this overlay fades out. Reduce Motion skips the pulse and the jump.
+ * The launch mark, drawn in the opposite theme: an ink screen with a canvas tile and an ink n.
+ * While the session is checked only the mark moves: a slow pulse. Once `ready`, it dips, then
+ * zooms into the exact center of the tile until the tile's canvas color fills the screen, which
+ * is the app's own background, so the app appears without a cut. The ink screen fades in from the
+ * system launch screen rather than snapping. Reduce Motion skips the pulse and the zoom.
  */
 export function LaunchMark({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const t = useTheme();
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(1)).current;
+  const backdrop = useRef(new Animated.Value(0)).current;
   const done = useRef(onDone);
   done.current = onDone;
+
+  // The system launch screen is the canvas color; ease into the ink screen instead of flashing.
+  useEffect(() => {
+    if (reduced) return void backdrop.setValue(1);
+    const appear = Animated.timing(backdrop, {
+      toValue: 1,
+      duration: 260,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    });
+    appear.start();
+    return () => appear.stop();
+  }, [reduced, backdrop]);
 
   useEffect(() => {
     if (ready || reduced) return;
@@ -90,11 +105,14 @@ export function LaunchMark({ ready, onDone }: { ready: boolean; onDone: () => vo
       ]}
     >
       <Animated.View
+        style={[StyleSheet.absoluteFill, { backgroundColor: t.ink, opacity: backdrop }]}
+      />
+      <Animated.View
         accessibilityRole="progressbar"
         accessibilityLabel="Loading nohmi"
-        style={{ width: TILE, height: TILE, transformOrigin: FOCUS, transform: [{ scale }] }}
+        style={{ width: TILE, height: TILE, transformOrigin: "50% 50%", transform: [{ scale }] }}
       >
-        <MarkArt />
+        <MarkArt inverted />
       </Animated.View>
     </Animated.View>
   );
@@ -109,13 +127,13 @@ export function LaunchMarkStill() {
   );
 }
 
-function MarkArt() {
+function MarkArt({ inverted = false }: { inverted?: boolean }) {
   const t = useTheme();
   return (
     <Svg width={TILE} height={TILE} viewBox="0 0 512 512">
-      <Rect width={512} height={512} rx={116} fill={t.ink} />
+      <Rect width={512} height={512} rx={116} fill={inverted ? t.canvas : t.ink} />
       <G transform={GLYPH_PLACEMENT}>
-        <Path d={GLYPH} fill={t.canvas} />
+        <Path d={GLYPH} fill={inverted ? t.ink : t.canvas} />
       </G>
     </Svg>
   );

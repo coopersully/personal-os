@@ -2,13 +2,13 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Keyboard, Platform, ScrollView, Text, View } from "react-native";
 import { toast } from "sonner-native";
 import { agentMessageText } from "../../components/agent-message-text";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { radius, spacing, useTheme } from "../../theme";
-import { ConversationComposer } from "./conversation-composer";
+import { type ComposerAttachment, ConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance } from "./data";
 import { Copy, FinanceRow, ReadState } from "./ui";
@@ -47,7 +47,26 @@ export function withSourceMessages(
  * `target` is a referenced source message (`/finances/chat?message=<id>`): it is loaded with its
  * neighbours, marked, and scrolled into view instead of the latest message.
  */
-export function Conversation({ target }: { target?: string } = {}) {
+export function Conversation({
+  target,
+  above,
+  below,
+  empty,
+  placeholder,
+  subject,
+  onDraftChange,
+}: {
+  target?: string | undefined;
+  /** Held above the transcript and never scrolled away: the decision that is open. */
+  above?: ReactNode;
+  /** The last thing in the transcript: decisions that still wait, as previews. */
+  below?: ReactNode;
+  /** Shown in place of the transcript while there are no messages. */
+  empty?: ReactNode;
+  placeholder?: string | undefined;
+  subject?: ComposerAttachment | undefined;
+  onDraftChange?: ((text: string) => void) | undefined;
+} = {}) {
   const { api, owner } = useFinance();
   const t = useTheme();
   const frame = useRef<ComponentRef<typeof View>>(null);
@@ -182,6 +201,7 @@ export function Conversation({ target }: { target?: string } = {}) {
   return (
     <View ref={frame} style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flex: 1, minHeight: 0, paddingBottom: keyboardInset }}>
+        {above}
         <View style={{ flex: 1, minHeight: 0 }}>
           <ReadState
             query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "conversation"]) }}
@@ -309,12 +329,12 @@ export function Conversation({ target }: { target?: string } = {}) {
                   </View>
                 );
               })}
-              {!messages.length && (
-                <Copy secondary>Your Finance conversation will appear here.</Copy>
-              )}
+              {!messages.length &&
+                (empty ?? <Copy secondary>Your Finance conversation will appear here.</Copy>)}
               {messages.at(-1)?.authorKind === "user" && (
                 <WorkspaceChatQueue workspace="Finances" />
               )}
+              {below}
             </ScrollView>
           </ReadState>
         </View>
@@ -326,7 +346,11 @@ export function Conversation({ target }: { target?: string } = {}) {
             borderTopColor: t.line,
           }}
         >
-          <ConversationComposer />
+          <ConversationComposer
+            {...(placeholder ? { placeholder } : {})}
+            subject={subject}
+            onDraftChange={onDraftChange}
+          />
         </View>
       </View>
     </View>

@@ -262,7 +262,7 @@ export default function TodayHome() {
         workspace: "finances",
         href: transaction
           ? { pathname: "/finance-transaction", params: { id: transaction.id } }
-          : { pathname: "/finances/assistant", params: { view: "Activity" } },
+          : { pathname: "/finance-activity" },
       };
     });
   const today = localDateAt(now, timezone);

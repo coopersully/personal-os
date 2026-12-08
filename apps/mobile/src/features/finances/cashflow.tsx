@@ -18,13 +18,8 @@ import {
 import { useFinance, useUpcoming } from "./data";
 import { localToday } from "./mutations";
 import { FinanceOccurrenceMatch, FinanceOccurrenceScreen } from "./occurrence";
-import {
-  expectedAmount,
-  financeLabel,
-  formatLocalDate,
-  formatMoney,
-  upcomingScope,
-} from "./presentation";
+import { dayWords, EmptyRegion, TransactionGlyph } from "./pieces";
+import { expectedAmount, formatLocalDate, formatMoney, upcomingScope } from "./presentation";
 import { FinanceRecurringCost } from "./recurring-cost-editor";
 import { FinanceRecurringItemScreen } from "./recurring-item";
 import { FinanceRecurringScheduleEditor } from "./recurring-schedule-editor";
@@ -44,6 +39,7 @@ export function FinanceCashflow() {
   const { timezone } = useFinance();
   const query = useUpcoming();
   const range = timezone ? upcomingScope(timezone) : null;
+  const today = timezone ? localToday(timezone) : new Date().toISOString().slice(0, 10);
   const categories = useUpcomingCategories(
     !!query.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
@@ -59,27 +55,35 @@ export function FinanceCashflow() {
     <>
       <ReadState query={query}>
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
-        <Copy secondary>
-          Expected income and bills · next 30 days. This is an upcoming schedule, not a projected
-          account balance.
-        </Copy>
-        <Card>
+        <Section title="Next 30 days">
           {occurrences.length ? (
-            occurrences.map((item) => (
-              <FinanceRow
-                key={item.key}
-                title={item.displayName}
-                subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · ${financeLabel(item.matchState)}`}
-                value={expectedAmount(item)}
-                valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
-                icon={upcomingCategory(item, categories.data).icon}
-                onPress={range ? () => openOccurrence(item, range) : undefined}
-              />
-            ))
+            <Card rows>
+              {occurrences.map((item) => (
+                <FinanceRow
+                  key={item.key}
+                  title={item.displayName}
+                  subtitle={
+                    item.matchState === "partially_matched"
+                      ? `${dayWords(item.localDate, today)} · Partly paid`
+                      : dayWords(item.localDate, today)
+                  }
+                  value={expectedAmount(item)}
+                  valueTone={
+                    item.remainingExpectedCents == null
+                      ? "attention"
+                      : item.source.kind === "income"
+                        ? "positive"
+                        : "negative"
+                  }
+                  leading={<TransactionGlyph icon={upcomingCategory(item, categories.data).icon} />}
+                  onPress={range ? () => openOccurrence(item, range) : undefined}
+                />
+              ))}
+            </Card>
           ) : (
-            <Copy secondary>No scheduled income or bills in the next 30 days.</Copy>
+            <EmptyRegion>Nothing expected in the next 30 days.</EmptyRegion>
           )}
-        </Card>
+        </Section>
         {!!query.data?.unavailableSources.length && (
           <Copy secondary>
             {query.data.unavailableSources.length} sources need schedule confirmation before they

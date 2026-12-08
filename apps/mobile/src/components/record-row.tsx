@@ -24,7 +24,7 @@ export function RecordRow({
   leading: ReactNode;
   centered?: boolean;
   compact?: boolean;
-  valueTone?: "attention" | "incorrect";
+  valueTone?: "attention" | "incorrect" | "positive" | "negative" | undefined;
   accessibilityHint?: string;
   onPress?: () => void;
   interactive?: boolean;
@@ -72,9 +72,11 @@ export function RecordRow({
                     color:
                       valueTone === "attention"
                         ? t.warning
-                        : valueTone === "incorrect"
+                        : valueTone === "incorrect" || valueTone === "negative"
                           ? t.destructive
-                          : t.ink,
+                          : valueTone === "positive"
+                            ? t.success
+                            : t.ink,
                     fontSize: 15,
                     fontWeight: "600",
                     maxWidth: 112,

@@ -203,13 +203,12 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
             </Card>
             <Card rows>
               <FinanceRow
-                title="Message nohmi"
-                subtitle="Discuss this transaction"
+                title="Ask about this"
                 icon="mail"
                 onPress={() =>
                   router.navigate({
                     pathname: "/finances/assistant",
-                    params: { view: "Conversation", transactionId: id },
+                    params: { transactionId: id },
                   })
                 }
               />

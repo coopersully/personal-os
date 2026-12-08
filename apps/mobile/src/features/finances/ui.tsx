@@ -19,11 +19,11 @@ import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
-  Overview: ["spending", "upcoming", "accounts", "recent-activity"],
+  Overview: ["glance", "left-to-spend", "spending", "upcoming", "action-reviews"],
   Spending: ["spending", "transactions", "spending-preferences"],
   Accounts: ["accounts"],
   Plan: ["budget-status", "budget", "upcoming", "accounts", "goals"],
-  Assistant: [
+  Ask: [
     "conversation-readiness",
     "reviews",
     "action-reviews",
@@ -39,9 +39,12 @@ export function FinanceScreen({
   children,
   scroll = true,
   tabBar = false,
+  bare = false,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
+  /** The page draws its own title row; `title` still names what the page refreshes. */
+  bare?: boolean;
   /** Set on the five Finances tab pages; detail and editor routes open above the tabs. */
   tabBar?: boolean;
 }>) {
@@ -52,9 +55,14 @@ export function FinanceScreen({
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}>
-          {title}
-        </Text>
+        {!bare && (
+          <Text
+            accessibilityRole="header"
+            style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+          >
+            {title}
+          </Text>
+        )}
         {children}
       </View>
     </Screen>
@@ -116,7 +124,7 @@ export function FinanceRow({
   icon?: IconName;
   leading?: ReactNode;
   centered?: boolean;
-  valueTone?: "attention" | "incorrect";
+  valueTone?: "attention" | "incorrect" | "positive" | "negative" | undefined;
   accessibilityHint?: string;
   onPress?: () => void;
 }) {
@@ -335,7 +343,24 @@ export function ReadState({
   const unavailable =
     query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
   if (query.isError && (!query.data || unavailable))
-    return <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />;
+    return (
+      <View
+        style={{
+          borderWidth: 2,
+          borderStyle: "dotted",
+          borderColor: t.line,
+          borderRadius: radius.panel,
+          paddingHorizontal: spacing.lg,
+        }}
+      >
+        <FinanceRow
+          title="Retry loading"
+          icon="disconnected"
+          centered
+          onPress={() => void retry()}
+        />
+      </View>
+    );
   return <>{children}</>;
 }
 

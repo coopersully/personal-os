@@ -2,19 +2,19 @@ import type { FinanceActivityEntry } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { spacing, useTheme } from "../../theme";
 import { ActivityEvidence } from "./activity-evidence";
-import { categoryIcon, categoryLabel } from "./category-presentation";
 import { Conversation } from "./conversation";
-import { unreadMessages, useConversationUnread } from "./conversation-unread";
-import { useFinance, useFinanceRead } from "./data";
-import { financeLabel, recordAmount } from "./presentation";
-import { ActionReviews } from "./review-approvals";
-import { ReviewDestinations } from "./reviews";
-import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section, Segments } from "./ui";
+import { useFinance } from "./data";
+import { DecisionPreview, needsYouAttachment, OpenDecision, useNeedsYou } from "./needs-you";
+import { EmptyRegion, localToday, TitleRow } from "./pieces";
+import { financeLabel } from "./presentation";
+import { Card, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
-function Activity({ onConversation }: { onConversation: () => void }) {
+/** Everything Finances did and why, newest first. Reached from Finances settings. */
+export function FinanceActivity({ onConversation }: { onConversation: () => void }) {
   const { api, owner } = useFinance();
   const [opened, setOpened] = useState<FinanceActivityEntry | null>(null);
   const query = useInfiniteQuery({
@@ -38,27 +38,26 @@ function Activity({ onConversation }: { onConversation: () => void }) {
     );
   return (
     <ReadState query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "activity"]) }}>
-      <Card>
-        {rows.length ? (
-          rows.map((entry) => (
-            <FinanceRow
-              key={entry.id}
-              title={financeLabel(entry.action)}
-              subtitle={
-                entry.agentAccount
-                  ? `${entry.agentAccount.displayName} · ${entry.explanation}`
-                  : entry.explanation
-              }
-              leading={entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
-              value={financeLabel(entry.status)}
-              icon="history"
-              accessibilityHint="Shows the evidence for this activity"
-              onPress={() => setOpened(entry)}
-            />
-          ))
-        ) : (
-          <Copy secondary>No recorded activity yet.</Copy>
-        )}
+      {!rows.length && <EmptyRegion>No recorded activity yet.</EmptyRegion>}
+      <Card rows>
+        {rows.length
+          ? rows.map((entry) => (
+              <FinanceRow
+                key={entry.id}
+                title={financeLabel(entry.action)}
+                subtitle={
+                  entry.agentAccount
+                    ? `${entry.agentAccount.displayName} · ${entry.explanation}`
+                    : entry.explanation
+                }
+                leading={entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
+                value={financeLabel(entry.status)}
+                icon="history"
+                accessibilityHint="Shows the evidence for this activity"
+                onPress={() => setOpened(entry)}
+              />
+            ))
+          : null}
         {query.hasNextPage && (
           <FinanceRow
             title={query.isFetchingNextPage ? "Loading…" : "Load more activity"}
@@ -69,109 +68,81 @@ function Activity({ onConversation }: { onConversation: () => void }) {
     </ReadState>
   );
 }
-function Attention() {
-  const query = useFinanceRead(["reviews"], (api) => api.getFinanceReviewQueue());
-  return (
-    <Section title="Needs your input">
-      <ReadState query={query}>
-        <View style={{ gap: 12 }}>
-          {query.data?.length ? (
-            query.data.map((review) => (
-              <Card key={review.id}>
-                <View style={{ flex: 1 }}>
-                  <FinanceRow
-                    title={review.transaction.merchant}
-                    value={recordAmount(review.transaction.amount, review.transaction.currencyCode)}
-                    subtitle={
-                      review.transaction.category || review.suggestedCategory?.name
-                        ? categoryLabel(
-                            review.transaction.category ?? review.suggestedCategory?.name,
-                          )
-                        : "Choose a category"
-                    }
-                    icon={categoryIcon(
-                      review.transaction.category ??
-                        review.suggestedCategory?.name ??
-                        "Uncategorized",
-                    )}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/finance-transaction",
-                        params: { id: review.transaction.id },
-                      })
-                    }
-                  />
-                </View>
-              </Card>
-            ))
-          ) : (
-            <Copy secondary>No transaction reviews waiting.</Copy>
-          )}
-        </View>
-      </ReadState>
-    </Section>
-  );
-}
+
+/**
+ * Ask: the Finance conversation. A decision opened from anywhere sits in full above the chat;
+ * typing folds it into the message as an attachment, and closing it leaves it as a preview at
+ * the end of the chat.
+ */
 export function FinanceAssistantScreen() {
-  const { owner } = useFinance();
-  const [mode, setMode] = useState<"For you" | "Conversation" | "Activity">("For you");
-  const { view } = useLocalSearchParams<{ view?: string }>();
-  const unread = useConversationUnread();
-  const openConversation = () => {
-    setMode("Conversation");
-    router.setParams({ view: "Conversation" });
-  };
+  const { owner, timezone } = useFinance();
+  const t = useTheme();
+  const { decision, view } = useLocalSearchParams<{ decision?: string; view?: string }>();
+  // Older links name the Activity page that used to live here; it now sits behind settings.
   useEffect(() => {
-    if (view === "Activity" || view === "Conversation" || view === "For you") setMode(view);
+    if (view !== "Activity") return;
+    router.setParams({ view: undefined });
+    router.push("/finance-activity");
   }, [view]);
+  const { items } = useNeedsYou();
+  const [draft, setDraft] = useState("");
+  const opened = decision ? items.find((item) => item.key === decision) : undefined;
+  const position = opened ? items.indexOf(opened) + 1 : 0;
+  const close = () => router.setParams({ decision: undefined });
+  // Answering one decision brings up the next, so a run of them needs no return trip.
+  const next = () => {
+    const following = items.find((item) => item.key !== decision);
+    router.setParams({ decision: following?.key });
+  };
+  const typing = !!opened && draft.trim().length > 0;
+  const waiting = items.filter((item) => item.key !== opened?.key);
   return (
-    <FinanceScreen title="Assistant" scroll={mode !== "Conversation"} tabBar>
-      <Segments
-        value={mode}
-        options={["For you", "Conversation", "Activity"]}
-        onChange={(next) => {
-          setMode(next);
-          router.setParams({ view: next });
-        }}
-      />
-      {mode === "Conversation" ? (
-        <Conversation key={owner} />
-      ) : mode === "Activity" ? (
-        <Activity onConversation={openConversation} />
-      ) : (
-        <>
-          <Attention />
-          <ActionReviews />
-          <ReviewDestinations />
-          <Card>
-            <FinanceRow
-              title="Your Finance conversation"
-              subtitle={
-                unread && unread.count > 0n
-                  ? unreadMessages(unread.count)
-                  : "Ask a question or continue your conversation"
+    <FinanceScreen title="Ask" scroll={false} tabBar bare>
+      <TitleRow title="Ask" />
+      <Conversation
+        key={owner}
+        placeholder={opened ? "Ask about this decision" : "Ask about your money"}
+        onDraftChange={setDraft}
+        subject={
+          opened && typing
+            ? {
+                ...needsYouAttachment(opened, localToday(timezone)),
+                onRemove: close,
+                onSent: close,
               }
-              icon="mail"
-              onPress={openConversation}
-            />
-            <FinanceRow
-              title="Automations"
-              subtitle="Hosts registered to run Finance maintenance"
-              icon="agent"
-              onPress={() => router.push("/finance-automations")}
-            />
-            <FinanceRow
-              title="Recorded activity"
-              subtitle="Actions, explanations, and outcomes"
-              icon="history"
-              onPress={() => {
-                setMode("Activity");
-                router.setParams({ view: "Activity" });
-              }}
-            />
-          </Card>
-        </>
-      )}
+            : undefined
+        }
+        above={
+          opened && !typing ? (
+            <View style={{ paddingBottom: spacing.sm }}>
+              <OpenDecision
+                item={opened}
+                count={items.length}
+                position={position}
+                onClose={close}
+                onAnswered={next}
+              />
+            </View>
+          ) : null
+        }
+        empty={
+          waiting.length ? null : (
+            <EmptyRegion>
+              <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+                Ask anything about your money
+              </Text>
+              <Text style={{ color: t.secondary, fontSize: 15, lineHeight: 21 }}>
+                “How much did I spend on groceries this month?”
+              </Text>
+            </EmptyRegion>
+          )
+        }
+        below={
+          waiting[0] ? (
+            <DecisionPreview item={waiting[0]} count={waiting.length} height={132} />
+          ) : null
+        }
+      />
     </FinanceScreen>
   );
 }

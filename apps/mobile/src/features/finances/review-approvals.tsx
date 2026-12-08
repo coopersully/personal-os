@@ -40,14 +40,15 @@ export function ActionReviews() {
   );
 }
 
-function ActionReviewCard({
-  review,
-  readAt,
-}: {
-  review: FinanceActionReview;
+/**
+ * Approves or dismisses one prepared change. After an outcome nobody confirmed, `locked` stays
+ * set until the reviews are read again, so the same decision is never sent twice blind.
+ */
+export function useActionReviewDecision(
+  review: FinanceActionReview,
   /** When the reviews were last read successfully. */
-  readAt: number;
-}) {
+  readAt: number,
+) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const [pending, setPending] = useState(false);
@@ -64,8 +65,6 @@ function ActionReviewCard({
     };
   }, []);
   const current = () => active.current && currentOwner.current === owner;
-  const title = reviewTitle(review);
-  const [showAll, setShowAll] = useState(false);
   const reviews = ["finances", owner, "action-reviews"];
   // How many reads had succeeded when the outcome was found unconfirmed. Only a read that
   // succeeds after that settles the doubt: the check below, or a Retry after it failed.
@@ -144,7 +143,22 @@ function ActionReviewCard({
     }
   }
 
-  const locked = pending || unconfirmed;
+  return { decide, locked: pending || unconfirmed };
+}
+
+export const actionReviewTitle = reviewTitle;
+
+function ActionReviewCard({
+  review,
+  readAt,
+}: {
+  review: FinanceActionReview;
+  /** When the reviews were last read successfully. */
+  readAt: number;
+}) {
+  const title = reviewTitle(review);
+  const [showAll, setShowAll] = useState(false);
+  const { decide, locked } = useActionReviewDecision(review, readAt);
   const more = review.changes.length - shownChanges;
   return (
     <Card>

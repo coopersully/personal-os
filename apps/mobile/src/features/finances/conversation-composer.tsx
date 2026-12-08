@@ -11,8 +11,27 @@ import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
 import { ReadState } from "./ui";
 
+/** Something a message is about, carried with it and shown above the field until it is sent. */
+export type ComposerAttachment = {
+  label: string;
+  caseId: string | null;
+  refs: { kind: "review_case"; id: string }[];
+  /** Written before the message when no record reference can carry the subject. */
+  preface: string | null;
+  onRemove: () => void;
+  onSent: () => void;
+};
+
 /** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
-export function ConversationComposer() {
+export function ConversationComposer({
+  placeholder = "How much did I spend on groceries this month?",
+  subject,
+  onDraftChange,
+}: {
+  placeholder?: string;
+  subject?: ComposerAttachment | undefined;
+  onDraftChange?: ((text: string) => void) | undefined;
+} = {}) {
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
@@ -32,9 +51,18 @@ export function ConversationComposer() {
     api.getFinanceConversationReadiness(),
   );
   const t = useTheme();
-  const [text, setText] = useState("");
+  const [text, setDraft] = useState("");
+  const setText = (value: string) => {
+    setDraft(value);
+    onDraftChange?.(value);
+  };
   const [pending, setPending] = useState(false);
-  const attempt = useRef<{ text: string; key: string; transactionId?: string } | null>(null);
+  const attempt = useRef<{
+    text: string;
+    key: string;
+    transactionId?: string;
+    subject?: string | undefined;
+  } | null>(null);
   const busy = useRef(false);
   const active = useRef(owner);
   useEffect(() => {
@@ -56,21 +84,30 @@ export function ConversationComposer() {
     if (
       !attempt.current ||
       attempt.current.text !== text.trim() ||
-      attempt.current.transactionId !== transactionId
+      attempt.current.transactionId !== transactionId ||
+      attempt.current.subject !== subject?.label
     )
-      attempt.current = { text: text.trim(), key: randomUUID(), transactionId };
+      attempt.current = {
+        text: text.trim(),
+        key: randomUUID(),
+        transactionId,
+        subject: subject?.label,
+      };
     const current = attempt.current;
     busy.current = true;
     setPending(true);
     const id = toast.loading("Sending message…");
     try {
       await api.sendFinanceConversationMessage({
-        text: current.text,
+        text: subject?.preface ? `${subject.preface} ${current.text}` : current.text,
         idempotencyKey: current.key,
-        caseId: null,
-        recordRefs: current.transactionId
-          ? [{ kind: "transaction", id: current.transactionId }]
-          : [],
+        caseId: subject?.caseId ?? null,
+        recordRefs: [
+          ...(current.transactionId
+            ? [{ kind: "transaction" as const, id: current.transactionId }]
+            : []),
+          ...(subject?.refs ?? []),
+        ],
       });
       if (active.current !== owner) {
         toast.dismiss(id);
@@ -78,6 +115,7 @@ export function ConversationComposer() {
       }
       setText("");
       if (current.transactionId) removeAttachment();
+      subject?.onSent();
       attempt.current = null;
       toast.success("Message sent", { id });
       void client.invalidateQueries({ queryKey: ["finances", owner, "conversation"] });
@@ -144,6 +182,32 @@ export function ConversationComposer() {
             </Pressable>
           </View>
         )}
+        {subject && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingLeft: 12,
+              backgroundColor: t.surface,
+              borderRadius: radius.panel,
+            }}
+          >
+            <Icon name="hand" color={workspaceColor(t, "finances")} size={18} />
+            <Text numberOfLines={1} style={{ flex: 1, color: t.ink, fontSize: 14 }}>
+              {subject.label}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove decision attachment"
+              disabled={pending}
+              onPress={subject.onRemove}
+              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+            >
+              <Icon name="cancel" color={t.secondary} size={18} />
+            </Pressable>
+          </View>
+        )}
         <View
           style={{
             flexDirection: "row",
@@ -155,7 +219,7 @@ export function ConversationComposer() {
         >
           <TextInput
             accessibilityLabel="Message nohmi"
-            placeholder="How much did I spend on groceries this month?"
+            placeholder={placeholder}
             multiline
             maxLength={10000}
             value={text}

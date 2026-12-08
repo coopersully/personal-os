@@ -126,9 +126,10 @@ Each slice is a stacked draft PR. Calendar and Tasks slices stay drafts and are 
 
 ## Open decisions
 
-1. **Tasks close-out.** May the Tasks agent complete a task by itself when evidence shows it is
-   done, with Undo and a line in "handled for you"? PR 466 currently forbids any Tasks change
-   without a yes. Recommended: yes, for completion only.
+1. **Tasks close-out. Decided December 8: yes.** The Tasks agent may complete a task by itself
+   when evidence shows it is done, with Undo and a line in "handled for you". It still asks
+   with a yes/no card for every other change. This changes PR 466, which forbade any change
+   without a yes.
 2. **Finance chat.** Keep Finance's chat tables until the beta settles, and move them onto the
    shared channel later? Recommended: yes.
 3. **Coordinator is the main chat.** The main Agent Chat becomes the coordinator's channel, and

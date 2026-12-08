@@ -1,6 +1,6 @@
 # Rituals
 
-- **Status:** Draft, December 8, 2026
+- **Status:** Draft, December 8, 2026. Cooper answered the questions on December 8; question 4 waits on a mockup.
 - **Owner:** Cooper
 - **Related:** Today decisions (draft PR 502), ritual resting card (draft PR 509), iPhone Today
   (draft PR 515), ritual Live Activity (draft PR 518), Sunday plan (draft PR 473), workspace
@@ -8,7 +8,7 @@
 
 This spec plans the rituals redo. It covers what a ritual is for, what one is made of, how the
 person makes and changes one, how agents fill one in ahead of time, and how it looks on iPhone,
-Mac and the web. It ends with yes/no questions, each with a recommended answer.
+Mac and the web. It ends with Cooper's answers to the open questions.
 
 ## The problem
 
@@ -47,7 +47,7 @@ A ritual has five parts.
 | Name | A plain title | "Morning check-in" |
 | Owner | Today or one workspace. The owner decides where the ritual's card shows and which agent pre-fills it | Today owns morning and evening. Tasks owns the Sunday plan. Finances owns the payday stack |
 | When | A time and days, or an event | 7:30 every weekday. Sunday at 6 PM. When a paycheck lands |
-| Steps | 1 to 7 short steps, in order | See below |
+| Steps | Any number of short steps, in order. nohmi suggests keeping it to 7 | See below |
 | Window | How long it stays due before it quietly ends | Until the next ritual is due, or end of day |
 
 ### Kinds of step
@@ -93,15 +93,22 @@ one-tap extras you can add.
   No notification follows up, nothing counts misses, and the next one replaces it. Old rituals
   never pile up.
 - **Skip is one tap with Undo.** No confirmation dialog, no hold, no count.
-- **Done is automatic.** When every required step has an answer, the ritual is done. No separate
-  "Complete" button.
+- **Done is automatic, unless optional steps are left.** When every step has an answer, the ritual
+  is done with no separate button. If required steps are answered but an optional one isn't, the
+  ritual stays open and shows a Done button with the existing "Remind me about these later"
+  choice, so an optional step is never dropped by accident.
 - **Answers save as you go.** Closing halfway keeps what you've answered until the window ends.
-- **One notification at most, and only if you chose it.** The morning briefing notification (Today
-  decision 8) mentions the morning check-in when it's on. Other rituals don't notify unless you
-  turn that on for that ritual. On iPhone the due ritual is a Live Activity instead (Today decision
-  16).
-- **History is quiet.** A ritual's page shows the last 7 days as dots (done, skipped, not done,
-  not scheduled) and lets you read past answers. No streak number, no warnings.
+- **One notification when it's due, on by default.** Every ritual sends one notification when it
+  becomes due, never a follow-up. Each ritual has its own switch to turn it off. The morning
+  check-in rides on the morning briefing notification (Today decision 8) instead of sending a
+  second one.
+- **Live Activity for the big four.** Morning check-in, evening wind-down, Sunday plan and payday
+  show as a Live Activity on iPhone by default (Today decision 16). Every other ritual can turn one
+  on in its settings; it's off until you do. When a ritual's Live Activity is on, its notification
+  is still sent once, then the Live Activity holds the place.
+- **Streak, without pressure.** The ritual's card shows its streak number ("12 days"). It never
+  warns that a streak will end and never mentions a broken one; a skipped or missed day just resets
+  the number quietly. The 7-day dots strip goes away. A ritual's page lists past days and answers.
 
 ## How a ritual is created and edited
 
@@ -135,7 +142,8 @@ The editor is the ritual itself, not a form about it.
 
 ### Limits
 
-- At most 7 steps, so a ritual stays under about two minutes. (The current limit is 20.)
+- No hard step limit beyond today's 20. From the 8th step on, the editor shows one quiet line:
+  "Rituals over 7 steps usually take more than two minutes." It never blocks saving.
 - At most 10 rituals turned on at once.
 - Two rituals can't be due at the same minute; the editor says so and suggests a time.
 
@@ -174,10 +182,10 @@ run, the ritual opens anyway with empty answers. A ritual never waits for an age
 
 ### What an agent may and may not do
 
-- May: read the ritual's steps and past answers (past answers only with the `rituals:read` grant),
-  suggest answers, add Decide cards, and draft a new ritual for you to approve.
+- May: read the ritual's steps and past answers (past answers are on by default and can be turned
+  off in agent setup), suggest answers, add Decide cards, and draft a new ritual for you to approve.
 - May not: answer for you, mark a ritual done or skipped, change a ritual's steps or schedule
-  without a yes card, or turn on a notification.
+  without a yes card, or change a ritual's notification or Live Activity switches.
 - Every suggestion records which agent made it and why, and shows that on a long press.
 
 ## How it looks on each device
@@ -187,8 +195,9 @@ it on all of them.
 
 ### iPhone
 
-- **Due:** a Live Activity on the Lock Screen and in the Dynamic Island: "Morning check-in · ready ·
-  3 steps." Tapping it opens the ritual. It ends when the ritual is done, skipped or over (PR 518).
+- **Due:** a notification, and for the four default rituals (or any you turn it on for) a Live
+  Activity on the Lock Screen and in the Dynamic Island: "Morning check-in · ready · 3 steps."
+  Tapping either opens the ritual. It ends when the ritual is done, skipped or over (PR 518).
 - **In the app:** a resting card at the top of the owner's screen (Today for morning and evening).
   Tapping it opens a sheet.
 - **The sheet:** one step per page, swipe to go on. Ask steps show the suggestion in place with
@@ -209,9 +218,10 @@ it on all of them.
 
 ### Web
 
-- A resting card on Today only. It doesn't float over other pages.
-- Opening it shows the same list as the Mac. No full-viewport ritual surface and no sky
-  background behind it.
+- Nothing floats on the web; floating belongs to the desktop app. A due ritual is one row in
+  Today at a Glance when it's ready, and a workspace's ritual also shows in that workspace (the
+  Sunday plan in Tasks).
+- Opening the row shows the same list as the Mac, in place. No full-viewport ritual surface.
 
 ### Where the editor lives
 
@@ -225,11 +235,11 @@ that workspace's settings.
 | Kind is `morning` or `night`, one each per account | Any number of rituals, each with an owner (`today`, `tasks`, `calendar`, `finances`, `mail`) and an optional `template` key |
 | Time + every day, with per-step days | Time + days, or an event trigger (`paycheck_received` first) |
 | Steps are questions only | Steps are Ask, Show or Decide |
-| Up to 20 steps | Up to 7 steps |
-| Explicit Complete button | Done when every required step is answered |
+| Up to 20 steps | Up to 20 steps, with a quiet suggestion past 7 |
+| Explicit Complete button | Done by itself when every step is answered; Done button only when optional steps are left |
 | Snooze still in the API, gone from screens | Snooze removed from the API and the Mac offline queue |
-| Streak count and weekly strip | Weekly dots only |
-| Full-viewport surface on web, illustrated sky | Card on Today, plain list, no sky |
+| Streak count and weekly strip | Streak count only, with no warnings |
+| Full-viewport surface on web, illustrated sky | Row in Today at a Glance on web; sky simplified to the iPhone version |
 | Sunday plan card and Finances payday view are built separately | Both become rituals with a Decide step, reusing their existing logic |
 | No agent involvement | Owner agent pre-fills; suggestions are stored apart from answers |
 
@@ -241,11 +251,15 @@ follow-ups, the Mac offline queue, export and delete.
 
 Built on the existing tables in `packages/database/src/schema.ts`.
 
-- **`ritual_definitions`:** drop the `morning`/`night` check and the one-per-kind unique index. Add
+- **`ritual_definitions`:** add `notify` (default true) and `live_activity` (default true for the
+  morning, evening, Sunday plan and payday templates, false otherwise). Drop the `morning`/`night` check and the one-per-kind unique index. Add
   `owner` (workspace key), `template` (nullable), `trigger` (`schedule` or `event`), `event_kind`
   (nullable), `window_ends` (`next_ritual`, `end_of_day` or a time). Existing rows become
   `owner = 'today'`, `template = 'morning' | 'evening'`. The stored `night` identifier is renamed
   to `evening` in the same migration (a hard cutover, no alias).
+- **Sky:** keep the shared sky (`resolveRitualSky`) but render it everywhere the way the iPhone
+  briefing does (`sky-presentation.ts`): a two-color gradient with light haze, no sun or moon disks,
+  particles or dithering.
 - **Steps** (in the revision snapshot): add `type` (`ask`, `show`, `decide`). Ask keeps today's
   answer kinds. Show and Decide carry a `source` key from a fixed list each workspace publishes,
   such as `tasks.today_top3`, `calendar.next_event`, `finances.left_to_spend`,
@@ -272,18 +286,20 @@ its own rituals only.
 
 ## Privacy
 
-- Answers stay private to the person. Agents see past answers only with `rituals:read`, which is
-  off by default and asked for once in agent setup.
+- Answers stay private to the person and their agents. Agents can read past answers by default
+  (`rituals:read` is granted with the agent); agent setup and agent settings have one switch,
+  "Let agents read my ritual answers", to turn it off.
 - Locked iPhone (Live Activity, widgets) shows the ritual's name and step count only, never
   answers or suggestions (Today decision 13).
 - Export and delete keep working as today and include suggestions.
 
 ## Build order
 
-1. Generalize the definition: owner, template, any number of rituals, `night` → `evening`, 7-step
-   limit, automatic done. Hide snooze from the API.
-2. Merge the card work already drafted: web and Mac card (PR 509, adjusted to Today-only on web and
-   opt-in floating on Mac), iPhone card and sheet (PR 515), Live Activity (PR 518).
+1. Generalize the definition: owner, template, any number of rituals, `night` → `evening`, the
+   7-step suggestion, automatic done (held back when optional steps are open). Remove snooze from
+   the API, keep the streak, drop the 7-day strip, simplify the sky.
+2. Merge the card work already drafted: web and Mac card (PR 509, adjusted to a Today at a Glance
+   row on web and opt-in floating on Mac), iPhone card and sheet (PR 515), Live Activity (PR 518).
 3. New editor and templates on all three, including "Ask, Show or Decide?".
 4. Show steps with the first sources from Tasks, Calendar and Finances.
 5. Decide steps over the existing decision queue; move the Sunday plan (PR 473) and the payday
@@ -296,41 +312,25 @@ its own rituals only.
 
 Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged until Cooper says so.
 
-## Open questions for Cooper
+## Decisions (Cooper, December 8)
 
-Answer yes or no; each has a recommendation.
-
-1. **Can people make their own rituals, beyond morning and evening?** Recommend **yes**. It's the
-   main thing the current model can't do, and the Sunday plan and payday already need it.
-2. **Should a ritual have at most 7 steps?** Recommend **yes**. Longer than about two minutes and it
-   becomes a chore.
-3. **Should Show and Decide steps exist, not just questions?** Recommend **yes**. It's what turns a
-   ritual from a form into a briefing with a few decisions.
-4. **Should the Sunday plan and payday stack become rituals instead of their own cards?** Recommend
-   **yes**. One way to schedule, skip and edit them, and their existing logic moves over unchanged.
-5. **Should a ritual finish itself when the last required step is answered, with no Complete
-   button?** Recommend **yes**. One less tap, and nothing is lost because answers save as you go.
-6. **Should skip be one tap with Undo, with no confirmation dialog?** Recommend **yes**. PR 509 still
-   asks "Skip today's ritual?"; Undo is gentler and just as safe.
-7. **Should the streak number go, keeping only the 7-day dots?** Recommend **yes**. A number you
-   can lose is pressure; dots are just information.
-8. **Should snooze be removed from the API too, not just the screens?** Recommend **yes**. Nothing
-   offers it, and the code and offline queue keep paying for it.
-9. **Should the illustrated sky and weather background go?** Recommend **yes**. It belonged to the
-   full-screen takeover and doesn't fit "native calm".
-10. **On the Mac, should the floating desktop card be off by default, with the menu bar dot as the
-    main signal?** Recommend **yes**. A window that appears by itself is still a small takeover.
-11. **On the web, should the ritual card live on Today only, not float over every page?** Recommend
-    **yes**. Same reason.
-12. **Should an agent's suggestion need one tap to confirm before it counts as your answer?**
-    Recommend **yes**. It's still your check-in; the agent saves the typing, not the thinking.
-13. **Should agents be able to draft a new ritual from chat, as a yes/no card?** Recommend **yes**.
-    "Every Friday ask me for three wins" is the easiest way to make one.
-14. **Should agents see past answers only if you allow it in agent setup?** Recommend **yes**.
-    Journal-style answers are the most private thing in nohmi.
-15. **Should rituals notify only through the morning briefing and the Live Activity, unless you
-    turn on a notification for a specific ritual?** Recommend **yes**. Fits Today decision 8 and the
-    "offer, never interrupt" rule.
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | Can people make their own rituals? | **Yes** |
+| 2 | Cap rituals at 7 steps? | **No cap.** Show a suggestion from the 8th step; any number is allowed |
+| 3 | Show and Decide steps, not just questions? | **Yes** |
+| 4 | Sunday plan and payday become rituals? | **Leaning yes.** Waiting on a mockup of what it would look like |
+| 5 | Ritual finishes itself after the last step? | **Yes, unless an optional step is unanswered.** Then it waits for Done so optional steps aren't skipped by accident |
+| 6 | Skip is one tap with Undo, no dialog? | **Yes** |
+| 7 | Drop the streak number, keep 7-day dots? | **No.** Keep the streak number (no warnings); the dots go |
+| 8 | Remove snooze from the API too? | **Yes** |
+| 9 | Remove the sky background? | **No, simplify it** to match the iPhone app |
+| 10 | Mac floating card off by default, menu bar dot as the signal? | **Yes** |
+| 11 | Web card on Today only? | **No floating on the web at all.** A due ritual is a row in Today at a Glance, or in the workspace that owns it |
+| 12 | A suggestion needs one tap to count as your answer? | **Yes** |
+| 13 | Agents can draft a ritual from chat as a yes/no card? | **Yes** |
+| 14 | Agents see past answers only if you allow it? | **On by default**, with a switch to turn it off |
+| 15 | Notify only via the morning briefing and Live Activity unless turned on per ritual? | **Changed.** Every ritual notifies by default, with a switch per ritual. Live Activity is on by default only for morning, evening, Sunday plan and payday; others can turn it on |
 
 ## Tracking
 

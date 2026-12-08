@@ -9,7 +9,7 @@ import {
   type MailMessageIngestedEvent,
   mailIngestTextBody,
   mailMessageIngestedEventSchema,
-  parseMailAuthenticationResults,
+  mailProviderAuthentication,
 } from "@personal-os/domain";
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 
@@ -24,16 +24,6 @@ export const MAIL_INGEST_MAX_ATTEMPTS = 10;
 export const MAIL_INGEST_CLAIM_MARGIN_MS = 30_000;
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000] as const;
 const PRUNE_BATCH = 1_000;
-
-/**
- * Only authentication results stamped by the receiving provider are trusted. Generic IMAP and
- * Microsoft have no fixed service name here, so their verdicts stay `unknown` unless the
- * account's server authserv-id is configured and passed in.
- */
-const TRUSTED_AUTHSERV_IDS: Partial<Record<MailIngestProvider, readonly string[]>> = {
-  google: ["mx.google.com"],
-  icloud: ["icloud.com"],
-};
 
 const NON_INBOUND_ROLES = new Set<MailboxRole>(["sent", "drafts", "spam", "trash"]);
 
@@ -95,12 +85,13 @@ export function buildMailMessageIngestedEvent(input: {
     .trim()
     .toLowerCase();
   const name = input.message.from.name?.trim();
-  const trusted = TRUSTED_AUTHSERV_IDS[input.provider] ?? input.authservIds ?? [];
   return mailMessageIngestedEventSchema.parse({
     accountId: input.accountId,
-    authentication: parseMailAuthenticationResults(input.message.authenticationResults ?? [], {
-      authservIds: trusted,
-    }),
+    authentication: mailProviderAuthentication(
+      input.provider,
+      input.message.authenticationResults,
+      input.authservIds,
+    ),
     ...(deliveredTo ? { deliveredTo: deliveredTo.slice(0, 512) } : {}),
     from: {
       address: input.message.from.address.trim().toLowerCase().slice(0, 512),

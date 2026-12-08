@@ -83,7 +83,8 @@ human-authenticated API calls. Delete now carries `expectedTrashVersion`, the re
 `trashVersion` as shown, which every Trash and restore advances, and returns 409 with the current
 `trashVersion` and `trashedAt` when it no longer matches. The person settles a pending proposal only with `resolve_conflict`; confirming, disputing
 or revising it returns 409, as does accepting one whose original another proposal already
-replaced. Revision history is available through the API.
+replaced, or resolving it against an `expectedTargetRevision` of its `proposalTargetId` record
+that has since changed. Revision history is available through the API.
 
 The save endpoint retains `POST /v1/knowledge` with `X-Knowledge-Receipt-Version: 1`. Its
 discriminant is `outcome`. Every receipt has `receiptId` and `recordId`; only `readable`

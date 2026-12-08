@@ -411,6 +411,9 @@ export function AccountStep({
       nextLabel={position === total ? "Done" : "Next account"}
       disabled={common.disabled || saving || needsParent}
     >
+      <Text style={{ color: t.secondary, fontSize: 13, fontWeight: "600" }}>
+        {`Account ${position} of ${total}`}
+      </Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <InstitutionLogo account={account} />
         <View style={{ flex: 1 }}>

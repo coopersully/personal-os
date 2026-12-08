@@ -450,7 +450,7 @@ it("badges only the named tab and says what the count means", () => {
     />,
   );
   expect(screen.getAllByTestId("native-tab-badge")).toHaveLength(1);
-  const tab = screen.getByRole("tab", { name: "assistant, 3 unread messages" });
+  const tab = screen.getByRole("tab", { name: "ask, 3 unread messages" });
   expect(within(tab).getByTestId("native-tab-badge")).toHaveTextContent("3");
   expect(screen.getByRole("tab", { name: "spending" })).toBeVisible();
 });

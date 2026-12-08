@@ -2,7 +2,6 @@ import { router, Stack } from "expo-router";
 import { FinanceActivity } from "./assistant";
 import { useFinanceRead } from "./data";
 import { Heading } from "./pieces";
-import { useFinanceOnboarding } from "./setup";
 import { Card, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
 const review = (view: string, id?: string) =>
@@ -14,7 +13,8 @@ const review = (view: string, id?: string) =>
  */
 export function FinanceSettingsScreen() {
   const status = useFinanceRead(["status"], (api) => api.getFinanceStatus());
-  const onboarding = useFinanceOnboarding();
+  // The same read as setup's own; importing setup here would pull in its whole flow.
+  const onboarding = useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
   const latest = status.data?.details.latestReview;
   return (
     <FinanceScreen title="Finances settings">

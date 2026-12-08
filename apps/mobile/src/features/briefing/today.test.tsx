@@ -262,10 +262,7 @@ it("keeps pending reviews out of the dashboard and routes untargeted confirmed a
   const explanation = `${"A detailed explanation ".repeat(10).slice(0, 137).trimEnd()}…`;
   expect(screen.getByText(explanation)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: new RegExp(explanation) }));
-  expect(h.push).toHaveBeenLastCalledWith({
-    pathname: "/finances/assistant",
-    params: { view: "Activity" },
-  });
+  expect(h.push).toHaveBeenLastCalledWith({ pathname: "/finance-activity" });
 });
 it("does not request location again while a request is in progress", () => {
   h.busy = true;

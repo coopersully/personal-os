@@ -399,12 +399,12 @@ it("links the Budget tab to revising the plan, its buckets and the month's scope
     pathname: "/finance-budget-plan",
     params: { view: "edit" },
   });
-  press(/Budget buckets/);
+  press(/Group categories/);
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-budget-plan",
     params: { view: "buckets", month: expect.stringMatching(/^\d{4}-\d{2}$/) },
   });
-  press(/Confirm budget scope/);
+  press(/Accounts this month counts/);
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-budget-plan",
     params: { view: "scope", month: expect.stringMatching(/^\d{4}-\d{2}$/) },

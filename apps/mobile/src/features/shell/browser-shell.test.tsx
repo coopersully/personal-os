@@ -489,9 +489,9 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   h.path = "/finances/spending";
   h.financeBadge = { value: "3", label: "3 unread messages" };
   const view = shell();
-  expect(
-    await screen.findByRole("link", { name: "assistant, 3 unread messages" }),
-  ).toHaveTextContent("3");
+  expect(await screen.findByRole("link", { name: "ask, 3 unread messages" })).toHaveTextContent(
+    "3",
+  );
   expect(
     screen.getByRole("link", { name: "spending" }).querySelector("[data-icon]"),
   ).toHaveAttribute("data-filled", "true");

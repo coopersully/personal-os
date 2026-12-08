@@ -138,8 +138,15 @@ function LeftAfterBills({
  * serve the glance yet gets the same verdict worked out here from the same left-to-spend facts.
  */
 function useAnswer() {
-  const glance = useFinanceRead(["glance"], (api) => api.getFinanceGlance());
-  const missing = glance.error instanceof ApiClientError && glance.error.status === 404;
+  // A server without the glance answers 404. That is a settled answer, not a failed read, so it
+  // is cached as null: a refetch then never flips the card back to loading or toasts an error.
+  const glance = useFinanceRead(["glance"], (api) =>
+    api.getFinanceGlance().catch((error: unknown) => {
+      if (error instanceof ApiClientError && error.status === 404) return null;
+      throw error;
+    }),
+  );
+  const missing = glance.data === null;
   const draft = useFinanceRead(["left-to-spend"], (api) => api.getFinanceSetupDraft(), missing);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), missing);
   if (!missing) return { query: glance, verdict: glance.data as FinanceGlanceVerdict | undefined };

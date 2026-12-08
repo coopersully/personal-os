@@ -38,6 +38,21 @@ export const View = ({
 export const Text = ({ children, accessibilityRole }: Props) =>
   accessibilityRole === "header" ? <h2>{children}</h2> : <span>{children}</span>;
 export const ScrollView = View;
+/** Gestures and motion don't run in jsdom: values hold still and animations finish at once. */
+const animatedValue = () => ({ setValue: () => {}, interpolate: () => undefined });
+export const Animated = {
+  View,
+  ValueXY: class {
+    x = animatedValue();
+    y = animatedValue();
+    setValue() {}
+  },
+  timing: () => ({
+    start: (done?: (result: { finished: boolean }) => void) => done?.({ finished: true }),
+  }),
+  spring: () => ({ start: () => {} }),
+};
+export const PanResponder = { create: () => ({ panHandlers: {} }) };
 export const KeyboardAvoidingView = View;
 export const ActivityIndicator = () => <span role="progressbar" />;
 export const Image = ({ accessibilityLabel }: Props) => (

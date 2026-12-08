@@ -644,9 +644,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     ],
   });
   mount(<FinanceCashflow />);
-  expect(
-    await screen.findByText(/This is an upcoming schedule, not a projected\s+account balance\./),
-  ).toBeTruthy();
+  expect(await screen.findByText("Next 30 days")).toBeTruthy();
   press(/^Rent/);
   const upcoming = { from: today, to: shiftDate(today, 30) };
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith(upcoming);
@@ -1697,7 +1695,7 @@ it("shows an outlook with income, no rows and no timezone without failing", asyn
     unavailableSources: [],
   });
   const empty = mount(<FinanceCashflow />);
-  expect(await screen.findByText("No scheduled income or bills in the next 30 days.")).toBeTruthy();
+  expect(await screen.findByText("Nothing expected in the next 30 days.")).toBeTruthy();
   empty.unmount();
   h.timezone = undefined;
   mount(<FinanceCashflow />);

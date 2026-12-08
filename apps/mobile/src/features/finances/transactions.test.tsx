@@ -1239,7 +1239,7 @@ it("does not offer selection while transactions are loading, failed or empty", a
   failed.unmount();
   h.api.listFinanceTransactions.mockResolvedValue({ items: [], nextCursor: null });
   mount(<Transactions />);
-  await screen.findByText("No transactions in this view.");
+  await screen.findByText("No transactions here.");
   expect(screen.getByRole("button", { name: "Select transactions" })).toHaveProperty(
     "disabled",
     true,

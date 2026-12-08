@@ -8,7 +8,8 @@ import { spacing, useTheme } from "../../theme";
 import { ActivityEvidence } from "./activity-evidence";
 import { Conversation } from "./conversation";
 import { useFinance } from "./data";
-import { DecisionPreview, needsYouAttachment, OpenDecision, useNeedsYou } from "./needs-you";
+import { DecisionPreview, needsYouAttachment, useNeedsYou } from "./needs-you";
+import { OpenDecision } from "./open-decision";
 import { EmptyRegion, localToday, TitleRow } from "./pieces";
 import { financeLabel } from "./presentation";
 import { Card, FinanceRow, FinanceScreen, ReadState } from "./ui";
@@ -84,7 +85,7 @@ export function FinanceAssistantScreen() {
     router.setParams({ view: undefined });
     router.push("/finance-activity");
   }, [view]);
-  const { items } = useNeedsYou();
+  const { items, queryFor } = useNeedsYou();
   const [draft, setDraft] = useState("");
   const opened = decision ? items.find((item) => item.key === decision) : undefined;
   const position = opened ? items.indexOf(opened) + 1 : 0;
@@ -115,13 +116,15 @@ export function FinanceAssistantScreen() {
         above={
           opened && !typing ? (
             <View style={{ paddingBottom: spacing.sm }}>
-              <OpenDecision
-                item={opened}
-                count={items.length}
-                position={position}
-                onClose={close}
-                onAnswered={next}
-              />
+              <ReadState query={queryFor(opened)}>
+                <OpenDecision
+                  item={opened}
+                  count={items.length}
+                  position={position}
+                  onClose={close}
+                  onAnswered={next}
+                />
+              </ReadState>
             </View>
           ) : null
         }

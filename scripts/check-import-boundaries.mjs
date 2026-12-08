@@ -30,7 +30,6 @@ const clientPackages = new Set([
   "@personal-os/client-features",
   "@personal-os/design-tokens",
   "@personal-os/domain",
-  "@personal-os/ui",
 ]);
 // Generated design-token outputs are renderer-specific: each renderer reads only its own.
 const rendererOnlyExports = new Map([

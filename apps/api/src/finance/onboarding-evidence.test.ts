@@ -110,10 +110,8 @@ describe("Finance onboarding canonical evidence", () => {
         "planning:obligations",
         "profile:debts",
         "profile:goals",
-        "profile:household_size",
         "profile:income_stability",
         "profile:liquid_reserves",
-        "profile:location",
         "profile:monthly_take_home",
       ].sort(),
     );
@@ -335,11 +333,8 @@ it("retains explicit legacy unknowns across unrelated profile versions without o
   expect(questions.find((q) => q.questionId === "profile:income_stability")).toMatchObject({
     disposition: "unknown",
   });
-  expect(questions.find((q) => q.questionId === "profile:location")).toMatchObject({
-    disposition: "answered",
-    answerSummary: "US",
-  });
-  expect(questions).toHaveLength(8);
+  expect(questions.find((q) => q.questionId === "profile:location")).toBeUndefined();
+  expect(questions).toHaveLength(6);
 });
 
 describe("Finance onboarding evidence loader", () => {
@@ -377,11 +372,11 @@ describe("Finance onboarding evidence loader", () => {
       executor([
         [],
         [],
-        [{ skippedQuestions: [{ questionId: "profile:location", profileVersion: 1 }] }],
+        [{ skippedQuestions: [{ questionId: "profile:debts", profileVersion: 1 }] }],
       ]),
       id,
     );
-    expect(result.questions.find((q) => q.questionId === "profile:location")).toMatchObject({
+    expect(result.questions.find((q) => q.questionId === "profile:debts")).toMatchObject({
       disposition: "unknown",
       answerSummary: null,
     });

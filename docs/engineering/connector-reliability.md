@@ -103,6 +103,13 @@ verification keeps the account available for scheduled repair. Only positive pro
 authentication evidence becomes `reconnect`; socket, TLS, timeout, and unknown Apple failures stay
 automatic retries.
 
+## Mail ingest events
+
+Mail projection writes a durable `mail_ingest_outbox` row in the same transaction that first stores
+a new inbound message, for every mail provider. Other workspaces consume
+`MailMessageIngestedEvent` from that outbox instead of reading Mail tables; see
+[`mail-ingest-events.md`](mail-ingest-events.md).
+
 ## Durable health and scheduling
 
 Every non-local Calendar/Mail account stores a safe failure code/category, recovery owner,
@@ -169,6 +176,24 @@ change signals only; they never replace the authoritative five-minute reconcilia
 | iCloud Calendar | `caldav.icloud.com` | HTTPS/CalDAV | TCP 443 |
 | iCloud Mail read and projection | `imap.mail.me.com` | IMAP over TLS | TCP 993 |
 | iCloud Mail authorized draft delivery | `smtp.mail.me.com` | SMTP submission with STARTTLS | TCP 587 |
+| Generic IMAP mail (Fastmail, Yahoo, custom) | Person-supplied public host | IMAP over TLS or required STARTTLS | TCP 993, 143 |
+| Generic IMAP draft delivery | Person-supplied public host | SMTP over TLS or required STARTTLS | TCP 465, 587 |
+
+### Generic IMAP boundary
+
+Generic IMAP reuses the iCloud mail paths (bounded sync, IDLE, flag and move write-through, SMTP
+submission) with the person's own servers and an app password, under `imap_*` failure codes and the
+`imap_mail_idle` subscription kind. Because the host is person-supplied:
+
+- Only IMAP ports 993/143 and SMTP ports 465/587 are accepted, always with TLS or required
+  STARTTLS. Host names only: IP literals and `.local`/`.internal`-style names are rejected.
+- Before every connection the host is resolved once and every answer must be a public unicast
+  address; the socket is pinned to that address while TLS verifies the configured name. A
+  private, loopback, link-local, CGNAT or other reserved answer is a configuration failure.
+- Connect and test sign in to IMAP and SMTP before anything is stored; a rejected login stores
+  nothing. Both routes need a verified email and allow ten attempts per owner per five minutes.
+- Production egress must allow outbound TCP 993, 143, 465 and 587 to arbitrary public hosts.
+  Tests do not prove a given provider's STARTTLS behavior, app-password policy or IDLE support.
 
 The signed-in Mail workspace may submit a durable, human-confirmed plain-text draft. A scoped MCP
 agent may submit an exact observed draft revision only with `mail:write`, `mail:execute` and enabled
@@ -221,6 +246,43 @@ Before approval, answer all of these from the boundary record and diff:
 - Which non-destructive production-equivalent check proves the exact granted capability, rather
   than only the presence of a credential?
 - Do deployment and architecture docs describe any changed durable behavior?
+
+## Finance setup look through Mail
+
+Finance setup's Missed accounts page looks through connected Mail for bank and card accounts that
+aren't linked. The setup request only queues the look; the API's 30-second scheduler (and a wake
+when a look is queued) does the provider reads.
+
+| Concern | Answer |
+| --- | --- |
+| Capability and owner | `finance_mail_scan_runs` (migration `0182`) holds one look per person: `queued`, `running`, `done` (at least one mailbox finished) or `failed` (every mailbox failed), with per-mailbox state, messages examined, an estimated total, bodies opened, a resume cursor, failure kind, consecutive transient attempts and a provider hold. `apps/api/src/finance/mail-accounts-service.ts` owns it; `scanMailboxPage` in the connector service is the only provider path. |
+| Authority | The mailbox's existing Mail grant: Gmail `gmail.readonly` through stored OAuth credentials, iCloud IMAP through its app-specific password. A mailbox switched off or removed mid-look stops with `unavailable`. |
+| Transport | Gmail HTTPS (TCP 443) through `providerFetch` with the shared 15-second per-request timeout; iCloud IMAP over TLS (TCP 993) with the existing connection and socket timeouts. One page has a 45-second deadline. |
+| Time and capacity | Lookback one year from the look's start. A page reads at most 100 headers; a pass reads at most two pages per mailbox; passes are at least 30 seconds apart. Gmail list and get each cost 5 quota units, so one Gmail mailbox stays near 2,000 units a minute at most, inside the per-user limit the Mail sync shares. Gmail metadata and body reads run five at a time, refreshing the token once per batch. iCloud searches subjects in one OR and sender domains fifteen to a search, keeps at most 2,000 UIDs per folder, reads envelopes first and skips a body over 1 MiB. Each mailbox stops at 2,000 headers or 300 opened bodies. |
+| Commit point | `POST /v1/finances/setup/mail-accounts/scan` commits a queued run (or returns the open one, serialized by an advisory lock and a partial unique index) and returns. Each page's progress, cursor and finds commit in one transaction fenced by the lease claim, which also renews the lease. |
+| Delivery semantics | A claim sets a random claim ID and a two-minute lease; every write checks it. A run interrupted by a crash or deploy is claimable once its lease expires and resumes from the last committed Gmail page token or IMAP folder, UIDVALIDITY and UID. A page read but not committed is read again; finds upsert by institution and last four, so replay can't duplicate them. A changed UIDVALIDITY restarts that folder. |
+| Degraded behavior | `reconnect` and operator failures stop that mailbox at once; transient failures wait 30 seconds, two and five minutes (or the provider's `Retry-After`, up to fifteen minutes) and stop after four. One failing mailbox never fails the others. iPhone names a failed mailbox in one Sonner error and offers Try again or Skip only when every mailbox failed. |
+| Recovery and observation | The scheduler retries; Try again starts a new look. Failures log `mail_search_failed` on `/internal/connectors/mail/scan` with account ID, category and disposition only. Run rows hold counts and cursors, never message content. |
+| Evidence | PostgreSQL integration tests cover idempotent start, paging, lease-expiry resume, per-mailbox failure isolation, retry holds, limits and stored fields; connector tests cover metadata-first Gmail reads, credential refresh, iCloud sender search, cursor resume, UIDVALIDITY restart and closing the IMAP connection. None of this was exercised against real Gmail or iCloud. |
+
+What could still fail in production with every test green:
+
+- Gmail quota: another client on the same Google project, or the Mail sync during a bootstrap,
+  can push the user past the per-minute limit; the look then waits and may give up on that
+  mailbox after four attempts. `resultSizeEstimate` can be far from the real count, so "about"
+  totals can be wrong until the mailbox finishes.
+- Token refresh: a revoked or expired refresh token (including seven-day Testing-mode tokens)
+  stops Gmail with `reconnect`. A refresh is saved before the next request uses it, but concurrent
+  refreshes inside one batch are possible if a token expires mid-batch.
+- iCloud IMAP: Apple can throttle repeated searches or long OR chains, reject a FROM search, or
+  close connections; each page reconnects and repeats its searches. Large mailboxes may hit the
+  per-folder UID cap, so the oldest matches in a busy year are skipped.
+- Lease timing: a page that outlives the two-minute lease (for example a slow IMAP fetch close to
+  its socket timeout) loses its claim; its progress is discarded and the page is read again by the
+  next pass. Scheduler clocks are the API host's clock.
+- Recognition: mail from a bank's third-party sender domain, a domain not on the reviewed list, or
+  a forwarded statement is not opened. A Plaid institution URL can name a marketing domain that
+  differs from the bank's mail domain.
 
 ## Finance host continuation boundary
 

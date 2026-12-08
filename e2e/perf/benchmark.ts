@@ -42,7 +42,9 @@ type RouteSpec = {
   usable: (page: Page, artifact: Artifact) => Locator[];
 };
 
-const expoWorkspace = (page: Page) => page.locator(".expo-workspace-content");
+// The Expo route's content: the compatibility web host's Expo slot, or the Expo-native shell's
+// main region (NOH-140). Either keeps the docked manager pane out of the match.
+const expoWorkspace = (page: Page) => page.locator(".expo-workspace-content, main").first();
 
 const routes: RouteSpec[] = [
   {
@@ -72,13 +74,14 @@ const routes: RouteSpec[] = [
   },
   {
     key: "calendar",
-    // A-C4: week view stays on the compatibility web Calendar inside the Expo export.
+    // The Expo Calendar owns the week view (`owns("/calendar", "?view=week")`).
     path: () => "/calendar?view=week",
-    expoOwner: "web-compat",
+    expoOwner: "expo",
     usable: (page) => [
       page.getByRole("button", { name: /Dinner with Maya/ }).first(),
-      // "Next week" is hidden on the phone layout; "Create event" exists on both.
-      page.getByRole("button", { name: "Create event", exact: true }).first(),
+      // "Next week" is hidden on the phone layout; the create control exists on both. Vite
+      // calls it "Create event", the Expo Calendar "New event".
+      page.getByRole("button", { name: /^(Create|New) event$/ }).first(),
     ],
   },
   {

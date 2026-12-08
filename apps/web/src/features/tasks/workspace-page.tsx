@@ -1,11 +1,11 @@
 import { taskDetailQueryOptions } from "@personal-os/client-features/tasks";
 import type { Reminder, Task, TaskWorkspaceItem } from "@personal-os/domain";
-import { EmptyState } from "@personal-os/ui";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ListChecksIcon } from "@/components/icons";
+import { MaterialEmpty } from "@/components/material-state";
 import { RecoveryRequest } from "@/components/recovery-request";
 import {
   ResponsiveDialog,
@@ -545,7 +545,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
             ) : null}
           </>
         ) : itemsQuery.isSuccess ? (
-          <EmptyState
+          <MaterialEmpty
             icon={<ListChecksIcon />}
             title={filtered ? "No matching items" : "Nothing here yet"}
           >
@@ -558,7 +558,7 @@ function WorkspaceContent({ onEdit, onEditReminder, timeZone }: WorkspacePagePro
                   : scopeName === "Trash"
                     ? "Removed items stay here until you restore them."
                     : "Capture something worth keeping."}
-          </EmptyState>
+          </MaterialEmpty>
         ) : null}
       </div>
       <ResponsiveDialog

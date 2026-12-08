@@ -40,7 +40,10 @@ import {
   users,
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { financeProviderSourceAdmissionResultSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -644,6 +647,7 @@ describe.sequential("finance service", () => {
       throw new Error("Legacy manual transaction fixture was not created.");
     }
     await migrateDatabase(database.db, migrationsFolder);
+    await migrateDatabase(database.db, currentMigrations());
     await expect(
       database.pool.query<{
         name: string;
@@ -1057,6 +1061,57 @@ describe.sequential("finance service", () => {
       }),
     );
     expect(JSON.stringify(logs.mock.calls)).not.toContain("private connector failure");
+  });
+
+  it("forecasts safe to spend from spending accounts, not savings or vaults", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Vault owner",
+        email: "vault-owner@example.com",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Vault owner was not created.");
+    const account = (
+      name: string,
+      providerSubtype: string | null,
+      balance: number,
+      extra: Partial<typeof financeAccounts.$inferInsert> = {},
+    ) => ({
+      userId: owner.id,
+      provider: "plaid" as const,
+      status: "connected" as const,
+      institution: "SoFi",
+      name,
+      kind: "cash" as const,
+      providerType: "depository" as const,
+      providerSubtype,
+      providerItemId: "item-sofi",
+      providerAccountId: `vault-test-${name}`,
+      balance,
+      currencyCode: "USD",
+      ...extra,
+    });
+    await database.db
+      .insert(financeAccounts)
+      .values([
+        account("Checking", "checking", 842_534),
+        account("Emergency vault", "cash management", 600_000),
+        account("Travel vault", "cash management", 125_000),
+        account("Savings", "savings", 1_520_000, { providerItemId: "item-discover" }),
+        account("Old checking", "checking", 90_000, { includeInPlanning: false }),
+        account("Mystery", null, 40_000, { providerItemId: "item-other" }),
+      ]);
+    const forecast = await createFinanceService({ db: database.db, now: () => now }).getForecast(
+      owner.id,
+    );
+    expect(forecast.safeToSpend).toBe(8_425.34);
+    expect(forecast.lowestProjectedBalance).toBe(8_425.34);
+    expect(forecast.spendingAssumptions).toEqual([
+      "Mystery is left out of money to spend because its account type is unknown.",
+    ]);
   });
 
   it("atomically replaces an owned budget plan and records only a redacted audit summary", async () => {
@@ -6236,6 +6291,90 @@ describe.sequential("finance service", () => {
     await database.db
       .delete(users)
       .where(inArray(users.id, [foreignOwner.id, crossOwnerReader.id, manualReader.id]));
+  });
+
+  it("keeps everyday spending out of bills and matches a known bill however its merchant is written", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Bill finder",
+      email: `bills-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "bill-finder" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      context,
+    );
+    const obligation = (
+      merchant: string,
+      source: "inferred" | "user",
+      status: "active" | "needs_review",
+    ) => ({
+      accountId: account.id,
+      amountTolerance: 500,
+      cadence: "monthly" as const,
+      confidence: source === "user" ? 9_000 : 8_200,
+      displayName: merchant,
+      expectedAmount: 165_000,
+      kind: "bill" as const,
+      merchant,
+      nextExpectedDate: "2026-08-01",
+      source,
+      status,
+      userId,
+    });
+    // The person's own rent, written in capitals, and an earlier mistaken guess about groceries.
+    await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        obligation("RENT", "user", "active"),
+        { ...obligation("whole foods", "inferred", "needs_review"), expectedAmount: 10_920 },
+        { ...obligation("joe s pizza", "user", "active"), expectedAmount: 3_150 },
+      ]);
+    const charges: Array<[string, string, number]> = [
+      ["RENT", "Housing", 1_650],
+      ["Whole Foods", "Groceries", 109.2],
+      ["Joe's Pizza", "Dining", 31.5],
+      ["Hudson Table", "Dining", 69],
+      ["Con Edison", "Utilities", 84],
+    ];
+    for (const date of ["2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01"])
+      for (const [merchant, category, amount] of charges)
+        await service.createTransaction(
+          {
+            accountId: account.id,
+            amount,
+            category,
+            categoryConfidence: 1,
+            date,
+            direction: "expense",
+            merchant,
+            notes: null,
+          },
+          context,
+        );
+    await service.refreshCashflowInsights(userId);
+
+    const bills = await service.listRecurringObligations(userId);
+    const byMerchant = new Map(bills.map((row) => [row.merchant, row]));
+    // One rent: the confirmed bill, not a second "rent" guessed from the same charges.
+    expect(bills.filter((row) => /rent/i.test(row.merchant))).toEqual([
+      expect.objectContaining({ merchant: "RENT", source: "user", status: "active" }),
+    ]);
+    // Groceries and restaurants are habits, not bills; the old guess is withdrawn.
+    expect(byMerchant.get("whole foods")).toMatchObject({ status: "cancelled" });
+    expect(byMerchant.has("hudson table")).toBe(false);
+    // What the person confirmed is never withdrawn.
+    expect(byMerchant.get("joe s pizza")).toMatchObject({ source: "user", status: "active" });
+    // A real bill is still found.
+    expect(byMerchant.get("con edison")).toMatchObject({
+      kind: "bill",
+      source: "inferred",
+      cadence: "monthly",
+    });
   });
 
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {

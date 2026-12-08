@@ -271,6 +271,7 @@ const legacy: Array<[string, string, string]> = [
   ["activity", "/activity", "/settings?page=activity"],
   ["goals", "/goals", "/settings?page=goals"],
   ["motives", "/motives", "/settings?page=goals"],
+  ["settings memory", "/settings?section=memory", "/settings?page=memory"],
   ["automations", "/automations", "/settings?page=security&subpage=workspace-access"],
   // Shell
   [

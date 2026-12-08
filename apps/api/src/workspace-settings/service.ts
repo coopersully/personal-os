@@ -3,6 +3,7 @@ import {
   calendarWorkspaceSettings,
   type Database,
   financeAccounts,
+  financeGoals,
   financesWorkspaceSettings,
   mailWorkspaceSettings,
   taskLists,
@@ -125,6 +126,23 @@ export function createWorkspaceSettingsService(db: Database, now: () => Date = (
               throw new AppError(
                 "invalid_request",
                 "Choose your own eligible accounts for this view.",
+              );
+          }
+          if (changes.financeRolloverLeftoverGoalId) {
+            const [goal] = await tx
+              .select({ id: financeGoals.id })
+              .from(financeGoals)
+              .where(
+                and(
+                  eq(financeGoals.userId, userId),
+                  eq(financeGoals.id, changes.financeRolloverLeftoverGoalId),
+                  eq(financeGoals.status, "active"),
+                ),
+              );
+            if (!goal)
+              throw new AppError(
+                "invalid_request",
+                "Choose one of your active goals for leftover.",
               );
           }
         }

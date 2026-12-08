@@ -55,20 +55,89 @@ const addedBillWindowDays = 366;
 const isoDaysBefore = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
+/** The owner's planning-timezone date at `at`. */
+export async function readFinancePlanningDate(tx: Reader, userId: string, at: Date) {
+  const [user] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) throw new AppError("not_found", "Account not found.");
+  return localDateToIso(localDateAt(at, user.timezone));
+}
+
+/**
+ * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
+ * reads. Manual accounts never contribute. Guided setup uses it for its verdict; the Finances
+ * glance uses it only for bills and reconnect checks, and takes its amount from Safe to spend.
+ */
+export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
+  // A transaction holds one connection: read one after another, never concurrently.
+  const streams = await tx
+    .select()
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId));
+  const obligations = await tx
+    .select()
+    .from(financeRecurringObligations)
+    .where(eq(financeRecurringObligations.userId, userId));
+  const accounts = await tx
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.userId, userId));
+  const synced = accounts.filter((account) => account.provider !== "manual");
+  const setupAccounts = synced.map((account) => ({
+    id: account.id,
+    kind: account.kind,
+    providerType: account.providerType ?? null,
+    providerSubtype: account.providerSubtype ?? null,
+    connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+    confirmedRole: account.confirmedRole,
+    name: account.name,
+    connected: account.status === "connected",
+    syncCurrent: account.syncState === "current",
+    includeInPlanning: account.includeInPlanning,
+    balanceCents: account.balance,
+    currencyCode: account.currencyCode,
+  }));
+  const incomeStreams = streams.map((row) => ({
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    nextExpectedDate: row.nextExpectedDate,
+    confidenceBasisPoints: row.confidence,
+    status: row.status,
+  }));
+  const obligationRows = obligations.map((row) => ({
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    merchant: row.merchant,
+    merchantId: row.merchantId,
+    kind: row.kind,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    amountToleranceCents: row.amountTolerance,
+    nextExpectedDate: row.nextExpectedDate,
+    status: row.status,
+  }));
+  return {
+    synced,
+    accounts: setupAccounts,
+    incomeStreams,
+    obligations: obligationRows,
+    obligationRecords: obligations,
+  };
+}
+
 /**
  * Guided setup over synced facts: reads what nohmi found and applies the person's yes/no
  * answers. Manual accounts never contribute, and nothing here invents a value.
  */
 export function createFinanceSetupDraftService({ db, now }: { db: Database; now: () => Date }) {
-  async function today(tx: Reader, userId: string) {
-    const [user] = await tx
-      .select({ timezone: users.planningTimezone })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    if (!user) throw new AppError("not_found", "Account not found.");
-    return localDateToIso(localDateAt(now(), user.timezone));
-  }
+  const today = (tx: Reader, userId: string) => readFinancePlanningDate(tx, userId, now());
 
   async function readDraft(tx: Reader, userId: string): Promise<FinanceSetupDraft> {
     return (await readSetup(tx, userId)).draft;
@@ -143,16 +212,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     userId: string,
   ): Promise<{ draft: FinanceSetupDraft; reserveCents: number | null }> {
     const asOf = await today(tx, userId);
-    const [streams, obligations, accounts] = await Promise.all([
-      tx.select().from(financeIncomeStreams).where(eq(financeIncomeStreams.userId, userId)),
-      tx
-        .select()
-        .from(financeRecurringObligations)
-        .where(eq(financeRecurringObligations.userId, userId)),
-      tx.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-    ]);
-    const historyCategories = await setAsideHistoryCategories(tx, userId, asOf, obligations);
-    const synced = accounts.filter((account) => account.provider !== "manual");
+    const facts = await readFinanceLeftToSpendRows(tx, userId);
+    const synced = facts.synced;
+    const historyCategories = await setAsideHistoryCategories(
+      tx,
+      userId,
+      asOf,
+      facts.obligationRecords,
+    );
     const connectedIds = synced
       .filter((account) => account.status === "connected" && account.includeInPlanning)
       .map((account) => account.id);
@@ -245,45 +312,13 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           .where(eq(financeCategories.userId, userId))
       ).map((row) => [row.id, row.name]),
     );
-    const setupAccounts = synced.map((account) => ({
-      id: account.id,
-      kind: account.kind,
-      providerType: account.providerType ?? null,
-      providerSubtype: account.providerSubtype ?? null,
-      connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-      confirmedRole: account.confirmedRole,
-      name: account.name,
-      connected: account.status === "connected",
-      syncCurrent: account.syncState === "current",
-      includeInPlanning: account.includeInPlanning,
-      balanceCents: account.balance,
-      currencyCode: account.currencyCode,
-    }));
+    const setupAccounts = facts.accounts;
     const draft = projectFinanceSetupDraft({
       asOf,
-      incomeStreams: streams.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        displayName: row.displayName,
-        cadence: row.cadence,
-        expectedAmountCents: row.expectedAmount,
-        nextExpectedDate: row.nextExpectedDate,
-        confidenceBasisPoints: row.confidence,
-        status: row.status,
-      })),
-      obligations: obligations.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        displayName: row.displayName,
-        merchant: row.merchant,
-        merchantId: row.merchantId,
-        kind: row.kind,
-        cadence: row.cadence,
-        expectedAmountCents: row.expectedAmount,
-        amountToleranceCents: row.amountTolerance,
+      incomeStreams: facts.incomeStreams,
+      obligations: facts.obligations.map((row) => ({
+        ...row,
         historyCategoryId: historyCategories.get(row.id) ?? null,
-        nextExpectedDate: row.nextExpectedDate,
-        status: row.status,
       })),
       accounts: setupAccounts,
       expenses: rows

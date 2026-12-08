@@ -487,8 +487,26 @@ export function financeSetupMonthlyCents(amountCents: number, cadence: string): 
 
 const monthStart = (value: string) => `${value.slice(0, 7)}-01`;
 
-/** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
-export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
+/** The facts the left-to-spend verdict reads: pay, bills and synced accounts. */
+export type FinanceLeftToSpendInput = Pick<
+  FinanceSetupDraftInput,
+  "asOf" | "incomeStreams" | "obligations" | "accounts"
+>;
+
+export interface FinanceLeftToSpend {
+  source: FinanceSetupDraft["source"];
+  currencyCode: string | null;
+  pay: FinanceSetupPay[];
+  bills: FinanceSetupBill[];
+  verdict: FinanceSetupVerdict;
+}
+
+/**
+ * The shared "how much is left until payday" answer: synced spending cash less bills expected
+ * before the next regular payday, or the reason nohmi cannot tell. Guided setup and the
+ * Finances glance both read it; neither recomputes it. Pure; the caller supplies every row.
+ */
+export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): FinanceLeftToSpend {
   const synced = input.accounts.filter((account) => account.connected && account.includeInPlanning);
   const source = !synced.length
     ? "none"
@@ -508,10 +526,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       status: row.status === "active" ? ("active" as const) : ("needs_review" as const),
     }))
     .sort((a, b) => b.amountCents - a.amountCents || a.name.localeCompare(b.name));
-  const keptObligations = input.obligations.filter(
-    (row) => row.status === "active" || row.status === "needs_review",
-  );
-  const bills: FinanceSetupBill[] = keptObligations
+  const bills: FinanceSetupBill[] = input.obligations
+    .filter((row) => row.status === "active" || row.status === "needs_review")
     .map((row) => ({
       id: row.id,
       revision: row.revision,
@@ -577,6 +593,15 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       assumptions,
     };
   }
+  return { source, currencyCode, pay, bills, verdict };
+}
+
+/** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
+export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
+  const { source, currencyCode, pay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const keptObligations = input.obligations.filter(
+    (row) => row.status === "active" || row.status === "needs_review",
+  );
 
   const steadyMonthly = pay
     .filter((row) => row.steady)

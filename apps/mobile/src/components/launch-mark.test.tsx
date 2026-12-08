@@ -40,7 +40,7 @@ vi.mock("react-native", async () => {
 });
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "#18181b", canvas: "#faf9f7" }) }));
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => h.reduced }));
-vi.mock("react-native-svg", () => ({ default: "svg", Path: "path", Rect: "rect" }));
+vi.mock("react-native-svg", () => ({ default: "svg", G: "g", Path: "path", Rect: "rect" }));
 afterEach(() => {
   cleanup();
   h.reduced = false;

@@ -1,6 +1,7 @@
 import { router, Stack } from "expo-router";
 import { FinanceActivity } from "./assistant";
 import { useFinanceRead } from "./data";
+import { FinanceDataExport } from "./data-export";
 import { Heading } from "./pieces";
 import { Card, FinanceRow, FinanceScreen, ReadState } from "./ui";
 
@@ -99,6 +100,7 @@ export function FinanceSettingsScreen() {
           onPress={() => review("reimbursements")}
         />
       </Card>
+      <FinanceDataExport />
     </FinanceScreen>
   );
 }

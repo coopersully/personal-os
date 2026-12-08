@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { LaunchMark, LaunchMarkStill } from "./launch-mark";
+
+vi.mock("react", async () => {
+  const { createRequire } = await import("node:module");
+  return createRequire(`${process.cwd()}/package.json`)("react");
+});
+const h = vi.hoisted(() => ({
+  reduced: false,
+  steps: [] as string[],
+  finish: [] as ((result: { finished: boolean }) => void)[],
+}));
+vi.mock("react-native", async () => {
+  const native = await import("../../test/native");
+  type Step = { start: (done?: (result: { finished: boolean }) => void) => void; stop: () => void };
+  const step = (name: string): Step => ({
+    start: (done) => {
+      h.steps.push(`start:${name}`);
+      if (done) h.finish.push(done);
+    },
+    stop: () => h.steps.push(`stop:${name}`),
+  });
+  class Value {
+    constructor(public value: number) {}
+  }
+  return {
+    ...native,
+    StyleSheet: { ...native.StyleSheet, absoluteFill: {} },
+    Animated: {
+      Value,
+      View: native.View,
+      timing: (_value: Value, { toValue }: { toValue: number }) => step(`timing:${toValue}`),
+      sequence: (steps: Step[]) => step(`sequence:${steps.length}`),
+      loop: () => step("loop"),
+    },
+    Easing: { inOut: () => 0, in: () => 0, out: () => 0, quad: 0, cubic: 0 },
+  };
+});
+vi.mock("../theme", () => ({ useTheme: () => ({ ink: "#18181b", canvas: "#faf9f7" }) }));
+vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => h.reduced }));
+vi.mock("react-native-svg", () => ({ default: "svg", Path: "path", Rect: "rect" }));
+afterEach(() => {
+  cleanup();
+  h.reduced = false;
+  h.steps = [];
+  h.finish = [];
+});
+
+it("pulses while loading, then jumps at the screen and reports when it is done", () => {
+  const onDone = vi.fn();
+  const { rerender } = render(<LaunchMark ready={false} onDone={onDone} />);
+  expect(screen.getByRole("progressbar", { name: "Loading nohmi" })).toBeVisible();
+  expect(h.steps).toEqual(["start:loop"]);
+  rerender(<LaunchMark ready onDone={onDone} />);
+  // Dip, jump and fade run as one sequence after the pulse stops.
+  expect(h.steps).toEqual(["start:loop", "stop:loop", "start:sequence:3"]);
+  act(() => h.finish[0]?.({ finished: false }));
+  expect(onDone).not.toHaveBeenCalled();
+  act(() => h.finish[0]?.({ finished: true }));
+  expect(onDone).toHaveBeenCalledOnce();
+});
+
+it("only fades under Reduce Motion", () => {
+  h.reduced = true;
+  const onDone = vi.fn();
+  const { rerender, unmount } = render(<LaunchMark ready={false} onDone={onDone} />);
+  expect(h.steps).toEqual([]);
+  rerender(<LaunchMark ready onDone={onDone} />);
+  expect(h.steps).toEqual(["start:timing:0"]);
+  unmount();
+  expect(h.steps).toEqual(["start:timing:0", "stop:timing:0"]);
+});
+
+it("draws the resting mark", () => {
+  render(<LaunchMarkStill />);
+  expect(screen.getByRole("group", { name: "nohmi" })).toBeVisible();
+});

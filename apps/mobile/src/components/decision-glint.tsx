@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
+  type SharedValue,
   useAnimatedProps,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
@@ -13,16 +13,63 @@ import Svg, { Rect } from "react-native-svg";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
-/** One lap of the glint, then a rest, so it catches the eye without pulling at it. */
-const LAP = 2600;
-const REST = 2200;
+/** One slow, unbroken lap around the card. */
+const LAP = 7000;
 const STROKE = 1.5;
+/** The glow is built from short slices whose strength follows a soft curve, read as one gradient. */
+const SLICES = 16;
+/** How much of the border the glow covers at once. */
+const SPAN = 0.55;
+
+/** Strength of slice `index`: zero at both tails, full in the middle, eased between. */
+function sliceStrength(index: number) {
+  const t = (index + 0.5) / SLICES;
+  return Math.sin(Math.PI * t) ** 2;
+}
+
+type Shape = { x: number; y: number; width: number; height: number; corner: number };
+
+function GlowSlice({
+  shape,
+  color,
+  index,
+  slice,
+  perimeter,
+  travel,
+}: {
+  shape: Shape;
+  color: string;
+  index: number;
+  slice: number;
+  perimeter: number;
+  travel: SharedValue<number>;
+}) {
+  const props = useAnimatedProps(() => ({
+    strokeDashoffset: -(travel.value * perimeter + index * slice),
+  }));
+  return (
+    <AnimatedRect
+      x={shape.x}
+      y={shape.y}
+      width={shape.width}
+      height={shape.height}
+      rx={shape.corner}
+      fill="none"
+      stroke={color}
+      strokeOpacity={sliceStrength(index)}
+      strokeWidth={STROKE + 0.5}
+      // A hair of overlap hides the seams between slices.
+      strokeDasharray={[slice + 0.6, perimeter - slice - 0.6]}
+      animatedProps={props}
+    />
+  );
+}
 
 /**
- * The border every decision wears: a steady line in its workspace's color, with a short bright
- * glint that travels around it now and then. Place it as the last child of a card that has
- * the same corner radius; it draws over the card's edge and never takes touches.
- * Reduce Motion keeps the line and drops the glint.
+ * The border every decision wears: a soft line in its workspace's color with a long, gently
+ * fading glow that drifts around it without stopping. Place it as the last child of a card
+ * that has the same corner radius; it draws over the card's edge and never takes touches.
+ * Reduce Motion keeps the line and drops the glow.
  */
 export function DecisionGlint({ color, radius }: { color: string; radius: number }) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -33,21 +80,13 @@ export function DecisionGlint({ color, radius }: { color: string; radius: number
   const corner = Math.min(radius, width / 2, height / 2);
   // A rounded rectangle's perimeter: straight sides plus one full circle of corner.
   const perimeter = 2 * (width + height - 4 * corner) + 2 * Math.PI * corner;
-  const glint = Math.min(90, perimeter / 5);
+  const slice = (perimeter * SPAN) / SLICES;
+  const shape = { x: STROKE / 2, y: STROKE / 2, width, height, corner };
   useEffect(() => {
     if (reduced || !perimeter) return;
     travel.value = 0;
-    travel.value = withRepeat(
-      withDelay(REST, withTiming(1, { duration: LAP, easing: Easing.inOut(Easing.quad) })),
-      -1,
-      false,
-    );
+    travel.value = withRepeat(withTiming(1, { duration: LAP, easing: Easing.linear }), -1, false);
   }, [reduced, perimeter, travel]);
-  const glintProps = useAnimatedProps(() => ({
-    strokeDashoffset: -travel.value * perimeter,
-    // Fade in and out at the ends of the lap, so the glint never pops at the start corner.
-    strokeOpacity: Math.min(1, travel.value * 6, (1 - travel.value) * 6),
-  }));
   return (
     <View
       pointerEvents="none"
@@ -64,31 +103,30 @@ export function DecisionGlint({ color, radius }: { color: string; radius: number
       {size && (
         <Svg width={size.width} height={size.height}>
           <Rect
-            x={STROKE / 2}
-            y={STROKE / 2}
+            x={shape.x}
+            y={shape.y}
             width={width}
             height={height}
             rx={corner}
             fill="none"
             stroke={color}
-            strokeOpacity={0.55}
+            strokeOpacity={0.3}
             strokeWidth={STROKE}
           />
-          {!reduced && (
-            <AnimatedRect
-              x={STROKE / 2}
-              y={STROKE / 2}
-              width={width}
-              height={height}
-              rx={corner}
-              fill="none"
-              stroke={color}
-              strokeWidth={STROKE + 1}
-              strokeLinecap="round"
-              strokeDasharray={[glint, perimeter]}
-              animatedProps={glintProps}
-            />
-          )}
+          {!reduced &&
+            perimeter > 0 &&
+            Array.from({ length: SLICES }, (_, index) => (
+              <GlowSlice
+                // biome-ignore lint/suspicious/noArrayIndexKey: slices are a fixed, ordered set.
+                key={index}
+                shape={shape}
+                color={color}
+                index={index}
+                slice={slice}
+                perimeter={perimeter}
+                travel={travel}
+              />
+            ))}
         </Svg>
       )}
     </View>

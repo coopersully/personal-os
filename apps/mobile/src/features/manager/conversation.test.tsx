@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, RefObject } from "react";
 import { Platform } from "react-native";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
 import { takeLink } from "../links/pending";
 import { ManagerConversation } from "./conversation";
@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   accept: vi.fn(),
   run: vi.fn(),
   push: vi.fn(),
+  setParams: vi.fn(),
+  params: {} as { decision?: string },
   pane: vi.fn(),
   loading: vi.fn(() => "progress"),
   success: vi.fn(),
@@ -118,7 +120,8 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => "request-id" }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
-    router: { push: h.push },
+    router: { push: h.push, setParams: h.setParams },
+    useLocalSearchParams: () => h.params,
     useFocusEffect: (callback: () => () => void) => useEffect(callback, [callback]),
   };
 });
@@ -311,6 +314,21 @@ it("lets the user unlink and relink a decision and retries a failed post without
   await waitFor(() => expect(input().value).toBe(""));
   expect(h.post).toHaveBeenLastCalledWith(payload);
   expect(h.run.mock.calls).toEqual([["accept"]]);
+});
+
+it("arrives with a decision opened elsewhere expanded, even after it was collapsed", async () => {
+  h.decision = proposal;
+  const view = mount();
+  fireEvent.click(await screen.findByRole("button", { name: "1 item needs your decision" }));
+  await screen.findByRole("button", { name: "1 item needs your decision" });
+  h.params = { decision: "open" };
+  view.show(true);
+  onTestFinished(() => {
+    h.params = {};
+  });
+  await waitFor(() => expect(h.setParams).toHaveBeenCalledWith({ decision: undefined }));
+  expect((await screen.findAllByText("Move to 3:30?")).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "1 item needs your decision" })).toBeNull();
 });
 
 it("guards a changed decision until the author explicitly unlinks the draft", async () => {

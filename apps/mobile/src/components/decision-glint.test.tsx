@@ -24,11 +24,10 @@ vi.mock("react-native", async () => {
 });
 vi.mock("react-native-reanimated", () => ({
   default: { createAnimatedComponent: (C: unknown) => C },
-  Easing: { inOut: () => () => 0, quad: () => 0 },
+  Easing: { linear: () => 0 },
   useReducedMotion: () => h.reduced,
   useSharedValue: (value: number) => ({ value }),
   useAnimatedProps: (fn: () => object) => fn(),
-  withDelay: (_: number, v: unknown) => v,
   withRepeat: (v: unknown) => {
     h.laps++;
     return v;
@@ -39,8 +38,12 @@ vi.mock("react-native-svg", () => ({
   default: ({ children }: { children?: unknown }) => (
     <svg aria-hidden="true">{children as never}</svg>
   ),
-  Rect: (props: { stroke: string; strokeDasharray?: number[] }) => (
-    <rect data-stroke={props.stroke} data-dash={props.strokeDasharray?.join(",")} />
+  Rect: (props: { stroke: string; strokeOpacity: number; strokeDasharray?: number[] }) => (
+    <rect
+      data-stroke={props.stroke}
+      data-opacity={props.strokeOpacity}
+      data-dash={props.strokeDasharray?.join(",")}
+    />
   ),
 }));
 
@@ -52,12 +55,16 @@ afterEach(() => {
   h.laps = 0;
 });
 
-it("draws a steady workspace-colored line and one traveling glint", async () => {
+it("draws a soft workspace-colored line under a glow that fades at both tails", async () => {
   const view = render(<DecisionGlint color="#0a0" radius={14} />);
   await act(async () => {});
-  const rects = view.container.querySelectorAll("rect");
-  expect(rects).toHaveLength(2);
-  expect([...rects].every((rect) => rect.getAttribute("data-stroke") === "#0a0")).toBe(true);
+  const rects = [...view.container.querySelectorAll("rect")];
+  expect(rects).toHaveLength(17);
+  expect(rects.every((rect) => rect.getAttribute("data-stroke") === "#0a0")).toBe(true);
+  const glow = rects.slice(1).map((rect) => Number(rect.getAttribute("data-opacity")));
+  expect(glow[0]).toBeLessThan(0.05);
+  expect(glow.at(-1)).toBeLessThan(0.05);
+  expect(Math.max(...glow)).toBeGreaterThan(0.95);
   expect(rects[1]?.getAttribute("data-dash")).toMatch(/^\d+(\.\d+)?,\d+(\.\d+)?$/);
   expect(h.laps).toBe(1);
 });

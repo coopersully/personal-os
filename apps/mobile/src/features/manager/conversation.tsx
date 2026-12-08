@@ -11,7 +11,7 @@ import {
 } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   type ComponentRef,
   useCallback,
@@ -30,10 +30,10 @@ import {
   Pressable,
   ScrollView,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { toast } from "sonner-native";
-import { Collapsible } from "../../components/dashboard-ui";
 import { Icon } from "../../components/icons";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { useTheme, workspaceColor } from "../../theme";
@@ -92,6 +92,7 @@ function FocusedConversation({ workspace }: { workspace: "mail" | undefined }) {
 function Conversation({ focused, workspace }: { focused: boolean; workspace: "mail" | undefined }) {
   const { session, state } = useAuth();
   const theme = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const owner = state.user?.id;
   const timeZone = state.user?.planningTimezone ?? "UTC";
   const [active, setActive] = useState(AppState.currentState !== "background");
@@ -214,6 +215,16 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
     !!decision &&
     !draft.detached &&
     (draft.decision ? draft.decision.key === decision.key : !workspace && !draft.text.trim());
+  // A decision opened from a preview elsewhere arrives expanded, ready to answer.
+  const { decision: opening } = useLocalSearchParams<{ decision?: string }>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: act once per arriving decision
+  useEffect(() => {
+    if (opening !== "open" || !ready || !decision) return;
+    const target = anchor();
+    if (!target) return;
+    if (!linked) buffer.link(target);
+    router.setParams({ decision: undefined });
+  }, [opening, ready, decision?.key]);
   function anchor() {
     const ref = currentDecision.current;
     return ref && decision
@@ -591,9 +602,11 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
           </Pressable>
         )}
         {ready && (
-          <Collapsible expanded={!draft.conversation && (linked || !decision)}>
+          // Hidden rather than unmounted while collapsed, so the decision keeps reporting itself.
+          // A measured collapsible never opened here on iOS: the card sat at zero height.
+          <View style={{ display: !draft.conversation && (linked || !decision) ? "flex" : "none" }}>
             <ScrollView
-              style={{ flexGrow: 0, flexShrink: 1 }}
+              style={{ flexGrow: 0, flexShrink: 0, maxHeight: Math.round(windowHeight * 0.5) }}
               keyboardShouldPersistTaps="handled"
               {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
             >
@@ -605,7 +618,7 @@ function Conversation({ focused, workspace }: { focused: boolean; workspace: "ma
                 joined={linked}
               />
             </ScrollView>
-          </Collapsible>
+          </View>
         )}
         <View style={{ backgroundColor: theme.surface, borderRadius: 18, overflow: "hidden" }}>
           {(draft.conversation || (linked && draft.decision)) && (

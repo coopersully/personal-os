@@ -11,6 +11,7 @@ import { type Href, router, Stack, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { SecondaryItem } from "../../components/dashboard-ui";
+import { DecisionPeek } from "../../components/decision-peek";
 import { Icon, type IconName } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
@@ -576,7 +577,20 @@ export default function TodayHome() {
             timezone={timezone}
           >
             {{
-              decisions: <FinanceDecisions onEmptyChange={setDecisionsEmpty} />,
+              decisions: decisionsEmpty ? (
+                <FinanceDecisions onEmptyChange={setDecisionsEmpty} />
+              ) : (
+                <DecisionPeek
+                  label="Decisions waiting"
+                  hint="Opens the decision in agent chat"
+                  height={150}
+                  onPress={() =>
+                    router.push({ pathname: "/agent-chat", params: { decision: "open" } })
+                  }
+                >
+                  <FinanceDecisions onEmptyChange={setDecisionsEmpty} />
+                </DecisionPeek>
+              ),
               schedule: (
                 <BriefSection
                   title="Today’s events"

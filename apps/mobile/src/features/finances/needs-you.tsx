@@ -3,8 +3,9 @@ import type { FinanceActionReview } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { DecisionGlint } from "../../components/decision-glint";
+import { DecisionPeek } from "../../components/decision-peek";
 import { Icon, type IconName } from "../../components/icons";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryLabel } from "./category-presentation";
@@ -202,9 +203,6 @@ export function Meta({ count, position }: { count: number; position?: number | u
   );
 }
 
-/** Strips that step the card into the page: a fade with no gradient dependency. */
-const fadeSteps = 12;
-
 /** The cropped card and its fade into the page, shared by every kind of preview. */
 export function PreviewShell({
   label,
@@ -221,15 +219,8 @@ export function PreviewShell({
 }) {
   const t = useTheme();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={hint}
-      onPress={onPress}
-      style={{ height, overflow: "hidden" }}
-    >
+    <DecisionPeek label={label} hint={hint} height={height} onPress={onPress}>
       <View
-        pointerEvents="none"
         style={{
           backgroundColor: t.surface,
           borderTopLeftRadius: radius.panel,
@@ -242,23 +233,7 @@ export function PreviewShell({
         {children}
         <DecisionGlint color={workspaceColor(t, "finances")} radius={radius.panel} />
       </View>
-      <View
-        pointerEvents="none"
-        style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: fadeSteps * 6 }}
-      >
-        {Array.from({ length: fadeSteps }, (_, step) => (
-          <View
-            // biome-ignore lint/suspicious/noArrayIndexKey: fixed strips that never reorder
-            key={step}
-            style={{
-              height: 6,
-              backgroundColor: t.canvas,
-              opacity: ((step + 1) / fadeSteps) ** 1.6,
-            }}
-          />
-        ))}
-      </View>
-    </Pressable>
+    </DecisionPeek>
   );
 }
 

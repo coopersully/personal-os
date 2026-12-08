@@ -61,8 +61,9 @@ Every workspace page has the same anatomy as the iPhone Finances redesign, top t
    bills." "2 things need you. Next: Design review at 10:30." It is what the menu bar and widgets
    show for this workspace.
 2. **Ritual card**, only when one owned by this workspace is due (rituals spec).
-3. **Needs you.** Decision previews (shared.md): the real card, cropped, fading into the page,
-   with its workspace-colored glint. Clicking one opens it in chat. Hidden when empty.
+3. **Needs you.** One decision preview (shared.md): the top card, cropped, fading into the page,
+   with its workspace-colored glint and the edges of the next cards stacked beneath it. Clicking it
+   opens it in chat. Hidden when empty.
 4. **Next.** What is coming in this workspace: the next events, today's tasks, bills before
    payday, replies you're waiting on.
 5. **The rest**, for sitting down: the full list, the week, the month's spending. On the Mac this

@@ -67,6 +67,11 @@ technology, and the fade steps into the page's canvas color. On Today the previe
 chat with the decision expanded above the composer, even if it had been collapsed there
 (`/agent-chat?decision=open`). Inside a workspace it opens that workspace's chat.
 
+**Decisions stack, never list.** However many decisions wait, a page shows one preview: the
+top decision, with the edges of up to two more cards peeking out beneath it, and "1 of 3" beside
+the heading. Answering or skipping the top one brings the next forward. Never lay decisions out
+one under another as a vertical list (Cooper, December 8).
+
 - iPhone: swipe right for the main answer, left for the other, down or close keeps it for later.
 - Mac: Y and N answer, J and K move through the stack, Escape keeps it for later.
 
@@ -134,6 +139,9 @@ autosaves stay silent. The rules are in [feedback.md](../feedback.md).
   nothing decorative.
 - **Copy:** plain sentences, sentence case, lowercase "nohmi". No slogans, streak warnings or
   urgency theater.
+- **No decorative left edges.** Never mark a card, row, event or block with a colored stripe or
+  thick border on its left side. Show what something is with its icon, its text or a fill, and
+  show a problem with a full outline or a line of text (Cooper, December 8).
 - **Errors:** a failed source is one line where its content would be, with Retry. Never a modal
   that blocks the rest.
 - **Empty:** a quiet line or icon, never a nested card or dashed box.

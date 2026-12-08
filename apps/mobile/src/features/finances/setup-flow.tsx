@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   deriveFinanceOnboardingReadiness,
   type FinanceBudgetVersion,
@@ -56,6 +57,8 @@ import {
   TextButton,
   YesNo,
 } from "./setup-pieces";
+
+import { SetupReview } from "./setup-review";
 
 export { budgetLines, goalMonthlyCents, planNumbers } from "./setup-budget";
 export { financeSetupAccent, financeSetupPrimary } from "./setup-pieces";
@@ -120,7 +123,16 @@ export function FinanceSetupFlow() {
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
-  const draftQuery = useFinanceRead(["setup-draft"], (api) => api.getFinanceSetupDraft());
+  const draftQuery = useFinanceRead(["setup-draft"], async (api) => {
+    try {
+      return await api.getFinanceSetupDraft();
+    } catch (error) {
+      if (error instanceof ApiClientError && error.status === 404 && error.code === "not_found") {
+        return null;
+      }
+      throw error;
+    }
+  });
   const onboarding = useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const budget = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
@@ -129,7 +141,11 @@ export function FinanceSetupFlow() {
   const payroll = useFinanceRead(["payroll-profile"], (api) => api.getFinanceProfile());
   const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals());
   // Only whether Mail is connected; the page itself searches Mail when it opens.
-  const mail = useFinanceRead(["setup-mail-accounts"], (api) => api.getFinanceMailAccounts());
+  const mail = useFinanceRead(
+    ["setup-mail-accounts"],
+    (api) => api.getFinanceMailAccounts(),
+    !!draftQuery.data,
+  );
   const [step, setStep] = useState<Step | null>(null);
   /**
    * The accounts this visit walks through, fixed once they first load so confirming one doesn't
@@ -206,6 +222,9 @@ export function FinanceSetupFlow() {
   const draft = confirmed ?? draftQuery.data;
 
   if (finished) return <FinanceSetupFinished summary={finished} />;
+  if (draftQuery.data === null && onboarding.data) {
+    return <SetupReview key={owner} initial={onboarding.data} refetch={onboarding.refetch} />;
+  }
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
   if (!draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
     const failed = draftQuery.isError || onboarding.isError || accounts.isError;

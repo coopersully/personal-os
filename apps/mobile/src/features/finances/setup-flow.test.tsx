@@ -108,6 +108,9 @@ vi.mock("../../components/glass-button", () => ({
     </button>
   ),
 }));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: PropsWithChildren) => children,
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../notifications/finance-push-provider", () => ({
   useFinancePush: () => h.notifications,
@@ -350,6 +353,37 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   for (const mock of Object.values(h.api)) mock.mockReset();
+});
+
+it("opens the supported onboarding review when the server lacks the draft endpoint", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValue(
+    new ApiClientError({
+      code: "not_found",
+      message: "The requested endpoint does not exist.",
+      status: 404,
+    }),
+  );
+  h.api.getFinanceOnboarding.mockResolvedValue(saved);
+  mount();
+  await screen.findByText("Review your setup");
+  expect(screen.getByRole("button", { name: "Save review" })).toBeTruthy();
+  expect(h.api.getFinanceMailAccounts).not.toHaveBeenCalled();
+  press("Finish setup");
+  await screen.findByText("Setup is complete. Your workspace remains available.");
+  expect(h.api.completeFinanceOnboarding).toHaveBeenCalledExactlyOnceWith({
+    automationChoice: "later",
+    expectedRevision: saved.revision,
+    idempotencyKey: expect.any(String),
+  });
+  expect(h.api.confirmFinanceSetupDraft).not.toHaveBeenCalled();
+});
+
+it("keeps a failed draft request retryable", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(503));
+  mount();
+  await screen.findByText(/Setup couldn’t be loaded/);
+  press("Try again");
+  await screen.findByText("About $1,300.00 left until Dec 11");
 });
 
 it("opens on a marked draft verdict with what nohmi found", async () => {

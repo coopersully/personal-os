@@ -82,6 +82,7 @@ import type {
   TodayOverrides,
   TransactionDirection,
   WeeklyReview,
+  WorkspaceChatRecordRef,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -8154,6 +8155,12 @@ export const workspaceChatMessages = pgTable(
     workspace: text("workspace").notNull(),
     id: uuid("id").notNull().defaultRandom(),
     body: text("body").notNull(),
+    /** Who wrote it. Agents both reply to the person and post on their own. */
+    authorKind: text("author_kind").$type<"person" | "agent">().notNull().default("person"),
+    /** Records the message points at; each workspace validates its own kinds. */
+    recordRefs: jsonb("record_refs").$type<WorkspaceChatRecordRef[]>().notNull().default([]),
+    /** Set on agent posts so a retried post is stored once. */
+    idempotencyKey: text("idempotency_key"),
     deliveryId: uuid("delivery_id"),
     deliveryHostId: uuid("delivery_host_id"),
     deliveryUntil: timestamp("delivery_until", { withTimezone: true }),
@@ -8168,5 +8175,16 @@ export const workspaceChatMessages = pgTable(
       foreignColumns: [t.userId, t.workspace, t.id],
     }),
     index("workspace_chat_history_idx").on(t.userId, t.workspace, t.createdAt, t.id),
+    uniqueIndex("workspace_chat_idempotency_idx").on(
+      t.userId,
+      t.workspace,
+      t.authorKind,
+      t.idempotencyKey,
+    ),
+    check("workspace_chat_author_kind_check", sql`${t.authorKind} IN ('person', 'agent')`),
+    check(
+      "workspace_chat_reply_author_check",
+      sql`${t.replyTo} IS NULL OR ${t.authorKind} = 'agent'`,
+    ),
   ],
 );

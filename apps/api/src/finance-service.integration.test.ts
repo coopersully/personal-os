@@ -6377,6 +6377,70 @@ describe.sequential("finance service", () => {
     });
   });
 
+  it("keeps the same inferred bill open on every refresh when a withdrawn twin exists", async () => {
+    const userId = crypto.randomUUID();
+    await database.db.insert(users).values({
+      id: userId,
+      displayName: "Stable bills",
+      email: `stable-bills-${userId}@example.com`,
+      passwordHash: "hash",
+      planningTimezone: "UTC",
+    });
+    const context = { principal: financePrincipal(userId), requestId: "stable-bills" };
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const account = await service.createAccount(
+      { balance: 5_000, institution: "Bank", kind: "cash", name: "Checking", provider: "manual" },
+      context,
+    );
+    const bill = (merchant: string, status: "cancelled" | "needs_review", createdAt: Date) => ({
+      accountId: account.id,
+      amountTolerance: 700,
+      cadence: "monthly" as const,
+      confidence: 8_200,
+      displayName: "Con Edison",
+      expectedAmount: 8_400,
+      kind: "bill" as const,
+      merchant,
+      nextExpectedDate: "2026-08-01",
+      source: "inferred" as const,
+      status,
+      userId,
+      createdAt,
+    });
+    // A withdrawn guess, stored first, and the open bill for the same merchant.
+    const [withdrawn, open] = await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        bill("CON EDISON", "cancelled", new Date("2026-05-01T00:00:00Z")),
+        bill("con edison", "needs_review", new Date("2026-06-01T00:00:00Z")),
+      ])
+      .returning();
+    for (const date of ["2026-04-03", "2026-05-03", "2026-06-03", "2026-07-03"])
+      await service.createTransaction(
+        {
+          accountId: account.id,
+          amount: 84,
+          category: "Utilities",
+          categoryConfidence: 1,
+          date,
+          direction: "expense",
+          merchant: "Con Edison",
+          notes: null,
+        },
+        context,
+      );
+    const statuses = async () =>
+      new Map((await service.listRecurringObligations(userId)).map((row) => [row.id, row.status]));
+    await service.refreshCashflowInsights(userId);
+    const first = await statuses();
+    await service.refreshCashflowInsights(userId);
+    const second = await statuses();
+    if (!open || !withdrawn) throw new Error("Missing bill fixture");
+    expect(first.get(open.id)).toBe("needs_review");
+    expect(first.get(withdrawn.id)).toBe("cancelled");
+    expect(second).toEqual(first);
+  });
+
   it("builds an individual cash-flow profile, conservative paycheck stream, and high-confidence subscription", async () => {
     const userId = crypto.randomUUID();
     await database.db.insert(users).values({

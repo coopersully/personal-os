@@ -363,7 +363,7 @@ it("says so when nothing is registered and opens the registration form", async (
 
 it("renames a registration and shows the name the server lists", async () => {
   await list(status("active"));
-  press("Rename Morning check");
+  press(/^Rename/);
   expect(button("Save name").disabled).toBe(true);
   type("Name", "  Evening check ");
   h.api.updateAutomationHostSchedule.mockResolvedValue(status("active"));
@@ -386,7 +386,7 @@ it("renames a registration and shows the name the server lists", async () => {
 
 it("announces a confirmed write without waiting for the list to be read again", async () => {
   await list(status("active"));
-  press("Rename Morning check");
+  press(/^Rename/);
   type("Name", "Evening check");
   h.api.updateAutomationHostSchedule.mockResolvedValue(status("active"));
   const reread = Promise.withResolvers<unknown[]>();
@@ -397,12 +397,12 @@ it("announces a confirmed write without waiting for the list to be read again", 
   );
   // The list is still the one read before: it is not rewritten, and nothing is sent against it.
   expect(screen.getByText("Morning check")).toBeTruthy();
-  expect(button("Remove registration of Morning check").disabled).toBe(true);
+  expect(button(/^Remove registration/).disabled).toBe(true);
   await act(async () =>
     reread.resolve([status("active", { schedule: { label: "Evening check", version: 5 } })]),
   );
   await screen.findByText("Evening check");
-  expect(button("Remove registration of Evening check").disabled).toBe(false);
+  expect(button(/^Remove registration/).disabled).toBe(false);
   expect(h.success).toHaveBeenCalledTimes(1);
 });
 
@@ -414,7 +414,7 @@ it.each([
   expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Cancel setup/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Remove registration/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Enter host automation ID/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Connect the host job/ })).toBeNull();
 });
 
 // Cancel and remove
@@ -422,7 +422,7 @@ it.each([
 it("cancels only a registration that is still being set up, after a confirmation", async () => {
   await list(status("setup_pending"));
   expect(screen.queryByRole("button", { name: /^Remove registration/ })).toBeNull();
-  press("Cancel setup of Morning check");
+  press(/^Cancel setup/);
   expect(h.api.cancelAutomationHostSchedule).not.toHaveBeenCalled();
   expect(h.alert.mock.calls.at(-1)?.[0]).toBe("Cancel this setup?");
   h.api.cancelAutomationHostSchedule.mockResolvedValue(status("cancelled"));
@@ -447,7 +447,7 @@ it.each([
 ] as const)("removes a %s registration after a destructive confirmation", async (state) => {
   await list(status(state));
   expect(screen.queryByRole("button", { name: /^Cancel setup/ })).toBeNull();
-  press("Remove registration of Morning check");
+  press(/^Remove registration/);
   const [title, , buttons] = h.alert.mock.calls.at(-1) as [
     string,
     string,
@@ -477,7 +477,7 @@ it.each([
 
 it("binds a Codex registration to its host automation ID and next run", async () => {
   await list(status("setup_pending"));
-  press("Enter host automation ID for Morning check");
+  press(/^Connect the host job/);
   expect(button("Save host automation ID").disabled).toBe(true);
   type("Host automation ID", " codex-42 ");
   // A Codex job also reports when it next runs.
@@ -502,13 +502,13 @@ it("binds a Codex registration to its host automation ID and next run", async ()
     nextExpectedAt: "2026-11-19T13:00:00.000Z",
   });
   expect(rowValue("State")).toBe("Active");
-  expect(screen.queryByRole("button", { name: /^Enter host automation ID/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Connect the host job/ })).toBeNull();
   expectNoInlineResult();
 });
 
 it("binds a Claude routine by its identifier alone", async () => {
   await list(status("setup_pending", { schedule: claudeScheduled }));
-  press("Enter host automation ID for Morning check");
+  press(/^Connect the host job/);
   expect(screen.queryByLabelText("Next run (ISO date/time)")).toBeNull();
   type("Host automation ID", "routine-7");
   h.api.bindAutomationHostSchedule.mockResolvedValue(status("active"));
@@ -526,19 +526,19 @@ it("binds a Claude routine by its identifier alone", async () => {
 
 it("shows the state the server lists, not the state a write asked for", async () => {
   await list(status("setup_pending"));
-  press("Cancel setup of Morning check");
+  press(/^Cancel setup/);
   // The write resolves, but the list read afterwards still reports setup pending.
   h.api.cancelAutomationHostSchedule.mockResolvedValue(status("cancelled"));
   confirm("Cancel setup");
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(h.api.listAutomationHostSchedules).toHaveBeenCalledTimes(2);
   expect(rowValue("State")).toBe("Setup pending");
-  expect(screen.getByRole("button", { name: "Cancel setup of Morning check" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Cancel setup/ })).toBeTruthy();
 });
 
 it("says a registration changed elsewhere and reads the list again", async () => {
   await list(status("active"));
-  press("Rename Morning check");
+  press(/^Rename/);
   type("Name", "Evening check");
   h.api.updateAutomationHostSchedule.mockRejectedValue(rejection(409));
   h.api.listAutomationHostSchedules.mockResolvedValue([
@@ -567,7 +567,7 @@ it.each([
   [
     "cancel",
     () => {
-      press("Cancel setup of Morning check");
+      press(/^Cancel setup/);
       confirm("Cancel setup");
     },
     "cancelAutomationHostSchedule",
@@ -575,7 +575,7 @@ it.each([
   [
     "bind",
     () => {
-      press("Enter host automation ID for Morning check");
+      press(/^Connect the host job/);
       type("Host automation ID", "codex-42");
       type("Next run (ISO date/time)", "2026-11-19T08:00:00-05:00");
       press("Save host automation ID");
@@ -597,13 +597,13 @@ it.each([
 
 it("reports a refused or unconfirmed write once and never sends it again", async () => {
   await list(status("active"));
-  press("Remove registration of Morning check");
+  press(/^Remove registration/);
   h.api.revokeAutomationHostSchedule.mockRejectedValueOnce(rejection(403, "Not allowed."));
   confirm("Remove registration");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Automation not saved. Not allowed.", expect.any(Object)),
   );
-  press("Remove registration of Morning check");
+  press(/^Remove registration/);
   h.api.revokeAutomationHostSchedule.mockRejectedValueOnce(new TypeError("Network request failed"));
   confirm("Remove registration");
   await waitFor(() =>
@@ -632,17 +632,17 @@ it("registers a Codex schedule through a connection allowed to maintain Finance"
   await form();
   expect(field("Name").value).toBe("Finance maintenance");
   expect(field("Time zone").value).toBe(ZONE);
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   // Only a connection that carries finances:maintain can be chosen.
   press(/^Authorized connection,/);
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).queryByRole("button", { name: "Read only" })).toBeNull();
   fireEvent.click(within(dialog).getByRole("button", { name: "Desk Mac" }));
-  expect(button("Register expected schedule").disabled).toBe(false);
+  expect(button(/^Register expected schedule/).disabled).toBe(false);
 
   type("Name", " Nightly check ");
   h.api.createAutomationHostSchedule.mockResolvedValue(status("setup_pending"));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   expect(h.loading).toHaveBeenCalledWith("Saving automation…");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
@@ -670,11 +670,11 @@ it("registers a Claude routine with daily local times", async () => {
   pick(/^Host,/, /daily local times/);
   expect(field("Daily local times").value).toBe("08:00, 20:00");
   type("Daily local times", "7:00");
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   type("Daily local times", "07:00, 19:30");
   type("Time zone", "Europe/Paris");
   h.api.createAutomationHostSchedule.mockResolvedValue(status("setup_pending"));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalled());
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith({
     label: "Finance maintenance",
@@ -692,10 +692,10 @@ it("registers an event-triggered Claude routine without a time zone", async () =
   expect(screen.queryByLabelText("Time zone")).toBeNull();
   expect(field("Maximum event latency in minutes").value).toBe("5");
   type("Maximum event latency in minutes", "61");
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   type("Maximum event latency in minutes", "10");
   h.api.createAutomationHostSchedule.mockResolvedValue(status("setup_pending"));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() => expect(h.api.createAutomationHostSchedule).toHaveBeenCalled());
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith({
     label: "Finance maintenance",
@@ -710,17 +710,17 @@ it("requires a name, a time zone and a valid interval", async () => {
   await form();
   pick(/^Authorized connection,/, "Desk Mac");
   type("Name", "  ");
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   type("Name", "Nightly check");
   type("Time zone", " ");
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   type("Time zone", ZONE);
   for (const minutes of ["0", "10081", "1.5", ""]) {
     type("Interval in minutes", minutes);
-    expect(button("Register expected schedule").disabled).toBe(true);
+    expect(button(/^Register expected schedule/).disabled).toBe(true);
   }
   type("Interval in minutes", "60");
-  expect(button("Register expected schedule").disabled).toBe(false);
+  expect(button(/^Register expected schedule/).disabled).toBe(false);
 });
 
 it("says when no connection may maintain Finance", async () => {
@@ -729,7 +729,7 @@ it("says when no connection may maintain Finance", async () => {
   expect(
     screen.getByText("Connect a host with Finance maintenance permission before registering."),
   ).toBeTruthy();
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
 });
 
 it("treats an unconfirmed registration that the list now shows as registered", async () => {
@@ -739,7 +739,7 @@ it("treats an unconfirmed registration that the list now shows as registered", a
   h.api.listAutomationHostSchedules.mockResolvedValue([
     status("setup_pending", { schedule: { id: "schedule-new", label: "Finance maintenance" } }),
   ]);
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "Automation registered. Set it up in your host.",
@@ -759,7 +759,7 @@ it("does not mistake a registration that was already listed for the unconfirmed 
   await form();
   pick(/^Authorized connection,/, "Desk Mac");
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the automation was saved. Check its state before trying again.",
@@ -771,7 +771,7 @@ it("does not mistake a registration that was already listed for the unconfirmed 
   // One read that holds nothing new does not prove the request failed: registering stays
   // closed until the person reads the list once more.
   const check = await screen.findByRole("button", { name: /Check automations/ });
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   expect(h.error).toHaveBeenCalledTimes(1);
   const reads = h.api.listAutomationHostSchedules.mock.calls.length;
   fireEvent.click(check);
@@ -782,7 +782,7 @@ it("does not mistake a registration that was already listed for the unconfirmed 
     ),
   );
   expect(h.api.listAutomationHostSchedules.mock.calls.length).toBeGreaterThan(reads);
-  expect(button("Register expected schedule").disabled).toBe(false);
+  expect(button(/^Register expected schedule/).disabled).toBe(false);
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(1);
   expectNoInlineResult();
 });
@@ -815,7 +815,7 @@ it.each([
       schedule: { id: "schedule-new", label: "Finance maintenance", ...change },
     }),
   ]);
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the automation was saved. Check its state before trying again.",
@@ -838,7 +838,7 @@ it("recognises an unconfirmed daily registration whatever order its times were t
       schedule: { id: "schedule-new", label: "Finance maintenance", ...claudeScheduled },
     }),
   ]);
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "Automation registered. Set it up in your host.",
@@ -853,7 +853,7 @@ it("keeps registering closed after an unconfirmed result until the list has been
   pick(/^Authorized connection,/, "Desk Mac");
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(new TypeError("Network request failed"));
   h.api.listAutomationHostSchedules.mockRejectedValue(rejection(500));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the automation was saved. Check its state before trying again.",
@@ -861,7 +861,7 @@ it("keeps registering closed after an unconfirmed result until the list has been
     ),
   );
   const check = await screen.findByRole("button", { name: /Check automations/ });
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   h.loading.mockClear();
   fireEvent.click(check);
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Checking automations…");
@@ -871,7 +871,7 @@ it("keeps registering closed after an unconfirmed result until the list has been
       expect.any(Object),
     ),
   );
-  expect(button("Register expected schedule").disabled).toBe(true);
+  expect(button(/^Register expected schedule/).disabled).toBe(true);
   // Read again with nothing new: registering opens, and the earlier request is not replayed.
   h.api.listAutomationHostSchedules.mockResolvedValue([]);
   press(/Check automations/);
@@ -881,7 +881,7 @@ it("keeps registering closed after an unconfirmed result until the list has been
       expect.any(Object),
     ),
   );
-  expect(button("Register expected schedule").disabled).toBe(false);
+  expect(button(/^Register expected schedule/).disabled).toBe(false);
   expect(screen.queryByRole("button", { name: /Check automations/ })).toBeNull();
   expect(h.api.createAutomationHostSchedule).toHaveBeenCalledTimes(1);
   expect(h.back).not.toHaveBeenCalled();
@@ -893,7 +893,7 @@ it("finds the unconfirmed registration on a later check and leaves the form", as
   pick(/^Authorized connection,/, "Desk Mac");
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(502));
   h.api.listAutomationHostSchedules.mockRejectedValue(rejection(500));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   const check = await screen.findByRole("button", { name: /Check automations/ });
   h.api.listAutomationHostSchedules.mockResolvedValue([
     status("setup_pending", { schedule: { id: "schedule-new", label: "Finance maintenance" } }),
@@ -913,7 +913,7 @@ it("keeps the form open when registration is refused or not confirmed", async ()
   await form();
   pick(/^Authorized connection,/, "Desk Mac");
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(400, "Use a real time zone."));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Automation not saved. Use a real time zone.",
@@ -921,7 +921,7 @@ it("keeps the form open when registration is refused or not confirmed", async ()
     ),
   );
   h.api.createAutomationHostSchedule.mockRejectedValueOnce(rejection(504));
-  press("Register expected schedule");
+  press(/^Register expected schedule/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the automation was saved. Check its state before trying again.",
@@ -1008,7 +1008,7 @@ it("releases an unconfirmed answer delivery, or sends a waiting answer to a chos
 it("saves a routine trigger token typed by the person, then clears the field", async () => {
   h.api.saveAutomationHostFireToken.mockResolvedValue({});
   await list(status("active", { schedule: claudeEvent }));
-  press("Add routine trigger token for Morning check");
+  press(/^Trigger token/);
   type("Trigger token", "  tok-123  ");
   press("Save token");
   await waitFor(() =>

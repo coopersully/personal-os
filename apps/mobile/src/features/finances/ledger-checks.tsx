@@ -145,16 +145,20 @@ export function LedgerChecks() {
                     router.push({ pathname: "/finance-reviews", params: { view: "backlog" } })
                   }
                 />
+                <FinanceRow
+                  centered
+                  title="Check again"
+                  subtitle={`Last checked ${relative(checks.asOf)}`}
+                  icon="refresh"
+                  disabled={locked}
+                  onPress={() => void run()}
+                />
               </Card>
-              <Copy secondary>{`Checked ${relative(checks.asOf)}.`}</Copy>
             </>
           ) : (
             <Copy secondary>Ledger checks are unavailable.</Copy>
           )}
         </ReadState>
-        <Actions inset={false}>
-          <Action label="Run checks again" disabled={locked} onPress={() => void run()} />
-        </Actions>
         <Section title="Alerts">
           <ReadState query={alerts}>
             <View style={{ gap: 12 }}>

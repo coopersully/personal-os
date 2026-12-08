@@ -12,7 +12,13 @@ import {
 } from "./automation-registration";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
-import { activeHosts, HostFireToken, HostInstructions, HostWaitingWork } from "./host-controls";
+import {
+  activeHosts,
+  HostFireToken,
+  HostInstructions,
+  HostWaitingWork,
+  takesFireToken,
+} from "./host-controls";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 const stateLabels: Record<HostStatus["schedule"]["state"], string> = {
@@ -78,6 +84,7 @@ function Automation({
   /** The name being typed; `null` while the name is not being edited. */
   const [name, setName] = useState<string | null>(null);
   const [binding, setBinding] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
   const live = schedule.state === "active" || schedule.state === "paused";
   const waiting = schedule.state === "setup_pending";
   const reason = cause(status);
@@ -161,7 +168,45 @@ function Automation({
         </>
       )}
       <HostInstructions status={status} pending={pending} perform={perform} />
-      <HostFireToken schedule={schedule} pending={pending} perform={perform} />
+      {(live || waiting) && (
+        <Card rows>
+          {name === null && (
+            <FinanceRow
+              title="Rename"
+              icon="edit"
+              accessibilityHint={`Changes the name of ${schedule.label}`}
+              disabled={pending}
+              onPress={() => setName(schedule.label)}
+            />
+          )}
+          {waiting && !binding && (
+            <FinanceRow
+              title="Connect the host job"
+              subtitle="Enter the automation ID the host shows"
+              icon="settings"
+              disabled={pending}
+              onPress={() => setBinding(true)}
+            />
+          )}
+          {takesFireToken(schedule) && !tokenOpen && (
+            <FinanceRow
+              title="Trigger token"
+              subtitle="Lets nohmi start this routine for answers and texts"
+              icon="settings"
+              disabled={pending}
+              onPress={() => setTokenOpen(true)}
+            />
+          )}
+        </Card>
+      )}
+      {tokenOpen && (
+        <HostFireToken
+          schedule={schedule}
+          pending={pending}
+          perform={perform}
+          onClose={() => setTokenOpen(false)}
+        />
+      )}
       {binding && waiting && (
         <AutomationBinding
           status={status}
@@ -171,31 +216,21 @@ function Automation({
         />
       )}
       {(live || waiting) && (
-        <Actions inset={false}>
-          {name === null && (
-            <Action
-              label="Rename"
-              accessibilityLabel={`Rename ${schedule.label}`}
-              disabled={pending}
-              onPress={() => setName(schedule.label)}
-            />
-          )}
-          {waiting && !binding && (
-            <Action
-              label="Enter host automation ID"
-              accessibilityLabel={`Enter host automation ID for ${schedule.label}`}
-              disabled={pending}
-              onPress={() => setBinding(true)}
-            />
-          )}
-          <Action
-            label={live ? "Remove registration" : "Cancel setup"}
-            accessibilityLabel={`${live ? "Remove registration" : "Cancel setup"} of ${schedule.label}`}
-            destructive={live}
+        <Card rows>
+          <FinanceRow
+            title={live ? "Remove registration" : "Cancel setup"}
+            subtitle={
+              live
+                ? "nohmi stops accepting runs from this host. Stop the job in the host too."
+                : "nohmi stops waiting for this host job"
+            }
+            icon={live ? "trash" : "cancel"}
+            destructive
+            accessibilityHint={`${live ? "Removes the registration" : "Cancels the setup"} of ${schedule.label}`}
             disabled={pending}
             onPress={stop}
           />
-        </Actions>
+        </Card>
       )}
     </Section>
   );

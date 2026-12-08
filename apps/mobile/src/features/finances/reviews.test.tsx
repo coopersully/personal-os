@@ -875,7 +875,7 @@ it("shows the ledger checks and runs them again on request", async () => {
   expect(await screen.findByText("Unconfirmed transfers")).toBeTruthy();
   expect(screen.getByText("Possible duplicates")).toBeTruthy();
   h.api.getFinanceLedgerHealth.mockResolvedValue({ ...health, candidateTransfers: 0 });
-  press("Run checks again");
+  press(/^Check again/);
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Ledger checks updated", { id: "feedback" }),
   );
@@ -890,7 +890,7 @@ it("does not call the checks updated when they could not be run", async () => {
   open("checks");
   await screen.findByText("Unconfirmed transfers");
   h.api.getFinanceLedgerHealth.mockRejectedValue(new Error("offline"));
-  press("Run checks again");
+  press(/^Check again/);
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t run the ledger checks. The figures shown may be out of date.",

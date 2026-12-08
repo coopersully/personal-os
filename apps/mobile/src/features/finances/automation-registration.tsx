@@ -455,13 +455,15 @@ export function FinanceAutomationRegistrationScreen() {
           )}
           {/* Without the current registrations a repeated request could not be recognised. */}
           <ReadState query={schedules}>
-            <Actions inset={false}>
-              <Action
-                label="Register expected schedule"
+            <Card rows>
+              <FinanceRow
+                title="Register expected schedule"
+                subtitle="Then create the job in your host"
+                icon="check"
                 disabled={pending || checking || !input || !!unchecked}
                 onPress={register}
               />
-            </Actions>
+            </Card>
           </ReadState>
         </ReadState>
       </SettingsAccentProvider>

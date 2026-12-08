@@ -22,6 +22,8 @@ export function RecordRow({
   accessibilityHint,
   onPress,
   interactive = true,
+  destructive = false,
+  disabled = false,
 }: {
   title: string;
   subtitle?: string;
@@ -34,6 +36,10 @@ export function RecordRow({
   accessibilityHint?: string;
   onPress?: () => void;
   interactive?: boolean;
+  /** A row whose action removes something: its title takes the destructive color. */
+  destructive?: boolean;
+  /** The row stays visible but cannot be pressed, for example while a write is in flight. */
+  disabled?: boolean;
 }) {
   const t = useTheme();
   const stacked = !!value && value.length > TRAILING_VALUE_LIMIT;
@@ -62,7 +68,7 @@ export function RecordRow({
             style={{
               flex: 1,
               minWidth: 0,
-              color: t.ink,
+              color: destructive ? t.destructive : t.ink,
               fontSize: 16,
               lineHeight: 21,
               fontWeight: "500",
@@ -127,8 +133,10 @@ export function RecordRow({
     <Pressable
       accessibilityRole="button"
       accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={{ width: "100%" }}
+      style={{ width: "100%", opacity: disabled ? 0.4 : 1 }}
     >
       {body}
     </Pressable>

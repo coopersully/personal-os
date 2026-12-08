@@ -100,6 +100,15 @@ export function HostInstructions({
   );
 }
 
+/** Only an active Claude routine started by events or a schedule takes a trigger token. */
+export function takesFireToken(schedule: Schedule) {
+  return (
+    schedule.state === "active" &&
+    schedule.hostSurface === "claude_code_routine" &&
+    (schedule.trigger.type === "event" || schedule.trigger.type === "scheduled")
+  );
+}
+
 /**
  * A Claude routine's API trigger token, so nohmi can start it for answers and texts. The token
  * is typed by the person, sent once, and never shown again.
@@ -108,30 +117,15 @@ export function HostFireToken({
   schedule,
   pending,
   perform,
+  onClose,
 }: {
   schedule: Schedule;
   pending: boolean;
   perform: AutomationAction;
+  onClose: () => void;
 }) {
   const { api } = useFinance();
-  const [token, setToken] = useState<string | null>(null);
-  if (
-    schedule.state !== "active" ||
-    schedule.hostSurface !== "claude_code_routine" ||
-    (schedule.trigger.type !== "event" && schedule.trigger.type !== "scheduled")
-  )
-    return null;
-  if (token === null)
-    return (
-      <Actions inset={false}>
-        <Action
-          label="Add routine trigger token"
-          accessibilityLabel={`Add routine trigger token for ${schedule.label}`}
-          disabled={pending}
-          onPress={() => setToken("")}
-        />
-      </Actions>
-    );
+  const [token, setToken] = useState("");
   return (
     <>
       {schedule.trigger.type === "scheduled" && (
@@ -151,7 +145,7 @@ export function HostFireToken({
         />
       </Group>
       <Actions inset={false}>
-        <Action label="Cancel" disabled={pending} onPress={() => setToken(null)} />
+        <Action label="Cancel" disabled={pending} onPress={onClose} />
         <Action
           label="Save token"
           disabled={pending || !token.trim()}
@@ -164,7 +158,7 @@ export function HostFireToken({
                 }),
               "Trigger token saved.",
             ).then((outcome) => {
-              if (outcome === "saved") setToken(null);
+              if (outcome === "saved") onClose();
             })
           }
         />

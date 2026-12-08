@@ -120,11 +120,15 @@ export function FinanceRow({
   valueTone,
   accessibilityHint,
   onPress,
+  destructive = false,
+  disabled = false,
 }: {
   title: string;
   subtitle?: string;
   value?: string;
   icon?: IconName;
+  destructive?: boolean;
+  disabled?: boolean;
   leading?: ReactNode;
   centered?: boolean;
   valueTone?: "attention" | "incorrect" | "positive" | "negative" | undefined;
@@ -141,7 +145,13 @@ export function FinanceRow({
       valueTone={valueTone}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
-      leading={leading ?? <Icon name={icon} color={workspaceColor(t, "finances")} />}
+      destructive={destructive}
+      disabled={disabled}
+      leading={
+        leading ?? (
+          <Icon name={icon} color={destructive ? t.destructive : workspaceColor(t, "finances")} />
+        )
+      }
     />
   );
 }

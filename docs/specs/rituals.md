@@ -61,8 +61,25 @@ multiple choice) all become the first kind.
    first 3 tasks." "Next meeting and when to leave." "Spent yesterday." "Left to spend this week."
    Show steps are always answered; there is nothing to fill in.
 3. **Decide.** A short stack of yes/no cards from one workspace, with the recommended answer first
-   and Undo on every one. "Plan these 4 tasks into this week?" "Move $200 to savings?" A Decide step
-   is done when the stack is empty or you tap Done. Skipped cards stay where they came from.
+   and Undo on every one. "Plan it for Mon 9:00?" "Move $200 to savings?" A Decide step is done when
+   the stack is empty or you tap Done. Skipped cards stay where they came from.
+
+### The decision card
+
+Every Decide card uses the same card as Finances decisions (Cooper, December 8), so a decision
+looks and works the same everywhere in nohmi:
+
+- The card docks at the bottom of the screen, above an "Ask about this…" field.
+- It shows the item (icon, title, one line of context such as "Due Wed · found in Mail"), the
+  question in large type with the suggested value in it ("Plan it for **Mon 9:00**?"), then No and
+  Yes. Yes uses the owning workspace's color.
+- Under the question sit one or two small edit links that change the suggestion before you say
+  yes: **Pick another time** and **Edit task** for the Sunday plan, **Change amount** and
+  **Another account** for payday. Pick another time opens the free slots in place, by day, with
+  "Or type a time".
+- Typing in "Ask about this task" opens a chat with the owning agent. The card folds into an
+  attachment chip above the field, as in Finances, so the conversation stays about that item. The
+  agent can answer with new options ("Tue 8:30 · Use this"), and choosing one updates the card.
 
 A step can be optional and can run only on some days, as it can today.
 
@@ -86,9 +103,11 @@ one-tap extras you can add.
 
 ## How a ritual behaves
 
-- **It is offered, never imposed.** When a ritual is due, a card appears where its owner lives
-  (Today for morning and evening, the Tasks tab for the Sunday plan, and so on), and Today shows a
-  small "Morning check-in · 3 steps" row. Nothing opens by itself or covers the screen.
+- **It is offered, never imposed, and it looks special.** A due ritual is not one more row in
+  "Needs you". It gets its own card at the top of Today, above Needs you, on the simplified sky:
+  owner ("Ritual · Tasks"), name, one line of what's ready ("Your agent lined up 4 tasks with free
+  times this week. About 2 minutes."), streak, and Start. The owning workspace shows the same card.
+  Rituals due later sit in "Coming up". Nothing opens by itself or covers the screen.
 - **Nothing breaks if you ignore it.** When the window ends, the ritual quietly ends as "not done".
   No notification follows up, nothing counts misses, and the next one replaces it. Old rituals
   never pile up.
@@ -198,10 +217,10 @@ it on all of them.
 - **Due:** a notification, and for the four default rituals (or any you turn it on for) a Live
   Activity on the Lock Screen and in the Dynamic Island: "Morning check-in · ready · 3 steps."
   Tapping either opens the ritual. It ends when the ritual is done, skipped or over (PR 518).
-- **In the app:** a resting card at the top of the owner's screen (Today for morning and evening).
-  Tapping it opens a sheet.
-- **The sheet:** one step per page, swipe to go on. Ask steps show the suggestion in place with
-  Confirm. Decide steps are the same swipe cards used everywhere else. The last step closes the
+- **In the app:** the ritual card at the top of Today and of the owning workspace. Start opens the
+  ritual full height, with Close, the step ("Step 2 of 3"), a progress bar and the streak at the top.
+- **Steps:** one step per page. Ask steps show the suggestion in place with Confirm. Decide steps
+  use the decision card above, and you can also swipe it right or left. The last step closes the
   sheet with a light haptic and the card collapses to "Done · 7:42".
 - **Widgets:** the medium Today widget shows the due ritual row; tapping opens it. No ritual widget
   of its own.
@@ -218,9 +237,9 @@ it on all of them.
 
 ### Web
 
-- Nothing floats on the web; floating belongs to the desktop app. A due ritual is one row in
-  Today at a Glance when it's ready, and a workspace's ritual also shows in that workspace (the
-  Sunday plan in Tasks).
+- Nothing floats on the web; floating belongs to the desktop app. A due ritual is the ritual card
+  at the top of Today at a Glance when it's ready, and a workspace's ritual also shows in that
+  workspace (the Sunday plan in Tasks).
 - Opening the row shows the same list as the Mac, in place. No full-viewport ritual surface.
 
 ### Where the editor lives
@@ -319,7 +338,7 @@ Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged u
 | 1 | Can people make their own rituals? | **Yes** |
 | 2 | Cap rituals at 7 steps? | **No cap.** Show a suggestion from the 8th step; any number is allowed |
 | 3 | Show and Decide steps, not just questions? | **Yes** |
-| 4 | Sunday plan and payday become rituals? | **Leaning yes.** Mockup: [Sunday plan and payday as rituals](https://claude.ai/artifact/CCwyYojUERb7vzFX4L9Sco) |
+| 4 | Sunday plan and payday become rituals? | **Leaning yes.** Rituals get their own card, and Decide uses the Finances decision card with edit links and chat. Mockup v2: [Sunday plan and payday as rituals](https://claude.ai/artifact/CCwyYojUERb7vzFX4L9Sco) |
 | 5 | Ritual finishes itself after the last step? | **Yes, unless an optional step is unanswered.** Then it waits for Done so optional steps aren't skipped by accident |
 | 6 | Skip is one tap with Undo, no dialog? | **Yes** |
 | 7 | Drop the streak number, keep 7-day dots? | **No.** Keep the streak number (no warnings); the dots go |

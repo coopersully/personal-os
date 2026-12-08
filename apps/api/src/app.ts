@@ -1,3 +1,4 @@
+import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import {
   createGoogleConnector,
@@ -6,7 +7,13 @@ import {
   createTwilioConnector,
   createXConnector,
 } from "@personal-os/connectors";
-import { financeOnboardingLegacyAccess, mailThreads } from "@personal-os/database";
+import {
+  financeOnboardingLegacyAccess,
+  mailThreads,
+  textingConnections,
+  users,
+  waitlistEntries,
+} from "@personal-os/database";
 import {
   type AgentConnectionGuide,
   assistantDomains,
@@ -15,6 +22,8 @@ import {
   createAccessTokenInputSchema,
   createInvitationInputSchema,
   desktopActivityQuerySchema,
+  emailAddressSchema,
+  waitlistPhoneSchema,
   featureAccessPolicies,
   loginInputSchema,
   pinterestPinsQuerySchema,
@@ -30,7 +39,7 @@ import {
   weatherLocationSearchQuerySchema,
   weatherQuerySchema,
 } from "@personal-os/domain";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { cors } from "hono/cors";
@@ -40,6 +49,7 @@ import { createAgentAccessWorkItemService } from "./agent-access-work-items.js";
 import { createAgentAccountService } from "./agent-account-service.js";
 import { createAssistantService } from "./assistant-service.js";
 import { createAuditService } from "./audit.js";
+import { textingPhoneFingerprint } from "./texting-security.js";
 import { createAuthService } from "./auth-service.js";
 import { createAutomationHostService } from "./automation-host-service.js";
 import { calendarProviderReconciliationLog } from "./calendar-provider-log.js";
@@ -1008,6 +1018,13 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     throw new AppError("not_found", "The requested endpoint does not exist.");
   });
 
+  const waitlistInput = z.object({
+    firstName: z.string().trim().min(1).max(100),
+    lastName: z.string().trim().min(1).max(100),
+    email: z.string().trim().max(254).pipe(emailAddressSchema),
+    phone: waitlistPhoneSchema,
+    intendedUse: z.string().trim().min(1).max(2000),
+  });
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
     const source = requestIp(context, dependencies.config.trustProxy) ?? "direct";
     const result = authRateLimiter.check(`${context.req.path}:${source}`);
@@ -1017,6 +1034,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     }
     await next();
   };
+  app.use("/v1/waitlist", rateLimitAuth);
   app.use("/v1/auth/register", rateLimitAuth);
   app.use("/v1/auth/invitations/validate", rateLimitAuth);
   app.use("/v1/auth/login", rateLimitAuth);
@@ -1041,6 +1059,44 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     context.json(createOpenApiDocument(dependencies.config.apiBaseUrl)),
   );
 
+  app.post("/v1/waitlist", bodyLimit({ maxSize: 32 * 1024 }), async (context) => {
+    const formPost = context.req
+      .header("content-type")
+      ?.startsWith("application/x-www-form-urlencoded");
+    const entry = formPost
+      ? waitlistInput.parse(await context.req.parseBody())
+      : await parseBody(context, waitlistInput);
+    const conflict = () => new AppError("conflict", "These contact details are already in use.");
+    await dependencies.db.transaction(async (tx) => {
+      const account = await tx.query.users.findFirst({
+        columns: { id: true },
+        where: eq(users.email, entry.email),
+      });
+      const connection = await tx.query.textingConnections.findFirst({
+        columns: { id: true },
+        where: and(
+          eq(
+            textingConnections.phoneFingerprint,
+            textingPhoneFingerprint(entry.phone, dependencies.config.encryptionKey),
+          ),
+          ne(textingConnections.state, "disconnected"),
+        ),
+      });
+      if (account || connection) throw conflict();
+      const inserted = await tx
+        .insert(waitlistEntries)
+        .values(entry)
+        .onConflictDoNothing()
+        .returning({ email: waitlistEntries.email });
+      if (inserted.length) return;
+      const retry = await tx.query.waitlistEntries.findFirst({
+        columns: { email: true },
+        where: and(eq(waitlistEntries.email, entry.email), eq(waitlistEntries.phone, entry.phone)),
+      });
+      if (!retry) throw conflict();
+    });
+    return formPost ? context.text("You’re on the nohmi waitlist.") : context.body(null, 204);
+  });
   app.post("/v1/auth/register", async (context) => {
     const result = await auth.register(
       await parseBody(context, registerInputSchema),

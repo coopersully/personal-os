@@ -1018,6 +1018,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           },
         },
       },
+      "/v1/waitlist": {
+        post: {
+          security: [],
+          responses: {
+            204: { description: "Waitlist request received" },
+            400: { description: "Invalid contact details" },
+            409: { description: "Contact details already in use" },
+          },
+        },
+      },
       "/v1/auth/register": { post: { responses: { 201: { description: "Account created" } } } },
       "/v1/auth/invitations/validate": {
         post: { responses: { 200: { description: "Invitation validity checked" } } },

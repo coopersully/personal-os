@@ -37,7 +37,14 @@ type TextFieldProps = Omit<ComponentProps<"input">, "type"> & {
   type?: "email" | "text";
 };
 
-export function TextField({ error, id, label, type = "text", ...props }: TextFieldProps) {
+export function TextField({
+  error,
+  id,
+  label,
+  className = "h-11",
+  type = "text",
+  ...props
+}: TextFieldProps) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
   return (
@@ -49,7 +56,7 @@ export function TextField({ error, id, label, type = "text", ...props }: TextFie
         aria-describedby={error ? `${fieldId}-error` : undefined}
         autoCapitalize="none"
         autoCorrect="off"
-        className="h-11"
+        className={className}
         id={fieldId}
         type={type}
       />

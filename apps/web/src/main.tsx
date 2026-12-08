@@ -1,5 +1,6 @@
 import { registerSW } from "virtual:pwa-register";
 import { probeSession } from "@personal-os/api-client/session";
+import { heroReady, startLandingIntro } from "./features/public-site/landing-intro.js";
 import { isLandingRequest } from "./public-entry.js";
 import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 
@@ -46,7 +47,13 @@ async function start(container: HTMLElement) {
 // screen while the application chunk loads.
 if (isDesktopShell()) root.replaceChildren();
 
-start(root).catch((error: unknown) => {
+const boot = start(root);
+if (isLandingRequest(window.location, isDesktopShell())) {
+  const reveal = startLandingIntro();
+  void reveal?.(boot.then(() => heroReady(root))).catch(() => {});
+}
+
+boot.catch((error: unknown) => {
   // A chunk can fail to load after a deploy or on a poor connection. Say so and offer a reload.
   console.error("nohmi could not start.", error);
   const message = document.createElement("p");

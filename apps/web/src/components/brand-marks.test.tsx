@@ -43,14 +43,15 @@ describe("brand marks", () => {
   });
 
   it("falls back to a monogram for a brand whose artwork we may not ship", () => {
-    // No CC0 artwork exists for OpenAI, Microsoft, Slack, or Plaid. Never approximate a trademark.
-    for (const brand of ["ChatGPT", "Microsoft", "Plaid"]) {
+    expect(hasBrandMark("Codex")).toBe(true);
+    expect(hasBrandMark("ChatGPT")).toBe(true);
+    for (const brand of ["Microsoft", "Plaid"]) {
       expect(hasBrandMark(brand)).toBe(false);
     }
-    render(<BrandMark brand="ChatGPT" />);
-    const fallback = screen.getByRole("img", { name: "ChatGPT" });
+    render(<BrandMark brand="Plaid" />);
+    const fallback = screen.getByRole("img", { name: "Plaid" });
     expect(fallback).toHaveAttribute("data-brand-monogram");
-    expect(fallback).toHaveTextContent("C");
+    expect(fallback).toHaveTextContent("P");
   });
 
   it.each([

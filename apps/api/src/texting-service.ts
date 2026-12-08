@@ -34,7 +34,11 @@ import { AppError, isUniqueViolation } from "./errors.js";
 import type { NotificationTransaction } from "./notification-work-resolver.js";
 import { decryptJson, encryptJson } from "./security.js";
 import { lockTextingOwner } from "./texting-agent-authority.js";
-import { issueConversationReceipt, verifyConversationReceipt } from "./texting-security.js";
+import {
+  issueConversationReceipt,
+  textingPhoneFingerprint,
+  verifyConversationReceipt,
+} from "./texting-security.js";
 import { replyDeliveryState } from "./texting-sms-admission.js";
 import { formatTextLocalTime } from "./texting-time.js";
 import type { Principal } from "./types.js";
@@ -60,8 +64,7 @@ export function createTextingService(options: Options) {
     eq(textMessages.direction, "outbound"),
     or(isNull(textMessages.agentRunId), sql`${textMessages.predictedSegments} IS NOT NULL`),
   );
-  const fingerprint = (phone: string) =>
-    createHmac("sha256", options.encryptionKey).update(phone).digest("hex");
+  const fingerprint = (phone: string) => textingPhoneFingerprint(phone, options.encryptionKey);
   const providerReady = Boolean(options.twilio && options.senderPhoneNumber);
   const requireProvider = () => {
     if (!options.enabled || !options.twilio || !options.senderPhoneNumber)

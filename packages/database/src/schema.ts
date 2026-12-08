@@ -108,6 +108,22 @@ const timestamps = {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 };
 
+export const waitlistEntries = pgTable(
+  "waitlist_entries",
+  {
+    email: text("email").primaryKey(),
+    firstName: text("first_name").notNull(),
+    lastName: text("last_name").notNull(),
+    phone: text("phone").notNull().unique(),
+    intendedUse: text("intended_use").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("waitlist_phone_e164", sql`${table.phone} ~ '^[+][1-9][0-9]{1,14}$'`),
+    check("waitlist_email_normalized", sql`${table.email} = lower(btrim(${table.email}))`),
+  ],
+);
+
 export const users = pgTable("users", {
   accentColor: text("accent_color").notNull().default("#c7d23c"),
   theme: text("theme").$type<Theme>().notNull().default("system"),

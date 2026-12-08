@@ -30,8 +30,10 @@ import {
   reminders,
   taskLists,
   taskProjects,
+  textingConnections,
   textMessages,
   users,
+  waitlistEntries,
 } from "@personal-os/database";
 import type { Task, TaskListQuery } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -56,6 +58,70 @@ type RequestOptions = {
 };
 
 describe.sequential("Personal OS API", () => {
+  it("saves a waitlist entry once and preserves it on an anonymous retry", async () => {
+    const entry = {
+      firstName: "Alex",
+      lastName: "Lee",
+      email: "visitor@example.com",
+      phone: "+1 202 555 0100",
+      intendedUse: "Planning my week.",
+    };
+    const submit = (body: typeof entry) =>
+      app.request("/v1/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    expect((await submit({ ...entry, email: "bad" })).status).toBe(400);
+    expect((await submit({ ...entry, phone: "+1 123 000 0000" })).status).toBe(400);
+    expect(
+      (await submit({ ...entry, phone: "(202) 555-0100", email: " VISITOR@example.com " })).status,
+    ).toBe(204);
+    expect((await submit({ ...entry, firstName: "Other" })).status).toBe(204);
+    expect((await submit({ ...entry, phone: "+44 20 7946 0958" })).status).toBe(409);
+    expect((await submit({ ...entry, email: "other@example.com" })).status).toBe(409);
+    const stored = await database.db
+      .select()
+      .from(waitlistEntries)
+      .where(eq(waitlistEntries.email, entry.email));
+    expect(stored).toEqual([{ ...entry, phone: "+12025550100", createdAt: expect.any(Date) }]);
+    const outcomes = await Promise.all(
+      ["one@example.com", "two@example.com"].map((email) =>
+        submit({ ...entry, email, phone: "+44 20 7946 0958" }),
+      ),
+    );
+    expect(outcomes.map((r) => r.status).sort()).toEqual([204, 409]);
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Waitlist fixture",
+        email: "account@example.com",
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Missing fixture");
+    try {
+      const phone = "+12025550123";
+      await database.db.insert(textingConnections).values({
+        userId: owner.id,
+        encryptedPhoneNumber: encryptJson({ e164: phone }, appConfig.encryptionKey),
+        phoneFingerprint: createHmac("sha256", appConfig.encryptionKey).update(phone).digest("hex"),
+        country: "US",
+        phoneLastFour: "0123",
+        verifiedAt: new Date(),
+        consentVersion: "test",
+      });
+      expect(
+        (await submit({ ...entry, email: "Account@Example.com", phone: "+12025550124" })).status,
+      ).toBe(409);
+      expect(
+        (await submit({ ...entry, email: "different@example.com", phone: "202-555-0123" })).status,
+      ).toBe(409);
+    } finally {
+      await database.db.delete(users).where(eq(users.id, owner.id));
+    }
+  });
+
   it("serves public desktop distribution status without requiring a session", async () => {
     const response = await app.request("/v1/desktop-release");
     expect(response.status).toBe(200);

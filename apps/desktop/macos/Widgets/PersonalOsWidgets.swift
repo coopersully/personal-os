@@ -355,5 +355,7 @@ struct GlanceWidget: Widget {
     GlanceWidget()
     MailNeedsYouWidget()
     MailNewSenderWidget()
+    FinanceVerdictWidget()
+    FinanceLeftToSpendWidget()
   }
 }

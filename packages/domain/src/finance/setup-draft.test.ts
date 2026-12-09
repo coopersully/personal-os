@@ -525,11 +525,7 @@ describe("projectFinanceSetupDraft ordering and gaps", () => {
     };
     const draft = projectFinanceSetupDraft(
       base({
-        accounts: [
-          checking,
-          unnamedCash,
-          { ...nameless, id: id(61), providerSubtype: null },
-        ],
+        accounts: [checking, unnamedCash, { ...nameless, id: id(61), providerSubtype: null }],
         obligations: [
           rent,
           gym,

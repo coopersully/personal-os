@@ -15,7 +15,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { householdFor } from "./setup-about";
 import { chargeGroups } from "./setup-add-bill";
-import { budgetRuleRows } from "./setup-budget";
+import { budgetRuleRows, groupOf, versionLines } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
 import { mailScanPollMs } from "./setup-mail-accounts";
 
@@ -2200,4 +2200,109 @@ it("toggles what to keep in mind and stays put when saving it fails", async () =
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(screen.getByText("What should nohmi keep in mind?")).toBeTruthy();
   expectNoInlineResult();
+});
+
+it("reads a saved budget's lines by group, kind and buffer", () => {
+  const a = (allocation: Record<string, unknown>) =>
+    ({ amount: 10, description: null, ...allocation }) as never;
+  const allocations = [
+    a({ key: "Groceries", kind: "spending", categoryId: id(1), setAside: true }),
+    a({ key: "Gym", kind: "spending" }),
+    a({ key: "Card", kind: "debt", accountId: id(2) }),
+    a({ key: "Trip", kind: "goal", goalId: id(3) }),
+    a({ key: "Savings", kind: "savings" }),
+    a({ key: "Rent", kind: "spending", group: "fixed" }),
+    a({ key: "Buffer", kind: "buffer", description: "Room for surprises" }),
+    a({ key: "Spare", kind: "buffer", amount: 5 }),
+  ];
+  expect(allocations.map(groupOf)).toEqual([
+    "flexible",
+    "flexible",
+    "fixed",
+    "saving",
+    "saving",
+    "fixed",
+    null,
+    null,
+  ]);
+  const read = versionLines({ allocations } as never);
+  expect(read.buffer).toBe(1_500);
+  expect(read.bufferReason).toBe("Room for surprises");
+  expect(read.lines.map((line) => line.key)).toEqual([
+    "Groceries",
+    "Gym",
+    "Card",
+    "Trip",
+    "Savings",
+    "Rent",
+  ]);
+  expect(read.lines[0]).toMatchObject({ categoryId: id(1), setAside: true });
+  expect(read.lines[3]).toMatchObject({ goalId: id(3) });
+  expect(read.lines[1]).not.toHaveProperty("categoryId");
+});
+
+it("budgets nothing flexible, numbers repeated names, and orders same-priority goals by date", () => {
+  const numbers = { income: 433_333, bills: 124_000, flexible: 0, buffer: 309_333 };
+  const goal = (n: number, name: string, deadline: string | null) =>
+    ({
+      id: id(n),
+      name,
+      status: "active",
+      priority: "medium",
+      currentAmount: 0,
+      targetAmount: 1200,
+      deadline,
+      version: 1,
+    }) as FinanceGoal;
+  const named = {
+    ...draft,
+    plan: {
+      ...draft.plan,
+      categories: draft.plan.categories.map((row) => ({ ...row, name: "Housing" })),
+      setAsides: [
+        {
+          name: "Insurance",
+          amountCents: 60_000,
+          cadence: "quarterly",
+          monthlyCents: 20_000,
+          nextDate: null,
+          categoryId: null,
+        },
+      ],
+    },
+  } as FinanceSetupDraft;
+  const result = budgetLines(named, numbers, [
+    goal(90, "Later", "2027-12-01"),
+    goal(91, "Sooner", "2027-06-01"),
+  ]);
+  expect(result?.lines.filter((line) => line.group === "flexible")).toEqual([]);
+  expect(result?.lines.map((line) => line.key)).toEqual([
+    "Insurance set-aside",
+    "Housing",
+    "Housing 2",
+    "Sooner",
+    "Later",
+  ]);
+  expect(result?.lines[0]?.reason).toBe(
+    "$600.00 every 3 months. Set aside each month so it’s ready.",
+  );
+  expect(result?.lines[0]).not.toHaveProperty("categoryId");
+});
+
+it("lists a retirement account whose balance isn't in yet", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      synced(9, {
+        name: "Work 401k",
+        kind: "investment",
+        providerType: "investment",
+        providerSubtype: "401k",
+        balance: null,
+      }),
+    ],
+  });
+  mount();
+  await screen.findByText("Work 401k");
+  expect(screen.getByText("Retirement account")).toBeTruthy();
+  expect(screen.getByText("Balance not in yet")).toBeTruthy();
 });

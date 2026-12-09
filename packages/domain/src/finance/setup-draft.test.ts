@@ -516,10 +516,10 @@ describe("projectFinanceSetupDraft ordering and gaps", () => {
       categoryName: name,
       notSpending: false,
     });
+    const { name: _name, ...nameless } = checking;
     const unnamedCash = {
-      ...checking,
+      ...nameless,
       id: id(60),
-      name: undefined,
       providerSubtype: "cash management",
       connectionId: "item-lone",
     };
@@ -528,7 +528,7 @@ describe("projectFinanceSetupDraft ordering and gaps", () => {
         accounts: [
           checking,
           unnamedCash,
-          { ...checking, id: id(61), name: undefined, providerSubtype: null },
+          { ...nameless, id: id(61), providerSubtype: null },
         ],
         obligations: [
           rent,

@@ -66,6 +66,21 @@ import {
 import { transactionGroupingOptions } from "./transaction-groups";
 import { useFinanceWorkspaceReadiness } from "./use-finance-workspace-readiness";
 
+/** Every URL key the filter dialog owns; applying or clearing touches only these. */
+const transactionFilterKeys = [
+  "search",
+  "accountId",
+  "categoryId",
+  "flow",
+  "minAmount",
+  "maxAmount",
+  "hasNotes",
+  "from",
+  "to",
+  "pending",
+  "reviewState",
+] as const;
+
 export function FinanceTransactionControls({
   accounts,
   onImport,
@@ -99,8 +114,8 @@ export function FinanceTransactionControls({
     params.get("reviewState") ??
     (["all", "resolved", "needs_review"].includes(legacyReview ?? "") ? legacyReview : "all");
   const activeFilters =
-    ["search", "accountId", "categoryId", "from", "to", "pending"].filter((key) => params.get(key))
-      .length + (reviewState && reviewState !== "all" ? 1 : 0);
+    transactionFilterKeys.filter((key) => key !== "reviewState" && params.get(key)).length +
+    (reviewState && reviewState !== "all" ? 1 : 0);
   const presentation = useFinancePresentationParams();
   const savePresentation = useSaveFinancePresentation();
   const view = presentation.get("view") === "cards" ? "cards" : "table";
@@ -228,15 +243,7 @@ export function FinanceTransactionControls({
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
                 const next = new URLSearchParams(params);
-                for (const key of [
-                  "search",
-                  "accountId",
-                  "categoryId",
-                  "from",
-                  "to",
-                  "pending",
-                  "reviewState",
-                ]) {
+                for (const key of transactionFilterKeys) {
                   const value = String(form.get(key) ?? "").trim();
                   if (value) next.set(key, value);
                   else next.delete(key);
@@ -293,6 +300,57 @@ export function FinanceTransactionControls({
                     </NativeSelect>
                   </Field>
                   <Field>
+                    <FieldLabel htmlFor="transaction-flow">Money</FieldLabel>
+                    <NativeSelect
+                      id="transaction-flow"
+                      name="flow"
+                      defaultValue={params.get("flow") ?? ""}
+                    >
+                      <NativeSelectOption value="">In, out and transfers</NativeSelectOption>
+                      <NativeSelectOption value="out">Money out</NativeSelectOption>
+                      <NativeSelectOption value="in">Money in</NativeSelectOption>
+                      <NativeSelectOption value="transfer">Transfers</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="transaction-min-amount">At least</FieldLabel>
+                    <Input
+                      id="transaction-min-amount"
+                      name="minAmount"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="0.01"
+                      placeholder="Any amount"
+                      defaultValue={params.get("minAmount") ?? ""}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="transaction-max-amount">At most</FieldLabel>
+                    <Input
+                      id="transaction-max-amount"
+                      name="maxAmount"
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step="0.01"
+                      placeholder="Any amount"
+                      defaultValue={params.get("maxAmount") ?? ""}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="transaction-notes">Notes</FieldLabel>
+                    <NativeSelect
+                      id="transaction-notes"
+                      name="hasNotes"
+                      defaultValue={params.get("hasNotes") ?? ""}
+                    >
+                      <NativeSelectOption value="">With or without notes</NativeSelectOption>
+                      <NativeSelectOption value="true">Has notes</NativeSelectOption>
+                      <NativeSelectOption value="false">No notes</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
                     <FieldLabel htmlFor="transaction-review">Review</FieldLabel>
                     <NativeSelect
                       id="transaction-review"
@@ -340,17 +398,7 @@ export function FinanceTransactionControls({
                   variant="ghost"
                   onClick={() => {
                     const next = new URLSearchParams(params);
-                    for (const key of [
-                      "search",
-                      "accountId",
-                      "categoryId",
-                      "from",
-                      "to",
-                      "pending",
-                      "reviewState",
-                      "transactionId",
-                    ])
-                      next.delete(key);
+                    for (const key of [...transactionFilterKeys, "transactionId"]) next.delete(key);
                     if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
                       next.delete("review");
                     setParams(next);

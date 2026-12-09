@@ -900,25 +900,41 @@ it("leaves a transaction that was already removed elsewhere", async () => {
 
 // Filtering and sorting
 
-it("filters by category and review state and sorts on the server", async () => {
+it("filters by categories and review state and sorts on the server", async () => {
   mount(<Transactions accountId={account.id} />);
   await screen.findByRole("button", { name: /Corner market/ });
   expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
-    expect.objectContaining({ categoryId: undefined, review: undefined, sortBy: undefined }),
+    expect.objectContaining({ categoryIds: undefined, review: undefined, sortBy: undefined }),
   );
   press("Filters and sort, 0 filters active, sorted by date, newest first");
-  fireEvent.click(await screen.findByRole("button", { name: "Category, All categories" }));
-  choose("Rent And Utilities");
+  // A list scoped to one account does not offer a second account filter.
+  expect(screen.queryByRole("button", { name: /^Accounts,/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Categories, All categories" }));
+  fireEvent.click(
+    within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", {
+      name: "Rent And Utilities",
+    }),
+  );
+  fireEvent.click(
+    within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", {
+      name: "Uncategorized",
+    }),
+  );
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ accountId: account.id, categoryId: "c-rent" }),
+      expect.objectContaining({
+        accountId: account.id,
+        categoryIds: ["c-rent"],
+        uncategorized: true,
+      }),
     ),
   );
+  fireEvent.click(screen.getAllByRole("button", { name: "Done" }).at(-1) as HTMLElement);
   press("Review, Any review state");
   choose("Needs review");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ categoryId: "c-rent", review: "needs_review" }),
+      expect.objectContaining({ categoryIds: ["c-rent"], review: "needs_review" }),
     ),
   );
   press("Sort by, Date");
@@ -939,23 +955,78 @@ it("filters by category and review state and sorts on the server", async () => {
   // Each active choice is readable and removable outside the sheet.
   expect(
     screen.getByRole("button", {
-      name: "Filters and sort, 2 filters active, sorted by amount, lowest first",
+      name: "Filters and sort, 3 filters active, sorted by amount, lowest first",
     }),
   ).toBeTruthy();
-  press("Category: Rent And Utilities");
+  press("Rent And Utilities");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ categoryId: undefined, review: "needs_review" }),
+      expect.objectContaining({ categoryIds: undefined, uncategorized: true }),
     ),
   );
+  press("Uncategorized");
   press("Needs review");
   press("Sorted by amount, lowest first");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
-      expect.objectContaining({ review: undefined, sortBy: undefined, sortDirection: undefined }),
+      expect.objectContaining({
+        uncategorized: undefined,
+        review: undefined,
+        sortBy: undefined,
+        sortDirection: undefined,
+      }),
     ),
   );
-  expect(screen.queryByRole("button", { name: /^Sorted by|^Category:/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Sorted by|^Rent And Utilities$/ })).toBeNull();
+});
+
+it("filters by money flow, amount range, accounts and notes", async () => {
+  mount(<Transactions />);
+  await screen.findByRole("button", { name: /Corner market/ });
+  press(/^Filters and sort/);
+  fireEvent.click(screen.getByRole("button", { name: "Out" }));
+  fireEvent.change(screen.getByLabelText("At least"), { target: { value: "$1,000" } });
+  fireEvent.change(screen.getByLabelText("At most"), { target: { value: "20" } });
+  expect(
+    screen.getByText("The smallest amount is larger than the largest, so nothing can match."),
+  ).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("At least"), { target: { value: "5.5" } });
+  fireEvent.click(await screen.findByRole("button", { name: /^Accounts, All accounts/ }));
+  fireEvent.click(
+    within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", {
+      name: account.name,
+    }),
+  );
+  fireEvent.click(screen.getAllByRole("button", { name: "Done" }).at(-1) as HTMLElement);
+  press("Notes, Any");
+  choose("Has notes");
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        accountIds: [account.id],
+        flow: "out",
+        hasNotes: true,
+        maxAmount: 20,
+        minAmount: 5.5,
+      }),
+    ),
+  );
+  press("Done");
+  press("Money out");
+  press("$5.50 to $20.00");
+  press(account.name);
+  press("Has notes");
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        accountIds: undefined,
+        flow: undefined,
+        hasNotes: undefined,
+        maxAmount: undefined,
+        minAmount: undefined,
+      }),
+    ),
+  );
 });
 
 it("sorts merchants A to Z by default and resets filters without changing the order", async () => {

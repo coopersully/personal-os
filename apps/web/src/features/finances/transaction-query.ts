@@ -10,7 +10,22 @@ export function financeTransactionFilters(
   params: URLSearchParams,
 ): Partial<FinanceTransactionQuery> {
   const result: Record<string, unknown> = { review: "all" };
-  for (const key of ["accountId", "categoryId", "from", "to", "review", "search"] as const) {
+  for (const key of [
+    "accountId",
+    "accountIds",
+    "categoryId",
+    "categoryIds",
+    "merchantIds",
+    "uncategorized",
+    "flow",
+    "minAmount",
+    "maxAmount",
+    "hasNotes",
+    "from",
+    "to",
+    "review",
+    "search",
+  ] as const) {
     const raw =
       key === "review" ? (params.get("reviewState") ?? params.get("review")) : params.get(key);
     const parsed = financeTransactionQuerySchema.shape[key].safeParse(raw ?? undefined);

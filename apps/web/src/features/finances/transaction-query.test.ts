@@ -17,6 +17,25 @@ it("keeps filters bounded and does not convert an invalid URL into a failing API
   });
 });
 
+it("reads money flow, amount range, notes and several accounts, skipping a bad value", () => {
+  const a = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+  const b = "7f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+  expect(
+    financeTransactionFilters(
+      new URLSearchParams(
+        `flow=out&minAmount=5&maxAmount=bad&hasNotes=true&accountIds=${a},${b}&uncategorized=false`,
+      ),
+    ),
+  ).toEqual({
+    accountIds: [a, b],
+    flow: "out",
+    hasNotes: true,
+    minAmount: 5,
+    review: "all",
+    uncategorized: false,
+  });
+});
+
 it("keeps posting and review-state filters independent from review flow links", () => {
   expect(
     financeTransactionFilters(new URLSearchParams("pending=pending&reviewState=resolved")),

@@ -149,6 +149,12 @@ export function useTodayData() {
       return api.listFinanceRecurringOccurrences(range);
     },
   });
+  // Upkeep health is a quiet extra: it never holds Today's loading or failure state.
+  const financeLoop = useQuery({
+    ...common,
+    queryKey: ["finances", owner, "status", "loop"],
+    queryFn: async () => (await api.getFinanceStatus()).details.loop ?? null,
+  });
   const activity = useQuery({
     ...common,
     queryKey: ["today", owner, "agent-activity", start],
@@ -301,6 +307,7 @@ export function useTodayData() {
     week,
     budgets,
     upcoming,
+    financeLoop,
     activity,
     events,
     calendars,

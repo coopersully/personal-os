@@ -401,6 +401,16 @@ export default function TodayHome() {
             : "Payments unavailable",
       href: { pathname: "/finances/plan", params: { view: "Cash flow" } },
     },
+    ...(data.financeLoop.data?.state === "stalled"
+      ? [
+          {
+            icon: "attention" as const,
+            label: "Finance upkeep stalled",
+            tone: "incorrect" as const,
+            href: "/finances" as const,
+          },
+        ]
+      : []),
   ];
   return (
     <Screen

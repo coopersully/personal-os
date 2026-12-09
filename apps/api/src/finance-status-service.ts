@@ -28,12 +28,14 @@ import {
   type FinanceStatus,
   financeDomainProfileSchema,
   financeGuidedPreferencesSchema,
+  financeLoopHealth,
   financeQuestionSchema,
   financeStatusSchema,
+  type MaintenanceRunStatus,
   type MaintenanceScope,
   projectFinanceInstitutionBranding,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { createAssistantService } from "./assistant-service.js";
 import { AppError } from "./errors.js";
 import { summarizeFinanceAccounts } from "./finance/account-semantics.js";
@@ -156,6 +158,11 @@ export function effectiveSynchronization(
   }
   return value;
 }
+
+/** A run that finished its work, with or without questions left for the person. */
+const settledRunStatuses = ["completed", "completed_with_questions"] as const;
+/** A run that stopped without finishing; the loop is stalled if these pile up. */
+const unsettledRunStatuses = ["blocked", "failed_recoverable", "failed_terminal"] as const;
 
 function serializeAccount(
   row: typeof financeAccounts.$inferSelect,
@@ -500,6 +507,37 @@ export function createFinanceStatusService({ db, now }: Options) {
           )
           .orderBy(desc(workspaceMaintenanceRuns.createdAt))
           .limit(1);
+        const runOutcome = (statuses: readonly MaintenanceRunStatus[], newest: boolean) =>
+          tx
+            .select({
+              createdAt: workspaceMaintenanceRuns.createdAt,
+              updatedAt: workspaceMaintenanceRuns.updatedAt,
+            })
+            .from(workspaceMaintenanceRuns)
+            .where(
+              and(
+                eq(workspaceMaintenanceRuns.userId, userId),
+                eq(workspaceMaintenanceRuns.domain, "finances"),
+                inArray(workspaceMaintenanceRuns.status, [...statuses]),
+              ),
+            )
+            .orderBy(
+              newest
+                ? desc(workspaceMaintenanceRuns.updatedAt)
+                : asc(workspaceMaintenanceRuns.createdAt),
+            )
+            .limit(1);
+        const [lastSettledRun] = await runOutcome(settledRunStatuses, true);
+        const unsettledSince = lastSettledRun?.updatedAt ?? new Date(0);
+        const [firstUnsettledRun] = (await runOutcome(unsettledRunStatuses, false)).filter(
+          (run) => run.createdAt > unsettledSince,
+        );
+        const loop = financeLoopHealth({
+          lastSettledAt: lastSettledRun?.updatedAt ?? null,
+          firstUnsettledAt: firstUnsettledRun?.createdAt ?? null,
+          lastInvokedAt: maintenanceRuns[0]?.updatedAt ?? null,
+          now: asOfDate,
+        });
         const goalsById = new Map(goals.map((goal) => [goal.id, goal]));
         const prioritizedGoals = (latestBudgetPlan?.goalIds ?? []).flatMap((goalId, index) => {
           const goal = goalsById.get(goalId);
@@ -1231,6 +1269,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               ).length,
               unmatchedCredits,
             },
+            loop,
             reviewMode: { reviewBypassEnabled: automationSettings?.reviewBypassEnabled ?? false },
             review: {
               byReason,

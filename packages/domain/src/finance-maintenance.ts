@@ -4,6 +4,7 @@ import { materialSourceReferenceSchema } from "./feature-contracts.js";
 import { financeAttentionSnapshotSchema } from "./finance/attention.js";
 import { financeBudgetPlanContextSchema } from "./finance/budget-approval.js";
 import { financeConversationCausalClaimSchema } from "./finance/conversation.js";
+import { financeLoopHealthSchema } from "./finance/loop-health.js";
 import { financePositionEvidenceCheckpointSchema } from "./finance/workflow-contracts.js";
 import {
   applyFinanceCategorizationsInputSchema,
@@ -196,6 +197,8 @@ export const financeStatusDetailsSchema = z.object({
     total: z.int().nonnegative(),
   }),
   rulebookVersion: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
+  /** Whether upkeep is finishing. Optional only for status snapshots older than this field. */
+  loop: financeLoopHealthSchema.optional(),
   wealth: z.object({
     cash: nullableMoneySchema,
     debt: nullableMoneySchema,

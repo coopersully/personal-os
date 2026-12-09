@@ -58,6 +58,7 @@ vi.mock("../auth/context", () => ({
         listTaskWorkspace: h.read,
         getFinanceSpending: h.read,
         getFinanceBudgetStatus: h.read,
+        getFinanceStatus: () => h.read().then(() => ({ details: {} })),
         listFinanceRecurringOccurrences: h.read,
         listFinanceActivity: h.read,
         listEvents: h.read,

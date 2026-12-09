@@ -1979,4 +1979,40 @@ describe.sequential("Finance status service", () => {
       }),
     ).rejects.toMatchObject({ code: "not_found", status: 404 });
   });
+
+  it("reads stalled when daily runs keep stopping at a blocker", async () => {
+    const userId = await makeUser("Stalled loop");
+    // One blocked run, retried every day since it was opened four days ago.
+    await database.db.insert(workspaceMaintenanceRuns).values({
+      createdAt: new Date(now.getTime() - 4 * 86_400_000),
+      domain: "finances",
+      rulebookVersion: "rules:v1",
+      scope: { type: "all_outstanding" },
+      status: "blocked",
+      updatedAt: new Date(now.getTime() - 86_400_000),
+      userId,
+    });
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(status.details.loop).toEqual({
+      lastInvokedAt: new Date(now.getTime() - 86_400_000).toISOString(),
+      lastSettledAt: null,
+      state: "stalled",
+    });
+  });
+
+  it("never lets an account left out of planning block the rest", async () => {
+    const userId = await makeUser("Excluded blocker");
+    await account(userId, "current");
+    const blocked = await account(userId, "blocked");
+    expect(
+      (await service().getFinanceStatus(userId, { type: "all_outstanding" })).freshness.blockers,
+    ).not.toEqual([]);
+    await database.db
+      .update(financeAccounts)
+      .set({ includeInPlanning: false })
+      .where(eq(financeAccounts.id, blocked.id));
+    const status = await service().getFinanceStatus(userId, { type: "all_outstanding" });
+    expect(status.freshness.blockers).toEqual([]);
+    expect(status.details.loop?.state).toBe("not_started");
+  });
 });

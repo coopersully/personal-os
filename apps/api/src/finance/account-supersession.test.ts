@@ -1,6 +1,9 @@
 import type { financeAccounts } from "@personal-os/database";
 import { describe, expect, it } from "vitest";
-import { certainFinanceAccountSupersessions } from "./account-duplicate-service.js";
+import {
+  certainFinanceAccountSupersessions,
+  type FinanceItemHealth,
+} from "./account-duplicate-service.js";
 
 type Row = typeof financeAccounts.$inferSelect;
 
@@ -20,8 +23,8 @@ const row = (id: string, overrides: Partial<Row> = {}): Row =>
     ...overrides,
   }) as Row;
 
-const healthy = { syncState: "current", syncRecovery: null };
-const items = new Map([
+const healthy: FinanceItemHealth = { syncState: "current", syncRecovery: null };
+const items = new Map<string, FinanceItemHealth>([
   ["item-live", healthy],
   ["item-old", { syncState: "blocked", syncRecovery: "reconnect" }],
 ]);

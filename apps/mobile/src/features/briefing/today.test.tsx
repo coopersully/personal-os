@@ -120,6 +120,7 @@ function data() {
     reviews: query([]),
     budgets: query([]),
     upcoming: query({ occurrences: [], unavailableSources: [] }),
+    financeLoop: query(null),
     activity: query({ entries: [], nextCursor: null }),
     events: query<unknown[]>([]),
     calendars: query([{ id: "cal", isSelected: true }]),
@@ -146,8 +147,14 @@ it("opens timezone settings before rendering date-scoped content", () => {
   expect(screen.queryByText("Needs you")).toBeNull();
 });
 it("supports explicit refresh, local weather consent, summary destinations and hero chrome lifecycle", () => {
-  h.data = { ...data(), overdue: query({ total: 2 }) };
+  h.data = {
+    ...data(),
+    overdue: query({ total: 2 }),
+    financeLoop: query({ state: "stalled", lastSettledAt: null, lastInvokedAt: null }),
+  };
   const view = render(<TodayHome />);
+  fireEvent.click(screen.getByRole("button", { name: "Finance upkeep stalled" }));
+  expect(h.push).toHaveBeenLastCalledWith("/finances");
   fireEvent.click(screen.getByRole("button", { name: "Refresh Today" }));
   expect(h.refresh).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));

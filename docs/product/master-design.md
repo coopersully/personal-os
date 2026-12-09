@@ -237,8 +237,8 @@ records what has shipped.
   state. It is built before any of those surfaces.
 - **Widgets.** First iPhone widgets: lock screen inline and rectangular, home screen
   small and medium. Large and circular come later. The medium widget can check off a
-  task or answer a yes/no without opening the app. A locked phone (widgets and Siri)
-  shows counts only; titles are an opt-in setting. On Mac, the existing “Today at a
+  task or answer a yes/no without opening the app. A locked phone (widgets, Siri and Live
+  Activity) shows counts only; titles are an opt-in setting. On Mac, the existing “Today at a
   Glance” desktop widget (not the earlier manager board below) becomes verdict-first and
   a menu bar count drops down the briefing. The “Tasks & Reminders Today” widget is
   unchanged.
@@ -462,19 +462,20 @@ they differ from December 7.
 - **Live Activity.** On by default on iPhone only for morning, evening, Sunday plan and payday.
   Any other ritual can turn one on. When it is on, the ritual's notification still sends once.
 
-**Current implementation, until the card ships.** Enabled rituals also present automatically inside the signed-in browser application. A due,
-unexpired, unsnoozed occurrence opens the shared checklist in a full-viewport ritual surface on
-desktop and mobile. Full previews use the same screen-filling presentation. The illustrated sky
-fills the surface behind a centered, readable checklist card; snooze and skip confirmations share
-that card treatment. Active rituals keep Snooze and Skip for Today as visible secondary buttons
-beneath Done in the card footer, disabled while answers are saving or unsaved. Preview keeps its
-explicit close action instead of these account actions. Keep the underlying page mounted and restore
-its focus when the ritual is completed, snoozed, skipped, or settled by another client. Escape and outside clicks do not bypass
-a scheduled ritual; previews retain their explicit close action. Authentication and standalone
-setup flows remain unobstructed; the desktop shell keeps its native presentation without a
-duplicate browser ritual. On macOS, the checklist fills the system primary display and adapts in
-place to display changes. Secondary displays share only the decorative weather background and
-brief guidance to continue on the main display; the sun and moon appear only on the main display.
+**Current implementation, until the card ships.** Enabled rituals also present automatically inside
+the signed-in browser application. A due, unexpired, unsnoozed occurrence opens the shared checklist
+in a full-viewport ritual surface on desktop and mobile. Full previews use the same screen-filling
+presentation. The illustrated sky fills the surface behind a centered, readable checklist card;
+snooze and skip confirmations share that card treatment. Active rituals keep Snooze and Skip for
+Today as visible secondary buttons beneath Done in the card footer, disabled while answers are
+saving or unsaved. Preview keeps its explicit close action instead of these account actions. Keep
+the underlying page mounted and restore its focus when the ritual is completed, snoozed, skipped, or
+settled by another client. Escape and outside clicks do not bypass a scheduled ritual; previews
+retain their explicit close action. Authentication and standalone setup flows remain unobstructed;
+the desktop shell keeps its native presentation without a duplicate browser ritual. On macOS, the
+checklist fills the system primary display and adapts in place to display changes. Secondary
+displays share only the decorative weather background and brief guidance to continue on the main
+display; the sun and moon appear only on the main display.
 
 The browser and desktop use the same account occurrence, revisions, answers, streaks, weekly
 progress, optional follow-ups, and snooze/skip policy. Browser writes require API acceptance and
@@ -513,23 +514,24 @@ and days with no scheduled steps neither add to nor break it. Streaks use retain
 an unrecorded scheduled day interrupts continuity. For unrecorded dates, use the current weekday
 schedule; recorded daily snapshots remain authoritative. Deleting history can reduce a streak.
 
-Current implementation, until the 7-day dots strip is removed (target above): keep the streak alongside a compact rolling seven-day completion strip at the top of the main
-ritual. Each morning/evening strip ends on that occurrence's scheduled local date, including
-night rituals that continue after midnight. Preserve visible completed days across streak breaks;
-show a completion count, dated days, and accessible completed, skipped, missed, pending,
-not-scheduled, and no-record states. Unscheduled days are neutral, and absent/deleted records
-must not be presented as verified misses or completions. Preview has no personal progress strip.
-Queued local completions update the current day and remain labeled as waiting to sync; clear
-cached weekly progress when offline advancement changes the current occurrence.
+Current implementation, until the 7-day dots strip is removed (target above): keep the streak
+alongside a compact rolling seven-day completion strip at the top of the main ritual. Each
+morning/evening strip ends on that occurrence's scheduled local date, including night rituals that
+continue after midnight. Preserve visible completed days across streak breaks; show a completion
+count, dated days, and accessible completed, skipped, missed, pending, not-scheduled, and no-record
+states. Unscheduled days are neutral, and absent/deleted records must not be presented as verified
+misses or completions. Preview has no personal progress strip. Queued local completions update the
+current day and remain labeled as waiting to sync; clear cached weekly progress when offline
+advancement changes the current occurrence.
 
 
-Current implementation, replaced by the one-tap skip with Undo above: “Skip for Today” first shows this ritual's applied skip count over the last 72 hours and warns
-when a streak will end. Require a continuous 30-second pointer or keyboard hold, with a visible
-countdown and progress fill, before submitting the skip. Release, pointer exit/cancellation,
-focus loss, tab visibility changes, or leaving confirmation resets the hold. The hold is an
-interaction safeguard in the shared web/desktop checklist, not an API authorization boundary.
-Offline skip history is explicitly unavailable; cached streaks are labeled as last synchronized
-and are cleared when advancing to another occurrence.
+Current implementation, replaced by the one-tap skip with Undo above: “Skip for Today” first shows
+this ritual's applied skip count over the last 72 hours and warns when a streak will end. Require a
+continuous 30-second pointer or keyboard hold, with a visible countdown and progress fill, before
+submitting the skip. Release, pointer exit/cancellation, focus loss, tab visibility changes, or
+leaving confirmation resets the hold. The hold is an interaction safeguard in the shared web/desktop
+checklist, not an API authorization boundary. Offline skip history is explicitly unavailable; cached
+streaks are labeled as last synchronized and are cleared when advancing to another occurrence.
 
 ### 6.7 Finances
 

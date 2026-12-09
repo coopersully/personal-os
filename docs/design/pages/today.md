@@ -47,7 +47,7 @@ Coverage
 | Checklist | Up to three items from the Tasks daily checklist. Checking writes to Tasks and offers Undo. |
 | Next event | Title, start time and leave-by time. No timeline. |
 | Ritual | A resting card at the top of Today, above needs you. Never full screen, never opens itself. Skip is one tap with Undo, no dialog. A quiet streak number, no streak warnings, no 7-day dots, no snooze (Dec 8 decisions 6, 7, 8). |
-| Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today (Dec 8 decision 11). |
+| Web | Same briefing and order as iPhone. Nothing floats; a due ritual is the card at the top of Today and in its owning workspace (Dec 8 decision 11). |
 | Mac | The floating ritual card is opt-in and off by default; the menu bar dot is the signal (Dec 8 decision 10). |
 
 **Setup on the real briefing** (first visit after any one workspace is set up): “Here's your

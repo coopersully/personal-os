@@ -67,10 +67,11 @@ None of it is shipped until the implementation log says so. In short:
   are opted in.
 
 The master design still records the shipped full-viewport ritual, 30-second skip hold, snooze,
-streak warnings and 7-day strip as current implementation. Don't copy them into new surfaces; don't claim the new
-behavior shipped until the [implementation log](../../../docs/product/implementation-log.md) says
-so. The [rituals plan](../../../docs/implementation/plans/2026-09-29-morning-night-rituals.md)
-records how the original ritual was built.
+streak warnings and 7-day strip as current implementation. Don't copy them into new surfaces; don't
+claim the new behavior shipped until the [implementation
+log](../../../docs/product/implementation-log.md) says so. The [rituals
+plan](../../../docs/implementation/plans/2026-09-29-morning-night-rituals.md) records how the
+original ritual was built.
 
 ## Designing a ritual or Today change
 

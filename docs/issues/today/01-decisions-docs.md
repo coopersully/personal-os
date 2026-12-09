@@ -10,8 +10,9 @@ Record the 20 decisions and the onboarding flow as target scope in `docs/product
 (6.2 and the ritual part of 6.6), `docs/design/pages/today.md`, `docs/product/workspaces.md` and the
 `nohmi-rituals` skill. Where Cooper's December 8 ritual answers in
 `docs/design/redesigns/rituals/spec.md` differ, adopt them. Allow a quiet streak number in the brand
-kit. Record the Markdown tracking exception in `docs/engineering/work-context.md`. Keep target scope separate from shipped claims; the implementation log changes
-only with the pull requests that ship behavior. Add this issue index.
+kit. Record the Markdown tracking exception in `docs/engineering/work-context.md`. Keep target scope
+separate from shipped claims; the implementation log changes only with the pull requests that ship
+behavior. Add this issue index.
 
 ## Acceptance
 

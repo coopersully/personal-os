@@ -1,4 +1,7 @@
 import type {
+  AddFinanceSetupBillInput,
+  AddFinanceSetupBillResult,
+  AnswerFinanceMailAccountInput,
   AnswerFinanceReviewInput,
   ApplyFinanceCategorizationsInput,
   ApproveFinanceBudgetInput,
@@ -48,6 +51,7 @@ import type {
   FinanceBudgetPolicyRecord,
   FinanceBudgetReadResult,
   FinanceBudgetRevisionProposalRecord,
+  FinanceBudgetRolloverResponse,
   FinanceBudgetStatus,
   FinanceBudgetVersion,
   FinanceCashflowProjectionQuery,
@@ -63,6 +67,7 @@ import type {
   FinanceDomainOutcome,
   FinanceExport,
   FinanceForecast,
+  FinanceGlance,
   FinanceGoal,
   FinanceGuidedSetupContext,
   FinanceInboxCase,
@@ -70,6 +75,8 @@ import type {
   FinanceLedgerChallenge,
   FinanceLedgerChallengePage,
   FinanceLedgerHealth,
+  FinanceMailAccountFind,
+  FinanceMailAccounts,
   FinanceMaintenanceHistoryQuery,
   FinanceMaintenanceInput,
   FinanceMaintenancePayload,
@@ -148,14 +155,20 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  addFinanceSetupBillInputSchema,
+  addFinanceSetupBillResultSchema,
+  answerFinanceMailAccountInputSchema,
+  answerFinanceMailAccountResultSchema,
   confirmFinanceSetupDraftInputSchema,
   confirmFinanceSetupDraftResultSchema,
   type FinanceProviderSourceAdmissionInput,
   type FinanceProviderTransactionEvidenceInput,
   financeBudgetBaselineQualificationReadSchema,
   financeBudgetBaselineReviewSchema,
+  financeGlanceResponseSchema,
   financeLedgerChallengePageSchema,
   financeLedgerChallengeSchema,
+  financeMailAccountsSchema,
   financeOnboardingSnapshotSchema,
   financePeriodReviewSchema,
   financeProviderSourceAdmissionInputSchema,
@@ -256,6 +269,10 @@ export function createFinanceApi(request: FinanceRequest) {
         }),
       );
     },
+    /** The "Am I okay?" glance for widgets and Siri; never cached by the API. */
+    async getFinanceGlance(): Promise<FinanceGlance> {
+      return financeGlanceResponseSchema.parse(await request("/v1/finances/glance")).glance;
+    },
     async getFinanceSetupDraft(): Promise<FinanceSetupDraft> {
       return financeSetupDraftResponseSchema.parse(await request("/v1/finances/setup/draft")).draft;
     },
@@ -266,6 +283,33 @@ export function createFinanceApi(request: FinanceRequest) {
         await request("/v1/finances/setup/draft/confirm", {
           method: "POST",
           body: JSON.stringify(confirmFinanceSetupDraftInputSchema.parse(input)),
+        }),
+      );
+    },
+    async getFinanceMailAccounts(): Promise<FinanceMailAccounts> {
+      return financeMailAccountsSchema.parse(await request("/v1/finances/setup/mail-accounts"));
+    },
+    async scanFinanceMailAccounts(): Promise<FinanceMailAccounts> {
+      return financeMailAccountsSchema.parse(
+        await request("/v1/finances/setup/mail-accounts/scan", { method: "POST", body: "{}" }),
+      );
+    },
+    async answerFinanceMailAccount(
+      id: string,
+      input: AnswerFinanceMailAccountInput,
+    ): Promise<{ find: FinanceMailAccountFind }> {
+      return answerFinanceMailAccountResultSchema.parse(
+        await request(`/v1/finances/setup/mail-accounts/${encodeURIComponent(id)}/answer`, {
+          method: "POST",
+          body: JSON.stringify(answerFinanceMailAccountInputSchema.parse(input)),
+        }),
+      );
+    },
+    async addFinanceSetupBill(input: AddFinanceSetupBillInput): Promise<AddFinanceSetupBillResult> {
+      return addFinanceSetupBillResultSchema.parse(
+        await request("/v1/finances/setup/draft/bills", {
+          method: "POST",
+          body: JSON.stringify(addFinanceSetupBillInputSchema.parse(input)),
         }),
       );
     },
@@ -732,6 +776,12 @@ export function createFinanceApi(request: FinanceRequest) {
         `/v1/finances/budgets/pace?period=${encodeURIComponent(period)}`,
       );
       return response.pace;
+    },
+    /** A closed month by the person's rollover settings; omit month for last month. */
+    async getFinanceBudgetRollover(month?: string): Promise<FinanceBudgetRolloverResponse> {
+      return request(
+        `/v1/finances/budget/rollover${month ? `?month=${encodeURIComponent(month)}` : ""}`,
+      );
     },
     async getFinanceWealthSummary(): Promise<FinanceWealthSummary> {
       const response = await request<{ wealth: FinanceWealthSummary }>("/v1/finances/wealth");

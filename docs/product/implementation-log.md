@@ -43,20 +43,88 @@ and Siri still read their existing sources.
 - With an agent connected, pending schedule proposals become yes/no `decision` rows and Mail rows
   carry the open decision card's title as the reason. Without one, reasons are null and no decision
   rows appear. Managed Mail cards, Finance decisions and Mail rule proposals are not decision rows
-  yet.
-- Coverage: Tasks and the nohmi calendar are local and always covered. Provider calendars, Mail
-  accounts and linked bank accounts are `failed` when a connection needs reconnection, operator
-  attention or is retrying, and `stale` when the oldest last successful sync is older than 6 hours
-  (Calendar), 2 hours (Mail) or 36 hours (Finances). A source the caller cannot read is
-  `no_access` and contributes nothing; a source that cannot be read is `failed` and logged as
-  `today_glance_source_failed`.
+  yet. If the agent directory or a workspace's decision queue can't be read, that workspace (Tasks,
+  Calendar) is `failed`, so a hidden yes/no never reads as clear.
+- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is covered only with both
+  `tasks:read` and `reminders:read` (with one, its rows still show but Tasks is `no_access`).
+  Provider calendars, Mail accounts and linked bank accounts are `failed` when the connection's
+  health needs reconnection or operator attention. A provider that is retrying counts as covered
+  while its last result is fresh. A source is `stale` when its owning workspace says so (a Finance
+  account's own `stale` synchronization) or when the oldest last successful sync is older than
+  2 hours (Mail), 6 hours (Calendar) or 24 hours (Finances, Finance's own limit). Finance
+  coverage leaves out accounts excluded from planning and accounts disconnected on purpose. A
+  source the caller cannot read is `no_access` and contributes nothing; a source that cannot be
+  read is `failed` and logged as `today_glance_source_failed` with `sourceOutcome: "failed"` on
+  the 200 response.
+- Verdict: stale shows "Last checked 6:10" (with "yesterday" or the date when the check was on an
+  earlier day), or "Couldn't check Mail" when the lagging source has no successful check. A
+  caller whose grant hides every connected workspace gets the `no_access` verdict ("nohmi can't
+  see your workspaces from here") instead of "Set up a workspace".
 - The checklist is a seam (`todayChecklistSeam`) over tasks and reminders due or reserved today
-  until the Tasks daily checklist API lands. `leaveBy` is always null: events carry no travel
-  estimate. The money line sums this month's category budgets. `handledCount` is Mail's handled
-  today (rule-filed mail plus agent archives, snoozes and drafts); other agent actions are not
-  counted yet.
-- Verified with domain unit tests for ordering, verdict and caps, service unit tests with fakes,
-  an API client test and an MCP server test. Not verified against PostgreSQL, on a device or in
+  until the Tasks daily checklist API lands, leaving out any record already in "needs you".
+  `leaveBy` is always null: events carry no travel estimate. The money line is the Finances
+  glance's own left-to-spend sentence ("$420 left until Friday"); it is null when Finance can't
+  tell. `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
+  drafts); other agent actions are not counted yet.
+- Verified with domain unit tests for ordering, verdict and caps, service and wiring unit tests
+  with fakes, an API client test, an MCP server test, and PostgreSQL integration tests for the
+  route (scope, per-workspace `no_access` over an agent token, cross-owner isolation) and Mail's
+  needs-reply threads. Not verified on a device or in production.
+
+## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
+
+The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer
+for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's
+`getFinanceGlance` and the read-only MCP tool `get_finance_glance`. It returns a verdict (okay,
+heads up, can't tell, not set up) with one plain reason, left to spend until payday, up to four
+flexible budget categories, the next confirmed bill, open Finance decisions and one goal. Left to
+spend reads the same basis as the Finances page's Safe to spend (manual spending accounts, a saved
+next payday, active bills only), so the two never disagree; below zero it is the shortfall. Guided
+setup and the glance share the bill and account reads (`readFinanceLeftToSpendRows`). A bank
+needing sign-in again or any spending account still syncing returns can't tell with no amount, and
+`computedAt` is the oldest spending balance's time. Budget status can now count pending charges on request; the glance asks for it,
+the budget status screen does not. Migration 0183 adds `finance_glance_verdicts`, which records
+each verdict change on read (so the GET and the MCP tool are not side-effect free), and the `financeGlanceCategoryIds` Finance setting (up to four of the
+person's own flexible categories, settable only through the existing settings update).
+
+- Verified with domain unit tests, a PostgreSQL integration test of the service and settings
+  validation, route, API client and MCP tests. No widget, Siri intent, settings screen or refresh
+  push exists yet, and nothing has run in production.
+## 2026-12-07 — Background Mail look for missed accounts (NOH-257, not merged)
+
+- Finance setup's Missed accounts page no longer searches Mail inside the request. Migration
+  `0182_finance_mail_scan_runs` adds a durable, leased look per person with per-mailbox progress
+  and resume cursors; the API scheduler works it every 30 seconds and a crashed pass resumes
+  when its lease expires. A failed mailbox doesn't fail the others.
+- Gmail reads only From, Subject and Date for each match and opens a body only from a known
+  bank's domain; iCloud also searches by sender domain and reads envelopes first. Each mailbox
+  stops at 2,000 headers or 300 bodies over the last year. The known list gains reviewed large
+  US credit unions, and a person's own Plaid-linked banks count for them by their website's
+  domain. Forwarded statements still aren't read.
+- iPhone shows per-mailbox progress, finds as they arrive and one Sonner error per failed
+  mailbox, and lets setup continue while the look runs. Verified with unit, connector and
+  PostgreSQL integration tests only; not observed against real Gmail or iCloud.
+
+## 2026-12-07 — Budget rollover settings (NOH-256, not merged)
+
+- Finance preferences gain rollover settings: flexible lines reset and goal lines and set-asides
+  carry over by default, leftover goes to savings or a chosen goal, overrun gives way lowest
+  priority first (or never touches goals), and a weekly check-in day (Sunday by default).
+  Migration `0181_finance_budget_rollover` adds the columns with CHECKs and an explicit
+  `set_aside` marker on budget allocations, which Finance setup and the MCP budget tools set.
+- `projectFinanceRollover` closes a month and accounts for every cent; the API rebuilds closes on
+  read from each month's approved budget and observed spending (pending counted, refunds
+  subtracted), at most 12 months back. `GET /v1/finances/budget/rollover` returns a close; carry-in
+  adds to a category's remaining amount in budget status; the monthly maintenance assessment
+  reports the settings and carried amounts. Pace weeks start on the check-in day.
+- Spending is spread over a category's lines: bills, then flexible, then set-asides, and any
+  overspend stays on the flexible line as its overrun. A set-aside named for a bill ("<bill>
+  set-aside") is met by that bill's payments (its merchant, within its amount tolerance), with or
+  without a category, and takes no other spending. If the rollover can't be read, budget room
+  leaves carry out and says so in its assumptions.
+- iPhone Settings › Finances edits the settings with silent autosave and Sonner errors; Finance
+  setup's How it works page reads them. The iPhone Budget overview and category card show carry-in
+  as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
 ## 2026-12-06 — Mail learns what needs you (NOH-244)

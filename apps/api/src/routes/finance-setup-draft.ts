@@ -1,4 +1,7 @@
-import { confirmFinanceSetupDraftInputSchema } from "@personal-os/domain";
+import {
+  addFinanceSetupBillInputSchema,
+  confirmFinanceSetupDraftInputSchema,
+} from "@personal-os/domain";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { FinanceMutationContext } from "../finance/context.js";
@@ -31,6 +34,15 @@ export function registerFinanceSetupDraftRoutes({
       draft: await setup.getFinanceSetupDraft(context.get("principal").userId),
     });
   });
+  app.post(`${root}/bills`, requireScope("finances:write"), async (context) =>
+    context.json(
+      await setup.addFinanceSetupBill(
+        await parseBody(context, addFinanceSetupBillInputSchema),
+        await authorize(context),
+      ),
+      201,
+    ),
+  );
   app.post(`${root}/confirm`, requireScope("finances:write"), async (context) =>
     context.json(
       await setup.confirmFinanceSetupDraft(

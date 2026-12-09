@@ -95,6 +95,7 @@ import type {
 import {
   classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
+  financeCheckInDayIndex,
   financeDomainProfileSchema,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
@@ -148,6 +149,7 @@ import {
   requireActiveBudgetAuthority,
 } from "./finance/budget-authority.js";
 import { createFinanceBudgetBucketService } from "./finance/budget-bucket-service.js";
+import { readFinanceRolloverSettings } from "./finance/budget-rollover-service.js";
 import { isCreditCardPaymentMovement, settledCardPaymentIds } from "./finance/card-payment.js";
 import { cardPurposeReviewReason } from "./finance/card-purpose-review.js";
 import { readFinanceConfiguration } from "./finance/configuration-service.js";
@@ -420,11 +422,12 @@ export function daysInCalendarMonth(month: string) {
   return new Date(Date.UTC(year ?? 0, monthNumber ?? 0, 0)).getUTCDate();
 }
 
-export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string) {
+/** Pace dates; a week starts on the person's check-in day (0 = Sunday). */
+export function budgetPaceDates(period: FinanceBudgetPacePeriod, today: string, weekStartsOn = 0) {
   const month = today.slice(0, 7);
   const start =
     period === "week"
-      ? dateAfter(today, -new Date(`${today}T12:00:00Z`).getUTCDay())
+      ? dateAfter(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() - weekStartsOn + 7) % 7))
       : period === "month"
         ? `${month}-01`
         : `${today.slice(0, 4)}-01-01`;
@@ -2722,7 +2725,15 @@ export function createFinanceService({
     });
   }
 
-  async function budgetProjection(userId: string, month: string) {
+  /**
+   * Spent per budget line: expenses count, refunds and reversals subtract, card payments that
+   * settle observed card purchases do not count. Pending charges count only when asked for.
+   */
+  async function budgetProjection(
+    userId: string,
+    month: string,
+    { includePending = false }: { includePending?: boolean } = {},
+  ) {
     const settled = await settledCardPayments(userId, `${month}-01`, `${nextMonth(month)}-01`);
     const [budgets, allocations, transactions] = await Promise.all([
       db
@@ -2786,14 +2797,14 @@ export function createFinanceService({
                 );
           if (
             personalAmount > 0 &&
-            budgetImpact(transaction, false, settled.has(transaction.id)) !== 0
+            budgetImpact(transaction, includePending, settled.has(transaction.id)) !== 0
           )
             transactionIds.add(transaction.id);
           return (
             sum +
-            (budgetImpact(transaction, false, settled.has(transaction.id)) < 0
+            (budgetImpact(transaction, includePending, settled.has(transaction.id)) < 0
               ? -personalAmount
-              : budgetImpact(transaction, false, settled.has(transaction.id)) > 0
+              : budgetImpact(transaction, includePending, settled.has(transaction.id)) > 0
                 ? personalAmount
                 : 0)
           );
@@ -2804,7 +2815,7 @@ export function createFinanceService({
             !allocationTransactionIds.has(transaction.id) && transaction.category === item.category,
         )
         .reduce((sum, transaction) => {
-          const impact = budgetImpact(transaction, false, settled.has(transaction.id));
+          const impact = budgetImpact(transaction, includePending, settled.has(transaction.id));
           if (impact !== 0) transactionIds.add(transaction.id);
           return sum + impact;
         }, 0);
@@ -4059,7 +4070,16 @@ export function createFinanceService({
             normalizedMerchant(row.merchant) === merchant ||
             Boolean(lastRow?.merchantId && row.merchantId === lastRow.merchantId),
         )
-        .sort((a, b) => Number(a.source === "inferred") - Number(b.source === "inferred"));
+        // A stable order: what the person confirmed first, then open bills before withdrawn
+        // ones, then the oldest. Otherwise row order could pick a withdrawn bill on one refresh
+        // and its open twin on the next, flipping both every time.
+        .sort(
+          (a, b) =>
+            Number(a.source === "inferred") - Number(b.source === "inferred") ||
+            Number(a.status === "cancelled") - Number(b.status === "cancelled") ||
+            a.createdAt.getTime() - b.createdAt.getTime() ||
+            a.id.localeCompare(b.id),
+        );
       const everyday =
         lastRow !== undefined &&
         !isSubscription(lastRow) &&
@@ -5523,7 +5543,12 @@ export function createFinanceService({
       );
       return value;
     },
-    async getForecast(userId: string): Promise<FinanceForecast> {
+    /**
+     * What Safe to spend rests on: the spending accounts, the horizon (the saved next payday,
+     * else the earliest expected pay), and the forecast's lowest balance through it. The
+     * Finances page and the Finances glance both read this, so they never disagree.
+     */
+    async getSafeToSpendBasis(userId: string) {
       const asOf = now();
       const [profile, accounts, streams, obligations] = await Promise.all([
         this.getProfile(userId, asOf.toISOString().slice(0, 10)),
@@ -5558,9 +5583,8 @@ export function createFinanceService({
         })),
       );
       const spending = new Set(split.spendingIds);
-      const cash = accounts
-        .filter((account) => spending.has(account.id))
-        .reduce((total, account) => total + (account.balance ?? 0), 0);
+      const spendingAccounts = accounts.filter((account) => spending.has(account.id));
+      const cash = spendingAccounts.reduce((total, account) => total + (account.balance ?? 0), 0);
       const horizon =
         profile?.nextPayday ??
         streams
@@ -5568,6 +5592,11 @@ export function createFinanceService({
           .filter((date): date is string => Boolean(date))
           .sort()[0] ??
         null;
+      const obligationEvents = obligations.map((obligation) => ({
+        amount: obligation.expectedAmount,
+        date: obligation.nextExpectedDate,
+        kind: "obligation" as const,
+      }));
       const forecast = forecastCashflow({
         asOf: asOf.toISOString(),
         cash,
@@ -5577,12 +5606,26 @@ export function createFinanceService({
           date: stream.nextExpectedDate,
           kind: "income" as const,
         })),
-        obligations: obligations.map((obligation) => ({
-          amount: obligation.expectedAmount,
-          date: obligation.nextExpectedDate,
-          kind: "obligation" as const,
-        })),
+        obligations: obligationEvents,
       });
+      const today = asOf.toISOString().slice(0, 10);
+      return {
+        asOf,
+        horizon,
+        split,
+        accounts,
+        spendingAccounts,
+        forecast,
+        obligationsBeforeHorizon: obligationEvents.filter(
+          (event) =>
+            event.date !== null &&
+            event.date >= today &&
+            (horizon === null || event.date <= horizon),
+        ).length,
+      };
+    },
+    async getForecast(userId: string): Promise<FinanceForecast> {
+      const { asOf, split, forecast } = await this.getSafeToSpendBasis(userId);
       return {
         asOf: asOf.toISOString(),
         lowestProjectedBalance: forecast.lowestBalance / 100,
@@ -6703,8 +6746,12 @@ export function createFinanceService({
     ) {
       return merchants.mergeMerchants(input, context, executor);
     },
-    async getBudgetStatus(userId: string, month = now().toISOString().slice(0, 7)) {
-      return (await budgetProjection(userId, month)).map(
+    async getBudgetStatus(
+      userId: string,
+      month = now().toISOString().slice(0, 7),
+      options: { includePending?: boolean } = {},
+    ) {
+      return (await budgetProjection(userId, month, options)).map(
         ({ transactionIds: _ids, ...status }) => status,
       );
     },
@@ -9577,7 +9624,8 @@ export function createFinanceService({
       period: FinanceBudgetPacePeriod,
     ): Promise<FinanceBudgetPace> {
       const today = now().toISOString().slice(0, 10);
-      const dates = budgetPaceDates(period, today);
+      const { checkInDay } = await readFinanceRolloverSettings(db, userId);
+      const dates = budgetPaceDates(period, today, financeCheckInDayIndex(checkInDay));
       const months = new Set(dates.map((date) => date.slice(0, 7)));
       const startDate = `${[...months].toSorted()[0] ?? today.slice(0, 7)}-01`;
       const settled = await settledCardPayments(userId, startDate, today);

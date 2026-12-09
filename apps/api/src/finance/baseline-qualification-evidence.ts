@@ -91,7 +91,11 @@ export async function prepareBaselineEvidence(
     );
   // Presentation-only columns stay out of the evidence, so adding one never invalidates a review
   // in flight or reads a column an older schema lacks.
-  const { lineGroup: _lineGroup, ...allocationColumns } = getTableColumns(financeBudgetAllocations);
+  const {
+    lineGroup: _lineGroup,
+    setAside: _setAside,
+    ...allocationColumns
+  } = getTableColumns(financeBudgetAllocations);
   const allocations = await tx
     .select(allocationColumns)
     .from(financeBudgetAllocations)

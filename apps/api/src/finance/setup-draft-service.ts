@@ -18,6 +18,8 @@ import {
   type FinanceProvenance,
   type FinanceSetupDraft,
   type FinanceSetupNotSpending,
+  financeSetupBillTolerance,
+  financeSetupChargeIsBill,
   financeSetupMonthlyCents,
   financeSetupNextDateAfter,
   financeSetupPlanningSchema,
@@ -26,7 +28,7 @@ import {
   localDateToIso,
   projectFinanceSetupDraft,
 } from "@personal-os/domain";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
 import {
@@ -44,6 +46,8 @@ import { appendFinanceProfile } from "./profile-writer.js";
 
 type Reader = Database | FinanceTransaction;
 const spendingWindowDays = 130;
+/** How far back a quarterly or yearly bill's category is looked for. */
+const setAsideHistoryDays = 730;
 const notSpendingWindowDays = 60;
 /** How far back a bill added by hand looks for earlier charges from the same merchant. */
 const addedBillWindowDays = 366;
@@ -51,23 +55,155 @@ const addedBillWindowDays = 366;
 const isoDaysBefore = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
+/** The owner's planning-timezone date at `at`. */
+export async function readFinancePlanningDate(tx: Reader, userId: string, at: Date) {
+  const [user] = await tx
+    .select({ timezone: users.planningTimezone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!user) throw new AppError("not_found", "Account not found.");
+  return localDateToIso(localDateAt(at, user.timezone));
+}
+
+/**
+ * The owner's pay, bills and synced accounts in the shape the shared left-to-spend projection
+ * reads. Manual accounts never contribute. Guided setup uses it for its verdict; the Finances
+ * glance uses it only for bills and reconnect checks, and takes its amount from Safe to spend.
+ */
+export async function readFinanceLeftToSpendRows(tx: Reader, userId: string) {
+  // A transaction holds one connection: read one after another, never concurrently.
+  const streams = await tx
+    .select()
+    .from(financeIncomeStreams)
+    .where(eq(financeIncomeStreams.userId, userId));
+  const obligations = await tx
+    .select()
+    .from(financeRecurringObligations)
+    .where(eq(financeRecurringObligations.userId, userId));
+  const accounts = await tx
+    .select()
+    .from(financeAccounts)
+    .where(eq(financeAccounts.userId, userId));
+  const synced = accounts.filter((account) => account.provider !== "manual");
+  const setupAccounts = synced.map((account) => ({
+    id: account.id,
+    kind: account.kind,
+    providerType: account.providerType ?? null,
+    providerSubtype: account.providerSubtype ?? null,
+    connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
+    confirmedRole: account.confirmedRole,
+    name: account.name,
+    connected: account.status === "connected",
+    syncCurrent: account.syncState === "current",
+    includeInPlanning: account.includeInPlanning,
+    balanceCents: account.balance,
+    currencyCode: account.currencyCode,
+  }));
+  const incomeStreams = streams.map((row) => ({
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    nextExpectedDate: row.nextExpectedDate,
+    confidenceBasisPoints: row.confidence,
+    status: row.status,
+  }));
+  const obligationRows = obligations.map((row) => ({
+    id: row.id,
+    revision: row.revision,
+    displayName: row.displayName,
+    merchant: row.merchant,
+    merchantId: row.merchantId,
+    kind: row.kind,
+    cadence: row.cadence,
+    expectedAmountCents: row.expectedAmount,
+    amountToleranceCents: row.amountTolerance,
+    nextExpectedDate: row.nextExpectedDate,
+    status: row.status,
+  }));
+  return {
+    synced,
+    accounts: setupAccounts,
+    incomeStreams,
+    obligations: obligationRows,
+    obligationRecords: obligations,
+  };
+}
+
 /**
  * Guided setup over synced facts: reads what nohmi found and applies the person's yes/no
  * answers. Manual accounts never contribute, and nothing here invents a value.
  */
 export function createFinanceSetupDraftService({ db, now }: { db: Database; now: () => Date }) {
-  async function today(tx: Reader, userId: string) {
-    const [user] = await tx
-      .select({ timezone: users.planningTimezone })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    if (!user) throw new AppError("not_found", "Account not found.");
-    return localDateToIso(localDateAt(now(), user.timezone));
-  }
+  const today = (tx: Reader, userId: string) => readFinancePlanningDate(tx, userId, now());
 
   async function readDraft(tx: Reader, userId: string): Promise<FinanceSetupDraft> {
     return (await readSetup(tx, userId)).draft;
+  }
+
+  /**
+   * The category of each quarterly or yearly bill's latest categorized payment over two years.
+   * Such a bill often has no charge in the spending window, so the window alone can't say where
+   * its set-aside belongs.
+   */
+  async function setAsideHistoryCategories(
+    tx: Reader,
+    userId: string,
+    asOf: string,
+    obligations: readonly (typeof financeRecurringObligations.$inferSelect)[],
+  ): Promise<Map<string, string>> {
+    const bills = obligations.filter(
+      (row) =>
+        row.status !== "cancelled" && (row.cadence === "quarterly" || row.cadence === "yearly"),
+    );
+    const found = new Map<string, string>();
+    if (!bills.length) return found;
+    const ranges = bills.map((row) => {
+      const tolerance = financeSetupBillTolerance({
+        expectedAmountCents: row.expectedAmount,
+        amountToleranceCents: row.amountTolerance,
+      });
+      return and(
+        gte(financeTransactions.amount, row.expectedAmount - tolerance),
+        lte(financeTransactions.amount, row.expectedAmount + tolerance),
+      );
+    });
+    const charges = await tx
+      .select({
+        amount: financeTransactions.amount,
+        categoryId: financeTransactions.categoryId,
+        merchant: financeTransactions.merchant,
+        merchantId: financeTransactions.merchantId,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.direction, "expense"),
+          isNotNull(financeTransactions.categoryId),
+          gte(financeTransactions.transactionDate, isoDaysBefore(asOf, setAsideHistoryDays)),
+          or(...ranges),
+        ),
+      )
+      .orderBy(desc(financeTransactions.transactionDate), desc(financeTransactions.id))
+      .limit(2_000);
+    for (const bill of bills) {
+      const latest = charges.find((charge) =>
+        financeSetupChargeIsBill(
+          {
+            merchant: bill.merchant,
+            merchantId: bill.merchantId,
+            expectedAmountCents: bill.expectedAmount,
+            amountToleranceCents: bill.amountTolerance,
+          },
+          { merchant: charge.merchant, merchantId: charge.merchantId, amountCents: charge.amount },
+        ),
+      );
+      if (latest?.categoryId) found.set(bill.id, latest.categoryId);
+    }
+    return found;
   }
 
   /** The draft, plus the reserve balance its accounts show, from one read. */
@@ -76,15 +212,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     userId: string,
   ): Promise<{ draft: FinanceSetupDraft; reserveCents: number | null }> {
     const asOf = await today(tx, userId);
-    const [streams, obligations, accounts] = await Promise.all([
-      tx.select().from(financeIncomeStreams).where(eq(financeIncomeStreams.userId, userId)),
-      tx
-        .select()
-        .from(financeRecurringObligations)
-        .where(eq(financeRecurringObligations.userId, userId)),
-      tx.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
-    ]);
-    const synced = accounts.filter((account) => account.provider !== "manual");
+    const facts = await readFinanceLeftToSpendRows(tx, userId);
+    const synced = facts.synced;
+    const historyCategories = await setAsideHistoryCategories(
+      tx,
+      userId,
+      asOf,
+      facts.obligationRecords,
+    );
     const connectedIds = synced
       .filter((account) => account.status === "connected" && account.includeInPlanning)
       .map((account) => account.id);
@@ -177,44 +312,13 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           .where(eq(financeCategories.userId, userId))
       ).map((row) => [row.id, row.name]),
     );
-    const setupAccounts = synced.map((account) => ({
-      id: account.id,
-      kind: account.kind,
-      providerType: account.providerType ?? null,
-      providerSubtype: account.providerSubtype ?? null,
-      connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-      confirmedRole: account.confirmedRole,
-      name: account.name,
-      connected: account.status === "connected",
-      syncCurrent: account.syncState === "current",
-      includeInPlanning: account.includeInPlanning,
-      balanceCents: account.balance,
-      currencyCode: account.currencyCode,
-    }));
+    const setupAccounts = facts.accounts;
     const draft = projectFinanceSetupDraft({
       asOf,
-      incomeStreams: streams.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        displayName: row.displayName,
-        cadence: row.cadence,
-        expectedAmountCents: row.expectedAmount,
-        nextExpectedDate: row.nextExpectedDate,
-        confidenceBasisPoints: row.confidence,
-        status: row.status,
-      })),
-      obligations: obligations.map((row) => ({
-        id: row.id,
-        revision: row.revision,
-        displayName: row.displayName,
-        merchant: row.merchant,
-        merchantId: row.merchantId,
-        kind: row.kind,
-        cadence: row.cadence,
-        expectedAmountCents: row.expectedAmount,
-        amountToleranceCents: row.amountTolerance,
-        nextExpectedDate: row.nextExpectedDate,
-        status: row.status,
+      incomeStreams: facts.incomeStreams,
+      obligations: facts.obligations.map((row) => ({
+        ...row,
+        historyCategoryId: historyCategories.get(row.id) ?? null,
       })),
       accounts: setupAccounts,
       expenses: rows

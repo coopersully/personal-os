@@ -3,6 +3,8 @@ import {
   addFinanceSetupBillInputSchema,
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
+  financeSetupBudgetStart,
+  financeSetupChargeIsBill,
   financeSetupDraftSchema,
   financeSetupMonthlyCents,
   financeSetupNextDateAfter,
@@ -82,6 +84,7 @@ describe("projectFinanceSetupDraft", () => {
       flexibleMonthlyCents: null,
       basisMonths: 0,
       categories: [],
+      setAsides: [],
     });
   });
 
@@ -291,6 +294,111 @@ describe("projectFinanceSetupDraft", () => {
     ]);
   });
 
+  it("sets aside a share of yearly and quarterly bills each month instead of counting them as category bills", () => {
+    const insurance = {
+      ...rent,
+      id: id(22),
+      displayName: "Car insurance",
+      merchant: "GEICO",
+      merchantId: null,
+      cadence: "yearly" as const,
+      expectedAmountCents: 120_000,
+      nextExpectedDate: "2027-03-14",
+      historyCategoryId: id(84),
+    };
+    const water = {
+      ...insurance,
+      id: id(23),
+      displayName: "Water",
+      merchant: "CITY WATER",
+      cadence: "quarterly" as const,
+      expectedAmountCents: 9_000,
+      nextExpectedDate: "2027-01-10",
+      historyCategoryId: id(85),
+    };
+    const charge = (
+      n: number,
+      date: string,
+      merchant: string,
+      amountCents: number,
+      categoryId: string,
+      categoryName: string,
+    ) => ({
+      id: id(200 + n),
+      date,
+      amountCents,
+      merchant,
+      merchantId: null,
+      categoryId,
+      categoryName,
+      notSpending: false,
+    });
+    const draft = financeSetupDraftSchema.parse(
+      projectFinanceSetupDraft(
+        base({
+          obligations: [rent, insurance, water],
+          expenses: [
+            charge(1, "2026-09-01", "Grocer", 30_000, id(80), "Groceries"),
+            charge(2, "2026-10-10", "CITY WATER #22", 9_000, id(82), "Utilities"),
+            charge(3, "2026-11-01", "LANDLORD", 120_000, id(81), "Housing"),
+          ],
+        }),
+      ),
+    );
+    // Rent, plus a twelfth of the insurance and a third of the water bill.
+    expect(draft.plan.billsMonthlyCents).toBe(120_000 + 10_000 + 3_000);
+    expect(draft.plan.setAsides).toEqual([
+      {
+        billId: id(23),
+        name: "Water",
+        cadence: "quarterly",
+        amountCents: 9_000,
+        nextDate: "2027-01-10",
+        monthlyCents: 3_000,
+        categoryId: id(82),
+      },
+      {
+        billId: id(22),
+        name: "Car insurance",
+        cadence: "yearly",
+        amountCents: 120_000,
+        nextDate: "2027-03-14",
+        monthlyCents: 10_000,
+        // No charge in the window, so the category comes from the bill's longer history.
+        categoryId: id(84),
+      },
+    ]);
+    // The water charge is budgeted on its own line, not as a Utilities bill.
+    expect(draft.plan.categories.map((row) => row.name)).toEqual(["Housing", "Groceries"]);
+    // With no charge in the window and no history, no category is guessed.
+    const unknown = projectFinanceSetupDraft(
+      base({ obligations: [{ ...insurance, historyCategoryId: null }], expenses: [] }),
+    );
+    expect(unknown.plan.setAsides[0]?.categoryId).toBeNull();
+  });
+
+  it("suggests starting next month in the last seven days of a month", () => {
+    expect(financeSetupBudgetStart("2026-12-06")).toEqual({
+      thisMonth: "2026-12",
+      nextMonth: "2027-01",
+      suggested: "2026-12",
+      late: false,
+    });
+    expect(financeSetupBudgetStart("2026-12-24")).toMatchObject({
+      suggested: "2026-12",
+      late: false,
+    });
+    expect(financeSetupBudgetStart("2026-12-25")).toMatchObject({
+      suggested: "2027-01",
+      late: true,
+    });
+    expect(financeSetupBudgetStart("2027-02-22")).toMatchObject({
+      suggested: "2027-03",
+      late: true,
+    });
+    expect(financeSetupBudgetStart("2027-02-21")).toMatchObject({ suggested: "2027-02" });
+  });
+
   it("keeps a bill merchant's other charges in flexible spending", () => {
     // A $15 monthly subscription billed by a store that also takes everyday orders.
     const prime = {
@@ -371,6 +479,85 @@ describe("projectFinanceSetupDraft", () => {
     });
     expect(draft.notSpending.items).toHaveLength(20);
     expect(draft.notSpending.items[0]?.date).toBe("2026-11-23");
+  });
+});
+
+describe("projectFinanceSetupDraft ordering and gaps", () => {
+  it("orders undated and tied rows stably and names accounts the provider left unnamed", () => {
+    const yearly = (n: number, name: string, nextExpectedDate: string | null) => ({
+      ...rent,
+      id: id(300 + n),
+      displayName: name,
+      merchant: `YEARLY ${n}`,
+      merchantId: null,
+      cadence: "yearly" as const,
+      expectedAmountCents: 12_000,
+      nextExpectedDate,
+    });
+    const gym = {
+      ...rent,
+      id: id(310),
+      displayName: "Gym",
+      cadence: "irregular" as const,
+      nextExpectedDate: null,
+    };
+    const charge = (
+      n: number,
+      date: string,
+      merchant: string,
+      categoryId: string,
+      name: string,
+    ) => ({
+      id: id(400 + n),
+      date,
+      amountCents: 12_000,
+      merchant,
+      merchantId: id(999),
+      categoryId,
+      categoryName: name,
+      notSpending: false,
+    });
+    const { name: _name, ...nameless } = checking;
+    const unnamedCash = {
+      ...nameless,
+      id: id(60),
+      providerSubtype: "cash management",
+      connectionId: "item-lone",
+    };
+    const draft = projectFinanceSetupDraft(
+      base({
+        accounts: [checking, unnamedCash, { ...nameless, id: id(61), providerSubtype: null }],
+        obligations: [
+          rent,
+          gym,
+          yearly(1, "Beta", "2027-02-01"),
+          yearly(2, "Alpha", "2027-02-01"),
+          yearly(3, "Undated", null),
+        ],
+        expenses: [
+          charge(2, "2026-11-10", "YEARLY 1", id(82), "Insurance"),
+          charge(1, "2026-11-10", "YEARLY 1", id(83), "Fees"),
+          charge(3, "2026-10-10", "Bakery", id(86), "Bread"),
+          charge(4, "2026-10-11", "Cafe", id(87), "Apples"),
+          charge(5, "2026-09-01", "Start", id(88), "Zed"),
+        ],
+        notSpending: [
+          { id: id(502), kind: "transfer", name: "B", amountCents: 1_000, date: "2026-11-20" },
+          { id: id(501), kind: "refund", name: "A", amountCents: 1_000, date: "2026-11-20" },
+        ],
+      }),
+    );
+    expect(draft.bills.map((bill) => bill.name).slice(-2)).toEqual(["Gym", "Undated"]);
+    expect(draft.plan.setAsides.map((row) => row.name)).toEqual(["Alpha", "Beta", "Undated"]);
+    expect(draft.plan.setAsides[1]?.categoryId).toBe(id(83));
+    expect(draft.plan.categories.map((row) => row.name).slice(0, 2)).toEqual(["Apples", "Bread"]);
+    expect(draft.notSpending.items.map((row) => row.id)).toEqual([id(501), id(502)]);
+    expect(draft.verdict).toMatchObject({
+      assumptions: expect.arrayContaining([
+        { accountId: id(60), name: "Cash management", assumption: "counted_as_spending" },
+        { accountId: id(61), name: "Cash account", assumption: "left_out_unknown_type" },
+      ]),
+    });
   });
 });
 
@@ -470,5 +657,40 @@ describe("adding a bill by hand", () => {
     expect(addFinanceSetupBillInputSchema.safeParse({ ...input, name: "Rent" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("financeSetupDraft currency and bill matching", () => {
+  it("refuses one verdict across currencies and matches a bill by merchant id", () => {
+    const draft = projectFinanceSetupDraft(
+      base({ accounts: [checking, { ...checking, id: id(70), currencyCode: "EUR" }] }),
+    );
+    expect(draft.currencyCode).toBeNull();
+    expect(draft.verdict).toMatchObject({ state: "unknown", reason: "mixed_currency" });
+    const bill = { merchant: "Landlord LLC", merchantId: id(5), expectedAmountCents: 1000 };
+    expect(
+      financeSetupChargeIsBill(bill, { merchant: "Rent", merchantId: id(5), amountCents: 1000 }),
+    ).toBe(true);
+    expect(
+      financeSetupChargeIsBill(bill, { merchant: "Rent", merchantId: id(6), amountCents: 1000 }),
+    ).toBe(false);
+  });
+
+  it("puts undated set-asides after dated ones, then by name", () => {
+    const undated = (n: number, name: string) => ({
+      ...rent,
+      id: id(n),
+      displayName: name,
+      merchant: name,
+      cadence: "yearly" as const,
+      expectedAmountCents: 12_000,
+      nextExpectedDate: null,
+      historyCategoryId: null,
+    });
+    const dated = { ...undated(73, "Zoo pass"), nextExpectedDate: "2027-05-01" };
+    const draft = projectFinanceSetupDraft(
+      base({ obligations: [undated(71, "Bravo"), undated(72, "Alpha"), dated] }),
+    );
+    expect(draft.plan.setAsides.map((row) => row.name)).toEqual(["Zoo pass", "Alpha", "Bravo"]);
   });
 });

@@ -10,6 +10,7 @@ import {
   financeAccounts,
   financeAgentActionReviews,
   financeAlerts,
+  financeBalanceSnapshots,
   financeBudgetBucketCategories,
   financeBudgetBuckets,
   financeBudgetPlans,
@@ -93,6 +94,7 @@ import type {
   UpsertFinanceAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  balanceMovementEffect,
   classifyFinanceSpendingAccounts,
   type FinanceProviderSourceAdmissionResult,
   financeCheckInDayIndex,
@@ -110,6 +112,7 @@ import {
   idSchema,
   localDateAt,
   localDateToIso,
+  reconcileAccountBalance,
   toCents,
 } from "@personal-os/domain";
 import {
@@ -9926,8 +9929,48 @@ export function createFinanceService({
         ].join(":");
         duplicateKeys.set(key, (duplicateKeys.get(key) ?? 0) + 1);
       }
+      const since = new Date(now().getTime() - 35 * 86_400_000).toISOString().slice(0, 10);
+      const snapshots = await db
+        .select({
+          accountId: financeBalanceSnapshots.accountId,
+          balanceCents: financeBalanceSnapshots.balanceCents,
+          observedOn: financeBalanceSnapshots.observedOn,
+        })
+        .from(financeBalanceSnapshots)
+        .where(
+          and(
+            eq(financeBalanceSnapshots.userId, userId),
+            gte(financeBalanceSnapshots.observedOn, since),
+          ),
+        )
+        .orderBy(financeBalanceSnapshots.observedAt);
+      const reconciliation = accounts
+        .filter(
+          (account) =>
+            account.provider !== "manual" &&
+            account.includeInPlanning &&
+            account.supersededByAccountId === null,
+        )
+        .map((account) =>
+          reconcileAccountBalance({
+            accountId: account.id,
+            snapshots: snapshots.filter((snapshot) => snapshot.accountId === account.id),
+            movements: transactions
+              .filter((item) => item.accountId === account.id && item.transactionDate > since)
+              .map((item) => ({
+                date: item.transactionDate,
+                effectCents: balanceMovementEffect(account.kind, {
+                  amountCents: item.amount,
+                  direction: item.direction,
+                  providerDirection: item.providerDirection,
+                }),
+                pending: item.pending,
+              })),
+          }),
+        );
       return {
         asOf: now().toISOString(),
+        reconciliation,
         balanceOnlyAccounts: accounts.filter(
           (account) => !transactions.some((item) => item.accountId === account.id),
         ).length,

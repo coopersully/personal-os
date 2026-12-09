@@ -120,6 +120,13 @@
       "when": 1796791504245,
       "tag": "0184_finance_account_supersession",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796792777550,
+      "tag": "0185_finance_balance_snapshots",
+      "breakpoints": true
     }
   ]
 }

@@ -3013,6 +3013,36 @@ export const financeMerchantAliases = pgTable(
   ],
 );
 
+/**
+ * One reported balance per account per successful sync. Snapshots let nohmi check that the
+ * transactions it holds explain the bank's own balance, and find the window when they do not.
+ */
+export const financeBalanceSnapshots = pgTable(
+  "finance_balance_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => financeAccounts.id, { onDelete: "cascade" }),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    /** The UTC day the balance was observed, as YYYY-MM-DD; the last one each day closes it. */
+    observedOn: date("observed_on", { mode: "string" }).notNull(),
+    balanceCents: bigint("balance_cents", { mode: "number" }),
+    currencyCode: text("currency_code"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_balance_snapshots_account_observed_idx").on(
+      table.accountId,
+      table.observedAt,
+    ),
+    index("finance_balance_snapshots_user_day_idx").on(table.userId, table.observedOn),
+  ],
+);
+
 export const financeTransactions = pgTable(
   "finance_transactions",
   {

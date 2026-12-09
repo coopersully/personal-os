@@ -3,9 +3,11 @@ export * from "./finance/configuration.js";
 import { z } from "zod";
 import { financeAccountBalancesSchema } from "./finance/account-balances.js";
 import { financeAccountRoleSchema } from "./finance/account-role.js";
+import { financeAccountReconciliationSchema } from "./finance/balance-reconciliation.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/account-role.js";
+export * from "./finance/balance-reconciliation.js";
 export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
 export * from "./finance/setup-draft.js";
@@ -1124,6 +1126,8 @@ export const financeLedgerHealthSchema = z.object({
   possibleDuplicates: z.number().int().nonnegative(),
   staleAccounts: z.number().int().nonnegative(),
   unresolvedReviews: z.number().int().nonnegative(),
+  /** Per-account check that transactions explain the bank's balance; absent on older servers. */
+  reconciliation: z.array(financeAccountReconciliationSchema).optional(),
 });
 export type FinanceLedgerHealth = z.infer<typeof financeLedgerHealthSchema>;
 

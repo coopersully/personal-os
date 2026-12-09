@@ -51,11 +51,13 @@ export function Pressable({
   onHoverOut,
   disabled,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityRole,
   accessibilityState,
   style,
   ref,
 }: Props & {
+  accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
   onLongPress?: (event: { nativeEvent: { pageX: number; pageY: number } }) => void;
@@ -77,6 +79,7 @@ export function Pressable({
       ref={ref}
       type="button"
       aria-label={accessibilityLabel}
+      aria-description={accessibilityHint}
       {...semantics}
       aria-expanded={accessibilityState?.expanded}
       aria-pressed={accessibilityState?.selected}

@@ -44,7 +44,6 @@ test("Expo workstation keeps a chat draft and a deferred decision across indepen
       await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
       await page.getByRole("link", { name: "Messages", exact: true }).first().click();
       await expect(workspace.getByLabel("Reply to your agent")).toHaveValue(draft);
-      await page.getByRole("link", { name: "Today at a Glance", exact: true }).first().click();
       await page.goto("/finances/accounts");
       await workspace.getByRole("link", { name: "Detailed view" }).click();
       await expect(page).toHaveURL(/\/finances\/accounts\?layout=expanded$/);

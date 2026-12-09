@@ -37,6 +37,8 @@ const h = vi.hoisted(() => ({
   offer: vi.fn(),
   remove: vi.fn(),
   listener: undefined as undefined | ((state: string) => void),
+  alerts: vi.fn(),
+  platform: { OS: "ios" },
 }));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
@@ -46,6 +48,7 @@ vi.mock("expo-router", async () => {
   };
 });
 vi.mock("react-native", () => ({
+  Platform: h.platform,
   AppState: {
     addEventListener: (_event: string, listener: (state: string) => void) => {
       h.listener = listener;
@@ -54,7 +57,7 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
-vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
+vi.mock("../notifications/events", () => ({ refreshDueAlerts: h.alerts }));
 vi.mock("../links/pending", () => ({ offerLink: h.offer }));
 vi.mock("../auth/origin", () => ({
   mobileApiOrigin: "https://api.example.test",
@@ -146,6 +149,19 @@ function server() {
     }),
     answerScheduleProposal: vi.fn(async () => ({})),
     getScheduleProposal: vi.fn(async () => ({ status: "accepted" })),
+    listConnectors: vi.fn(async () => [
+      { id: "google", mailEnabled: true, calendarEnabled: true, health: { state: "retrying" } },
+      { id: "work", mailEnabled: false, calendarEnabled: true, health: { state: "ready" } },
+    ]),
+    syncConnector: vi.fn(async () => ({ changed: 0, pending: true, nextSyncAt: null })),
+    listFinanceAccounts: vi.fn(async () => ({
+      accounts: [
+        { id: "checking", provider: "plaid", status: "connected", providerConnectionId: "link" },
+        { id: "savings", provider: "plaid", status: "connected", providerConnectionId: "link" },
+        { id: "cash", provider: "manual", status: "manual", providerConnectionId: null },
+      ],
+    })),
+    syncFinanceAccount: vi.fn(async () => 0),
   };
 }
 
@@ -179,6 +195,12 @@ function Consumer() {
       <button type="button" onClick={() => void data.retrySource("mail")}>
         Retry mail
       </button>
+      <button type="button" onClick={() => void data.retrySource("finances")}>
+        Retry finances
+      </button>
+      <button type="button" onClick={() => void data.retryLoad()}>
+        Try again
+      </button>
       <button type="button" onClick={() => void data.decide(decision, "accept")}>
         Yes
       </button>
@@ -189,11 +211,12 @@ const clients: QueryClient[] = [];
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(client);
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <Consumer />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 const lastAction = (mock: ReturnType<typeof vi.fn>) =>
   (mock.mock.lastCall?.[1] as ToastOptions | undefined)?.action;
@@ -241,13 +264,16 @@ it("reopens a checked task and completes a reminder in place, each with Undo", a
     expect(h.toast.success).toHaveBeenCalledWith("Task reopened", withUndo(10_000)),
   );
   expect(h.api.reopenTask).toHaveBeenCalledWith(taskId, { expectedRevision: 3 });
+  // Undo completes the reopened revision through the shared Tasks completion contract, which
+  // owns its own toast (with its own Undo) rather than a generic "Action undone".
   act(() => lastAction(h.toast.success)?.onClick());
   await waitFor(() =>
     expect(h.api.completeTask).toHaveBeenCalledWith(taskId, { expectedRevision: 4 }),
   );
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenLastCalledWith("Action undone", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenLastCalledWith("Task completed", withUndo(10_000)),
   );
+  expect(h.toast.success).not.toHaveBeenCalledWith("Action undone", expect.anything());
 
   fireEvent.click(screen.getByText("Check reminder"));
   await waitFor(() =>
@@ -295,22 +321,53 @@ it("keeps cached data on a background failure with one retryable notice, cleared
   expect(h.toast.success).not.toHaveBeenCalled();
 });
 
-it("retries a failed source through one Sonner lifecycle and points to Settings when still failing", async () => {
+it("retries a failed source by syncing its workspace, with one Sonner lifecycle", async () => {
   mount();
   await screen.findByText("Loaded");
   fireEvent.click(screen.getByText("Retry mail"));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(
       "Mail still couldn’t be checked",
-      expect.objectContaining({
-        id: "toast-1",
-        action: expect.objectContaining({ label: "Settings" }),
-      }),
+      expect.objectContaining({ id: "toast-1" }),
     ),
   );
   expect(h.toast.loading).toHaveBeenCalledWith("Checking Mail…");
+  // Only Mail connectors sync, and a failure that is not a reconnect gives no Settings advice.
+  expect(h.api.syncConnector).toHaveBeenCalledExactlyOnceWith("google");
+  expect(lastAction(h.toast.error)).toBeUndefined();
+  expect(h.toast.error).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ description: expect.stringMatching(/reconnect/i) }),
+  );
+
+  // A connector that needs reconnecting is not synced; the result points to Settings.
+  h.api.listConnectors.mockResolvedValue([
+    { id: "google", mailEnabled: true, calendarEnabled: true, health: { state: "reconnect" } },
+  ]);
+  h.api.syncConnector.mockClear();
+  fireEvent.click(screen.getByText("Retry mail"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Mail needs to be reconnected",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Settings" }) }),
+    ),
+  );
+  expect(h.api.syncConnector).not.toHaveBeenCalled();
   act(() => lastAction(h.toast.error)?.onClick());
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
+
+  // A stale source is still syncing: an informational result with no reconnect advice.
+  current = glance({
+    sources: [{ workspace: "mail", coverage: "stale", checkedAt: "2026-12-07T06:10:00Z" }],
+  });
+  fireEvent.click(screen.getByText("Retry mail"));
+  await waitFor(() =>
+    expect(h.toast.info).toHaveBeenCalledWith("Mail is still syncing", {
+      id: "toast-1",
+      description: "Still syncing · last checked 6:10",
+    }),
+  );
+
   current = glance({
     sources: [{ workspace: "mail", coverage: "covered", checkedAt: "2026-12-07T06:20:00Z" }],
   });
@@ -320,9 +377,47 @@ it("retries a failed source through one Sonner lifecycle and points to Settings 
   );
 });
 
-it("answers an agent decision through the schedule-proposal API", async () => {
+it("syncs each connected finance link once when Finances is retried", async () => {
+  current = glance({
+    sources: [{ workspace: "finances", coverage: "failed", checkedAt: null }],
+  });
   mount();
   await screen.findByText("Loaded");
+  fireEvent.click(screen.getByText("Retry finances"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Finances still couldn’t be checked",
+      expect.objectContaining({ id: "toast-1" }),
+    ),
+  );
+  expect(h.api.syncFinanceAccount).toHaveBeenCalledExactlyOnceWith("savings");
+});
+
+it("treats the initial-load Try again as an explicit refresh with one toast", async () => {
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  mount();
+  await waitFor(() => expect(h.api.getTodayGlance).toHaveBeenCalled());
+  fireEvent.click(screen.getByText("Try again"));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Today still couldn’t load",
+      expect.objectContaining({ id: "toast-1" }),
+    ),
+  );
+  expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Checking your day…");
+  h.api.getTodayGlance.mockResolvedValue(current);
+  fireEvent.click(screen.getByText("Try again"));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Today is up to date", { id: "toast-1" }),
+  );
+  await screen.findByText("Loaded");
+});
+
+it("answers an agent decision and rereads the decision, task and calendar reads", async () => {
+  const { client } = mount();
+  await screen.findByText("Loaded");
+  for (const queryKey of [["decisions", "owner"], ["calendar", "owner"], ["tasks"]])
+    client.setQueryData(queryKey, {});
   fireEvent.click(screen.getByText("Yes"));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Schedule updated", { id: "toast-1" }),
@@ -332,6 +427,36 @@ it("answers an agent decision through the schedule-proposal API", async () => {
     decision.recordId,
     "accept",
   );
+  await waitFor(() =>
+    expect(client.getQueryState(["decisions", "owner"])?.isInvalidated).toBe(true),
+  );
+  expect(client.getQueryState(["calendar", "owner"])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(["tasks"])?.isInvalidated).toBe(true);
+});
+
+it("keeps a decision answered in one account out of the next account", async () => {
+  let answer: (() => void) | undefined;
+  h.api.answerScheduleProposal.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve({});
+      }),
+  );
+  const view = mount();
+  await screen.findByText("Loaded");
+  fireEvent.click(screen.getByText("Yes"));
+  await waitFor(() => expect(answer).toBeDefined());
+  h.owner = "other";
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  view.client.setQueryData(["decisions", "owner"], {});
+  await act(async () => answer?.());
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(view.client.getQueryState(["decisions", "owner"])?.isInvalidated).toBe(false);
 });
 
 it("opens record paths through the native link contract and workspace paths by route", () => {
@@ -349,4 +474,20 @@ it("opens record paths through the native link contract and workspace paths by r
   expect(h.offer).toHaveBeenLastCalledWith({ kind: "conversation", id: "thread-1" });
   openGlancePath("/finances");
   expect(h.push).toHaveBeenLastCalledWith("/finances");
+});
+
+it("routes record paths directly on Expo web, which mounts no link opener", () => {
+  h.platform.OS = "web";
+  try {
+    openGlancePath(`/calendar?event=${taskId}`);
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/calendar-event",
+      params: { id: taskId },
+    });
+    openGlancePath("/mail?thread=thread-1");
+    expect(h.push).toHaveBeenLastCalledWith("/mail?thread=thread-1");
+    expect(h.offer).not.toHaveBeenCalled();
+  } finally {
+    h.platform.OS = "ios";
+  }
 });

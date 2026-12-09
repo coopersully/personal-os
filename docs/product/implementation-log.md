@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-09 — Finances rethink pass (not merged)
+
+- Works through section 6 of the [Finances audit](plans/finance-rethink-audit.md#6-sequenced-plan);
+  its status table says which steps are done and what each still lacks.
+- Migrations 0184 to 0186 add account supersession, per-sync balance snapshots and stored verdict
+  predictions. `GET /v1/capabilities` lets the app gate on features instead of 404s.
+- The verdict says "Can't tell" when a spending account's transactions don't match its balance,
+  and reading the glance no longer writes. Unresolved transfers count as neither income nor
+  spending. A transfer ladder previews and matches own-account moves, including payday fan-outs.
+- Questions are capped at three merchant groups; small or two-week-old ones become labelled
+  assumptions. Only the person approves a budget, whatever the bypass setting.
+- Verified with domain unit tests and PostgreSQL integration tests. Nothing has run in production.
+
 ## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
 
 The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer

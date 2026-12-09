@@ -723,6 +723,32 @@ during this audit. Order is by dependency and by how much each unblocks.
     names the workspace actually in use; duplicate `COO-*` issues are archived and NOH-18's tree
     is folded into NOH-195.
 
+### Status after the December 9 pass
+
+One branch worked through the plan. "Done" means the acceptance below is met in code and tests;
+"Partly" names what is still missing. Nothing here has run in production yet.
+
+| Step | State | What shipped, and what did not |
+| --- | --- | --- |
+| 1 | Partly | Certain duplicates are superseded automatically and leave planning. History stays on the old row rather than moving. |
+| 2 | Done | Blockers are per account; a blocked run leaves one Today repair. |
+| 3 | Done | Status reports `lastSettledAt` and `stalled` after 48 hours; Today shows it. |
+| 4 | Done | `GET /v1/capabilities`, `route_not_found`, and the app gates on keys. |
+| 5 | Partly | Released capability keys may only grow, and a script checks a live origin. Deploy-on-merge is not changed. |
+| 6 | Done | Balance snapshot per account per sync; ledger health reports reconciled, broken or unverifiable. |
+| 7 | Done | Candidate transfers count as neither income nor spending; `unclassifiedMovementCents` is exposed. |
+| 8 | Partly | Four rungs (exact pair, known route, counterparty, one-to-many) with a per-rung preview. No balance-proof rung, no agent confirmation, and execution is not batched or undoable. |
+| 9 | Partly | Confirmed roles honoured; `cant_tell` when a spending account does not reconcile; the glance GET no longer writes. Setup still counts bills needing review, and the three variants are not merged. |
+| 10 | Partly | Three merchant groups at a time; small or 14-day-old ones become labelled assumptions; prompts carry a proposed answer. Free-text closing and splitting agent prerequisites out are not done. |
+| 11 | Partly | iPhone stubs deleted. The web legacy review is still linked from contextual questions; Finance messages keeps legacy bookmarks; one list is not unified. |
+| 12 | Not started | One setup needs its own change. |
+| 13 | Partly | Bills need regular spacing and steady amounts; pay follows a renamed payer. Per-user rules do not yet replace the regexes. |
+| 14 | Partly | Each verdict's prediction is stored and scored after payday; ledger health shows the scorecard. No twelve-month replay. |
+| 15 | Not started | Weekly digest and calibration. |
+| 16 | Partly | D1 decided: only the person approves a budget, in every channel. Stored closes and the drafted first budget are not done. |
+| 17 | Partly | Finance searches rank Finance-scoped or tagged records first; guidance reports `reviewAt` and `stale` after 60 days. Host prompt reissue and typed merchant facts are not done. |
+| 18 | Partly | `finances.md` and the spec agree on budget approval; this table and the log record the pass. Linear clean-up is blocked by the workspace issue limit. |
+
 ### What I did not verify
 
 - Host-side behaviour of the scheduled routine (transcripts were not read); the claim that it

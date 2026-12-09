@@ -848,3 +848,37 @@ describe("Finance economic recognition", () => {
     );
   });
 });
+
+describe("unresolved possible transfers", () => {
+  it("count as neither income nor spending until they are resolved", () => {
+    const recognition = recognizeFinanceActivity({
+      accounts,
+      allocations: [],
+      matches: [],
+      relationships: [],
+      reimbursements: [],
+      transactions: [
+        transaction("spend", { amount: 1_000 }),
+        transaction("move-out", { amount: 50_000, reconciliationStatus: "candidate" as never }),
+        transaction("move-in", {
+          amount: 50_000,
+          direction: "income" as never,
+          providerDirection: "income" as never,
+          reconciliationStatus: "candidate" as never,
+        }),
+        transaction("move-pending", {
+          amount: 7_000,
+          pending: true,
+          reconciliationStatus: "candidate" as never,
+        }),
+      ],
+      userId,
+    });
+    expect(recognition).toMatchObject({
+      observedIncomeCents: 0,
+      pendingExposureCents: 0,
+      postedSpendCents: 1_000,
+      unclassifiedMovementCents: 100_000,
+    });
+  });
+});

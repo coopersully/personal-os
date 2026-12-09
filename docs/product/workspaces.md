@@ -166,6 +166,11 @@ Each conversation is one tap away and each item has Undo. On a day when nothing 
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
 with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
 
+Widgets and Siri read one combined glance (`GET /v1/mail/glance`, MCP `get_mail_glance`): who needs a
+reply and who the person is waiting on, by name and longest first, the next new sender, what was
+handled today and when Mail last checked. It has no unread count and uses the same rules as the
+status line, so the widget and the inbox never disagree.
+
 ### What needs you
 
 Mail learns which senders need the person from plain counts, with no model: replies and reply

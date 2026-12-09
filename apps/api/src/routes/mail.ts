@@ -6,6 +6,7 @@ import {
   createMailDraftInputSchema,
   createMailRuleInputSchema,
   keepMailInInboxSchema,
+  mailGlanceQuerySchema,
   mailListQuerySchema,
   mailSnoozeInputSchema,
   mailSummaryQuerySchema,
@@ -272,6 +273,15 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
   app.get("/v1/mail/inbox-summary", requireScope("mail:read"), async (context) => {
     context.header("Cache-Control", "no-store");
     return context.json({ summary: await mail.ruleSummary(context.get("principal").userId) });
+  });
+  app.get("/v1/mail/glance", requireScope("mail:read"), async (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json({
+      glance: await mail.glance(
+        context.get("principal").userId,
+        mailGlanceQuerySchema.parse(context.req.query()),
+      ),
+    });
   });
   app.get("/v1/mail/learning", requireScope("mail:read"), async (context) => {
     context.header("Cache-Control", "no-store");

@@ -606,4 +606,9 @@ describe("projectPaydayCycle refusals", () => {
     input.occurrences = [occurrence({ remainingExpectedMinorUnits: 900 })];
     expect(reasons(input)).toContain("invalid_match");
   });
+  it("refuses a movement with an unknown posting status", () => {
+    const input = fixture();
+    input.actualMovements = [actual({ postingStatus: "settling" as never })];
+    expect(reasons(input)).toContain("unclassified_movement");
+  });
 });

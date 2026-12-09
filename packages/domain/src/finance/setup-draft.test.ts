@@ -4,6 +4,7 @@ import {
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
   financeSetupBudgetStart,
+  financeSetupChargeIsBill,
   financeSetupDraftSchema,
   financeSetupMonthlyCents,
   financeSetupNextDateAfter,
@@ -656,5 +657,40 @@ describe("adding a bill by hand", () => {
     expect(addFinanceSetupBillInputSchema.safeParse({ ...input, name: "Rent" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("financeSetupDraft currency and bill matching", () => {
+  it("refuses one verdict across currencies and matches a bill by merchant id", () => {
+    const draft = projectFinanceSetupDraft(
+      base({ accounts: [checking, { ...checking, id: id(70), currencyCode: "EUR" }] }),
+    );
+    expect(draft.currencyCode).toBeNull();
+    expect(draft.verdict).toMatchObject({ state: "unknown", reason: "mixed_currency" });
+    const bill = { merchant: "Landlord LLC", merchantId: id(5), expectedAmountCents: 1000 };
+    expect(
+      financeSetupChargeIsBill(bill, { merchant: "Rent", merchantId: id(5), amountCents: 1000 }),
+    ).toBe(true);
+    expect(
+      financeSetupChargeIsBill(bill, { merchant: "Rent", merchantId: id(6), amountCents: 1000 }),
+    ).toBe(false);
+  });
+
+  it("puts undated set-asides after dated ones, then by name", () => {
+    const undated = (n: number, name: string) => ({
+      ...rent,
+      id: id(n),
+      displayName: name,
+      merchant: name,
+      cadence: "yearly" as const,
+      expectedAmountCents: 12_000,
+      nextExpectedDate: null,
+      historyCategoryId: null,
+    });
+    const dated = { ...undated(73, "Zoo pass"), nextExpectedDate: "2027-05-01" };
+    const draft = projectFinanceSetupDraft(
+      base({ obligations: [undated(71, "Bravo"), undated(72, "Alpha"), dated] }),
+    );
+    expect(draft.plan.setAsides.map((row) => row.name)).toEqual(["Zoo pass", "Alpha", "Bravo"]);
   });
 });

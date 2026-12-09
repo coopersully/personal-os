@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // The Mail glance (`GET /v1/mail/glance`, version 1) as widgets and App Intents read it. Foundation
@@ -118,6 +119,16 @@ enum MailGlanceText {
     f.timeStyle = .short
     return f.string(from: at)
   }
+  /// A Lock Screen line when nothing needs the person. An empty glance from the last check only
+  /// vouches for that time, so a stale one never says "Nothing needs you" unqualified.
+  static func lockScreenEmpty(_ glance: MailGlance, stale: Bool, timeZone: TimeZone = .current)
+    -> String
+  {
+    guard glance.checkedAt != nil else { return "Mail is checking" }
+    guard stale else { return "Nothing needs you" }
+    return checkedTime(glance.checkedAt, timeZone: timeZone).map { "Nothing as of \($0)" }
+      ?? "May be outdated"
+  }
   /// "2 waiting · 45 handled today · Checked 9:40", leaving out zero parts. Never a count of
   /// what needs the person: the names say that.
   static func footer(_ glance: MailGlance, timeZone: TimeZone = .current) -> String {
@@ -194,4 +205,30 @@ struct MailGlanceCache {
     try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
   func clear() { try? FileManager.default.removeItem(at: url) }
+}
+
+/// Who a widget reads Mail for: the App Group marker `origin|sha256(token)` (lowercase hex) that
+/// the iPhone app writes next to the shared Keychain session.
+enum MailWidgetIdentity {
+  static func marker(origin: String, token: String) -> String { "\(origin)|\(digest(token))" }
+  static func digest(_ token: String) -> String {
+    SHA256.hash(data: Data(token.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+  /// True when the Keychain session belongs to the marked person. The app writes the two one after
+  /// the other, so a mismatch means a sign-in or switch is midway: nothing may be read or cached
+  /// under the marker until they agree. Origins compare after `normalize`.
+  static func matches(
+    _ marker: String?, origin: String, token: String,
+    normalize: (String) -> String? = { $0 }
+  ) -> Bool {
+    guard let marker, let bar = marker.lastIndex(of: "|"),
+      let markedOrigin = normalize(String(marker[..<bar])), markedOrigin == normalize(origin)
+    else { return false }
+    return marker[marker.index(after: bar)...] == digest(token)
+  }
+  /// A cached glance may stand in for a fresh one only while the person it was read for is still
+  /// the one signed in.
+  static func fallback<T>(_ cached: T?, readFor captured: String, now current: String?) -> T? {
+    current == captured ? cached : nil
+  }
 }

@@ -23,9 +23,11 @@ Both exist to remove effort from the day. If a ritual becomes something to dread
   breaks anything or triggers nagging.
 - **Never take over the screen.** The full-screen morning ritual failed: Cooper snoozed it every
   day. A due ritual rests as a card the person opens when ready, and it never expands by itself
-  (NOH-59 browser redesign). The next step on iPhone is a persistent card or Live Activity.
-- **No guilt mechanics.** Skip is one ordinary confirmation, not a 30-second hold. Streaks and
-  history may stay as quiet information, never as pressure or warnings.
+  (NOH-59). On iPhone and the web it sits at the top of Today, above needs you; nothing floats on
+  the web. On the Mac a floating card is opt-in and off by default; the menu bar dot is the signal.
+- **No guilt mechanics.** Skip is one tap with Undo: no dialog, no hold, no count. Snooze is gone.
+  A quiet streak number stays; it never warns, and a missed day resets it quietly. The 7-day dots
+  go. History stays as quiet information.
 - **Today is a briefing, not a dashboard:** needs you → coming up → handled for you. Each item is a
   concrete title, one useful line of context, and one tap to the evidence and next action. See the
   [Today page spec](../../../docs/design/pages/today.md).
@@ -38,10 +40,12 @@ Both exist to remove effort from the day. If a ritual becomes something to dread
 
 ## Current contract vs. target
 
-Cooper settled Today and rituals on December 7, 2026. The target is recorded in
+Cooper settled Today and rituals on December 7, 2026, and refined rituals on December 8 in the
+[rituals spec](../../../docs/design/redesigns/rituals/spec.md#decisions-cooper-december-8); the
+December 8 answers win. The target is recorded in
 [master design 6.2](../../../docs/product/master-design.md#62-today-the-daily-operating-surface),
 the ritual part of 6.6 and the [Today page spec](../../../docs/design/pages/today.md#briefing-decisions-december-7-2026).
-In short:
+None of it is shipped until the implementation log says so. In short:
 
 - Verdict first (“2 things need you”, “You're clear”, or “Last checked 6:10” when stale), then
   needs you (at most 5), up to 3 checkable Tasks checklist items, the next event with leave-by
@@ -49,16 +53,21 @@ In short:
 - Unconnected or failed sources never count as clear; every source shows when it was checked.
 - No agent: fixed order (overdue, timed today, due today). Ranking with reasons, the decision
   stack and ritual pre-fill appear only after an agent is added.
-- Rituals are resting cards everywhere, including iPhone; a Live Activity follows. Only morning
-  and evening live in Today; Sunday plan is Tasks', payday stack is Finances'.
-- One morning notification daily, quiet days included, default 7:30, with an off switch.
+- Rituals are resting cards everywhere, including iPhone. People can make their own rituals;
+  each is owned by Today or one workspace (Today owns morning and evening, Tasks the Sunday plan,
+  Finances the payday stack).
+- One morning notification daily, quiet days included, default 7:30, with an off switch. Every
+  ritual also sends one notification when due, with a switch per ritual; the morning check-in
+  rides on the morning notification. Live Activity is on by default only for morning, evening,
+  Sunday plan and payday.
 - One glance payload feeds widgets, the notification, the Mac menu bar and Siri. Locked
   surfaces show counts only unless titles are opted in.
 - Siri: “What needs me today in nohmi?”, “Play my nohmi briefing”, “Add to nohmi: …” (Tasks
-  inbox without an agent). Siri reads only.
+  inbox without an agent). Siri reads only. On a locked phone it says counts only unless titles
+  are opted in.
 
-The master design still records the shipped full-viewport ritual, 30-second skip hold and streak
-warnings as current implementation. Don't copy them into new surfaces; don't claim the new
+The master design still records the shipped full-viewport ritual, 30-second skip hold, snooze,
+streak warnings and 7-day strip as current implementation. Don't copy them into new surfaces; don't claim the new
 behavior shipped until the [implementation log](../../../docs/product/implementation-log.md) says
 so. The [rituals plan](../../../docs/implementation/plans/2026-09-29-morning-night-rituals.md)
 records how the original ritual was built.

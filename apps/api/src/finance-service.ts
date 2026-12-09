@@ -112,7 +112,9 @@ import {
   idSchema,
   localDateAt,
   localDateToIso,
+  matchTransferLadder,
   reconcileAccountBalance,
+  summarizeTransferLadder,
   toCents,
 } from "@personal-os/domain";
 import {
@@ -343,6 +345,13 @@ const defaultCategories = [
 
 const initialAgentThreshold = 0.985;
 const rentCategory = "RENT_AND_UTILITIES";
+const transferRationale = {
+  counterparty_identity:
+    "Matched as movement between accounts: the description names the other account.",
+  exact_pair: "Matched as movement between accounts, not new spending.",
+  known_route: "Matched as movement between accounts on a route already confirmed.",
+  one_to_many: "Matched as one movement split across accounts the same day.",
+} as const;
 const transferCategory = "Transfers";
 
 type DecisionSource = "agent" | "provider" | "rule" | "user";
@@ -2153,32 +2162,58 @@ export function createFinanceService({
           isMovementCandidate(item),
       );
       const pairedIds = new Set<string>();
-      const compatibleCounterparts = (item: typeof financeTransactions.$inferSelect) =>
-        movementCandidates.filter(
-          (candidate) =>
-            candidate.id !== item.id &&
-            candidate.accountId !== item.accountId &&
-            movementDirection(candidate) !== null &&
-            movementDirection(item) !== null &&
-            movementDirection(candidate) !== movementDirection(item) &&
-            candidate.amount === item.amount &&
-            item.currencyCode !== null &&
-            candidate.currencyCode === item.currencyCode &&
-            Math.abs(
-              Date.parse(`${candidate.transactionDate}T12:00:00Z`) -
-                Date.parse(`${item.transactionDate}T12:00:00Z`),
-            ) <=
-              3 * 24 * 60 * 60 * 1000,
-        );
-      for (const debit of movementCandidates) {
-        if (movementDirection(debit) !== "expense" || pairedIds.has(debit.id)) continue;
-        const matches = compatibleCounterparts(debit);
-        const credit = matches.length === 1 ? matches[0] : undefined;
-        if (!credit || compatibleCounterparts(credit).length !== 1 || pairedIds.has(credit.id)) {
+      const ownAccounts = await tx
+        .select({
+          id: financeAccounts.id,
+          mask: financeAccounts.providerAccountMask,
+          name: financeAccounts.name,
+        })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      // Routes already proven by an earlier match or a person's confirmation.
+      const routeGroups = new Map<string, Array<typeof financeTransactions.$inferSelect>>();
+      for (const item of candidateRows) {
+        if (
+          item.transferGroupId === null ||
+          (item.reconciliationStatus !== "matched" && item.reconciliationStatus !== "confirmed")
+        )
           continue;
-        }
-        pairedIds.add(debit.id);
-        pairedIds.add(credit.id);
+        routeGroups.set(item.transferGroupId, [
+          ...(routeGroups.get(item.transferGroupId) ?? []),
+          item,
+        ]);
+      }
+      const knownRoutes = [...routeGroups.values()].flatMap((rows) => {
+        const from = rows.filter((item) => movementDirection(item) === "expense");
+        const to = rows.filter((item) => movementDirection(item) === "income");
+        return from.flatMap((out) =>
+          to.map((into) => ({ fromAccountId: out.accountId, toAccountId: into.accountId })),
+        );
+      });
+      const rowById = new Map(movementCandidates.map((item) => [item.id, item]));
+      const ladder = matchTransferLadder({
+        accounts: ownAccounts,
+        knownRoutes,
+        legs: movementCandidates.flatMap((item) => {
+          const direction = movementDirection(item);
+          if (direction !== "expense" && direction !== "income") return [];
+          return [
+            {
+              accountId: item.accountId,
+              amountCents: Math.abs(item.amount),
+              currencyCode: item.currencyCode,
+              date: item.transactionDate,
+              description: item.merchant,
+              direction: direction === "expense" ? ("out" as const) : ("in" as const),
+              id: item.id,
+            },
+          ];
+        }),
+      });
+      for (const match of ladder) {
+        const ids = [...match.outIds, ...match.inIds];
+        const group = ids.flatMap((id) => rowById.get(id) ?? []);
+        for (const id of ids) pairedIds.add(id);
         const transferGroupId = randomUUID();
         await tx
           .update(financeTransactions)
@@ -2186,7 +2221,7 @@ export function createFinanceService({
             category: transferCategory,
             categoryConfidence: 10_000,
             categoryId: transfers.id,
-            categoryRationale: "Matched as movement between accounts, not new spending.",
+            categoryRationale: transferRationale[match.rung],
             categorySource: "rule",
             direction: "transfer",
             needsReview: false,
@@ -2194,12 +2229,7 @@ export function createFinanceService({
             transferGroupId,
             updatedAt: now(),
           })
-          .where(
-            and(
-              eq(financeTransactions.userId, userId),
-              inArray(financeTransactions.id, [debit.id, credit.id]),
-            ),
-          );
+          .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)));
         const auditContext =
           context ??
           ({
@@ -2211,7 +2241,7 @@ export function createFinanceService({
             requestId: `finance-reconciliation:${userId}`,
           } as const);
         await tx.insert(auditEvents).values(
-          [debit, credit].map((item) =>
+          group.map((item) =>
             auditValues({
               action: "finance.transfer_reconciled",
               after: {
@@ -2219,6 +2249,7 @@ export function createFinanceService({
                 ...(context ? maintenanceAuditAttribution(context, sourceFor(item)) : {}),
                 reconciliationStatus: "matched",
                 transferGroupId,
+                transferRung: match.rung,
               },
               before: {
                 direction: item.direction,
@@ -2232,6 +2263,7 @@ export function createFinanceService({
           ),
         );
       }
+
       if (pairedIds.size > 0) {
         await tx
           .update(financeReviewCases)
@@ -2328,7 +2360,7 @@ export function createFinanceService({
           }
         }
       }
-      return { paired: pairedIds.size / 2, transfers: pairedIds.size };
+      return { paired: ladder.length, transfers: pairedIds.size };
     });
   }
   async function repairHeuristicTransfers(
@@ -9968,9 +10000,44 @@ export function createFinanceService({
               })),
           }),
         );
+      const open = transactions.filter(
+        (item) =>
+          !item.pending &&
+          item.reconciliationStatus !== "matched" &&
+          item.reconciliationStatus !== "confirmed" &&
+          (item.reconciliationStatus === "candidate" || item.direction === "transfer"),
+      );
+      const ladderDirection = (item: (typeof transactions)[number]) =>
+        item.direction === "transfer" ? item.providerDirection : item.direction;
+      const transferLadder = summarizeTransferLadder(
+        open.filter((item) => item.reconciliationStatus === "candidate").map((item) => item.id),
+        matchTransferLadder({
+          accounts: accounts.map((account) => ({
+            id: account.id,
+            mask: account.providerAccountMask,
+            name: account.name,
+          })),
+          legs: open.flatMap((item) => {
+            const direction = ladderDirection(item);
+            if (direction !== "expense" && direction !== "income") return [];
+            return [
+              {
+                accountId: item.accountId,
+                amountCents: Math.abs(item.amount),
+                currencyCode: item.currencyCode,
+                date: item.transactionDate,
+                description: item.merchant,
+                direction: direction === "expense" ? ("out" as const) : ("in" as const),
+                id: item.id,
+              },
+            ];
+          }),
+        }),
+      );
       return {
         asOf: now().toISOString(),
         reconciliation,
+        transferLadder,
         balanceOnlyAccounts: accounts.filter(
           (account) => !transactions.some((item) => item.accountId === account.id),
         ).length,

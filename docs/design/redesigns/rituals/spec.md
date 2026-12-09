@@ -353,9 +353,8 @@ Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged u
 | 6 | Skip is one tap with Undo, no dialog? | **Yes** |
 | 7 | Drop the streak number, keep 7-day dots? | **No.** Keep the streak number (no warnings); the dots go |
 
-Keeping the streak conflicts with the brand kit, which bans streaks outright
-(`docs/design/brand-kit.md`, "No hooks"). The brand kit needs the same change: streaks are allowed
-as a quiet number, and streak warnings stay banned.
+The brand kit's "No hooks" rule now allows a ritual's streak as a quiet number that resets
+silently; streak warnings and broken-streak copy stay banned.
 | 8 | Remove snooze from the API too? | **Yes** |
 | 9 | Remove the sky background? | **No, simplify it** to match the iPhone app |
 | 10 | Mac floating card off by default, menu bar dot as the signal? | **Yes** |

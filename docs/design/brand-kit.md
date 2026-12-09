@@ -54,7 +54,9 @@ an agent or designer can check a screen against it.
    The day can end with "that's everything."
 7. **No hooks.** nohmi is measured by what it takes off your mind, not by time in the app. These
    are banned outright:
-   - Streaks, streak warnings, and anything that makes skipping feel like losing
+   - Streak warnings, broken-streak copy, and anything that makes skipping feel like losing. A
+     ritual may show its streak as a quiet number that resets silently (Cooper, December 8; see
+     the [rituals spec](redesigns/rituals/spec.md)).
    - Red unread badges for anything that isn't a real ask
    - Variable rewards, confetti, points or levels
    - Guilt copy ("You missed your check-in!") and countdown pressure

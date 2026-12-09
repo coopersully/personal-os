@@ -62,9 +62,10 @@ streak. There is no faithful inverse, so Skip shows one Sonner result without Un
 - `tsc` for apps/mobile, biome and the icon contract pass.
 - Expo Playwright (`PERSONAL_OS_E2E_RENDERER=expo`, Docker): `installed-task-journey` passes on
   desktop and mobile Chromium. In `expo-workstation`, the Today login step and the Calendar test
-  pass; the Finances detailed view (no balance column header), Mail reply (Reply button still
-  shown) and, on mobile, Mail decisions ("More decision actions" not found) steps fail. 515 does not
-  change those screens.
+  pass. The remaining failures also fail on origin/main at 0d99970e: Mail decisions ("More
+  decision actions" not found) and Mail reply (the Reply button still shows after "Conversation
+  actions"), on desktop and mobile. One Finances detailed-view failure ("Loading finances", no
+  balance column header) passed on rerun and on main, so it was a slow load, not this branch.
 - Not run: the simulator, a device and TestFlight.
 
 ## Follow-ups

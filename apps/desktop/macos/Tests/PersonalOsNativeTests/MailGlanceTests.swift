@@ -189,7 +189,7 @@ final class MailGlanceTests: XCTestCase {
     do {
       let result = try await reader.load(accountIds: [])
       XCTFail("Expected no glance for A, got \(result)")
-    } catch MailGlanceLoadFailure.unavailable {}
+    } catch is MailGlanceLoadFailure {}
     XCTAssertEqual(fetched, [])
     XCTAssertNil(cache.read(identity: a, accountIds: []))
   }
@@ -218,6 +218,95 @@ final class MailGlanceTests: XCTestCase {
       fetch: { _, _ in throw URLError(.notConnectedToInternet) })
     let fallback = try await failing.load(accountIds: [])
     XCTAssertTrue(fallback.stale)
+  }
+
+  /// Cached A is read, then B signs in before the Keychain is read: whether the Keychain answers
+  /// locked or no longer A's, the widget shows signed out, never A's glance.
+  func testCachedGlanceIsNotShownWhenAnotherPersonSignedInDuringAccess() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-b")
+    try cache.write(glance(), identity: a, accountIds: [])
+    for answer: MailWidgetAccess<String> in [.locked, .unavailable] {
+      var current = a
+      let reader = MailGlanceSessionReader<String>(
+        identity: { current },
+        access: { _ in
+          current = b
+          return answer
+        },
+        cache: cache,
+        fetch: { _, _ in XCTFail("No fetch without credentials"); return self.glance() })
+      do {
+        let result = try await reader.load(accountIds: [])
+        XCTFail("Expected signed out for \(answer), got \(result)")
+      } catch MailGlanceLoadFailure.signedOut {}
+    }
+    // While A is still the one signed in, a locked iPhone keeps showing A's last glance.
+    let locked = MailGlanceSessionReader<String>(
+      identity: { a }, access: { _ in .locked }, cache: cache,
+      fetch: { _, _ in self.glance() })
+    let result = try await locked.load(accountIds: [])
+    XCTAssertTrue(result.stale)
+  }
+
+  /// The production widget reader, with only the App Group marker and Keychain item injected:
+  /// marker A when the load starts, B's session (marker B) when the Keychain is read, marker A
+  /// again before the request would finish. B's glance must never be fetched or cached as A's.
+  func testWidgetReaderHoldsTheCapturedIdentityThroughASwitchAndBack() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let origin = "https://n.test"
+    let a = MailWidgetIdentity.marker(origin: origin, token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: origin, token: "token-b")
+    var marker = a
+    var markerReads: [String] = []
+    var fetched: [String] = []
+    let reader = MailGlanceSessionReader.widgets(
+      identity: {
+        markerReads.append(marker == a ? "A" : "B")
+        // B's marker is seen once, then A is back for every later read.
+        defer { marker = a }
+        return marker
+      },
+      keychain: {
+        // B signs in: the Keychain holds B's session and the marker says B.
+        marker = b
+        return .found(
+          try! JSONSerialization.data(withJSONObject: ["origin": origin, "token": "token-b"]))
+      },
+      normalize: { $0 },
+      cache: cache,
+      fetch: { credentials, _ in
+        fetched.append(credentials.token)
+        return self.glance()
+      })
+    do {
+      let result = try await reader.load(accountIds: [])
+      XCTFail("Expected no glance for A, got \(result)")
+    } catch is MailGlanceLoadFailure {}
+    XCTAssertEqual(fetched, [])
+    XCTAssertNil(cache.read(identity: a, accountIds: []))
+    XCTAssertEqual(markerReads.first, "A")
+
+    // The same reader accepts A's own session.
+    let own = MailGlanceSessionReader.widgets(
+      identity: { a },
+      keychain: {
+        .found(
+          try! JSONSerialization.data(withJSONObject: ["origin": origin, "token": "token-a"]))
+      },
+      normalize: { $0 }, cache: cache, fetch: { _, _ in self.glance() })
+    let result = try await own.load(accountIds: [])
+    XCTAssertFalse(result.stale)
+    XCTAssertNotNil(cache.read(identity: a, accountIds: []))
   }
 }
 

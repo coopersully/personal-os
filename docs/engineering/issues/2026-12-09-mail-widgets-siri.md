@@ -62,3 +62,7 @@ Cooper on December 7.
 - A Mac menu bar item for Mail.
 - Control Center controls.
 - A real-device check of every widget, Siri phrase, Focus filter and action on Cooper's iPhone.
+- The Mac Mail widget loader (on main through #498) reads the snapshot's server and account, then
+  the Keychain token for that server, with nothing tying the token to the account. A switch
+  between those reads could show one account's Mail as another's. The fix needs the desktop app
+  to write a token fingerprint into the snapshot, as the iPhone marker does. Not built.

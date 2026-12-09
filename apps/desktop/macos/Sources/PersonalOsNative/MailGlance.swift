@@ -273,10 +273,10 @@ struct MailGlanceSessionReader<Credentials> {
     case .signedIn(let value): credentials = value
     case .signedOut: throw MailGlanceLoadFailure.signedOut
     case .locked:
-      if let cached { return (cached, true) }
+      if let cached = try stillCurrent(cached, readFor: identity) { return (cached, true) }
       throw MailGlanceLoadFailure.locked
     case .unavailable:
-      if let cached { return (cached, true) }
+      if let cached = try stillCurrent(cached, readFor: identity) { return (cached, true) }
       throw MailGlanceLoadFailure.unavailable("Open nohmi to finish setting up widgets.")
     }
     do {
@@ -290,14 +290,17 @@ struct MailGlanceSessionReader<Credentials> {
     } catch where passThrough(error) {
       throw error
     } catch {
-      // Signed out or switched while the request ran: the old person's glance is not shown.
-      let current = self.identity()
-      if let cached = MailWidgetIdentity.fallback(cached, readFor: identity, now: current) {
-        return (cached, true)
-      }
-      if current != identity { throw MailGlanceLoadFailure.signedOut }
+      if let cached = try stillCurrent(cached, readFor: identity) { return (cached, true) }
       throw MailGlanceLoadFailure.unavailable(error.localizedDescription)
     }
+  }
+
+  /// The cached glance, only while the person it was read for is still signed in. A sign-out or
+  /// switch since the capture throws `signedOut`, so the old person's glance is never shown.
+  private func stillCurrent(_ cached: MailGlance?, readFor captured: String) throws -> MailGlance? {
+    let current = identity()
+    if current != captured { throw MailGlanceLoadFailure.signedOut }
+    return MailWidgetIdentity.fallback(cached, readFor: captured, now: current)
   }
 }
 

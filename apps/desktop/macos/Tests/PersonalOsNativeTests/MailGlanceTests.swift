@@ -189,7 +189,7 @@ final class MailGlanceTests: XCTestCase {
     do {
       let result = try await reader.load(accountIds: [])
       XCTFail("Expected no glance for A, got \(result)")
-    } catch MailGlanceLoadFailure.unavailable {}
+    } catch is MailGlanceLoadFailure {}
     XCTAssertEqual(fetched, [])
     XCTAssertNil(cache.read(identity: a, accountIds: []))
   }
@@ -218,6 +218,40 @@ final class MailGlanceTests: XCTestCase {
       fetch: { _, _ in throw URLError(.notConnectedToInternet) })
     let fallback = try await failing.load(accountIds: [])
     XCTAssertTrue(fallback.stale)
+  }
+
+  /// Cached A is read, then B signs in before the Keychain is read: whether the Keychain answers
+  /// locked or no longer A's, the widget shows signed out, never A's glance.
+  func testCachedGlanceIsNotShownWhenAnotherPersonSignedInDuringAccess() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-b")
+    try cache.write(glance(), identity: a, accountIds: [])
+    for answer: MailWidgetAccess<String> in [.locked, .unavailable] {
+      var current = a
+      let reader = MailGlanceSessionReader<String>(
+        identity: { current },
+        access: { _ in
+          current = b
+          return answer
+        },
+        cache: cache,
+        fetch: { _, _ in XCTFail("No fetch without credentials"); return self.glance() })
+      do {
+        let result = try await reader.load(accountIds: [])
+        XCTFail("Expected signed out for \(answer), got \(result)")
+      } catch MailGlanceLoadFailure.signedOut {}
+    }
+    // While A is still the one signed in, a locked iPhone keeps showing A's last glance.
+    let locked = MailGlanceSessionReader<String>(
+      identity: { a }, access: { _ in .locked }, cache: cache,
+      fetch: { _, _ in self.glance() })
+    let result = try await locked.load(accountIds: [])
+    XCTAssertTrue(result.stale)
   }
 }
 

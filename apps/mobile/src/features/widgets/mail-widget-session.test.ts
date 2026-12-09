@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
   set: vi.fn(),
+  get: vi.fn((): string | null => null),
   remove: vi.fn(),
   groups: [] as string[],
   reloadWidget: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@bacons/apple-targets", () => ({
       h.groups.push(group);
     }
     set = h.set;
+    get = h.get;
     remove = h.remove;
   },
 }));
@@ -113,5 +115,30 @@ it("lets a later withdrawal win over an earlier share that is still in flight", 
   expect(h.remove).not.toHaveBeenCalled();
   finishDigest();
   await Promise.all([share, withdraw]);
-  expect(order).toEqual(["share marker", "withdraw marker", "withdraw token"]);
+  expect(order).toEqual(["withdraw marker", "share marker", "withdraw marker", "withdraw token"]);
+});
+
+it("leaves widgets signed out, not on the previous person, when a switch cannot be written", async () => {
+  const order: string[] = [];
+  h.get.mockReturnValue("https://a.test|digest(token-a)");
+  h.remove.mockImplementation(() => order.push("withdraw marker"));
+  h.setItemAsync.mockImplementation(async () => {
+    order.push("write token");
+    throw new Error("Keychain is locked");
+  });
+  h.deleteItemAsync.mockImplementation(async () => order.push("withdraw token"));
+  // The app's own sign-in is unaffected; only the widgets lose access.
+  await expect(shareSessionWithWidgets("https://b.test", "token-b")).resolves.toBeUndefined();
+  // The old marker goes before the write, and again with the old token after it fails.
+  expect(order).toEqual(["withdraw marker", "write token", "withdraw marker", "withdraw token"]);
+  expect(h.set).not.toHaveBeenCalled();
+  expect(h.reloadWidget).toHaveBeenCalledOnce();
+});
+
+it("keeps the same person's marker in place while refreshing their session", async () => {
+  h.setItemAsync.mockResolvedValue(undefined);
+  h.get.mockReturnValue("https://a.test|digest(token-a)");
+  await shareSessionWithWidgets("https://a.test", "token-a");
+  expect(h.remove).not.toHaveBeenCalled();
+  expect(h.set).toHaveBeenCalledWith("mailGlanceIdentity", "https://a.test|digest(token-a)");
 });

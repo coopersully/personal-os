@@ -130,4 +130,35 @@ final class MailGlanceTests: XCTestCase {
     cache.clear()
     XCTAssertNil(cache.read(identity: "https://n.test|someone-else", accountIds: []))
   }
+
+  func testLockScreenNeverVouchesForAStaleEmptyGlance() {
+    XCTAssertEqual(MailGlanceText.lockScreenEmpty(glance(), stale: false), "Nothing needs you")
+    XCTAssertEqual(
+      plain(MailGlanceText.lockScreenEmpty(glance(), stale: true, timeZone: utc)),
+      "Nothing as of 9:40 AM")
+    XCTAssertEqual(
+      MailGlanceText.lockScreenEmpty(glance(checkedAt: nil), stale: true), "Mail is checking")
+  }
+
+  func testWidgetIdentityMatchesOnlyTheMarkedSession() {
+    // sha256("session"), as expo-crypto writes it.
+    let marker =
+      "https://n.test|3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175"
+    XCTAssertEqual(MailWidgetIdentity.marker(origin: "https://n.test", token: "session"), marker)
+    XCTAssertTrue(MailWidgetIdentity.matches(marker, origin: "https://n.test", token: "session"))
+    // Marker A with token B: a switch is midway, so nothing is read under A.
+    XCTAssertFalse(MailWidgetIdentity.matches(marker, origin: "https://n.test", token: "other"))
+    XCTAssertFalse(MailWidgetIdentity.matches(marker, origin: "https://m.test", token: "session"))
+    XCTAssertFalse(MailWidgetIdentity.matches(nil, origin: "https://n.test", token: "session"))
+    XCTAssertTrue(
+      MailWidgetIdentity.matches(
+        "HTTPS://N.test/|" + MailWidgetIdentity.digest("session"), origin: "https://n.test",
+        token: "session", normalize: { $0.lowercased().trimmingCharacters(in: ["/"]) }))
+  }
+
+  func testCachedGlanceStandsInOnlyForThePersonStillSignedIn() {
+    XCTAssertEqual(MailWidgetIdentity.fallback(1, readFor: "a", now: "a"), 1)
+    XCTAssertNil(MailWidgetIdentity.fallback(1, readFor: "a", now: nil))
+    XCTAssertNil(MailWidgetIdentity.fallback(1, readFor: "a", now: "b"))
+  }
 }

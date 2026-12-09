@@ -166,9 +166,9 @@ struct MailNeedsYouInline: View {
   let entry: MailNeedsYouEntry
   var body: some View {
     switch entry.state {
-    case .ready(let glance, _):
+    case .ready(let glance, let stale):
       if glance.needsReply.isEmpty {
-        Text(glance.checkedAt == nil ? "Mail is checking" : "Nothing needs you")
+        Text(MailGlanceText.lockScreenEmpty(glance, stale: stale))
       } else {
         Text(glance.needsReply.prefix(2).map(\.from.display).joined(separator: ", "))
           .privacySensitive()
@@ -185,9 +185,9 @@ struct MailNeedsYouRectangular: View {
     VStack(alignment: .leading, spacing: 1) {
       Text("Needs you").font(.headline).widgetAccentable()
       switch entry.state {
-      case .ready(let glance, _):
+      case .ready(let glance, let stale):
         if glance.needsReply.isEmpty {
-          Text(glance.checkedAt == nil ? "Mail is checking" : "Nothing needs you")
+          Text(MailGlanceText.lockScreenEmpty(glance, stale: stale))
             .font(.caption)
         } else {
           ForEach(glance.needsReply.prefix(2)) { row in
@@ -219,7 +219,7 @@ struct MailNeedsYouCircular: View {
     ZStack {
       AccessoryWidgetBackground()
       switch entry.state {
-      case .ready(let glance, _):
+      case .ready(let glance, let stale):
         if let first = glance.needsReply.first {
           VStack(spacing: 0) {
             Text(initials(first.from.display)).font(.headline).privacySensitive()
@@ -228,9 +228,12 @@ struct MailNeedsYouCircular: View {
           }
           .accessibilityLabel("\(first.from.display) needs you")
         } else {
-          Image(systemName: glance.checkedAt == nil ? "ellipsis" : "checkmark")
-            .font(.title3.weight(.semibold))
-            .accessibilityLabel(glance.checkedAt == nil ? "Mail is checking" : "Nothing needs you")
+          // A check mark only for a fresh all clear; an old one cannot vouch for now.
+          Image(
+            systemName: glance.checkedAt == nil ? "ellipsis" : stale ? "clock" : "checkmark"
+          )
+          .font(.title3.weight(.semibold))
+          .accessibilityLabel(MailGlanceText.lockScreenEmpty(glance, stale: stale))
         }
       default:
         Image(systemName: "envelope").accessibilityLabel(message(entry.state) ?? "")

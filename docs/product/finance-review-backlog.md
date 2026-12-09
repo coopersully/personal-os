@@ -203,8 +203,9 @@ are retained; late postings and cross-period refunds can return them to active a
 
 Monthly budget preparation reuses an existing target proposal when present. Previous approved
 allocations are a template only: changed income and bills need fresh evidence, and material
-unknowns need an owner answer. The supported carryover policy is `none`; unspent allocations
-and unreceived income are not additional cash. Exact new versions require owner approval in
+unknowns need an owner answer. Carryover follows the owner's rollover settings (see the
+[Finance workspace plan](finance-workspace-plan.md#monthly-rollover)); carried money is room on
+its line, never additional cash, and unreceived income is not cash either. Exact new versions require owner approval in
 Finance Chat. Actual unattended execution and phone delivery remain release acceptance,
 not claims established by this contract or synthetic tests.
 

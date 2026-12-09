@@ -138,9 +138,46 @@ export const financeSetupDraftSchema = z.object({
         }),
       )
       .max(200),
+    /**
+     * Bills that come every 3 months or once a year, so the budget sets a share aside each
+     * month instead of being surprised when one lands. Included in `billsMonthlyCents`; their
+     * charges are left out of the category bill weights so they aren't counted twice.
+     */
+    setAsides: z
+      .array(
+        z.object({
+          billId: idSchema,
+          name: z.string().min(1).max(240),
+          cadence: z.enum(["quarterly", "yearly"]),
+          amountCents: centsSchema,
+          nextDate: isoDateSchema.nullable(),
+          monthlyCents: centsSchema,
+          /** The category of its latest charge, when one is in the spending window. */
+          categoryId: idSchema.nullable(),
+        }),
+      )
+      .max(200),
   }),
 });
 export type FinanceSetupDraft = z.infer<typeof financeSetupDraftSchema>;
+export type FinanceSetupSetAside = FinanceSetupDraft["plan"]["setAsides"][number];
+
+/** How many days before a month ends setup suggests starting the budget next month instead. */
+export const financeSetupLateMonthDays = 7;
+
+/**
+ * The months a budget made in setup can start, and the one suggested: this month, unless setup
+ * happens in its last seven days, when most of it has already been spent.
+ */
+export function financeSetupBudgetStart(asOf: string) {
+  const [year, month, day] = asOf.split("-").map(Number) as [number, number, number];
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const thisMonth = asOf.slice(0, 7);
+  const next = new Date(Date.UTC(year, month, 1));
+  const nextMonth = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, "0")}`;
+  const late = day > lastDay - financeSetupLateMonthDays;
+  return { thisMonth, nextMonth, suggested: late ? nextMonth : thisMonth, late };
+}
 export const financeSetupDraftResponseSchema = z.object({ draft: financeSetupDraftSchema });
 
 const fixSchema = z
@@ -189,6 +226,35 @@ export const confirmFinanceSetupDraftResultSchema = z.object({
 });
 export type ConfirmFinanceSetupDraftResult = z.infer<typeof confirmFinanceSetupDraftResultSchema>;
 
+/** How often a bill the person adds repeats; irregular bills can't be added by hand. */
+export const financeSetupAddBillCadenceSchema = financeSetupBillCadenceSchema.exclude([
+  "irregular",
+]);
+export type FinanceSetupAddBillCadence = z.infer<typeof financeSetupAddBillCadenceSchema>;
+
+/** Adds a bill nohmi missed, from one of the person's own synced charges. */
+export const addFinanceSetupBillInputSchema = z
+  .object({
+    idempotencyKey: z.string().min(8).max(200),
+    transactionId: idSchema,
+    cadence: financeSetupAddBillCadenceSchema,
+  })
+  .strict();
+export type AddFinanceSetupBillInput = z.infer<typeof addFinanceSetupBillInputSchema>;
+
+export const addFinanceSetupBillResultSchema = z
+  .object({
+    bill: financeSetupBillSchema,
+    /** Earlier charges from the same merchant, now counted as this bill. */
+    linkedCharges: z.number().int().nonnegative(),
+    categoryName: z.string().nullable(),
+    /** True when a bill the person had removed was brought back instead of added again. */
+    restored: z.boolean(),
+    draft: financeSetupDraftSchema,
+  })
+  .strict();
+export type AddFinanceSetupBillResult = z.infer<typeof addFinanceSetupBillResultSchema>;
+
 /* ---------- projection ---------- */
 
 export interface FinanceSetupDraftInput {
@@ -212,6 +278,13 @@ export interface FinanceSetupDraftInput {
     kind: "bill" | "savings" | "subscription";
     cadence: z.infer<typeof financeSetupBillCadenceSchema>;
     expectedAmountCents: number;
+    /** How far a charge may differ from the expected amount and still be this bill. */
+    amountToleranceCents?: number;
+    /**
+     * The category of the bill's latest categorized charge over a longer history than
+     * `expenses`, for a quarterly or yearly bill that may not have been charged in that window.
+     */
+    historyCategoryId?: string | null;
     nextExpectedDate: string | null;
     status: "active" | "cancelled" | "needs_review" | "paused";
   }[];
@@ -316,6 +389,44 @@ const monthlyFactor: Record<string, number | null> = {
 };
 const stepDays: Record<string, number | null> = { weekly: 7, biweekly: 14 };
 
+/** A merchant name with case, punctuation and store or reference numbers taken out. */
+/** How far a charge may differ from a bill's expected amount and still be that bill. */
+export function financeSetupBillTolerance(bill: {
+  expectedAmountCents: number;
+  amountToleranceCents?: number;
+}): number {
+  return bill.amountToleranceCents ?? Math.max(300, Math.round(bill.expectedAmountCents * 0.08));
+}
+
+/**
+ * True when a charge is a payment of the bill: the bill's merchant, near the bill's own amount.
+ * The merchant's other charges (an everyday Amazon order beside a Prime bill) are not.
+ */
+export function financeSetupChargeIsBill(
+  bill: {
+    merchant: string;
+    merchantId: string | null;
+    expectedAmountCents: number;
+    amountToleranceCents?: number;
+  },
+  charge: { merchant: string; merchantId: string | null; amountCents: number },
+): boolean {
+  const sameMerchant =
+    (bill.merchantId !== null && charge.merchantId === bill.merchantId) ||
+    merchantKey(charge.merchant) === merchantKey(bill.merchant);
+  return (
+    sameMerchant &&
+    Math.abs(charge.amountCents - bill.expectedAmountCents) <= financeSetupBillTolerance(bill)
+  );
+}
+
+const merchantKey = (merchant: string) =>
+  merchant
+    .toLowerCase()
+    .replace(/[*#]\d+\b/g, " ")
+    .replace(/\b\d{4,}\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 const toDay = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
 const fromDay = (value: number) => new Date(value * 86_400_000).toISOString().slice(0, 10);
 function addMonths(value: string, months: number) {
@@ -334,6 +445,22 @@ function nextOccurrence(date: string, cadence: string, index: number): string | 
   const months =
     cadence === "monthly" ? 1 : cadence === "quarterly" ? 3 : cadence === "yearly" ? 12 : null;
   return months === null ? (index === 0 ? date : null) : addMonths(date, months * index);
+}
+
+/**
+ * The next expected date of a bill last charged on `last`: one step after it, moved forward a
+ * step at a time until it's on or after `asOf`.
+ */
+export function financeSetupNextDateAfter(
+  last: string,
+  cadence: FinanceSetupAddBillCadence,
+  asOf: string,
+): string {
+  for (let index = 1; index < 1_000; index += 1) {
+    const date = nextOccurrence(last, cadence, index) as string;
+    if (date >= asOf) return date;
+  }
+  return asOf;
 }
 
 /** Expected dates of an item in [from, until), stepping forward from its next expected date. */
@@ -360,8 +487,26 @@ export function financeSetupMonthlyCents(amountCents: number, cadence: string): 
 
 const monthStart = (value: string) => `${value.slice(0, 7)}-01`;
 
-/** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
-export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
+/** The facts the left-to-spend verdict reads: pay, bills and synced accounts. */
+export type FinanceLeftToSpendInput = Pick<
+  FinanceSetupDraftInput,
+  "asOf" | "incomeStreams" | "obligations" | "accounts"
+>;
+
+export interface FinanceLeftToSpend {
+  source: FinanceSetupDraft["source"];
+  currencyCode: string | null;
+  pay: FinanceSetupPay[];
+  bills: FinanceSetupBill[];
+  verdict: FinanceSetupVerdict;
+}
+
+/**
+ * The shared "how much is left until payday" answer: synced spending cash less bills expected
+ * before the next regular payday, or the reason nohmi cannot tell. Guided setup and the
+ * Finances glance both read it; neither recomputes it. Pure; the caller supplies every row.
+ */
+export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): FinanceLeftToSpend {
   const synced = input.accounts.filter((account) => account.connected && account.includeInPlanning);
   const source = !synced.length
     ? "none"
@@ -381,10 +526,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       status: row.status === "active" ? ("active" as const) : ("needs_review" as const),
     }))
     .sort((a, b) => b.amountCents - a.amountCents || a.name.localeCompare(b.name));
-  const keptObligations = input.obligations.filter(
-    (row) => row.status === "active" || row.status === "needs_review",
-  );
-  const bills: FinanceSetupBill[] = keptObligations
+  const bills: FinanceSetupBill[] = input.obligations
+    .filter((row) => row.status === "active" || row.status === "needs_review")
     .map((row) => ({
       id: row.id,
       revision: row.revision,
@@ -450,6 +593,15 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       assumptions,
     };
   }
+  return { source, currencyCode, pay, bills, verdict };
+}
+
+/** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
+export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
+  const { source, currencyCode, pay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const keptObligations = input.obligations.filter(
+    (row) => row.status === "active" || row.status === "needs_review",
+  );
 
   const steadyMonthly = pay
     .filter((row) => row.steady)
@@ -458,10 +610,20 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,
   );
-  const billMerchantIds = new Set(
-    keptObligations.map((row) => row.merchantId).filter((id): id is string => id !== null),
-  );
-  const billMerchants = new Set(keptObligations.map((row) => row.merchant.toLowerCase()));
+  // A charge is a bill payment only when it is near the bill's amount. A merchant also used for
+  // everyday spending (Amazon, Venmo) keeps its other charges in flexible spending.
+  const billAmounts = new Map<string, { expected: number; tolerance: number }[]>();
+  for (const row of keptObligations) {
+    const amount = {
+      expected: row.expectedAmountCents,
+      tolerance: financeSetupBillTolerance(row),
+    };
+    for (const key of [
+      row.merchantId ? `id:${row.merchantId}` : null,
+      `name:${merchantKey(row.merchant)}`,
+    ])
+      if (key) billAmounts.set(key, [...(billAmounts.get(key) ?? []), amount]);
+  }
   const currentMonth = monthStart(input.asOf);
   const earliest = input.expenses.map((row) => row.date).sort()[0];
   const fullMonths: string[] = [];
@@ -472,8 +634,38 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       fullMonths.push(start);
     }
   const isBill = (row: FinanceSetupDraftInput["expenses"][number]) =>
-    Boolean(row.merchantId && billMerchantIds.has(row.merchantId)) ||
-    billMerchants.has(row.merchant.toLowerCase());
+    [
+      ...(row.merchantId ? (billAmounts.get(`id:${row.merchantId}`) ?? []) : []),
+      ...(billAmounts.get(`name:${merchantKey(row.merchant)}`) ?? []),
+    ].some((bill) => Math.abs(row.amountCents - bill.expected) <= bill.tolerance);
+  const setAsideRows = keptObligations.filter(
+    (row) => row.cadence === "quarterly" || row.cadence === "yearly",
+  );
+  const chargesOf = (row: (typeof keptObligations)[number]) =>
+    input.expenses.filter((expense) => financeSetupChargeIsBill(row, expense));
+  const setAsideCharges = new Set(setAsideRows.flatMap((row) => chargesOf(row).map((e) => e.id)));
+  const setAsides = setAsideRows
+    .map((row) => {
+      const latest = chargesOf(row)
+        .filter((expense) => expense.categoryId)
+        .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))[0];
+      return {
+        billId: row.id,
+        name: row.displayName,
+        cadence: row.cadence as "quarterly" | "yearly",
+        amountCents: row.expectedAmountCents,
+        nextDate: row.nextExpectedDate,
+        monthlyCents: financeSetupMonthlyCents(row.expectedAmountCents, row.cadence) ?? 0,
+        // A yearly bill seldom has a charge in the spending window, so fall back to the
+        // category its charges had over the bill's longer history.
+        categoryId: latest?.categoryId ?? row.historyCategoryId ?? null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (a.nextDate ?? "9999").localeCompare(b.nextDate ?? "9999") || a.name.localeCompare(b.name),
+    )
+    .slice(0, 200);
   const basis = input.expenses.filter(
     (row) => !row.notSpending && fullMonths.includes(monthStart(row.date)),
   );
@@ -488,6 +680,8 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
       bills: 0,
       flexible: 0,
     };
+    // A set-aside's charge is budgeted on its own line, never in its category's bills.
+    if (setAsideCharges.has(row.id)) continue;
     if (isBill(row)) entry.bills += row.amountCents;
     else entry.flexible += row.amountCents;
     byCategory.set(row.categoryId, entry);
@@ -547,6 +741,7 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
         : null,
       basisMonths: fullMonths.length,
       categories,
+      setAsides,
     },
   };
 }

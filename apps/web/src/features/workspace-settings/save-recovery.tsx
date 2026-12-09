@@ -164,13 +164,16 @@ const preferenceNames: Record<string, string> = {
   spendAccountIds: "Accounts included in spending",
   cashAccountIds: "Accounts included in cash",
   investmentAccountIds: "Accounts included in investments",
+  financeGlanceCategoryIds: "Categories on the Finances glance",
   includeArchivedInSearch: "Include completed and archived items in search",
 };
 export function preferenceValueLabel(value: unknown, key: string): string {
   if (value === null)
     return key === "defaultCaptureListId"
       ? "Inbox (product default)"
-      : "All eligible accounts (including newly added accounts)";
+      : key === "financeGlanceCategoryIds"
+        ? "Largest spending budgets (default)"
+        : "All eligible accounts (including newly added accounts)";
   if (typeof value === "boolean") return value ? "Enabled" : "Disabled";
   if (Array.isArray(value)) return value.length ? value.join(", ") : "None selected";
   const names: Record<string, string> = {

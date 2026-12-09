@@ -26,6 +26,7 @@ import {
   financeBudgetPaceQuerySchema,
   financeBudgetPolicyLifecycleSchema,
   financeBudgetPolicyListSchema,
+  financeBudgetRolloverQuerySchema,
   financeBudgetStatusQuerySchema,
   financeCashflowProjectionQuerySchema,
   financeCsvImportInputSchema,
@@ -1217,6 +1218,13 @@ export function registerFinanceRoutes({
   app.get("/v1/finances/budget-status", async (context) =>
     context.json(await finances.getFinanceBudgetStatus(context.get("principal").userId)),
   );
+  app.get("/v1/finances/budget/rollover", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const query = financeBudgetRolloverQuerySchema.parse(context.req.query());
+    return context.json(
+      await finances.getFinanceBudgetRollover(context.get("principal").userId, query.month),
+    );
+  });
   app.get("/v1/finances/goals", async (context) =>
     context.json(await finances.listFinanceGoals(context.get("principal").userId)),
   );

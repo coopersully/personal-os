@@ -94,7 +94,7 @@ export function Page({
         testID="tour-header"
         style={[side, { flexDirection: "row", alignItems: "center", paddingTop: spacing.sm }]}
       >
-        <View style={{ width: 64, alignItems: "flex-start" }}>
+        <View style={{ width: 96, alignItems: "flex-start" }}>
           {backLabel !== "Later" && (
             <GlassButton
               label={backLabel}
@@ -110,18 +110,10 @@ export function Page({
         >
           {place ? setupPlaceLabel(place) : ""}
         </Text>
-        <View style={{ width: 64, alignItems: "flex-end" }}>
+        <View style={{ width: 96, alignItems: "flex-end" }}>
           {leave && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Later"
-              accessibilityHint="Leaves setup. Your answers so far are kept."
-              onPress={leave}
-              hitSlop={8}
-              style={{ minHeight: 44, justifyContent: "center" }}
-            >
-              <Text style={{ color: t.secondary, fontSize: 15 }}>Later</Text>
-            </Pressable>
+            // Leaving is a header action like Back, so it is the same Liquid Glass control.
+            <GlassButton label="Later" onPress={leave} />
           )}
         </View>
       </View>

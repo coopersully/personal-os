@@ -184,6 +184,37 @@ flows, account-owned scheduling and generic lock-screen copy. Report only confir
 or delivery outcomes. Local notifications do not guarantee always-on cross-device monitoring;
 see the notification boundary record for current limitations.
 
+## More menus ("…")
+
+A header or form that has secondary actions puts them in one More menu, drawn by `MoreMenu`
+(`apps/mobile/src/components/more-menu.tsx`). Do not hand-build another overflow control.
+
+- **Look:** a small Liquid Glass circle, the 44-point `bar` size of `GlassButton`, holding the
+  horizontal "⋯" glyph in primary ink. It is never a bare glyph, a filled grey disc or a vertical
+  "⋮"; those stay for rows inside cards (`RowActions`).
+- **Place:** the trailing edge of the header or form, after any other trailing control. It stands
+  apart, at least 12 points from its neighbour, so its glass never merges with another button's
+  capsule. Back, Later and Cancel are leading or separate glass buttons, never menu items.
+- **Contents:** two to five actions. Navigation and ordinary actions come first, and destructive
+  actions come last in their own section, in red with the exact Trash or Archive glyph. Every
+  action has a short label and a registry icon. With one action, show it as its own glass button
+  instead of hiding it behind "…". With more than five, the screen needs a real destination such as
+  a settings page, not a longer menu.
+- **What does not go in it:** the screen's primary action (Save, Add, Approve), which stays a
+  visible button; pull-to-refresh; and anything the person needs to notice, such as an error.
+- **Behaviour:** iOS opens the native system menu. Other platforms open the shared fallback list.
+  The accessible name is "<subject>, more actions". Each action reports its outcome through Sonner
+  like any other discrete action.
+
+Finances Overview is the reference use: Ask nohmi, Review backlog, Activity, Automations and
+Finances settings. Guided setup's Later uses the same glass treatment as a labelled `GlassButton`,
+not plain text.
+
+This follows Apple's Liquid Glass toolbar guidance: the system groups bar items into shared glass
+backgrounds, and a fixed spacer keeps an item in a group of its own
+([WWDC25 "Build a SwiftUI app with the new design"](https://developer.apple.com/videos/play/wwdc2025/323/),
+[ToolbarSpacer](https://developer.apple.com/documentation/swiftui/toolbarspacer)).
+
 ## Glass contrast and action consistency
 
 Glass controls must remain readable over their actual rendered material, not merely the page

@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   deriveFinanceOnboardingReadiness,
   type FinanceBudgetVersion,
@@ -228,7 +229,11 @@ export function FinanceSetupFlow() {
         disabled={!failed}
       >
         {failed ? (
-          <Lead>Setup couldn’t be loaded. Your bank data is safe; try again.</Lead>
+          <Lead>
+            {draftQuery.error instanceof ApiClientError && draftQuery.error.status === 404
+              ? "Setup needs a newer nohmi server than this one. Your bank data is safe; try again after it updates."
+              : "Setup couldn’t be loaded. Your bank data is safe; try again."}
+          </Lead>
         ) : (
           <ActivityIndicator accessibilityLabel="Loading what nohmi found" />
         )}

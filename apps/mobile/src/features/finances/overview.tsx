@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { MoreMenu } from "../../components/more-menu";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useFinance, useFinanceRead, useMonthSpending, useUpcoming } from "./data";
@@ -19,7 +20,6 @@ import {
   EmptyRegion,
   Heading,
   localToday,
-  RoundButton,
   StatusCard,
   type StatusTone,
   TitleRow,
@@ -236,10 +236,40 @@ export function FinanceOverviewScreen() {
       <TitleRow
         title="Overview"
         trailing={
-          <RoundButton
-            icon="settings"
-            label="Finances settings"
-            onPress={() => router.push("/finance-settings")}
+          <MoreMenu
+            label="Finances"
+            actions={[
+              {
+                id: "chat",
+                label: "Ask nohmi",
+                icon: "agent",
+                onPress: () => router.push("/finances/chat"),
+              },
+              {
+                id: "reviews",
+                label: "Review backlog",
+                icon: "inbox",
+                onPress: () => router.push("/finance-reviews?view=backlog"),
+              },
+              {
+                id: "activity",
+                label: "Activity",
+                icon: "history",
+                onPress: () => router.push("/finance-activity"),
+              },
+              {
+                id: "automations",
+                label: "Automations",
+                icon: "clock",
+                onPress: () => router.push("/finance-automations"),
+              },
+              {
+                id: "settings",
+                label: "Finances settings",
+                icon: "settings",
+                onPress: () => router.push("/finance-settings"),
+              },
+            ]}
           />
         }
       />

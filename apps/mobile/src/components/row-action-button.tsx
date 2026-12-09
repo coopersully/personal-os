@@ -11,6 +11,8 @@ export type RowAction = {
 };
 export type RowActionsProps = {
   chevron?: boolean;
+  /** Draws the horizontal "…" of a More menu, centered for a glass circle. */
+  more?: boolean;
   placement?: "card" | "header";
   label: string;
   actions: readonly RowAction[];

@@ -12,7 +12,7 @@ import { touchTarget, useTheme } from "../theme";
 import { icons, menuIcons } from "./icons";
 import { RowActionButton, type RowActionsProps } from "./row-action-button";
 /** One direct action; multiple actions use the system dropdown. */
-export function RowActions({ label, actions, placement, chevron }: RowActionsProps) {
+export function RowActions({ label, actions, placement, chevron, more }: RowActionsProps) {
   const t = useTheme();
   const ordered = [
     ...actions.filter((a) => !a.destructive),
@@ -43,16 +43,16 @@ export function RowActions({ label, actions, placement, chevron }: RowActionsPro
         label={
           <Text
             modifiers={[
-              font({ size: 26, weight: "semibold" }),
+              font({ size: more ? 22 : 26, weight: "semibold" }),
               foregroundStyle(t.ink),
               frame({
                 width: touchTarget,
                 height: touchTarget,
-                alignment: placement === "header" ? "center" : "topTrailing",
+                alignment: placement === "header" || more ? "center" : "topTrailing",
               }),
             ]}
           >
-            {chevron ? "⌄" : "⋮"}
+            {more ? "⋯" : chevron ? "⌄" : "⋮"}
           </Text>
         }
       >

@@ -2002,3 +2002,18 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
   );
   expectNoInlineResult();
 });
+
+it("says when the server is too old for setup, and loads it on Try again once it updates", async () => {
+  h.api.getFinanceSetupDraft.mockRejectedValueOnce(rejection(404, "Not found"));
+  mount();
+  await screen.findByText(
+    "Setup needs a newer nohmi server than this one. Your bank data is safe; try again after it updates.",
+  );
+  press("Try again");
+  await screen.findByText("Draft");
+  cleanup();
+
+  h.api.getFinanceSetupDraft.mockRejectedValueOnce(new Error("offline"));
+  mount();
+  await screen.findByText("Setup couldn’t be loaded. Your bank data is safe; try again.");
+});

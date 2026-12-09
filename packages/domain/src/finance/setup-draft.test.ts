@@ -481,6 +481,89 @@ describe("projectFinanceSetupDraft", () => {
   });
 });
 
+describe("projectFinanceSetupDraft ordering and gaps", () => {
+  it("orders undated and tied rows stably and names accounts the provider left unnamed", () => {
+    const yearly = (n: number, name: string, nextExpectedDate: string | null) => ({
+      ...rent,
+      id: id(300 + n),
+      displayName: name,
+      merchant: `YEARLY ${n}`,
+      merchantId: null,
+      cadence: "yearly" as const,
+      expectedAmountCents: 12_000,
+      nextExpectedDate,
+    });
+    const gym = {
+      ...rent,
+      id: id(310),
+      displayName: "Gym",
+      cadence: "irregular" as const,
+      nextExpectedDate: null,
+    };
+    const charge = (
+      n: number,
+      date: string,
+      merchant: string,
+      categoryId: string,
+      name: string,
+    ) => ({
+      id: id(400 + n),
+      date,
+      amountCents: 12_000,
+      merchant,
+      merchantId: id(999),
+      categoryId,
+      categoryName: name,
+      notSpending: false,
+    });
+    const unnamedCash = {
+      ...checking,
+      id: id(60),
+      name: undefined,
+      providerSubtype: "cash management",
+      connectionId: "item-lone",
+    };
+    const draft = projectFinanceSetupDraft(
+      base({
+        accounts: [
+          checking,
+          unnamedCash,
+          { ...checking, id: id(61), name: undefined, providerSubtype: null },
+        ],
+        obligations: [
+          rent,
+          gym,
+          yearly(1, "Beta", "2027-02-01"),
+          yearly(2, "Alpha", "2027-02-01"),
+          yearly(3, "Undated", null),
+        ],
+        expenses: [
+          charge(2, "2026-11-10", "YEARLY 1", id(82), "Insurance"),
+          charge(1, "2026-11-10", "YEARLY 1", id(83), "Fees"),
+          charge(3, "2026-10-10", "Bakery", id(86), "Bread"),
+          charge(4, "2026-10-11", "Cafe", id(87), "Apples"),
+          charge(5, "2026-09-01", "Start", id(88), "Zed"),
+        ],
+        notSpending: [
+          { id: id(502), kind: "transfer", name: "B", amountCents: 1_000, date: "2026-11-20" },
+          { id: id(501), kind: "refund", name: "A", amountCents: 1_000, date: "2026-11-20" },
+        ],
+      }),
+    );
+    expect(draft.bills.map((bill) => bill.name).slice(-2)).toEqual(["Gym", "Undated"]);
+    expect(draft.plan.setAsides.map((row) => row.name)).toEqual(["Alpha", "Beta", "Undated"]);
+    expect(draft.plan.setAsides[1]?.categoryId).toBe(id(83));
+    expect(draft.plan.categories.map((row) => row.name).slice(0, 2)).toEqual(["Apples", "Bread"]);
+    expect(draft.notSpending.items.map((row) => row.id)).toEqual([id(501), id(502)]);
+    expect(draft.verdict).toMatchObject({
+      assumptions: expect.arrayContaining([
+        { accountId: id(60), name: "Cash management", assumption: "counted_as_spending" },
+        { accountId: id(61), name: "Cash account", assumption: "left_out_unknown_type" },
+      ]),
+    });
+  });
+});
+
 describe("setup draft helpers", () => {
   it("totals reserves from savings-like accounts and vaults, never checking", () => {
     const savings = { ...checking, id: id(3), providerSubtype: "savings", balanceCents: 100_000 };

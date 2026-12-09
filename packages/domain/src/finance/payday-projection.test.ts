@@ -583,3 +583,27 @@ describe("projectPaydayCycle", () => {
     expect(reasons(input)).toContain("invalid_period");
   });
 });
+
+describe("projectPaydayCycle refusals", () => {
+  it("refuses impossible times, oversized matches, mislabelled income and a remainder that doesn't add up", () => {
+    let input = fixture();
+    input.asOfInstant = "2026-10-18T99:99:99Z";
+    expect(reasons(input)).toContain("invalid_date");
+    input = fixture();
+    input.occurrences = [
+      occurrence({
+        matches: Array.from({ length: 1001 }, (_, index) => ({
+          actualMovementId: `m${index}`,
+          replacedExpectedMinorUnits: 0,
+        })),
+      }),
+    ];
+    expect(reasons(input)).toContain("exceeds_bounds");
+    input = fixture();
+    input.occurrences = [occurrence({ direction: "outgoing" })];
+    expect(reasons(input)).toContain("unclassified_movement");
+    input = fixture();
+    input.occurrences = [occurrence({ remainingExpectedMinorUnits: 900 })];
+    expect(reasons(input)).toContain("invalid_match");
+  });
+});

@@ -6882,6 +6882,8 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 }
 .ritual-ready-card__open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
+/* Programmatic focus target after the Today ritual card leaves; it is not an interactive control. */
+#main-content:focus { outline: none; }
 /* On the web a due ritual is a card at the top of Today; it never floats and opens in place. */
 .due-ritual-card { grid-column: 1 / -1; min-width: 0; }
 .due-ritual-card__streak { display: inline-flex; align-items: center; gap: 0.25rem; }
@@ -7425,15 +7427,6 @@ html.pet-window #root {
   right: 6px !important;
 }
 
-/* Ritual progress is quiet chrome; questions retain the main surface. */
-.ritual-day-dot {
-  width: 12px;
-  height: 12px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 1;
-}
-.ritual-day-dot-complete { background: currentColor; opacity: 1; }
 .ritual-button-progress {
   position: absolute;
   inset-block: 0;

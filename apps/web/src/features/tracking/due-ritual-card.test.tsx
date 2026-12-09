@@ -73,7 +73,11 @@ function setup() {
   const view = render(
     <QueryClientProvider client={client}>
       <main>
-        <DueRitualCard userId="owner" />
+        <h1 tabIndex={-1}>Today</h1>
+        <DueRitualCard
+          userId="owner"
+          onSettled={() => screen.getByRole("heading", { name: "Today" }).focus()}
+        />
         <label>
           Existing draft
           <input defaultValue="Keep this draft" />
@@ -100,7 +104,7 @@ it("is a card in the page that never floats and opens its steps in place", async
   expect(card).toHaveTextContent("0 of 1 steps done");
   expect(screen.getByText("3-day morning streak")).toBeInTheDocument();
   // Nothing floats on the web: no dialog, no full-viewport surface, no focus trap, no anchors.
-  expect(card.closest("main")?.firstElementChild).toBe(card);
+  expect(card.previousElementSibling).toBe(screen.getByRole("heading", { name: "Today" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(
     document.querySelector(
@@ -161,13 +165,19 @@ it("saves real answers and completes the same occurrence in place", async () => 
     "water",
     expect.objectContaining({ expectedRevision: 1, value: true, submitted: true }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const done = screen.getByRole("button", { name: "Done" });
+  done.focus();
+  fireEvent.click(done);
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "Morning ritual" })).not.toBeInTheDocument(),
   );
   expect(mocks.action).toHaveBeenCalledWith(
     "today",
     expect.objectContaining({ kind: "complete", expectedRevision: 2 }),
+  );
+  // Focus moves to a stable Today target instead of the document body.
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Today" })),
   );
   expect(screen.getByLabelText("Existing draft")).toHaveValue("Keep this draft");
   expect(client.getQueryData(["ritual-current", "owner"])).toEqual(
@@ -202,7 +212,9 @@ it("skips with one tap and no dialog, then confirms through Sonner", async () =>
     state: { ...initial, current: { ...initial.current!, status: "skipped", revision: 2 } },
   });
   setup();
-  fireEvent.click(await screen.findByRole("button", { name: "Skip for Today" }));
+  const skip = await screen.findByRole("button", { name: "Skip for Today" });
+  skip.focus();
+  fireEvent.click(skip);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   await waitFor(() =>
@@ -222,6 +234,47 @@ it("skips with one tap and no dialog, then confirms through Sonner", async () =>
     expect(screen.queryByRole("region", { name: "Morning ritual" })).not.toBeInTheDocument(),
   );
   expect(screen.queryByText(/Skipped today/)).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Today" })),
+  );
+});
+it("uses the queued skip copy when the skip waits to sync", async () => {
+  const initial = state();
+  mocks.read.mockResolvedValue(initial);
+  mocks.action.mockResolvedValue({
+    outcome: "applied",
+    state: {
+      ...initial,
+      syncStatus: "queued",
+      current: { ...initial.current!, status: "skipped", revision: 2 },
+    },
+  });
+  setup();
+  fireEvent.click(await screen.findByRole("button", { name: "Skip for Today" }));
+  await waitFor(() =>
+    expect(toast.success).toHaveBeenCalledWith(
+      "Today’s morning ritual is skipped on this Mac and waiting to sync.",
+      expect.anything(),
+    ),
+  );
+});
+it("leaves focus alone when the card leaves while focus is elsewhere", async () => {
+  const initial = state();
+  mocks.read.mockResolvedValue(initial);
+  setup();
+  await screen.findByRole("button", { name: "Open morning ritual" });
+  const draft = screen.getByLabelText("Existing draft");
+  draft.focus();
+  mocks.read.mockResolvedValue({
+    ...initial,
+    current: { ...initial.current!, status: "completed" },
+  });
+  fireEvent.focus(window);
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Morning ritual" })).not.toBeInTheDocument(),
+  );
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+  expect(document.activeElement).toBe(draft);
 });
 it("reports a failed or conflicting skip through Sonner and keeps the card", async () => {
   const initial = state();
@@ -257,13 +310,22 @@ it("skips from the opened steps with one tap", async () => {
   });
   setup();
   await openRitual();
-  fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
+  const skip = screen.getByRole("button", { name: "Skip for Today" });
+  skip.focus();
+  fireEvent.click(skip);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await waitFor(() =>
     expect(mocks.action).toHaveBeenCalledWith("today", expect.objectContaining({ kind: "skip" })),
   );
+  // One toast id goes from loading to the confirmed outcome, with the same copy as the card.
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Skipped for today", expect.anything()),
+    expect(toast.success).toHaveBeenCalledWith("Skipped today’s morning ritual", expect.anything()),
+  );
+  const loadingId = vi.mocked(toast.loading).mock.calls[0]?.[1]?.id;
+  expect(vi.mocked(toast.loading).mock.calls[0]?.[0]).toBe("Skipping today’s ritual…");
+  expect(vi.mocked(toast.success).mock.calls[0]?.[1]?.id).toBe(loadingId);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Today" })),
   );
   await waitFor(() =>
     expect(screen.queryByRole("region", { name: "Morning ritual" })).not.toBeInTheDocument(),

@@ -4,7 +4,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::{Mutex, Notify};
 #[derive(Default)]
 pub struct RitualRuntime {
@@ -190,6 +190,16 @@ fn should_show(state: &Value, now: &str) -> bool {
 fn presents(force: bool, manual: bool, show_due_rituals: bool) -> bool {
     force || manual || show_due_rituals
 }
+/// A preview or a ritual the person opened (quick access, the menu bar) starts as the checklist;
+/// only a due ritual that floats on its own rests as a card first.
+fn opens_expanded(preview: bool, manual: Option<&str>, occurrence: &str) -> bool {
+    preview || manual == Some(occurrence)
+}
+/// Minimizing a ritual the person opened while floating is off closes it instead of leaving a
+/// floating card behind: nothing floats unless "Show due rituals on the desktop" is on.
+fn minimize_closes(expanded: bool, floating: bool, manual: Option<&str>, occurrence: &str) -> bool {
+    !expanded && !floating && manual == Some(occurrence)
+}
 fn can_open_current(state: &Value, now: &str) -> bool {
     let mut state = state.clone();
     if let Some(current) = state.get_mut("current").and_then(Value::as_object_mut) {
@@ -306,6 +316,17 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
         }
         window.show().map_err(|e| e.to_string())?;
         *shown = Some(id.into());
+    } else if force && runtime.ready.lock().await.as_deref() == Some(id) {
+        // Opening a ritual that already rests as a card grows it into the checklist.
+        let styled =
+            crate::native::call(app, json!({"op":"ritual_style_checklist","expanded":true})).await?;
+        if styled["prepared"] == true {
+            if let Some(window) = app.get_webview_window("ritual") {
+                window.set_focus().map_err(|e| e.to_string())?;
+            }
+            app.emit_to("ritual", "ritual-expanded", id)
+                .map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -558,18 +579,24 @@ pub async fn ritual_ready(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     occurrence_id: String,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     if window.label() != "ritual" {
         return Err("Invalid ritual window".into());
     }
     let runtime = app.state::<RitualRuntime>();
     let _lock = runtime.lock.lock().await;
     identity(&app).await?;
+    // A preview or a ritual the person opened starts as the checklist, not the resting card.
+    let expanded = opens_expanded(
+        runtime.preview.lock().await.is_some(),
+        runtime.manual.lock().await.as_deref(),
+        &occurrence_id,
+    );
     if runtime.shown.lock().await.as_deref() != Some(occurrence_id.as_str()) {
         return Err("Ritual changed".into());
     }
     if runtime.ready.lock().await.as_deref() == Some(occurrence_id.as_str()) {
-        return Ok(());
+        return Ok(json!({ "expanded": expanded }));
     }
     let state = runtime
         .presentation
@@ -591,8 +618,6 @@ pub async fn ritual_ready(
     let address = window.ns_window().map_err(|e| e.to_string())? as usize;
     #[cfg(not(target_os = "macos"))]
     let address = 0usize;
-    // A preview was asked for, so it opens at once; a due ritual waits as a card until opened.
-    let expanded = runtime.preview.lock().await.is_some();
     let styled = crate::native::call(
         &app,
         json!({"op":"ritual_style_checklist","windowAddress":address,"animate":true,"kind":kind,"expanded":expanded}),
@@ -606,7 +631,7 @@ pub async fn ritual_ready(
         return Err("Ritual checklist unavailable; retrying presentation".into());
     }
     *runtime.ready.lock().await = Some(occurrence_id);
-    Ok(())
+    Ok(json!({ "expanded": expanded }))
 }
 /// Opens the resting ritual card into the checklist, or minimizes it back, at the person's request.
 #[tauri::command]
@@ -624,6 +649,22 @@ pub async fn ritual_set_expanded(
     if runtime.ready.lock().await.as_deref() != Some(occurrence_id.as_str()) {
         return Err("Ritual changed".into());
     }
+    let floating = app
+        .state::<DesktopState>()
+        .settings
+        .lock()
+        .await
+        .show_due_rituals;
+    if minimize_closes(
+        expanded,
+        floating,
+        runtime.manual.lock().await.as_deref(),
+        &occurrence_id,
+    ) {
+        *runtime.manual.lock().await = None;
+        hide(&app).await;
+        return Ok(());
+    }
     let styled = crate::native::call(
         &app,
         json!({"op":"ritual_style_checklist","expanded":expanded}),
@@ -637,63 +678,6 @@ pub async fn ritual_set_expanded(
     }
     Ok(())
 }
-// Only the ready checklist can project decorative pixels for its current occurrence.
-fn sky_frame_matches(label: &str, occurrence: &str, ready: Option<&str>, shown: Option<&str>) -> bool {
-    label == "ritual" && !occurrence.is_empty() && ready == Some(occurrence) && shown == Some(occurrence)
-}
-fn valid_sky_pixels(width: u32, height: u32, pixels: &str) -> bool {
-    if !(1..=400).contains(&width) || !(1..=240).contains(&height) { return false; }
-    let length = ((width as usize * height as usize * 4 + 2) / 3) * 4;
-    pixels.len() == length && pixels.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
-}
-#[tauri::command]
-pub async fn ritual_sky_frame(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    occurrence_id: String,
-    width: u32,
-    height: u32,
-    pixels: String,
-    dark: bool,
-) -> Result<bool, String> {
-    if window.label() != "ritual" || !valid_sky_pixels(width, height, &pixels) {
-        return Err("Invalid ritual sky frame".into());
-    }
-    let runtime = app.state::<RitualRuntime>();
-    let _lock = runtime.lock.lock().await;
-    identity(&app).await?;
-    if !sky_frame_matches(window.label(), &occurrence_id,
-        runtime.ready.lock().await.as_deref(), runtime.shown.lock().await.as_deref()) {
-        return Ok(false);
-    }
-    let result = crate::native::call(&app, json!({"op":"ritual_background_frame","width":width,"height":height,"pixels":pixels,"dark":dark})).await?;
-    Ok(result["accepted"] == true)
-}
-
-#[cfg(test)]
-mod sky_frame_tests {
-    use super::*;
-    #[test]
-    fn only_current_ready_ritual_can_publish_pixels() {
-        assert!(sky_frame_matches("ritual", "today", Some("today"), Some("today")));
-        for label in ["main", "pet", "ritual-secondary"] { assert!(!sky_frame_matches(label, "today", Some("today"), Some("today"))); }
-        assert!(!sky_frame_matches("ritual", "old", Some("today"), Some("today")));
-        assert!(!sky_frame_matches("ritual", "today", None, Some("today")));
-        assert!(!sky_frame_matches("ritual", "today", Some("today"), None));
-        assert!(!sky_frame_matches("ritual", "", Some(""), Some("")));
-    }
-    #[test]
-    fn rgba_payload_is_bounded_before_native_dispatch() {
-        assert!(valid_sky_pixels(1, 1, "AAAA/w=="));
-        assert!(!valid_sky_pixels(0, 1, ""));
-        assert!(!valid_sky_pixels(401, 1, ""));
-        assert!(!valid_sky_pixels(1, 241, ""));
-        assert!(!valid_sky_pixels(1, 1, "short"));
-        assert!(!valid_sky_pixels(1, 1, "<script>"));
-        assert!(valid_sky_pixels(400, 240, &"A".repeat(512000)));
-    }
-}
-
 // Pet transport authorizes its window before calling these account-fenced adapters.
 pub async fn pet_state(
     app: &tauri::AppHandle,
@@ -1319,6 +1303,18 @@ mod tests {
         assert!(should_show(&state, "2026-09-29T06:00:00Z"));
     }
 
+    #[test]
+    fn person_opened_rituals_start_open_and_close_on_minimize_when_floating_is_off() {
+        assert!(opens_expanded(true, None, "today"));
+        assert!(opens_expanded(false, Some("today"), "today"));
+        assert!(!opens_expanded(false, Some("yesterday"), "today"));
+        assert!(!opens_expanded(false, None, "today"));
+        assert!(minimize_closes(false, false, Some("today"), "today"));
+        assert!(!minimize_closes(true, false, Some("today"), "today"));
+        assert!(!minimize_closes(false, true, Some("today"), "today"));
+        assert!(!minimize_closes(false, false, None, "today"));
+        assert!(!minimize_closes(false, false, Some("yesterday"), "today"));
+    }
     #[test]
     fn due_rituals_float_only_when_the_desktop_setting_is_on_or_the_person_asks() {
         assert!(!presents(false, false, false));

@@ -39,6 +39,7 @@ import {
 } from "../../components/ui/tooltip.js";
 import { classifyMutationError } from "../../lib/feedback.js";
 import {
+  onRitualExpanded,
   readRitualState,
   ritualContentReady,
   ritualDeviceId,
@@ -51,12 +52,42 @@ import { RitualCardHeader } from "./ritual-card-header.js";
 import { RitualPreviewChecklist } from "./ritual-preview.js";
 import { RitualReadyCard } from "./ritual-ready-card.js";
 import { RitualWeatherSky, useRitualWeather } from "./ritual-weather-sky.js";
+export const ritualSkippingMessage = "Skipping today’s ritual…";
+/** One skip result for every surface. There is no Undo: the ritual API has no un-skip. */
+export function ritualSkippedMessage(kind: "morning" | "night", queued: boolean) {
+  const label = kind === "night" ? "evening" : "morning";
+  return queued
+    ? `Today’s ${label} ritual is skipped on this Mac and waiting to sync.`
+    : `Skipped today’s ${label} ritual`;
+}
 /**
  * The macOS ritual window. A due ritual rests as a small card in its own window; it opens into the
  * checklist only when the person asks, and Minimize returns it to the card.
  */
 export function RitualOverlay() {
   const [state, setState] = useState<RitualState | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    let disposed = false;
+    let stop: (() => void) | undefined;
+    void onRitualExpanded((id) => {
+      if (!disposed) setExpanded(id);
+    })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, []);
   const [readyId, setReadyId] = useState<string | null>(null);
   const [readinessError, setReadinessError] = useState("");
   const occurrenceId = state?.current?.id;
@@ -72,9 +103,11 @@ export function RitualOverlay() {
           requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
         );
         if (cancelled) return;
-        await ritualContentReady(occurrenceId!);
+        const ready = await ritualContentReady(occurrenceId!);
         if (!cancelled) {
           setReadinessError("");
+          // A ritual the person opened (or a preview) starts as the checklist, not the card.
+          if (ready?.expanded) setExpanded(occurrenceId!);
           setReadyId(occurrenceId!);
         }
       } catch (e) {
@@ -96,7 +129,6 @@ export function RitualOverlay() {
     };
   }, [occurrenceId, readyId]);
   const [error, setError] = useState("");
-  const [expanded, setExpanded] = useState<string | null>(null);
   const resizeToast = useId();
   const card = useRef<HTMLButtonElement>(null);
   const resting =
@@ -175,7 +207,7 @@ export function RitualOverlay() {
             ref={card}
             occurrence={state.current}
             weather={weather}
-            now={Date.now()}
+            now={now}
             onOpen={() => void expand(true)}
           />
         ) : state ? (
@@ -320,6 +352,7 @@ export function RitualChecklist({
       !!stateRef.current.current &&
       unfinishedOptionalRitualSteps(stateRef.current.current).length > 0;
     if (requestingReminders && !preview) toast.loading("Finishing ritual…", { id: actionToast });
+    if (kind === "skip" && !preview) toast.loading(ritualSkippingMessage, { id: actionToast });
     try {
       const result = await act({
         ...input(),
@@ -352,8 +385,16 @@ export function RitualChecklist({
       }
       // Skip has no Undo because the ritual API has no faithful inverse for it.
       if (kind === "skip" && !preview && result.outcome === "applied")
-        toast.success("Skipped for today", { id: actionToast });
+        toast.success(
+          ritualSkippedMessage(
+            stateRef.current.current?.definition.kind ?? "morning",
+            result.state.syncStatus === "queued",
+          ),
+          { id: actionToast },
+        );
       if (result.outcome === "conflict") showError("This ritual changed. Please try again.");
+      else if (kind === "skip" && !preview && result.outcome !== "applied")
+        toast.dismiss(actionToast);
     } catch (e) {
       showError(
         classifyMutationError(e, {
@@ -550,7 +591,11 @@ export function RitualChecklist({
           <PersonalOsBrandMark symbol />
         </div>
       )}
-      <h1 className="sr-only">{occurrence.definition.title}</h1>
+      {panel ? (
+        <h2 className="sr-only">{occurrence.definition.title}</h2>
+      ) : (
+        <h1 className="sr-only">{occurrence.definition.title}</h1>
+      )}
       {!preview && mainScreen ? (
         <TooltipProvider>
           <section
@@ -787,7 +832,6 @@ export function RitualChecklist({
     <>
       <RitualWeatherSky
         key={occurrence.id}
-        occurrenceId={occurrence.id}
         kind={occurrence.definition.kind}
         timeZone={occurrence.timeZone}
       />

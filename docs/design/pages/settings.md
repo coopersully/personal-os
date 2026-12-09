@@ -434,8 +434,7 @@ lower-right corner of the primary display, only when the desktop setting "Show d
 desktop" is on (off by default); it never covers a display, blocks input or takes focus, and
 opening it grows that window into the checklist. Skip is one tap with no dialog, confirmed through
 Sonner; it has no Undo until the ritual API can un-skip. The streak is a quiet number with no
-warnings and no seven-day strip. Native
-ambient chrome remains separate because its wallpaper treatment has different contrast conditions.
+warnings and no seven-day strip. Native ambient chrome remains separate because its wallpaper treatment has different contrast conditions.
 
 The immediate job is to define a realistic morning or evening checklist. Keep the ordered steps
 in the existing checklist, with Requirement (Required / Optional) and Include on (Every day /
@@ -450,23 +449,21 @@ beside it and the actual day/time-zone context underneath. Unchecking it must no
 request in the completion payload. Preview uses today's scheduled steps and never creates
 reminders. History distinguishes optional not done from reminders scheduled or awaiting sync.
 
-Ritual presentations share the same composition across browser delivery, previews, and desktop,
+Ritual presentations share the same checklist across the web Today card, previews, and desktop,
 for morning and evening. The raised form card contains the questions and a fixed completion footer; its question area
-scrolls only when the available height is exhausted. Streak and seven-day completion progress
-form a separate, unboxed group above it. Optional follow-up preferences replace the main form. Snooze and skip confirmations sit outside the
-question card. An animated procedural, ordered-dither cloud layer sits behind all content, at very
+scrolls only when the available height is exhausted. The streak forms a separate, unboxed group
+above it. Optional follow-up preferences replace the main form. In the macOS window and previews an animated procedural, ordered-dither cloud layer sits behind all content, at very
 low opacity in the evening, preserving the existing night sky and opaque question surface.
 
-Ritual progress uses a compact row: a fire glyph and streak number, including zero, at the left, seven
-filled/empty completion circles at the right. Omit visible weekday labels and aggregate text;
-accessible names and tooltips retain dates, detailed status, and queued provenance. Completion
+Ritual progress uses a compact row: a fire glyph and the streak number, including zero, as a quiet
+number with no completion strip or warnings; its tooltip keeps queued provenance. Completion
 shows required progress as a translucent left-to-right fill inside the button, with the optional
 completion count beneath it. Follow-up controls replace questions until Finish ritual or Go back;
 Escape also returns without completing. Show progress and account-sync status only on the main
-question screen, hiding both during snooze, skip, and completion follow-ups. Use solid pastel-blue
-morning and near-black blue evening skies with dithered clouds, with a subtle radial sun/moon glow fading in over 1.2 seconds. Keep Snooze and Skip for Today at the viewport bottom.
+question screen, hiding both during completion follow-ups. Use solid pastel-blue
+morning and near-black blue evening skies with dithered clouds, with a subtle radial sun/moon glow fading in over 1.2 seconds. Skip for Today sits in the checklist footer; there is no Snooze.
 
-Ritual chrome shares one muted sky-relative tone across streak, completion circles, account status,
+Ritual chrome shares one muted sky-relative tone across streak, account status,
 brand, and exit actions. Pin the brand to the top and exit actions to the bottom, independently
 of form height. Reveal clouds, chrome, card, and staggered questions in a short coordinated
 sequence; honor reduced motion without hiding content.
@@ -478,12 +475,7 @@ Existing occurrences retain their original time-zone and answer snapshots when t
 Ritual answer placeholders describe the input format, without invented personal answer suggestions.
 The background can be dragged horizontally to scrub a shared cloud/dither timeline and released
 with momentum that settles back to automatic drift. Inputs and card scrolling remain independent.
-Skip confirmation places secondary Hold to skip on the left and primary Go back on the right.
-
-Skip and snooze confirmations share a prominent current streak (fire icon, large number,
-and days-in-a-row caption), followed by one concise block combining recent action history
-and instructions. Both use secondary interruption actions on the left and primary Go back
-on the right. Cloud scrolling composites a cached seamless texture once per animation frame;
+Skip has no confirmation, hold or streak copy: one tap records it. Cloud scrolling composites a cached seamless texture once per animation frame;
 pointer handlers only update the timeline, and procedural dithering refreshes separately.
 
 Every settings screen begins with a full-width shadcn Card containing its title and description.
@@ -645,7 +637,7 @@ that a disabled dependency is missing configuration or silently clear it.
 
 Ritual overview headers explain that a ritual card waits from the chosen time and opens
 into the steps when the person is ready, its morning/evening purpose, and that it can be
-minimized or skipped. Show the current streak and seven dated completion indicators using the shared domain logic.
+skipped with one tap. Show the current streak as a quiet number; no completion strip or warnings.
 Call the editable collection “Steps,” because it includes actions and questions,
 not only checkboxes. The bottom navigation row opens the routine's Steps subpage.
 
@@ -656,9 +648,8 @@ is a single accessible button opening the full preview. Hover and keyboard focus
 the miniature and reveal a centered Preview label; no separate Preview Ritual button
 is needed. These blocks are decoration, not real tasks or nested controls.
 
-Ritual header thumbnails align to the top trailing edge. Header progress uses compact
-icon summaries (“0-day streak” and “7 days”), with the completed-day count in the
-week badge tooltip. Full previews replace the normal completion footer with an
+Ritual header thumbnails align to the top trailing edge. Header progress is one compact
+streak badge (“0-day streak”) with no week badge or completion count. Full previews replace the normal completion footer with an
 always-available Close Preview button; omit duplicate bottom links and corner X.
 
 
@@ -911,14 +902,17 @@ sky scene in every weather state, including browser/native routines and thumbnai
 question card, logo, and controls outside the filtered layer.
 
 
-An opened browser ritual dashboard and full previews always fill the viewport on desktop and
-mobile; they do not use the shared centered modal or bottom drawer presentation. The dashboard
-keeps focus inside until Minimize, Escape, completion or skip returns to the underlying page,
-preserving its drafts. Below 900 px the dashboard is one scrolling column with the ritual steps
-first, and the resting card clears the bottom dock. The card-to-dashboard expansion is one shared
-layout transition of the sky; reduced motion swaps the two states without movement. Previews
-retain their Close Preview action and Escape dismissal. There is no snooze or skip hold; skip
-uses the shared confirmation dialog. Moving between these screens uses a brief 240 ms fade and
+A due ritual on the web opens in place inside its Today card; there is no dashboard, sky
+expansion or full-viewport surface, and focus is never trapped: the rest of Today stays reachable
+and Close returns focus to the card. After a skip or completion removes the card, focus moves to
+the Today heading. On macOS, with "Show due rituals on the desktop" on, the floating card grows its
+own window into the checklist and Minimize shrinks it back. There is no snooze or skip hold, and
+skip is one tap with no dialog: one Sonner toast goes from loading to the confirmed result (the
+queued copy when it is saved on this Mac and waiting to sync), with no Undo until the ritual API
+can un-skip. The explicit Show ritual preview from Settings is the one full-viewport ritual
+surface on the web, kept on purpose as an interim, non-recording preview until the ritual editor
+redo (rituals spec build order step 3); it keeps its Close Preview action and Escape dismissal and
+does not use the shared centered modal or bottom drawer presentation. Moving between these screens uses a brief 240 ms fade and
 8 px vertical entry with no delayed child stagger; reduced motion is static. Keep the background
 and logo mounted, and retain answers when background state polling updates revision/history
 metadata.

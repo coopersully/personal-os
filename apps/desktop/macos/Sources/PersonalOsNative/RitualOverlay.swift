@@ -186,7 +186,4 @@ final class RitualBackdrop {
   activeKind = kind
   return styleChecklist()
  }
- /// The card has no backdrop to paint, so decorative sky frames are never accepted.
- @discardableResult
- func updateSky(width: Int, height: Int, pixels: String, dark: Bool = false) -> Bool { false }
 }

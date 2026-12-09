@@ -100,7 +100,6 @@ final class RitualDisplayTests: XCTestCase {
    XCTAssertFalse(manager.present(kind: "night"))
    displays = [display]
    XCTAssertFalse(manager.styleChecklist(expand: true), "Hide forgets the window until it is bound again")
-   XCTAssertFalse(manager.updateSky(width: 1, height: 1, pixels: Data([1, 2, 3, 255]).base64EncodedString()))
   }
  }
 }

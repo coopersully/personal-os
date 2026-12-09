@@ -4,6 +4,7 @@ import { RitualOverlay } from "./ritual-overlay.js";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("../desktop/ritual-bridge.js", () => ({
+  onRitualExpanded: async () => () => {},
   readRitualState: mocks.read,
   ritualDeviceId: () => "test",
   setRitualExpanded: vi.fn(),

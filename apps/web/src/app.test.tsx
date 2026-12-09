@@ -1960,6 +1960,56 @@ describe("Personal OS web app", () => {
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
     await waitFor(() => expect(mocks.getCurrentRitual).toHaveBeenCalled());
   });
+  it("puts a due ritual card first in the real Today layout", async () => {
+    const now = Date.now();
+    const definition = {
+      id: "morning",
+      kind: "morning" as const,
+      title: "Good morning",
+      enabled: true,
+      time: "06:00",
+      timeZone: "UTC",
+      revision: 1,
+      enabledAt: new Date(now - 86400000).toISOString(),
+      steps: [{ id: "water", label: "Drink water", kind: "checkbox" as const }],
+    };
+    mocks.getCurrentRitual.mockResolvedValue({
+      definitions: [definition],
+      current: {
+        id: "today",
+        ritualId: "morning",
+        definitionRevision: 1,
+        scheduledLocalDate: new Date(now).toISOString().slice(0, 10),
+        timeZone: "UTC",
+        dueAt: new Date(now - 1000).toISOString(),
+        expiresAt: new Date(now + 3600000).toISOString(),
+        definition,
+        status: "pending",
+        revision: 1,
+        snoozedUntil: null,
+        settledAt: null,
+        responses: [],
+        actions: [],
+      },
+      serverNow: new Date(now).toISOString(),
+      snoozeCount: 0,
+      streakCount: 2,
+      syncStatus: "saved",
+    });
+    setup("/today");
+    const card = await screen.findByRole("region", { name: "Morning ritual" });
+    const layout = card.parentElement!;
+    expect(layout).toHaveAttribute("data-page", "today");
+    // The card is the first content on Today (after the page's own feedback slot, if any).
+    const contentBefore = Array.from(layout.children)
+      .slice(0, Array.from(layout.children).indexOf(card))
+      .filter((child) => child.textContent?.trim());
+    expect(contentBefore).toEqual([]);
+    expect(
+      card.compareDocumentPosition(screen.getByRole("region", { name: "Today's calendar" })),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   it("keeps the landing page on screen while the session check is still running", () => {
     mocks.getMe.mockReturnValue(new Promise(() => {}));
     setup("/");

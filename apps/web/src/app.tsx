@@ -1713,6 +1713,7 @@ function AuthenticatedApp({ user }: { user: User }) {
           <main
             className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
             id="main-content"
+            tabIndex={-1}
             data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
           >
             <div className="workspace-stage">
@@ -2599,6 +2600,11 @@ function WorkspaceMenuItem({
   );
 }
 
+/** After the Today ritual card leaves, focus returns to the page content, never the body. */
+function focusTodayContent() {
+  document.getElementById("main-content")?.focus({ preventScroll: true });
+}
+
 function TodayPage({
   brief,
   calendars,
@@ -2814,7 +2820,7 @@ function TodayPage({
     return (
       <>
         {feedback}
-        <DueRitualCard key={user.id} userId={user.id} />
+        <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
         <DemoCardDashboard
           key={user.id}
           userId={user.id}
@@ -2829,7 +2835,7 @@ function TodayPage({
   return (
     <div className="today-layout" data-page="today">
       {feedback}
-      <DueRitualCard key={user.id} userId={user.id} />
+      <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
       {schedule}
       {tasks}
     </div>

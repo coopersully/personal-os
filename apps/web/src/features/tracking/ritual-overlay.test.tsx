@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { RitualState } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import * as ritualBridge from "../desktop/ritual-bridge.js";
 import { RitualChecklist, RitualOverlay } from "./ritual-overlay.js";
@@ -137,11 +137,14 @@ it("skips with one tap and no dialog, confirming through Sonner without an Undo"
   expect(screen.queryByText("This ritual changed. Please try again.")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Skip for Today" }));
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Skipped for today", expect.anything()),
+    expect(toast.success).toHaveBeenCalledWith("Skipped today’s morning ritual", expect.anything()),
   );
+  const loading = vi.mocked(toast.loading).mock.calls.at(-1);
+  expect(loading?.[0]).toBe("Skipping today’s ritual…");
+  expect(vi.mocked(toast.success).mock.calls.at(-1)?.[1]?.id).toBe(loading?.[1]?.id);
   // The ritual API has no un-skip, so the confirmation offers no Undo.
   expect(vi.mocked(toast.success).mock.calls.at(-1)?.[1]).not.toHaveProperty("action");
-  expect(screen.queryByText("Skipped for today")).not.toBeInTheDocument();
+  expect(screen.queryByText("Skipped today’s morning ritual")).not.toBeInTheDocument();
 });
 
 it("adopts a newer remote correction without resubmitting an already saved local answer", async () => {
@@ -259,8 +262,8 @@ it("retries readiness while preserving its visible error across successful state
     .mockRejectedValueOnce(new Error("Unable to present ritual"))
     .mockImplementation(
       () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
+        new Promise<{ expanded?: boolean } | null>((resolve) => {
+          finish = () => resolve(null);
         }),
     );
   const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
@@ -506,7 +509,7 @@ it("rests a due desktop ritual as a card that opens and minimizes only when aske
     value: { ready: Promise.resolve() },
   });
   const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
-  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(undefined);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(null);
   const resize = vi.spyOn(ritualBridge, "setRitualExpanded").mockResolvedValue(undefined);
   const view = render(<RitualOverlay />);
   const open = await screen.findByRole("button", { name: "Open morning ritual" });
@@ -527,13 +530,42 @@ it("rests a due desktop ritual as a card that opens and minimizes only when aske
   resize.mockRestore();
 });
 
+it("starts a ritual the person opened as the checklist, and grows a resting card on request", async () => {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
+  const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue({ expanded: true });
+  const resize = vi.spyOn(ritualBridge, "setRitualExpanded").mockResolvedValue(undefined);
+  let grow: ((id: string) => void) | undefined;
+  const listen = vi.spyOn(ritualBridge, "onRitualExpanded").mockImplementation(async (handler) => {
+    grow = handler;
+    return () => {};
+  });
+  const view = render(<RitualOverlay />);
+  expect(await screen.findByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open morning ritual" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+  await waitFor(() => expect(resize).toHaveBeenLastCalledWith("occ", false));
+  expect(await screen.findByRole("button", { name: "Open morning ritual" })).toBeInTheDocument();
+  // Opening it again from quick access grows the resting card into the checklist.
+  act(() => grow?.("occ"));
+  expect(await screen.findByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
+  view.unmount();
+  read.mockRestore();
+  ready.mockRestore();
+  resize.mockRestore();
+  listen.mockRestore();
+});
+
 it("reports a failed open through Sonner and keeps the resting card", async () => {
   Object.defineProperty(document, "fonts", {
     configurable: true,
     value: { ready: Promise.resolve() },
   });
   const read = vi.spyOn(ritualBridge, "readRitualState").mockResolvedValue(state);
-  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(undefined);
+  const ready = vi.spyOn(ritualBridge, "ritualContentReady").mockResolvedValue(null);
   const resize = vi
     .spyOn(ritualBridge, "setRitualExpanded")
     .mockRejectedValue(new Error("Ritual window unavailable"));

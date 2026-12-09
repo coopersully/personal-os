@@ -53,9 +53,7 @@ it("loads all history pages and counts only this ritual's completed days", async
   mount();
   expect(screen.getByText("Loading progress…")).toBeInTheDocument();
   expect(await screen.findByText("2-day streak")).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "2 of the past 7 days completed" }),
-  ).toBeInTheDocument();
+  expect(screen.queryByText(/7 days/)).not.toBeInTheDocument();
   expect(mocks.history).toHaveBeenNthCalledWith(1, undefined, { kind: "morning", dateTo: today });
   expect(mocks.history).toHaveBeenNthCalledWith(2, "second", { kind: "morning", dateTo: today });
 });
@@ -63,9 +61,7 @@ it("keeps an uncompleted day at zero without counting another ritual", async () 
   mocks.history.mockResolvedValue({ items: [completed(today, "other")], nextCursor: null });
   mount();
   expect(await screen.findByText("0-day streak")).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "0 of the past 7 days completed" }),
-  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /past 7 days/ })).not.toBeInTheDocument();
 });
 it("reports progress load failure through Sonner and retries without inventing a zero streak", async () => {
   mocks.history

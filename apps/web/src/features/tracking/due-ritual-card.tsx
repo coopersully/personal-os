@@ -21,7 +21,7 @@ import {
 import { Progress } from "../../components/ui/progress.js";
 import { classifyMutationError } from "../../lib/feedback.js";
 import { ritualDeviceId } from "../desktop/ritual-bridge.js";
-import { RitualChecklist } from "./ritual-overlay.js";
+import { RitualChecklist, ritualSkippedMessage, ritualSkippingMessage } from "./ritual-overlay.js";
 import { ritualStepProgress } from "./ritual-ready-card.js";
 
 type Snapshot = { state: RitualState; receivedAt: number };
@@ -31,12 +31,28 @@ const currentKey = (userId: string) => ["ritual-current", userId];
  * A due ritual as a card at the top of Today. Nothing floats on the web: the card sits in the page,
  * opens its steps in place, and skips with one tap. Today renders it; the card owns its own data.
  */
-export function DueRitualCard({ userId }: { userId: string }) {
+export function DueRitualCard({
+  userId,
+  onSettled,
+}: {
+  userId: string;
+  /**
+   * Called after this card's own skip or completion removes it while it held focus, so Today can
+   * move focus to a stable target instead of leaving it on the document body.
+   */
+  onSettled?: (() => void) | undefined;
+}) {
   const cache = useQueryClient();
   const owner = useRef(userId);
   owner.current = userId;
   const active = useRef(false);
   const openButton = useRef<HTMLButtonElement>(null);
+  const section = useRef<HTMLElement>(null);
+  // Whether focus was last inside the card. A control disabled while saving drops focus to the
+  // body without moving it anywhere else, which still counts as the card's focus.
+  const focusWithin = useRef(false);
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
   const [expanded, setExpanded] = useState<string | null>(null);
   const errorToast = useId();
   const skipToast = useId();
@@ -99,6 +115,14 @@ export function DueRitualCard({ userId }: { userId: string }) {
   async function accept(state: RitualState, user: string, completed = false) {
     await cache.cancelQueries({ queryKey: currentKey(user), exact: true });
     if (active.current && owner.current === user) {
+      const focused = document.activeElement;
+      const hadFocus =
+        !!section.current?.contains(focused) ||
+        (focusWithin.current && (!focused || focused === document.body));
+      if (hadFocus && state.current?.status !== "pending")
+        requestAnimationFrame(() => {
+          if (!section.current?.isConnected) settled.current?.();
+        });
       cache.setQueryData<Snapshot>(currentKey(user), { state, receivedAt: performance.now() });
       void cache.invalidateQueries({ queryKey: ["ritual-history"] });
       if (completed) {
@@ -149,7 +173,7 @@ export function DueRitualCard({ userId }: { userId: string }) {
 
   // The ritual API has no un-skip, so skip offers no Undo: one tap records it and Sonner says so.
   async function skip() {
-    toast.loading("Skipping today’s ritual…", { id: skipToast });
+    toast.loading(ritualSkippingMessage, { id: skipToast });
     try {
       const result = await action.mutateAsync({
         id: occurrence.id,
@@ -164,7 +188,11 @@ export function DueRitualCard({ userId }: { userId: string }) {
       });
       if (result.outcome === "conflict")
         toast.error("This ritual changed. Please try again.", { id: skipToast });
-      else toast.success(`Skipped today’s ${label} ritual`, { id: skipToast });
+      else
+        toast.success(
+          ritualSkippedMessage(occurrence.definition.kind, result.state.syncStatus === "queued"),
+          { id: skipToast },
+        );
     } catch (error) {
       toast.error(
         classifyMutationError(error, { action: "skip this ritual", safeToRetry: false }).message,
@@ -175,6 +203,14 @@ export function DueRitualCard({ userId }: { userId: string }) {
 
   return (
     <section
+      ref={section}
+      onFocus={() => {
+        focusWithin.current = true;
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (next && !event.currentTarget.contains(next as Node)) focusWithin.current = false;
+      }}
       aria-label={label === "evening" ? "Evening ritual" : "Morning ritual"}
       className="due-ritual-card"
       data-ritual-kind={occurrence.definition.kind}

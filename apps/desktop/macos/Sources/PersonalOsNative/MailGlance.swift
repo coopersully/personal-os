@@ -232,3 +232,72 @@ enum MailWidgetIdentity {
     current == captured ? cached : nil
   }
 }
+
+enum MailGlanceLoadFailure: Error {
+  case signedOut
+  /// Locked with nothing cached yet.
+  case locked
+  case unavailable(String)
+}
+
+/// What a widget may use for one person's session.
+enum MailWidgetAccess<Credentials> {
+  case signedIn(Credentials)
+  case signedOut
+  /// The device is locked, so the Keychain will not release the token.
+  case locked
+  case unavailable
+}
+
+/// Reads one person's glance for a widget or intent. The identity is captured once and is the
+/// only one the credentials, the post-fetch check and the cache key are tied to: `access` must
+/// return credentials for exactly that identity, so a switch midway, even A to B and back to A,
+/// can never publish or cache B's glance as A's.
+struct MailGlanceSessionReader<Credentials> {
+  var identity: () -> String?
+  var access: (_ expected: String) -> MailWidgetAccess<Credentials>
+  var cache: MailGlanceCache?
+  var fetch: (_ credentials: Credentials, _ accountIds: [String]) async throws -> MailGlance
+  /// Errors the caller handles itself, rethrown as they are.
+  var passThrough: (Error) -> Bool = { _ in false }
+
+  func load(accountIds: [String]) async throws -> (glance: MailGlance, stale: Bool) {
+    guard let identity = identity() else {
+      // Signed out: forget what the last person's widgets showed.
+      cache?.clear()
+      throw MailGlanceLoadFailure.signedOut
+    }
+    let cached = cache?.read(identity: identity, accountIds: accountIds)
+    let credentials: Credentials
+    switch access(identity) {
+    case .signedIn(let value): credentials = value
+    case .signedOut: throw MailGlanceLoadFailure.signedOut
+    case .locked:
+      if let cached { return (cached, true) }
+      throw MailGlanceLoadFailure.locked
+    case .unavailable:
+      if let cached { return (cached, true) }
+      throw MailGlanceLoadFailure.unavailable("Open nohmi to finish setting up widgets.")
+    }
+    do {
+      let glance = try await fetch(credentials, accountIds)
+      // A sign-out or switch while the request ran must not publish this glance.
+      guard self.identity() == identity else { throw MailGlanceLoadFailure.signedOut }
+      try? cache?.write(glance, identity: identity, accountIds: accountIds)
+      return (glance, false)
+    } catch MailGlanceLoadFailure.signedOut {
+      throw MailGlanceLoadFailure.signedOut
+    } catch where passThrough(error) {
+      throw error
+    } catch {
+      // Signed out or switched while the request ran: the old person's glance is not shown.
+      let current = self.identity()
+      if let cached = MailWidgetIdentity.fallback(cached, readFor: identity, now: current) {
+        return (cached, true)
+      }
+      if current != identity { throw MailGlanceLoadFailure.signedOut }
+      throw MailGlanceLoadFailure.unavailable(error.localizedDescription)
+    }
+  }
+}
+

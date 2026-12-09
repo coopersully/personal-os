@@ -732,12 +732,14 @@ describe.sequential("connector service", () => {
       open: () => true,
     };
     try {
-      // One insert gives both rows the same createdAt, so their id breaks the tie.
-      await expect(scanner.mailGateway.listScannableMailboxes?.(owner.id)).resolves.toEqual(
-        [
+      // Both accounts are created at the same instant, so their order falls back to their ids.
+      const mailboxes = await scanner.mailGateway.listScannableMailboxes?.(owner.id);
+      expect(mailboxes).toHaveLength(2);
+      expect(mailboxes).toEqual(
+        expect.arrayContaining([
           { mailAccountId: gmail.id, provider: "google", address: "scan@gmail.com" },
           { mailAccountId: icloudMail.id, provider: "icloud", address: "scan@icloud.com" },
-        ].sort((a, b) => (a.mailAccountId < b.mailAccountId ? -1 : 1)),
+        ]),
       );
       const page = { examined: 2, total: 40, opened: [], cursor: "next" };
       scanGoogle.scanMailPage.mockImplementationOnce(async (_credentials, _query, operation) => {

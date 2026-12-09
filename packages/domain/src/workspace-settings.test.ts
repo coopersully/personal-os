@@ -36,6 +36,7 @@ describe("workspace settings contracts", () => {
       spendAccountIds: null,
       cashAccountIds: null,
       investmentAccountIds: null,
+      financeGlanceCategoryIds: null,
       financeRolloverFlexible: "reset",
       financeRolloverGoals: "carry_over",
       financeRolloverSetAsides: "carry_over",
@@ -95,6 +96,23 @@ describe("workspace settings contracts", () => {
     expect(
       workspacePreferenceSchemas.calendar.safeParse({ defaultEventDurationMinutes: 0 }).success,
     ).toBe(false);
+    const glanceId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    expect(
+      workspaceSettingsUpdateSchemas.finances.safeParse({
+        expectedRevision: 0,
+        preferences: { financeGlanceCategoryIds: [1, 2, 3, 4].map(glanceId) },
+      }).success,
+    ).toBe(true);
+    for (const financeGlanceCategoryIds of [
+      [1, 2, 3, 4, 5].map(glanceId),
+      [glanceId(1), glanceId(1)],
+    ])
+      expect(
+        workspaceSettingsUpdateSchemas.finances.safeParse({
+          expectedRevision: 0,
+          preferences: { financeGlanceCategoryIds },
+        }).success,
+      ).toBe(false);
   });
 });
 

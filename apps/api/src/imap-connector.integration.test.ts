@@ -205,8 +205,7 @@ describe.sequential("generic IMAP accounts", () => {
       .where(eq(mailIngestOutbox.accountId, connected.accountId));
     expect(rows).toHaveLength(1);
     expect(rows[0]?.payload as MailMessageIngestedEvent).toMatchObject({
-      // No generic IMAP host's Authentication-Results stamp is trusted, so the verdicts stay
-      // unknown rather than believing a header anyone upstream could have written.
+      // A generic IMAP server has no trusted authserv-id configured, so its verdict stays unknown.
       authentication: { dkim: "unknown", dmarc: "unknown", spf: "unknown" },
       deliveredTo: input.email,
       provider: "imap",

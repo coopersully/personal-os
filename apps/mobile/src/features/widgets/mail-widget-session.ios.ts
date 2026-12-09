@@ -47,8 +47,19 @@ async function handOff(origin: string, token: string | null) {
   try {
     if (token) {
       const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, token);
-      await SecureStore.setItemAsync(account, JSON.stringify({ origin, token }), options);
-      storage.set(identityKey, `${origin}|${digest}`);
+      const marker = `${origin}|${digest}`;
+      // A switch withdraws the previous person before writing the next, so widgets never keep
+      // reading them if the write below fails (for instance while the iPhone is locked).
+      if (storage.get(identityKey) !== marker) storage.remove(identityKey);
+      try {
+        await SecureStore.setItemAsync(account, JSON.stringify({ origin, token }), options);
+      } catch (error) {
+        // Leave widgets signed out rather than on whoever the Keychain still holds.
+        storage.remove(identityKey);
+        await SecureStore.deleteItemAsync(account, options).catch(() => undefined);
+        throw error;
+      }
+      storage.set(identityKey, marker);
     } else {
       // Withdraw the marker first so a widget refreshing mid-sign-out reads as signed out.
       storage.remove(identityKey);

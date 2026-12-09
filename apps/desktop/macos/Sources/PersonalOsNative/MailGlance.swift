@@ -275,10 +275,10 @@ struct MailGlanceSessionReader<Credentials> {
     case .signedIn(let value): credentials = value
     case .signedOut: throw MailGlanceLoadFailure.signedOut
     case .locked:
-      if let cached { return (cached, true) }
+      if let cached = try stillCurrent(cached, readFor: identity) { return (cached, true) }
       throw MailGlanceLoadFailure.locked
     case .unavailable:
-      if let cached { return (cached, true) }
+      if let cached = try stillCurrent(cached, readFor: identity) { return (cached, true) }
       throw MailGlanceLoadFailure.unavailable("Open nohmi to finish setting up widgets.")
     }
     do {
@@ -292,14 +292,72 @@ struct MailGlanceSessionReader<Credentials> {
     } catch where passThrough(error) {
       throw error
     } catch {
-      // Signed out or switched while the request ran: the old person's glance is not shown.
-      let current = self.identity()
-      if let cached = MailWidgetIdentity.fallback(cached, readFor: identity, now: current) {
-        return (cached, true)
-      }
-      if current != identity { throw MailGlanceLoadFailure.signedOut }
+      if let cached = try stillCurrent(cached, readFor: identity) { return (cached, true) }
       throw MailGlanceLoadFailure.unavailable(error.localizedDescription)
     }
+  }
+
+  /// The cached glance, only while the person it was read for is still signed in. A sign-out or
+  /// switch since the capture throws `signedOut`, so the old person's glance is never shown.
+  private func stillCurrent(_ cached: MailGlance?, readFor captured: String) throws -> MailGlance? {
+    let current = identity()
+    if current != captured { throw MailGlanceLoadFailure.signedOut }
+    return MailWidgetIdentity.fallback(cached, readFor: captured, now: current)
+  }
+}
+
+/// The session the iPhone app shares with its widgets, as stored in the Keychain.
+struct MailWidgetCredentials: Decodable {
+  var origin: String
+  var token: String
+}
+
+/// What a Keychain lookup for the widget session returned.
+enum MailWidgetKeychainRead {
+  case found(Data)
+  case notFound
+  /// The device is locked, so the Keychain will not release the token.
+  case locked
+  case failed
+}
+
+extension MailWidgetIdentity {
+  /// The Keychain session, only if it belongs to `expected`: a session another person wrote
+  /// midway through a switch reads as unavailable. Origins are canonicalized by `normalize`.
+  static func access(
+    _ read: MailWidgetKeychainRead, expecting expected: String?,
+    normalize: (String) -> String?
+  ) -> MailWidgetAccess<MailWidgetCredentials> {
+    switch read {
+    case .found(let data):
+      guard let credentials = try? JSONDecoder().decode(MailWidgetCredentials.self, from: data),
+        let origin = normalize(credentials.origin), !credentials.token.isEmpty
+      else { return .signedOut }
+      guard matches(expected, origin: origin, token: credentials.token, normalize: normalize)
+      else { return .unavailable }
+      return .signedIn(MailWidgetCredentials(origin: origin, token: credentials.token))
+    case .notFound: return .signedOut
+    case .locked: return .locked
+    case .failed: return .unavailable
+    }
+  }
+}
+
+extension MailGlanceSessionReader where Credentials == MailWidgetCredentials {
+  /// The iPhone widgets' reader: the Keychain session is accepted only for the identity the load
+  /// captured. `identity` reads the App Group marker and `keychain` the shared Keychain item.
+  static func widgets(
+    identity: @escaping () -> String?,
+    keychain: @escaping () -> MailWidgetKeychainRead,
+    normalize: @escaping (String) -> String?,
+    cache: MailGlanceCache?,
+    fetch: @escaping (MailWidgetCredentials, [String]) async throws -> MailGlance,
+    passThrough: @escaping (Error) -> Bool = { _ in false }
+  ) -> Self {
+    MailGlanceSessionReader(
+      identity: identity,
+      access: { MailWidgetIdentity.access(keychain(), expecting: $0, normalize: normalize) },
+      cache: cache, fetch: fetch, passThrough: passThrough)
   }
 }
 

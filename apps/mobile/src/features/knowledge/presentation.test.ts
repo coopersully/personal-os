@@ -278,3 +278,25 @@ it("rebases_a_typed_value_and_its_type_as_one_field", () => {
     conflicts: [],
   });
 });
+
+it("reads missing draft fields as empty and an incomplete edit as incomplete", () => {
+  const goal: KnowledgeRecord["content"] = { kind: "goal", value: { goalId: other } };
+  // A draft with no value type is a string; with nothing typed it can't be saved.
+  expect(contentDraft("fact", {}).success).toBe(false);
+  expect(contentDraft("fact", { subject: "owner", predicate: "home", value: "x" }).success).toBe(
+    true,
+  );
+  const incomplete = { kind: "preference" as const, fields: {} };
+  expect(rebaseClaim(claim, goal, incomplete).conflicts[0]?.mine).toBe(
+    "Your edit (incomplete preference)",
+  );
+  // The person cleared the value and its type while the other side changed them: both read plainly.
+  const porto: KnowledgeRecord["content"] = {
+    kind: "fact",
+    value: { subject: "owner", predicate: "home", value: { type: "string", value: "Porto" } },
+  };
+  const { value: _value, valueType: _type, ...rest } = fieldDraft(claim);
+  expect(rebaseClaim(claim, porto, { kind: "fact", fields: rest }).conflicts[0]?.mine).toBe(
+    " (String)",
+  );
+});

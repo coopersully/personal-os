@@ -21,19 +21,49 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 ## Acceptance
 
 - An unconnected or failed source is never counted as clear. A stale or failed connected source
-  replaces the verdict with "Last checked 6:10".
-- A source that cannot be read is marked failed and the rest of the glance still answers.
+  replaces the verdict with "Last checked 6:10" ("Last checked yesterday 6:10" when the check was on
+  an earlier day in the person's zone), or "Couldn't check Mail" when that source has no successful
+  check; a covered source's time never stands in for it.
+- A source that cannot be read is marked failed and the rest of the glance still answers. A failed
+  agent-directory or decision-queue read fails the decision's workspace, so it never reads as clear.
 - Without an agent there are no reasons and no decision rows.
-- A caller without a workspace's read scope gets `no_access` for that workspace.
-- A provider that is briefly retrying keeps a fresh last result. The staleness limits are Mail 2 h,
-  Calendar 6 h and Finances 36 h.
+- A caller without a workspace's read scope gets `no_access` for that workspace. Tasks needs both
+  `tasks:read` and `reminders:read` to be covered. When the grant hides every connected workspace,
+  the verdict is `no_access` ("nohmi can't see your workspaces from here"), not "Set up a workspace".
+- A source is stale when its owning workspace says so, or after 2 h Mail / 6 h Calendar / 24 h
+  Finances without a successful check. A provider that is retrying counts as covered while its last
+  result is still fresh; only health needing reconnection or operator attention is failed.
+- Finance coverage ignores accounts excluded from planning and accounts disconnected on purpose.
+- The money line is the Finances glance's own left-to-spend sentence; Today computes no money.
+- A record in "needs you" is not repeated in the checklist.
 
 ## Verification
 
-- Unit tests: domain glance (17) and glance service (16), plus the OpenAPI, API client and MCP
+- Unit tests: domain glance, glance service and glance wiring, plus the OpenAPI, API client and MCP
   catalog, surface and server tests.
-- `tsc` passes for domain, api, api-client and mcp. Biome and import boundaries pass.
-- Not run: PostgreSQL-backed integration tests for the glance's reads.
+- PostgreSQL integration tests (`apps/api/src/today-glance.integration.test.ts`): the route's
+  `today:read` requirement, per-workspace `no_access` over a real agent token, cross-owner
+  isolation, and Mail's needs-reply threads (open card title, snoozed card, another person's card
+  on the same subject).
+- `tsc` passes for domain, api, api-client and mcp. Biome passes on changed files.
+
+## Review findings fixed (independent review of #505)
+
+- B1 Finance coverage ignores intentionally disconnected and excluded accounts.
+- B2 Freshness agrees with the owner: Finance's own `stale` state and 24 h limit; Calendar has no
+  stale state of its own, so its health decides failure and 6 h is the upper bound.
+- S1 Failed decision or agent-directory reads block clear; decision reads run together.
+- S2 Tasks is covered only with both task and reminder grants.
+- S3 Calendar uses the source's health alone.
+- S4 Retrying counts as covered while fresh (this document and the implementation log).
+- S5 The money line comes from the Finances glance (#510).
+- S6 Integration tests above.
+- S7 `no_access` verdict for scope-limited callers. It is added within version 1 because no client
+  decodes version 1 yet; once a native decoder ships, a new kind bumps the version.
+- S8 Workspace adapters live in `apps/api/src/today-glance-wiring.ts`; `app.ts` only registers.
+- O1 A failed source logs `sourceOutcome: "failed"` with the response's own 200 status.
+- O2, O3 Stale line wording above.
+- From #515's review: the checklist leaves out records already in "needs you".
 
 ## Follow-ups
 
@@ -43,3 +73,8 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - Finance reviews add no rows yet.
 - The checklist uses `todayChecklistSeam` until the Tasks daily checklist (NOH-186, #470) lands.
 - `handledCount` counts Mail only: rule-filed mail and agent archives, snoozes and drafts.
+- Mail is read through `needsReplyThreads` and Mail's account health until Mail's own glance (the
+  #497 stack) lands; at that catch-up Today reads Mail through Mail's `glance()` and the Mail
+  integration case moves to whatever function remains.
+- Reading the Finances glance records a Finance verdict change (`finance_glance_verdicts`), so
+  the Today glance GET is not side-effect free either.

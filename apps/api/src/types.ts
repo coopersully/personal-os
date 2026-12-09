@@ -64,6 +64,8 @@ export type RequestLog = TransportDiagnostics & {
   category?: ConnectorFailureCategory | "timeout" | "overflow" | "unexpected";
   workspace?: AgentAccessDomain;
   source?: string;
+  /** A partial read's per-source outcome; the response status stays the request's own. */
+  sourceOutcome?: "failed";
   code?: string | undefined;
   disposition?: ConnectorSyncRecovery;
   durationMs: number;

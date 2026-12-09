@@ -46,6 +46,13 @@ export const settingsDestinations = [
     keywords: "morning evening history",
   },
   {
+    id: "memory",
+    label: "Memory",
+    group: "Personal",
+    icon: "history",
+    keywords: "knowledge preferences tags conflicts archive export trash delete",
+  },
+  {
     id: "tasks",
     label: "Tasks",
     group: "Workspaces",
@@ -109,7 +116,10 @@ export const settingsDestinations = [
   keywords: string;
 }[];
 export type SettingsDestinationId = (typeof settingsDestinations)[number]["id"];
-export function settingsPath(id: SettingsDestinationId): string {
+export function settingsPath(
+  id: SettingsDestinationId,
+): "/memory" | "/settings/workspace-tour" | `/settings/${SettingsDestinationId}` {
+  if (id === "memory") return "/memory";
   return id === "tour" ? "/settings/workspace-tour" : `/settings/${id}`;
 }
 export function findSettingsDestination(id: string | undefined) {

@@ -367,3 +367,15 @@ describe("ritual presentation", () => {
     ).toBe(true);
   });
 });
+
+describe("ritual edges", () => {
+  it("orders two rituals due at once by id and refuses an unknown time zone", () => {
+    const night = { ...definition("night", "06:00"), id: "a-night" };
+    const windows = upcomingRitualWindows([definition("morning"), night], "2026-09-29T12:00:00Z");
+    expect(windows.slice(0, 2).map((window) => window.ritualId)).toEqual(["a-night", "morning"]);
+    expect(
+      ritualDefinitionInputSchema.safeParse({ ...definition("morning"), timeZone: "Mars/Olympus" })
+        .success,
+    ).toBe(false);
+  });
+});

@@ -6,6 +6,7 @@ import { financeAttentionSnapshotSchema } from "./attention.js";
 import { financeBudgetPlanContextSchema } from "./budget-approval.js";
 import { financeInteractionQuestionSchema } from "./common.js";
 import { financeConversationBatchSchema } from "./conversation.js";
+import { financeBudgetRolloverMonthSchema, financeBudgetRolloverReadSchema } from "./rollover.js";
 import { financeWorkflowUnavailableSchema } from "./workflow-contracts.js";
 
 /** The only live Finance maintenance entrypoint; historical judgments are evidence only. */
@@ -59,7 +60,13 @@ export const financeMonthlyWorkSchema = z.object({
   period: z.string(),
   enabled: z.boolean(),
   scope: maintenanceScopeSchema,
-  carryover: z.literal("none"),
+  /** "by_settings" when any rollover setting carries money; see `rollover` for the amounts. */
+  carryover: z.enum(["none", "by_settings"]),
+  rollover: financeBudgetRolloverReadSchema
+    .omit({ months: true })
+    .extend({ lastClosed: financeBudgetRolloverMonthSchema.nullable() })
+    .nullable()
+    .optional(),
   attention: financeAttentionSnapshotSchema,
   budget: financeBudgetPlanContextSchema,
   guidance: z.array(z.string()),

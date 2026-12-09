@@ -22,6 +22,7 @@ const draft: FinanceSetupDraft = {
     flexibleMonthlyCents: null,
     basisMonths: 0,
     categories: [],
+    setAsides: [],
   },
 };
 function fixture(scopes: AccessScope[] = ["finances:read", "finances:write"]) {
@@ -44,6 +45,7 @@ function fixture(scopes: AccessScope[] = ["finances:read", "finances:write"]) {
   const setup = {
     getFinanceSetupDraft: vi.fn().mockResolvedValue(draft),
     confirmFinanceSetupDraft: vi.fn().mockResolvedValue({ draft, profileVersion: 3 }),
+    addFinanceSetupBill: vi.fn().mockResolvedValue({ added: true }),
   };
   const authorize = vi.fn().mockResolvedValue(context);
   app.use("*", async (c, next) => {
@@ -83,8 +85,31 @@ it("confirms answers with the authorized mutation context", async () => {
   ).toBe(400);
 });
 
+it("adds a bill from a charge with the authorized mutation context", async () => {
+  const f = fixture();
+  const input = {
+    idempotencyKey: "add-bill-1",
+    transactionId: "00000000-0000-4000-8000-000000000012",
+    cadence: "monthly",
+  };
+  const response = await f.app.request("/v1/finances/setup/draft/bills", post(input));
+  expect(response.status).toBe(201);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ added: true });
+  expect(f.setup.addFinanceSetupBill).toHaveBeenCalledWith(input, f.context);
+  expect(
+    (
+      await f.app.request(
+        "/v1/finances/setup/draft/bills",
+        post({ ...input, cadence: "irregular" }),
+      )
+    ).status,
+  ).toBe(400);
+});
+
 it("requires finance scopes", async () => {
   const f = fixture([]);
   expect((await f.app.request("/v1/finances/setup/draft")).status).toBe(403);
   expect((await f.app.request("/v1/finances/setup/draft/confirm", post({}))).status).toBe(403);
+  expect((await f.app.request("/v1/finances/setup/draft/bills", post({}))).status).toBe(403);
 });

@@ -37,3 +37,28 @@ export function financeLoopHealth(input: {
     state,
   };
 }
+
+/** Saved Finance guidance older than this is due for review before nohmi relies on it. */
+export const financeGuidanceReviewDays = 60;
+
+export const financeGuidanceReviewSchema = z.object({
+  version: z.number().int().positive(),
+  updatedAt: isoDateTimeSchema,
+  reviewAt: isoDateTimeSchema,
+  stale: z.boolean(),
+});
+export type FinanceGuidanceReview = z.infer<typeof financeGuidanceReviewSchema>;
+
+export function financeGuidanceReview(input: {
+  version: number;
+  updatedAt: Date;
+  now: Date;
+}): FinanceGuidanceReview {
+  const reviewAt = new Date(input.updatedAt.getTime() + financeGuidanceReviewDays * 86_400_000);
+  return {
+    version: input.version,
+    updatedAt: input.updatedAt.toISOString(),
+    reviewAt: reviewAt.toISOString(),
+    stale: input.now.getTime() >= reviewAt.getTime(),
+  };
+}

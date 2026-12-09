@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { financeLoopHealth } from "./loop-health.js";
+import { financeGuidanceReview, financeLoopHealth } from "./loop-health.js";
 
 const now = new Date("2026-12-08T12:00:00Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
@@ -54,5 +54,22 @@ describe("financeLoopHealth", () => {
         now,
       }).state,
     ).toBe("healthy");
+  });
+});
+
+describe("financeGuidanceReview", () => {
+  it("is due 60 days after the guidance last changed", () => {
+    const updatedAt = new Date("2026-08-17T12:00:00.000Z");
+    expect(
+      financeGuidanceReview({ version: 5, updatedAt, now: new Date("2026-10-01T00:00:00Z") }),
+    ).toEqual({
+      version: 5,
+      updatedAt: "2026-08-17T12:00:00.000Z",
+      reviewAt: "2026-10-16T12:00:00.000Z",
+      stale: false,
+    });
+    expect(
+      financeGuidanceReview({ version: 5, updatedAt, now: new Date("2026-12-09T00:00:00Z") }).stale,
+    ).toBe(true);
   });
 });

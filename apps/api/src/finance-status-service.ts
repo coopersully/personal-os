@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   type Database,
   domainProfileApprovals,
+  domainProfiles,
   executionPolicySettings,
   financeAccounts,
   financeAgentActionReviews,
@@ -27,6 +28,7 @@ import {
   type FinanceAccount,
   type FinanceStatus,
   financeDomainProfileSchema,
+  financeGuidanceReview,
   financeGuidedPreferencesSchema,
   financeLoopHealth,
   financeQuestionSchema,
@@ -532,6 +534,20 @@ export function createFinanceStatusService({ db, now }: Options) {
         const [firstUnsettledRun] = (await runOutcome(unsettledRunStatuses, false)).filter(
           (run) => run.createdAt > unsettledSince,
         );
+        const [guidanceProfile] = await tx
+          .select({ updatedAt: domainProfiles.updatedAt, version: domainProfiles.version })
+          .from(domainProfiles)
+          .where(
+            and(
+              eq(domainProfiles.userId, userId),
+              eq(domainProfiles.domain, "finances"),
+              eq(domainProfiles.status, "active"),
+            ),
+          )
+          .limit(1);
+        const guidance = guidanceProfile
+          ? financeGuidanceReview({ ...guidanceProfile, now: asOfDate })
+          : undefined;
         const loop = financeLoopHealth({
           lastSettledAt: lastSettledRun?.updatedAt ?? null,
           firstUnsettledAt: firstUnsettledRun?.createdAt ?? null,
@@ -1270,6 +1286,7 @@ export function createFinanceStatusService({ db, now }: Options) {
               unmatchedCredits,
             },
             loop,
+            ...(guidance ? { guidance } : {}),
             reviewMode: { reviewBypassEnabled: automationSettings?.reviewBypassEnabled ?? false },
             review: {
               byReason,

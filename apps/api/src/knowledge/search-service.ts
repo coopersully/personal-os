@@ -101,6 +101,8 @@ type Candidate = {
   requestedTags: number;
   /** Tags the record carries that the text names exactly; these rank above text-only matches. */
   textTags: number;
+  /** 1 when the record belongs to the requested workspace by scope or tag. */
+  workspace: number;
   /** 1 when the record was saved for the requested purpose; purpose only ranks. */
   purpose: number;
   exact: number;
@@ -265,6 +267,13 @@ export async function selectKnowledgeCandidates(
       current: Number(record.status === "active" && revisionIsCurrent(record, at)),
       freshness: Date.parse(record.acceptance?.acceptedAt ?? record.createdAt),
       source: sourcePriority(record),
+      // A workspace search ranks that workspace's own records, by scope or tag, above
+      // unscoped memory, so a Finance query never opens with unrelated facts.
+      workspace: Number(
+        query.workspace !== undefined &&
+          (projection.effectiveWorkspaces.includes(query.workspace) ||
+            record.tags.some((tag) => workspaceTags(query.workspace).has(tag))),
+      ),
     });
   }
 
@@ -280,6 +289,7 @@ export async function selectKnowledgeCandidates(
     : candidates;
   matches.sort(
     (a, b) =>
+      b.workspace - a.workspace ||
       b.requestedTags + b.textTags - (a.requestedTags + a.textTags) ||
       b.purpose - a.purpose ||
       (ranks?.get(b.record.id) ?? 0) - (ranks?.get(a.record.id) ?? 0) ||
@@ -290,6 +300,13 @@ export async function selectKnowledgeCandidates(
       a.record.id.localeCompare(b.record.id),
   );
   return { records: matches.map(({ record }) => record), unavailable };
+}
+
+/** Tags that mark a record as belonging to a workspace, in the forms people write them. */
+function workspaceTags(workspace: string | undefined): Set<string> {
+  if (!workspace) return new Set();
+  const singular = workspace.replace(/s$/, "");
+  return new Set([workspace, singular, ...(workspace === "finances" ? ["money"] : [])]);
 }
 
 export function createKnowledgeSearchService(dependencies: KnowledgeRetrievalDependencies) {

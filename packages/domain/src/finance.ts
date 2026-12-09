@@ -362,6 +362,8 @@ export const financeAccountSchema = z
     confirmedRole: financeAccountRoleSchema.nullable().optional(),
     /** The account a vault lives inside. */
     parentAccountId: idSchema.nullable().optional(),
+    /** The connected account that replaced this stale copy of the same bank account. */
+    supersededByAccountId: idSchema.nullable().optional(),
     /** A card's one purpose, as a category. */
     purposeCategoryId: idSchema.nullable().optional(),
     notes: z.string().min(1).max(2000).nullable().optional(),
@@ -1536,6 +1538,7 @@ export * from "./finance/conversation.js";
 export * from "./finance/conversation-message-context.js";
 export * from "./finance/conversation-unread.js";
 export * from "./finance/maintenance-execution.js";
+export * from "./finance/maintenance-repair.js";
 export * from "./finance/occurrence-match.js";
 export * from "./finance/onboarding-readiness.js";
 export * from "./finance/payday-projection.js";

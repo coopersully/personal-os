@@ -97,6 +97,7 @@ function account(
     parentAccountId: row.parentAccountId,
     purposeCategoryId: row.purposeCategoryId,
     notes: row.notes,
+    supersededByAccountId: row.supersededByAccountId,
     provider: row.provider,
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,

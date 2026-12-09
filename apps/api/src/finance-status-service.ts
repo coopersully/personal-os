@@ -185,6 +185,7 @@ function serializeAccount(
     providerSubtype: row.providerSubtype,
     providerType: row.providerType,
     status: row.status,
+    supersededByAccountId: row.supersededByAccountId,
     synchronization: legacyPlaid
       ? migrationBlockedSynchronization
       : (sourceSynchronization ?? synchronization(synchronizationSource)),
@@ -673,6 +674,15 @@ export function createFinanceStatusService({ db, now }: Options) {
         const planningDebtAccounts = serializedAccounts.filter(
           (account) => account.includeInPlanning && account.kind === "debt",
         );
+        // Only accounts that count toward the plan can hold work back. A stale copy, or an account
+        // the person left out of planning, degrades coverage but never blocks the healthy rest.
+        const countsTowardPlan = new Set(
+          accounts
+            .filter(
+              (account) => account.includeInPlanning && account.supersededByAccountId === null,
+            )
+            .map((account) => account.id),
+        );
         const sourceSynchronizations = [
           ...providerItems.map((item) => ({
             accountIds: accountIdsByItem.get(item.id) ?? [],
@@ -696,7 +706,9 @@ export function createFinanceStatusService({ db, now }: Options) {
               accountIds: [account.id],
               synchronization: migrationBlockedSynchronization,
             })),
-        ];
+        ].filter((source) =>
+          source.accountIds.some((accountId) => countsTowardPlan.has(accountId)),
+        );
         const evidenceCutoff =
           sourceSynchronizations
             .filter((source) => source.synchronization.state === "current")

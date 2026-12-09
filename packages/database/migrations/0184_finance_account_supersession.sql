@@ -1,0 +1,2 @@
+ALTER TABLE "finance_accounts" ADD COLUMN "superseded_by_account_id" uuid;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_superseded_by_account_id_finance_accounts_id_fk" FOREIGN KEY ("superseded_by_account_id") REFERENCES "public"."finance_accounts"("id") ON DELETE set null ON UPDATE no action;

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import {
+  auditEvents,
   type Database,
   financeAccounts,
   financeProviderItems,
   financeTransactions,
 } from "@personal-os/database";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import { plaidAccountsHaveSameIdentity } from "../finance-provider-item-service.js";
 import type { FinanceTransaction } from "./context.js";
@@ -185,4 +186,124 @@ export async function inspectFinanceAccountDuplicate(
     match: strong ? ("provider_identity" as const) : ("possible" as const),
     revision,
   };
+}
+
+type AccountRow = typeof financeAccounts.$inferSelect;
+/** The bank connection's own state; a row on a connection that needs reconnecting is not live. */
+export type FinanceItemHealth = { syncState: string; syncRecovery: string | null };
+
+/** A row the bank still feeds: connected, on a working Item, and not disconnected by the person. */
+function isLiveCopy(row: AccountRow, items: ReadonlyMap<string, FinanceItemHealth>) {
+  const item = row.providerItemRecordId ? items.get(row.providerItemRecordId) : undefined;
+  return (
+    row.provider === "plaid" &&
+    row.status === "connected" &&
+    item !== undefined &&
+    item.syncState !== "blocked" &&
+    item.syncRecovery !== "reconnect" &&
+    row.syncErrorCode !== "finance_account_disconnected" &&
+    row.supersededByAccountId === null
+  );
+}
+
+/**
+ * Pairs each stale copy of a bank account with the one live copy of it. Only provider identity
+ * counts (persistent ID, or institution, mask and name together), so two different cards at one
+ * bank that share a last four still differ by name and are never paired. A stale copy that matches
+ * more than one live row, or a live row with two live twins, stays for the person to decide.
+ */
+export function certainFinanceAccountSupersessions(
+  rows: AccountRow[],
+  items: ReadonlyMap<string, FinanceItemHealth>,
+): Array<{ staleId: string; liveId: string }> {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const liveFor = new Map<string, Set<string>>();
+  const liveTwins = new Set<string>();
+  for (const [leftId = "", rightId = ""] of financeProviderDuplicateGroups(rows)) {
+    const left = byId.get(leftId);
+    const right = byId.get(rightId);
+    if (!left || !right) continue;
+    const leftLive = isLiveCopy(left, items);
+    const rightLive = isLiveCopy(right, items);
+    if (leftLive && rightLive) {
+      liveTwins.add(left.id);
+      liveTwins.add(right.id);
+      continue;
+    }
+    if (leftLive === rightLive) continue;
+    const [live, stale] = leftLive ? [left, right] : [right, left];
+    if (stale.supersededByAccountId !== null) continue;
+    if (live.currencyCode && stale.currencyCode && live.currencyCode !== stale.currencyCode)
+      continue;
+    const candidates = liveFor.get(stale.id) ?? new Set<string>();
+    candidates.add(live.id);
+    liveFor.set(stale.id, candidates);
+  }
+  return [...liveFor.entries()]
+    .flatMap(([staleId, live]) => {
+      const [liveId] = [...live];
+      return live.size === 1 && liveId && !liveTwins.has(liveId) ? [{ staleId, liveId }] : [];
+    })
+    .sort((a, b) => a.staleId.localeCompare(b.staleId));
+}
+
+/**
+ * Retires stale copies of accounts the bank still feeds through a live copy. The stale row keeps
+ * its history for audit but leaves planning, so it no longer double-counts a balance or blocks
+ * maintenance. Idempotent: a row already superseded is never touched again.
+ */
+export async function supersedeCertainFinanceAccountDuplicates(
+  tx: Database | FinanceTransaction,
+  userId: string,
+  now: Date,
+  requestId = "finance-duplicate-supersession",
+) {
+  const rows = await tx
+    .select()
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.provider, "plaid")))
+    .orderBy(financeAccounts.id);
+  const itemRows = await tx
+    .select({
+      id: financeProviderItems.id,
+      syncState: financeProviderItems.syncState,
+      syncRecovery: financeProviderItems.syncRecovery,
+    })
+    .from(financeProviderItems)
+    .where(eq(financeProviderItems.userId, userId));
+  const pairs = certainFinanceAccountSupersessions(
+    rows,
+    new Map(itemRows.map((item) => [item.id, item])),
+  );
+  for (const { staleId, liveId } of pairs) {
+    const [updated] = await tx
+      .update(financeAccounts)
+      .set({
+        includeInPlanning: false,
+        supersededByAccountId: liveId,
+        nextSyncAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(financeAccounts.userId, userId),
+          eq(financeAccounts.id, staleId),
+          isNull(financeAccounts.supersededByAccountId),
+        ),
+      )
+      .returning({ id: financeAccounts.id });
+    if (!updated) continue;
+    await tx.insert(auditEvents).values({
+      action: "finance.account_superseded",
+      actorId: userId,
+      actorType: "system",
+      after: { supersededByAccountId: liveId, includeInPlanning: false },
+      before: null,
+      entityId: staleId,
+      entityType: "finance_account",
+      requestId,
+      userId,
+    });
+  }
+  return pairs;
 }

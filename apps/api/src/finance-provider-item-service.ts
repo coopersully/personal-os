@@ -14,6 +14,7 @@ import type { FinanceAccount } from "@personal-os/domain";
 import { and, asc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import { auditValues } from "./audit.js";
 import { AppError } from "./errors.js";
+import { supersedeCertainFinanceAccountDuplicates } from "./finance/account-duplicate-service.js";
 import { financeAccountKindFromProviderType } from "./finance/account-semantics.js";
 import { serializeFinanceAccountRows } from "./finance/account-service.js";
 import type { FinanceTransaction } from "./finance/context.js";
@@ -585,6 +586,14 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
               ),
             );
         }
+        // A relink brings a fresh copy of an account nohmi already holds; the stale copy steps
+        // aside so the balance counts once and its old failure no longer blocks maintenance.
+        await supersedeCertainFinanceAccountDuplicates(
+          tx,
+          input.context.principal.userId,
+          connectedAt,
+          input.context.requestId,
+        );
         for (const account of saved) {
           await tx.insert(auditEvents).values(
             auditValues({
@@ -607,6 +616,29 @@ export function createFinanceProviderItemService({ db, encryptionKey, now, plaid
       );
     },
 
+    /**
+     * Retires stale copies of bank accounts that a live copy now feeds, for every owner with more
+     * than one Plaid row. Safe to repeat: each pass only touches rows not yet superseded.
+     */
+    async supersedeDuplicateAccounts(limit = 500): Promise<{ owners: number; superseded: number }> {
+      const owners = await db.execute<{ user_id: string }>(sql`
+        SELECT user_id FROM finance_accounts
+        WHERE provider = 'plaid' AND superseded_by_account_id IS NULL
+        GROUP BY user_id HAVING count(*) > 1
+        ORDER BY user_id LIMIT ${Math.max(1, Math.min(limit, 500))}
+      `);
+      let superseded = 0;
+      for (const { user_id: userId } of owners.rows) {
+        const pairs = await db.transaction(async (tx) => {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended(${`finance-provider-topology:${userId}`}, 0))`,
+          );
+          return supersedeCertainFinanceAccountDuplicates(tx, userId, now());
+        });
+        superseded += pairs.length;
+      }
+      return { owners: owners.rows.length, superseded };
+    },
     async backfillLegacyItems(limit = 100): Promise<FinanceProviderItemBackfillResult> {
       if (!Number.isInteger(limit) || limit < 1) {
         throw new AppError("invalid_request", "The Provider Item backfill limit must be positive.");

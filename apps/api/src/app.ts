@@ -57,6 +57,7 @@ import { createExecutionPolicyService } from "./execution-policy-service.js";
 import { createFinanceActivityService } from "./finance/activity-service.js";
 import { createFinanceAttentionService } from "./finance/attention-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./finance/baseline-qualification-service.js";
+import { createFinanceBlockedRunRepairs } from "./finance/blocked-run-repair.js";
 import { createFinanceBudgetPolicyService } from "./finance/budget-policy-service.js";
 import { loadFinanceAuthorization } from "./finance/context.js";
 import { createFinanceContextualQuestionService } from "./finance/contextual-question-service.js";
@@ -203,6 +204,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     linked: number;
     replayDue: number;
   }>;
+  supersedeFinanceDuplicateAccounts: () => Promise<{ owners: number; superseded: number }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
@@ -809,6 +811,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     periodReviews: financePeriodReviews,
     position: financePosition,
+    repairs: createFinanceBlockedRunRepairs(dependencies.db, now),
     status: financeStatus,
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
@@ -1967,6 +1970,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     },
     async backfillFinanceProviderItems() {
       return financeProviderItems.backfillLegacyItems();
+    },
+    async supersedeFinanceDuplicateAccounts() {
+      return financeProviderItems.supersedeDuplicateAccounts();
     },
     async backfillFinanceCashflowInsights() {
       return finances.backfillCashflowInsights();

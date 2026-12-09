@@ -424,6 +424,42 @@ describe("createTodayGlanceService", () => {
     expect(glanceRead).toHaveBeenCalledTimes(1);
   });
 
+  it("does not wait on a bank account still being linked", async () => {
+    const linking = financeAccount("needs_reauth", null);
+    const onlyLinking = await glance({ listFinanceAccounts: async () => [linking] });
+    expect(coverage(onlyLinking).finances).toBe("not_connected");
+    expect(onlyLinking.verdict.kind).toBe("clear");
+    const withBank = await glance({
+      listFinanceAccounts: async () => [
+        linking,
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(withBank).finances).toBe("covered");
+    // A linked account that synced before and now needs sign-in still fails Finances.
+    const reauth = await glance({
+      listFinanceAccounts: async () => [financeAccount("needs_reauth", "2026-12-07T14:00:00.000Z")],
+    });
+    expect(coverage(reauth).finances).toBe("failed");
+  });
+
+  it("keeps Finance coverage and drops only the money line when Finance's glance fails", async () => {
+    const observeSourceFailure = vi.fn();
+    const result = await glance({
+      financeGlance: async () => {
+        throw new Error("unavailable");
+      },
+      listFinanceAccounts: async () => [financeAccount("connected", "2026-12-07T14:00:00.000Z")],
+      observeSourceFailure,
+    });
+    expect(coverage(result).finances).toBe("covered");
+    expect(result.money).toBeNull();
+    expect(result.verdict.kind).toBe("clear");
+    expect(observeSourceFailure).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ source: "finances" }),
+    );
+  });
+
   it("decides Calendar failure from the source's health alone", async () => {
     const recent = "2026-12-07T14:00:00.000Z";
     const healthy = providerCalendar(recent);
@@ -552,7 +588,7 @@ describe("createTodayGlanceService", () => {
       tasks: "no_access",
     });
     expect(fakes.listTasks).not.toHaveBeenCalled();
-    expect(fakes.listReminders).toHaveBeenCalledWith(uuid(901), today.to);
+    expect(fakes.listReminders).not.toHaveBeenCalled();
     expect(fakes.listCalendars).not.toHaveBeenCalled();
     expect(fakes.listEvents).not.toHaveBeenCalled();
     expect(fakes.listMailAccounts).not.toHaveBeenCalled();
@@ -579,9 +615,11 @@ describe("createTodayGlanceService", () => {
       zone,
       "request-1",
     );
+    // `no_access` contributes no rows and no count, so the verdict never sits above a row.
     expect(coverage(remindersOnly).tasks).toBe("no_access");
-    expect(remindersOnly.needsYou.map((row) => row.id)).toEqual([`reminder:${uuid(10)}`]);
-    expect(remindersOnly.verdict).toMatchObject({ count: 1, kind: "needs_you" });
+    expect(remindersOnly.needsYou).toEqual([]);
+    expect(remindersOnly.checklist).toEqual([]);
+    expect(remindersOnly.verdict).toMatchObject({ count: 0, kind: "clear" });
 
     const tasksOnly = await service.glance(
       principal(["today:read", "tasks:read"]),
@@ -589,7 +627,8 @@ describe("createTodayGlanceService", () => {
       "request-1",
     );
     expect(coverage(tasksOnly).tasks).toBe("no_access");
-    expect(tasksOnly.verdict.kind).toBe("no_access");
+    expect(tasksOnly.needsYou).toEqual([]);
+    expect(tasksOnly.verdict).toMatchObject({ count: 0, kind: "no_access" });
 
     const both = await service.glance(
       principal(["today:read", "tasks:read", "reminders:read"]),
@@ -597,6 +636,16 @@ describe("createTodayGlanceService", () => {
       "request-1",
     );
     expect(coverage(both).tasks).toBe("covered");
+    expect(both.needsYou.map((row) => row.id)).toEqual([`task:${uuid(1)}`, `reminder:${uuid(10)}`]);
+    expect(both.verdict).toMatchObject({ count: 2, kind: "needs_you" });
+  });
+
+  it("asks no decisions of a Tasks grant it cannot fully read", async () => {
+    const listScheduleDecisions = vi.fn(async () => []);
+    await createTodayGlanceService(
+      options({ agentConnected: async () => true, listScheduleDecisions }),
+    ).glance(principal(["today:read", "tasks:read", "calendar:read"]), zone, "request-1");
+    expect(listScheduleDecisions).toHaveBeenCalledExactlyOnceWith(uuid(901), "calendar");
   });
 
   it("treats an agent caller as a connected agent without reading the agent directory", async () => {

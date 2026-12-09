@@ -17,14 +17,15 @@ and Siri still read their existing sources.
   rows appear. Managed Mail cards, Finance decisions and Mail rule proposals are not decision rows
   yet. If the agent directory or a workspace's decision queue can't be read, that workspace (Tasks,
   Calendar) is `failed`, so a hidden yes/no never reads as clear.
-- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is covered only with both
-  `tasks:read` and `reminders:read` (with one, its rows still show but Tasks is `no_access`).
+- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is read only with both
+  `tasks:read` and `reminders:read` (with one, Tasks is `no_access` and shows no rows).
   Provider calendars, Mail accounts and linked bank accounts are `failed` when the connection's
   health needs reconnection or operator attention. A provider that is retrying counts as covered
   while its last result is fresh. A source is `stale` when its owning workspace says so (a Finance
   account's own `stale` synchronization) or when the oldest last successful sync is older than
   2 hours (Mail), 6 hours (Calendar) or 24 hours (Finances, Finance's own limit). Finance
-  coverage leaves out accounts excluded from planning and accounts disconnected on purpose. A
+  coverage leaves out accounts excluded from planning, accounts disconnected on purpose and bank
+  accounts still being linked. A
   source the caller cannot read is `no_access` and contributes nothing; a source that cannot be
   read is `failed` and logged as `today_glance_source_failed` with `sourceOutcome: "failed"` on
   the 200 response.
@@ -36,14 +37,14 @@ and Siri still read their existing sources.
   until the Tasks daily checklist API lands, leaving out any record already in "needs you".
   `leaveBy` is always null: events carry no travel estimate. The money line is the Finances
   glance's own left-to-spend sentence ("$420 left until Friday"); it is null when Finance can't
-  tell. `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
+  tell or its glance can't be read (coverage still comes from the accounts). `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
   drafts); other agent actions are not counted yet.
 - Verified with domain unit tests for ordering, verdict and caps, service and wiring unit tests
   with fakes, an API client test, an MCP server test, and PostgreSQL integration tests for the
   route (scope, per-workspace `no_access` over an agent token, cross-owner isolation) and Mail's
   needs-reply threads. Not verified on a device or in production.
 
-## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
+## 2026-12-07 — Finances glance answers "Am I okay?"
 
 The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer
 for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's

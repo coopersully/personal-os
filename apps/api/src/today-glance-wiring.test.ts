@@ -92,9 +92,11 @@ describe("createTodayGlanceWiring", () => {
       "UTC",
       "request-2",
     );
+    // Coverage still comes from the accounts; only the money line is missing.
     expect(result.sources.find((source) => source.workspace === "finances")?.coverage).toBe(
-      "failed",
+      "covered",
     );
+    expect(result.money).toBeNull();
     expect(log).toHaveBeenCalledExactlyOnceWith({
       durationMs: expect.any(Number),
       errorName: "Error",

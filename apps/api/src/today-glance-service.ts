@@ -117,8 +117,8 @@ export type TodayGlanceServiceOptions = {
 type SourceRead<T> = { ok: true; value: T } | { ok: false };
 
 const workspaceScopes: Record<TodayGlanceWorkspace, readonly AccessScope[]> = {
-  // Tasks owns both kinds. Either grant shows the rows it can read, but only both together let
-  // Today speak for Tasks: with one, the other kind is unseen and Tasks reports `no_access`.
+  // Tasks owns both kinds; only both grants together let Today read Tasks. With one, the other
+  // kind is unseen, so Tasks reports `no_access` and contributes no rows.
   tasks: ["tasks:read", "reminders:read"],
   calendar: ["calendar:read"],
   mail: ["mail:read"],
@@ -148,9 +148,9 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const generatedAt = current.toISOString();
     const today = localDayRange(current, timeZone);
     const { userId, scopes } = principal;
+    // A workspace the grant can only partly read is `no_access` and contributes no rows: a
+    // partial view could neither speak for the workspace nor be counted without it.
     const readable = (workspace: TodayGlanceWorkspace) =>
-      workspaceScopes[workspace].some((scope) => scopes.has(scope));
-    const fullyReadable = (workspace: TodayGlanceWorkspace) =>
       workspaceScopes[workspace].every((scope) => scopes.has(scope));
 
     async function read<T>(
@@ -174,7 +174,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
     const [tasks, calendar, mail, finances, agent] = await Promise.all([
       readable("tasks")
-        ? read("tasks", () => readTasks(userId, scopes, today.to))
+        ? read("tasks", () => readTasks(userId, today.to))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
@@ -202,11 +202,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else if (!tasks.ok) sources.push(failed("tasks"));
     else {
       // Tasks and Reminders are nohmi's own records, read directly, so they are always current.
-      sources.push(
-        fullyReadable("tasks")
-          ? { checkedAt: generatedAt, coverage: "covered", workspace: "tasks" }
-          : noAccess("tasks"),
-      );
+      sources.push({ checkedAt: generatedAt, coverage: "covered", workspace: "tasks" });
       items.push(...commitmentItems(tasks.value, current, today, timeZone));
     }
 
@@ -234,17 +230,18 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
 
     if (!finances) sources.push(noAccess("finances"));
     else if (!finances.ok) sources.push(failed("finances"));
-    else {
-      sources.push(financeCoverage(finances.value.accounts, current, generatedAt));
-      money = moneyLine(finances.value.glance);
-    }
+    else sources.push(financeCoverage(finances.value, current, generatedAt));
+    // The money line is read on its own: coverage comes from the accounts, so a failed Finance
+    // glance only leaves the line out (and is logged).
+    const financeGlance =
+      finances?.ok === true && finances.value.length > 0
+        ? read("finances", () => options.financeGlance(userId))
+        : null;
 
     // Schedule decisions belong to Tasks and Calendar. When they cannot be read, or nohmi cannot
     // tell whether an agent is connected, a yes/no may be waiting unseen, so that workspace is
     // failed rather than clear.
-    const decisionWorkspaces = (["tasks", "calendar"] as const).filter((workspace) =>
-      scopes.has(`${workspace}:read`),
-    );
+    const decisionWorkspaces = (["tasks", "calendar"] as const).filter(readable);
     const unreadDecisions = new Set<TodayGlanceWorkspace>();
     if (!agent.ok) for (const workspace of decisionWorkspaces) unreadDecisions.add(workspace);
     else if (agentConnected) {
@@ -259,6 +256,8 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         else unreadDecisions.add(workspace);
       });
     }
+    const glanceRead = await financeGlance;
+    if (glanceRead?.ok) money = moneyLine(glanceRead.value);
     for (const [index, source] of sources.entries()) {
       if (unreadDecisions.has(source.workspace) && source.coverage === "covered") {
         sources[index] = failed(source.workspace);
@@ -290,12 +289,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     });
   }
 
-  async function readTasks(userId: string, scopes: ReadonlySet<AccessScope>, endOfToday: string) {
+  async function readTasks(userId: string, endOfToday: string) {
     const [tasks, reminders] = await Promise.all([
-      scopes.has("tasks:read") ? options.listTasks(userId) : Promise.resolve([]),
-      scopes.has("reminders:read")
-        ? options.listReminders(userId, endOfToday)
-        : Promise.resolve([]),
+      options.listTasks(userId),
+      options.listReminders(userId, endOfToday),
     ]);
     return [...tasks, ...reminders];
   }
@@ -319,13 +316,17 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     return { accounts, handledToday: summary.handledToday, needReply: summary.needReply, threads };
   }
 
+  /**
+   * Finance accounts that are part of the claim. Accounts the person disconnected on purpose no
+   * longer sync, and a bank account still being linked (never synced, not connected) isn't waited
+   * on, as the Finances glance does; neither may fail or stale Finances.
+   */
   async function readFinances(userId: string) {
-    // Accounts the person disconnected on purpose no longer sync and are not part of the claim.
-    const accounts = (await options.listFinanceAccounts(userId)).filter(
-      (account) => account.synchronization.failureCode !== FINANCE_ACCOUNT_DISCONNECTED,
+    return (await options.listFinanceAccounts(userId)).filter(
+      (account) =>
+        account.synchronization.failureCode !== FINANCE_ACCOUNT_DISCONNECTED &&
+        !stillLinking(account),
     );
-    const glance = accounts.length ? await options.financeGlance(userId) : null;
-    return { accounts, glance };
   }
 
   return { glance };
@@ -418,6 +419,14 @@ function calendarCoverage(
     })),
     current,
     TODAY_GLANCE_STALE_AFTER_MS.calendar,
+  );
+}
+
+function stillLinking(account: FinanceAccount) {
+  return (
+    account.status === "needs_reauth" &&
+    account.synchronization.lastSuccessAt === null &&
+    account.lastSyncedAt === null
   );
 }
 

@@ -27,14 +27,18 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - A source that cannot be read is marked failed and the rest of the glance still answers. A failed
   agent-directory or decision-queue read fails the decision's workspace, so it never reads as clear.
 - Without an agent there are no reasons and no decision rows.
-- A caller without a workspace's read scope gets `no_access` for that workspace. Tasks needs both
-  `tasks:read` and `reminders:read` to be covered. When the grant hides every connected workspace,
+- A caller without a workspace's read scope gets `no_access` for that workspace, and a `no_access`
+  source contributes no rows or count. Tasks needs both `tasks:read` and `reminders:read`; with one,
+  it is `no_access` and shows nothing. When the grant hides every connected workspace,
   the verdict is `no_access` ("nohmi can't see your workspaces from here"), not "Set up a workspace".
 - A source is stale when its owning workspace says so, or after 2 h Mail / 6 h Calendar / 24 h
   Finances without a successful check. A provider that is retrying counts as covered while its last
   result is still fresh; only health needing reconnection or operator attention is failed.
-- Finance coverage ignores accounts excluded from planning and accounts disconnected on purpose.
-- The money line is the Finances glance's own left-to-spend sentence; Today computes no money.
+- Finance coverage ignores accounts excluded from planning, accounts disconnected on purpose and
+  bank accounts still being linked (never synced, not connected), as the Finances glance does.
+- The money line is the Finances glance's own left-to-spend sentence; Today computes no money. It is
+  read separately: if the Finances glance fails, the line is null and logged, and coverage still
+  comes from the accounts.
 - A record in "needs you" is not repeated in the checklist.
 
 ## Verification
@@ -58,12 +62,22 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - S4 Retrying counts as covered while fresh (this document and the implementation log).
 - S5 The money line comes from the Finances glance (#510).
 - S6 Integration tests above.
-- S7 `no_access` verdict for scope-limited callers. It is added within version 1 because no client
-  decodes version 1 yet; once a native decoder ships, a new kind bumps the version.
+- S7 `no_access` verdict for scope-limited callers.
+- One-time version exception: the `no_access` verdict kind (S7) and the required
+  `verdict.uncheckedWorkspace` field (O2) were added within version 1, because no client decodes
+  version 1 yet. From now on any new verdict kind or required field bumps the version.
 - S8 Workspace adapters live in `apps/api/src/today-glance-wiring.ts`; `app.ts` only registers.
 - O1 A failed source logs `sourceOutcome: "failed"` with the response's own 200 status.
 - O2, O3 Stale line wording above.
 - From #515's review: the checklist leaves out records already in "needs you".
+
+## Re-review findings fixed (246c6d69)
+
+- N1 A partly readable workspace (Tasks with one grant) contributes no rows, count or checklist.
+- N2 A bank account still being linked no longer fails Finances.
+- N3 The money line is read separately from Finance coverage.
+- N4 The version exception is recorded above and in the domain doc comment.
+- N5 The implementation log no longer calls #510 unmerged.
 
 ## Follow-ups
 

@@ -375,8 +375,8 @@ enum MailWidgetBackend {
 
   /// Answers for `rendered` (the widget's account) or, with none, whoever is signed in. Returns
   /// the identity the answer was applied for, or nil if the account changed meanwhile. The Mac
-  /// identity is the server and account; the Keychain token is per server and is not tied to the
-  /// account (a recorded follow-up).
+  /// identity is the server and account, but the Keychain token is per server, so the server
+  /// confirms whose token it is before anything is written.
   static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
     async throws -> String?
   {
@@ -391,6 +391,11 @@ enum MailWidgetBackend {
           throw NativeError.message("Open nohmi to finish setting up widgets")
         }
         return (snapshot.accountId, origin, token)
+      },
+      confirm: { session in
+        let me = try await WidgetTransport(account: session.account).request(
+          origin: session.origin, path: "/v1/me", token: session.token)
+        return mailSignedInAccountId(me) == session.account
       },
       send: { session, body in
         _ = try await WidgetTransport(account: session.account).request(

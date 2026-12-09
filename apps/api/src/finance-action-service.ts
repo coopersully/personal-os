@@ -3084,6 +3084,21 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
     if (items.some((item) => item.disposition === "question"))
       return { candidateId, status: "needs_input" as const };
     const preparedItems = items.filter((item) => item.disposition === "prepared");
+    // A budget is the person's plan: review bypass never applies one without their approval.
+    const ownerOnly =
+      !input.humanApproval &&
+      preparedItems.some((item) => {
+        const payload = item.privatePayload as {
+          actionKind?: string;
+          input?: Record<string, unknown>;
+        };
+        return Boolean(
+          payload.actionKind &&
+            payload.input &&
+            isActiveBudgetAction(payload.actionKind, payload.input),
+        );
+      });
+    const mode = ownerOnly ? "queue" : input.mode;
     const preparedFingerprints = preparedItems.map((item) => item.fingerprint);
     const hasExpectedItems = input.expectedItemFingerprints
       ? preparedFingerprints.length === input.expectedItemFingerprints.length &&
@@ -3118,7 +3133,7 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
       return { candidateId, status: "superseded" as const };
     };
     if (!hasExpectedItems) return supersedeAndRebuild();
-    if (input.mode === "queue") {
+    if (mode === "queue") {
       const fingerprint = `sha256:${createHash("sha256")
         .update(
           JSON.stringify({
@@ -3756,7 +3771,13 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
           // the same order while it revalidates or queues beside them.
           if (prepared.actionKind === "reimbursement")
             await lockReimbursementTopology(tx, context.principal.userId);
-          if (!(await readBypass(tx, context.principal.userId, true))) {
+          const bypass = await readBypass(tx, context.principal.userId, true);
+          // Bypass never lets an agent change a budget: that waits for the person.
+          if (
+            !bypass ||
+            (context.principal.actorType === "agent" &&
+              isActiveBudgetAction(prepared.actionKind, prepared.input))
+          ) {
             const current = await revalidate(
               prepared,
               context.principal.userId,
@@ -4233,7 +4254,10 @@ export function createFinanceActionService({ db, finances, now }: FinanceActionS
             }),
           );
           return { question: nextQuestion, status: "needs_input" };
-        } else if (!(await readBypass(tx, context.principal.userId, true))) {
+        } else if (
+          !(await readBypass(tx, context.principal.userId, true)) ||
+          isActiveBudgetAction(prepared.actionKind, prepared.input)
+        ) {
           outcome = {
             review: (await queue(prepared, actionContext, tx)) as FinancePendingActionReview,
             status: "pending_review",

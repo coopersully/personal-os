@@ -79,7 +79,7 @@ export function useTaskCompletion({
       else unresolved.current.delete(target.id);
       if (result.kind !== "rejected")
         await applyTaskCachePlan(queryClient, taskCompletionCachePlan(started, target.id, result));
-      // Today's brief, agenda and commitment counts all read from these material queries.
+      // Today's glance, agenda and task lists all read from these material queries.
       await invalidateMaterial(queryClient);
       present(result, id, target);
       return result;
@@ -124,23 +124,45 @@ export function useTaskCompletion({
     });
   }
 
-  async function reopen(completed: Target) {
+  /**
+   * Reopens the exact revision a completion returned (or a freshly read one), so an edit made
+   * elsewhere in between is never overwritten. A result for a replaced account is dropped.
+   */
+  async function reopen(completed: Target): Promise<boolean> {
+    const started = scope;
     const reopenTask = transport.reopenTask;
-    if (!reopenTask) return;
+    if (!started || !reopenTask || lock.current) return false;
+    lock.current = true;
+    setPending(true);
     const id = toast.loading("Reopening task…");
     try {
-      await reopenTask(completed.id, { expectedRevision: completed.revision });
-    } catch (error) {
-      toast.error(
-        classifyMutationError(error, { action: "reopen this task", safeToRetry: false }).message,
-        { id, ...persistent },
-      );
-      return;
+      let failure: unknown = null;
+      try {
+        await reopenTask(completed.id, { expectedRevision: completed.revision });
+      } catch (error) {
+        failure = error ?? new Error("Reopen failed");
+      }
+      if (!live(started)) {
+        toast.dismiss(id);
+        return false;
+      }
+      if (failure) {
+        toast.error(
+          classifyMutationError(failure, { action: "reopen this task", safeToRetry: false })
+            .message,
+          { id, ...persistent },
+        );
+        return false;
+      }
+      // Material invalidation includes every ["tasks"] read as well as Today's glance.
+      await invalidateMaterial(queryClient);
+      toast.success("Task reopened.", { id });
+      return true;
+    } finally {
+      lock.current = false;
+      setPending(false);
     }
-    await queryClient.invalidateQueries({ queryKey: ["tasks"] });
-    await invalidateMaterial(queryClient);
-    toast.success("Task reopened.", { id });
   }
 
-  return { complete, pending };
+  return { complete, pending, reopen };
 }

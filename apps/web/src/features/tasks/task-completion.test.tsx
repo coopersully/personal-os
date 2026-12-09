@@ -125,7 +125,7 @@ const completion = () => renderHook(() => useTaskCompletion(), { wrapper: wrappe
 it("reconciles a lost acknowledgement to one result that a second session also reads", async () => {
   const state = server();
   state.loseAcknowledgement = true;
-  queryClient.setQueryData(["daily-brief"], { tasks: [] });
+  queryClient.setQueryData(["today-glance"], { needsYou: [] });
   const { result } = completion();
   await act(async () => {
     expect(await result.current.complete({ id: ids[0] as string, revision: 3 })).toMatchObject({
@@ -142,7 +142,7 @@ it("reconciles a lost acknowledgement to one result that a second session also r
     description: "Confirmed after reconnecting.",
   });
   expect(h.toast.error).not.toHaveBeenCalled();
-  expect(queryClient.getQueryState(["daily-brief"])?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(["today-glance"])?.isInvalidated).toBe(true);
 
   // A separate client and cache read the same persisted state.
   const secondCache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -278,4 +278,36 @@ it("keeps Undo off unless the caller asks for it", async () => {
     await result.current.complete({ id: ids[0] as string, revision: 3 });
   });
   expect(h.toast.success).toHaveBeenCalledWith("Task completed.", { id: "toast-1" });
+});
+
+it("reopens a task at the given revision through the exposed reopen", async () => {
+  server();
+  h.api.reopenTask = vi.fn(async (id: string) => ({ id, lifecycle: "open", revision: 7 }));
+  const { result } = completion();
+  await act(async () => {
+    expect(await result.current.reopen({ id: ids[0] as string, revision: 6 })).toBe(true);
+  });
+  expect(h.api.reopenTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 6 });
+  expect(h.toast.success).toHaveBeenCalledWith("Task reopened.", { id: "toast-1" });
+});
+
+it("drops a reopen (including Undo) that resolves after the account was replaced", async () => {
+  server();
+  let release: (task: Task) => void = () => {};
+  h.api.reopenTask = vi.fn(() => new Promise<Task>((done) => (release = done)));
+  const { result, rerender } = completion();
+  let pending: Promise<boolean> = Promise.resolve(false);
+  act(() => {
+    pending = result.current.reopen({ id: ids[0] as string, revision: 4 });
+  });
+  h.me = { id: "user-b" };
+  act(() => queryClient.setQueryData(["me"], h.me));
+  rerender();
+  await act(async () => {
+    release({ id: ids[0], lifecycle: "open", revision: 5 } as Task);
+    expect(await pending).toBe(false);
+  });
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1");
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
 });

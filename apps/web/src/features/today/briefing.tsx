@@ -1,18 +1,21 @@
 import {
+  TODAY_GLANCE_NEEDS_YOU_LIMIT,
   type TodayGlance,
   type TodayGlanceChecklistItem,
   type TodayGlanceItem,
+  type TodayGlanceMoney,
   type TodayGlanceNextEvent,
   type TodayGlanceSource,
   todayGlanceVerdictLine,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import type * as React from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { InlineError, PageLoading, QueryFeedback } from "@/components/async-state";
-import { CalendarIcon, CircleCheckIcon } from "@/components/icons";
+import { CalendarIcon, CircleCheckIcon, WalletIcon } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -25,7 +28,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
-import { useTaskCompletion } from "@/features/tasks/task-completion";
+import { useTaskOrReminderToggle } from "@/features/tasks/record-toggle";
 import { classifyMutationError } from "@/lib/feedback";
 import { invalidateMaterial } from "@/lib/material-queries";
 
@@ -66,27 +69,25 @@ export function TodayBriefing({ glance }: { glance: TodayGlance }) {
   const { agentConnected, timeZone } = glance;
   // Decision rows and per-row reasons are agent-only; the server sends none without an agent,
   // and the renderer keeps them hidden even if a stale payload carries one.
-  const needsYou = agentConnected
-    ? glance.needsYou
-    : glance.needsYou.filter((item) => item.kind !== "decision");
+  const needsYou = (
+    agentConnected ? glance.needsYou : glance.needsYou.filter((item) => item.kind !== "decision")
+  ).slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT);
   const calendar = glance.sources.find((source) => source.workspace === "calendar");
+  const verdictRef = useRef<HTMLHeadingElement>(null);
+  const needsYouFocus = useRowFocusHandoff(needsYou, verdictRef);
   return (
     <section aria-label="Today briefing" className="today-briefing" data-page="today">
-      <h2 className="today-briefing__verdict" data-verdict={glance.verdict.kind}>
+      <h2
+        className="today-briefing__verdict"
+        data-verdict={glance.verdict.kind}
+        ref={verdictRef}
+        tabIndex={-1}
+      >
         {todayGlanceVerdictLine(glance.verdict, timeZone)}
       </h2>
 
       {needsYou.length > 0 ? (
-        <section aria-labelledby="today-needs-you" className="today-briefing__section">
-          <h3 id="today-needs-you" className="today-briefing__label">
-            Needs you
-          </h3>
-          <ItemGroup aria-label="Needs you" className="today-briefing__list">
-            {needsYou.map((item) => (
-              <NeedsYouRow agentConnected={agentConnected} item={item} key={item.id} />
-            ))}
-          </ItemGroup>
-        </section>
+        <NeedsYouSection agentConnected={agentConnected} focus={needsYouFocus} items={needsYou} />
       ) : null}
 
       {/*
@@ -106,16 +107,17 @@ export function TodayBriefing({ glance }: { glance: TodayGlance }) {
         </section>
       ) : null}
 
-      {glance.nextEvent || calendar?.coverage === "covered" ? (
+      {glance.nextEvent || glance.money || calendar?.coverage === "covered" ? (
         <section aria-labelledby="today-coming-up" className="today-briefing__section">
           <h3 id="today-coming-up" className="today-briefing__label">
             Coming up
           </h3>
           {glance.nextEvent ? (
             <NextEventRow event={glance.nextEvent} timeZone={timeZone} />
-          ) : (
+          ) : calendar?.coverage === "covered" ? (
             <p className="today-briefing__quiet">Nothing else on your calendar today.</p>
-          )}
+          ) : null}
+          {glance.money ? <MoneyRow money={glance.money} /> : null}
         </section>
       ) : null}
 
@@ -160,6 +162,81 @@ export function TodayBriefing({ glance }: { glance: TodayGlance }) {
   );
 }
 
+type RowFocus = ReturnType<typeof useRowFocusHandoff>;
+
+/**
+ * Completing a "needs you" row in place removes it once the glance refetches. When the row that
+ * held focus leaves, focus moves to the next row's first control, to the section heading when no
+ * later row remains, or to the verdict when the section itself is gone, so keyboard and
+ * screen-reader users never fall back to the document body.
+ */
+function useRowFocusHandoff(
+  items: TodayGlanceItem[],
+  verdict: React.RefObject<HTMLHeadingElement | null>,
+) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const focusedRow = useRef<string | null>(null);
+  const ids = items.map((item) => item.id);
+  const previousIds = useRef(ids);
+  const idsKey = ids.join("\n");
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the row set changes.
+  useLayoutEffect(() => {
+    const before = previousIds.current;
+    previousIds.current = ids;
+    const left = focusedRow.current;
+    if (!left || ids.includes(left)) return;
+    focusedRow.current = null;
+    // Focus that already moved elsewhere (a toast's Undo, another control) stays where it is.
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const next = before.slice(before.indexOf(left) + 1).find((id) => ids.includes(id));
+    const row = next
+      ? list.current?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(next)}"]`)
+      : null;
+    const control = row?.querySelector<HTMLElement>("button, a[href]");
+    (control ?? heading.current ?? verdict.current)?.focus();
+  }, [idsKey]);
+
+  return {
+    heading,
+    list,
+    onFocus: (event: React.FocusEvent) => {
+      const row = (event.target as HTMLElement).closest<HTMLElement>("[data-row-id]");
+      focusedRow.current = row?.dataset.rowId ?? null;
+    },
+  };
+}
+
+function NeedsYouSection({
+  agentConnected,
+  focus,
+  items,
+}: {
+  agentConnected: boolean;
+  focus: RowFocus;
+  items: TodayGlanceItem[];
+}) {
+  return (
+    <section aria-labelledby="today-needs-you" className="today-briefing__section">
+      <h3 id="today-needs-you" className="today-briefing__label" ref={focus.heading} tabIndex={-1}>
+        Needs you
+      </h3>
+      <ItemGroup
+        aria-label="Needs you"
+        className="today-briefing__list"
+        onFocus={focus.onFocus}
+        ref={focus.list}
+      >
+        {items.map((item) => (
+          <NeedsYouRow agentConnected={agentConnected} item={item} key={item.id} />
+        ))}
+      </ItemGroup>
+    </section>
+  );
+}
+
 function NeedsYouRow({ agentConnected, item }: { agentConnected: boolean; item: TodayGlanceItem }) {
   const completable =
     item.action === "complete" && (item.kind === "task" || item.kind === "reminder");
@@ -169,12 +246,22 @@ function NeedsYouRow({ agentConnected, item }: { agentConnected: boolean; item: 
     (item.workspace === "tasks" || item.workspace === "calendar");
   return (
     <Item
+      data-row-id={item.id}
       data-urgency={item.urgency}
       data-workspace={item.workspace}
       role="listitem"
       size="sm"
       variant="outline"
     >
+      {completable ? (
+        <ItemMedia>
+          <CompleteControl
+            kind={item.kind as "task" | "reminder"}
+            recordId={item.recordId}
+            title={item.title}
+          />
+        </ItemMedia>
+      ) : null}
       <ItemMedia>
         <WorkspaceIcon size="sm" workspace={item.workspace} />
       </ItemMedia>
@@ -189,15 +276,7 @@ function NeedsYouRow({ agentConnected, item }: { agentConnected: boolean; item: 
           <p className="today-briefing__reason">{item.reason}</p>
         ) : null}
       </ItemContent>
-      {completable ? (
-        <ItemActions>
-          <CompleteControl
-            kind={item.kind as "task" | "reminder"}
-            recordId={item.recordId}
-            title={item.title}
-          />
-        </ItemActions>
-      ) : decision ? (
+      {decision ? (
         <ItemActions>
           <DecisionControls item={item as TodayGlanceItem & { workspace: "tasks" | "calendar" }} />
         </ItemActions>
@@ -215,29 +294,56 @@ function CompleteControl({
   recordId: string;
   title: string;
 }) {
-  const record = useTodayRecordToggle();
+  const record = useTaskOrReminderToggle();
+  return (
+    <RecordCheckbox
+      checked={false}
+      label={`Complete ${title}`}
+      onToggle={() => record.toggle({ kind, recordId, done: true })}
+      pending={record.pending}
+    />
+  );
+}
+
+/**
+ * A completion checkbox that stays focusable while its write is pending: it is marked
+ * aria-disabled and ignores further toggles instead of becoming disabled, which would drop focus.
+ */
+function RecordCheckbox({
+  checked,
+  label,
+  onToggle,
+  pending,
+}: {
+  checked: boolean;
+  label: string;
+  onToggle: (checked: boolean) => void;
+  pending: boolean;
+}) {
   return (
     <Checkbox
-      aria-label={`Complete ${title}`}
-      checked={false}
-      disabled={record.pending}
-      onCheckedChange={() => void record.toggle({ kind, recordId, done: true })}
+      aria-disabled={pending || undefined}
+      aria-label={label}
+      checked={checked}
+      className="aria-disabled:cursor-progress aria-disabled:opacity-50"
+      onCheckedChange={(next) => {
+        if (pending) return;
+        onToggle(next === true);
+      }}
     />
   );
 }
 
 function ChecklistRow({ item }: { item: TodayGlanceChecklistItem }) {
-  const record = useTodayRecordToggle();
+  const record = useTaskOrReminderToggle();
   return (
     <Item data-done={item.done} role="listitem" size="sm" variant="outline">
       <ItemMedia>
-        <Checkbox
-          aria-label={item.done ? `Mark ${item.title} not done` : `Complete ${item.title}`}
+        <RecordCheckbox
           checked={item.done}
-          disabled={record.pending}
-          onCheckedChange={(checked) =>
-            void record.toggle({ kind: item.kind, recordId: item.recordId, done: checked === true })
-          }
+          label={item.done ? `Mark ${item.title} not done` : `Complete ${item.title}`}
+          onToggle={(done) => record.toggle({ kind: item.kind, recordId: item.recordId, done })}
+          pending={record.pending}
         />
       </ItemMedia>
       <ItemContent>
@@ -264,6 +370,21 @@ function NextEventRow({ event, timeZone }: { event: TodayGlanceNextEvent; timeZo
         <ItemContent>
           <ItemTitle>{event.title}</ItemTitle>
           <ItemDescription>{event.location ? `${when} · ${event.location}` : when}</ItemDescription>
+        </ItemContent>
+      </Link>
+    </Item>
+  );
+}
+
+function MoneyRow({ money }: { money: TodayGlanceMoney }) {
+  return (
+    <Item asChild size="sm" variant="outline">
+      <Link to={money.path}>
+        <ItemMedia variant="icon">
+          <WalletIcon aria-hidden="true" />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>{money.text}</ItemTitle>
         </ItemContent>
       </Link>
     </Item>
@@ -342,7 +463,14 @@ function CoverageRow({ source, timeZone }: { source: TodayGlanceSource; timeZone
       case "stale":
         return [checked ? `Last checked ${checked}` : "Not checked yet", null];
       case "failed":
-        return ["Couldn’t check", { label: `Reconnect ${label}`, to: repairPath(source) }];
+        // First-party Tasks has no connection to repair; its page is where the person recovers.
+        return [
+          "Couldn’t check",
+          {
+            label: source.workspace === "tasks" ? `Open ${label}` : `Reconnect ${label}`,
+            to: repairPath(source),
+          },
+        ];
       case "not_connected":
         return ["Not connected", { label: `Add ${label}`, to: setupPath(source) }];
       case "no_access":
@@ -355,96 +483,12 @@ function CoverageRow({ source, timeZone }: { source: TodayGlanceSource; timeZone
       <span className="today-briefing__source">{label}</span>
       <span className="today-briefing__source-status">{status}</span>
       {repair ? (
-        <Link className="today-briefing__repair" to={repair.to}>
-          {repair.label}
-        </Link>
+        <Button asChild className="today-briefing__repair" size="sm" variant="ghost">
+          <Link to={repair.to}>{repair.label}</Link>
+        </Button>
       ) : null}
     </li>
   );
-}
-
-/**
- * Checks or unchecks a Task or Reminder in place through its own workspace API, with one Sonner
- * toast from loading to the confirmed result. Task completion runs the shared compare-and-set
- * contract and offers Undo on an acknowledged write; reminders offer Undo after completing.
- */
-function useTodayRecordToggle() {
-  const queryClient = useQueryClient();
-  const completion = useTaskCompletion({ offerUndo: true });
-  const [busy, setBusy] = useState(false);
-
-  async function readTask(recordId: string) {
-    try {
-      return await api.getTask(recordId);
-    } catch (error) {
-      toast.error(
-        classifyMutationError(error, { action: "load this task", safeToRetry: true }).message,
-      );
-      return null;
-    }
-  }
-
-  async function reopenTask(recordId: string) {
-    const task = await readTask(recordId);
-    if (!task) return;
-    const id = toast.loading("Reopening task…");
-    try {
-      await api.reopenTask(task.id, { expectedRevision: task.revision });
-    } catch (error) {
-      toast.error(
-        classifyMutationError(error, { action: "reopen this task", safeToRetry: false }).message,
-        { id },
-      );
-      return;
-    }
-    await invalidateMaterial(queryClient);
-    toast.success("Task reopened.", { id });
-  }
-
-  async function setReminder(recordId: string, done: boolean, undo = true) {
-    const id = toast.loading(done ? "Completing reminder…" : "Reopening reminder…");
-    try {
-      await api.completeReminder(recordId, done);
-    } catch (error) {
-      toast.error(
-        classifyMutationError(error, {
-          action: done ? "complete this reminder" : "reopen this reminder",
-          safeToRetry: false,
-        }).message,
-        { id },
-      );
-      return;
-    }
-    await invalidateMaterial(queryClient);
-    toast.success(done ? "Reminder completed." : "Reminder reopened.", {
-      id,
-      ...(undo
-        ? {
-            action: {
-              label: "Undo",
-              onClick: () => void setReminder(recordId, !done, false),
-            },
-          }
-        : {}),
-    });
-  }
-
-  async function toggle(input: { kind: "task" | "reminder"; recordId: string; done: boolean }) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (input.kind === "reminder") await setReminder(input.recordId, input.done);
-      else if (!input.done) await reopenTask(input.recordId);
-      else {
-        const task = await readTask(input.recordId);
-        if (task) await completion.complete(task);
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return { pending: busy || completion.pending, toggle };
 }
 
 /** "6:10", or "6:10 AM" with a meridiem, in the person's planning time zone. */

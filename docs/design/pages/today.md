@@ -26,7 +26,8 @@ Needs you (at most 5, across workspaces)
 Daily checklist (at most 3 Tasks items, checkable in place)
 
 Coming up
-└── the next event only, with leave-by time, linking to Calendar
+├── the next event only, with leave-by time, linking to Calendar
+└── the money line, linking to Finances
 
 Handled for you (count, expandable)
 
@@ -47,9 +48,11 @@ Coverage
 | Web | Same briefing and order as iPhone. |
 
 **Web implementation (branch, stacked on the glance endpoint).** Web Today renders this
-briefing from the shared glance: verdict, needs you, checklist, coming up, handled count and
-coverage. The schedule timeline, all-day strip and “up next” queue are removed from web Today.
-Not yet on web: the due ritual card, the expandable handled list, and setup on the real briefing.
+briefing from the shared glance: verdict, needs you, checklist, coming up (next event and the money
+line), handled count and coverage. Completing a needs-you row keeps focus on the page: the next
+row's control, else the section heading. The schedule timeline, all-day strip and “up next” queue
+are removed from web Today. Not yet on web: the due ritual card, the expandable handled list, and
+setup on the real briefing.
 The sections below describe the removed schedule-first layout until they are rewritten.
 
 **Setup on the real briefing** (first visit after any one workspace is set up): “Here's your

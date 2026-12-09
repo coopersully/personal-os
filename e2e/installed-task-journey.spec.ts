@@ -51,12 +51,13 @@ function todayRow(page: Page, title: string) {
         .getByRole("button", { name: `Open task: ${title}`, exact: true });
 }
 
-test("Today → task → complete → return records one completion seen by a second session", async ({
-  page,
-  browser,
-  viewport,
-  isMobile,
-}) => {
+// The Vite briefing completes the row in place from Today; the Expo renderer opens the record.
+const journeyName =
+  renderer === "vite"
+    ? "Today completes a task in place and records one completion seen by a second session"
+    : "Today → task → complete → return records one completion seen by a second session";
+
+test(journeyName, async ({ page, browser, viewport, isMobile }) => {
   test.setTimeout(180_000);
   page.setDefaultTimeout(20_000);
   const account = persona(isMobile);

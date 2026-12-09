@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import type { TodayGlance, TodayGlanceItem, TodayGlanceSource } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -122,7 +122,7 @@ describe("verdict", () => {
 
 describe("needs you", () => {
   it("shows at most five rows with title, one context line, workspace identity and record link", () => {
-    const rows = [1, 2, 3, 4, 5].map((n) => row(n));
+    const rows = [1, 2, 3, 4, 5, 6].map((n) => row(n));
     rows[1] = row(2, {
       workspace: "mail",
       kind: "mail_thread",
@@ -134,6 +134,7 @@ describe("needs you", () => {
     show(glance({ verdict: { kind: "needs_you", count: 9, lastCheckedAt: null }, needsYou: rows }));
     const list = screen.getByRole("list", { name: "Needs you" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(list).queryByRole("link", { name: "Task 6" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("9 things need you");
     const mail = within(list).getByRole("link", { name: "Lease renewal" });
     expect(mail).toHaveAttribute("href", `/mail?thread=${uuid(2)}`);
@@ -167,8 +168,12 @@ describe("needs you", () => {
     expect(screen.queryByText(/Task completed/)).not.toBeInTheDocument();
   });
 
-  it("completes a reminder in place and offers Undo", async () => {
-    h.api.completeReminder = vi.fn(async () => ({}));
+  it("completes a reminder at its current version and Undo guards on the returned version", async () => {
+    h.api.getReminder = vi.fn(async () => ({ id: uuid(7), updatedAt: "2026-12-07T10:00:00.000Z" }));
+    h.api.completeReminder = vi.fn(async (_id: string, done: boolean) => ({
+      id: uuid(7),
+      updatedAt: done ? "2026-12-07T14:20:00.000Z" : "2026-12-07T14:21:00.000Z",
+    }));
     show(
       glance({
         needsYou: [
@@ -183,12 +188,95 @@ describe("needs you", () => {
         expect.objectContaining({ id: "toast-1" }),
       ),
     );
-    expect(h.api.completeReminder).toHaveBeenCalledWith(uuid(7), true);
+    expect(h.toast.loading).toHaveBeenCalledWith("Completing reminder…");
+    expect(h.api.completeReminder).toHaveBeenCalledWith(uuid(7), true, "2026-12-07T10:00:00.000Z");
     const undo = h.toast.success.mock.calls[0]?.[1]?.action;
     expect(undo?.label).toBe("Undo");
-    undo?.onClick();
-    await waitFor(() => expect(h.api.completeReminder).toHaveBeenLastCalledWith(uuid(7), false));
+    await act(async () => undo?.onClick());
+    await waitFor(() =>
+      expect(h.api.completeReminder).toHaveBeenLastCalledWith(
+        uuid(7),
+        false,
+        "2026-12-07T14:20:00.000Z",
+      ),
+    );
+    // Undo writes against the version the completion returned, without a fresh read.
+    expect(h.api.getReminder).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenLastCalledWith("Reminder reopened.", { id: "toast-1" }),
+    );
     expect(screen.queryByText(/Reminder completed/)).not.toBeInTheDocument();
+  });
+
+  it("reports a reminder changed elsewhere through Sonner and writes nothing else", async () => {
+    h.api.getReminder = vi.fn(async () => ({ id: uuid(8), updatedAt: "2026-12-07T10:00:00.000Z" }));
+    h.api.completeReminder = vi.fn(async () => {
+      throw new Error("changed");
+    });
+    show(glance({ needsYou: [row(8, { kind: "reminder", title: "Renew passport" })] }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Complete Renew passport" }));
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+    expect(h.api.completeReminder).toHaveBeenCalledOnce();
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("needs you focus", () => {
+  function controlled<T>() {
+    let release: (value: T) => void = () => {};
+    const promise = new Promise<T>((done) => (release = done));
+    return { promise, release };
+  }
+
+  it("keeps a pending control focusable and moves focus to the next row when the row leaves", async () => {
+    const task = { id: uuid(1), revision: 3, lifecycle: "open" };
+    const write = controlled<typeof task>();
+    h.api.getTask = vi.fn(async () => task);
+    h.api.completeTask = vi.fn(() => write.promise);
+    const { rerender } = show(glance({ needsYou: [row(1), row(2), row(3)] }));
+    const first = screen.getByRole("checkbox", { name: "Complete Task 1" });
+    first.focus();
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(h.api.completeTask).toHaveBeenCalledOnce());
+    // Pending: still focused and announced as unavailable, not disabled.
+    expect(first).toHaveFocus();
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    expect(first).not.toBeDisabled();
+    await userEvent.keyboard(" ");
+    expect(h.api.completeTask).toHaveBeenCalledOnce();
+
+    await act(async () => write.release({ ...task, lifecycle: "completed", revision: 4 }));
+    rerender(<TodayBriefing glance={glance({ needsYou: [row(2), row(3)] })} />);
+    expect(screen.getByRole("checkbox", { name: "Complete Task 2" })).toHaveFocus();
+  });
+
+  it("moves focus to the section heading when the last focused row leaves", () => {
+    const { rerender } = show(glance({ needsYou: [row(1), row(2)] }));
+    screen.getByRole("checkbox", { name: "Complete Task 2" }).focus();
+    rerender(<TodayBriefing glance={glance({ needsYou: [row(1)] })} />);
+    expect(screen.getByRole("heading", { name: "Needs you" })).toHaveFocus();
+  });
+
+  it("moves focus to the verdict when the section empties", () => {
+    const { rerender } = show(glance({ needsYou: [row(1)] }));
+    screen.getByRole("checkbox", { name: "Complete Task 1" }).focus();
+    rerender(
+      <TodayBriefing
+        glance={glance({
+          verdict: { kind: "clear", count: 0, lastCheckedAt: null },
+          needsYou: [],
+        })}
+      />,
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+  });
+
+  it("leaves focus alone when it already moved elsewhere", async () => {
+    const { rerender } = show(glance({ needsYou: [row(1), row(2)] }));
+    screen.getByRole("checkbox", { name: "Complete Task 1" }).focus();
+    screen.getByRole("link", { name: "Task 2" }).focus();
+    rerender(<TodayBriefing glance={glance({ needsYou: [row(2)] })} />);
+    expect(screen.getByRole("link", { name: "Task 2" })).toHaveFocus();
   });
 });
 
@@ -297,6 +385,25 @@ describe("coming up", () => {
     expect(screen.getByRole("link", { name: /Standup/ })).toHaveTextContent("Starts 4:00 PM");
   });
 
+  it("shows the money line as a row linking to Finances", () => {
+    show(
+      glance({
+        money: { text: "$420 left to spend this month", path: "/finances" },
+        sources: [
+          covered("tasks"),
+          { workspace: "calendar", coverage: "not_connected", checkedAt: null },
+        ],
+      }),
+    );
+    expect(screen.getByRole("heading", { name: "Coming up" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "$420 left to spend this month" })).toHaveAttribute(
+      "href",
+      "/finances",
+    );
+    // Money alone never implies an empty calendar.
+    expect(screen.queryByText(/Nothing else on your calendar/)).not.toBeInTheDocument();
+  });
+
   it("never calls an unconnected calendar empty", () => {
     show(
       glance({
@@ -342,6 +449,19 @@ describe("handled and coverage", () => {
     );
     // An unconnected or failed source never reads as clear.
     expect(within(coverage).queryByText(/clear/i)).not.toBeInTheDocument();
+  });
+
+  it("repairs a failed first-party Tasks source by opening Tasks, as a button-styled link", () => {
+    show(
+      glance({
+        sources: [{ workspace: "tasks", coverage: "failed", checkedAt: null }],
+      }),
+    );
+    const coverage = screen.getByRole("region", { name: "Coverage" });
+    const open = within(coverage).getByRole("link", { name: "Open Tasks" });
+    expect(open).toHaveAttribute("href", "/tasks");
+    expect(open).toHaveAttribute("data-slot", "button");
+    expect(within(coverage).queryByText(/Reconnect Tasks/)).not.toBeInTheDocument();
   });
 
   it("hides the handled section when nothing was handled", () => {

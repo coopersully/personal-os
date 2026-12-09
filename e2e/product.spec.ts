@@ -442,6 +442,23 @@ test("Reviews and agent controls separate decisions from configuration", async (
   ).toBeVisible();
 });
 
+/** Whole minutes left in the person's planning day, from the glance's own time zone. */
+async function planningMinutesLeft(page: Page): Promise<number> {
+  const response = await page.request.get("/v1/today/glance");
+  if (!response.ok()) throw new Error(`/v1/today/glance returned ${response.status()}.`);
+  const { glance } = (await response.json()) as { glance: { timeZone: string } };
+  const timeZone = glance.timeZone;
+  const parts = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    hourCycle: "h23",
+    minute: "2-digit",
+    timeZone,
+  }).formatToParts(new Date());
+  const part = (type: "hour" | "minute") =>
+    Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
+  return 24 * 60 - (part("hour") * 60 + part("minute"));
+}
+
 test("a person and an agent share one reminder and calendar surface", async ({
   page,
 }, testInfo) => {
@@ -527,6 +544,15 @@ test("a person and an agent share one reminder and calendar surface", async ({
   await expect(page.getByText(reminderTitle)).toBeVisible();
 
   await returnToApp();
+  // The event below must start later in the same planning day to be Today's next event. Near
+  // midnight in the planning time zone, wait for the new day instead of racing the boundary.
+  const minutesLeft = await planningMinutesLeft(page);
+  if (minutesLeft < 10) {
+    test.setTimeout(testInfo.timeout + (minutesLeft + 2) * 60_000);
+    await page.waitForTimeout((minutesLeft + 1) * 60_000);
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Today briefing" })).toBeVisible();
+  }
   const planningDate = await page.locator("h1 time").getAttribute("datetime");
   if (!planningDate) throw new Error("Today heading did not expose its planning date.");
   await openWorkspace("Calendar");

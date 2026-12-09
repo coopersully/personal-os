@@ -4,7 +4,6 @@ const materialQueryKeys = [
   "activity",
   "agenda",
   "calendars",
-  "daily-brief",
   "events",
   "reminders",
   "tasks",

@@ -7,8 +7,8 @@
 ## Scope
 
 Web Today reads only the glance and shows the same briefing as iPhone: verdict, needs you (up to 5,
-completable in place), checklist (up to 3), next event with leave-by, handled count and per-source
-coverage. Reasons and yes/no decision rows appear only when an agent is connected. The schedule
+completable in place), checklist (up to 3), next event with leave-by and the money line under
+Coming up, handled count and per-source coverage. Reasons and yes/no decision rows appear only when an agent is connected. The schedule
 timeline, all-day strip, weather popover and card dashboard are deleted.
 
 ## Acceptance
@@ -18,6 +18,10 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   text.
 - An unconnected calendar never reads as an empty schedule.
 - No timeline renders.
+- A completion control stays focusable while pending (aria-disabled), and focus moves to the next
+  row's control, the section heading or the verdict when the completed row leaves.
+- Reminder writes carry `expectedUpdatedAt`; Undo guards on the version the write returned.
+- Late task or reminder results for a replaced account are dropped, including Undo.
 
 ## Verification
 
@@ -30,7 +34,6 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
 
 ## Follow-ups
 
-- The money line is not shown on web yet.
 - The ritual card is not on web Today; it arrives with #509.
 - Web setup and the morning briefing setting.
 - Handled for you is a count only.

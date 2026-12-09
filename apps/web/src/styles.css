@@ -1141,84 +1141,6 @@ p {
   font-size: 0.6875rem;
   font-weight: 500;
 }
-.weather-location-popover {
-  gap: 0;
-  overflow: hidden;
-  padding: 0;
-  width: min(20rem, calc(100vw - 1.5rem));
-}
-.weather-location-popover__header {
-  background: var(--surface-muted);
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-  padding: 0.875rem 1rem 1rem;
-}
-.weather-location-popover__heading {
-  align-items: center;
-  color: var(--muted-foreground);
-  display: flex;
-  font-size: 0.6875rem;
-  justify-content: space-between;
-}
-.weather-location-popover__heading span {
-  align-items: center;
-  display: inline-flex;
-  gap: 0.3125rem;
-}
-.weather-location-popover__heading svg {
-  height: 0.875rem;
-  width: 0.875rem;
-}
-.weather-location-popover__header strong {
-  font-size: 1rem;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-}
-.weather-location-popover__coordinates {
-  color: var(--muted-foreground);
-  font-family: var(--app-font-mono);
-  font-size: 0.6875rem;
-}
-.weather-location-popover__map {
-  background: var(--popover);
-  height: 9rem;
-  margin: 0.5rem;
-  overflow: hidden;
-  position: relative;
-  border-radius: var(--radius-lg);
-}
-.weather-location-popover__map iframe {
-  border: 0;
-  height: 100%;
-  pointer-events: none;
-  width: 100%;
-}
-.weather-location-popover__map a {
-  align-items: center;
-  display: inline-flex;
-  inset: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  gap: 0.375rem;
-  position: absolute;
-  justify-content: flex-end;
-  padding: 0.625rem;
-}
-.weather-location-popover__map a span {
-  align-items: center;
-  background: var(--popover);
-  border-radius: var(--radius-lg);
-  color: var(--foreground);
-  display: inline-flex;
-  gap: 0.375rem;
-  padding: 0.375rem 0.5rem;
-}
-.weather-location-popover__map a span svg {
-  height: 0.875rem;
-  width: 0.875rem;
-}
 .workspace-app-bar__title {
   color: var(--foreground);
   font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
@@ -1552,11 +1474,6 @@ p {
   color: inherit;
   text-decoration: none;
 }
-.today-briefing__record:hover,
-.today-briefing__record:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
 [data-done="true"] .today-briefing__record {
   color: var(--muted-foreground);
   text-decoration: line-through;
@@ -1595,10 +1512,7 @@ p {
   min-width: 5rem;
 }
 .today-briefing__repair {
-  color: var(--foreground);
   margin-inline-start: auto;
-  text-decoration: underline;
-  text-underline-offset: 4px;
 }
 .occasion-card {
   background: color-mix(in srgb, var(--occasion-color) 14%, var(--surface-raised));
@@ -1676,119 +1590,6 @@ p {
 .quote-card cite {
   font-style: italic;
 }
-.today-timeline {
-  margin-top: 0.75rem;
-  position: relative;
-}
-.today-timeline__axis {
-  bottom: 0;
-  left: 0;
-  position: absolute;
-  right: 0;
-  top: 0;
-}
-.today-timeline__line {
-  background: var(--surface-strong);
-  bottom: 0;
-  left: calc(2.5rem - 0.5px);
-  position: absolute;
-  top: 0;
-  width: 1px;
-}
-.today-timeline__tick {
-  align-items: center;
-  color: var(--muted);
-  display: grid;
-  font-family: var(--app-font-mono);
-  font-size: 0.625rem;
-  grid-template-columns: 2.125rem 0.75rem;
-  left: 0;
-  line-height: 1;
-  position: absolute;
-  transform: translateY(-50%);
-}
-.today-timeline__tick i,
-.today-timeline__minor-tick,
-.today-timeline__end-cap {
-  background: var(--surface-strong);
-  border-radius: 50%;
-  height: 0.25rem;
-  width: 0.25rem;
-}
-.today-timeline__tick i {
-  justify-self: center;
-}
-.today-timeline__minor-tick {
-  height: 0.125rem;
-  left: calc(2.5rem - 0.0625rem);
-  position: absolute;
-  transform: translateY(-50%);
-  width: 0.125rem;
-}
-.today-timeline__minor-tick[data-half-hour="true"] {
-  height: 0.1875rem;
-  left: calc(2.5rem - 0.09375rem);
-  width: 0.1875rem;
-}
-.today-timeline__end-cap {
-  bottom: -0.125rem;
-  left: calc(2.5rem - 0.125rem);
-  position: absolute;
-}
-.today-timeline__track {
-  bottom: 0;
-  left: 3rem;
-  position: absolute;
-  right: 0;
-  top: 0;
-}
-.calendar-now-line.today-timeline__now {
-  grid-template-columns: 3rem 1fr;
-  left: -0.5rem;
-  right: 0;
-}
-.calendar-now-line.today-timeline__now > span {
-  font-size: 0.5rem;
-  font-weight: 650;
-  min-height: 1rem;
-  padding: 2px 3px;
-  white-space: nowrap;
-  width: 3rem;
-}
-.today-timeline__grid {
-  bottom: 0;
-  left: 0;
-  pointer-events: none;
-  position: absolute;
-  right: 0;
-  top: 0;
-}
-.today-timeline__grid i {
-  --today-grid-rule: color-mix(in srgb, var(--line) 42%, transparent);
-
-  /* theme-contract-allow-start: functional-calendar-grid */
-  background-image: radial-gradient(
-    circle at 1px 0.5px,
-    var(--today-grid-rule) 0 1px,
-    transparent 1.25px
-  );
-  /* theme-contract-allow-end: functional-calendar-grid */
-  background-repeat: repeat-x;
-  background-size: 9px 1px;
-  height: 1px;
-  left: 0;
-  position: absolute;
-  right: 0;
-  transform: translateY(-0.5px);
-}
-.today-timeline__grid i[data-half-hour="true"] {
-  --today-grid-rule: color-mix(in srgb, var(--line) 72%, transparent);
-
-  background-size: 5px 1px;
-}
-.today-timeline__grid i[data-major="true"] {
-  background: var(--line);
-}
 .today-timeline__event {
   cursor: pointer;
   position: absolute;
@@ -1841,19 +1642,6 @@ p {
 .today-timeline__event[data-density="short"] [data-slot="event-card-description"] {
   font-size: 0.6875rem;
   line-height: 1.2;
-}
-.today-timeline__task {
-  background: var(--surface-strong);
-  color: var(--foreground);
-}
-.today-timeline__task:hover,
-.today-timeline__task:focus-within {
-  background: color-mix(in srgb, var(--surface-strong) 78%, var(--status-info-surface));
-}
-.today-timeline__task [data-slot="event-card-title"] > svg {
-  flex: 0 0 auto;
-  height: 0.875rem;
-  width: 0.875rem;
 }
 .timeline {
   min-height: 500px;

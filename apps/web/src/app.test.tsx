@@ -103,15 +103,6 @@ describe("todayTimelineDensity", () => {
   });
 });
 
-const capacity = {
-  availableMinutes: 240,
-  busyMinutes: 0,
-  flexibleTaskMinutes: 30,
-  overcommitted: false,
-  scheduledTaskMinutes: 0,
-  workdayEndsAt: "2026-07-13T17:00:00.000Z",
-  workdayStartsAt: "2026-07-13T09:00:00.000Z",
-};
 const id = "11111111-1111-4111-8111-111111111111";
 const secondId = "22222222-2222-4222-8222-222222222222";
 const thirdId = "33333333-3333-4333-8333-333333333333";
@@ -472,7 +463,6 @@ const mocks = vi.hoisted(() => ({
   deleteMotive: vi.fn(),
   deleteMailDraft: vi.fn(),
   disconnectTexting: vi.fn(),
-  getDailyBrief: vi.fn(),
   getTodayGlance: vi.fn(),
   getCalendarStatus: vi.fn(),
   getAgentConnectionGuide: vi.fn(),
@@ -527,6 +517,7 @@ const mocks = vi.hoisted(() => ({
   getFinancialProfile: vi.fn(),
   updateFinancialProfile: vi.fn(),
   getFinanceSnapshot: vi.fn(),
+  getFinanceSpending: vi.fn(),
   getFinanceBudget: vi.fn(),
   getCanonicalFinanceBudgetStatus: vi.fn(),
   getFinanceInbox: vi.fn(),
@@ -785,6 +776,7 @@ function defaults() {
   mocks.getManagedMailHostSetup.mockResolvedValue({ schedules: [], bootstrap: "" });
   mocks.getFinanceConversationUnread.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringOccurrences.mockRejectedValue(unavailableCapability);
+  mocks.getFinanceSpending.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringItems.mockRejectedValue(unavailableCapability);
   mocks.listFinanceMerchants.mockRejectedValue(unavailableCapability);
   mocks.getNotificationStatus.mockRejectedValue(unavailableCapability);
@@ -864,39 +856,6 @@ function defaults() {
     agentConnected: false,
     timeZone: "UTC",
     generatedAt: now,
-  });
-  mocks.getDailyBrief.mockResolvedValue({
-    allDay: [allDayEvent],
-    anytime: [
-      {
-        ...reminder,
-        dueAt: null,
-        id: "88888888-8888-4888-8888-888888888888",
-        title: "Anytime reminder",
-      },
-    ],
-    capacity,
-    generatedAt: now,
-    laterToday: [
-      { ...event, id: "99999999-9999-4999-8999-999999999999", title: "Later focus" },
-      event,
-    ],
-    next: event,
-    now: [
-      {
-        ...event,
-        endsAt: "2026-07-13T13:00:00.000Z",
-        id: "77777777-7777-4777-8777-777777777777",
-        startsAt: "2026-07-13T11:00:00.000Z",
-        title: "Live focus",
-      },
-    ],
-    overdue: [overdueReminder],
-    timeZone: "UTC",
-    tasks: [task],
-    completedTasks: [],
-    today: [reminder, completedReminder],
-    tomorrow: [],
   });
   mocks.getWeather.mockResolvedValue({
     alerts: [],
@@ -1754,6 +1713,11 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  mocks.getFinanceSpending.mockResolvedValue({
+    snapshot: { netCents: 4250, coverage: "complete" },
+    currency: { unsupported: [] },
+    source: { freshness: "current" },
+  });
   const proposedBudget = completeFinancePlan();
   mocks.getFinanceBudget.mockResolvedValue({
     ...financeEnvelope(proposedBudget),

@@ -1722,3 +1722,114 @@ it("reports an answer the server recorded as failed", async () => {
     ),
   );
 });
+
+// A single-category review decided on its transaction: durable outcomes per failure
+
+async function openReview() {
+  h.params = { id: "t-1" };
+  h.api.getFinanceReviewQueue.mockResolvedValue([reviewCase(transaction)]);
+  mount(<FinanceTransactionScreen />);
+  await screen.findByRole("button", { name: "Approve category" });
+}
+
+const reimbursementGuard =
+  "This transaction has reimbursement evidence. Cancel or adjust the reimbursement before replacing its categorization or breakdown.";
+it.each([
+  ["403", rejection(403), "You no longer have permission to change finances. Nothing was changed."],
+  [
+    "a 409 revision conflict",
+    new ApiClientError({
+      code: "conflict",
+      message: "The transaction changed after the proposal was prepared.",
+      status: 409,
+      details: { currentUpdatedAt: "2026-11-12T08:00:00.000Z" },
+    }),
+    "This transaction changed since it was shown. Nothing was changed; showing the latest version.",
+  ],
+  [
+    "a 409 reimbursement guard",
+    new ApiClientError({ code: "conflict", message: reimbursementGuard, status: 409 }),
+    `Couldn’t save the category. Nothing was changed. ${reimbursementGuard}`,
+  ],
+  [
+    "404",
+    rejection(404),
+    "This review was already resolved or is no longer open. Nothing was changed.",
+  ],
+  ["422", rejection(422), "Couldn’t save the category. Nothing was changed. no"],
+])("reports a review decision refused with %s by what it proves", async (_, error, message) => {
+  h.api.resolveFinanceReview.mockRejectedValue(error);
+  await openReview();
+  const reads = h.api.getFinanceTransaction.mock.calls.length;
+  press("Approve category");
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith(message, { id: "feedback" }));
+  expect(h.success).not.toHaveBeenCalled();
+  // The durable record is read again, so the next decision is made against it.
+  await waitFor(() => expect(h.api.getFinanceTransaction.mock.calls.length).toBeGreaterThan(reads));
+  expect(h.api.resolveFinanceReview).toHaveBeenCalledWith(
+    "case-1",
+    expect.objectContaining({
+      action: "approve",
+      expectedTransactionUpdatedAt: transaction.updatedAt,
+    }),
+  );
+});
+
+it("sends one review decision for a double tap", async () => {
+  let release: (value: unknown) => void = () => undefined;
+  h.api.resolveFinanceReview.mockReturnValue(new Promise((resolve) => (release = resolve)));
+  await openReview();
+  press("Approve category");
+  press("Approve category");
+  await act(async () => release({ applied: true, threshold: 1, transaction }));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Category updated", { id: "feedback" }),
+  );
+  expect(h.api.resolveFinanceReview).toHaveBeenCalledTimes(1);
+});
+
+it("holds an unconfirmed review decision until the transaction is read again", async () => {
+  h.api.resolveFinanceReview.mockRejectedValue(new Error("offline"));
+  await openReview();
+  let reread: (value: unknown) => void = () => undefined;
+  h.api.getFinanceTransaction.mockReturnValue(new Promise((resolve) => (reread = resolve)));
+  let rereadQueue: (value: unknown) => void = () => undefined;
+  h.api.getFinanceReviewQueue.mockReturnValue(new Promise((resolve) => (rereadQueue = resolve)));
+  press("Approve category");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t confirm the category. Refreshing the transaction before you try again.",
+      { id: "feedback" },
+    ),
+  );
+  // While the outcome is unknown the decision is locked, so a second tap sends nothing.
+  expect(button("Approve category").disabled).toBe(true);
+  press("Approve category");
+  expect(h.api.resolveFinanceReview).toHaveBeenCalledTimes(1);
+  // The reread shows the decision landed: the review is gone and nothing more is offered.
+  await act(async () => {
+    rereadQueue([]);
+    reread({ data: { ...transaction, needsReview: false } });
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Approve category" })).toBeNull(),
+  );
+  expect(h.api.resolveFinanceReview).toHaveBeenCalledTimes(1);
+  expect(h.success).not.toHaveBeenCalled();
+});
+
+it("says access ended when an action review approval is refused for permission", async () => {
+  h.api.approveFinanceActionReview.mockRejectedValue(rejection(403));
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText("Move Corner market to Groceries");
+  press("Approve Categorization");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "You no longer have permission to change finances. Nothing was changed.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  // The card is not held: the refusal is definitive and the list is read again.
+  expect(button("Approve Categorization").disabled).toBe(false);
+});

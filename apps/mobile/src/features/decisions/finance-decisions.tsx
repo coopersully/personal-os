@@ -3,16 +3,12 @@ import {
   applyFinanceDecision,
   applyMailDecision,
   applyScheduleDecision,
-  type FinanceDecision,
+  composeWorkspaceDecisions,
   type FinanceDecisionReply,
   readFinanceDecisions,
+  type WorkspaceDecision,
 } from "@personal-os/api-client/decisions";
-import type {
-  MailRule,
-  ManagedMailDecision,
-  ScheduleProposal,
-  WorkspaceDecisionRef,
-} from "@personal-os/domain";
+import type { ManagedMailDecision, WorkspaceDecisionRef } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Animated, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
@@ -31,19 +27,14 @@ import { InboxReview } from "./inbox-review";
 import { refId, useMailQueue } from "./mail-queue";
 import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
 import { RuleEvidence } from "./mail-rule";
+import { decisionSourceFailure, sourceSettled } from "./source-feedback";
 
 export {
   answerFinanceDecisionReply,
   type FinanceDecisionReply,
 } from "@personal-os/api-client/decisions";
 
-type Decision = WorkspaceDecisionRef &
-  (
-    | { workspace: "mail"; managed: ManagedMailDecision }
-    | { workspace: "mail"; rule: MailRule }
-    | { workspace: "finances"; review: FinanceDecision }
-    | { workspace: "tasks" | "calendar"; schedule: ScheduleProposal }
-  );
+type Decision = WorkspaceDecision;
 export type DecisionContext = { key: string; label: string; color: string; count: number };
 type Props = {
   onEmptyChange?: (empty: boolean) => void;
@@ -110,13 +101,7 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "finances"],
     queryFn: () => readFinanceDecisions(api),
   });
-  const {
-    mail,
-    managed,
-    deferrals,
-    deferred,
-    rows: mailRows,
-  } = useMailQueue({ api, owner }, show("mail"));
+  const { mail, managed, deferrals } = useMailQueue({ api, owner }, show("mail"));
   const [legacyHost, setLegacyHost] = useState(false);
   const missingRoute =
     managed.error instanceof ApiClientError &&
@@ -146,6 +131,31 @@ function DecisionQueue({
     queryKey: ["decisions", owner, "tasks"],
     queryFn: () => api.listScheduleProposals("tasks"),
   });
+  const sources = [
+    ...(show("calendar") ? [{ workspace: "calendar" as const, query: calendar }] : []),
+    ...(show("tasks") ? [{ workspace: "tasks" as const, query: tasks }] : []),
+    ...(show("finances") ? [{ workspace: "finances" as const, query: finance }] : []),
+  ];
+  const sourceFailure = decisionSourceFailure(
+    sources.map(({ workspace, query }) => ({ workspace, ...query })),
+  );
+  const retrySources = useRef<() => void>(() => {});
+  retrySources.current = () => {
+    for (const { workspace, query } of sources)
+      if (sourceFailure.retryable.includes(workspace)) void query.refetch();
+  };
+  useEffect(() => {
+    if (!sourceFailure.signature) {
+      toast.dismiss(`decisions-sources-${owner}`);
+      return;
+    }
+    toast.error(sourceFailure.message, {
+      id: `decisions-sources-${owner}`,
+      ...(sourceFailure.retryable.length
+        ? { action: { label: "Retry", onClick: () => retrySources.current() } }
+        : {}),
+    });
+  }, [owner, sourceFailure.signature, sourceFailure.message, sourceFailure.retryable.length]);
   const [drafts] = useState(() => new Map<string, ReplyConfiguration>());
   const [replyPending, setReplyPending] = useState(false);
   const mailDeck = workspace === "mail" && !list;
@@ -156,7 +166,7 @@ function DecisionQueue({
   const [deferring, setDeferring] = useState(false);
   useEffect(() => {
     if (!owner || typeof BroadcastChannel !== "function") return;
-    const channel = new BroadcastChannel("nohmi.decisions");
+    const channel = new BroadcastChannel("personal-os.decisions");
     channel.onmessage = ({ data }) => {
       if (data === owner) {
         void client.invalidateQueries({ queryKey: ["decisions", owner] });
@@ -167,7 +177,7 @@ function DecisionQueue({
   }, [client, owner]);
   async function refresh() {
     if (typeof BroadcastChannel === "function") {
-      const c = new BroadcastChannel("nohmi.decisions");
+      const c = new BroadcastChannel("personal-os.decisions");
       c.postMessage(owner);
       c.close();
     }
@@ -179,25 +189,14 @@ function DecisionQueue({
       client.invalidateQueries({ queryKey: ["tasks"] }),
     ]);
   }
-  const rows: Decision[] = [
-    ...mailRows.filter((card) => "managed" in card),
-    ...(!show("finances") ? [] : (finance.data ?? [])).map((review) => ({
-      workspace: "finances" as const,
-      id: review.id,
-      revision: review.revision,
-      review,
-    })),
-    ...mailRows.filter((card) => "rule" in card),
-    ...[
-      ...(show("calendar") ? (calendar.data ?? []) : []),
-      ...(show("tasks") ? (tasks.data ?? []) : []),
-    ].map((schedule) => ({
-      workspace: schedule.workspace,
-      id: schedule.id,
-      revision: "1",
-      schedule,
-    })),
-  ].filter((card) => !deferred.has(refId(card)));
+  const rows: Decision[] = composeWorkspaceDecisions({
+    managed: show("mail") ? managed.data?.decisions : undefined,
+    finance: show("finances") ? finance.data : undefined,
+    rules: show("mail") ? mail.data : undefined,
+    calendar: show("calendar") ? calendar.data : undefined,
+    tasks: show("tasks") ? tasks.data : undefined,
+    deferred: deferrals.data?.deferred,
+  });
   const index = Math.max(
     0,
     rows.findIndex((row) => row.id === selected),
@@ -225,9 +224,9 @@ function DecisionQueue({
   const empty =
     !rows.length &&
     deferrals.isSuccess &&
-    (!show("finances") || finance.isSuccess) &&
-    (!show("tasks") || tasks.isSuccess) &&
-    (!show("calendar") || calendar.isSuccess) &&
+    (!show("finances") || sourceSettled(finance)) &&
+    (!show("tasks") || sourceSettled(tasks)) &&
+    (!show("calendar") || sourceSettled(calendar)) &&
     (!show("mail") || (mail.isSuccess && (managed.isSuccess || unavailable)));
   useEffect(() => {
     onEmptyChange?.(empty);
@@ -302,13 +301,6 @@ function DecisionQueue({
   }
   return (
     <ReadState query={{ ...deferrals, feedbackKey: `decisions-deferred-${owner}` }}>
-      {show("calendar") && <ReadState query={calendar}>{null}</ReadState>}
-      {show("tasks") && <ReadState query={tasks}>{null}</ReadState>}
-      {show("finances") && (
-        <ReadState query={{ ...finance, feedbackKey: `decisions-finance-${owner}` }}>
-          {null}
-        </ReadState>
-      )}
       {show("mail") && (
         <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
       )}

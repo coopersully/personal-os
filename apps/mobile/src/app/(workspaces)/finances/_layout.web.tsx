@@ -2,7 +2,7 @@ import {
   FinanceWorkspaceAccess,
   RendererLink,
   useRendererLocation,
-} from "@personal-os/web/expo-host";
+} from "@personal-os/web/renderer";
 import { Navigator, Slot } from "expo-router";
 import { useContext } from "react";
 import { View } from "react-native";
@@ -23,6 +23,8 @@ function FinanceContent() {
     "/finances/accounts",
     "/finances/spending",
     "/finances/plan",
+    // A linked transaction opens the full ledger at that transaction.
+    "/finances/transactions",
   ].includes(location.pathname);
   const params = new URLSearchParams(location.search);
   params.set("layout", "expanded");

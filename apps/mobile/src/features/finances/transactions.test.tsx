@@ -1175,6 +1175,52 @@ it("reports a definitive rejection as nothing changed", async () => {
   );
 });
 
+it("says access ended, records changed, or why when the whole categorization is refused", async () => {
+  h.api.applyFinanceCategorizations.mockRejectedValue(rejection(403));
+  await selectBoth();
+  await categorizeAs("Travel");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "You no longer have permission to change finances. Nothing was changed.",
+      { id: "feedback" },
+    ),
+  );
+  cleanup();
+  vi.clearAllMocks();
+  h.api.applyFinanceCategorizations.mockRejectedValue(
+    new ApiClientError({
+      code: "conflict",
+      message: "changed",
+      status: 409,
+      details: { currentUpdatedAt: "2026-11-12T08:00:00.000Z" },
+    }),
+  );
+  await selectBoth();
+  await categorizeAs("Travel");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Some of these transactions changed since they were shown. Nothing was changed; check the reloaded transactions.",
+      { id: "feedback" },
+    ),
+  );
+  cleanup();
+  vi.clearAllMocks();
+  // Another guard's conflict is not a changed revision: its reason is kept.
+  h.api.applyFinanceCategorizations.mockRejectedValue(
+    new ApiClientError({ code: "conflict", message: "Reimbursement evidence.", status: 409 }),
+  );
+  await selectBoth();
+  await categorizeAs("Travel");
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t categorize these transactions. Nothing was changed. Reimbursement evidence.",
+      { id: "feedback" },
+    ),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expectNoInlineResult();
+});
+
 it("does not offer selection while transactions are loading, failed or empty", async () => {
   h.api.listFinanceTransactions.mockReturnValue(new Promise(() => undefined));
   const loading = mount(<Transactions />);

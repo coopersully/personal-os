@@ -878,3 +878,48 @@ it("offers a retry when the accounts cannot be read at all", async () => {
   });
   expect(await screen.findByText("Import transactions")).toBeTruthy();
 });
+
+it("shows an import in the account's own currency", async () => {
+  h.api.listFinanceAccounts.mockResolvedValue({ accounts: [{ ...venmo, currencyCode: "EUR" }] });
+  await openImport(valid);
+  await choose();
+  // A currency other than US dollars is named by its code, never shown as a dollar amount.
+  expect(await screen.findByText(/^−EUR\s42\.50$/)).toBeTruthy();
+  expect(screen.getByText(/^\+EUR\s1,200\.00$/)).toBeTruthy();
+  expect(screen.queryByText(/^[−+]\$/)).toBeNull();
+});
+
+it("says access ended when the import is refused for permission, and renews the key", async () => {
+  await openImport(valid);
+  await choose();
+  await screen.findByText("venmo.csv");
+  h.api.importFinanceTransactions.mockRejectedValueOnce(rejection(403));
+  fireEvent.click(button("Import"));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "You no longer have permission to change finances. Nothing was changed.",
+      { id: "feedback" },
+    ),
+  );
+  h.api.importFinanceTransactions.mockResolvedValueOnce(completed({ imported: 3, skipped: 0 }));
+  fireEvent.click(button("Import"));
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Imported 3 transactions", { id: "feedback" }),
+  );
+  // A definitive refusal wrote nothing, so the next attempt is a new request.
+  const keys = h.api.importFinanceTransactions.mock.calls.map((call) => call[0].idempotencyKey);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
+it("sends one import for a double tap", async () => {
+  let release: (value: unknown) => void = () => undefined;
+  h.api.importFinanceTransactions.mockReturnValue(new Promise((resolve) => (release = resolve)));
+  await openImport(valid);
+  await choose();
+  await screen.findByText("venmo.csv");
+  fireEvent.click(button("Import"));
+  fireEvent.click(button("Import"));
+  await act(async () => release(completed({ imported: 3, skipped: 0 })));
+  await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
+  expect(h.api.importFinanceTransactions).toHaveBeenCalledTimes(1);
+});

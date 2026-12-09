@@ -810,6 +810,43 @@ Record the user's answer against its exact case. A classify or link resolution a
 }
 ```
 
+## answer_mail_learning
+
+Record the user's answer about a learned preference by its key: accept or decline a domain suggestion, remove a habit or accepted rule, or restore to undo an earlier answer. Record only what the user decided; never accept a suggestion on your own.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `answerMailLearning`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    },
+    "answer": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "decline",
+        "remove",
+        "restore"
+      ]
+    }
+  },
+  "required": [
+    "key",
+    "answer"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## answer_mail_question
 
 Answer a stewardship question from established evidence; uncertainty is not permission to invent an answer. Requires mail:write. Agents also require mail:execute and enabled review bypass.
@@ -3215,44 +3252,78 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "categoryId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
               },
-              "key": {
-                "type": "string",
-                "minLength": 1
-              },
               "kind": {
                 "type": "string",
                 "const": "spending"
+              },
+              "setAside": {
+                "description": "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+                "type": "boolean"
               }
             },
             "required": [
               "amount",
-              "categoryId",
               "key",
+              "categoryId",
               "kind"
             ]
           },
           {
             "type": "object",
             "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "accountId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "amount": {
-                "type": "number",
-                "minimum": 0
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3260,9 +3331,9 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
               }
             },
             "required": [
-              "accountId",
               "amount",
               "key",
+              "accountId",
               "kind"
             ]
           },
@@ -3273,15 +3344,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3290,8 +3376,8 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
             },
             "required": [
               "amount",
-              "goalId",
               "key",
+              "goalId",
               "kind"
             ]
           },
@@ -3302,15 +3388,30 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -3329,6 +3430,21 @@ Create and show a complete balanced proposal. Use explicit income, reserve draw,
               "amount": {
                 "type": "number",
                 "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
               },
               "key": {
                 "type": "string",
@@ -4356,6 +4472,11 @@ Save an editable draft in an owned sending account. This does not send mail. Req
           "name"
         ]
       }
+    },
+    "clientRequestId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
     }
   },
   "required": [
@@ -6540,7 +6661,7 @@ Read the exact qualified monthly Finance budget baseline or why qualification is
 
 ## get_finance_budget_pace
 
-Read budget pace for week, month, or year with actual spending and period boundaries. Requires finances:read.
+Read budget pace for week, month, or year with actual spending and period boundaries. A week starts on the owner's check-in day (financeCheckInDay in finance settings). Requires finances:read.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -6698,7 +6819,7 @@ Read an exact preview available to this authorization. The owner can approve it 
 
 ## get_finance_budget_status
 
-Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice.
+Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from earlier months under the owner's rollover settings; carried money is room on that line, not extra cash.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -7048,6 +7169,24 @@ Read the timestamped refresh receipt, pending work or exact recovery reason. A c
   "required": [
     "id"
   ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
+## get_finance_glance
+
+Read the one-line answer to "Am I okay?": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finance-attention.ts); typed API methods: `getFinanceGlance`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
 }
@@ -8003,6 +8142,23 @@ Read one memory record with its sources. Workspace and source read scopes remain
 }
 ```
 
+## get_mail_learning
+
+Read what Mail has learned about which senders need the user, from plain counts of replies, reply speed, stars, card answers, opened-then-archived and never-opened mail over 180 days. habits are single-sender habits in effect; suggestions are domain-wide rules waiting for the user's yes or no; rules are domain rules the user accepted. Learning never sends mail or changes the provider.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailLearning`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_mail_maintenance_run
 
 Read one durable maintenance run and its actual terminal or pending state. Requires mail:read.
@@ -8082,6 +8238,23 @@ Read an owned stewardship question and the evidence needed to answer it. Require
 }
 ```
 
+## get_mail_recap
+
+Read today's handled-for-you recap: receipts and newsletters the plain rules filed and conversations an agent archived, snoozed or drafted since local midnight, with counts. Each item's kind and id undo it with undo_mail_recap_item.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailRecap`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_mail_review
 
 Read an immutable maintenance review and its evidence. Requires mail:read.
@@ -8104,6 +8277,40 @@ Read an immutable maintenance review and its evidence. Requires mail:read.
   "required": [
     "reviewId"
   ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_mail_rule_summary
+
+Read the counts behind the inbox status line, all from plain rules with no model: conversations that need a reply, conversations waiting on someone else, and receipts or newsletters filed since local midnight.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailRuleSummary`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## get_mail_sender_screening
+
+Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `getMailSenderScreening`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -8640,6 +8847,37 @@ Persist the current server-issued prompt for an existing schedule with its origi
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false
+}
+```
+
+## keep_mail_in_inbox
+
+Keep a conversation the plain rules filed in the sorted inbox (kept: true), or let the rules file it again (kept: false). Only nohmi's local view changes; provider mail is untouched. Use only when the user asks.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `keepMailInInbox`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "kept": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "kept"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
 
@@ -9605,6 +9843,14 @@ List or search cached conversations across connected accounts. Preserve each con
       "minLength": 1,
       "maxLength": 200
     },
+    "rules": {
+      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+      "type": "string",
+      "enum": [
+        "sorted",
+        "filed"
+      ]
+    },
     "unread": {
       "type": "boolean"
     }
@@ -9763,6 +10009,23 @@ List a bounded page of the user's reminders. Pass a returned nextCursor as curso
       "maxLength": 200
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## list_screened_mail_senders
+
+List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox; their mail is not deleted.
+
+- Domain: mail; stage: inspect; policy: read_only.
+- Grants (all): mail:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `listScreenedMailSenders`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
 ```
@@ -11829,6 +12092,7 @@ Preview one exact Calendar candidate from caller-supplied commitment evidence. T
                   "enum": [
                     "google",
                     "icloud",
+                    "imap",
                     "local",
                     "paypal",
                     "plaid",
@@ -14179,6 +14443,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14314,6 +14579,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14442,6 +14708,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14606,6 +14873,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -14741,6 +15009,7 @@ Create, evidence-match a ledger credit to, or cancel a reimbursement. This can c
                     "enum": [
                       "google",
                       "icloud",
+                      "imap",
                       "local",
                       "paypal",
                       "plaid",
@@ -16278,44 +16547,78 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "categoryId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
               },
-              "key": {
-                "type": "string",
-                "minLength": 1
-              },
               "kind": {
                 "type": "string",
                 "const": "spending"
+              },
+              "setAside": {
+                "description": "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+                "type": "boolean"
               }
             },
             "required": [
               "amount",
-              "categoryId",
               "key",
+              "categoryId",
               "kind"
             ]
           },
           {
             "type": "object",
             "properties": {
+              "amount": {
+                "type": "number",
+                "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "accountId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "amount": {
-                "type": "number",
-                "minimum": 0
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16323,9 +16626,9 @@ Create a balanced successor budget version after priorities or evidence change. 
               }
             },
             "required": [
-              "accountId",
               "amount",
               "key",
+              "accountId",
               "kind"
             ]
           },
@@ -16336,15 +16639,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16353,8 +16671,8 @@ Create a balanced successor budget version after priorities or evidence change. 
             },
             "required": [
               "amount",
-              "goalId",
               "key",
+              "goalId",
               "kind"
             ]
           },
@@ -16365,15 +16683,30 @@ Create a balanced successor budget version after priorities or evidence change. 
                 "type": "number",
                 "minimum": 0
               },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
               "goalId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "description": "nohmi object identifier"
-              },
-              "key": {
-                "type": "string",
-                "minLength": 1
               },
               "kind": {
                 "type": "string",
@@ -16392,6 +16725,21 @@ Create a balanced successor budget version after priorities or evidence change. 
               "amount": {
                 "type": "number",
                 "minimum": 0
+              },
+              "description": {
+                "description": "Why the line is this amount, in plain words the person will read.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "group": {
+                "description": "fixed for bills, flexible for everyday spending, saving for goals and set-asides.",
+                "type": "string",
+                "enum": [
+                  "fixed",
+                  "flexible",
+                  "saving"
+                ]
               },
               "key": {
                 "type": "string",
@@ -18165,6 +18513,47 @@ Save this week's dated check-in once. Goals are measured as of the observation d
 }
 ```
 
+## screen_mail_sender
+
+Answer the new-sender card for an address: allowed lets them into the inbox, blocked hides them from the sorted inbox without deleting mail, null clears the answer. Record only what the user decided.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `screenMailSender`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "address": {
+      "type": "string",
+      "maxLength": 320,
+      "pattern": "^[^@\\s]+@[^@\\s]+$"
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "allowed",
+            "blocked"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "address",
+    "decision"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## search_calendar
 
 Search owned calendar content and reviews. Follow returned pagination metadata; retain the same filters.
@@ -19615,6 +20004,7 @@ Submit complete structured coverage of a Finance maintenance candidate. Keep sup
                   "enum": [
                     "google",
                     "icloud",
+                    "imap",
                     "local",
                     "paypal",
                     "plaid",
@@ -19873,6 +20263,43 @@ Remove one linked destination block without deleting the source event.
     "expectedBlockUpdatedAt",
     "expectedUpdatedAt",
     "id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
+## undo_mail_recap_item
+
+Undo one recap item when the user asks: a filed conversation returns to the inbox, an archive is moved back at the provider, a snooze ends, an unsent draft is deleted. Repeating it changes nothing.
+
+- Domain: mail; stage: commit; policy: approve_each.
+- Grants (all): mail:write.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`.
+- [Adapter source](../../apps/mcp/src/tools/mail.ts); typed API methods: `undoMailRecapItem`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "filed",
+        "archived",
+        "snoozed",
+        "drafted"
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "kind"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }
@@ -20356,7 +20783,7 @@ Update an exact event using its current revisions under the owner's granted auth
 
 ## update_finance_account
 
-Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.
+Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion, or record what it is: its role (a confirmed role sets the matching kind; null returns it to nohmi's guess), the account a vault lives inside, a card's purpose category, and the person's notes. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write.
@@ -20443,6 +20870,63 @@ Correct an account's name, kind, institution, manual balance, ownership, or plan
         "individual",
         "joint",
         "unknown"
+      ]
+    },
+    "role": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "checking",
+            "savings",
+            "credit_card",
+            "retirement",
+            "investment",
+            "loan",
+            "vault",
+            "other"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "parentAccountId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "nohmi object identifier"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "purposeCategoryId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "description": "nohmi object identifier"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 2000
+        },
+        {
+          "type": "null"
+        }
       ]
     }
   },
@@ -20817,7 +21301,7 @@ Accept, pause, or cancel a recurring ledger obligation; nohmi returns its apply-
 
 ## update_finance_settings
 
-Patch only supplied finances preferences using the observed expectedRevision. Omitted fields are retained; null and empty selections retain their documented meanings. Agents require finances:write, finances:execute and enabled review bypass.
+Patch only supplied finances preferences using the observed expectedRevision. Omitted fields are retained; null and empty selections retain their documented meanings. The financeRollover* fields decide how each month closes (what carries over, where leftover goes, which lines give way to an overrun) and financeCheckInDay starts pace weeks; change them only on the owner's instruction. Agents require finances:write, finances:execute and enabled review bypass.
 
 - Domain: finances; stage: commit; policy: approved_rule.
 - Grants (all): finances:write, finances:execute.
@@ -20953,6 +21437,81 @@ Patch only supplied finances preferences using the observed expectedRevision. Om
             {
               "type": "null"
             }
+          ]
+        },
+        "financeGlanceCategoryIds": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "financeRolloverFlexible": {
+          "type": "string",
+          "enum": [
+            "reset",
+            "carry_over"
+          ]
+        },
+        "financeRolloverGoals": {
+          "type": "string",
+          "enum": [
+            "reset",
+            "carry_over"
+          ]
+        },
+        "financeRolloverSetAsides": {
+          "type": "string",
+          "enum": [
+            "reset",
+            "carry_over"
+          ]
+        },
+        "financeRolloverLeftover": {
+          "type": "string",
+          "enum": [
+            "savings",
+            "goal"
+          ]
+        },
+        "financeRolloverLeftoverGoalId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "financeRolloverOverrun": {
+          "type": "string",
+          "enum": [
+            "lowest_priority_first",
+            "protect_goals"
+          ]
+        },
+        "financeCheckInDay": {
+          "type": "string",
+          "enum": [
+            "sunday",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday"
           ]
         }
       },

@@ -1,6 +1,9 @@
 import { rm } from "node:fs/promises";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { describe, expect, it } from "vitest";
 import { createFinanceReimbursementService } from "./finance-reimbursement-service.js";
@@ -103,6 +106,7 @@ describe.sequential("Populated reimbursement relationship generation migration",
       });
       await migrateDatabase(database.db, migrationsFolder);
       expect((await read(f.credit)).reimbursement_relationship_revision).toBe("1");
+      await migrateDatabase(database.db, currentMigrations());
       const principal: Principal = {
         userId: f.owner,
         actorId: f.owner,

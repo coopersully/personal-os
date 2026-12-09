@@ -167,3 +167,62 @@ test("Expo Mail reads a deep-linked conversation and saves a reply for review", 
     expect((await page.request.delete(`/v1/mail/drafts/${draft.id}`)).ok()).toBe(true);
   }
 });
+
+test("Expo Calendar week grid pages by keyboard, opens an event and moves it with Undo", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "The week grid is the desktop layout.");
+  test.setTimeout(180_000);
+  await login(page, "demo-full");
+  await page.goto("/calendar?view=week&follow=0", { waitUntil: "domcontentloaded" });
+  const grid = page.locator("[data-calendar-grid]");
+  const toolbar = grid.getByRole("toolbar", { name: "Calendar week navigation" });
+  await expect(toolbar).toBeVisible({ timeout: 30_000 });
+  const title = await toolbar.getByRole("heading").textContent();
+  // Tonight's Personal (nohmi) event: no linked blocks, so the move touches no other calendar,
+  // and no overlap, so it is never behind a "+N" chip.
+  const focus = grid.getByRole("button", { name: /^Read and plan tomorrow, / });
+  await expect(focus).toBeVisible();
+
+  // Page keys: next week, then back to today, through the address.
+  await grid.getByRole("button", { name: "Week", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page).toHaveURL(/\/calendar\?view=week&date=\d{4}-\d{2}-\d{2}&follow=0$/);
+  await expect(toolbar.getByRole("heading")).not.toHaveText(title ?? "");
+  await page.keyboard.press("t");
+  await expect(page).toHaveURL(/\/calendar\?view=week$/);
+  await expect(toolbar.getByRole("heading")).toHaveText(title ?? "");
+  await page.reload();
+  await expect(focus).toBeVisible({ timeout: 30_000 });
+
+  // An event opens in place and closes back to the same week.
+  await focus.click();
+  await expect(page).toHaveURL(/[?&]event=/);
+  await page.getByRole("button", { name: "Close event" }).click();
+  await expect(page).toHaveURL(/\/calendar\?view=week$/);
+
+  // Alt+ArrowDown moves it fifteen minutes through one Sonner toast with Undo. sonner-native
+  // announces its toasts in a polite live region outside the workspace; the grid itself never
+  // shows an action result.
+  const toasts = page.locator('[aria-live="polite"]:not(:has([data-calendar-grid]))');
+  const actionCopy = /Moving event|Event moved|moved back|Couldn’t confirm|changed elsewhere/;
+  const before = await focus.getAttribute("aria-label");
+  const moved = page.waitForResponse(
+    (r) => /\/v1\/events\/[^/]+$/.test(r.url()) && r.request().method() === "PATCH",
+  );
+  await focus.focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  expect((await moved).ok()).toBe(true);
+  await expect(toasts.getByText("Event moved", { exact: true })).toHaveCount(1);
+  await expect(grid.getByText(actionCopy)).toHaveCount(0);
+  await expect(focus).not.toHaveAttribute("aria-label", before ?? "");
+  const undone = page.waitForResponse(
+    (r) => /\/v1\/events\/[^/]+$/.test(r.url()) && r.request().method() === "PATCH",
+  );
+  // sonner-native draws its action as a focusable view without a button role.
+  await toasts.getByText("Undo", { exact: true }).click();
+  expect((await undone).ok()).toBe(true);
+  await expect(toasts.getByText("Event moved back", { exact: true })).toBeVisible();
+  await expect(grid.getByText(actionCopy)).toHaveCount(0);
+  await expect(focus).toHaveAttribute("aria-label", before ?? "");
+});

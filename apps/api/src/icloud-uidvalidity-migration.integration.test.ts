@@ -157,17 +157,19 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
         userId: user.id,
       })
       .returning();
-    const [draft] = await database.db
-      .insert(mailDrafts)
-      .values({
+    // Raw SQL: this archived schema predates later mail_drafts columns.
+    const draftResult = await database.pool.query<{ id: string }>(
+      `INSERT INTO mail_drafts (user_id, account_id, thread_id, subject, body, to_addresses)
+       VALUES ($1, $2, $3, 'Historical source draft', 'Keep this historical draft record', $4::jsonb)
+       RETURNING id`,
+      [
+        user.id,
         accountId,
-        body: "Keep this historical draft record",
-        subject: "Historical source draft",
-        threadId: thread.id,
-        to: [{ address: "sender@example.com", name: null }],
-        userId: user.id,
-      })
-      .returning();
+        thread.id,
+        JSON.stringify([{ address: "sender@example.com", name: null }]),
+      ],
+    );
+    const draft = draftResult.rows[0];
     const attentionResult = await database.pool.query<{ id: string }>(
       `INSERT INTO attention_items (
          user_id, domain, kind, importance, title, summary, source,
@@ -253,7 +255,7 @@ describe.sequential("iCloud UIDVALIDITY identity migration", () => {
       .from(mailSnoozes)
       .where(eq(mailSnoozes.id, snooze.id));
     const [preservedDraft] = await database.db
-      .select()
+      .select({ threadId: mailDrafts.threadId })
       .from(mailDrafts)
       .where(eq(mailDrafts.id, draft.id));
     const [preservedAttention] = await database.db

@@ -23,7 +23,10 @@ import {
   workspaceMaintenanceRuns,
   workspaceMaintenanceSteps,
 } from "@personal-os/database";
-import { historicalMigrations } from "@personal-os/database/historical-migrations.fixture";
+import {
+  currentMigrations,
+  historicalMigrations,
+} from "@personal-os/database/historical-migrations.fixture";
 import type {
   FinanceBudgetEvaluationCheckpoint,
   FinanceCategorizationProposal,
@@ -187,6 +190,7 @@ describe.sequential("Finance maintenance service", () => {
       .start();
     database = createDatabaseClient(container.getConnectionUri());
     await migrateDatabase(database.db, historicalMigrations());
+    await migrateDatabase(database.db, currentMigrations());
     const [user] = await database.db
       .insert(users)
       .values({

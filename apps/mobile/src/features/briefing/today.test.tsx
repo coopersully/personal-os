@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { defaultTodayComposition, resolveTodayDashboard } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TodayHome from "../../app/(workspaces)/index";
@@ -12,6 +12,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   data: {} as Record<string, unknown>,
   push: vi.fn(),
+  focus: (() => undefined) as () => undefined | (() => void),
   refresh: vi.fn(),
   location: vi.fn(),
   hero: vi.fn(),
@@ -47,7 +48,14 @@ vi.mock("react-native", async () => {
   };
 });
 vi.mock("react-native-svg", () => ({ default: "svg", Circle: "circle" }));
-vi.mock("expo-router", () => ({ router: { push: h.push }, Stack: { Screen: () => null } }));
+vi.mock("expo-router", () => ({
+  router: { push: h.push },
+  Stack: { Screen: () => null },
+  // Each call registers the screen's focus callback; tests run it to simulate returning.
+  useFocusEffect: (callback: () => undefined | (() => void)) => {
+    h.focus = callback;
+  },
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children, onScroll }: PropsWithChildren<{ onScroll?: (event: unknown) => void }>) => (
@@ -216,7 +224,9 @@ it("distinguishes pending, unavailable and cached data and hides empty activity"
   view.rerender(<TodayHome />);
   expect(screen.getByText("3 to-do · cached")).toBeVisible();
   expect(screen.getByText("0 payments · cached")).toBeVisible();
-  expect(screen.getByText("Refreshing…")).toBeVisible();
+  // Refresh progress is the Sonner toast's job; the status line keeps the source timestamp.
+  expect(screen.queryByText("Refreshing…")).toBeNull();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
   expect(screen.getByRole("button", { name: "Refresh Today" })).toBeDisabled();
   expect(screen.queryByText("Handled for you")).toBeNull();
 });
@@ -282,7 +292,7 @@ it("keeps undated reminders actionable and preserves read-only entity navigation
   fireEvent.click(screen.getByRole("button", { name: /Check the renewal/ }));
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/task-editor",
-    params: { id: "reminder", kind: "reminder", readOnly: "1" },
+    params: { id: "reminder", kind: "reminder", from: "today", readOnly: "1" },
   });
 });
 it("prioritizes the over-budget badge above high pacing", () => {
@@ -477,7 +487,8 @@ it("keeps cached events visible when refresh fails", () => {
   const view = render(<TodayHome />);
   expect(screen.getByText("Calendar is unavailable. Tap Refresh to try again.")).toBeVisible();
   expect(screen.getByText("Events unavailable")).toBeVisible();
-  expect(screen.getByText("Some data unavailable · showing available results")).toBeVisible();
+  expect(screen.queryByText("Some data unavailable · showing available results")).toBeNull();
+  expect(screen.getByText(/^Updated /)).toBeVisible();
   h.data = { ...data(), failed: true, events: { ...events, isError: true } };
   view.rerender(<TodayHome />);
   expect(screen.getByText("1 event left · cached")).toBeVisible();
@@ -674,4 +685,41 @@ it("distinguishes loading and unavailable spending from a zero total", () => {
   fireEvent.click(screen.getByRole("button", { name: "This week" }));
   expect(screen.getByText("Spending unavailable")).toBeVisible();
   expect(screen.queryByText("No category spending this week.")).toBeNull();
+});
+
+it("returns browser keyboard focus to the Today row that opened a task, or the row in its place", async () => {
+  const row = (id: string, title: string) => ({
+    kind: "task",
+    readOnly: false,
+    relevantAt: null,
+    record: { id, title, dueAt: null, priority: "medium", lifecycle: "open" },
+  });
+  h.data = {
+    ...data(),
+    tasks: query({ items: [row("first", "Pay rent"), row("second", "Book dentist")], total: 2 }),
+  };
+  const view = render(<TodayHome />);
+  fireEvent.click(screen.getByRole("button", { name: /Open task: Pay rent/ }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { id: "first", kind: "task", from: "today", readOnly: "0" },
+  });
+  (document.activeElement as HTMLElement | null)?.blur();
+  h.focus();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Open task: Pay rent/ }),
+    ),
+  );
+
+  // The completed task left Today, so focus lands on the row that took its place.
+  fireEvent.click(screen.getByRole("button", { name: /Open task: Pay rent/ }));
+  h.data = { ...data(), tasks: query({ items: [row("second", "Book dentist")], total: 1 }) };
+  view.rerender(<TodayHome />);
+  h.focus();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Open task: Book dentist/ }),
+    ),
+  );
 });

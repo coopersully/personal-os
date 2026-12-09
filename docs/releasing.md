@@ -38,6 +38,8 @@ The first rollout keeps automatic publication disabled until installed-app accep
 After enabling it, the normal operator action is simply merging an approved PR. Release notes,
 installers, signatures, checksums and the updater manifest are published together. Installed apps
 then discover the newer version on launch; Downloads and Settings show that same GitHub release.
+Generated notes explicitly compare against the highest previous public stable tag when one exists.
+The release notes and updater manifest omit lines that violate the product naming contract.
 
 ### Recovery and delivery guarantees
 

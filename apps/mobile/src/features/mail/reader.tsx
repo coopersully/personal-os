@@ -24,6 +24,7 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { mailChatDraft } from "../manager/conversation-draft";
 import { MailComposer } from "./composer";
+import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
   confirmMailRead,
   retryMailRead,
@@ -59,6 +60,11 @@ type ReaderProps = {
   sourceMessageId?: string;
   actions?: readonly RowAction[];
   compose?: boolean;
+  /**
+   * A reply held in the address, as the browser does: `open` opens the reply composer once the
+   * conversation and the person's own address are known, and closing it calls `set(false)`.
+   */
+  replying?: { open: boolean; set: (open: boolean) => void };
   inline?: boolean;
   sheet?: ReactNode;
   close: () => void;
@@ -80,6 +86,7 @@ function ConversationReader({
   sourceMessageId,
   actions,
   compose = false,
+  replying,
   inline = false,
   sheet,
   close,
@@ -104,6 +111,42 @@ function ConversationReader({
     if (thread.unread) onViewed(thread);
   }, [loaded, thread, onViewed]);
   const own = accounts.data?.find((account) => account.accountId === thread.accountId)?.email;
+  // A composer in this conversation is lost with it, so leaving the conversation asks it first.
+  const composerGuard = useRef<ComposerGuard | null>(null);
+  const writingHere = !!composing;
+  useEffect(() => {
+    if (!writingHere) return;
+    return guardConversationComposer((proceed) =>
+      composerGuard.current ? composerGuard.current(proceed) : proceed(),
+    );
+  }, [writingHere]);
+  // The address's reply opens once per request; closing it clears the address. When the address
+  // stops asking (browser Back), a reply it opened closes through the composer's own guard, so
+  // unsaved text is confirmed first. A forward or reply-all opened here is left alone.
+  const replyOpened = useRef(false);
+  const addressReply = useRef(false);
+  const replyRequested = !!replying?.open;
+  useEffect(() => {
+    if (!replyRequested) {
+      replyOpened.current = false;
+      if (addressReply.current) {
+        addressReply.current = false;
+        const close = () => setComposing(null);
+        if (composerGuard.current) composerGuard.current(close);
+        else close();
+      }
+      return;
+    }
+    if (replyOpened.current || !compose || !loaded?.length || !own) return;
+    replyOpened.current = true;
+    addressReply.current = true;
+    setComposing(replyStart(thread, loaded, own));
+  }, [replyRequested, compose, loaded, own, thread]);
+  const closeComposer = () => {
+    addressReply.current = false;
+    setComposing(null);
+    if (replying?.open) replying.set(false);
+  };
   // A reply needs the person's own address to tell their messages from the other party's, so
   // it waits for that; a forward needs only the loaded conversation.
   const groupReply =
@@ -149,7 +192,8 @@ function ConversationReader({
             id: "reply",
             label: "Reply",
             icon: "reply" as const,
-            onPress: () => setComposing(replyStart(thread, loaded, own)),
+            onPress: () =>
+              replying ? replying.set(true) : setComposing(replyStart(thread, loaded, own)),
           },
         ]
       : []),
@@ -436,7 +480,15 @@ function ConversationReader({
           </View>
         )}
       </View>
-      {composing && <MailComposer start={composing} close={() => setComposing(null)} />}
+      {composing && (
+        <MailComposer
+          start={composing}
+          close={closeComposer}
+          onGuard={(guard) => {
+            composerGuard.current = guard;
+          }}
+        />
+      )}
       {sheet}
     </SafeAreaView>
   );

@@ -264,7 +264,7 @@ export function MailSidebar({ onNavigate }: { onNavigate: () => void }) {
                 <SidebarMenuItem key={view}>
                   <SidebarMenuButton asChild isActive={params.get("managed") === view}>
                     <Link to={`/mail?managed=${view}`} onClick={onNavigate}>
-                      {title}
+                      {view === "setup" && hosts.isSuccess && !active ? "Add an agent" : title}
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -634,7 +634,7 @@ function MailInbox({ user }: { user: User }) {
   );
 }
 
-function MailDraftList({
+export function MailDraftList({
   drafts,
   openDraft,
   reconcile,
@@ -849,7 +849,7 @@ function MailSecondaryNavigation({
   );
 }
 
-function UnifiedMailDestinations({
+export function UnifiedMailDestinations({
   listScope,
   onNavigate,
   selectedAccountIds,
@@ -927,7 +927,7 @@ function UnifiedMailDestinations({
   );
 }
 /* v8 ignore stop */
-function ThreadRow({
+export function ThreadRow({
   active,
   density,
   select,
@@ -1015,6 +1015,9 @@ export function Reader({
   const [messagesAbove, setMessagesAbove] = useState(0);
   const previousMessageRef = useRef<HTMLElement | null>(null);
   const historyHeaderRef = useRef<HTMLElement | null>(null);
+  // The message the reader opened at stays at the top until the person moves the reader, so a
+  // later reflow (a larger text size, a taller header, late content) does not leave it behind.
+  const openedAtRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const article = articleRef.current;
     const viewport = article?.closest<HTMLElement>(".mail-reader");
@@ -1029,11 +1032,20 @@ export function Reader({
       previousMessageRef.current = above.at(-1) ?? null;
       setMessagesAbove(above.length);
     };
+    const align = (message: HTMLElement) => {
+      viewport.scrollTop +=
+        message.getBoundingClientRect().top - viewport.getBoundingClientRect().top - scrollOffset();
+    };
     const resize = () => {
       article.style.setProperty("--reader-height", `${viewport.clientHeight}px`);
       article.style.setProperty("--reader-history-height", `${scrollOffset()}px`);
       article.style.setProperty("--last-message-height", `${latest?.offsetHeight ?? 0}px`);
+      if (openedAtRef.current?.isConnected) align(openedAtRef.current);
       updateMessagesAbove();
+    };
+    // Only the person's own scrolling releases the opening position.
+    const release = () => {
+      openedAtRef.current = null;
     };
     resize();
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
@@ -1046,18 +1058,18 @@ export function Reader({
         [...article.querySelectorAll<HTMLElement>(".mail-reader__message")].find(
           (node) => node.id === "message-" + targetMessage,
         ) ?? latest;
-      if (selected)
-        viewport.scrollTop +=
-          selected.getBoundingClientRect().top -
-          viewport.getBoundingClientRect().top -
-          scrollOffset();
+      openedAtRef.current = selected ?? null;
+      if (selected) align(selected);
       initializedThread.current = selection;
     }
     updateMessagesAbove();
     viewport.addEventListener("scroll", updateMessagesAbove, { passive: true });
+    const releases = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const event of releases) viewport.addEventListener(event, release, { passive: true });
     return () => {
       observer?.disconnect();
       viewport.removeEventListener("scroll", updateMessagesAbove);
+      for (const event of releases) viewport.removeEventListener(event, release);
     };
   }, [thread.id, loadingMessages, latestMessageId, targetMessage]);
 

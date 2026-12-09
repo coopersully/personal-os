@@ -19,8 +19,9 @@ entry remains the application. Public page headers link home and to `/login`.
 | Path | Purpose |
 | --- | --- |
 | `/about/` | Product identity, mission, workspaces, operator |
+| `/manifesto/` | Why nohmi exists, in Cooper's voice, with sources |
 | `/docs/` | Getting started, connections, delegation, help |
-| `/docs/{today,mail,tasks,calendar,finances,agents}/` | Individual visual workspace and agent-permission walkthroughs |
+| `/docs/{today,mail,tasks,calendar,finances,agents}/` | Former per-workspace addresses; each redirects to its chapter of `/docs/` |
 | `/privacy/` | Collection, use, sharing, SMS consent, retention, rights requests |
 | `/terms/` | Service agreement, acceptable use, agents, SMS, limitations |
 | `/data-use/` | Plain-language data and agent-access explanation |
@@ -29,12 +30,12 @@ entry remains the application. Public page headers link home and to `/login`.
 
 Use the **actual deployed APP_BASE_URL** plus these paths for submission; do not substitute an API
 origin, localhost, or an unverified product domain. The documentation has no JavaScript or account
-requirement. Edit reviewed content in `apps/web/content/public`; `public:generate` renders seven legacy documents and six nested guides
+requirement. Edit reviewed content in `apps/web/content/public`; `public:generate` renders eight top-level documents and six redirects for the former nested guides
 through the shared public shell, editorial guide navigation and plain legal layout before dev/build. Vite publishes compiled stylesheet links
 for these documents; nginx serves directory indexes before the app
 fallback. Extensionless public URLs redirect to a relative trailing-slash path, preserving the
 visitor's HTTPS origin behind the gateway rather than exposing the container's HTTP port.
-`deploy/mac-mini/public-nginx.test.mjs` exercises all thirteen document redirects and directory indexes using
+`deploy/mac-mini/public-nginx.test.mjs` exercises all fourteen document redirects and directory indexes using
 the production nginx image and configuration. The PWA navigation fallback excludes these paths. Full document links intentionally use
 anchors, not client-side routing. The sign-in footer and SMS enrollment link to the same documents.
 
@@ -42,11 +43,30 @@ The root product page is also rendered from `ProductLanding` during `public:gene
 embeds that shared markup in the root HTML before loading the client app, so the product page and
 its policy links remain readable without JavaScript. The generated fragment is ignored; edit the
 React component rather than maintaining a second copy of the landing text. Browser acceptance
-covers the root, seven legacy documents, and the Mail, Tasks, Calendar and Finances guides
-with JavaScript disabled on desktop and mobile. The nginx route test separately covers all thirteen document paths.
+covers the root, eight top-level documents, the guide chapters and the six former guide addresses
+with JavaScript disabled on desktop and mobile. The nginx route test separately covers all fourteen document paths.
+
+The guide is one continuous page. `content/public/docs.html` marks each chapter with
+`<!-- chapter:<id>:<Label> -->`; the generator turns chapters into numbered sections with stable
+anchors and a contents list. Search and the contents highlight come from `content/public/guide.js`,
+which the generator inlines into `/docs/` only; without JavaScript the search field stays hidden and
+the page reads the same. At Cooper's direction (2026-12-05) the guide describes the finished
+product, not only what is deployed, and says so in its alpha note. That exception covers the guide
+alone and only its description of product capability: the landing page, about page, manifesto and
+legal pages keep the rule below, and the guide still may not make the promises that rule forbids.
+
+Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
+using the production origin. `public/sitemap.xml` and `public/robots.txt` are maintained by hand;
+add a new public page to the sitemap. Landing images declare their intrinsic size and load lazily below
+the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/me` and, when the API
+confirms there is no session (a 401), mounts `landing-entry.tsx` alone, so the signed-in application
+bundle (`app-entry.tsx`) is not imported or run before the landing page appears. Every other route, a
+signed-in visit to the root, and a session check that fails or times out load the application as
+before. The service worker still precaches the application chunks in the background after the page
+is shown; keeping visitors off that download is a separate change.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
-authentication brand panel explain context, tools, and controls in lowercase source copy.
+authentication brand panel explain context, tools, and controls in plain language.
 External light blue stays scoped to public/unauthenticated brand surfaces; product chrome stays
 neutral. Quoted consent, legal commitments, and external identities retain their required form.
 

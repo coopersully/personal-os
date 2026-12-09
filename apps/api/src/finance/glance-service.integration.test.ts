@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import {
   createDatabaseClient,
   financeAccounts,
+  financeBalanceSnapshots,
   financeBudgetPlans,
   financeBudgets,
   financeBudgetVersions,
@@ -261,6 +262,15 @@ describe.sequential("Finances glance", () => {
       },
     ]);
 
+    // Reading never writes; the verdict is recorded when its inputs change.
+    await service().getFinanceGlance(person.id);
+    expect(
+      await database.db
+        .select()
+        .from(financeGlanceVerdicts)
+        .where(eq(financeGlanceVerdicts.userId, person.id)),
+    ).toEqual([]);
+    await service().recordFinanceGlanceVerdict(person.id);
     const glance = await service().getFinanceGlance(person.id);
     expect(glance).toMatchObject({
       state: "okay",
@@ -439,12 +449,13 @@ describe.sequential("Finances glance", () => {
 
   it("gives a heads up when bills leave the person short and records each verdict change once", async () => {
     const { person, rentBill } = await ready();
-    expect((await service().getFinanceGlance(person.id)).state).toBe("okay");
+    expect(await service().recordFinanceGlanceVerdict(person.id)).toBe("okay");
     await database.db
       .update(financeRecurringObligations)
       .set({ expectedAmount: 300_000 })
       .where(eq(financeRecurringObligations.id, rentBill.id));
     clock = new Date("2026-12-07T18:00:00Z");
+    await service().recordFinanceGlanceVerdict(person.id);
     const short = await service().getFinanceGlance(person.id);
     expect(short).toMatchObject({
       state: "heads_up",
@@ -457,6 +468,7 @@ describe.sequential("Finances glance", () => {
     });
     const changedAt = clock.toISOString();
     clock = new Date("2026-12-07T19:00:00Z");
+    await service().recordFinanceGlanceVerdict(person.id);
     expect((await service().getFinanceGlance(person.id)).lastVerdictChange).toEqual({
       from: "okay",
       to: "heads_up",
@@ -563,8 +575,37 @@ describe.sequential("Finances glance", () => {
     });
   });
 
+  it("can't tell when the spending account's transactions don't explain its balance", async () => {
+    const { person, account } = await ready();
+    await database.db.insert(financeBalanceSnapshots).values([
+      {
+        userId: person.id,
+        accountId: account.id,
+        balanceCents: 300_000,
+        currencyCode: "USD",
+        observedAt: new Date("2026-12-01T12:00:00Z"),
+        observedOn: "2026-12-01",
+      },
+      {
+        userId: person.id,
+        accountId: account.id,
+        balanceCents: 250_000,
+        currencyCode: "USD",
+        observedAt: new Date("2026-12-05T12:00:00Z"),
+        observedOn: "2026-12-05",
+      },
+    ]);
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      reasonCode: "no_balance",
+      reason: `${account.name}’s transactions don’t match its balance yet`,
+      leftToSpend: null,
+    });
+  });
+
   it("asks to set up Finances only before onboarding and any connected bank", async () => {
     const person = await owner();
+    await service().recordFinanceGlanceVerdict(person.id);
     expect(await service().getFinanceGlance(person.id)).toMatchObject({
       state: "not_set_up",
       headline: "Set up Finances",
@@ -583,6 +624,7 @@ describe.sequential("Finances glance", () => {
       displayPreferencesReviewed: true,
       updatedAt: firstRead,
     });
+    await service().recordFinanceGlanceVerdict(person.id);
     expect(await service().getFinanceGlance(person.id)).toMatchObject({
       state: "cant_tell",
       reasonCode: "no_payday",

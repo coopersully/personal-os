@@ -815,6 +815,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     position: financePosition,
     repairs: createFinanceBlockedRunRepairs(dependencies.db, now),
     status: financeStatus,
+    verdicts: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
   });
   const canonicalFinanceMaintenance = createFinanceMaintenanceIntentService({
     db: dependencies.db,

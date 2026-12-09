@@ -263,6 +263,8 @@ type Options = {
   status: FinanceStatusReader;
   /** Writes the one Today repair item for a blocked run and clears it once a run settles. */
   repairs?: Pick<FinanceBlockedRunRepairs, "recordBlockedRun" | "resolve">;
+  /** Records a verdict change after a run settles, since its inputs may have changed. */
+  verdicts?: { recordFinanceGlanceVerdict(userId: string): Promise<unknown> };
 };
 
 export type FinanceMaintenanceDispatchBatchResult = {
@@ -535,6 +537,7 @@ export function createFinanceMaintenanceService({
   periodReviews,
   position,
   repairs,
+  verdicts,
   status,
 }: Options) {
   async function currentStatus(userId: string, scope: MaintenanceScope) {
@@ -620,6 +623,7 @@ export function createFinanceMaintenanceService({
             (await currentStatus(run.userId, run.scope)).freshness.blockers,
           );
         else await repairs?.resolve(run.userId);
+        await verdicts?.recordFinanceGlanceVerdict(run.userId);
       } catch {
         // The run's own record is authoritative; a missed Today item is retried next run.
       }

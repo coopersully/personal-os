@@ -26,15 +26,15 @@ import { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./setup-dra
 
 type BudgetStatusReader = Pick<
   ReturnType<typeof createFinanceService>,
-  "getBudgetStatus" | "getSafeToSpendBasis"
+  "getBudgetStatus" | "getSafeToSpendBasis" | "reconcileAccounts"
 >;
 
 const toCents = (amount: number) => Math.round(amount * 100);
 
 /**
  * The Finances glance: one owner-bound answer to "Am I okay?" for widgets and Siri. It reuses
- * the guided setup's left-to-spend verdict, the approved budget status and the attention count,
- * and records a verdict change in the same transaction that read it.
+ * the guided setup's left-to-spend verdict, the approved budget status and the attention count.
+ * Reading it never writes: `recordFinanceGlanceVerdict` stores a change when inputs change.
  */
 export function createFinanceGlanceService({
   db,
@@ -45,7 +45,28 @@ export function createFinanceGlanceService({
   now: () => Date;
   budgets: BudgetStatusReader;
 }) {
-  return {
+  const service = {
+    /**
+     * Stores the verdict when it differs from the last one, so a flip is recorded when inputs
+     * change (a sync or a resolution), not when someone looks.
+     */
+    async recordFinanceGlanceVerdict(userId: string) {
+      const glance = await service.getFinanceGlance(userId);
+      const at = now();
+      await db
+        .insert(financeGlanceVerdicts)
+        .values({ userId, state: glance.state, previousState: null, changedAt: at })
+        .onConflictDoUpdate({
+          target: financeGlanceVerdicts.userId,
+          set: {
+            previousState: sql`${financeGlanceVerdicts.state}`,
+            state: glance.state,
+            changedAt: at,
+          },
+          setWhere: sql`${financeGlanceVerdicts.state} <> ${glance.state}`,
+        });
+      return glance.state;
+    },
     async getFinanceGlance(userId: string): Promise<FinanceGlance> {
       const at = now();
       // Safe to spend's own basis, so the glance and the Finances page give the same number.
@@ -63,6 +84,18 @@ export function createFinanceGlanceService({
       const balancesAsOf = balanceTimes.length
         ? new Date(Math.min(...balanceTimes.map((time) => time.getTime())))
         : at;
+      const brokenAccountIds = new Set(
+        (
+          await budgets.reconcileAccounts(
+            userId,
+            spendingAccounts
+              .filter((account) => account.provider !== "manual")
+              .map((account) => account.id),
+          )
+        )
+          .filter((result) => result.state === "broken")
+          .map((result) => result.accountId),
+      );
       const read = await db.transaction(async (tx) => {
         const asOf = await readFinancePlanningDate(tx, userId, at);
         // One connection serves this transaction, so reads run one after another.
@@ -111,6 +144,9 @@ export function createFinanceGlanceService({
         });
         const verdict = projectFinanceGlanceVerdict({
           asOf,
+          unreconciledAccounts: spendingAccounts
+            .filter((account) => brokenAccountIds.has(account.id))
+            .map((account) => account.name),
           // Not set up means onboarding is unfinished and no bank was ever connected.
           setUp: Boolean(onboarding[0]?.completedAt) || facts.synced.length > 0,
           reconnectInstitutions,
@@ -137,28 +173,10 @@ export function createFinanceGlanceService({
             assumptions: basis.split.assumptions,
           }),
         });
-        // One row per person: a different state moves the stored one to previous_state.
-        const [changed] = await tx
-          .insert(financeGlanceVerdicts)
-          .values({ userId, state: verdict.state, previousState: null, changedAt: at })
-          .onConflictDoUpdate({
-            target: financeGlanceVerdicts.userId,
-            set: {
-              previousState: sql`${financeGlanceVerdicts.state}`,
-              state: verdict.state,
-              changedAt: at,
-            },
-            setWhere: sql`${financeGlanceVerdicts.state} <> ${verdict.state}`,
-          })
-          .returning();
-        const stored =
-          changed ??
-          (
-            await tx
-              .select()
-              .from(financeGlanceVerdicts)
-              .where(eq(financeGlanceVerdicts.userId, userId))
-          )[0];
+        const [stored] = await tx
+          .select()
+          .from(financeGlanceVerdicts)
+          .where(eq(financeGlanceVerdicts.userId, userId));
         return {
           asOf,
           verdict,
@@ -221,4 +239,5 @@ export function createFinanceGlanceService({
       });
     },
   };
+  return service;
 }

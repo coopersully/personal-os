@@ -147,6 +147,8 @@ export interface FinanceGlanceVerdictInput {
   /** Institutions of planning accounts whose connection needs the person to sign in again. */
   reconnectInstitutions: readonly string[];
   leftToSpend: Pick<FinanceLeftToSpend, "source" | "currencyCode" | "verdict">;
+  /** Names of spending accounts whose transactions do not explain their reported balance. */
+  unreconciledAccounts?: readonly string[];
 }
 
 export type FinanceGlanceVerdict = Pick<
@@ -193,6 +195,14 @@ export function projectFinanceGlanceVerdict(
     );
   if (input.leftToSpend.source === "syncing")
     return cantTell("syncing", "nohmi is still syncing your accounts");
+  // A number is shown only when the spending accounts' transactions explain their balances.
+  if (input.unreconciledAccounts?.length)
+    return cantTell(
+      "no_balance",
+      input.unreconciledAccounts.length === 1
+        ? `${input.unreconciledAccounts[0]}’s transactions don’t match its balance yet`
+        : `${input.unreconciledAccounts.length} accounts’ transactions don’t match their balances yet`,
+    );
   const verdict = input.leftToSpend.verdict;
   if (verdict.state === "unknown") return cantTell(verdict.reason, unknownReasons[verdict.reason]);
   const when = financeGlanceDayWords(verdict.untilDate, input.asOf);

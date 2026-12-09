@@ -2044,6 +2044,70 @@ export function createFinanceService({
       transaction: item,
     };
   }
+  /**
+   * Whether each account's posted transactions explain the bank's own balance over the last
+   * 35 days of snapshots. Shared by ledger health and the verdict gate.
+   */
+  async function reconcileAccounts(
+    userId: string,
+    accounts: ReadonlyArray<Pick<typeof financeAccounts.$inferSelect, "id" | "kind">>,
+  ) {
+    if (accounts.length === 0) return [];
+    const ids = accounts.map((account) => account.id);
+    const since = new Date(now().getTime() - 35 * 86_400_000).toISOString().slice(0, 10);
+    const [snapshots, movements] = await Promise.all([
+      db
+        .select({
+          accountId: financeBalanceSnapshots.accountId,
+          balanceCents: financeBalanceSnapshots.balanceCents,
+          observedOn: financeBalanceSnapshots.observedOn,
+        })
+        .from(financeBalanceSnapshots)
+        .where(
+          and(
+            eq(financeBalanceSnapshots.userId, userId),
+            inArray(financeBalanceSnapshots.accountId, ids),
+            gte(financeBalanceSnapshots.observedOn, since),
+          ),
+        )
+        .orderBy(financeBalanceSnapshots.observedAt),
+      db
+        .select({
+          accountId: financeTransactions.accountId,
+          amount: financeTransactions.amount,
+          direction: financeTransactions.direction,
+          pending: financeTransactions.pending,
+          providerDirection: financeTransactions.providerDirection,
+          transactionDate: financeTransactions.transactionDate,
+        })
+        .from(financeTransactions)
+        .where(
+          and(
+            eq(financeTransactions.userId, userId),
+            inArray(financeTransactions.accountId, ids),
+            gt(financeTransactions.transactionDate, since),
+          ),
+        ),
+    ]);
+    return accounts.map((account) =>
+      reconcileAccountBalance({
+        accountId: account.id,
+        snapshots: snapshots.filter((snapshot) => snapshot.accountId === account.id),
+        movements: movements
+          .filter((item) => item.accountId === account.id)
+          .map((item) => ({
+            date: item.transactionDate,
+            effectCents: balanceMovementEffect(account.kind, {
+              amountCents: item.amount,
+              direction: item.direction,
+              providerDirection: item.providerDirection,
+            }),
+            pending: item.pending,
+          })),
+      }),
+    );
+  }
+
   async function reconcileBudgetTransfers(
     userId: string,
     scope: MaintenanceScope = { type: "all_outstanding" },
@@ -5614,7 +5678,9 @@ export function createFinanceService({
           provider: account.provider,
           providerSubtype: account.providerSubtype,
           connectionId: account.providerItemRecordId ?? account.providerItemId ?? null,
-          includeInPlanning: account.includeInPlanning,
+          // The person's answer to "What is it?" decides, ahead of any inference.
+          confirmedRole: account.confirmedRole,
+          includeInPlanning: account.includeInPlanning && account.supersededByAccountId === null,
         })),
       );
       const spending = new Set(split.spendingIds);
@@ -9933,6 +9999,17 @@ export function createFinanceService({
         statedAnnualIncome,
       };
     },
+    /** Reconciliation of the given accounts, for the verdict gate. */
+    async reconcileAccounts(userId: string, accountIds: readonly string[]) {
+      if (accountIds.length === 0) return [];
+      const rows = await db
+        .select({ id: financeAccounts.id, kind: financeAccounts.kind })
+        .from(financeAccounts)
+        .where(
+          and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, [...accountIds])),
+        );
+      return reconcileAccounts(userId, rows);
+    },
     async getLedgerHealth(userId: string): Promise<FinanceLedgerHealth> {
       const [accounts, transactions, reviews] = await Promise.all([
         db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
@@ -9961,45 +10038,15 @@ export function createFinanceService({
         ].join(":");
         duplicateKeys.set(key, (duplicateKeys.get(key) ?? 0) + 1);
       }
-      const since = new Date(now().getTime() - 35 * 86_400_000).toISOString().slice(0, 10);
-      const snapshots = await db
-        .select({
-          accountId: financeBalanceSnapshots.accountId,
-          balanceCents: financeBalanceSnapshots.balanceCents,
-          observedOn: financeBalanceSnapshots.observedOn,
-        })
-        .from(financeBalanceSnapshots)
-        .where(
-          and(
-            eq(financeBalanceSnapshots.userId, userId),
-            gte(financeBalanceSnapshots.observedOn, since),
-          ),
-        )
-        .orderBy(financeBalanceSnapshots.observedAt);
-      const reconciliation = accounts
-        .filter(
+      const reconciliation = await reconcileAccounts(
+        userId,
+        accounts.filter(
           (account) =>
             account.provider !== "manual" &&
             account.includeInPlanning &&
             account.supersededByAccountId === null,
-        )
-        .map((account) =>
-          reconcileAccountBalance({
-            accountId: account.id,
-            snapshots: snapshots.filter((snapshot) => snapshot.accountId === account.id),
-            movements: transactions
-              .filter((item) => item.accountId === account.id && item.transactionDate > since)
-              .map((item) => ({
-                date: item.transactionDate,
-                effectCents: balanceMovementEffect(account.kind, {
-                  amountCents: item.amount,
-                  direction: item.direction,
-                  providerDirection: item.providerDirection,
-                }),
-                pending: item.pending,
-              })),
-          }),
-        );
+        ),
+      );
       const open = transactions.filter(
         (item) =>
           !item.pending &&

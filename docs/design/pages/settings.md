@@ -905,7 +905,7 @@ question card, logo, and controls outside the filtered layer.
 A due ritual on the web opens in place inside its Today card; there is no dashboard, sky
 expansion or full-viewport surface, and focus is never trapped: the rest of Today stays reachable
 and Close returns focus to the card. After a skip or completion removes the card, focus moves to
-the Today heading. On macOS, with "Show due rituals on the desktop" on, the floating card grows its
+the Today content. On macOS, with "Show due rituals on the desktop" on, the floating card grows its
 own window into the checklist and Minimize shrinks it back. There is no snooze or skip hold, and
 skip is one tap with no dialog: one Sonner toast goes from loading to the confirmed result (the
 queued copy when it is saved on this Mac and waiting to sync), with no Undo until the ritual API

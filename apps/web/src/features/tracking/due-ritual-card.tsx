@@ -5,7 +5,7 @@ import {
   ritualShouldPresent,
 } from "@personal-os/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../api.js";
 import { FireIcon } from "../../components/icons.js";
@@ -51,6 +51,7 @@ export function DueRitualCard({
   // Whether focus was last inside the card. A control disabled while saving drops focus to the
   // body without moving it anywhere else, which still counts as the card's focus.
   const focusWithin = useRef(false);
+  const pendingSettle = useRef(false);
   const settled = useRef(onSettled);
   settled.current = onSettled;
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -119,10 +120,8 @@ export function DueRitualCard({
       const hadFocus =
         !!section.current?.contains(focused) ||
         (focusWithin.current && (!focused || focused === document.body));
-      if (hadFocus && state.current?.status !== "pending")
-        requestAnimationFrame(() => {
-          if (!section.current?.isConnected) settled.current?.();
-        });
+      // The card leaves on the next render; the layout effect below moves focus once it has.
+      if (hadFocus && state.current?.status !== "pending") pendingSettle.current = true;
       cache.setQueryData<Snapshot>(currentKey(user), { state, receivedAt: performance.now() });
       void cache.invalidateQueries({ queryKey: ["ritual-history"] });
       if (completed) {
@@ -164,6 +163,12 @@ export function DueRitualCard({
     !!current &&
     Number.isFinite(now) &&
     ritualShouldPresent(current, new Date(now).toISOString());
+  useLayoutEffect(() => {
+    if (presenting || !pendingSettle.current) return;
+    pendingSettle.current = false;
+    focusWithin.current = false;
+    settled.current?.();
+  }, [presenting]);
   if (!presenting) return null;
   const occurrence = current;
   const open = expanded === occurrence.id;

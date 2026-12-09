@@ -1713,7 +1713,6 @@ function AuthenticatedApp({ user }: { user: User }) {
           <main
             className={`content${!navigationSection && isSpatialCalendar ? " content--calendar" : !navigationSection && isMailInbox ? " content--mail" : ""}`}
             id="main-content"
-            tabIndex={-1}
             data-fading-scroll={isTodayWorkspace || isMessageView ? "" : undefined}
           >
             <div className="workspace-stage">
@@ -2602,7 +2601,12 @@ function WorkspaceMenuItem({
 
 /** After the Today ritual card leaves, focus returns to the page content, never the body. */
 function focusTodayContent() {
-  document.getElementById("main-content")?.focus({ preventScroll: true });
+  const main = document.getElementById("main-content");
+  if (!main) return;
+  // Focusable only while focus is placed here, so a mouse click never focuses <main>.
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
 }
 
 function TodayPage({

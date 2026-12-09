@@ -195,6 +195,11 @@ fn presents(force: bool, manual: bool, show_due_rituals: bool) -> bool {
 fn opens_expanded(preview: bool, manual: Option<&str>, occurrence: &str) -> bool {
     preview || manual == Some(occurrence)
 }
+/// A resting card grows into the checklist only when the person asks to open it, never on a poll
+/// that keeps a preview on screen.
+fn grows_resting_card(requested: bool, previewing: bool, ready: bool) -> bool {
+    requested && !previewing && ready
+}
 /// Minimizing a ritual the person opened while floating is off closes it instead of leaving a
 /// floating card behind: nothing floats unless "Show due rituals on the desktop" is on.
 fn minimize_closes(expanded: bool, floating: bool, manual: Option<&str>, occurrence: &str) -> bool {
@@ -240,7 +245,11 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
             preview = None;
         }
     }
-    let force = force || preview.is_some();
+    // Only the person's own open request grows a resting card; a preview keeps the window up on
+    // every poll and must not re-expand or refocus it each time.
+    let requested = force;
+    let previewing = preview.is_some();
+    let force = force || previewing;
     let mut state = preview.unwrap_or_else(|| data["state"].clone());
     let id = state["current"]["id"].as_str().map(str::to_owned);
     let runtime = app.state::<RitualRuntime>();
@@ -316,7 +325,7 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
         }
         window.show().map_err(|e| e.to_string())?;
         *shown = Some(id.into());
-    } else if force && runtime.ready.lock().await.as_deref() == Some(id) {
+    } else if grows_resting_card(requested, previewing, runtime.ready.lock().await.as_deref() == Some(id)) {
         // Opening a ritual that already rests as a card grows it into the checklist.
         let styled =
             crate::native::call(app, json!({"op":"ritual_style_checklist","expanded":true})).await?;
@@ -1314,6 +1323,18 @@ mod tests {
         assert!(!minimize_closes(false, true, Some("today"), "today"));
         assert!(!minimize_closes(false, false, None, "today"));
         assert!(!minimize_closes(false, false, Some("yesterday"), "today"));
+    }
+    #[test]
+    fn a_poll_during_a_preview_neither_re_expands_nor_refocuses() {
+        // The 5-second poll calls present(force = false) while a preview is open.
+        assert!(!grows_resting_card(false, true, true));
+        // An explicit open while a preview is shown leaves the preview alone too.
+        assert!(!grows_resting_card(true, true, true));
+        // A plain poll never grows a resting card.
+        assert!(!grows_resting_card(false, false, true));
+        // Only the person's request grows a ready, resting card.
+        assert!(grows_resting_card(true, false, true));
+        assert!(!grows_resting_card(true, false, false));
     }
     #[test]
     fn due_rituals_float_only_when_the_desktop_setting_is_on_or_the_person_asks() {

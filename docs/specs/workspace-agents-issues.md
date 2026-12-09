@@ -1,0 +1,21 @@
+# Workspace agents: issues
+
+**Status:** Open. Linear's issue limit is full, so the slices of
+[workspace agents](workspace-agents.md) are tracked here (Cooper, December 9). Each row moves to
+Linear when there is room. The closest live issue is
+[NOH-132](https://linear.app/nohmi/issue/NOH-132/manage-mail) (Manage Mail), whose host the
+other agents now share.
+
+| # | Issue | PR | State |
+| --- | --- | --- | --- |
+| 1 | Spec: one hourly agent per workspace plus the coordinator, and who owns what | #525 | Ready |
+| 2 | One registry of agents; automation hosts recognized from it | #527 | Draft |
+| 3 | One shared host service; Mail moves onto it with no behavior change | #528 | Draft |
+| 4a | Shared channel carries author, record links and agent posts | #529 | Draft; migration renumbers after #522 |
+| 4b | Every Finance chat message also lands in the Finance channel; history copied | #530 | Draft; migration renumbers after #522 |
+| 5 | Coordinator registers, loads hourly instructions, ranks Today | #531 | Draft |
+| 6 | Coordinator in first-run onboarding, offering each workspace agent | — | Not started |
+| 7 | Finance instructions as steps behind the shared loader | — | Not started |
+| 8 | Tasks agent with close-out by evidence and Undo | — | Not started; draft only, never merged |
+| 9 | Calendar agent: events from agreed times in Mail, conflicts across events, tasks and Mail | — | Not started; draft only, never merged |
+| 4c | Retire Finance's own chat tables (turns, batches, read marks, case links) | — | After the coordinator (Cooper, December 8) |

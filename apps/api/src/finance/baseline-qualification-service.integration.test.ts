@@ -388,7 +388,7 @@ describe.sequential("immutable monthly budget qualification", () => {
       }),
     ).toMatchObject({ approvedByActorType: "agent", approvedByActorId: "historical-agent" });
   });
-  it("confirms a qualified baseline with bypass execution authority and records the actual agent", async () => {
+  it("refuses an agent baseline confirmation even with bypass execution authority", async () => {
     const f = await fixture();
     const [token] = await database.db
       .insert(accessTokens)
@@ -427,9 +427,7 @@ describe.sequential("immutable monthly budget qualification", () => {
         },
         context,
       ),
-    ).resolves.toMatchObject({
-      state: "qualified",
-      qualification: { confirmedByActorType: "agent", confirmedByActorId: token.id },
-    });
+      // A budget baseline is the person's call, even under review bypass.
+    ).rejects.toMatchObject({ code: "forbidden" });
   });
 });

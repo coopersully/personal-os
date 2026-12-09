@@ -41,10 +41,7 @@ enum MailWidgetSession {
     return value
   }
 
-  struct Credentials: Decodable {
-    var origin: String
-    var token: String
-  }
+  typealias Credentials = MailWidgetCredentials
   typealias Access = MailWidgetAccess<Credentials>
 
   /// `origin|sha256(token)`, written by the app at sign-in and removed at sign-out.
@@ -53,10 +50,12 @@ enum MailWidgetSession {
   }
 
   /// The Keychain session, only if it belongs to `expected` (by default the current marker).
-  /// Validating against the identity a caller captured keeps credentials and identity from two
-  /// different reads apart.
   static func read(expecting expected: String? = MailWidgetSession.identity) -> Access {
-    guard let keychainGroup else { return .unavailable }
+    MailWidgetIdentity.access(keychain(), expecting: expected, normalize: canonicalWidgetOrigin)
+  }
+
+  static func keychain() -> MailWidgetKeychainRead {
+    guard let keychainGroup else { return .failed }
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -67,21 +66,10 @@ enum MailWidgetSession {
     ]
     var item: CFTypeRef?
     switch SecItemCopyMatching(query as CFDictionary, &item) {
-    case errSecSuccess:
-      guard let data = item as? Data,
-        let credentials = try? JSONDecoder().decode(Credentials.self, from: data),
-        let origin = canonicalWidgetOrigin(credentials.origin), !credentials.token.isEmpty
-      else { return .signedOut }
-      // The app writes the token, then the marker: until they agree a switch is midway, and
-      // nothing may be read or cached under the marked person.
-      guard
-        MailWidgetIdentity.matches(
-          expected, origin: origin, token: credentials.token, normalize: canonicalWidgetOrigin)
-      else { return .unavailable }
-      return .signedIn(Credentials(origin: origin, token: credentials.token))
-    case errSecItemNotFound: return .signedOut
+    case errSecSuccess: return (item as? Data).map { .found($0) } ?? .failed
+    case errSecItemNotFound: return .notFound
     case errSecInteractionNotAllowed: return .locked
-    default: return .unavailable
+    default: return .failed
     }
   }
 
@@ -126,9 +114,10 @@ enum MailGlanceLoader {
   }
 
   static func load(accountIds: [String]) async throws -> Result {
-    let result = try await MailGlanceSessionReader(
+    let result = try await MailGlanceSessionReader.widgets(
       identity: { MailWidgetSession.identity },
-      access: { MailWidgetSession.read(expecting: $0) },
+      keychain: MailWidgetSession.keychain,
+      normalize: canonicalWidgetOrigin,
       cache: MailWidgetSession.cache,
       fetch: { try await fetch($0, accountIds: $1) }
     ).load(accountIds: accountIds)

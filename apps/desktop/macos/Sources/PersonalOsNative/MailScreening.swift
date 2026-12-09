@@ -68,6 +68,29 @@ struct MailScreenAnswerStore {
       to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
   func clear() { try? FileManager.default.removeItem(at: url) }
+  /// Removes the stored answer only if it is still `answer`, so undoing one sender never loses
+  /// the record of a newer answer.
+  func clear(ifStill answer: MailScreenAnswer) {
+    guard let data = try? Data(contentsOf: url), data.count <= 16 * 1024,
+      let stored = try? decoder.decode(MailScreenAnswer.self, from: data),
+      stored.identity == answer.identity, stored.address == answer.address,
+      stored.decision == answer.decision,
+      abs(stored.answeredAt.timeIntervalSince(answer.answeredAt)) < 1
+    else { return }
+    clear()
+  }
+  /// Records the answer the server just applied. If it cannot be saved, any older answer is
+  /// removed too, so Undo is never offered for a different sender than the one just answered.
+  /// Returns false when Undo is unavailable for this answer.
+  @discardableResult func record(_ answer: MailScreenAnswer) -> Bool {
+    do {
+      try write(answer)
+      return true
+    } catch {
+      clear()
+      return false
+    }
+  }
 
   private var encoder: JSONEncoder {
     let e = JSONEncoder()
@@ -87,3 +110,37 @@ enum MailScreeningText {
     glance.counts.newSenders > 1 ? "New sender · \(glance.counts.newSenders) waiting" : "New sender"
   }
 }
+
+enum MailScreenFailure: LocalizedError, Equatable {
+  case signedOut
+  /// The widget showed another account than the one signed in now.
+  case switched
+  var errorDescription: String? {
+    switch self {
+    case .signedOut: return "Open nohmi and sign in"
+    case .switched: return "Signed in to another account. The widget is updating."
+    }
+  }
+}
+
+/// Sends a new-sender answer for one person. A widget passes the identity it rendered, and the
+/// answer goes only to that person's session; a Shortcuts run passes none and answers for whoever
+/// is signed in. `credentials` must return the session of exactly the identity it is given.
+struct MailScreenRequest<Credentials> {
+  var identity: () -> String?
+  var credentials: (_ identity: String) throws -> Credentials
+  var send: (_ credentials: Credentials, _ body: Data) async throws -> Void
+
+  /// Returns the identity the answer was applied for, or nil when someone else signed in while
+  /// the request ran: the answer then belongs to no one the widget now shows, so it is not kept.
+  func run(address: String, decision: MailSenderDecision?, rendered: String?) async throws
+    -> String?
+  {
+    guard let captured = identity() else { throw MailScreenFailure.signedOut }
+    if let rendered, rendered != captured { throw MailScreenFailure.switched }
+    let session = try credentials(captured)
+    try await send(session, mailScreenBody(address: address, decision: decision))
+    return identity() == captured ? captured : nil
+  }
+}
+

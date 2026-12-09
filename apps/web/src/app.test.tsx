@@ -11219,15 +11219,14 @@ describe("Personal OS web app", () => {
   it("keeps Pinterest wallpaper desktop-only and exposes its desktop controls intentionally", async () => {
     const webView = setup("/settings?page=wallpaper");
     try {
-      expect(
-        await screen.findByRole("heading", { name: "Appearance", level: 2 }),
-      ).toBeInTheDocument();
+      // Outside the desktop app the wallpaper page falls back to Profile; there is no Appearance page.
+      expect(await screen.findByRole("heading", { name: "Profile", level: 1 })).toBeInTheDocument();
     } catch (error) {
       // Inspect only after the original lookup fails; retain no application data or full DOM.
       try {
         const route = new URL(webView.location.value, "https://fixture.invalid");
         const page = route.searchParams.get("page");
-        const labels = ["Appearance", "Wallpaper", "Pinterest wallpaper", "Connections"];
+        const labels = ["Profile", "Wallpaper", "Pinterest wallpaper", "Connections"];
         const queries = [["me"], ["connectors"], ["pinterest-wallpaper"]].map((queryKey) => {
           const state = webView.queryClient.getQueryState(queryKey);
           return {

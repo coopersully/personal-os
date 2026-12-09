@@ -57,7 +57,7 @@ streak. There is no faithful inverse, so Skip shows one Sonner result without Un
 
 ## Verification
 
-- apps/mobile vitest: all 168 files pass after merging #505 at 246c6d69, including the briefing,
+- apps/mobile vitest: 174 files, 2794 tests pass after merging #505 at 246c6d69, including the briefing,
   Tasks and app-route tests.
 - `tsc` for apps/mobile, biome and the icon contract pass.
 - Expo Playwright (`PERSONAL_OS_E2E_RENDERER=expo`, Docker): `installed-task-journey` passes on

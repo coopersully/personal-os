@@ -834,7 +834,7 @@ function defaults() {
   mocks.listTaskProjects.mockResolvedValue({ items: [launchTaskProject], nextCursor: null });
   mocks.getTodayGlance.mockResolvedValue({
     version: 1,
-    verdict: { kind: "needs_you", count: 1, lastCheckedAt: now },
+    verdict: { kind: "needs_you", count: 1, lastCheckedAt: now, uncheckedWorkspace: null },
     needsYou: [
       {
         id: `task:${task.id}`,

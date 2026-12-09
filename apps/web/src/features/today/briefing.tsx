@@ -65,7 +65,14 @@ export function TodayPage() {
   );
 }
 
-export function TodayBriefing({ glance }: { glance: TodayGlance }) {
+export function TodayBriefing({
+  glance,
+  now = new Date(),
+}: {
+  glance: TodayGlance;
+  /** The moment the verdict is read at; a last check on an earlier day names that day. */
+  now?: Date;
+}) {
   const { agentConnected, timeZone } = glance;
   // Decision rows and per-row reasons are agent-only; the server sends none without an agent,
   // and the renderer keeps them hidden even if a stale payload carries one.
@@ -83,7 +90,7 @@ export function TodayBriefing({ glance }: { glance: TodayGlance }) {
         ref={verdictRef}
         tabIndex={-1}
       >
-        {todayGlanceVerdictLine(glance.verdict, timeZone)}
+        {todayGlanceVerdictLine(glance.verdict, timeZone, now)}
       </h2>
 
       {needsYou.length > 0 ? (

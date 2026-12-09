@@ -51,7 +51,12 @@ function row(n: number, overrides: Partial<TodayGlanceItem> = {}): TodayGlanceIt
 function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
   return {
     version: 1,
-    verdict: { kind: "needs_you", count: 2, lastCheckedAt: "2026-12-07T14:10:00.000Z" },
+    verdict: {
+      kind: "needs_you",
+      count: 2,
+      lastCheckedAt: "2026-12-07T14:10:00.000Z",
+      uncheckedWorkspace: null,
+    },
     needsYou: [row(1), row(2)],
     checklist: [],
     nextEvent: null,
@@ -73,7 +78,9 @@ function Wrapper({ children }: PropsWithChildren) {
     </QueryClientProvider>
   );
 }
-const show = (value: TodayGlance) => render(<TodayBriefing glance={value} />, { wrapper: Wrapper });
+const today = new Date("2026-12-07T15:00:00.000Z");
+const show = (value: TodayGlance, now = today) =>
+  render(<TodayBriefing glance={value} now={now} />, { wrapper: Wrapper });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -90,7 +97,12 @@ describe("verdict", () => {
   });
 
   it("says clear only when the server says clear", () => {
-    show(glance({ verdict: { kind: "clear", count: 0, lastCheckedAt: null }, needsYou: [] }));
+    show(
+      glance({
+        verdict: { kind: "clear", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+        needsYou: [],
+      }),
+    );
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("You're clear");
     expect(screen.queryByRole("list", { name: "Needs you" })).not.toBeInTheDocument();
   });
@@ -98,7 +110,12 @@ describe("verdict", () => {
   it("replaces the verdict with the last check time when a source is stale", () => {
     show(
       glance({
-        verdict: { kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00.000Z" },
+        verdict: {
+          kind: "stale",
+          count: 1,
+          lastCheckedAt: "2026-12-07T06:10:00.000Z",
+          uncheckedWorkspace: null,
+        },
         needsYou: [row(1)],
         sources: [
           covered("tasks"),
@@ -112,8 +129,51 @@ describe("verdict", () => {
     expect(screen.getByRole("link", { name: "Task 1" })).toBeInTheDocument();
   });
 
+  it("names the day of a last check from an earlier day", () => {
+    show(
+      glance({
+        verdict: {
+          kind: "stale",
+          count: 0,
+          lastCheckedAt: "2026-12-06T18:10:00.000Z",
+          uncheckedWorkspace: null,
+        },
+        needsYou: [],
+      }),
+    );
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
+      "Last checked yesterday 6:10",
+    );
+  });
+
+  it("says nohmi can't see the workspaces when the grant hides them, never clear or set up", () => {
+    show(
+      glance({
+        verdict: { kind: "no_access", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+        needsYou: [],
+        sources: [
+          { workspace: "tasks", coverage: "no_access", checkedAt: null },
+          { workspace: "calendar", coverage: "no_access", checkedAt: null },
+        ],
+      }),
+    );
+    const verdict = screen.getByRole("heading", { level: 2 });
+    expect(verdict).toHaveTextContent("nohmi can't see your workspaces from here");
+    expect(verdict).toHaveAttribute("data-verdict", "no_access");
+    expect(screen.queryByText(/You're clear|Set up a workspace/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Coming up" })).not.toBeInTheDocument();
+    const coverage = screen.getByRole("region", { name: "Coverage" });
+    expect(within(coverage).getAllByText("No access")).toHaveLength(2);
+    expect(within(coverage).queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("asks for setup when no workspace is connected", () => {
-    show(glance({ verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null }, needsYou: [] }));
+    show(
+      glance({
+        verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+        needsYou: [],
+      }),
+    );
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
       "Set up a workspace to start your briefing",
     );
@@ -131,7 +191,12 @@ describe("needs you", () => {
       context: "From Dana · waiting 2 days",
       path: `/mail?thread=${uuid(2)}`,
     });
-    show(glance({ verdict: { kind: "needs_you", count: 9, lastCheckedAt: null }, needsYou: rows }));
+    show(
+      glance({
+        verdict: { kind: "needs_you", count: 9, lastCheckedAt: null, uncheckedWorkspace: null },
+        needsYou: rows,
+      }),
+    );
     const list = screen.getByRole("list", { name: "Needs you" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(5);
     expect(within(list).queryByRole("link", { name: "Task 6" })).not.toBeInTheDocument();
@@ -246,14 +311,14 @@ describe("needs you focus", () => {
     expect(h.api.completeTask).toHaveBeenCalledOnce();
 
     await act(async () => write.release({ ...task, lifecycle: "completed", revision: 4 }));
-    rerender(<TodayBriefing glance={glance({ needsYou: [row(2), row(3)] })} />);
+    rerender(<TodayBriefing now={today} glance={glance({ needsYou: [row(2), row(3)] })} />);
     expect(screen.getByRole("checkbox", { name: "Complete Task 2" })).toHaveFocus();
   });
 
   it("moves focus to the section heading when the last focused row leaves", () => {
     const { rerender } = show(glance({ needsYou: [row(1), row(2)] }));
     screen.getByRole("checkbox", { name: "Complete Task 2" }).focus();
-    rerender(<TodayBriefing glance={glance({ needsYou: [row(1)] })} />);
+    rerender(<TodayBriefing now={today} glance={glance({ needsYou: [row(1)] })} />);
     expect(screen.getByRole("heading", { name: "Needs you" })).toHaveFocus();
   });
 
@@ -262,8 +327,9 @@ describe("needs you focus", () => {
     screen.getByRole("checkbox", { name: "Complete Task 1" }).focus();
     rerender(
       <TodayBriefing
+        now={today}
         glance={glance({
-          verdict: { kind: "clear", count: 0, lastCheckedAt: null },
+          verdict: { kind: "clear", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
           needsYou: [],
         })}
       />,
@@ -275,7 +341,7 @@ describe("needs you focus", () => {
     const { rerender } = show(glance({ needsYou: [row(1), row(2)] }));
     screen.getByRole("checkbox", { name: "Complete Task 1" }).focus();
     screen.getByRole("link", { name: "Task 2" }).focus();
-    rerender(<TodayBriefing glance={glance({ needsYou: [row(2)] })} />);
+    rerender(<TodayBriefing now={today} glance={glance({ needsYou: [row(2)] })} />);
     expect(screen.getByRole("link", { name: "Task 2" })).toHaveFocus();
   });
 });

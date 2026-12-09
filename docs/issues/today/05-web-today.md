@@ -13,7 +13,7 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
 
 ## Acceptance
 
-- Every verdict state renders, including stale.
+- Every verdict state renders, including stale and no_access.
 - Completion goes through Tasks and Reminders with one Sonner toast and Undo, and no inline result
   text.
 - An unconnected calendar never reads as an empty schedule.
@@ -25,12 +25,17 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
 
 ## Verification
 
-- Focused vitest: 33 of 33 passed (briefing, task completion, edge components, shell helpers).
-- `tsc` for apps/web, the icon contract and the theme contract pass.
-- The full `app.test.tsx` was not green on the loaded host. 8 Finance and navigation tests failed the
-  same way on the base branch, and one Tasks test timed out. These are to be confirmed against
-  current main before merge.
-- Not run: e2e specs and a visual check against a live API.
+- Review fixes (Dec 9): focused vitest for features/today, features/tasks and features/reminders
+  pass 188 of 188 after merging #505 at 246c6d69; `tsc` for apps/web and e2e pass; biome is clean
+  on changed files.
+- `app.test.tsx`: 266 of 266 pass on main at 0d99970e. Before the fix, this branch failed 9 Finance
+  and navigation tests because it predated main's #532 `getFinanceSpending` mock; with that mock
+  carried over, the branch passed 247 of 247 (including "reaches Reminders through All" in the
+  full file). After merging #505, two Tasks and Settings tests timed out on `findBy` with the page
+  still loading under host load average ~370; rerun on a quiet host.
+- Playwright (product, installed-task-journey, mobile-navigation-refresh): 17 passed, 1 skipped,
+  2 desktop product tests failed on a heavily loaded host (a 45s test timeout after the Coming up
+  assertions passed, and Mail reviews still loading). Both passed on mobile.
 
 ## Follow-ups
 

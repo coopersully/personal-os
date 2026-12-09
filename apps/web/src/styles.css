@@ -1453,7 +1453,8 @@ p {
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
-.today-briefing__verdict[data-verdict="stale"] {
+.today-briefing__verdict[data-verdict="stale"],
+.today-briefing__verdict[data-verdict="no_access"] {
   color: var(--muted-foreground);
 }
 .today-briefing__section {

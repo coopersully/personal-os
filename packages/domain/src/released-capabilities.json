@@ -1,0 +1,12 @@
+{
+  "note": "Every capability key a released server has ever served. Keys may be added here, never removed: an installed app relies on them.",
+  "keys": [
+    "finance.glance",
+    "finance.setup_draft",
+    "finance.setup_mail_accounts",
+    "finance.rollover",
+    "finance.loop_health",
+    "finance.account_supersession",
+    "mail.managed_decisions"
+  ]
+}

@@ -238,6 +238,8 @@ enum MailGlanceLoadFailure: Error {
   /// Locked with nothing cached yet.
   case locked
   case unavailable(String)
+  /// None of the requested accounts is connected any more.
+  case notFound
 }
 
 /// What a widget may use for one person's session.

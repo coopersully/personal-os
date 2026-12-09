@@ -2079,3 +2079,72 @@ it("suggests next month late in a month, lets the person pick, and starts the bu
   );
   expectNoInlineResult();
 });
+
+it("words a short, syncing draft with two pays, irregular pay and every kind of move", async () => {
+  const short = {
+    ...draft,
+    source: "syncing",
+    verdict: {
+      ...draft.verdict,
+      amountCents: -20_000,
+      billsBeforePaydayCount: 2,
+      cardBalancesExcluded: true,
+    },
+    pay: [
+      { ...draft.pay[0], steady: false, nextDate: null },
+      { ...draft.pay[0], id: id(5), name: "Side gig", cadence: "irregular", steady: false },
+    ],
+    bills: [{ ...draft.bills[0], nextDate: null }],
+    plan: { ...draft.plan, incomeMonthlyCents: null, basisMonths: 1 },
+    notSpending: {
+      items: [
+        { id: id(6), kind: "card_payment", name: "Card", amountCents: 9_000, date: "2026-11-21" },
+        { id: id(7), kind: "refund", name: "Shop", amountCents: 1_000, date: "2026-11-22" },
+      ],
+      transferCount: 2,
+      cardPaymentCount: 1,
+      refundCount: 1,
+    },
+  } as FinanceSetupDraft;
+  h.api.getFinanceSetupDraft.mockResolvedValue(short);
+  h.api.confirmFinanceSetupDraft.mockResolvedValue({ draft: short, profileVersion: 1 });
+  mount();
+  await screen.findByText("Draft");
+  expect(screen.getByText("2 bills before payday, $1,200.00")).toBeTruthy();
+  expect(
+    screen.getByText("4 moves between accounts, card payments or refunds left out of spending"),
+  ).toBeTruthy();
+  expect(
+    screen.getByText("Bills before payday are $200.00 more than your checking balance."),
+  ).toBeTruthy();
+  expect(screen.getByText("Your bank is still syncing, so this may change.")).toBeTruthy();
+  expect(
+    screen.getByText("Your pay looks irregular, so the plan can’t be filled in from it yet."),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Card balances aren’t subtracted; their payments show up as bills when nohmi finds them.",
+    ),
+  ).toBeTruthy();
+  press("Check these");
+  await screen.findByText("Are these your pay?");
+  expect(screen.getAllByText("Next payday: can’t tell yet").length).toBeGreaterThan(0);
+  press("Continue");
+  await screen.findByText("1 bill found. All correct?");
+  press("All correct");
+  await screen.findByText(
+    "nohmi won’t count 2 transfers, 1 card payment, 1 refund as spending. Correct?",
+  );
+  expect(screen.getByText(/^Card payment ·/)).toBeTruthy();
+  expect(screen.getByText(/^Refund ·/)).toBeTruthy();
+  press("Correct");
+  await screen.findByText("How your budget works");
+  press("Next");
+  await screen.findByText(/^Your budget for/);
+  expect(screen.getByText("Your average over 1 month")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to budget against. Skip for now; you can make one later.",
+    ),
+  ).toBeTruthy();
+});

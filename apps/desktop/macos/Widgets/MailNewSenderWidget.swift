@@ -22,8 +22,8 @@ enum MailSenderAnswerOption: String, AppEnum {
   var decision: MailSenderDecision { self == .letIn ? .allowed : .blocked }
 }
 
-/// Answers the new-sender question. Screening out keeps their mail out of the inbox; nothing is
-/// deleted, and Undo clears the answer.
+/// Answers the new-sender question for whoever is signed in: the Shortcuts action. Screening out
+/// keeps their mail out of the inbox; nothing is deleted, and Undo clears the answer.
 struct AnswerNewSenderIntent: AppIntent {
   static var title: LocalizedStringResource = "Answer a new sender"
   static var description = IntentDescription(
@@ -46,26 +46,92 @@ struct AnswerNewSenderIntent: AppIntent {
   }
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    try await MailWidgetBackend.screen(address: address, decision: answer.decision)
-    let answered = MailScreenAnswer(
-      identity: MailWidgetBackend.identity ?? "", address: address, name: name,
-      decision: answer.decision, answeredAt: Date())
-    if !answered.identity.isEmpty { try? MailWidgetBackend.answers?.write(answered) }
-    return .result(dialog: "\(answered.summary).")
+    .result(
+      dialog: "\(try await answerNewSender(address, name: name, answer: answer, rendered: nil))")
   }
 }
 
-/// The widget's Undo: clears the answer so the question comes back.
+/// The widget's Yes and No: answers only for the account the widget showed, never for another
+/// one signed in since.
+struct AnswerNewSenderFromWidgetIntent: AppIntent {
+  static var title: LocalizedStringResource = "Answer a new sender from the widget"
+  static var isDiscoverable = false
+  static var openAppWhenRun = false
+  @Parameter(title: "Address") var address: String
+  @Parameter(title: "Name") var name: String?
+  @Parameter(title: "Answer") var answer: MailSenderAnswerOption
+  @Parameter(title: "Account") var identity: String
+
+  init() {}
+  init(address: String, name: String?, answer: MailSenderAnswerOption, identity: String) {
+    self.address = address
+    self.name = name
+    self.answer = answer
+    self.identity = identity
+  }
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    .result(
+      dialog:
+        "\(try await answerNewSender(address, name: name, answer: answer, rendered: identity))")
+  }
+}
+
+/// Sends the answer, then records it under the identity it was applied for so the widget can offer
+/// Undo. Returns what to say.
+private func answerNewSender(
+  _ address: String, name: String?, answer: MailSenderAnswerOption, rendered: String?
+) async throws -> String {
+  do {
+    guard
+      let identity = try await MailWidgetBackend.screen(
+        address: address, decision: answer.decision, rendered: rendered)
+    else {
+      // Someone else signed in while it was sent: there is nothing to undo on their widget.
+      return "Answered."
+    }
+    let answered = MailScreenAnswer(
+      identity: identity, address: address, name: name, decision: answer.decision,
+      answeredAt: Date())
+    guard MailWidgetBackend.answers?.record(answered) ?? false else {
+      return "\(answered.summary). Undo isn't available for this answer."
+    }
+    return "\(answered.summary)."
+  } catch MailScreenFailure.switched {
+    WidgetCenter.shared.reloadAllTimelines()
+    throw MailScreenFailure.switched
+  }
+}
+
+/// The widget's Undo: clears the answer so the question comes back, for the account that gave it.
 struct UndoNewSenderAnswerIntent: AppIntent {
   static var title: LocalizedStringResource = "Undo new sender answer"
   static var isDiscoverable = false
   static var openAppWhenRun = false
   @Parameter(title: "Address") var address: String
+  @Parameter(title: "Account") var identity: String
+  @Parameter(title: "Answer") var answer: MailSenderAnswerOption
+  @Parameter(title: "Answered at") var answeredAt: Date
+
   init() {}
-  init(address: String) { self.address = address }
+  init(_ answer: MailScreenAnswer) {
+    address = answer.address
+    identity = answer.identity
+    self.answer = answer.decision == .allowed ? .letIn : .screenOut
+    answeredAt = answer.answeredAt
+  }
   func perform() async throws -> some IntentResult {
-    try await MailWidgetBackend.screen(address: address, decision: nil)
-    MailWidgetBackend.answers?.clear()
+    do {
+      _ = try await MailWidgetBackend.screen(address: address, decision: nil, rendered: identity)
+    } catch MailScreenFailure.switched {
+      WidgetCenter.shared.reloadAllTimelines()
+      throw MailScreenFailure.switched
+    }
+    // Only this answer's record: a newer answer keeps its own Undo.
+    MailWidgetBackend.answers?.clear(
+      ifStill: MailScreenAnswer(
+        identity: identity, address: address, name: nil, decision: answer.decision,
+        answeredAt: answeredAt))
     return .result()
   }
 }
@@ -74,6 +140,8 @@ struct MailNewSenderEntry: TimelineEntry {
   let date: Date
   let state: MailWidgetState
   var answer: MailScreenAnswer?
+  /// The account this entry was read for; its buttons answer only for that account.
+  var identity: String?
 }
 
 struct MailNewSenderProvider: TimelineProvider {
@@ -93,15 +161,21 @@ struct MailNewSenderProvider: TimelineProvider {
         entries.append(
           MailNewSenderEntry(
             date: answer.answeredAt.addingTimeInterval(MailScreenAnswer.undoWindow),
-            state: first.state))
+            state: first.state, identity: first.identity))
       }
       completion(Timeline(entries: entries, policy: .after(first.date.addingTimeInterval(15 * 60))))
     }
   }
-  private func entry() async -> MailNewSenderEntry {
+  private func entry(retry: Bool = true) async -> MailNewSenderEntry {
+    let identity = MailWidgetBackend.identity
     let state = await MailWidgetBackend.state(accountIds: [])
-    let answer = MailWidgetBackend.identity.flatMap { MailWidgetBackend.answers?.read(identity: $0) }
-    return MailNewSenderEntry(date: Date(), state: state, answer: answer)
+    // A switch while the glance loaded: read again for the new account rather than mix the two.
+    if MailWidgetBackend.identity != identity, retry { return await entry(retry: false) }
+    guard let identity, MailWidgetBackend.identity == identity else {
+      return MailNewSenderEntry(date: Date(), state: .signedOut)
+    }
+    let answer = MailWidgetBackend.answers?.read(identity: identity)
+    return MailNewSenderEntry(date: Date(), state: state, answer: answer, identity: identity)
   }
   static let sample = MailGlance(
     version: 1, accounts: [], needsReply: [], waitingOn: [],
@@ -177,9 +251,10 @@ struct MailNewSenderContent: View {
     _ title: String, _ sender: MailGlanceNewSender, _ answer: MailSenderAnswerOption
   ) -> some View {
     let label = Text(title).font(.caption.weight(.semibold)).frame(minWidth: 28)
-    if interactive {
+    if interactive, let identity = entry.identity {
       Button(
-        intent: AnswerNewSenderIntent(address: sender.address, name: sender.name, answer: answer)
+        intent: AnswerNewSenderFromWidgetIntent(
+          address: sender.address, name: sender.name, answer: answer, identity: identity)
       ) { label }
       .buttonStyle(.bordered)
       .accessibilityLabel(answer == .letIn ? "Yes, let them in" : "No, screen them out")
@@ -189,19 +264,23 @@ struct MailNewSenderContent: View {
     }
   }
   @ViewBuilder private func footer(stale: Bool) -> some View {
-    if let answer = entry.answer {
+    if entry.answer != nil || stale {
       HStack(spacing: 6) {
-        Text(answer.summary).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-        if interactive {
-          Button(intent: UndoNewSenderAnswerIntent(address: answer.address)) {
-            Text("Undo").font(.caption2.weight(.semibold))
+        if let answer = entry.answer {
+          Text(answer.summary).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+          if interactive {
+            Button(intent: UndoNewSenderAnswerIntent(answer)) {
+              Text("Undo").font(.caption2.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(MailWidgetBackend.mailAccent)
           }
-          .buttonStyle(.plain)
-          .foregroundStyle(MailWidgetBackend.mailAccent)
+        }
+        if stale {
+          Spacer(minLength: 4)
+          Text("May be outdated").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
       }
-    } else if stale {
-      Text("May be outdated").font(.caption2).foregroundStyle(.secondary)
     }
   }
 }

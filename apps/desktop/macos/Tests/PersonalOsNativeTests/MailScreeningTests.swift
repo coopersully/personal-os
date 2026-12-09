@@ -49,4 +49,77 @@ final class MailScreeningTests: XCTestCase {
     XCTAssertEqual(MailScreeningText.heading(glance(1)), "New sender")
     XCTAssertEqual(MailScreeningText.heading(glance(3)), "New sender · 3 waiting")
   }
+
+  /// A widget that showed A's sender is tapped after B signed in: nothing is sent for B.
+  func testWidgetAnswerRenderedForAIsRefusedAfterSwitchingToB() async throws {
+    var sent: [String] = []
+    let request = MailScreenRequest<String>(
+      identity: { "B" },
+      credentials: { "token-\($0)" },
+      send: { token, _ in sent.append(token) })
+    do {
+      _ = try await request.run(address: "jo@x.test", decision: .allowed, rendered: "A")
+      XCTFail("Expected the switched account to be refused")
+    } catch MailScreenFailure.switched {}
+    XCTAssertEqual(sent, [])
+    // A Shortcuts run names no widget account and answers for whoever is signed in.
+    let applied = try await request.run(address: "jo@x.test", decision: .allowed, rendered: nil)
+    XCTAssertEqual(applied, "B")
+    XCTAssertEqual(sent, ["token-B"])
+  }
+
+  /// A's answer is sent with A's session; B signs in while it waits, so it is not kept as B's.
+  func testAnswerIsNotRecordedForAnotherAccountThatSignedInWhileItWasSent() async throws {
+    var current = "A"
+    var sent: [String] = []
+    let request = MailScreenRequest<String>(
+      identity: { current },
+      credentials: { "token-\($0)" },
+      send: { token, _ in
+        sent.append(token)
+        current = "B"
+      })
+    let applied = try await request.run(address: "jo@x.test", decision: .blocked, rendered: "A")
+    XCTAssertNil(applied)
+    XCTAssertEqual(sent, ["token-A"])
+  }
+
+  func testUndoClearsOnlyTheAnswerItUndoes() throws {
+    let store = try temporaryStore()
+    let x = MailScreenAnswer(
+      identity: "A", address: "x@x.test", name: nil, decision: .allowed, answeredAt: Date())
+    var y = x
+    y.address = "y@x.test"
+    y.answeredAt = x.answeredAt.addingTimeInterval(30)
+    try store.write(y)
+    store.clear(ifStill: x)
+    XCTAssertEqual(store.read(identity: "A", now: y.answeredAt)?.address, "y@x.test")
+    store.clear(ifStill: y)
+    XCTAssertNil(store.read(identity: "A", now: y.answeredAt))
+  }
+
+  func testAFailedSaveNeverLeavesUndoForAnEarlierSender() throws {
+    let store = try temporaryStore()
+    let earlier = MailScreenAnswer(
+      identity: "A", address: "x@x.test", name: nil, decision: .allowed, answeredAt: Date())
+    try store.write(earlier)
+    // The file is replaced by a folder, so writing the new answer fails.
+    try FileManager.default.removeItem(at: store.url)
+    try FileManager.default.createDirectory(at: store.url, withIntermediateDirectories: false)
+    try "x".write(
+      to: store.url.appendingPathComponent("keep"), atomically: true, encoding: .utf8)
+    var newer = earlier
+    newer.address = "y@x.test"
+    XCTAssertFalse(store.record(newer))
+    XCTAssertNil(store.read(identity: "A"))
+  }
+
+  private func temporaryStore() throws -> MailScreenAnswerStore {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+    return MailScreenAnswerStore(container: directory)
+  }
 }
+

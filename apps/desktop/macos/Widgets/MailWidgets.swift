@@ -364,16 +364,30 @@ enum MailWidgetBackend {
     }
   }
 
-  static func screen(address: String, decision: MailSenderDecision?) async throws {
-    guard let snapshot = SharedSnapshotStore.read() else {
-      throw NativeError.message("Sign in to nohmi first")
-    }
-    let origin = try canonicalOrigin(snapshot.serverUrl)
-    guard let token = try SessionKeychain.getCurrent(origin) else {
-      throw NativeError.message("Open nohmi to finish setting up widgets")
-    }
-    _ = try await WidgetTransport(account: snapshot.accountId).request(
-      origin: origin, path: "/v1/mail/senders/screen", token: token, method: "PUT",
-      body: mailScreenBody(address: address, decision: decision))
+  /// Answers for `rendered` (the widget's account) or, with none, whoever is signed in. Returns
+  /// the identity the answer was applied for, or nil if the account changed meanwhile. The Mac
+  /// identity is the server and account; the Keychain token is per server and is not tied to the
+  /// account (a recorded follow-up).
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailScreenRequest(
+      identity: { SharedSnapshotStore.read()?.identity },
+      credentials: { captured -> (account: String, origin: String, token: String) in
+        guard let snapshot = SharedSnapshotStore.read(), snapshot.identity == captured else {
+          throw MailScreenFailure.switched
+        }
+        let origin = try canonicalOrigin(snapshot.serverUrl)
+        guard let token = try SessionKeychain.getCurrent(origin) else {
+          throw NativeError.message("Open nohmi to finish setting up widgets")
+        }
+        return (snapshot.accountId, origin, token)
+      },
+      send: { session, body in
+        _ = try await WidgetTransport(account: session.account).request(
+          origin: session.origin, path: "/v1/mail/senders/screen", token: session.token,
+          method: "PUT", body: body)
+      }
+    ).run(address: address, decision: decision, rendered: rendered)
   }
 }

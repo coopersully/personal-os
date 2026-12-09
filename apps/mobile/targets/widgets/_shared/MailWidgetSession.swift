@@ -135,17 +135,26 @@ enum MailGlanceLoader {
     return try MailGlance.decode(data)
   }
 
-  /// Answers the new-sender question; a nil decision clears the answer.
-  static func screen(address: String, decision: MailSenderDecision?) async throws {
-    switch MailWidgetSession.read() {
-    case .signedIn(let credentials):
-      _ = try await send(
-        credentials, path: "/v1/mail/senders/screen", method: "PUT",
-        body: mailScreenBody(address: address, decision: decision))
-    case .locked: throw NativeError.message("Unlock your iPhone to answer")
-    case .signedOut: throw NativeError.message("Open nohmi and sign in")
-    case .unavailable: throw NativeError.message("Open nohmi to finish setting up widgets")
-    }
+  /// Answers the new-sender question; a nil decision clears the answer. The session must belong
+  /// to the identity captured for the request (see `MailScreenRequest`).
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailScreenRequest(
+      identity: { MailWidgetSession.identity },
+      credentials: { captured in
+        switch MailWidgetSession.read(expecting: captured) {
+        case .signedIn(let credentials): return credentials
+        case .locked: throw NativeError.message("Unlock your iPhone to answer")
+        case .signedOut: throw NativeError.message("Open nohmi and sign in")
+        case .unavailable: throw NativeError.message("Open nohmi to finish setting up widgets")
+        }
+      },
+      send: { credentials, body in
+        _ = try await send(
+          credentials, path: "/v1/mail/senders/screen", method: "PUT", body: body)
+      }
+    ).run(address: address, decision: decision, rendered: rendered)
   }
 
   private static func send(

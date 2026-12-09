@@ -25,7 +25,11 @@ enum MailWidgetBackend {
     }
   }
 
-  static func screen(address: String, decision: MailSenderDecision?) async throws {
-    try await MailGlanceLoader.screen(address: address, decision: decision)
+  /// Answers for `rendered` (the widget's account) or, with none, whoever is signed in. Returns
+  /// the identity the answer was applied for, or nil if the account changed meanwhile.
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailGlanceLoader.screen(address: address, decision: decision, rendered: rendered)
   }
 }

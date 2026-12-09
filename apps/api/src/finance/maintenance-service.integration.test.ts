@@ -162,7 +162,14 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       enabled: true,
       period: month,
       scope: { type: "window", start: `${month}-01`, end },
-      carryover: "none",
+      // Goal lines and set-asides carry over by default; nothing has closed yet.
+      carryover: "by_settings",
+      rollover: {
+        currentMonth: month,
+        settings: { flexible: "reset", goals: "carry_over", leftover: "savings" },
+        lastClosed: null,
+        carriedIntoCurrent: { budget: null, lines: [], unplacedCents: 0 },
+      },
       budget: { month, recovery: "create_proposal" },
       attention: { policy: { firstMonth: "2026-11" }, activeDecisionCount: 0, budgetReady: false },
     });

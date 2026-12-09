@@ -3,6 +3,7 @@ import {
   auditEvents,
   createDatabaseClient,
   financeAccounts,
+  financeCategories,
   financeIncomeStreams,
   financeProfileVersions,
   financeRecurringObligations,
@@ -168,7 +169,7 @@ describe.sequential("Finance setup draft", () => {
       requestId: "setup-draft",
     });
     const service = createFinanceSetupDraftService({ db, now: () => now });
-    return { owner, stream, rent, gym, vault, context, service };
+    return { owner, checking, manual, stream, rent, gym, vault, context, service };
   }
 
   it("reads only synced facts and estimates what is left until payday", async () => {
@@ -197,6 +198,60 @@ describe.sequential("Finance setup draft", () => {
       billsMonthlyCents: 124_000,
       incomeMonthlyCents: 433_333,
     });
+  });
+
+  it("files a yearly bill's set-aside under the category its payments had before the window", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const insurance = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({ userId: f.owner.id, name: "Insurance", slug: "insurance", group: "bills" })
+          .returning()
+      )[0],
+    );
+    const fees = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({ userId: f.owner.id, name: "Fees", slug: "fees", group: "other" })
+          .returning()
+      )[0],
+    );
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "GEICO",
+      displayName: "Car insurance",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 96_000,
+      amountTolerance: 2_000,
+      nextExpectedDate: "2027-03-14",
+      confidence: 9_000,
+      source: "inferred",
+      status: "active",
+    });
+    const charge = (transactionDate: string, amount: number, categoryId: string) => ({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "GEICO",
+      amount,
+      categoryId,
+      direction: "expense" as const,
+      transactionDate,
+    });
+    await db.insert(financeTransactions).values([
+      // Last year's premium, months before the 130-day spending window.
+      charge("2026-03-14", 95_500, insurance.id),
+      // A small fee at the same merchant is not the bill.
+      charge("2026-05-02", 1_500, fees.id),
+    ]);
+    const draft = await f.service.getFinanceSetupDraft(f.owner.id);
+    expect(draft.plan.setAsides).toEqual([
+      expect.objectContaining({ name: "Car insurance", categoryId: insurance.id }),
+    ]);
   });
 
   it("applies answers, fixes and the derived profile facts in one idempotent commit", async () => {
@@ -296,6 +351,142 @@ describe.sequential("Finance setup draft", () => {
       .from(financeIncomeStreams)
       .where(eq(financeIncomeStreams.id, f.stream.id));
     expect(stream?.status).toBe("needs_review");
+  });
+
+  it("adds a missed bill from a charge, links earlier charges and refuses duplicates", async () => {
+    const f = await fixture();
+    const db = database.db;
+    const charge = (values: Partial<typeof financeTransactions.$inferInsert>) =>
+      db
+        .insert(financeTransactions)
+        .values({
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "City Power",
+          amount: 9_500,
+          direction: "expense",
+          transactionDate: "2026-11-05",
+          ...values,
+        })
+        .returning()
+        .then((rows) => required(rows[0]));
+    await charge({ merchant: "CITY POWER #8812", transactionDate: "2026-10-05", amount: 9_000 });
+    const tapped = await charge({});
+    await charge({ transactionDate: "2026-12-05", pending: true, amount: 9_900 });
+    const input = {
+      idempotencyKey: `add-${crypto.randomUUID()}`,
+      transactionId: tapped.id,
+      cadence: "monthly" as const,
+    };
+    const added = await f.service.addFinanceSetupBill(input, f.context);
+    expect(added).toMatchObject({
+      linkedCharges: 1,
+      categoryName: null,
+      restored: false,
+      bill: {
+        name: "City Power",
+        kind: "bill",
+        amountCents: 9_500,
+        cadence: "monthly",
+        nextDate: "2027-01-05",
+        status: "active",
+      },
+    });
+    expect(added.draft.bills.map((row) => row.name)).toEqual(["Rent", "Gym", "City Power"]);
+    // The October and November charges now count as bills, not flexible spending.
+    expect(added.draft.plan).toMatchObject({ flexibleMonthlyCents: 30_000 });
+    const [row] = await db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.id, added.bill.id));
+    expect(row).toMatchObject({
+      merchant: "city power",
+      source: "user",
+      status: "active",
+      lastObservedDate: "2026-11-05",
+      revision: 1,
+    });
+
+    const replay = await f.service.addFinanceSetupBill(input, f.context);
+    expect(replay.bill.id).toBe(added.bill.id);
+    await expect(
+      f.service.addFinanceSetupBill(
+        { ...input, idempotencyKey: `add-${crypto.randomUUID()}` },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: "City Power is already a bill." });
+    const gym = await charge({ merchant: "GYM", amount: 4_000 });
+    await expect(
+      f.service.addFinanceSetupBill(
+        { ...input, idempotencyKey: `add-${crypto.randomUUID()}`, transactionId: gym.id },
+        f.context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict", message: "Gym is already a bill." });
+
+    // Removed and added again: the same bill comes back instead of a second one.
+    await db
+      .update(financeRecurringObligations)
+      .set({ status: "cancelled", revision: 2 })
+      .where(eq(financeRecurringObligations.id, added.bill.id));
+    const restored = await f.service.addFinanceSetupBill(
+      { idempotencyKey: `add-${crypto.randomUUID()}`, transactionId: tapped.id, cadence: "yearly" },
+      f.context,
+    );
+    expect(restored).toMatchObject({
+      restored: true,
+      bill: { id: added.bill.id, revision: 3, cadence: "yearly", nextDate: "2027-11-05" },
+    });
+    const audits = await db
+      .select({ action: auditEvents.action, entityId: auditEvents.entityId })
+      .from(auditEvents)
+      .where(eq(auditEvents.entityId, added.bill.id));
+    expect(audits.map((audit) => audit.action).sort()).toEqual([
+      "finance.recurring_obligation_created",
+      "finance.recurring_obligation_updated",
+    ]);
+  });
+
+  it("adds only settled spending from the owner's linked accounts", async () => {
+    const f = await fixture();
+    const other = await fixture();
+    const db = database.db;
+    const insert = (values: Partial<typeof financeTransactions.$inferInsert>) =>
+      db
+        .insert(financeTransactions)
+        .values({
+          userId: f.owner.id,
+          accountId: f.checking.id,
+          merchant: "Water Co",
+          amount: 3_000,
+          direction: "expense",
+          transactionDate: "2026-11-15",
+          ...values,
+        })
+        .returning()
+        .then((rows) => required(rows[0]));
+    const add = (transactionId: string) =>
+      f.service.addFinanceSetupBill(
+        { idempotencyKey: `add-${crypto.randomUUID()}`, transactionId, cadence: "monthly" },
+        f.context,
+      );
+    const income = await insert({ direction: "income", merchant: "Refund Co" });
+    await expect(add(income.id)).rejects.toMatchObject({ code: "unprocessable" });
+    const manual = await insert({ accountId: f.manual.id });
+    await expect(add(manual.id)).rejects.toMatchObject({ code: "not_found" });
+    const cardPayment = await insert({
+      merchant: "Card autopay",
+      providerCategoryDetailed: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT",
+    });
+    await expect(add(cardPayment.id)).rejects.toMatchObject({ code: "unprocessable" });
+    const pending = await insert({ pending: true });
+    await expect(add(pending.id)).rejects.toMatchObject({ code: "unprocessable" });
+    const theirs = await insert({ userId: other.owner.id, accountId: other.checking.id });
+    await expect(add(theirs.id)).rejects.toMatchObject({ code: "not_found" });
+    const bills = await db
+      .select()
+      .from(financeRecurringObligations)
+      .where(eq(financeRecurringObligations.userId, f.owner.id));
+    expect(bills).toHaveLength(2);
   });
 
   it("does not let one owner answer for another owner's items", async () => {

@@ -178,6 +178,7 @@ export function knowledgeRecordVisibility(record: KnowledgeRecord) {
     record.revision,
     record.status,
     record.conflictRecordIds,
+    record.proposalTargetId,
     record.relatedRecordIds,
     record.supersededBy,
     record.tags,

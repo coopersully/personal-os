@@ -59,6 +59,29 @@ export type MailMessageIngestedConsumer = {
   onMailMessageIngested(event: MailMessageIngestedEvent): Promise<void>;
 };
 
+/**
+ * The authserv-ids each provider stamps on the Authentication-Results it adds at delivery. Only
+ * these are believed. Generic IMAP and Microsoft have no fixed name, so their verdicts stay
+ * `unknown` unless the account's own server name is supplied.
+ */
+export const MAIL_TRUSTED_AUTHSERV_IDS: Readonly<
+  Partial<Record<MailIngestProvider, readonly string[]>>
+> = {
+  google: ["mx.google.com"],
+  icloud: ["icloud.com"],
+};
+
+/** A message's DKIM, SPF and DMARC verdicts, believing only its provider's own stamp. */
+export function mailProviderAuthentication(
+  provider: MailIngestProvider,
+  headers: readonly string[] | undefined,
+  authservIds?: readonly string[],
+): MailMessageAuthentication {
+  return parseMailAuthenticationResults(headers ?? [], {
+    authservIds: MAIL_TRUSTED_AUTHSERV_IDS[provider] ?? authservIds ?? [],
+  });
+}
+
 const UNKNOWN_AUTHENTICATION: MailMessageAuthentication = {
   dkim: "unknown",
   dmarc: "unknown",

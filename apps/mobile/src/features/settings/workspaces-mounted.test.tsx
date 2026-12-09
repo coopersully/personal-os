@@ -91,7 +91,10 @@ vi.mock("../../theme", () => ({
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, page: 20 },
   useTheme: () => ({}),
 }));
-vi.mock("./finance-settings", () => ({ FinanceConfigurationSettings: () => null }));
+vi.mock("./finance-settings", () => ({
+  FinanceConfigurationSettings: () => null,
+  requireCompletedFinanceResult: (result: { data: unknown }) => result.data,
+}));
 vi.mock("../tasks/preferences", () => ({
   TaskPreferencesScreen: ({ relatedSettings }: { relatedSettings?: import("react").ReactNode }) => (
     <section aria-label="Task preferences editor">{relatedSettings}</section>
@@ -351,6 +354,83 @@ it("presents the Spending defaults as applying on iPhone too", () => {
   expect(
     screen.queryByRole("region", { name: "Finance layout on other devices" }),
   ).not.toBeInTheDocument();
+});
+it("autosaves budget rollover choices and the weekly check-in day", async () => {
+  h.domain = "finances";
+  render(<FinanceSettingsScreen />);
+  const rollover = within(screen.getByRole("region", { name: "Budget rollover" }));
+  expect(rollover.getByText(/never borrows from next month/)).toBeVisible();
+  expect(rollover.getByLabelText("Flexible spending left over")).toHaveValue("reset");
+  expect(rollover.getByLabelText("Goal money left over")).toHaveValue("carry_over");
+  expect(rollover.getByLabelText("Set-asides left over")).toHaveValue("carry_over");
+  expect(rollover.getByLabelText("Everything else left over")).toHaveValue("savings");
+  expect(rollover.getByLabelText("When a month runs over")).toHaveValue("lowest_priority_first");
+  await act(async () =>
+    fireEvent.change(rollover.getByLabelText("Flexible spending left over"), {
+      target: { value: "carry_over" },
+    }),
+  );
+  expect(h.write).toHaveBeenLastCalledWith({ financeRolloverFlexible: "carry_over" });
+  const checkIn = within(screen.getByRole("region", { name: "Weekly check-in" }));
+  expect(checkIn.getByText("Your weekly budget pace starts on this day.")).toBeVisible();
+  await act(async () =>
+    fireEvent.change(checkIn.getByLabelText("Weekly check-in"), { target: { value: "monday" } }),
+  );
+  expect(h.write).toHaveBeenLastCalledWith({ financeCheckInDay: "monday" });
+  expect(h.error).not.toHaveBeenCalled();
+});
+it("sends leftover to a chosen goal and shows a goal that's gone as savings for now", async () => {
+  h.domain = "finances";
+  const trip = "22222222-2222-4222-8222-222222222222";
+  const gone = "33333333-3333-4333-8333-333333333333";
+  h.resources["finance-goals"] = [
+    { id: trip, name: "Trip", status: "active" },
+    { id: gone, name: "Old car", status: "removed" },
+  ];
+  render(<FinanceSettingsScreen />);
+  const leftover = screen.getByLabelText("Everything else left over");
+  expect(within(leftover).queryByText("Old car")).not.toBeInTheDocument();
+  await act(async () => fireEvent.change(leftover, { target: { value: trip } }));
+  expect(h.write).toHaveBeenLastCalledWith({
+    financeRolloverLeftover: "goal",
+    financeRolloverLeftoverGoalId: trip,
+  });
+  expect(leftover).toHaveValue(trip);
+  cleanup();
+  h.resources["workspace-finances"] = {
+    workspace: "finances",
+    revision: 1,
+    preferences: workspacePreferenceSchemas.finances.parse({
+      financeRolloverLeftover: "goal",
+      financeRolloverLeftoverGoalId: gone,
+    }),
+  };
+  render(<FinanceSettingsScreen />);
+  expect(screen.getByLabelText("Everything else left over")).toHaveValue(gone);
+  expect(screen.getByText("A goal that’s gone · savings for now")).toBeInTheDocument();
+  await act(async () =>
+    fireEvent.change(screen.getByLabelText("Everything else left over"), {
+      target: { value: "savings" },
+    }),
+  );
+  expect(h.write).toHaveBeenLastCalledWith({
+    financeRolloverLeftover: "savings",
+    financeRolloverLeftoverGoalId: null,
+  });
+});
+it("reports a failed rollover save with Sonner only", async () => {
+  h.domain = "finances";
+  h.write.mockRejectedValue(new Error("Choose one of your active goals for leftover."));
+  render(<FinanceSettingsScreen />);
+  await act(async () =>
+    fireEvent.change(screen.getByLabelText("When a month runs over"), {
+      target: { value: "protect_goals" },
+    }),
+  );
+  expect(h.error).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/active goals for leftover/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reload and review preferences" })).toBeVisible();
 });
 it("says the week start applies on iPhone while the rest of the calendar layout does not", () => {
   h.domain = "calendar";

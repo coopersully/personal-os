@@ -84,6 +84,7 @@ const textingScheduler = setInterval(() => {
     await app.dispatchNativePush();
   });
   runtimeLifecycle.startBackgroundTask("scheduled-texting-recovery", dispatchTextingRecovery);
+  runtimeLifecycle.startBackgroundTask("scheduled-finance-mail-scan", dispatchFinanceMailScans);
   runtimeLifecycle.startBackgroundTask(
     "scheduled-finance-notifications",
     dispatchFinanceNotifications,
@@ -109,6 +110,7 @@ runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync
 runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
 runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
 runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
+runtimeLifecycle.startBackgroundTask("startup-finance-mail-scan", dispatchFinanceMailScans);
 runtimeLifecycle.startBackgroundTask("startup-finance-notifications", dispatchFinanceNotifications);
 runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
 runtimeLifecycle.startBackgroundTask(
@@ -181,6 +183,17 @@ async function dispatchTextingRecovery(): Promise<void> {
     await pass.catch((error: unknown) => {
       process.stderr.write(`[personal-os] Texting recovery failed: ${String(error)}\n`);
       throw error;
+    });
+}
+
+async function dispatchFinanceMailScans(): Promise<void> {
+  const pass = app.runFinanceMailScans();
+  if (pass)
+    await pass.catch((error: unknown) => {
+      process.stderr.write(
+        `[personal-os] Finance Mail account look failed; its lease expires and it resumes: ${error instanceof Error ? error.name : "unknown"}\n`,
+      );
+      throw new Error("Finance Mail account look failed.");
     });
 }
 

@@ -320,6 +320,17 @@ describe("desktop preferences", () => {
     expect(mocks.assign).not.toHaveBeenCalled();
   });
 
+  it("keeps due rituals off the desktop by default and saves the opt-in", async () => {
+    mount();
+    const toggle = await screen.findByRole("switch", { name: "Show due rituals on the desktop" });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    const saved = await save();
+    expect(saved.showDueRituals).toBe(true);
+    expect(saved.launchAtLogin).toBe(settings.launchAtLogin);
+    expect(mocks.success).not.toHaveBeenCalled();
+  });
+
   it("reconciles native pet disable after query invalidation", async () => {
     settings.petEnabled = true;
     const { cache } = mount({ section: "pet" });

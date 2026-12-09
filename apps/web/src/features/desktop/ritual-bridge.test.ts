@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import {
-  enableRitualPresentation,
   openCurrentRitual,
   publishRitualSkyFrame,
   readRitualState,
@@ -68,8 +67,6 @@ it.each([
 it("routes native state, preferences and responses through the account-fenced bridge", async () => {
   await readRitualState();
   expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_state");
-  await enableRitualPresentation(false);
-  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_preferences", { enabled: false });
   await openCurrentRitual();
   expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_open");
   const answer = { ...input, value: "Private text", submitted: false };
@@ -95,7 +92,6 @@ it("uses authenticated web transport without trying native preferences in a brow
   mocks.desktop.mockReturnValue(false);
   await readRitualState();
   expect(mocks.current).toHaveBeenCalled();
-  await enableRitualPresentation(true);
   await openCurrentRitual();
   const answer = { ...input, value: true, submitted: true };
   await submitRitualResponse("occ", "step", answer);

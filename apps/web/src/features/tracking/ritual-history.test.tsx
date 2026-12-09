@@ -282,7 +282,7 @@ it("exports pending native evidence and only discards after explicit confirmatio
     </SettingsFeedbackContext.Provider>,
   );
   expect(await screen.findByRole("status")).toHaveTextContent("1 ritual changes");
-  expect(screen.getByText(/Automatic rituals on this Mac: on/)).toBeInTheDocument();
+  expect(screen.getByText(/Due rituals on the desktop: on/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Export pending changes" }));
   expect(URL.createObjectURL).toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Discard pending changes" }));
@@ -305,7 +305,7 @@ it("exports pending native evidence and only discards after explicit confirmatio
       screen.queryByRole("button", { name: "Discard pending changes" }),
     ).not.toBeInTheDocument(),
   );
-  expect(screen.getByText(/Automatic rituals on this Mac: off/)).toBeInTheDocument();
+  expect(screen.getByText(/Due rituals on the desktop: off/)).toBeInTheDocument();
 });
 it("keeps orphaned local history inspectable even without queued requests", async () => {
   mocks.invoke.mockResolvedValue({ enabled: false, localHistory: [{ value: "Unmatched answer" }] });

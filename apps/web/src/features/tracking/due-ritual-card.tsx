@@ -5,32 +5,42 @@ import {
   ritualShouldPresent,
 } from "@personal-os/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { m } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api } from "../../api.js";
+import { FireIcon } from "../../components/icons.js";
+import { Button } from "../../components/ui/button.js";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "../../components/ui/card.js";
+import { Progress } from "../../components/ui/progress.js";
 import { classifyMutationError } from "../../lib/feedback.js";
-import { RitualDashboard } from "./ritual-dashboard.js";
-import { RitualReadyCard, ritualSkyLayoutId } from "./ritual-ready-card.js";
-import { ritualCommitments, ritualEvents } from "./ritual-today.js";
-import { RitualWeatherSky, useRitualWeather } from "./ritual-weather-sky.js";
+import { ritualDeviceId } from "../desktop/ritual-bridge.js";
+import { RitualChecklist } from "./ritual-overlay.js";
+import { ritualStepProgress } from "./ritual-ready-card.js";
 
 type Snapshot = { state: RitualState; receivedAt: number };
 const currentKey = (userId: string) => ["ritual-current", userId];
 
 /**
- * The browser presents the real account occurrence as a resting card that the person opens into a
- * dashboard when ready; it never covers the page by itself. The native shell owns desktop delivery.
+ * A due ritual as a card at the top of Today. Nothing floats on the web: the card sits in the page,
+ * opens its steps in place, and skips with one tap. Today renders it; the card owns its own data.
  */
-export function BrowserRitual({ userId }: { userId: string }) {
+export function DueRitualCard({ userId }: { userId: string }) {
   const cache = useQueryClient();
   const owner = useRef(userId);
   owner.current = userId;
   const active = useRef(false);
-  const card = useRef<HTMLButtonElement>(null);
+  const openButton = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const errorToast = useId();
+  const skipToast = useId();
+  const details = useId();
   const lastError = useRef<string | null>(null);
   const [, tick] = useState(0);
   const query = useQuery({
@@ -130,87 +140,102 @@ export function BrowserRitual({ userId }: { userId: string }) {
     !!current &&
     Number.isFinite(now) &&
     ritualShouldPresent(current, new Date(now).toISOString());
-  const open = presenting && expanded === current.id;
-  // Today's facts are supplementary: the ritual stays usable while they load or fail.
-  const brief = useQuery({
-    enabled: presenting,
-    queryFn: api.getDailyBrief,
-    queryKey: ["daily-brief", current?.timeZone],
-    refetchInterval: 60_000,
-  });
-  // Weather is decorative context read outside the query cache, like the sky itself, so a
-  // provider outage can never raise the app-wide recovery gate over a ritual.
-  const weather = useRitualWeather(presenting);
   if (!presenting) return null;
-  const kind = current.definition.kind;
+  const occurrence = current;
+  const open = expanded === occurrence.id;
+  const label = occurrence.definition.kind === "night" ? "evening" : "morning";
+  const { done, total } = ritualStepProgress(occurrence);
+  const streak = snapshot.state.streakCount;
+
+  // The ritual API has no un-skip, so skip offers no Undo: one tap records it and Sonner says so.
+  async function skip() {
+    toast.loading("Skipping today’s ritual…", { id: skipToast });
+    try {
+      const result = await action.mutateAsync({
+        id: occurrence.id,
+        user: userId,
+        input: {
+          kind: "skip",
+          requestId: crypto.randomUUID(),
+          deviceId: ritualDeviceId(),
+          expectedRevision: occurrence.revision,
+          observedAt: new Date().toISOString(),
+        },
+      });
+      if (result.outcome === "conflict")
+        toast.error("This ritual changed. Please try again.", { id: skipToast });
+      else toast.success(`Skipped today’s ${label} ritual`, { id: skipToast });
+    } catch (error) {
+      toast.error(
+        classifyMutationError(error, { action: "skip this ritual", safeToRetry: false }).message,
+        { id: skipToast },
+      );
+    }
+  }
+
   return (
-    <>
-      {open ? null : (
-        <RitualReadyCard
-          ref={card}
-          occurrence={current}
-          weather={weather}
-          now={now}
-          dueCount={brief.data ? ritualCommitments(brief.data, now).length : undefined}
-          nextEvent={
-            brief.data
-              ? ritualEvents(brief.data).find(
-                  (event) => !event.allDay && Date.parse(event.startsAt) > now,
-                )
-              : undefined
+    <section
+      aria-label={label === "evening" ? "Evening ritual" : "Morning ritual"}
+      className="due-ritual-card"
+      data-ritual-kind={occurrence.definition.kind}
+    >
+      {open ? (
+        <RitualChecklist
+          key={occurrence.id}
+          panel
+          state={snapshot.state}
+          minimizeLabel="Close"
+          onMinimize={() => {
+            setExpanded(null);
+            requestAnimationFrame(() => openButton.current?.focus({ preventScroll: true }));
+          }}
+          saveResponse={(stepId, input) =>
+            response.mutateAsync({ id: occurrence.id, stepId, input, user: userId })
           }
-          onOpen={() => setExpanded(current.id)}
+          act={(input) => action.mutateAsync({ id: occurrence.id, input, user: userId })}
         />
+      ) : (
+        <Card size="sm">
+          <CardHeader>
+            <CardTitle>
+              <h2>Your {label} ritual is ready</h2>
+            </CardTitle>
+            <CardDescription id={details}>
+              {done} of {total} steps done
+              {streak ? (
+                <span className="due-ritual-card__streak">
+                  {" · "}
+                  <FireIcon aria-hidden="true" className="size-3.5" />
+                  <span aria-hidden="true">{streak}</span>
+                  <span className="sr-only">{`${streak}-day ${label} streak`}</span>
+                </span>
+              ) : null}
+            </CardDescription>
+            <CardAction className="flex gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={action.isPending}
+                onClick={() => void skip()}
+              >
+                Skip for Today
+              </Button>
+              <Button
+                ref={openButton}
+                size="sm"
+                aria-label={`Open ${label} ritual`}
+                aria-describedby={details}
+                onClick={() => setExpanded(occurrence.id)}
+              >
+                Open
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <Progress value={total ? (done / total) * 100 : 0} aria-hidden="true" />
+          </CardContent>
+        </Card>
       )}
-      <Dialog open={open} onOpenChange={(next) => !next && setExpanded(null)}>
-        <DialogContent
-          showCloseButton={false}
-          className="ritual-fullscreen browser-ritual translate-x-0 translate-y-0"
-          onKeyDown={(event) => {
-            // Keep app-wide shortcuts from opening a second editor above the ritual.
-            // Native copy/paste shortcuts still work because their default is preserved.
-            if (event.metaKey || event.ctrlKey) event.stopPropagation();
-          }}
-          onCloseAutoFocus={(event) => {
-            // The card remounts as the dashboard leaves; return focus to it once it exists.
-            event.preventDefault();
-            requestAnimationFrame(() => card.current?.focus({ preventScroll: true }));
-          }}
-        >
-          <DialogTitle className="sr-only">
-            {kind === "night" ? "Evening ritual" : "Morning ritual"}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Today’s schedule, tasks, and your ritual steps. Minimize to return to your page.
-          </DialogDescription>
-          <m.div
-            layout
-            layoutId={ritualSkyLayoutId}
-            className="ritual-surface ritual-dashboard-surface"
-            data-ritual-kind={kind}
-            style={{ borderRadius: 0 }}
-          >
-            <RitualWeatherSky
-              key={current.id}
-              occurrenceId={current.id}
-              kind={kind}
-              timeZone={current.timeZone}
-              observed={{ weather }}
-            />
-            <RitualDashboard
-              state={snapshot.state}
-              now={now}
-              brief={brief}
-              weather={weather}
-              onMinimize={() => setExpanded(null)}
-              saveResponse={(stepId, input) =>
-                response.mutateAsync({ id: current.id, stepId, input, user: userId })
-              }
-              act={(input) => action.mutateAsync({ id: current.id, input, user: userId })}
-            />
-          </m.div>
-        </DialogContent>
-      </Dialog>
-    </>
+    </section>
   );
 }

@@ -1,21 +1,29 @@
 # nohmi — Implementation Log
 
-## 2026-12-07 — Rituals rest as a card on web and macOS (NOH-59, draft PR, not merged)
+## 2026-12-07 — Due rituals become a Today card on web and opt-in on macOS (NOH-59, PR #509, not merged)
 
 [NOH-59](https://linear.app/nohmi/issue/NOH-59) replaces the ritual takeover in the browser and the
-macOS app. A due ritual rests as a card and never opens by itself. In the browser the card sits over
-the current page on a blurred copy of the ritual sky, moves between eight anchors by drag or arrow
-keys, and opens into a full-viewport dashboard with today's schedule, tasks and the ritual steps;
-Minimize or Escape returns to the card. On macOS the card has its own small floating window in the
-lower-right corner of the primary display, with no backdrop on any display and no focus stealing;
-opening it grows the window into the checklist. Snooze, the 30-second skip hold, the 72-hour
-snooze/skip counts and streak warnings are gone from both. Skip is one ordinary Confirm/Cancel
-dialog that still records the skip. Streak and the seven-day strip remain as quiet information.
-Server ritual actions are unchanged.
+macOS app. A due ritual never opens by itself and never covers the screen. The December 8 ritual
+decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft:
 
-- Verified with web unit tests, native Swift ritual tests and the desktop shell's Rust ritual tests,
-  as listed in the PR. The updated ritual Playwright spec was not run. Not verified on a Mac running
-  the installed app, on multiple displays or Spaces, or with VoiceOver.
+- **Web:** nothing floats. A due ritual is a card at the top of Today (`DueRitualCard`, which Today
+  renders); Open shows the steps in place inside the card and Close returns to it. The floating
+  card, its eight anchors and the full-viewport dashboard are gone, and other pages show no ritual.
+- **macOS:** the small floating card in the lower-right corner of the primary display (no backdrop,
+  no focus stealing, grows into the checklist when opened) is now the desktop setting "Show due
+  rituals on the desktop", off by default and saved with the other desktop settings. It replaces
+  the old per-account Enable/Pause control for automatic rituals. The menu bar dot and "Morning
+  check-in" row belong to the Today menu in #513 and are not in this change.
+- **Skip** is one tap with no dialog, confirmed through Sonner. The ritual API has no un-skip, so
+  there is no Undo.
+- **Streak** stays as a quiet number with no warnings; the seven-day strip is removed. Snooze, the
+  30-second skip hold and the 72-hour snooze/skip counts are gone from both screens. Server ritual
+  actions are unchanged.
+
+- Verified with web unit tests, native Swift ritual tests, the desktop shell's Rust ritual tests and
+  the rituals Playwright spec (desktop and mobile Chromium), which ran against the adjusted card.
+  Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
+  VoiceOver.
 
 ## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
 

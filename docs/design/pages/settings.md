@@ -424,15 +424,17 @@ clears its toast. Quiet-hour From and Until controls share a row on larger scree
 
 ## Ritual step configuration
 
-Enabled rituals appear as a resting ritual card over the person's current page while the
-signed-in browser app is open. Keep this capability clear in the Ritual view description. The
-browser uses real account state; the explicit Show ritual preview remains a separate,
-non-recording preview. The card never traps focus or opens by itself; it does not appear in
-sign-in or setup. Opening it shows the ritual dashboard as a full-viewport dialog whose Minimize
-action and Escape both return to the card and restore focus to it. On macOS the same card rests
-in its own small floating window in the lower-right corner of the primary display; it never
-covers a display, blocks input or takes focus, and opening it grows that window into the
-checklist. Skip is one ordinary Confirm/Cancel dialog with no streak or skip-count copy. Native
+Enabled rituals appear as a card at the top of Today while the signed-in app is open; nothing
+floats on the web and other pages show no ritual. Keep this capability clear in the Ritual view
+description. The browser uses real account state; the explicit Show ritual preview remains a
+separate, non-recording preview. The card never traps focus or opens by itself; it does not appear
+in sign-in or setup. Open shows the steps in place inside the card, and Close returns to it and
+restores focus. On macOS the same card can also rest in its own small floating window in the
+lower-right corner of the primary display, only when the desktop setting "Show due rituals on the
+desktop" is on (off by default); it never covers a display, blocks input or takes focus, and
+opening it grows that window into the checklist. Skip is one tap with no dialog, confirmed through
+Sonner; it has no Undo until the ritual API can un-skip. The streak is a quiet number with no
+warnings and no seven-day strip. Native
 ambient chrome remains separate because its wallpaper treatment has different contrast conditions.
 
 The immediate job is to define a realistic morning or evening checklist. Keep the ordered steps

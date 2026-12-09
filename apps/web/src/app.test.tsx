@@ -1949,11 +1949,16 @@ afterEach(() => {
 });
 
 describe("Personal OS web app", () => {
-  it("leaves automatic desktop ritual delivery to the native shell", async () => {
+  it("reads the due ritual only for the Today card, in the browser and the desktop app", async () => {
     mocks.isTauri.mockReturnValue(true);
+    const view = setup("/settings?page=profile");
+    await waitFor(() => expect(mocks.getMe).toHaveBeenCalled());
+    // Nothing floats on the web: pages other than Today never read or show a ritual.
+    expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
+    view.unmount();
     setup("/today");
     expect(await screen.findByRole("heading", { name: "up next" })).toBeInTheDocument();
-    expect(mocks.getCurrentRitual).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.getCurrentRitual).toHaveBeenCalled());
   });
   it("keeps the landing page on screen while the session check is still running", () => {
     mocks.getMe.mockReturnValue(new Promise(() => {}));

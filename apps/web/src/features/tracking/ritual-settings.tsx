@@ -44,11 +44,7 @@ import { Textarea } from "../../components/ui/textarea.js";
 import { classifyMutationError } from "../../lib/feedback.js";
 import { useSettingsError } from "../../lib/settings-feedback.js";
 import { isDesktop } from "../desktop/bridge.js";
-import {
-  enableRitualPresentation,
-  ritualDeviceId,
-  showRitualPreview,
-} from "../desktop/ritual-bridge.js";
+import { ritualDeviceId, showRitualPreview } from "../desktop/ritual-bridge.js";
 import { ProfileRow, ProfileSection } from "../settings/profile-rows.js";
 import { SettingsBento, SettingsSection } from "../settings/settings-layout.js";
 import { settingsPath } from "../settings/settings-routes.js";
@@ -325,21 +321,6 @@ function RitualForm({
       setOpening(false);
     }
   }
-  async function automatic(enabled: boolean) {
-    setActionError("");
-    try {
-      await enableRitualPresentation(enabled);
-      await cache.invalidateQueries({ queryKey: ["ritual-local"] });
-      toast.success(enabled ? "Automatic rituals enabled" : "Automatic rituals paused");
-    } catch (e) {
-      setActionError(
-        classifyMutationError(e, {
-          action: enabled ? "enable automatic rituals" : "pause automatic rituals",
-          safeToRetry: true,
-        }).message,
-      );
-    }
-  }
   return (
     <SettingsBento>
       {content !== "checklist" ? (
@@ -361,8 +342,8 @@ function RitualForm({
             }
             description={
               kind === "morning"
-                ? "Start your day with intention. From your chosen time, a ritual card waits for you and opens into your steps when you are ready. You can minimize or skip it."
-                : "Wind down and prepare for tomorrow. From your chosen time, a ritual card waits for you and opens into your evening steps when you are ready. You can minimize or skip it."
+                ? "Start your day with intention. From your chosen time, a ritual card waits at the top of Today and opens into your steps when you are ready. You can skip it with one tap."
+                : "Wind down and prepare for tomorrow. From your chosen time, a ritual card waits at the top of Today and opens into your evening steps when you are ready. You can skip it with one tap."
             }
           >
             <FieldGroup>
@@ -441,14 +422,6 @@ function RitualForm({
                       Save routine changes before leaving this page.
                     </p>
                   ) : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={() => void automatic(true)}>
-                    Enable
-                  </Button>
-                  <Button variant="ghost" onClick={() => void automatic(false)}>
-                    Pause
-                  </Button>
                 </div>
               </>
             ) : null}

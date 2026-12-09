@@ -67,6 +67,9 @@ pub struct DesktopSettings {
     pub pet_workspaces: Vec<String>,
     pub widget_workspaces: Vec<String>,
     pub notifications: NotificationSettings,
+    /// Lets a due ritual float as a small card on the desktop. Off by default (NOH-59): the menu
+    /// bar and Today are the signal, and nothing floats unless the person turns this on.
+    pub show_due_rituals: bool,
 }
 impl Default for DesktopSettings {
     fn default() -> Self {
@@ -89,6 +92,7 @@ impl Default for DesktopSettings {
             pet_workspaces: vec!["tasks".into(), "reminders".into(), "calendar".into()],
             widget_workspaces: vec!["tasks".into(), "reminders".into(), "calendar".into()],
             notifications: NotificationSettings::default(),
+            show_due_rituals: false,
         }
     }
 }
@@ -510,6 +514,10 @@ async fn save_settings(
     *current = settings;
     drop(current);
     state.invalidate();
+    // Show or hide a resting ritual card at once when "Show due rituals on the desktop" changes.
+    app.state::<crate::ritual::RitualRuntime>()
+        .refresh
+        .notify_one();
     app.emit(
         "desktop-settings-changed",
         serde_json::json!({"serverChanged":switched}),

@@ -33,7 +33,6 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   history: vi.fn(),
   remove: vi.fn(),
-  automatic: vi.fn(),
   desktop: false,
 }));
 vi.mock("../desktop/bridge.js", () => ({ isDesktop: () => mocks.desktop }));
@@ -50,7 +49,6 @@ vi.mock("../../api.js", () => ({
 }));
 vi.mock("../desktop/ritual-bridge.js", () => ({
   ritualDeviceId: () => "test",
-  enableRitualPresentation: mocks.automatic,
   showRitualPreview: vi.fn(),
 }));
 afterEach(() => {
@@ -86,45 +84,6 @@ it("allows retrying a failed preview without implying settings were saved", asyn
   expect(screen.queryByText("Couldn’t show this ritual. Try again.")).not.toBeInTheDocument();
 });
 
-it.each([
-  [true, "Enable", "enable"],
-  [false, "Pause", "pause"],
-] as const)("names and safely retries automatic presentation enabled=%s", async (enabled, button, action) => {
-  mocks.desktop = true;
-  mocks.list.mockResolvedValue({ rituals: [] });
-  mocks.automatic
-    .mockReset()
-    .mockRejectedValueOnce(new Error("private failure"))
-    .mockResolvedValue(undefined);
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <RitualSettings timeZone="UTC" />
-    </QueryClientProvider>,
-  );
-  const toggle = await screen.findByRole("button", { name: button });
-  fireEvent.click(toggle);
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith(
-      `Couldn’t ${action} automatic rituals. Try again.`,
-      expect.anything(),
-    ),
-  );
-  expect(
-    screen.queryByText(`Couldn’t ${action} automatic rituals. Try again.`),
-  ).not.toBeInTheDocument();
-  fireEvent.click(toggle);
-  await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith(
-      enabled ? "Automatic rituals enabled" : "Automatic rituals paused",
-    ),
-  );
-  expect(
-    screen.queryByText(enabled ? "Automatic rituals enabled" : "Automatic rituals paused"),
-  ).not.toBeInTheDocument();
-  expect(mocks.automatic).toHaveBeenLastCalledWith(enabled);
-});
 it("offers opt-in defaults and saves explicit steps", async () => {
   mocks.list.mockResolvedValue({ rituals: [] });
   mocks.history.mockResolvedValue({ items: [], nextCursor: null });

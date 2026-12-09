@@ -185,6 +185,11 @@ fn should_show(state: &Value, now: &str) -> bool {
         && current["expiresAt"].as_str().is_some_and(|v| v > now)
         && !current["snoozedUntil"].as_str().is_some_and(|v| v > now)
 }
+/// A due ritual floats on its own only when "Show due rituals on the desktop" is on. Opening one
+/// from quick access (or a preview) is the person's request, so it shows either way.
+fn presents(force: bool, manual: bool, show_due_rituals: bool) -> bool {
+    force || manual || show_due_rituals
+}
 fn can_open_current(state: &Value, now: &str) -> bool {
     let mut state = state.clone();
     if let Some(current) = state.get_mut("current").and_then(Value::as_object_mut) {
@@ -236,7 +241,13 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
     if force || manual {
         state["current"]["snoozedUntil"] = Value::Null;
     }
-    if (!force && !manual && data["enabled"] != true) || !should_show(&state, &current_time()) {
+    let floating = app
+        .state::<DesktopState>()
+        .settings
+        .lock()
+        .await
+        .show_due_rituals;
+    if !presents(force, manual, floating) || !should_show(&state, &current_time()) {
         hide(app).await;
         return Ok(());
     }
@@ -743,20 +754,6 @@ pub async fn ritual_state(app: tauri::AppHandle) -> Result<Value, String> {
         );
     }
     Ok(data["state"].clone())
-}
-#[tauri::command]
-pub async fn ritual_preferences(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
-    let runtime = app.state::<RitualRuntime>();
-    let _lock = runtime.lock.lock().await;
-    let (server, account, _) = identity(&app).await?;
-    let key = identity_key(&server, &account);
-    let mut data = read(&app, &key).await?;
-    data["enabled"] = json!(enabled);
-    if !enabled {
-        *runtime.manual.lock().await = None;
-    }
-    write(&app, &key, &data).await?;
-    present(&app, &data, false).await
 }
 #[tauri::command]
 pub async fn ritual_open(app: tauri::AppHandle) -> Result<(), String> {
@@ -1323,6 +1320,20 @@ mod tests {
     }
 
     #[test]
+    fn due_rituals_float_only_when_the_desktop_setting_is_on_or_the_person_asks() {
+        assert!(!presents(false, false, false));
+        assert!(presents(false, false, true));
+        assert!(presents(true, false, false));
+        assert!(presents(false, true, false));
+        assert!(!crate::desktop::DesktopSettings::default().show_due_rituals);
+        let saved: crate::desktop::DesktopSettings =
+            serde_json::from_value(json!({"petEnabled": true})).unwrap();
+        assert!(!saved.show_due_rituals);
+        let on: crate::desktop::DesktopSettings =
+            serde_json::from_value(json!({"showDueRituals": true})).unwrap();
+        assert!(on.show_due_rituals);
+    }
+    #[test]
     fn respects_due_expiry_and_snooze() {
         let mut s = json!({"current":{"status":"pending","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-29T21:00:00Z"}});
         assert!(should_show(&s, "2026-09-29T08:00:00Z"));
@@ -1377,9 +1388,15 @@ pub async fn ritual_local(app: tauri::AppHandle, discard: bool) -> Result<Value,
             .generation
             .load(Ordering::SeqCst),
     );
+    let show_due_rituals = app
+        .state::<DesktopState>()
+        .settings
+        .lock()
+        .await
+        .show_due_rituals;
     Ok(json!({
         "queue": evidence(&data),
-        "enabled": data["enabled"],
+        "enabled": show_due_rituals,
         "localHistory": data["localHistory"],
         "deliveryHealth": health,
         "recovery": recovery,

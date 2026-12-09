@@ -18,8 +18,6 @@ export function ritualDeviceId() {
 }
 export const readRitualState = () =>
   isDesktop() ? invoke<RitualState>("ritual_state") : api.getCurrentRitual();
-export const enableRitualPresentation = (enabled: boolean) =>
-  isDesktop() ? invoke("ritual_preferences", { enabled }) : Promise.resolve();
 export const openCurrentRitual = () => (isDesktop() ? invoke("ritual_open") : Promise.resolve());
 function nativeRitualMutations(autoConfirmRequestId?: string) {
   return createRitualsApiClient(<T>(path: string, init?: RequestInit) =>

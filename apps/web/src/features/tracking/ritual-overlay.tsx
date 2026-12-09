@@ -15,7 +15,6 @@ import {
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PersonalOsBrandMark } from "../../components/brand-marks.js";
-import { useConfirmAction } from "../../components/confirm-action.js";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -49,7 +48,6 @@ import {
   submitRitualResponse,
 } from "../desktop/ritual-bridge.js";
 import { RitualCardHeader } from "./ritual-card-header.js";
-import { RitualCompletionWeek } from "./ritual-completion-week.js";
 import { RitualPreviewChecklist } from "./ritual-preview.js";
 import { RitualReadyCard } from "./ritual-ready-card.js";
 import { RitualWeatherSky, useRitualWeather } from "./ritual-weather-sky.js";
@@ -175,12 +173,9 @@ export function RitualOverlay() {
         ) : resting && state.current ? (
           <RitualReadyCard
             ref={card}
-            docked
             occurrence={state.current}
             weather={weather}
             now={Date.now()}
-            dueCount={undefined}
-            nextEvent={undefined}
             onOpen={() => void expand(true)}
           />
         ) : state ? (
@@ -203,14 +198,16 @@ export function RitualChecklist({
   preview = false,
   panel = false,
   onMinimize,
+  minimizeLabel = "Minimize",
   onPreviewDateChange,
 }: {
   state: RitualState;
   preview?: boolean;
-  /** One panel of the browser dashboard: the dashboard owns the sky and the Minimize action. */
+  /** Shown in place inside a page (the web Today card): no sky, logo or full-window layout. */
   panel?: boolean;
   /** Returns an opened ritual to its resting card; the ritual stays due. */
   onMinimize?: (() => void) | undefined;
+  minimizeLabel?: string;
   onPreviewDateChange?: ((date: string) => void) | undefined;
   saveResponse: (stepId: string, input: RitualResponseInput) => Promise<RitualState>;
   act: (input: RitualActionInput) => Promise<RitualActionResult>;
@@ -219,7 +216,6 @@ export function RitualChecklist({
   const [busy, setBusy] = useState(false);
   const [hasFailedSave, setHasFailedSave] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
-  const { confirm, confirmation } = useConfirmAction();
   const actionToast = useId();
   const completionHint = useId();
   const showError = (message: string) => toast.error(message, { id: actionToast });
@@ -354,6 +350,9 @@ export function RitualChecklist({
         else
           showError("Ritual complete, but reminders could not be confirmed. Check ritual history.");
       }
+      // Skip has no Undo because the ritual API has no faithful inverse for it.
+      if (kind === "skip" && !preview && result.outcome === "applied")
+        toast.success("Skipped for today", { id: actionToast });
       if (result.outcome === "conflict") showError("This ritual changed. Please try again.");
     } catch (e) {
       showError(
@@ -527,24 +526,16 @@ export function RitualChecklist({
       ) : null}
       {!preview && mainScreen ? (
         <div className="flex w-full gap-2">
-          {onMinimize && !panel ? (
+          {onMinimize ? (
             <Button variant="secondary" className="flex-1" disabled={busy} onClick={onMinimize}>
-              Minimize
+              {minimizeLabel}
             </Button>
           ) : null}
           <Button
-            variant={panel ? "ghost" : "secondary"}
+            variant="secondary"
             className="flex-1"
             disabled={busy || dirty}
-            onClick={() =>
-              confirm({
-                intent: "default",
-                title: "Skip today’s ritual?",
-                description: "Today is recorded as skipped.",
-                actionLabel: "Skip for Today",
-                onConfirm: () => void escapeRef.current("skip"),
-              })
-            }
+            onClick={() => void escapeRef.current("skip")}
           >
             Skip for Today
           </Button>
@@ -592,12 +583,6 @@ export function RitualChecklist({
                 </span>
               )}
             </div>
-            {state.completionWeek?.length ? (
-              <RitualCompletionWeek
-                days={state.completionWeek}
-                queued={state.syncStatus === "queued"}
-              />
-            ) : null}
           </section>
         </TooltipProvider>
       ) : null}
@@ -797,13 +782,7 @@ export function RitualChecklist({
       ) : null}
     </div>
   );
-  if (panel)
-    return (
-      <>
-        {presentation}
-        {confirmation}
-      </>
-    );
+  if (panel) return presentation;
   return (
     <>
       <RitualWeatherSky
@@ -813,7 +792,6 @@ export function RitualChecklist({
         timeZone={occurrence.timeZone}
       />
       {presentation}
-      {confirmation}
     </>
   );
 }

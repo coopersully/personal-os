@@ -61,7 +61,6 @@ pub fn run() {
             ritual::ritual_ready,
             ritual::ritual_set_expanded,
             ritual::ritual_sky_frame,
-            ritual::ritual_preferences,
             ritual::ritual_open,
             ritual::ritual_preview,
             ritual::ritual_mutate,

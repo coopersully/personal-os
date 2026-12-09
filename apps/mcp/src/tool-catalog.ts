@@ -241,6 +241,7 @@ export const personalOsToolCatalog = {
   ),
   get_finance_review_batch_continuation: read("finances", ["finances:read"], "verify"),
   get_finance_attention: read("finances", ["finances:read"]),
+  get_finance_glance: read("finances", ["finances:read"]),
   get_finance_budget_start: read("finances", ["finances:read"]),
   get_finance_budget_start_preview: read("finances", ["finances:read"]),
   get_finance_opening_position: read("finances", ["finances:read"]),

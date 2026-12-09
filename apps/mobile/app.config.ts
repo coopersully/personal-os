@@ -8,6 +8,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   // builds without that origin keep no associated-domains entitlement.
   const appUrl = process.env.EXPO_PUBLIC_APP_URL;
   const linkHost = appUrl?.startsWith("https://") ? new URL(appUrl).host : null;
+  // Widgets and Siri read the session the app shares through these groups. The widget target
+  // (targets/widgets) derives the same values from the bundle ID.
+  const bundleIdentifier = config.ios?.bundleIdentifier;
+  if (!bundleIdentifier) throw new Error("ios.bundleIdentifier is required.");
+  const appGroup = `group.${bundleIdentifier}`;
+  const keychainGroup = `$(AppIdentifierPrefix)${bundleIdentifier}`;
   return {
     ...config,
     name: config.name ?? "nohmi",
@@ -16,8 +22,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ios: {
       ...config.ios,
       ...(linkHost ? { associatedDomains: [`applinks:${linkHost}`] } : {}),
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        PersonalOsAppGroup: appGroup,
+        PersonalOsKeychainAccessGroup: keychainGroup,
+      },
       entitlements: {
         ...config.ios?.entitlements,
+        "com.apple.security.application-groups": [appGroup],
+        // The app's own identifier group, so its existing Keychain items keep their default group.
+        "keychain-access-groups": [keychainGroup],
         ...(environment
           ? { "aps-environment": environment === "sandbox" ? "development" : "production" }
           : {}),

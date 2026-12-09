@@ -161,4 +161,63 @@ final class MailGlanceTests: XCTestCase {
     XCTAssertNil(MailWidgetIdentity.fallback(1, readFor: "a", now: nil))
     XCTAssertNil(MailWidgetIdentity.fallback(1, readFor: "a", now: "b"))
   }
+
+  /// Marker A at capture, B's session at read time, A again before the request ends: the reader
+  /// binds credentials to the captured identity, so B's glance is never fetched or cached as A's.
+  func testReaderNeverPublishesASwitchedSessionUnderTheCapturedIdentity() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-b")
+    var markers = [a, b, a, a]  // capture, (B signed in at read), after fetch, fallback check
+    var fetched: [String] = []
+    let reader = MailGlanceSessionReader<String>(
+      identity: { markers.isEmpty ? a : markers.removeFirst() },
+      // The Keychain holds B's token while the marker flips to B and back.
+      access: { expected in
+        MailWidgetIdentity.matches(expected, origin: "https://n.test", token: "token-b")
+          ? .signedIn("token-b") : .unavailable
+      },
+      cache: cache,
+      fetch: { token, _ in
+        fetched.append(token)
+        return self.glance()
+      })
+    do {
+      let result = try await reader.load(accountIds: [])
+      XCTFail("Expected no glance for A, got \(result)")
+    } catch MailGlanceLoadFailure.unavailable {}
+    XCTAssertEqual(fetched, [])
+    XCTAssertNil(cache.read(identity: a, accountIds: []))
+  }
+
+  func testReaderCachesUnderTheIdentityItsCredentialsBelongTo() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let reader = MailGlanceSessionReader<String>(
+      identity: { a },
+      access: { expected in
+        MailWidgetIdentity.matches(expected, origin: "https://n.test", token: "token-a")
+          ? .signedIn("token-a") : .unavailable
+      },
+      cache: cache,
+      fetch: { _, _ in self.glance() })
+    let result = try await reader.load(accountIds: [])
+    XCTAssertFalse(result.stale)
+    XCTAssertNotNil(cache.read(identity: a, accountIds: []))
+    // A failed refresh falls back to A's own glance only while A is signed in.
+    let failing = MailGlanceSessionReader<String>(
+      identity: reader.identity, access: reader.access, cache: cache,
+      fetch: { _, _ in throw URLError(.notConnectedToInternet) })
+    let fallback = try await failing.load(accountIds: [])
+    XCTAssertTrue(fallback.stale)
+  }
 }
+

@@ -216,8 +216,7 @@ function ManagedWorkspace() {
               ) : (
                 <SectionNote>
                   {state.error instanceof ApiClientError &&
-                  state.error.status === 404 &&
-                  state.error.code === "not_found"
+                  state.error.code === "route_not_found"
                     ? "Mail agents aren’t available on this server yet."
                     : "Your Mail settings couldn’t be loaded."}
                 </SectionNote>

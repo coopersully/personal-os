@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { useServerCapability } from "../capabilities/capabilities";
 import { useFinanceRead } from "./data";
 
 /** Line classes whose carry lands on a category's spending room. */
@@ -19,15 +19,12 @@ type Read = {
  * of the category they budget. Other months have no carry to show.
  */
 export function useBudgetCarry(month: string | undefined) {
+  // A server without rollover carries nothing over; that is a settled answer, not a failure.
+  const hasRollover = useServerCapability("finance.rollover");
   const rollover = useFinanceRead(
     ["budget-rollover"],
-    // A server without rollover answers 404: nothing carries over, which is not a failed read.
-    (api) =>
-      api.getFinanceBudgetRollover().catch((error: unknown) => {
-        if (error instanceof ApiClientError && error.status === 404) return null;
-        throw error;
-      }),
-    !!month,
+    (api) => api.getFinanceBudgetRollover(),
+    !!month && hasRollover === true,
   );
   const current = !!month && rollover.data?.currentMonth === month;
   const lines = current

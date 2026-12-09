@@ -1035,6 +1035,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         },
       },
       "/health/live": { get: { responses: { 200: { description: "Process is alive" } } } },
+      "/v1/capabilities": {
+        get: {
+          responses: {
+            200: {
+              description:
+                "The deployed release and the feature keys this server serves; keys are additive and never removed",
+            },
+          },
+        },
+      },
       "/health/ready": {
         get: {
           responses: {

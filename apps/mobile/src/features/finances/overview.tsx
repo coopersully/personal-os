@@ -1,4 +1,3 @@
-import { ApiClientError } from "@personal-os/api-client";
 import {
   type FinanceGlance,
   type FinanceGlanceVerdict,
@@ -12,6 +11,7 @@ import { Icon } from "../../components/icons";
 import { MoreMenu } from "../../components/more-menu";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
+import { useServerCapability } from "../capabilities/capabilities";
 import { useFinance, useFinanceRead, useMonthSpending, useUpcoming } from "./data";
 import { DecisionPreview, useNeedsYou } from "./needs-you";
 import {
@@ -138,28 +138,20 @@ function LeftAfterBills({
  * serve the glance yet gets the same verdict worked out here from the same left-to-spend facts.
  */
 function useAnswer() {
-  // A server without the glance answers 404. That is a settled answer, not a failed read, so it
-  // is cached as null: a refetch then never flips the card back to loading or toasts an error.
-  const glance = useFinanceRead(["glance"], (api) =>
-    api.getFinanceGlance().catch((error: unknown) => {
-      if (error instanceof ApiClientError && error.status === 404) return null;
-      throw error;
-    }),
-  );
-  const missing = glance.data === null;
-  // An older server has neither the glance nor the setup draft; the card is then left out
-  // rather than shown as a failure the person cannot fix.
+  // The server says whether it serves the glance; an older one gets the same verdict worked out
+  // here, and a server with neither the glance nor the setup draft leaves the card out.
+  const hasGlance = useServerCapability("finance.glance");
+  const hasDraft = useServerCapability("finance.setup_draft");
+  const glance = useFinanceRead(["glance"], (api) => api.getFinanceGlance(), hasGlance === true);
+  const missing = hasGlance === false;
   const draft = useFinanceRead(
     ["left-to-spend"],
-    (api) =>
-      api.getFinanceSetupDraft().catch((error: unknown) => {
-        if (error instanceof ApiClientError && error.status === 404) return null;
-        throw error;
-      }),
-    missing,
+    (api) => api.getFinanceSetupDraft(),
+    missing && hasDraft === true,
   );
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), missing);
   if (!missing) return { query: glance, verdict: glance.data as FinanceGlanceVerdict | undefined };
+  if (hasDraft === false) return { query: null, verdict: undefined };
   const verdict =
     draft.data && accounts.data
       ? projectFinanceGlanceVerdict({
@@ -274,9 +266,11 @@ export function FinanceOverviewScreen() {
         }
       />
       <FinishFinanceSetup />
-      <ReadState query={answer.query}>
-        {answer.verdict && <Answer glance={answer.verdict} today={today} />}
-      </ReadState>
+      {answer.query && (
+        <ReadState query={answer.query}>
+          {answer.verdict && <Answer glance={answer.verdict} today={today} />}
+        </ReadState>
+      )}
       <Heading title="Needs you" count={needsYou.items.length} />
       {first ? (
         <DecisionPreview item={first} count={needsYou.items.length} height={136} meta={false} />

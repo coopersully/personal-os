@@ -7,6 +7,11 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinanceSetupScreen, FinishFinanceSetup, resetFinanceSetupAutoOpen } from "./setup";
 
+// Every gated feature is served unless a test takes one away.
+const missingCapabilities = new Set<string>();
+vi.mock("../capabilities/capabilities", () => ({
+  useServerCapability: (key: string) => !missingCapabilities.has(key),
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -262,6 +267,7 @@ function expectNoInlineResult() {
 }
 
 beforeEach(() => {
+  missingCapabilities.clear();
   h.owner = "owner-a";
   h.api.getFinanceOnboarding.mockResolvedValue(snapshot);
   h.api.getFinanceBudget.mockResolvedValue(result(null));

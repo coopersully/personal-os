@@ -1,4 +1,3 @@
-import { ApiClientError } from "@personal-os/api-client";
 import {
   applyFinanceDecision,
   applyMailDecision,
@@ -18,6 +17,7 @@ import { CardActionsDropdown } from "../../components/dashboard-ui";
 import { DecisionGlint } from "../../components/decision-glint";
 import { Icon } from "../../components/icons";
 import { useTheme, workspaceColor } from "../../theme";
+import { useServerCapability } from "../capabilities/capabilities";
 import { useFinance } from "../finances/data";
 import { dayWords, localToday, TransactionRecord } from "../finances/pieces";
 import { ReadState } from "../finances/ui";
@@ -103,16 +103,8 @@ function DecisionQueue({
     queryFn: () => readFinanceDecisions(api),
   });
   const { mail, managed, deferrals } = useMailQueue({ api, owner }, show("mail"));
-  const [legacyHost, setLegacyHost] = useState(false);
-  const missingRoute =
-    managed.error instanceof ApiClientError &&
-    managed.error.status === 404 &&
-    managed.error.code === "not_found" &&
-    managed.error.message === "The requested endpoint does not exist.";
-  useEffect(() => {
-    if (managed.isSuccess || managed.isError) setLegacyHost(missingRoute);
-  }, [managed.isSuccess, managed.isError, missingRoute]);
-  const unavailable = missingRoute || (managed.isPending && legacyHost);
+  // A server without managed Mail decisions says so; a failed read is never taken as an old server.
+  const unavailable = useServerCapability("mail.managed_decisions") === false;
   useEffect(() => {
     if (managed.isError && !unavailable)
       toast.error("Couldn’t load Mail decisions.", {

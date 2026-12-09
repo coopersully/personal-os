@@ -22,6 +22,8 @@ import {
   registerInputSchema,
   requestPasswordResetInputSchema,
   resetPasswordInputSchema,
+  serverCapabilitiesSchema,
+  serverCapabilityKeys,
   startGoogleAuthorizationInputSchema,
   textingAgentScopes,
   updateAccountSetupInputSchema,
@@ -128,7 +130,7 @@ import { createOpenApiDocument } from "./openapi.js";
 import { createPinterestService } from "./pinterest-service.js";
 import { qaFixtureClockEnabled } from "./qa-fixture-clock.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
-import { readinessPayload } from "./release-revision.js";
+import { readinessPayload, releaseSha } from "./release-revision.js";
 import { createReminderService } from "./reminder-service.js";
 import { readBoundedRequestBody } from "./request-body.js";
 import { createRitualService } from "./ritual-service.js";
@@ -1041,7 +1043,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   );
   app.onError(errorResponse);
   app.notFound((_context) => {
-    throw new AppError("not_found", "The requested endpoint does not exist.");
+    throw new AppError("route_not_found", "The requested endpoint does not exist.");
   });
 
   const rateLimitAuth: MiddlewareHandler<AppEnv> = async (context, next) => {
@@ -1068,6 +1070,16 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.get("/v1/desktop-release", async (context) => context.json(await desktopRelease()));
 
   app.get("/health/live", (context) => context.json({ status: "ok" }));
+  // Clients render by what the server says it has, never by guessing from a 404.
+  app.get("/v1/capabilities", (context) => {
+    context.header("Cache-Control", "no-store");
+    return context.json(
+      serverCapabilitiesSchema.parse({
+        release: { sha: releaseSha() },
+        features: [...serverCapabilityKeys],
+      }),
+    );
+  });
   app.get("/health/ready", async (context) => {
     await dependencies.db.execute(sql`select 1`);
     context.header("Cache-Control", "no-store");

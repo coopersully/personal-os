@@ -5646,6 +5646,11 @@ describe.sequential("Personal OS API", () => {
       status: "ready",
     });
     expect(ready.headers.get("cache-control")).toBe("no-store");
+    const capabilities = await request("/v1/capabilities", { auth: "none" });
+    expect(await payload(capabilities)).toEqual({
+      release: { sha: null },
+      features: expect.arrayContaining(["finance.glance", "finance.setup_draft"]),
+    });
     const openApiDocument = await payload(await request("/openapi.json", { auth: "none" }));
     expect(openApiDocument.servers).toEqual([{ url: "https://api.example.com" }]);
     expect(openApiDocument.paths["/v1/calendars/status"].get.responses[200].description).toBe(
@@ -5654,7 +5659,10 @@ describe.sequential("Personal OS API", () => {
     expect(openApiDocument.paths["/v1/calendars/reviews"].post.responses[201].description).toBe(
       "Immutable Calendar review created",
     );
-    expect((await request("/missing", { auth: "none" })).status).toBe(404);
+    const missing = await request("/missing", { auth: "none" });
+    expect(missing.status).toBe(404);
+    // A missing route is never confused with a missing record.
+    expect((await payload(missing)).error.code).toBe("route_not_found");
     expect((await request("/v1/auth/register", { auth: "none", rawBody: "{" })).status).toBe(400);
 
     const registration = await request("/v1/auth/register", {

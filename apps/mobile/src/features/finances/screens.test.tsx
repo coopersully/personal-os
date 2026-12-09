@@ -39,6 +39,11 @@ import { FinanceActivityScreen, FinanceSettingsScreen } from "./settings";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 
+// Every gated feature is served unless a test takes one away.
+const missingCapabilities = new Set<string>();
+vi.mock("../capabilities/capabilities", () => ({
+  useServerCapability: (key: string) => !missingCapabilities.has(key),
+}));
 vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
@@ -402,8 +407,6 @@ const setupDraft = {
   },
 };
 const decisionCategory = "f1000000-0000-4000-8000-0000000001a8";
-const glanceMissing = () =>
-  new ApiClientError({ status: 404, code: "not_found", message: "Not found" });
 /** One open category question as the Finance inbox returns it. */
 function inboxDecision(categoryId: string, merchant = "Corner market", id = "review") {
   return {
@@ -428,6 +431,7 @@ function mount(node: ReactNode) {
   return { ...view, client };
 }
 beforeEach(() => {
+  missingCapabilities.clear();
   vi.clearAllMocks();
   const date = () => localDateToIso(localDateAt(new Date(), h.timezone ?? "UTC"));
   h.api.getTodayDashboard.mockImplementation(async () =>
@@ -691,7 +695,7 @@ it("retries failed reads instead of inventing an empty financial state", async (
 });
 
 it("works the answer out locally without a server glance and never calls an unknown balance zero", async () => {
-  h.api.getFinanceGlance.mockRejectedValue(glanceMissing());
+  missingCapabilities.add("finance.glance");
   h.api.listFinanceAccounts.mockResolvedValue({
     accounts: [{ ...account, balance: null }],
     totals: { cash: 0, netWorth: 0 },
@@ -1248,7 +1252,7 @@ it("retries the failed next-page cursor without refreshing loaded transaction pa
 });
 
 it("deduplicates a shared account failure across retained screens and clears recovered notices", async () => {
-  h.api.getFinanceGlance.mockRejectedValue(glanceMissing());
+  missingCapabilities.add("finance.glance");
   const { client } = mount(
     <>
       <FinanceAccountsScreen />
@@ -1271,7 +1275,7 @@ it("deduplicates a shared account failure across retained screens and clears rec
 });
 
 it("hands a shared read Retry to a surviving screen when its first observer unmounts", async () => {
-  h.api.getFinanceGlance.mockRejectedValue(glanceMissing());
+  missingCapabilities.add("finance.glance");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>

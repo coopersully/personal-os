@@ -1,4 +1,3 @@
-import { ApiClientError } from "@personal-os/api-client";
 import {
   deriveFinanceOnboardingReadiness,
   type FinanceBudgetVersion,
@@ -18,6 +17,7 @@ import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "r
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
+import { useServerCapability } from "../capabilities/capabilities";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { accountStructure, accountsInOrder } from "./account-kind";
 import { amountCents, useCurrentSession } from "./budget-write";
@@ -123,7 +123,12 @@ export function FinanceSetupFlow() {
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
-  const draftQuery = useFinanceRead(["setup-draft"], (api) => api.getFinanceSetupDraft());
+  const hasDraft = useServerCapability("finance.setup_draft");
+  const draftQuery = useFinanceRead(
+    ["setup-draft"],
+    (api) => api.getFinanceSetupDraft(),
+    hasDraft === true,
+  );
   const onboarding = useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const budget = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
@@ -211,7 +216,8 @@ export function FinanceSetupFlow() {
   if (finished) return <FinanceSetupFinished summary={finished} />;
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
   if (!draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
-    const failed = draftQuery.isError || onboarding.isError || accounts.isError;
+    const outdated = hasDraft === false;
+    const failed = outdated || draftQuery.isError || onboarding.isError || accounts.isError;
     return (
       <Page
         step={0}
@@ -221,6 +227,8 @@ export function FinanceSetupFlow() {
         secondary={leave}
         secondaryLabel="Finish later"
         next={() => {
+          // The server may have updated since; ask it again what it can do.
+          void client.invalidateQueries({ queryKey: ["capabilities"] });
           void draftQuery.refetch();
           void onboarding.refetch();
           void accounts.refetch();
@@ -230,7 +238,7 @@ export function FinanceSetupFlow() {
       >
         {failed ? (
           <Lead>
-            {draftQuery.error instanceof ApiClientError && draftQuery.error.status === 404
+            {outdated
               ? "Setup needs a newer nohmi server than this one. Your bank data is safe; try again after it updates."
               : "Setup couldn’t be loaded. Your bank data is safe; try again."}
           </Lead>

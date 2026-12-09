@@ -2661,7 +2661,7 @@ it("explains when the signed-in Mail server has not released Mail agents yet", a
   h.managed.mockRejectedValue(
     new ApiClientError({
       status: 404,
-      code: "not_found",
+      code: "route_not_found",
       message: "The requested endpoint does not exist.",
     }),
   );

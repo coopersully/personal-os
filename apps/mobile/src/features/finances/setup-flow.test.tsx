@@ -1198,6 +1198,83 @@ it("skips each ask without saving anything", async () => {
   expect(h.api.manageFinanceGoal).not.toHaveBeenCalled();
 });
 
+it("keeps a family's size, refuses a size under two, and says which part of about you saved", async () => {
+  const family = { ...knownProfile, householdSize: 4, dependents: 2 };
+  h.api.getFinancialProfile.mockResolvedValue(result(family));
+  h.api.getFinanceProfile.mockResolvedValue(null);
+  h.api.listFinanceGoals.mockResolvedValue(result([]));
+  h.api.updateFinancialProfile
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(result({ ...family, householdSize: 3, version: 2 }));
+  h.api.updateFinanceProfile.mockRejectedValueOnce(new Error("offline"));
+  mount(<FinanceSetupFlow />);
+  await screen.findByText("A few things about you");
+  // A stored household of four with dependents reads back as a family of four.
+  expect(screen.getByRole("radio", { name: "A family" }).getAttribute("aria-checked")).toBe("true");
+  const size = screen.getByLabelText("How many people, you included") as HTMLInputElement;
+  expect(size.value).toBe("4");
+  fireEvent.change(size, { target: { value: "1" } });
+  expect(screen.getByText("Enter how many people, 2 or more.")).toBeTruthy();
+  expect(button("Continue").disabled).toBe(true);
+  fireEvent.change(size, { target: { value: "3" } });
+  expect(screen.queryByText("Enter how many people, 2 or more.")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Where you live"), { target: { value: "Raleigh, NC" } });
+  expect(screen.getByText("For cost of living and taxes.")).toBeTruthy();
+  press("Continue");
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
+  expect(String(h.error.mock.calls[0]?.[0])).not.toContain("The rest was saved.");
+  expect(screen.getByText("A few things about you")).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Own" }));
+  press("Continue");
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
+  expect(String(h.error.mock.calls[1]?.[0])).toContain("The rest was saved.");
+  // The retry reuses the first attempt's key and sends only what changed; dependents stay as known.
+  const [first, retry] = h.api.updateFinancialProfile.mock.calls.map(([input]) => input);
+  expect(retry).toEqual(first);
+  expect(retry.changes).toEqual({ jurisdiction: "Raleigh, NC", householdSize: 3 });
+  expectNoInlineResult();
+});
+
+it("adds goals typed in, checks their dates, and removes both on Undo", async () => {
+  h.api.listFinanceGoals.mockResolvedValue(result([]));
+  const boat = { ...knownGoal, id: id(83), name: "A boat", version: 1 };
+  const school = { ...knownGoal, id: id(84), name: "School", version: 1 };
+  h.api.manageFinanceGoal
+    .mockResolvedValueOnce(result(boat))
+    .mockResolvedValueOnce(result(school))
+    .mockResolvedValueOnce(result(boat))
+    .mockResolvedValueOnce(result(school));
+  mount();
+  await screen.findByText("What are you saving for?");
+  const own = screen.getByLabelText("Add your own goal");
+  fireEvent.change(own, { target: { value: "  A boat " } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Add" }));
+  expect((own as HTMLInputElement).value).toBe("");
+  fireEvent.change(own, { target: { value: "School" } });
+  fireEvent.keyDown(own, { key: "Enter" });
+  fireEvent.submit(own);
+  fireEvent.change(screen.getByLabelText("A boat amount"), { target: { value: "5000" } });
+  fireEvent.change(screen.getByLabelText("School amount"), { target: { value: "20000" } });
+  fireEvent.change(screen.getByLabelText("A boat date"), { target: { value: "2027-13-45" } });
+  expect(
+    screen.getByText("Each goal needs an amount. A date is optional, like 2027-06-01."),
+  ).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("A boat date"), { target: { value: "2027-06-01" } });
+  press("Save goals");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("2 goals added", expect.anything()));
+  expect(h.api.manageFinanceGoal).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ name: "A boat", targetAmount: 5000, deadline: "2027-06-01" }),
+  );
+  undoOf(h.success, 0)();
+  await waitFor(() =>
+    expect(h.api.manageFinanceGoal).toHaveBeenLastCalledWith(
+      expect.objectContaining({ operation: "remove", goalId: id(84) }),
+    ),
+  );
+  expectNoInlineResult();
+});
+
 it("keeps the person on goals when one couldn't be added, and adds only the rest on retry", async () => {
   h.api.listFinanceGoals.mockResolvedValue(result([]));
   const trip = { ...knownGoal, id: id(81), name: "A big trip", version: 1 };

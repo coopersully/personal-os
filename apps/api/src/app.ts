@@ -80,6 +80,7 @@ import { createFinanceOnboardingEvidenceLoader } from "./finance/onboarding-evid
 import { createFinanceOnboardingRepository } from "./finance/onboarding-repository.js";
 import { createFinanceOpeningPositionService } from "./finance/opening-position-service.js";
 import { createFinancePositionService } from "./finance/position-service.js";
+import { createFinanceQuestionBudget } from "./finance/question-budget-service.js";
 import { createFinanceReviewBacklogService } from "./finance/review-backlog-service.js";
 import { createFinanceReviewBatchService } from "./finance/review-batch-service.js";
 import { createFinanceSetupDraftService } from "./finance/setup-draft-service.js";
@@ -207,6 +208,7 @@ export type PersonalOsApp = Hono<AppEnv> & {
     replayDue: number;
   }>;
   supersedeFinanceDuplicateAccounts: () => Promise<{ owners: number; superseded: number }>;
+  applyFinanceQuestionBudgets: () => Promise<{ owners: number; assumed: number }>;
   backfillFinanceCashflowInsights: () => Promise<{ processed: number }>;
   backfillFinanceLedgerIntegrity: () => Promise<{
     confirmedMovements: number;
@@ -1983,6 +1985,9 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     },
     async backfillFinanceProviderItems() {
       return financeProviderItems.backfillLegacyItems();
+    },
+    async applyFinanceQuestionBudgets() {
+      return createFinanceQuestionBudget(dependencies.db, now).apply();
     },
     async supersedeFinanceDuplicateAccounts() {
       return financeProviderItems.supersedeDuplicateAccounts();

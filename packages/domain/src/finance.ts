@@ -12,6 +12,7 @@ export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
 export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
+export * from "./finance/question-budget.js";
 export * from "./finance/transfer-ladder.js";
 
 import {

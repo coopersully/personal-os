@@ -127,7 +127,7 @@ describe.sequential("Finance SMS atomic answer port", () => {
         .update(financeReviewCases)
         .set({
           evidence: {
-            prompt: "What did this transaction represent?",
+            prompt: "Which category fits this charge?",
             maintenanceRunId: run.id,
             candidateId: candidate.id,
             candidateRevision: candidate.revision,
@@ -801,7 +801,7 @@ describe.sequential("Finance SMS atomic answer port", () => {
     const before = await inbox.getFinanceReviewHistoryItem(f.userId, f.command.work.id);
     expect(before).toMatchObject({
       archived: false,
-      retainedQuestions: [{ prompt: "What did this transaction represent?", state: "consumed" }],
+      retainedQuestions: [{ prompt: "Which category fits this charge?", state: "consumed" }],
       retainedAnswers: [{ text: f.command.text, sourceKind: "sms" }],
     });
     await database.db

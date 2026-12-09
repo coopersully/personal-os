@@ -129,6 +129,10 @@ enum MailScreenFailure: LocalizedError, Equatable {
 struct MailScreenRequest<Credentials> {
   var identity: () -> String?
   var credentials: (_ identity: String) throws -> Credentials
+  /// Confirms with the server, before anything is written, that the session belongs to the
+  /// captured identity, where the session alone cannot prove it (the Mac's Keychain token is per
+  /// server). False, or a failed check, sends nothing.
+  var confirm: (_ credentials: Credentials) async throws -> Bool = { _ in true }
   var send: (_ credentials: Credentials, _ body: Data) async throws -> Void
 
   /// Returns the identity the answer was applied for, or nil when someone else signed in while
@@ -139,8 +143,18 @@ struct MailScreenRequest<Credentials> {
     guard let captured = identity() else { throw MailScreenFailure.signedOut }
     if let rendered, rendered != captured { throw MailScreenFailure.switched }
     let session = try credentials(captured)
+    guard try await confirm(session) else { throw MailScreenFailure.switched }
     try await send(session, mailScreenBody(address: address, decision: decision))
     return identity() == captured ? captured : nil
   }
+}
+
+/// The account id in a `GET /v1/me` response (`{ "user": { "id": … } }`), the same id the desktop
+/// app writes into the widget snapshot.
+func mailSignedInAccountId(_ response: Any?) -> String? {
+  guard let user = (response as? [String: Any])?["user"] as? [String: Any],
+    let id = user["id"] as? String, !id.isEmpty
+  else { return nil }
+  return id
 }
 

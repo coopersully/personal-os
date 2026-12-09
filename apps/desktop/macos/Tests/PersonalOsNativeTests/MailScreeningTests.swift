@@ -121,5 +121,45 @@ final class MailScreeningTests: XCTestCase {
     addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
     return MailScreenAnswerStore(container: directory)
   }
+
+  /// The Mac snapshot says account A, but the per-server Keychain token belongs to B: the server's
+  /// answer for the token disagrees, so neither an answer nor an Undo is sent.
+  func testMacAnswerAndUndoSendNothingWhenTheTokenBelongsToAnotherAccount() async throws {
+    var sent: [String] = []
+    let request = MailScreenRequest<(account: String, token: String)>(
+      identity: { "https://n.test|A" },
+      credentials: { _ in (account: "A", token: "token-of-B") },
+      confirm: { session in
+        mailSignedInAccountId(["user": ["id": "B"]]) == session.account
+      },
+      send: { session, _ in sent.append(session.token) })
+    for decision: MailSenderDecision? in [.allowed, nil] {
+      do {
+        _ = try await request.run(
+          address: "jo@x.test", decision: decision, rendered: "https://n.test|A")
+        XCTFail("Expected nothing sent for \(String(describing: decision))")
+      } catch MailScreenFailure.switched {}
+    }
+    XCTAssertEqual(sent, [])
+  }
+
+  func testAFailedAccountCheckSendsNothing() async throws {
+    var sent = 0
+    let request = MailScreenRequest<String>(
+      identity: { "A" }, credentials: { _ in "token" },
+      confirm: { _ in throw URLError(.notConnectedToInternet) },
+      send: { _, _ in sent += 1 })
+    do {
+      _ = try await request.run(address: "jo@x.test", decision: nil, rendered: "A")
+      XCTFail("Expected the failed check to stop the answer")
+    } catch is URLError {}
+    XCTAssertEqual(sent, 0)
+  }
+
+  func testSignedInAccountIdReadsTheMeResponse() {
+    XCTAssertEqual(mailSignedInAccountId(["user": ["id": "u1", "email": "x"]]), "u1")
+    XCTAssertNil(mailSignedInAccountId(["user": ["id": ""]]))
+    XCTAssertNil(mailSignedInAccountId(nil))
+  }
 }
 

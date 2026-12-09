@@ -75,6 +75,12 @@ enum MailWidgetSession {
         let credentials = try? JSONDecoder().decode(Credentials.self, from: data),
         let origin = canonicalWidgetOrigin(credentials.origin), !credentials.token.isEmpty
       else { return .signedOut }
+      // The app writes the token, then the marker: until they agree a switch is midway, and
+      // nothing may be read or cached under the marked person.
+      guard
+        MailWidgetIdentity.matches(
+          identity, origin: origin, token: credentials.token, normalize: canonicalWidgetOrigin)
+      else { return .unavailable }
       return .signedIn(Credentials(origin: origin, token: credentials.token))
     case errSecItemNotFound: return .signedOut
     case errSecInteractionNotAllowed: return .locked
@@ -158,7 +164,12 @@ enum MailGlanceLoader {
     } catch Failure.signedOut {
       throw Failure.signedOut
     } catch {
-      if let cached { return Result(glance: cached, stale: true) }
+      // Signed out or switched while the request ran: the old person's glance is not shown.
+      let current = MailWidgetSession.identity
+      if let cached = MailWidgetIdentity.fallback(cached, readFor: identity, now: current) {
+        return Result(glance: cached, stale: true)
+      }
+      if current != identity { throw Failure.signedOut }
       throw Failure.unavailable(error.localizedDescription)
     }
   }

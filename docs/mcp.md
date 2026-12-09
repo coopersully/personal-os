@@ -289,7 +289,9 @@ distinguishes runtime execution evidence, provider simulations, semantic equival
 
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
 (`get_finance_budget`, `create_finance_budget`, `revise_finance_budget`, `approve_finance_budget`)
-are shared with **Finances → Review** and **Plan**. Canonical results report their outcome,
+are shared with **Finances → Review** and **Plan**. Each `create_finance_budget` line may carry a
+plain-words `description` (its reason) and a `group` (`fixed`, `flexible` or `saving`); iPhone setup
+shows a proposed budget an agent made during onboarding and offers to continue it. Canonical results report their outcome,
 changes, remaining work, disclosures, and next question or action. Older stewardship action
 APIs retain `applied`, `pending_review`, and `needs_input` dispositions; their queued
 approval/dismissal controls remain in the portal's **Older questions and approvals** disclosure.
@@ -620,7 +622,11 @@ Mail write/execute grants and enabled bypass. Reconciliation records the observe
 resends. Inspecting Sent Mail is a caller prerequisite, not a server-enforced evidence check:
 the API accepts the caller's `sent` or `not_sent` outcome and does not query the provider to
 verify it. `not_sent` makes the draft sendable again, so an incorrect conclusion can cause a
-duplicate message on a later send. Keep an uncertain outcome unresolved until reliable provider
+duplicate message on a later send. The API remembers the released claim: if that earlier provider
+call is accepted afterwards, the draft is recorded as sent, and for ten minutes from the earlier
+claim a new send is refused with `earlier_send_may_still_complete` and `retryAfter`.
+`create_mail_draft` accepts an optional `clientRequestId`; retrying with the same identity, account
+and content returns the original draft, and reusing it for other content is a conflict. Keep an uncertain outcome unresolved until reliable provider
 evidence supports reconciliation; a successful reconciliation response alone is not that evidence.
 First-party/API sends without
 a draft have no durable recovery object: `verify_sent_mail_never_retry` means inspect Sent Mail and

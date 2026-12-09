@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workspacePages } from "../../navigation/workspace-pages";
-import { currencyForTotals, formatMoney } from "./presentation";
+import { currencyForTotals, financeLabel, formatMoney } from "./presentation";
 import { spendingMonth, spendingRange, spendingToday } from "./spending-math";
 
 describe("mobile Finance presentation", () => {
@@ -11,6 +11,9 @@ describe("mobile Finance presentation", () => {
     expect(formatMoney(0, "USD")).toBe("$0.00");
     expect(formatMoney(1234.56, "USD")).toBe("$1,234.56");
     expect(formatMoney(-42, "USD")).toBe("-$42.00");
+  });
+  it("names a card-purpose question in plain words", () => {
+    expect(financeLabel("card_purpose_mismatch")).toBe("Doesn’t fit the card");
   });
   it("does not combine mixed or unknown currencies", () => {
     expect(currencyForTotals([])).toBeNull();

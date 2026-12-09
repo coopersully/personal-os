@@ -27,8 +27,15 @@ function moduleArgument(node) {
 
 const clientPackages = new Set([
   "@personal-os/api-client",
+  "@personal-os/client-features",
+  "@personal-os/design-tokens",
   "@personal-os/domain",
-  "@personal-os/ui",
+]);
+// Generated design-token outputs are renderer-specific: each renderer reads only its own.
+const rendererOnlyExports = new Map([
+  ["@personal-os/design-tokens/native", "apps/mobile"],
+  ["@personal-os/design-tokens/web", "apps/web"],
+  ["@personal-os/design-tokens/web.css", "apps/web"],
 ]);
 const transportPolicies = new Set([
   "apps/mobile/src/features/auth/session.ts",
@@ -206,7 +213,16 @@ export function checkImports(repositoryRoot, directory) {
             undefined,
             mode,
           ).resolvedModule;
-          if (!allowedImport(spec, resolved, file, mode)) report(arg.getStart(source), spec);
+          const renderer = rendererOnlyExports.get(spec);
+          if (renderer && renderer !== directory) {
+            report(
+              arg.getStart(source),
+              spec,
+              `Only ${renderer} may read this renderer-specific design-token output.`,
+            );
+          } else if (!allowedImport(spec, resolved, file, mode)) {
+            report(arg.getStart(source), spec);
+          }
         }
       }
       ts.forEachChild(node, visit);

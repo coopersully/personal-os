@@ -27,6 +27,17 @@ describe("nativeLink", () => {
   ])("opens %s on its native screen", (path, href) => {
     expect(nativeLink(`${origin}${path}`, origin)).toEqual({ kind: "screen", href });
   });
+  it("keeps the originating view of a task link from the shared destination contract", () => {
+    const list = "20000000-0000-4000-8000-000000000002";
+    expect(nativeLink(`${origin}/tasks?view=all&list=${list}&task=${id}`, origin)).toEqual({
+      kind: "screen",
+      href: { pathname: "/task-editor", params: { id, kind: "task", list } },
+    });
+    expect(nativeLink(`${origin}/tasks?from=today&task=${id}`, origin)).toEqual({
+      kind: "screen",
+      href: { pathname: "/task-editor", params: { id, kind: "task", from: "today" } },
+    });
+  });
   it("keeps ids that merely contain dots", () => {
     expect(nativeLink(`${origin}/calendar?event=series.2026-11-17`, origin)).toEqual({
       kind: "screen",
@@ -54,6 +65,8 @@ describe("nativeLink", () => {
     ["a current-directory id", `${origin}/calendar?event=.`],
     ["an id of only dots", `${origin}/reminders?reminder=...`],
     ["an overlong id", `${origin}/tasks?task=${"a".repeat(201)}`],
+    ["a task id that is not a nohmi id", `${origin}/tasks?task=series.1`],
+    ["an unknown task origin", `${origin}/tasks?from=mail&task=${id}`],
     ["text that is not a URL", "https://"],
   ])("rejects %s", (_case, url) => {
     expect(nativeLink(url, origin)).toBeNull();

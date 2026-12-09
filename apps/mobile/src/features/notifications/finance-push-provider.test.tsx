@@ -5,6 +5,7 @@ import {
   FinancePushProvider,
   FinancePushSettings,
   MailPushSettings,
+  useFinancePush,
 } from "./finance-push-provider.ios";
 
 vi.mock("react", async () => {
@@ -287,6 +288,26 @@ it("keeps unsupported builds from attempting registration", async () => {
   expect(screen.getByRole("switch", { name: "Finance notifications" })).toBeDisabled();
   expect(h.register).not.toHaveBeenCalled();
   expect(h.removes).toHaveLength(0);
+});
+
+it("offers no push to setup flows when the build cannot deliver it", () => {
+  function Probe() {
+    return <p>{useFinancePush() ? "offered" : "not offered"}</p>;
+  }
+  const view = render(
+    <FinancePushProvider>
+      <Probe />
+    </FinancePushProvider>,
+  );
+  expect(screen.getByText("offered")).toBeTruthy();
+  view.unmount();
+  h.extra.apnsEnvironment = undefined;
+  render(
+    <FinancePushProvider>
+      <Probe />
+    </FinancePushProvider>,
+  );
+  expect(screen.getByText("not offered")).toBeTruthy();
 });
 
 it("offers a retry when the native token API returns an unsupported token", async () => {

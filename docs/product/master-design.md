@@ -39,7 +39,7 @@ or dashboard is not valuable by itself. Preserve the canonical workspace and pol
 
 The public category and brand line are **“a personal harness.”** Describe current capabilities
 from implementation evidence; use this framing for the target without implying that every part
-has shipped. Light blue belongs to the external brand; signed-in product chrome remains neutral.
+has shipped. The [brand kit](../design/brand-kit.md) pairs the lowercase wordmark with the original white n on charcoal. Signed-in chrome uses neutral surfaces.
 
 ## 2. Product promise
 
@@ -196,7 +196,7 @@ Every object has `id`, owner, origin/provider, creator/actor, timestamps, access
 5. iCloud connection prefers Apple Account authorization when the platform supports it and otherwise accepts an app-specific password through an encrypted credential flow. Mail and CalDAV calendar are independently enabled, discovered, health-checked, and designed for revocation when an Apple password reset invalidates app passwords.
 6. Plaid uses Link, explains read-only access and data freshness, lets the user select institutions/accounts, and requires a finance-specific consent screen before the first sync.
 7. Source selection lets the user include/exclude individual calendars, mailboxes, and financial accounts; it also defines busy-mirror destinations and notification privacy.
-8. The finishing screen offers full-width Today at a Glance and Connect an Agent actions; no floating Next control is shown. It clearly states that an agent requires an explicit connection and consent.
+8. The finishing screen offers full-width **open today** and **connect an agent** actions; no floating Next control is shown. It clearly states that an agent requires an explicit connection and consent.
 
 Failure UX: expired OAuth, app-password rejection, partial capability grant, unsupported provider, stale sync, duplicate account, and connector reconnection each retain progress, explain consequence, and provide one retry/reconnect action.
 

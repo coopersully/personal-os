@@ -85,6 +85,13 @@ describe("web API adapter", () => {
     expect(String(fetch.mock.calls[0]?.[0])).toBe("https://api.personal-os.test/v1/me");
   });
 
+  it("scopes caches to the page origin when the API base is relative", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "/");
+    const { currentApiOrigin } = await import("./api-origin.js");
+
+    expect(currentApiOrigin()).toBe(window.location.origin);
+  });
+
   it("uses native transport without renderer credentials", async () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
     const invoke = vi.fn(async (command: string, args?: unknown) => {

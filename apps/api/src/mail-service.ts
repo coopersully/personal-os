@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   attentionItems,
   auditEvents,
@@ -8,9 +8,12 @@ import {
   mailboxes,
   mailCalendarCommitmentIntakes,
   mailDrafts,
+  mailHandledActions,
   mailMessages,
+  mailRuleOverrides,
   mailRules,
   mailRuleWorkItems,
+  mailSenderScreens,
   mailSnoozes,
   mailThreads,
   managedMailDecisions,
@@ -22,24 +25,39 @@ import type {
   BulkUpdateMailResult,
   CreateMailDraftInput,
   CreateMailRuleInput,
+  KeepMailInInboxInput,
   Mailbox,
   MailDraft,
   MailListQuery,
   MailMessage,
+  MailRecap,
+  MailRecapItem,
   MailRule,
   MailRulePreview,
+  MailRuleSummary,
+  MailScreenedSender,
+  MailSenderScreening,
   MailSetupContext,
   MailSummaryCursor,
   MailThread,
   PreviewMailRuleInput,
+  ScreenMailSenderInput,
   SendMailDraftInput,
+  UndoMailRecapItemInput,
   UpdateMailDraftInput,
   UpdateMailRuleInput,
   UpdateMailThreadInput,
   UpsertMailAttentionItemInput,
 } from "@personal-os/domain";
 import {
+  AUTOMATED_LOCAL_PART_PATTERN,
+  FILED_PROVIDER_CATEGORIES,
+  MAIL_RECAP_ITEM_LIMIT,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
+  MAIL_RULE_RETURN_AFTER_DAYS,
+  MAIL_RULE_WAITING_WINDOW_DAYS,
+  MAIL_SCREENING_WINDOW_DAYS,
+  MAIL_SENDER_ADDRESS_PATTERN,
   mailProfilePreferencesSchema,
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
@@ -58,6 +76,7 @@ import {
   isNull,
   lte,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -69,6 +88,7 @@ import {
 import { connectionHealthForAccount } from "./connector-sync-health.js";
 import { requireDatabaseRecord } from "./database.js";
 import { AppError } from "./errors.js";
+import { createMailLearningService } from "./mail-learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./mail-managed-service.js";
 import { enqueueDurableMailRuleWork } from "./mail-rule-work.js";
 import {
@@ -82,12 +102,20 @@ import type { Principal } from "./types.js";
 import { requireWorkspaceExecution } from "./workspace-execution.js";
 
 type MutationContext = { principal: Principal; requestId: string };
+/** Who made a change; an agent's change is listed in the daily recap. */
+type RecapActor = Pick<Principal, "actorId" | "actorType">;
 type MailSourceExecutor = Pick<Database, "select">;
 type MailRuleUpdateRequest = Omit<UpdateMailRuleInput, "enabled" | "policy"> & {
   enabled?: boolean | undefined;
   policy?: MailRule["policy"] | undefined;
 };
 const MAIL_DRAFT_SEND_CLAIM_TIMEOUT_MS = 2 * 60 * 1_000;
+/**
+ * How long a send claim that a person reconciled as not sent may still reach
+ * the provider. It exceeds the bounded provider request timeouts (Google fetch
+ * and iCloud SMTP phases), so a resend inside it could race the original call.
+ */
+const MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS = 10 * 60 * 1_000;
 
 export function createMailService({
   db,
@@ -355,7 +383,11 @@ export function createMailService({
       throw new AppError("invalid_request", "Mail conversation mailbox IDs must be unique.");
     }
     const accountMailboxes = await db
-      .select({ id: mailboxes.id, remoteMailboxId: mailboxes.remoteMailboxId })
+      .select({
+        id: mailboxes.id,
+        remoteMailboxId: mailboxes.remoteMailboxId,
+        role: mailboxes.role,
+      })
       .from(mailboxes)
       .where(
         and(
@@ -461,6 +493,29 @@ export function createMailService({
             requestId,
           }),
         );
+        // An agent taking a conversation out of the inbox appears in the daily recap with Undo.
+        const inboxIds = new Set(
+          accountMailboxes.filter((m) => m.role === "inbox").map((m) => m.remoteMailboxId),
+        );
+        const inInbox = (ids: readonly string[]) =>
+          ids.some((mailboxId) => inboxIds.has(mailboxId));
+        if (
+          principal.actorType === "agent" &&
+          inInbox(before.remoteMailboxIds) &&
+          !inInbox(updated.remoteMailboxIds)
+        )
+          await transaction.insert(mailHandledActions).values({
+            actorId: principal.actorId,
+            before: {
+              mailboxIds: accountMailboxes
+                .filter((m) => before.remoteMailboxIds.includes(m.remoteMailboxId))
+                .map((m) => m.id),
+            },
+            handledAt: now(),
+            kind: "archived",
+            threadId: updated.id,
+            userId,
+          });
         return updated;
       });
       return serializeMailThread(after, currentMailboxIds);
@@ -492,7 +547,156 @@ export function createMailService({
     if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
   }
 
-  async function threadConditions(userId: string, query: MailListQuery) {
+  /** A receipt or newsletter by the plain rule, whether or not the person kept it. */
+  const ruleMachineSql = sql`(
+      lower(split_part(${mailThreads.from}->>'address', '@', 1)) ~* ${AUTOMATED_LOCAL_PART_PATTERN}
+      or ${mailThreads.remoteMailboxIds} ?| ${sql.raw(`array[${FILED_PROVIDER_CATEGORIES.map((c) => `'${c}'`).join(",")}]`)}
+    )`;
+  function ruleKeptSql(userId: string) {
+    return sql`exists (
+      select 1 from ${mailRuleOverrides}
+      where ${mailRuleOverrides.threadId} = ${mailThreads.id}
+        and ${mailRuleOverrides.userId} = ${userId}
+    )`;
+  }
+  /** A filed receipt or newsletter the person has not kept in the inbox. */
+  function ruleFiledSql(userId: string) {
+    return sql`${ruleMachineSql} and not ${ruleKeptSql(userId)}`;
+  }
+  /** Midnight today in the person's planning time zone, not the server's. */
+  async function localMidnight(userId: string, at: Date) {
+    const { rows } = await db.execute<{ since: Date | string }>(sql`
+      select date_trunc('day', ${at}::timestamptz at time zone u.planning_timezone)
+        at time zone u.planning_timezone as since
+      from users u where u.id = ${userId}`);
+    const [row] = rows;
+    return row ? new Date(row.since) : new Date(at.getTime() - 86_400_000);
+  }
+  /** The person wrote last, between `from` and `to` ago, in this thread's own account. */
+  function ruleAwaitingSql(from: Date, to: Date) {
+    return sql`exists (
+      select 1 from (
+        select m.from_address->>'address' as address, m.received_at
+        from mail_messages m where m.thread_id = ${mailThreads.id}
+        order by m.received_at desc, m.id desc limit 1
+      ) latest
+      join calendar_accounts account on account.id = ${mailThreads.accountId}
+      where lower(latest.address) = lower(account.email)
+        and latest.received_at > ${from} and latest.received_at <= ${to}
+    )`;
+  }
+  /**
+   * The thread is still live Mail: its account reads Mail and it is in neither Trash nor Spam.
+   * Gmail marks those with labels; other providers with a trash or spam mailbox.
+   */
+  function ruleLiveSql() {
+    return sql`(
+      exists (
+        select 1 from calendar_accounts live
+        where live.id = ${mailThreads.accountId} and live.mail_enabled
+      )
+      and not (${mailThreads.remoteMailboxIds} ?| array['SPAM','TRASH'])
+      and not exists (
+        select 1 from mailboxes discarded
+        where discarded.account_id = ${mailThreads.accountId}
+          and discarded.role in ('trash','spam')
+          and discarded.deleted_at is null
+          and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(discarded.remote_mailbox_id)
+      )
+    )`;
+  }
+  /** Unanswered long enough to come back to the inbox, but not so long ago that it is stale. */
+  function ruleReturnedSql(at: Date) {
+    return sql`(${ruleAwaitingSql(
+      new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
+      new Date(at.getTime() - MAIL_RULE_RETURN_AFTER_DAYS * 86_400_000),
+    )} and ${ruleLiveSql()})`;
+  }
+
+  /**
+   * Undoes an agent's archive by adding back only the inbox mailboxes it took the thread out of.
+   * Labels or folders the person changed since stay as they are, and a conversation moved to
+   * Trash or Spam since is not pulled back out.
+   */
+  async function restoreArchivedInbox(
+    userId: string,
+    threadId: string,
+    archivedFrom: readonly string[],
+    context: MutationContext,
+  ) {
+    const [thread] = await db
+      .select({
+        accountId: mailThreads.accountId,
+        remoteMailboxIds: mailThreads.remoteMailboxIds,
+        updatedAt: mailThreads.updatedAt,
+      })
+      .from(mailThreads)
+      .where(
+        and(
+          eq(mailThreads.id, threadId),
+          eq(mailThreads.userId, userId),
+          isNull(mailThreads.deletedAt),
+        ),
+      )
+      .limit(1);
+    if (!thread) throw new AppError("not_found", "The mail conversation was not found.");
+    const accountMailboxes = await db
+      .select({
+        id: mailboxes.id,
+        remoteMailboxId: mailboxes.remoteMailboxId,
+        role: mailboxes.role,
+      })
+      .from(mailboxes)
+      .where(
+        and(
+          eq(mailboxes.userId, userId),
+          eq(mailboxes.accountId, thread.accountId),
+          isNull(mailboxes.deletedAt),
+        ),
+      );
+    const current = accountMailboxes.filter((mailbox) =>
+      thread.remoteMailboxIds.includes(mailbox.remoteMailboxId),
+    );
+    if (
+      thread.remoteMailboxIds.some((id) => id === "TRASH" || id === "SPAM") ||
+      current.some((mailbox) => mailbox.role === "trash" || mailbox.role === "spam")
+    )
+      throw new AppError(
+        "conflict",
+        "This conversation was moved to Trash or Spam since, so it stays there.",
+      );
+    const inboxes = accountMailboxes.filter(
+      (mailbox) => mailbox.role === "inbox" && archivedFrom.includes(mailbox.id),
+    );
+    if (inboxes.every((inbox) => current.includes(inbox))) return;
+    await applyThreadUpdate(
+      userId,
+      threadId,
+      {
+        expectedUpdatedAt: thread.updatedAt.toISOString(),
+        mailboxIds: [...new Set([...current, ...inboxes].map((mailbox) => mailbox.id))],
+      },
+      context.principal,
+      context.requestId,
+    );
+  }
+
+  /** The thread's sender, as screening stores it: trimmed and lowercased. */
+  const screenedSenderSql = sql`lower(trim(${mailThreads.from}->>'address'))`;
+  /** The thread is not from a sender the person screened out. */
+  function notBlockedSql(userId: string) {
+    return sql`not exists (
+      select 1 from ${mailSenderScreens}
+      where ${mailSenderScreens.userId} = ${userId}
+        and ${mailSenderScreens.address} = ${screenedSenderSql}
+        and ${mailSenderScreens.decision} = 'blocked'
+    )`;
+  }
+
+  async function threadConditions(userId: string, input: MailListQuery) {
+    // The filed view is always a view of the inbox.
+    const query: MailListQuery =
+      input.rules === "filed" ? { ...input, mailboxRole: "inbox" } : input;
     const conditions = [eq(mailThreads.userId, userId), isNull(mailThreads.deletedAt)];
     const activeSnooze = sql`exists (
         select 1 from ${mailSnoozes}
@@ -559,6 +763,15 @@ export function createMailService({
           )
       )`);
     }
+    // Plain rules: receipts and newsletters leave the sorted inbox, and threads the person
+    // answered last come back once nobody has replied for a few days. Nothing changes at the
+    // provider, and a conversation the person kept in the inbox is never filed again.
+    const filed = sql`(${ruleFiledSql(userId)})`;
+    if (query.rules === "filed") conditions.push(filed);
+    // A sender the person screened out stays out of both rule views; their mail is not deleted.
+    if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
+    if (query.rules === "sorted" && !query.query && !query.listId)
+      conditions.push(sql`not ${filed}`);
     if (query.mailboxRole) {
       const folderMatch = sql`exists (
           select 1 from ${mailboxes}
@@ -572,6 +785,10 @@ export function createMailService({
             and ${mailThreads.remoteMailboxIds} @> jsonb_build_array(${mailboxes.remoteMailboxId})
         )`;
       // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
+      if (query.mailboxRole === "inbox" && query.rules === "sorted") {
+        conditions.push(sql`(${folderMatch} or ${ruleReturnedSql(now())})`);
+        return conditions;
+      }
       conditions.push(
         query.mailboxRole === "archive"
           ? sql`(
@@ -584,8 +801,353 @@ export function createMailService({
     return conditions;
   }
 
+  async function countThreads(conditions: SQL[]) {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(mailThreads)
+      .where(and(...conditions));
+    return row?.count ?? 0;
+  }
+
+  const learning = createMailLearningService(db, now);
   return {
     managed: createManagedMailService(db, now),
+    learning,
+    /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
+    async ruleSummary(userId: string): Promise<MailRuleSummary> {
+      const at = now();
+      // Screened-out senders stay out of the counts, as they stay out of the rule views.
+      const inbox = [
+        ...(await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery)),
+        notBlockedSql(userId),
+      ];
+      const filed = ruleFiledSql(userId);
+      const ownLast = ruleAwaitingSql(new Date(0), new Date(at.getTime() + 1));
+      // Learned habits refine "needs a reply": a sender who usually needs the person counts even
+      // when read, and one who usually doesn't (or a domain the person accepted) never counts.
+      const learned = await learning.applied(userId);
+      // Coalesced so a thread with no sender address is compared, not dropped by `not in`.
+      const sender = sql`lower(trim(coalesce(${mailThreads.from}->>'address', '')))`;
+      const list = (values: string[]) =>
+        sql.join(
+          values.map((value) => sql`${value}`),
+          sql`, `,
+        );
+      const [needReply, waiting, filedToday] = await Promise.all([
+        countThreads([
+          ...inbox,
+          sql`not (${filed})`,
+          sql`not ${ownLast}`,
+          learned.needsYou.length
+            ? sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1 or ${sender} in (${list(learned.needsYou)}))`
+            : sql`(${mailThreads.unread} or ${mailThreads.starred} or ${mailThreads.messageCount} > 1)`,
+          ...(learned.notNeeded.length ? [sql`${sender} not in (${list(learned.notNeeded)})`] : []),
+          ...(learned.domains.length
+            ? [sql`split_part(${sender}, '@', 2) not in (${list(learned.domains)})`]
+            : []),
+        ]),
+        countThreads([
+          eq(mailThreads.userId, userId),
+          isNull(mailThreads.deletedAt),
+          ruleLiveSql(),
+          notBlockedSql(userId),
+          ruleAwaitingSql(
+            new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
+            new Date(at.getTime() + 1),
+          ),
+        ]),
+        localMidnight(userId, at).then((since) =>
+          countThreads([...inbox, filed, gte(mailThreads.receivedAt, since)]),
+        ),
+      ]);
+      const since = await localMidnight(userId, at);
+      const [agent] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(mailHandledActions)
+        .where(
+          and(
+            eq(mailHandledActions.userId, userId),
+            gte(mailHandledActions.handledAt, since),
+            isNull(mailHandledActions.undoneAt),
+          ),
+        );
+      const [checked] = await db
+        .select({ at: sql<Date | string | null>`max(${mailboxes.lastSyncedAt})` })
+        .from(mailboxes)
+        .innerJoin(
+          calendarAccounts,
+          and(eq(calendarAccounts.id, mailboxes.accountId), eq(calendarAccounts.mailEnabled, true)),
+        )
+        .where(and(eq(mailboxes.userId, userId), isNull(mailboxes.deletedAt)));
+      return {
+        checkedAt: checked?.at ? new Date(checked.at).toISOString() : null,
+        filedToday,
+        handledToday: filedToday + (agent?.count ?? 0),
+        needReply,
+        waiting,
+      };
+    },
+    /**
+     * Everything handled without the person since local midnight: receipts and newsletters the
+     * rules filed, and what an agent archived, snoozed or drafted. Each item carries its Undo key.
+     */
+    async recap(userId: string): Promise<MailRecap> {
+      const since = await localMidnight(userId, now());
+      const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
+      const filed = await db
+        .select({
+          from: mailThreads.from,
+          id: mailThreads.id,
+          kept: ruleKeptSql(userId).mapWith(Boolean),
+          receivedAt: mailThreads.receivedAt,
+          subject: mailThreads.subject,
+        })
+        .from(mailThreads)
+        .where(and(...inbox, ruleMachineSql, gte(mailThreads.receivedAt, since)))
+        .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
+        .limit(MAIL_RECAP_ITEM_LIMIT);
+      const actions = await db
+        .select({
+          action: mailHandledActions,
+          draftSubject: mailDrafts.subject,
+          from: mailThreads.from,
+          subject: mailThreads.subject,
+        })
+        .from(mailHandledActions)
+        .leftJoin(mailThreads, eq(mailThreads.id, mailHandledActions.threadId))
+        .leftJoin(mailDrafts, eq(mailDrafts.id, mailHandledActions.draftId))
+        .where(and(eq(mailHandledActions.userId, userId), gte(mailHandledActions.handledAt, since)))
+        .orderBy(desc(mailHandledActions.handledAt), desc(mailHandledActions.id))
+        .limit(MAIL_RECAP_ITEM_LIMIT);
+      const items: MailRecapItem[] = [
+        ...actions.map(({ action, draftSubject, from, subject }) => ({
+          at: action.handledAt.toISOString(),
+          from: from ?? null,
+          id: action.id,
+          kind: action.kind,
+          subject: (action.kind === "drafted" ? draftSubject : subject) ?? subject ?? "",
+          threadId: action.threadId,
+          undone: !!action.undoneAt,
+        })),
+        ...filed.map((thread) => ({
+          at: thread.receivedAt.toISOString(),
+          from: thread.from,
+          id: thread.id,
+          kind: "filed" as const,
+          subject: thread.subject,
+          threadId: thread.id,
+          undone: thread.kept,
+        })),
+      ].sort((a, b) => b.at.localeCompare(a.at));
+      const count = (kind: MailRecapItem["kind"]) =>
+        items.filter((item) => item.kind === kind && !item.undone).length;
+      return {
+        counts: {
+          archived: count("archived"),
+          drafted: count("drafted"),
+          filed: count("filed"),
+          snoozed: count("snoozed"),
+        },
+        items,
+        since: since.toISOString(),
+      };
+    },
+    /**
+     * Reverses one recap item: a filed conversation goes back to the inbox, an archive is moved
+     * back, a snooze ends and an unsent draft is deleted. Repeating an undo changes nothing.
+     */
+    async undoRecapItem(userId: string, input: UndoMailRecapItemInput, context: MutationContext) {
+      if (input.kind === "filed") {
+        await this.keepInInbox(userId, input.id, { kept: true });
+        return { id: input.id, kind: input.kind, undone: true };
+      }
+      const [action] = await db
+        .select()
+        .from(mailHandledActions)
+        .where(
+          and(
+            eq(mailHandledActions.id, input.id),
+            eq(mailHandledActions.userId, userId),
+            eq(mailHandledActions.kind, input.kind),
+          ),
+        )
+        .limit(1);
+      if (!action) throw new AppError("not_found", "That handled item was not found.");
+      if (!action.undoneAt) {
+        if (action.kind === "snoozed" && action.threadId) {
+          // Only the agent's own snooze ends; one the person set since is theirs to keep.
+          const [snooze] = await db
+            .select({ until: mailSnoozes.until })
+            .from(mailSnoozes)
+            .where(and(eq(mailSnoozes.threadId, action.threadId), eq(mailSnoozes.userId, userId)))
+            .limit(1);
+          const agents = action.before.snoozedUntil;
+          if (snooze && agents && snooze.until.toISOString() !== agents)
+            throw new AppError(
+              "conflict",
+              "This conversation was snoozed again since, so that snooze stays.",
+            );
+          if (snooze) await this.unsnoozeThread(userId, action.threadId);
+        }
+        if (action.kind === "drafted" && action.draftId) {
+          const [draft] = await db
+            .select({ sendStatus: mailDrafts.sendStatus })
+            .from(mailDrafts)
+            .where(and(eq(mailDrafts.id, action.draftId), eq(mailDrafts.userId, userId)))
+            .limit(1);
+          if (draft && draft.sendStatus !== "draft")
+            throw new AppError("conflict", "That draft was already sent, so it can’t be undone.");
+          if (draft) await this.deleteDraft(userId, action.draftId);
+        }
+        if (action.kind === "archived" && action.threadId)
+          await restoreArchivedInbox(
+            userId,
+            action.threadId,
+            action.before.mailboxIds ?? [],
+            context,
+          );
+        await db
+          .update(mailHandledActions)
+          .set({ undoneAt: now() })
+          .where(eq(mailHandledActions.id, action.id));
+      }
+      return { id: action.id, kind: action.kind, undone: true };
+    },
+    /**
+     * New senders waiting for the yes/no card: inbox mail from a person (not a machine address)
+     * whose first message arrived within the screening window, whom the person has never
+     * written to and has not answered yet. Newest first.
+     */
+    async senderScreening(userId: string): Promise<MailSenderScreening> {
+      const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
+      const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
+      const sender = screenedSenderSql;
+      const rows = await db
+        .select({
+          from: mailThreads.from,
+          id: mailThreads.id,
+          receivedAt: mailThreads.receivedAt,
+          snippet: mailThreads.snippet,
+          subject: mailThreads.subject,
+        })
+        .from(mailThreads)
+        .where(
+          and(
+            ...inbox,
+            gte(mailThreads.receivedAt, since),
+            // The same address test the answer is validated with, so every card can be answered.
+            sql`char_length(${sender}) <= 320`,
+            sql`${sender} ~ ${MAIL_SENDER_ADDRESS_PATTERN}`,
+            sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
+            sql`not exists (
+              select 1 from ${calendarAccounts} own
+              where own.user_id = ${userId} and lower(trim(own.email)) = ${sender}
+            )`,
+            sql`not exists (
+              select 1 from ${mailSenderScreens}
+              where ${mailSenderScreens.userId} = ${userId}
+                and ${mailSenderScreens.address} = ${sender}
+            )`,
+            sql`not exists (
+              select 1 from mail_threads earlier
+              where earlier.user_id = ${userId}
+                and lower(trim(earlier.from_address->>'address')) = ${sender}
+                and earlier.received_at < ${since}
+            )`,
+            // Anyone the person has written to, from any connected account, is never screened.
+            // The uncorrelated subquery is computed once for the whole list, not per candidate.
+            sql`${sender} not in (
+              select lower(trim(recipient->>'address'))
+              from mail_messages sent
+              join mail_threads sent_thread on sent_thread.id = sent.thread_id
+              join calendar_accounts own on own.id = sent_thread.account_id
+              cross join lateral jsonb_array_elements(sent.to_addresses || sent.cc_addresses) recipient
+              where sent_thread.user_id = ${userId}
+                and lower(trim(sent.from_address->>'address')) = lower(trim(own.email))
+                and recipient->>'address' is not null
+            )`,
+          ),
+        )
+        .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
+        .limit(500);
+      const newest = new Map<string, (typeof rows)[number]>();
+      for (const row of rows) {
+        const address = row.from.address.trim().toLowerCase();
+        if (!newest.has(address)) newest.set(address, row);
+      }
+      const [first] = newest.entries();
+      return {
+        next: first
+          ? {
+              address: first[0],
+              name: first[1].from.name?.trim() || null,
+              receivedAt: first[1].receivedAt.toISOString(),
+              snippet: first[1].snippet,
+              subject: first[1].subject,
+              threadId: first[1].id,
+            }
+          : null,
+        pending: newest.size,
+      };
+    },
+    /** Records the card's answer, or clears it so the sender is treated as new again. */
+    async screenSender(userId: string, input: ScreenMailSenderInput) {
+      if (input.decision === null)
+        await db
+          .delete(mailSenderScreens)
+          .where(
+            and(eq(mailSenderScreens.userId, userId), eq(mailSenderScreens.address, input.address)),
+          );
+      else
+        await db
+          .insert(mailSenderScreens)
+          .values({ address: input.address, decidedAt: now(), decision: input.decision, userId })
+          .onConflictDoUpdate({
+            set: { decidedAt: now(), decision: input.decision },
+            target: [mailSenderScreens.userId, mailSenderScreens.address],
+          });
+      return { address: input.address, decision: input.decision };
+    },
+    /** Every answered sender, newest answer first, so settings can reverse one. */
+    async screenedSenders(userId: string): Promise<MailScreenedSender[]> {
+      const rows = await db
+        .select()
+        .from(mailSenderScreens)
+        .where(eq(mailSenderScreens.userId, userId))
+        .orderBy(desc(mailSenderScreens.decidedAt), asc(mailSenderScreens.address));
+      return rows.map((row) => ({
+        address: row.address,
+        decidedAt: row.decidedAt.toISOString(),
+        decision: row.decision,
+      }));
+    },
+    /** Keeps a conversation out of the rules' reach, or lets the rules file it again. */
+    async keepInInbox(userId: string, threadId: string, input: KeepMailInInboxInput) {
+      const [thread] = await db
+        .select({ id: mailThreads.id })
+        .from(mailThreads)
+        .where(
+          and(
+            eq(mailThreads.id, threadId),
+            eq(mailThreads.userId, userId),
+            isNull(mailThreads.deletedAt),
+          ),
+        )
+        .limit(1);
+      if (!thread) throw new AppError("not_found", "The conversation was not found.");
+      if (input.kept)
+        await db
+          .insert(mailRuleOverrides)
+          .values({ keptAt: now(), threadId, userId })
+          .onConflictDoNothing();
+      else
+        await db
+          .delete(mailRuleOverrides)
+          .where(
+            and(eq(mailRuleOverrides.threadId, threadId), eq(mailRuleOverrides.userId, userId)),
+          );
+      return { kept: input.kept };
+    },
     async searchReceiptCandidates(
       userId: string,
       input: { amount: number; from: string; merchant: string; to: string },
@@ -639,7 +1201,11 @@ export function createMailService({
       await validateMailSourceIds(userId, sourceIds, transaction, true);
     },
 
-    async createDraft(userId: string, input: CreateMailDraftInput): Promise<MailDraft> {
+    async createDraft(
+      userId: string,
+      input: CreateMailDraftInput,
+      actor?: RecapActor,
+    ): Promise<MailDraft> {
       const created = await db.transaction(async (transaction) => {
         const [account] = await transaction
           .select({ id: calendarAccounts.id })
@@ -675,16 +1241,62 @@ export function createMailService({
             );
           }
         }
-        return requireDatabaseRecord(
-          (
-            await transaction
-              .insert(mailDrafts)
-              .values({ ...input, threadId: input.threadId ?? null, userId })
-              .returning()
-          )[0],
-          "The Mail draft could not be created.",
-        );
+        const { clientRequestId, ...fields } = input;
+        const values = { ...fields, threadId: fields.threadId ?? null, userId };
+        if (!clientRequestId) {
+          return requireDatabaseRecord(
+            (await transaction.insert(mailDrafts).values(values).returning())[0],
+            "The Mail draft could not be created.",
+          );
+        }
+        // A retried create carries the same identity. The partial unique index
+        // makes a concurrent duplicate wait for, then defer to, the first insert.
+        const fingerprint = draftCreateFingerprint(values);
+        const [inserted] = await transaction
+          .insert(mailDrafts)
+          .values({
+            ...values,
+            createRequestFingerprint: fingerprint,
+            createRequestId: clientRequestId,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (inserted) return inserted;
+        const [original] = await transaction
+          .select()
+          .from(mailDrafts)
+          .where(
+            and(
+              eq(mailDrafts.userId, userId),
+              eq(mailDrafts.accountId, input.accountId),
+              eq(mailDrafts.createRequestId, clientRequestId),
+            ),
+          )
+          .limit(1);
+        // Only a concurrent delete of the original draft leaves no row here.
+        const settled = requireDatabaseRecord(original, "The Mail draft create was not settled.");
+        if (settled.createRequestFingerprint !== fingerprint) {
+          throw new AppError(
+            "conflict",
+            "This draft create identity was already used for a different draft. Use a new identity for new content.",
+            { clientRequestId, draftId: settled.id, reason: "create_identity_reused" },
+          );
+        }
+        return settled;
       });
+      // A retried create returns the same draft; the unique draft index records it only once.
+      if (actor?.actorType === "agent")
+        await db
+          .insert(mailHandledActions)
+          .values({
+            actorId: actor.actorId,
+            draftId: created.id,
+            handledAt: now(),
+            kind: "drafted",
+            threadId: created.threadId,
+            userId,
+          })
+          .onConflictDoNothing();
       return serializeMailDraft(created, now());
     },
 
@@ -839,6 +1451,17 @@ export function createMailService({
       if (draft.updatedAt.toISOString() !== input.confirmedUpdatedAt) {
         throw new AppError("conflict", "This draft changed after confirmation. Review it again.");
       }
+      if (
+        draft.sendReleasedClaimedAt &&
+        draft.sendReleasedClaimedAt.getTime() >
+          now().getTime() - MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS
+      ) {
+        throw draftEarlierSendMayStillComplete(
+          draft.accountId,
+          draft.id,
+          draft.sendReleasedClaimedAt,
+        );
+      }
       if (draft.to.length === 0 || (!draft.subject.trim() && !draft.body.trim())) {
         throw new AppError(
           "invalid_request",
@@ -982,15 +1605,18 @@ export function createMailService({
       }
       try {
         await db.transaction(async (transaction) => {
+          const sentValues = {
+            sendClaimedAt: null,
+            sendClaimId: null,
+            sendReleasedClaimedAt: null,
+            sendReleasedClaimId: null,
+            sendStatus: "sent" as const,
+            sentAt: now(),
+            updatedAt: now(),
+          };
           const [sent] = await transaction
             .update(mailDrafts)
-            .set({
-              sendClaimedAt: null,
-              sendClaimId: null,
-              sendStatus: "sent",
-              sentAt: now(),
-              updatedAt: now(),
-            })
+            .set(sentValues)
             .where(
               and(
                 eq(mailDrafts.id, draft.id),
@@ -1001,7 +1627,26 @@ export function createMailService({
               ),
             )
             .returning({ id: mailDrafts.id });
-          if (!sent) {
+          // The provider accepted after a person reconciled this claim as not
+          // sent. Record the delivery so no device can send it a second time.
+          const lateAcceptance =
+            !sent &&
+            (
+              await transaction
+                .update(mailDrafts)
+                .set(sentValues)
+                .where(
+                  and(
+                    eq(mailDrafts.id, draft.id),
+                    eq(mailDrafts.userId, userId),
+                    eq(mailDrafts.sendReleasedClaimId, claimId),
+                    eq(mailDrafts.sendStatus, "draft"),
+                    isNull(mailDrafts.sentAt),
+                  ),
+                )
+                .returning({ id: mailDrafts.id })
+            ).length === 1;
+          if (!sent && !lateAcceptance) {
             throw new AppError(
               "not_found",
               "The Mail draft was not found after the provider send.",
@@ -1015,6 +1660,7 @@ export function createMailService({
                 ccCount: draft.cc.length,
                 draftId: draft.id,
                 hasThread: draft.threadId !== null,
+                ...(lateAcceptance ? { lateAcceptance: true } : {}),
                 recipientCount: draft.to.length,
                 threadId: draft.threadId,
               },
@@ -1083,6 +1729,10 @@ export function createMailService({
           .set({
             sendClaimedAt: null,
             sendClaimId: null,
+            // A claim recorded as not sent stays remembered: its provider call
+            // may still finish, and a late acceptance then records the send.
+            sendReleasedClaimedAt: outcome === "sent" ? null : draft.sendClaimedAt,
+            sendReleasedClaimId: outcome === "sent" ? null : draft.sendClaimId,
             sendStatus: outcome === "sent" ? "sent" : "draft",
             sentAt: outcome === "sent" ? reconciledAt : null,
             updatedAt: reconciledAt,
@@ -1105,12 +1755,39 @@ export function createMailService({
       });
     },
 
-    async snoozeThread(userId: string, threadId: string, until: Date) {
+    async snoozeThread(userId: string, threadId: string, until: Date, actor?: RecapActor) {
       await ownedThread(userId, threadId);
-      await db
-        .insert(mailSnoozes)
-        .values({ threadId, until, userId })
-        .onConflictDoUpdate({ target: mailSnoozes.threadId, set: { until, updatedAt: now() } });
+      await db.transaction(async (transaction) => {
+        await transaction
+          .insert(mailSnoozes)
+          .values({ threadId, until, userId })
+          .onConflictDoUpdate({ target: mailSnoozes.threadId, set: { until, updatedAt: now() } });
+        if (actor?.actorType !== "agent") return;
+        // A re-snooze moves the agent's open recap item instead of adding a second one, and
+        // remembers the end it set so Undo never clears a snooze the person set later.
+        const before = { snoozedUntil: until.toISOString() };
+        const [open] = await transaction
+          .update(mailHandledActions)
+          .set({ actorId: actor.actorId, before, handledAt: now() })
+          .where(
+            and(
+              eq(mailHandledActions.userId, userId),
+              eq(mailHandledActions.threadId, threadId),
+              eq(mailHandledActions.kind, "snoozed"),
+              isNull(mailHandledActions.undoneAt),
+            ),
+          )
+          .returning({ id: mailHandledActions.id });
+        if (!open)
+          await transaction.insert(mailHandledActions).values({
+            actorId: actor.actorId,
+            before,
+            handledAt: now(),
+            kind: "snoozed",
+            threadId,
+            userId,
+          });
+      });
     },
 
     /** Ends a snooze. A conversation that is not snoozed is left as it is, so this can repeat. */
@@ -1378,7 +2055,7 @@ export function createMailService({
             ? account.syncCapabilities.mail.lastSyncedAt
             : (account.lastSyncedAt?.toISOString() ?? null),
           mailboxes: mailboxesByAccount.get(account.id) ?? [],
-          provider: account.provider as "google" | "icloud",
+          provider: account.provider as "google" | "icloud" | "imap",
           sendCapability: sendCapabilities.get(account.id) ?? "unavailable",
           nextSyncAt: account.syncCapabilities?.mail
             ? account.syncCapabilities.mail.health.nextSyncAt
@@ -2166,14 +2843,22 @@ export function createMailService({
           sql`(${mailThreads.receivedAt}, ${mailThreads.id}) < (${new Date(cursor.beforeReceivedAt)}, ${cursor.beforeId})`,
         );
       }
+      // The rule-sorted inbox marks what the rules brought back, which archive cannot dismiss.
+      const sorted = query.mailboxRole === "inbox" && query.rules === "sorted";
       const records = await db
-        .select()
+        .select({
+          thread: mailThreads,
+          returned: sorted ? sql<boolean>`${ruleReturnedSql(now())}` : sql<boolean>`false`,
+        })
         .from(mailThreads)
         .where(and(...conditions))
         .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
         .limit(query.limit);
       const ids = await mailboxMap(userId);
-      const threads = records.map((record) => serializeMailThread(record, ids));
+      const threads = records.map(({ thread, returned }) => {
+        const serialized = serializeMailThread(thread, ids);
+        return returned ? { ...serialized, ruleReturned: true as const } : serialized;
+      });
       if (!query.snoozed || !threads.length) return threads;
       // The Snoozed list says when each conversation returns.
       const snoozes = await db
@@ -2297,6 +2982,31 @@ function draftNeedsSentMailReconciliation(
   );
 }
 
+function draftEarlierSendMayStillComplete(
+  accountId: string,
+  draftId: string,
+  releasedClaimedAt: Date,
+): AppError {
+  const retryAfter = new Date(
+    releasedClaimedAt.getTime() + MAIL_DRAFT_SEND_IN_FLIGHT_WINDOW_MS,
+  ).toISOString();
+  return new AppError(
+    "conflict",
+    "An earlier send of this draft was recorded as not sent, but it may still reach the provider. Nothing was sent. Check Sent Mail again after the earlier send can no longer complete.",
+    {
+      accountId,
+      draftId,
+      partialEffect: false,
+      reason: "earlier_send_may_still_complete",
+      retryAfter,
+      retrySafe: false,
+      userAction: "Check the provider's Sent Mail again before sending this draft.",
+      userActionDestination: "Provider Sent Mail; then nohmi Mail",
+      userActionRequired: true,
+    },
+  );
+}
+
 function draftSendClaimOwnershipLost(
   accountId: string,
   draftId: string,
@@ -2382,6 +3092,29 @@ function draftProviderPartialEffectError({
     userActionDestination: "Provider Sent Mail; then nohmi Mail",
     userActionRequired: true,
   });
+}
+
+/** Digest of the create request's content, without the identity itself. */
+function draftCreateFingerprint(values: {
+  accountId: string;
+  body: string;
+  cc: MailDraft["cc"];
+  subject: string;
+  threadId: string | null;
+  to: MailDraft["to"];
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        values.accountId,
+        values.threadId,
+        values.subject,
+        values.body,
+        values.to.map((address) => [address.address, address.name ?? null]),
+        values.cc.map((address) => [address.address, address.name ?? null]),
+      ]),
+    )
+    .digest("base64url");
 }
 
 async function transitionOwnedDraftClaim(

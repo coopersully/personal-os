@@ -7,6 +7,8 @@
     "@expo/metro-runtime": "~58.0.17",
     "@expo/ui": "~58.0.27",
     "@personal-os/api-client": "workspace:*",
+    "@personal-os/client-features": "workspace:*",
+    "@personal-os/design-tokens": "workspace:*",
     "@personal-os/domain": "workspace:*",
     "@personal-os/web": "workspace:*",
     "@tanstack/react-query": "^5.101.2",
@@ -48,6 +50,8 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdast": "4.0.4",
     "@types/react": "~19.3.0",
+    "@types/react-dom": "^19.2.3",
+    "esbuild": "0.25.12",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -58,12 +62,14 @@
     "typecheck": "tsc --noEmit",
     "export": "node scripts/export-app.mjs --platform ios --platform web",
     "build:simulator": "node scripts/ios-build.mjs simulator",
+    "e2e:installed-task": "cd ../.. && tsx e2e/installed-task-journey-ios.ts",
     "archive": "node scripts/ios-build.mjs archive",
     "build": "node scripts/export-app.mjs --platform ios --platform web",
     "icon": "node scripts/generate-icon.mjs",
     "native:generate": "expo prebuild --platform ios",
     "upload": "node scripts/ios-build.mjs upload",
     "icons": "tsx scripts/generate-navigation-icons.mjs && tsx scripts/generate-enum-menu-icons.mjs",
+    "wordmark": "tsx scripts/generate-wordmark.mjs",
     "export:web": "node scripts/export-app.mjs --platform web"
   },
   "private": true

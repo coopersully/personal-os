@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
 import { searchDestination, searchResultIcon, searchResultPreview } from "./destinations";
 
-const result = (kind: string, state: string | null = null, title = "Name") => ({
+const result = (kind: string, state: string | null = null, title = "Name", href = "/web-only") => ({
   id: "r1",
   kind,
   title,
   preview: "",
-  href: "/web-only",
+  href,
   state,
 });
 it.each([
@@ -46,27 +46,115 @@ it.each([
   ["finances", "Plan", "navigate", "/finances/plan"],
   ["calendar", "Something new", "navigate", "/calendar"],
 ] as const)("opens a %s %s result with %s", (workspace, kind, open, href) => {
-  expect(searchDestination(workspace, result(kind))).toEqual({ href, open });
+  expect(searchDestination(workspace, result(kind))).toEqual({ kind: "screen", href, open });
 });
-it("shows every status inside a closed or archived container and opens Mail for an untitled conversation", () => {
-  expect(searchDestination("tasks", result("Project", "Completed")).href).toMatchObject({
+const screenHref = (destination: ReturnType<typeof searchDestination>) =>
+  destination.kind === "screen" ? destination.href : null;
+it("shows every status inside a closed or archived container and opens Mail for an unlinked conversation", () => {
+  expect(screenHref(searchDestination("tasks", result("Project", "Completed")))).toMatchObject({
     params: { projectId: "r1", status: "all" },
   });
-  expect(searchDestination("tasks", result("List", "Archived")).href).toMatchObject({
+  expect(screenHref(searchDestination("tasks", result("List", "Archived")))).toMatchObject({
     params: { listId: "r1", status: "all" },
   });
   // Mail's list search reads inboxes only, so it cannot show an archived conversation.
   expect(searchDestination("mail", result("Conversation", "Archived"))).toEqual({
+    kind: "screen",
     href: "/mail/mailboxes",
     open: "navigate",
   });
   // The mail list accepts at most 200 characters of search.
   expect(
-    searchDestination("mail", result("Conversation", null, ` ${"s".repeat(300)}`)).href,
+    screenHref(searchDestination("mail", result("Conversation", null, ` ${"s".repeat(300)}`))),
   ).toEqual({ pathname: "/mail", params: { mailSearch: "s".repeat(200) } });
   expect(searchDestination("mail", result("Conversation", null, " "))).toEqual({
+    kind: "screen",
     href: "/mail",
     open: "navigate",
+  });
+});
+
+const id = "10000000-0000-4000-8000-000000000001";
+const linked = (kind: string, href: string, state: string | null = null) => ({
+  ...result(kind, state),
+  id,
+  href,
+});
+// Server links from `apps/api/src/workspace-search/sources.ts` (inventory D-1 to D-5).
+it.each([
+  [
+    "calendar",
+    linked("Event", `/calendar?follow=0&date=2026-12-05&event=${id}`),
+    { kind: "screen", open: "push", href: { pathname: "/calendar-event", params: { id } } },
+  ],
+  [
+    "tasks",
+    linked("Task", `/tasks?task=${id}`),
+    {
+      kind: "screen",
+      open: "push",
+      href: { pathname: "/task-editor", params: { id, kind: "task" } },
+    },
+  ],
+  [
+    "tasks",
+    linked("Reminder", `/reminders?reminder=${id}`),
+    {
+      kind: "screen",
+      open: "push",
+      href: { pathname: "/task-editor", params: { id, kind: "reminder" } },
+    },
+  ],
+  [
+    "finances",
+    linked("Transaction", `/finances/transactions?transactionId=${id}`),
+    { kind: "screen", open: "push", href: { pathname: "/finance-transaction", params: { id } } },
+  ],
+  // Mail has no conversation route: the shared opener reads the thread, archived or not.
+  ["mail", linked("Conversation", `/mail?view=all&thread=${id}`), { kind: "conversation", id }],
+  [
+    "mail",
+    linked("Conversation", `/mail?view=all&thread=${id}`, "Archived"),
+    { kind: "conversation", id },
+  ],
+] as const)("opens a %s server link through the shared destination contract", (workspace, item, expected) => {
+  expect(searchDestination(workspace, item)).toEqual(expected);
+});
+
+it("falls back to the kind's nearest screen when the contract has no native screen", () => {
+  // Containers, mailboxes, settings and the accounts page carry no record screen of their own.
+  expect(searchDestination("tasks", linked("List", `/tasks?list=${id}`))).toMatchObject({
+    kind: "screen",
+    href: { pathname: "/task-browser", params: { listId: id } },
+  });
+  expect(searchDestination("mail", linked("Mailbox", `/mail?mailbox=${id}`))).toEqual({
+    kind: "screen",
+    href: "/mail/mailboxes",
+    open: "navigate",
+  });
+  expect(
+    searchDestination("mail", linked("Rule", `/settings?section=mail&reviewRule=${id}`)),
+  ).toEqual({
+    kind: "screen",
+    href: { pathname: "/settings/mail/rule", params: { id } },
+    open: "push",
+  });
+  // Settings links name the page that holds the record, so the record's own screen wins.
+  expect(searchDestination("calendar", linked("Calendar", "/settings?section=calendar"))).toEqual({
+    kind: "screen",
+    href: { pathname: "/settings/calendar/source", params: { id } },
+    open: "push",
+  });
+  expect(searchDestination("finances", linked("Account", "/finances/accounts"))).toEqual({
+    kind: "screen",
+    href: { pathname: "/finance-account", params: { id } },
+    open: "push",
+  });
+  // A malformed record id is not opened through the contract.
+  expect(searchDestination("tasks", linked("Task", "/tasks?task=nope"))).toEqual({
+    kind: "screen",
+    href: { pathname: "/task-editor", params: { id, kind: "task" } },
+    open: "push",
   });
 });
 it("picks a registry icon per kind and trims empty preview parts", () => {

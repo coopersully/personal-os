@@ -7,6 +7,7 @@ import {
   answerFinanceDecisionReply,
   type FinanceDecisionReply,
   FinanceDecisions,
+  WorkspaceDecisions,
 } from "./finance-decisions";
 
 vi.mock("./inbox-review", () => ({ InboxReview: () => <div>Inbox review</div> }));
@@ -125,7 +126,13 @@ vi.mock("../mail/data", () => ({
 }));
 vi.mock("../finances/data", () => ({ useFinance: () => ({ api: h, owner: "demo" }) }));
 vi.mock("sonner-native", () => ({
-  toast: { loading: () => "toast", success: h.success, error: h.error, info: vi.fn() },
+  toast: {
+    loading: () => "toast",
+    success: h.success,
+    error: h.error,
+    info: vi.fn(),
+    dismiss: vi.fn(),
+  },
 }));
 afterEach(() => {
   cleanup();
@@ -506,6 +513,42 @@ it.each([
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
 });
 
+it("answers “Not this kind” in one tap and says where to change it, with no inline result", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
+  h.updateManagedMailDecision.mockResolvedValue(repairDecision);
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  fireEvent.click(screen.getAllByRole("button", { name: "Not this kind" }).at(-1)!);
+  await waitFor(() =>
+    expect(h.updateManagedMailDecision).toHaveBeenCalledWith("thread", {
+      expectedVersion: 1,
+      action: "not_this_kind",
+    }),
+  );
+  await waitFor(() =>
+    expect(h.success).toHaveBeenCalledWith("Won’t ask about this kind again", {
+      id: "toast",
+      description: "Change this under Mail settings, Learned preferences.",
+    }),
+  );
+  expect(screen.queryByText("Won’t ask about this kind again")).toBeNull();
+  expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("never offers “Not this kind” for an important decision", async () => {
+  h.listMailRules.mockResolvedValue([]);
+  h.getManagedMailState.mockResolvedValue({
+    decisions: [{ ...repairDecision, consequential: true, urgency: "urgent" }],
+  });
+  mountWorkspace("mail");
+  await screen.findByText(repairDecision.title);
+  fireEvent.click(btn("Configure left swipe"));
+  expect(screen.getAllByRole("button", { name: "Dismiss permanently" }).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("button", { name: "Not this kind" })).toBeNull();
+});
+
 it("validates custom snooze days, keeps the card on failure and retries its reviewed version", async () => {
   h.listMailRules.mockResolvedValue([]);
   h.getManagedMailState.mockResolvedValue({ decisions: [repairDecision] });
@@ -584,4 +627,51 @@ it("keeps an edited reply for explicit review when the agent publishes a newer d
   expect(screen.getByText("No recipient")).toBeVisible();
   fireEvent.click(btn("Swipe right"));
   expect(h.sendManagedMailDecision).not.toHaveBeenCalled();
+});
+
+it("keeps other workspaces' decisions when one source fails and another is denied, retrying only the failure", async () => {
+  const { ApiClientError } = await import("@personal-os/api-client");
+  const denied = new ApiClientError({ code: "forbidden", message: "Forbidden", status: 403 });
+  h.listScheduleProposals.mockImplementation(async (workspace: string) => {
+    if (workspace === "tasks") throw denied;
+    return [
+      {
+        timezone: "UTC",
+        scheduledAt: "2026-11-25T13:00:00Z",
+        previousAt: "2026-11-25T12:00:00Z",
+        reason: "Open slot",
+        id: "one",
+        title: "Draft talk",
+        workspace: "calendar",
+      },
+    ];
+  });
+  h.getFinanceInbox.mockRejectedValue(Error("offline"));
+  h.getManagedMailState.mockResolvedValue({ decisions: [] });
+  h.listMailRules.mockResolvedValue([]);
+  h.listDecisionDeferrals.mockResolvedValue({ date: "2026-11-25", deferred: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceDecisions list />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Draft talk")).toBeVisible();
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith(
+      "Couldn’t load finances decisions. This account doesn’t have access to tasks decisions.",
+      expect.objectContaining({ id: "decisions-sources-demo", action: expect.any(Object) }),
+    ),
+  );
+  // No inline load-failure copy: Sonner carries the outcome.
+  expect(screen.queryByText(/Couldn’t load|Unable to load/)).toBeNull();
+  const tasksReads = h.listScheduleProposals.mock.calls.filter(([w]) => w === "tasks").length;
+  const financeReads = h.getFinanceInbox.mock.calls.length;
+  const options = h.error.mock.calls.at(-1)?.[1] as { action: { onClick: () => void } };
+  act(() => options.action.onClick());
+  await waitFor(() => expect(h.getFinanceInbox.mock.calls.length).toBeGreaterThan(financeReads));
+  expect(h.listScheduleProposals.mock.calls.filter(([w]) => w === "tasks")).toHaveLength(
+    tasksReads,
+  );
+  h.listScheduleProposals.mockReset().mockResolvedValue([]);
 });

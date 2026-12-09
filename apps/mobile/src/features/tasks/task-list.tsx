@@ -5,13 +5,14 @@ import type {
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { FlatList, Modal, RefreshControl, Text, View } from "react-native";
+import { useContext, useEffect, useRef, useState } from "react";
+import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { FloatingAdd } from "../../components/floating-add";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
+import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -41,6 +42,7 @@ import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
 import { formatTargetDate, itemCount } from "./presentation";
 import { SearchableChoice } from "./searchable-choice";
+import { useTaskCompletion } from "./task-completion";
 import { TaskRow } from "./task-row";
 import {
   Action,
@@ -69,13 +71,20 @@ export function TaskListScreen({
   initialFilters?: Partial<TaskWorkspaceQuery>;
   browser?: {
     setFilters: (filters: Partial<TaskWorkspaceQuery>) => void;
-    open: (item: TaskWorkspaceItem) => void;
+    open: (item: TaskWorkspaceItem, index: number) => void;
+    /**
+     * The row a record was opened from, taken once when the list is shown again, so keyboard
+     * focus returns to it, or to the row now in its place when the record left the list.
+     */
+    takeFocusReturn?: () => { key: string; index: number } | null;
     details?: TasksWorkspacePreferences["taskRowDetails"] | undefined;
     defaultStatus?: TaskWorkspaceQuery["status"];
   };
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  // The compatibility host's web shell draws Tasks' create button; one capture per page.
+  const shellOwnsCapture = useContext(WebShellOwnsCapture);
   const api = useTaskApi();
   const { state } = useAuth();
   const timeZone = state.user?.planningTimezone ?? "UTC";
@@ -99,6 +108,19 @@ export function TaskListScreen({
   const [showFilters, setShowFilters] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const action = useTaskAction();
+  // One task's completion follows the shared contract from the container it was listed in;
+  // reminders, reopening and multi-select keep the revision-guarded batch with Undo.
+  const completion = useTaskCompletion({
+    origin: scope.projectId
+      ? {
+          view: "project",
+          projectId: scope.projectId,
+          ...(scope.listId ? { listId: scope.listId } : {}),
+        }
+      : scope.listId
+        ? { view: "list", listId: scope.listId }
+        : { view: "tasks" },
+  });
   const preferences = resources.settings.data?.preferences;
   const lifecycleView = scope.view === "history" || scope.view === "trash";
   // "Include archived in search" widens a search to finished items, and to items in archived
@@ -176,6 +198,13 @@ export function TaskListScreen({
   const closedProject =
     !!scope.projectId &&
     !(scopedProject && scopedList && projectAcceptsNewWork(scopedProject, scopedList));
+  // An archived List, opened from the archive, is read-only like a closed Project.
+  const closedList =
+    !!scope.listId &&
+    !scope.projectId &&
+    !resources.lists.data?.some(
+      (row) => row.id === scope.listId && row.availability === "active" && !row.deletedAt,
+    );
   const identity = JSON.stringify(query);
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection belongs to this exact query scope.
   useEffect(() => {
@@ -236,6 +265,18 @@ export function TaskListScreen({
       current.every((key) => keys.has(key)) ? current : current.filter((key) => keys.has(key)),
     );
   }, [listed, settled]);
+  const openRows = useRef(new Map<string, { focus?: () => void }>());
+  const takeFocusReturn = browser?.takeFocusReturn;
+  useEffect(() => {
+    if (!settled || Platform.OS !== "web" || !takeFocusReturn) return;
+    const target = takeFocusReturn();
+    if (!target) return;
+    const keys = listed.split("\n").filter(Boolean);
+    const key = keys.includes(target.key)
+      ? target.key
+      : keys[Math.min(target.index, keys.length - 1)];
+    if (key) openRows.current.get(key)?.focus?.();
+  }, [settled, takeFocusReturn, listed]);
   const archivedStart = archivedMatches.length ? matches.length : -1;
   const total =
     page.data && (!searchArchived || archivedPage.data || archivedFailed)
@@ -289,9 +330,9 @@ export function TaskListScreen({
       ...(after && before ? { dueAfter: after, dueBefore: before } : {}),
     }));
   };
-  const edit = (item: TaskWorkspaceItem) =>
+  const edit = (item: TaskWorkspaceItem, index: number) =>
     browser
-      ? browser.open(item)
+      ? browser.open(item, index)
       : router.push({
           pathname: "/task-editor",
           params: {
@@ -302,6 +343,14 @@ export function TaskListScreen({
           },
         });
   const perform = (records: TaskWorkspaceItem[], operation: ItemAction) => {
+    const [single] = records;
+    if (operation === "complete" && records.length === 1 && single?.kind === "task") {
+      void completion.complete(single.record).then((result) => {
+        if (result?.kind === "completed")
+          setSelected((current) => current.filter((key) => key !== itemKey(single)));
+      });
+      return;
+    }
     const outcome = {
       complete: "completed",
       reopen: "reopened",
@@ -581,11 +630,15 @@ export function TaskListScreen({
                 }
                 marked={marked}
                 selecting={selectedItems.length > 0}
-                pending={action.pending}
+                pending={action.pending || completion.pending}
                 first={starts(index)}
                 last={index === items.length - 1 || starts(index + 1)}
                 onSelect={toggle}
-                onOpen={() => edit(item)}
+                onOpen={() => edit(item, index)}
+                openRef={(row) => {
+                  if (row) openRows.current.set(itemKey(item), row);
+                  else openRows.current.delete(itemKey(item));
+                }}
                 onComplete={() => perform([item], done ? "reopen" : "complete")}
               />
             </View>
@@ -740,21 +793,26 @@ export function TaskListScreen({
           </FormBody>
         </SafeAreaView>
       </Modal>
-      {standalone && scope.view !== "history" && scope.view !== "trash" && !closedProject && (
-        <FloatingAdd
-          label={scope.kind === "reminder" ? "Add reminder" : "Add task"}
-          onPress={() =>
-            router.push({
-              pathname: "/task-editor",
-              params: {
-                kind: scope.kind === "reminder" ? "reminder" : "task",
-                listId: scope.listId,
-                projectId: scope.projectId,
-              },
-            })
-          }
-        />
-      )}
+      {standalone &&
+        !shellOwnsCapture &&
+        scope.view !== "history" &&
+        scope.view !== "trash" &&
+        !closedProject &&
+        !closedList && (
+          <FloatingAdd
+            label={scope.kind === "reminder" ? "Add reminder" : "Add task"}
+            onPress={() =>
+              router.push({
+                pathname: "/task-editor",
+                params: {
+                  kind: scope.kind === "reminder" ? "reminder" : "task",
+                  listId: scope.listId,
+                  projectId: scope.projectId,
+                },
+              })
+            }
+          />
+        )}
     </View>
   );
 }

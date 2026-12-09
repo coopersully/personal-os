@@ -75,7 +75,8 @@ test("settings support field search, ritual history, and resumable setup replay"
     };
     expect(contrast(colors.foreground, colors.selected)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.muted, colors.selected)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.card, colors.canvas)).toBeGreaterThanOrEqual(1.16);
+    // Card and canvas follow the iPhone grouped-surface pair (about 1.10:1), which wins on conflict.
+    expect(contrast(colors.card, colors.canvas)).toBeGreaterThanOrEqual(1.1);
     for (const behind of [colors.card, colors.canvas, colors.sidebar]) {
       expect(contrast(colors.overlay, behind)).toBeGreaterThanOrEqual(1.1);
     }
@@ -234,7 +235,7 @@ test("settings support field search, ritual history, and resumable setup replay"
   await expect(page.getByRole("heading", { name: /What should nohmi help with/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: /What should nohmi help with/ })).toBeVisible();
-  await page.getByRole("button", { name: "Exit Setup" }).click();
+  await page.getByRole("button", { name: "exit setup" }).click();
   await expect(page.getByRole("heading", { name: "Setup", level: 1 })).toBeVisible();
   await page.goto("/today");
   await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();

@@ -12,6 +12,7 @@ import { FinancePlanPage } from "./plan-page.js";
 import { FinanceReviewPage } from "./review-page.js";
 import { FinanceSetupPage } from "./setup-page.js";
 import { FinanceSpendingPage } from "./spending-page";
+import { SpendingTransactionsLink } from "./spending-transactions-link";
 import { FinanceWealthPage } from "./wealth-page.js";
 import { FinanceWorkspaceAccess } from "./workspace-access";
 
@@ -26,9 +27,27 @@ export function FinanceWorkspacePage({ ownerId }: { ownerId: string }) {
 function FinanceWorkspaceRoute({ ownerId }: { ownerId: string }) {
   const location = useLocation();
   const [section, reviewId] = location.pathname.split("/").slice(2);
+  const params = new URLSearchParams(location.search);
   switch (section) {
     case "chat":
       return <FinanceConversationPage ownerId={ownerId} />;
+    case "assistant":
+      // Expo's Assistant (`?view=For you|Conversation|Activity`) maps onto this renderer's
+      // conversation, activity log, and review queue, keeping the written address on reload.
+      switch (params.get("view")) {
+        case "Conversation":
+          return <FinanceConversationPage ownerId={ownerId} />;
+        case "Activity":
+          return (
+            <FinanceActivityPage
+              ownerId={ownerId}
+              readActivity={api.listFinanceActivity}
+              readEvidence={api.getFinanceActivityEvidence}
+            />
+          );
+        default:
+          return <Navigate replace to="/finances?review=open" />;
+      }
     case "automations":
       return <FinanceAutomationsPage />;
     case "activity":
@@ -40,15 +59,15 @@ function FinanceWorkspaceRoute({ ownerId }: { ownerId: string }) {
         />
       );
     case "spending":
-      return <FinanceSpendingPage />;
+      return params.get("mode") === "Transactions" ? (
+        <SpendingTransactionsLink />
+      ) : (
+        <FinanceSpendingPage />
+      );
     case "accounts":
       return <FinanceAccountsPage />;
     case "plan":
-      return (
-        <FinancePlanPage
-          approvalTask={new URLSearchParams(location.search).get("financeTask") === "approve"}
-        />
-      );
+      return <FinancePlanPage approvalTask={params.get("financeTask") === "approve"} />;
     case "budgets":
       return <Navigate replace to={`/finances/plan${location.search}`} />;
     case "cashflow":

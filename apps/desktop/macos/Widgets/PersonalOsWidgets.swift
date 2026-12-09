@@ -263,18 +263,18 @@ struct GlanceView: View {
     VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
       if let s = entry.snapshot, let glance = s.glance {
         let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.glanceStale)
-        Text(TodayGlanceText.verdictLine(verdict, timeZone: glance.timeZone))
+        Text(TodayGlanceText.verdictLine(verdict, timeZone: glance.timeZone, now: entry.date))
           .font(.headline).lineLimit(1).foregroundStyle(DesignTokens.Role.workspaceToday)
         let rows = glance.needsYou.filter { shows($0) }
         let event = upcoming(glance)
         let limit = family == .systemLarge ? 5 : (event == nil ? 3 : 2)
         ForEach(Array(rows.prefix(limit))) { GlanceRow(item: $0, large: family == .systemLarge) }
         let hidden = verdict.count - min(rows.count, limit)
-        if verdict.kind != .notSetUp, hidden > 0 {
+        if !verdict.kind.isSetupState, hidden > 0 {
           Link("\(hidden) more in nohmi", destination: widgetRoute("/today")).font(.caption)
             .foregroundStyle(.secondary)
         }
-        if verdict.kind == .notSetUp {
+        if verdict.kind.isSetupState {
           Link("Open nohmi", destination: widgetRoute("/today")).font(.callout)
         }
         if let event {

@@ -59,7 +59,7 @@ final class TodayGlanceTests: XCTestCase {
 
   func testRejectsOtherVersionsAndMalformedPayloads() {
     XCTAssertNil(TodayGlance.decode(payload(version: 2)))
-    XCTAssertNil(TodayGlance.decode(payload(kind: "maybe")))
+    XCTAssertNil(TodayGlance.decode(payload(lastCheckedAt: "42")))
     XCTAssertNil(TodayGlance.decode(Data("{\"version\":2}".utf8)))
     XCTAssertNil(TodayGlance.decode(Data("not json".utf8)))
   }
@@ -87,17 +87,72 @@ final class TodayGlanceTests: XCTestCase {
 
   func testVerdictLineMirrorsTheServer() {
     let zone = "America/New_York"
-    func line(_ kind: TodayGlanceVerdict.Kind, _ count: Int = 0, _ at: String? = nil) -> String {
-      TodayGlanceText.verdictLine(.init(kind: kind, count: count, lastCheckedAt: at), timeZone: zone)
+    func line(
+      _ kind: TodayGlanceVerdict.Kind, _ count: Int = 0, _ at: String? = nil,
+      unchecked: String? = nil, now: Date? = nil
+    ) -> String {
+      TodayGlanceText.verdictLine(
+        .init(kind: kind, count: count, lastCheckedAt: at, uncheckedWorkspace: unchecked),
+        timeZone: zone, now: now ?? self.now)
     }
     XCTAssertEqual(line(.needsYou, 1), "1 thing needs you")
     XCTAssertEqual(line(.needsYou, 3), "3 things need you")
     XCTAssertEqual(line(.clear), "You're clear")
     XCTAssertEqual(line(.notSetUp), "Set up a workspace to start your briefing")
+    XCTAssertEqual(line(.noAccess), "nohmi can't see your workspaces from here")
     XCTAssertEqual(line(.stale, 2, "2026-12-07T11:10:00Z"), "Last checked 6:10")
     XCTAssertEqual(line(.stale, 0, "2026-12-07T17:05:00.123Z"), "Last checked 12:05")
-    XCTAssertEqual(line(.stale, 0, "2026-12-08T05:05:00Z"), "Last checked 12:05")
+    let dec8 = parseDate("2026-12-08T12:00:00Z")!
+    XCTAssertEqual(line(.stale, 0, "2026-12-08T05:05:00Z", now: dec8), "Last checked 12:05")
+    // Earlier days are named in the person's zone: 01:10Z on Dec 8 is still Dec 7 in New York.
+    XCTAssertEqual(line(.stale, 0, "2026-12-08T01:10:00Z", now: dec8), "Last checked yesterday 8:10")
+    XCTAssertEqual(line(.stale, 0, "2026-12-07T11:10:00Z", now: dec8), "Last checked yesterday 6:10")
+    XCTAssertEqual(
+      line(.stale, 0, "2026-12-07T11:10:00Z", now: parseDate("2026-12-09T15:00:00Z")!),
+      "Last checked Dec 7 6:10")
     XCTAssertEqual(line(.stale), "Not checked yet")
+    XCTAssertEqual(line(.stale, unchecked: "mail"), "Couldn't check Mail")
+    XCTAssertEqual(line(.unknown, unchecked: "finances"), "Couldn't check Finances")
+  }
+
+  func testNoAccessUncheckedAndFutureKindsDecodeSafely() throws {
+    let noAccess = try glance(
+      payload(
+        kind: "no_access", count: 0, lastCheckedAt: "null",
+        sources: "[{\"workspace\":\"mail\",\"coverage\":\"no_access\",\"checkedAt\":null}]"))
+    XCTAssertEqual(noAccess.verdict.kind, .noAccess)
+    // Aging or a host failure never turns no_access into "Last checked".
+    XCTAssertEqual(
+      noAccess.effectiveVerdict(now: now.addingTimeInterval(7200), hostStale: true).kind, .noAccess)
+    let menu = TodayMenuModel.make(glance: noAccess, hostStale: true, now: now)
+    XCTAssertEqual(menu.title, "")
+    XCTAssertEqual(menu.top.first, .text("nohmi can't see your workspaces from here"))
+    XCTAssertFalse(menu.top.contains { $0.text.hasSuffix("more in nohmi") })
+
+    let unchecked = try glance(
+      payload(
+        kind: "stale", lastCheckedAt: "null",
+        extra: "\"uncheckedNote\":1,"))
+    XCTAssertNil(unchecked.verdict.uncheckedWorkspace)
+    var mail = unchecked
+    mail.verdict.uncheckedWorkspace = "mail"
+    let decodedMail = try glance(JSONEncoder().encode(mail))
+    XCTAssertEqual(decodedMail.verdict.uncheckedWorkspace, "mail")
+    let staleMenu = TodayMenuModel.make(glance: decodedMail, hostStale: false, now: now)
+    XCTAssertEqual(staleMenu.title, TodayMenuModel.staleMark)
+    XCTAssertEqual(staleMenu.top.first, .text("Couldn't check Mail"))
+
+    let yesterday = try glance(payload(kind: "stale", lastCheckedAt: "\"2026-12-06T23:10:00Z\""))
+    XCTAssertEqual(
+      TodayMenuModel.make(glance: yesterday, hostStale: false, now: now).top.first,
+      .text("Last checked yesterday 6:10"))
+
+    let future = try glance(payload(kind: "snoozed"))
+    XCTAssertEqual(future.verdict.kind, .unknown)
+    let shown = future.effectiveVerdict(now: now, hostStale: false)
+    XCTAssertEqual(shown.kind, .stale)
+    XCTAssertEqual(TodayGlanceText.verdictLine(shown, timeZone: future.timeZone, now: now), "Last checked 9:55")
+    XCTAssertEqual(TodayMenuModel.make(glance: future, hostStale: false, now: now).title, TodayMenuModel.staleMark)
   }
 
   func testOutdatedOrHostStaleGlanceIsNeverClear() throws {

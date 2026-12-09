@@ -22,7 +22,7 @@
 
 ## Verification
 
-- `cargo test`: 90 passed. `swift test` for the macOS package: 126 passed (11 in `TodayGlanceTests`).
+- `cargo test`: 90 passed. `swift test` for the macOS package: 138 passed after merging #505 (12 in `TodayGlanceTests`).
 - `build-widgets.sh` built the widget extension.
 - Not run: an installed, signed app, the widget gallery, and the real menu bar.
 
@@ -46,6 +46,16 @@
   removed from the widget configuration.
 - Calendar rows need a `calendar:` id prefix. Both surfaces say "N more in nohmi".
   `TodayMenuModel.items` is marked as a test helper.
+
+## Glance contract update (#505 at 246c6d69)
+
+- `no_access` verdict: "nohmi can't see your workspaces from here". It never ages into
+  "Last checked", shows no menu bar count and no "N more in nohmi".
+- An unknown future verdict kind decodes as `unknown` and shows as stale instead of blanking the
+  widget and menu bar.
+- `uncheckedWorkspace` gives "Couldn't check Mail". Last-checked lines name the day in the
+  person's zone ("Last checked yesterday 6:10", "Last checked Dec 7 6:10").
+- The money line is Finance's own sentence from the glance and is absent when Finance can't tell.
 
 ## Follow-ups
 

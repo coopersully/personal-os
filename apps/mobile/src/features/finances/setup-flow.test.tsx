@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { householdFor } from "./setup-about";
 import { chargeGroups } from "./setup-add-bill";
 import { budgetRuleRows } from "./setup-budget";
 import { budgetLines, FinanceSetupFlow, goalMonthlyCents, planNumbers } from "./setup-flow";
@@ -2147,4 +2148,56 @@ it("words a short, syncing draft with two pays, irregular pay and every kind of 
       "Can’t tell yet: nohmi hasn’t found steady pay, so there’s nothing to budget against. Skip for now; you can make one later.",
     ),
   ).toBeTruthy();
+});
+
+it("reads a partner household back, saves Just me with a new home, and fills where from the phone", async () => {
+  h.api.getFinancialProfile.mockResolvedValue(
+    result({ ...knownProfile, householdSize: 2, dependents: 0, jurisdiction: null }),
+  );
+  h.api.getFinanceProfile.mockResolvedValue({ ...knownPayroll, housingStatus: "other" });
+  h.api.listFinanceGoals.mockResolvedValue(result([knownGoal]));
+  h.api.updateFinancialProfile.mockResolvedValue(
+    result({ ...knownProfile, householdSize: 1, dependents: 0, version: 2 }),
+  );
+  h.api.updateFinanceProfile.mockResolvedValue({ ...knownPayroll, housingStatus: "renting" });
+  mount();
+  await screen.findByText("A few things about you");
+  expect(screen.getByRole("radio", { name: "Me and a partner" }).getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  expect((screen.getByLabelText("Where you live") as HTMLInputElement).value).toBe("Durham, NC");
+  fireEvent.click(screen.getByRole("radio", { name: "Just me" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Rent" }));
+  press("Continue");
+  await waitFor(() => expect(h.api.updateFinanceProfile).toHaveBeenCalled());
+  expect(h.api.updateFinancialProfile).toHaveBeenCalledWith(
+    expect.objectContaining({
+      changes: expect.objectContaining({ householdSize: 1, jurisdiction: "Durham, NC" }),
+    }),
+  );
+});
+
+it("sets the household only from a whole answer", () => {
+  expect(householdFor("family", 1, null)).toBeNull();
+  expect(householdFor("family", 3, null)).toEqual({ householdSize: 3, dependents: null });
+  expect(householdFor("partner", null, null)).toEqual({ householdSize: 2, dependents: 0 });
+  expect(householdFor(null, null, null)).toBeNull();
+});
+
+it("toggles what to keep in mind and stays put when saving it fails", async () => {
+  h.api.getFinancialProfile.mockResolvedValue(
+    result({ ...knownProfile, preferences: { ...knownProfile.preferences, notes: [] } }),
+  );
+  h.api.updateFinancialProfile.mockRejectedValueOnce(new Error("offline"));
+  mount();
+  await screen.findByText("What should nohmi keep in mind?");
+  const chip = () => screen.getByRole("checkbox", { name: "I forget yearly renewals" });
+  fireEvent.click(chip());
+  fireEvent.click(chip());
+  expect(button("Skip")).toBeTruthy();
+  fireEvent.click(chip());
+  press("Save");
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(screen.getByText("What should nohmi keep in mind?")).toBeTruthy();
+  expectNoInlineResult();
 });

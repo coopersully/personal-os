@@ -138,6 +138,18 @@ struct TodayGlance: Codable, Equatable {
   }
 }
 
+extension TodayGlance {
+  /// The menu bar shows finance rows and the money line only when finances are opted in on this
+  /// Mac (the pet or widget workspaces), the same opt-in the host uses to read budget status.
+  /// Hidden rows still count toward the verdict.
+  func hidingFinances() -> TodayGlance {
+    var copy = self
+    copy.needsYou = needsYou.filter { $0.workspace != "finances" }
+    copy.money = nil
+    return copy
+  }
+}
+
 /// Embeds an optional glance in the host snapshot. A malformed or unsupported glance decodes to an
 /// empty value instead of failing the whole snapshot, which also feeds notifications and the pet.
 struct LenientTodayGlance: Codable, Equatable {
@@ -251,7 +263,8 @@ struct TodayMenuModel: Codable, Equatable {
   static let staleMark = "–"
   static let rowLimit = 72
 
-  /// The whole briefing as Today renders it alone, with Today's next-event row.
+  /// Test helper: the dropdown as the Rust composer lays it out with no Calendar rows
+  /// (`today_menu::compose_menu`). Production renders the sections in Rust, not this list.
   var items: [Item] {
     guard !top.isEmpty || !bottom.isEmpty else { return [] }
     var result: [Item] = []
@@ -281,7 +294,7 @@ struct TodayMenuModel: Codable, Equatable {
       top.append(.link(TodayGlanceText.clipped(text, to: rowLimit), row.path))
     }
     let hidden = verdict.count - min(glance.needsYou.count, 5)
-    if verdict.kind != .notSetUp, hidden > 0 { top.append(.link("\(hidden) more in Today", "/today")) }
+    if verdict.kind != .notSetUp, hidden > 0 { top.append(.link("\(hidden) more in nohmi", "/today")) }
     var next: Item?
     if let event = glance.nextEvent, (parseDate(event.endsAt) ?? .distantFuture) > now {
       let when = TodayGlanceText.nextEventWhen(event, timeZone: zone)

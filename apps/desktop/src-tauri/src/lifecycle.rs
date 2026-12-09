@@ -202,7 +202,6 @@ pub async fn action(app: tauri::AppHandle, value: Value) {
             }
         }
         "hide" => hide(&app),
-        "today_menu" => update_today_menu(&app, &value["menu"]),
         "ritual_refresh" => {
             app.state::<crate::ritual::RitualRuntime>()
                 .refresh
@@ -234,37 +233,37 @@ use crate::today_menu::{self, ForeignRow, MenuEntry, TRAY_ID};
 fn menu_starts_interaction(id: &str) -> bool {
     matches!(id, "open" | "settings" | "ritual" | "quick") || today_menu::route_for_id(id).is_some()
 }
+type TrayMenu = tauri::menu::Menu<tauri::Wry>;
+type TrayItem = tauri::menu::MenuItem<tauri::Wry>;
+/// Builds the tray menu: the composed entries, then the fixed app items. Returns the item for each
+/// entry (None for separators) so later refreshes can change text in place.
 fn tray_menu(
     app: &tauri::AppHandle,
     today: &[MenuEntry],
-) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+) -> tauri::Result<(TrayMenu, Vec<Option<TrayItem>>)> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     let menu = Menu::new(app)?;
+    let mut items = Vec::with_capacity(today.len());
     for (index, entry) in today.iter().enumerate() {
-        match entry {
-            MenuEntry::Text(text) => menu.append(&MenuItem::with_id(
-                app,
-                format!("today-text:{index}"),
-                text,
-                false,
-                None::<&str>,
-            )?)?,
-            MenuEntry::Link(text, path) => menu.append(&MenuItem::with_id(
-                app,
-                today_menu::link_id(index, path),
-                text,
-                true,
-                None::<&str>,
-            )?)?,
-            MenuEntry::Foreign(row) => menu.append(&MenuItem::with_id(
-                app,
-                &row.id,
-                &row.text,
-                row.enabled,
-                None::<&str>,
-            )?)?,
-            MenuEntry::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
-        }
+        let Some(id) = today_menu::entry_id(index, entry) else {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            items.push(None);
+            continue;
+        };
+        let enabled = match entry {
+            MenuEntry::Link(..) => true,
+            MenuEntry::Foreign(row) => row.enabled,
+            _ => false,
+        };
+        let item = MenuItem::with_id(
+            app,
+            id,
+            today_menu::entry_text(entry),
+            enabled,
+            None::<&str>,
+        )?;
+        menu.append(&item)?;
+        items.push(Some(item));
     }
     if !today.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -304,38 +303,73 @@ fn tray_menu(
         true,
         None::<&str>,
     )?)?;
-    Ok(menu)
+    Ok((menu, items))
 }
-static LAST_TODAY_MENU: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
-/// Renders the composed title and dropdown into the menu bar item, skipping unchanged refreshes.
+/// What the tray currently shows. The menu and its items stay alive here until the next
+/// replacement, so a menu that is open while a refresh lands is never released under it.
+#[derive(Default)]
+struct RenderedTray {
+    sequence: today_menu::MenuSequence,
+    entries: Vec<MenuEntry>,
+    title: Option<String>,
+    tooltip: Option<String>,
+    menu: Option<TrayMenu>,
+    items: Vec<Option<TrayItem>>,
+}
+static RENDERED_TRAY: std::sync::Mutex<Option<RenderedTray>> = std::sync::Mutex::new(None);
+/// Renders the composed title and dropdown into the menu bar item. Older updates are dropped;
+/// unchanged entries leave the menu alone, and text-only changes update items in place.
 /// Calendar's title fragment and rows join here through the seam once that model exists; until
 /// then they are empty.
-pub fn update_today_menu(app: &tauri::AppHandle, model: &Value) {
+pub fn update_today_menu(app: &tauri::AppHandle, value: &Value) {
     let calendar_fragment: Option<String> = None;
     let calendar_rows: Vec<ForeignRow> = Vec::new();
-    {
-        let mut last = LAST_TODAY_MENU.lock().unwrap_or_else(|e| e.into_inner());
-        if last.as_ref() == Some(model) {
-            return;
-        }
-        *last = Some(model.clone());
+    let model = &value["menu"];
+    // The lock spans the whole update so the sequence check and the render are one step.
+    let mut guard = RENDERED_TRAY.lock().unwrap_or_else(|e| e.into_inner());
+    let rendered = guard.get_or_insert_with(RenderedTray::default);
+    if !rendered.sequence.accept(value["sequence"].as_u64()) {
+        return;
     }
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    if let Ok(menu) = tray_menu(app, &today_menu::compose_menu(model, &calendar_rows)) {
-        let _ = tray.set_menu(Some(menu));
+    let entries = today_menu::compose_menu(model, &calendar_rows);
+    if rendered.menu.is_none() || !today_menu::same_structure(&rendered.entries, &entries) {
+        if let Ok((menu, items)) = tray_menu(app, &entries) {
+            if tray.set_menu(Some(menu.clone())).is_ok() {
+                rendered.menu = Some(menu);
+                rendered.items = items;
+                rendered.entries = entries;
+            }
+        }
+    } else if rendered.entries != entries {
+        for ((item, old), new) in rendered.items.iter().zip(&rendered.entries).zip(&entries) {
+            if let Some(item) = item {
+                if old != new {
+                    let _ = item.set_text(today_menu::entry_text(new));
+                }
+            }
+        }
+        rendered.entries = entries;
     }
     let title = today_menu::compose_title(model, calendar_fragment.as_deref());
-    let _ = tray.set_title((!title.is_empty()).then_some(title));
-    let _ = tray.set_tooltip(Some(today_menu::tooltip(model)));
+    if rendered.title.as_ref() != Some(&title) {
+        let _ = tray.set_title((!title.is_empty()).then_some(title.as_str()));
+        rendered.title = Some(title);
+    }
+    let tooltip = today_menu::tooltip(model);
+    if rendered.tooltip.as_ref() != Some(&tooltip) {
+        let _ = tray.set_tooltip(Some(tooltip.as_str()));
+        rendered.tooltip = Some(tooltip);
+    }
 }
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     app.manage(StartupVisibility::default());
 
     use tauri::tray::TrayIconBuilder;
-    let menu = tray_menu(app, &[])?;
+    let (menu, _) = tray_menu(app, &[])?;
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("nohmi")

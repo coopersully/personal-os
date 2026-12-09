@@ -153,7 +153,7 @@ final class TodayGlanceTests: XCTestCase {
       glance: try glance(payload(kind: "not_set_up", count: 0, lastCheckedAt: "null")),
       hostStale: false, now: now)
     XCTAssertEqual(setup.title, "")
-    XCTAssertFalse(setup.items.contains { $0.text.hasSuffix("more in Today") })
+    XCTAssertFalse(setup.items.contains { $0.text.hasSuffix("more in nohmi") })
     let many = TodayMenuModel.make(glance: try glance(payload(count: 140)), hostStale: false, now: now)
     XCTAssertEqual(many.title, "99+")
   }
@@ -169,7 +169,7 @@ final class TodayGlanceTests: XCTestCase {
         .link("Pay rent · Overdue since Friday", "/tasks?task=t1"),
         .link("Call Dana", "/tasks?reminder=r1"),
         .link("Lease renewal · From Sam · waiting 2 days", "/mail?thread=m1"),
-        .link("4 more in Today", "/today"),
+        .link("4 more in nohmi", "/today"),
         .separator,
         .link("Next: Standup · Leave by 10:40 AM", "/calendar?event=e1"),
         .link("$420 left to spend this month", "/finances"),
@@ -199,6 +199,53 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(model.bottom.last, .link("Open Today", "/today"))
     XCTAssertEqual((model.json["top"] as? [Any])?.count, 5)
     XCTAssertNotNil(model.json["nextEvent"])
+  }
+
+  func testAReusedGlanceReadsStaleWithoutStalingTheSnapshot() throws {
+    func snapshot(_ flag: String) throws -> NativeSnapshot {
+      try JSONDecoder().decode(
+        NativeSnapshot.self,
+        from: Data(
+          """
+          {"schemaVersion":1,"serverUrl":"https://api.example.com","accountId":"a",
+           "generatedAt":"2026-12-07T14:58:00Z","timeZone":"America/New_York","tasks":[],
+           "reminders":[],"events":[],"financeSummary":null,"stale":false\(flag),
+           "todayGlance":\(String(decoding: payload(), as: UTF8.self))}
+          """.utf8))
+    }
+    let fresh = try snapshot("")
+    XCTAssertFalse(fresh.glanceStale)
+    XCTAssertEqual(fresh.glance?.effectiveVerdict(now: now, hostStale: fresh.glanceStale).kind, .needsYou)
+    let reused = try snapshot(",\"todayGlanceStale\":true")
+    XCTAssertFalse(reused.stale)
+    XCTAssertTrue(reused.glanceStale)
+    let menu = TodayMenuModel.make(glance: reused.glance, hostStale: reused.glanceStale, now: now)
+    XCTAssertEqual(menu.title, TodayMenuModel.staleMark)
+    XCTAssertEqual(menu.top.first, .text("Last checked 9:58"))
+    // The flag survives the App Group round trip and the workspace filter.
+    let stored = try JSONDecoder().decode(
+      NativeSnapshot.self, from: JSONEncoder().encode(reused.filtered(workspaces: ["tasks"], now: now)))
+    XCTAssertTrue(stored.glanceStale)
+    XCTAssertFalse(try snapshot(",\"todayGlanceStale\":false").glanceStale)
+  }
+
+  func testMenuHidesFinancesUnlessOptedIn() throws {
+    var g = try glance(payload())
+    g.needsYou.append(
+      TodayGlanceItem(
+        id: "finance:f1", workspace: "finances", kind: "finance_review", recordId: "f1",
+        title: "Review a charge", context: nil, urgency: "due_today", at: nil, path: "/reviews",
+        action: "open", reason: nil))
+    let hidden = g.hidingFinances()
+    XCTAssertNil(hidden.money)
+    XCTAssertFalse(hidden.needsYou.contains { $0.workspace == "finances" })
+    XCTAssertEqual(hidden.verdict, g.verdict)
+    let menu = TodayMenuModel.make(glance: hidden, hostStale: false, now: now)
+    XCTAssertFalse(menu.items.contains { $0.path == "/finances" || $0.path == "/reviews" })
+    XCTAssertTrue(
+      TodayMenuModel.make(glance: g, hostStale: false, now: now).bottom.contains {
+        $0.path == "/finances"
+      })
   }
 
   func testCoverageHintNamesWhatIsBehind() throws {

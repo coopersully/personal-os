@@ -128,7 +128,12 @@ struct NativeSnapshot: Codable {
   var stale: Bool
   /// The Today glance from `/v1/today/glance`, absent for servers that do not serve it yet.
   var todayGlance: LenientTodayGlance? = nil
+  /// Set when the host reused an earlier glance because the latest read failed. Only the glance is
+  /// behind; the rest of this snapshot is fresh, so `stale` stays false for tasks and reminders.
+  var todayGlanceStale: Bool? = nil
   var glance: TodayGlance? { todayGlance?.value }
+  /// Whether the glance must read as stale: the whole snapshot is, or the glance was reused.
+  var glanceStale: Bool { stale || todayGlanceStale == true }
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)

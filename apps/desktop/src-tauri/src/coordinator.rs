@@ -41,6 +41,20 @@ pub fn today_glance(response: &Value) -> Option<Value> {
         })
         .cloned()
 }
+/// The glance to publish and whether it is a reused one. A fresh read wins. When the read failed,
+/// timed out or returned an unsupported version, the last glance for the same account is reused
+/// and flagged, so the Mac shows "Last checked" instead of an old verdict as current.
+pub fn choose_glance(
+    fresh: Option<Value>,
+    last: Option<&(String, Value)>,
+    account: &str,
+) -> Option<(Value, bool)> {
+    if let Some(glance) = fresh {
+        return Some((glance, false));
+    }
+    last.filter(|(owner, _)| owner == account)
+        .map(|(_, glance)| (glance.clone(), true))
+}
 fn finance_summary(response: &Value) -> Option<String> {
     let budgets = response["budgets"].as_array()?;
     if budgets.is_empty() {
@@ -264,16 +278,11 @@ pub async fn run(app: tauri::AppHandle) {
             } else {
                 None
             };
-            let glance = match get(&app, &settings.server_url, "/v1/today/glance").await {
+            let fresh = match get(&app, &settings.server_url, "/v1/today/glance").await {
                 Ok(response) => today_glance(&response),
                 Err(_) => None,
-            }
-            .or_else(|| {
-                last_glance
-                    .as_ref()
-                    .filter(|(owner, _)| owner == account)
-                    .map(|(_, glance)| glance.clone())
-            });
+            };
+            let glance = choose_glance(fresh, last_glance.as_ref(), account);
             let mut value = snapshot(
                 brief,
                 account,
@@ -282,10 +291,12 @@ pub async fn run(app: tauri::AppHandle) {
                 &upcoming,
                 &calendar_emails,
             );
-            if let Some(ref glance) = glance {
+            if let Some((ref glance, reused)) = glance {
                 value["todayGlance"] = glance.clone();
+                // Only the glance is behind; tasks, reminders and events in this snapshot are fresh.
+                value["todayGlanceStale"] = json!(reused);
             }
-            last_glance = glance.map(|glance| (account.to_string(), glance));
+            last_glance = glance.map(|(glance, _)| (account.to_string(), glance));
             let publication = state.settings.lock().await;
             if state.generation.load(Ordering::SeqCst) != generation {
                 return Err("Account changed".into());
@@ -346,6 +357,23 @@ pub async fn run(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_reused_glance_is_flagged_and_never_crosses_accounts() {
+        let old = json!({"version":1,"generatedAt":"old"});
+        let new = json!({"version":1,"generatedAt":"new"});
+        let last = ("a".to_string(), old.clone());
+        assert_eq!(
+            choose_glance(Some(new.clone()), Some(&last), "a"),
+            Some((new.clone(), false))
+        );
+        assert_eq!(choose_glance(None, Some(&last), "a"), Some((old, true)));
+        assert_eq!(choose_glance(None, Some(&last), "b"), None);
+        assert_eq!(choose_glance(None, None, "a"), None);
+        assert_eq!(
+            choose_glance(Some(new.clone()), None, "b"),
+            Some((new, false))
+        );
+    }
     #[test]
     fn today_glance_requires_version_one() {
         let glance = json!({"version":1,"verdict":{"kind":"clear","count":0,"lastCheckedAt":null},

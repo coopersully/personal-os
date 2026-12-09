@@ -12,9 +12,6 @@ struct WorkspaceConfiguration: WidgetConfigurationIntent {
   @Parameter(title: "Reminders", default: true) var reminders: Bool
   @Parameter(title: "Calendar", default: true) var calendar: Bool
   @Parameter(title: "Finances", default: false) var finances: Bool
-  @Parameter(title: "Mail shortcut", default: false) var mail: Bool
-  @Parameter(title: "Goals shortcut", default: false) var goals: Bool
-  @Parameter(title: "Motives shortcut", default: false) var motives: Bool
 }
 struct TodayEntry: TimelineEntry {
   let date: Date
@@ -265,7 +262,7 @@ struct GlanceView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
       if let s = entry.snapshot, let glance = s.glance {
-        let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.stale)
+        let verdict = glance.effectiveVerdict(now: entry.date, hostStale: s.glanceStale)
         Text(TodayGlanceText.verdictLine(verdict, timeZone: glance.timeZone))
           .font(.headline).lineLimit(1).foregroundStyle(DesignTokens.Role.workspaceToday)
         let rows = glance.needsYou.filter { shows($0) }

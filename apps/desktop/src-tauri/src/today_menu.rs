@@ -11,6 +11,7 @@ const LINK_PREFIX: &str = "today-open:";
 /// Joins the needs-you count and the Calendar fragment in the title.
 const TITLE_JOIN: &str = " · ";
 pub const STALE_MARK: &str = "\u{2013}";
+pub const CALENDAR_ID_PREFIX: &str = "calendar:";
 
 /// A row supplied by another workspace's menu model (Calendar). It keeps its own id, and its
 /// owner handles the click.
@@ -80,9 +81,20 @@ fn tidy(entries: Vec<MenuEntry>) -> Vec<MenuEntry> {
 /// then money, handled count, per-source last checks and Open Today. Today's own next-event row
 /// appears only while the Calendar section is empty, so an event is never listed twice.
 pub fn compose_menu(model: &Value, calendar_rows: &[ForeignRow]) -> Vec<MenuEntry> {
+    // Calendar rows must carry Calendar's id prefix, so one can never fire an app action.
+    let calendar: Vec<ForeignRow> = calendar_rows
+        .iter()
+        .filter(|row| row.id.starts_with(CALENDAR_ID_PREFIX) && !row.text.trim().is_empty())
+        .take(16)
+        .map(|row| ForeignRow {
+            id: row.id.clone(),
+            text: clip(&row.text, 96),
+            enabled: row.enabled,
+        })
+        .collect();
     let mut entries = section(&model["top"]);
     entries.push(MenuEntry::Separator);
-    if calendar_rows.is_empty() {
+    if calendar.is_empty() {
         entries.extend(section(&Value::Array(
             model
                 .get("nextEvent")
@@ -92,13 +104,7 @@ pub fn compose_menu(model: &Value, calendar_rows: &[ForeignRow]) -> Vec<MenuEntr
                 .collect(),
         )));
     } else {
-        entries.extend(calendar_rows.iter().take(16).map(|row| {
-            MenuEntry::Foreign(ForeignRow {
-                id: row.id.clone(),
-                text: clip(&row.text, 96),
-                enabled: row.enabled,
-            })
-        }));
+        entries.extend(calendar.into_iter().map(MenuEntry::Foreign));
         entries.push(MenuEntry::Separator);
     }
     entries.extend(section(&model["bottom"]));
@@ -135,6 +141,60 @@ pub fn link_id(index: usize, path: &str) -> String {
 pub fn route_for_id(id: &str) -> Option<&str> {
     let (_, path) = id.strip_prefix(LINK_PREFIX)?.split_once(':')?;
     safe_route(path).then_some(path)
+}
+
+/// The menu item id an entry renders with, or None for a separator.
+pub fn entry_id(index: usize, entry: &MenuEntry) -> Option<String> {
+    match entry {
+        MenuEntry::Text(_) => Some(format!("today-text:{index}")),
+        MenuEntry::Link(_, path) => Some(link_id(index, path)),
+        MenuEntry::Foreign(row) => Some(row.id.clone()),
+        MenuEntry::Separator => None,
+    }
+}
+
+fn enabled(entry: &MenuEntry) -> bool {
+    match entry {
+        MenuEntry::Link(..) => true,
+        MenuEntry::Foreign(row) => row.enabled,
+        MenuEntry::Text(_) | MenuEntry::Separator => false,
+    }
+}
+
+pub fn entry_text(entry: &MenuEntry) -> &str {
+    match entry {
+        MenuEntry::Text(text) | MenuEntry::Link(text, _) => text,
+        MenuEntry::Foreign(row) => &row.text,
+        MenuEntry::Separator => "",
+    }
+}
+
+/// True when two compositions have the same items (ids, kinds, enabled state) in the same order,
+/// so the open menu can keep its items and only change their text.
+pub fn same_structure(left: &[MenuEntry], right: &[MenuEntry]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).enumerate().all(|(index, (a, b))| {
+            std::mem::discriminant(a) == std::mem::discriminant(b)
+                && entry_id(index, a) == entry_id(index, b)
+                && enabled(a) == enabled(b)
+        })
+}
+
+/// Menu updates arrive as separate async tasks and can land out of order. Each carries the
+/// companion's increasing sequence; anything not newer than the last applied update is dropped,
+/// so a signed-in menu can never overwrite the cleared one that followed it.
+#[derive(Debug, Default)]
+pub struct MenuSequence(u64);
+impl MenuSequence {
+    pub fn accept(&mut self, sequence: Option<u64>) -> bool {
+        match sequence {
+            Some(next) if next > self.0 => {
+                self.0 = next;
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 pub fn tooltip(model: &Value) -> String {
@@ -256,6 +316,47 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         assert_eq!(tooltip(&json!({})), "nohmi");
+    }
+
+    #[test]
+    fn calendar_rows_need_the_calendar_prefix() {
+        let rogue = ForeignRow {
+            id: "open".into(),
+            text: "Sneaky".into(),
+            enabled: true,
+        };
+        let entries = compose_menu(&model("2"), &[rogue]);
+        assert!(!entries.iter().any(|e| matches!(e, MenuEntry::Foreign(_))));
+        // With no valid Calendar row, Today keeps its own next event.
+        assert!(entries
+            .iter()
+            .any(|e| matches!(e, MenuEntry::Link(t, _) if t.starts_with("Next:"))));
+    }
+
+    #[test]
+    fn structure_ignores_text_but_not_ids_or_kinds() {
+        let a = compose_menu(&model("2"), &[]);
+        let mut changed = model("2");
+        changed["bottom"][3]["text"] = json!("Tasks · checked 10:01 AM");
+        let b = compose_menu(&changed, &[]);
+        assert_ne!(a, b);
+        assert!(same_structure(&a, &b));
+        let mut moved = model("2");
+        moved["top"][1]["path"] = json!("/tasks?task=t2");
+        assert!(!same_structure(&a, &compose_menu(&moved, &[])));
+        assert!(!same_structure(&a, &a[1..]));
+        assert_eq!(entry_id(4, &MenuEntry::Separator), None);
+        assert_eq!(entry_text(&a[0]), "2 things need you");
+    }
+
+    #[test]
+    fn older_menu_updates_are_dropped() {
+        let mut sequence = MenuSequence::default();
+        assert!(sequence.accept(Some(2)));
+        assert!(!sequence.accept(Some(1)));
+        assert!(!sequence.accept(Some(2)));
+        assert!(!sequence.accept(None));
+        assert!(sequence.accept(Some(3)));
     }
 
     #[test]

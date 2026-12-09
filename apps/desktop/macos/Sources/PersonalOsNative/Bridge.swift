@@ -44,6 +44,7 @@ final class NativeCompanion {
     .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
   private var wakeObservers: [NSObjectProtocol] = []
   private var lastFocusRefresh = Date.distantPast
+  private var todayMenuSequence: UInt64 = 0
   init() {
     NativePreference.migrate(in: .standard)
     notifications = NotificationController()
@@ -68,9 +69,15 @@ final class NativeCompanion {
   }
   /// The host renders this into the menu bar item: count, briefing rows and coverage.
   private func publishTodayMenu() {
+    let financesVisible =
+      settings.map { ($0.petWorkspaces + ($0.widgetWorkspaces ?? [])).contains("finances") }
+      ?? false
+    let glance = snapshot?.glance.map { financesVisible ? $0 : $0.hidingFinances() }
     let model = TodayMenuModel.make(
-      glance: snapshot?.glance, hostStale: snapshot?.stale ?? true, now: Date())
-    Self.emit(["action": "today_menu", "menu": model.json])
+      glance: glance, hostStale: snapshot?.glanceStale ?? true, now: Date())
+    // Updates reach the host as separate tasks; the sequence lets it drop one that lands late.
+    todayMenuSequence += 1
+    Self.emit(["action": "today_menu", "sequence": todayMenuSequence, "menu": model.json])
   }
   static func emit(_ action: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: action),

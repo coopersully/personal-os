@@ -732,10 +732,15 @@ describe.sequential("connector service", () => {
       open: () => true,
     };
     try {
-      await expect(scanner.mailGateway.listScannableMailboxes?.(owner.id)).resolves.toEqual([
-        { mailAccountId: gmail.id, provider: "google", address: "scan@gmail.com" },
-        { mailAccountId: icloudMail.id, provider: "icloud", address: "scan@icloud.com" },
-      ]);
+      // Both accounts are created at the same instant, so their order falls back to their ids.
+      const mailboxes = await scanner.mailGateway.listScannableMailboxes?.(owner.id);
+      expect(mailboxes).toHaveLength(2);
+      expect(mailboxes).toEqual(
+        expect.arrayContaining([
+          { mailAccountId: gmail.id, provider: "google", address: "scan@gmail.com" },
+          { mailAccountId: icloudMail.id, provider: "icloud", address: "scan@icloud.com" },
+        ]),
+      );
       const page = { examined: 2, total: 40, opened: [], cursor: "next" };
       scanGoogle.scanMailPage.mockImplementationOnce(async (_credentials, _query, operation) => {
         // A refresh mid-page is saved before the next request can use it.

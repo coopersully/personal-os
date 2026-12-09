@@ -17,12 +17,13 @@ import {
 } from "@personal-os/database";
 import {
   defaultNotificationPreferences,
-  localClockAt,
+  morningBriefingDueDate,
   type NativePushDeviceInput,
   type NativePushDeviceRegistration,
   type NativePushEventDestination,
   type NativePushEventDetail,
   nativePushDeviceInputSchema,
+  TODAY_MORNING_DEFAULT_MINUTE,
 } from "@personal-os/domain";
 import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { AppError } from "./errors.js";
@@ -182,18 +183,47 @@ export function createNativePushService(options: {
     if (!session) throw new AppError("unauthorized", "The session has expired or been revoked.");
     return session;
   }
+  /**
+   * The morning briefing text for a claimed delivery, or null for any other kind and before any
+   * workspace is set up. A failed read never falls back to an all-clear: it says plainly that
+   * Today could not be checked.
+   */
+  async function briefingFor(eventId: string): Promise<string | null> {
+    const [event] = await db
+      .select({
+        sourceType: nativePushEvents.sourceType,
+        userId: nativePushEvents.userId,
+        zone: users.planningTimezone,
+      })
+      .from(nativePushEvents)
+      .innerJoin(users, eq(users.id, nativePushEvents.userId))
+      .where(eq(nativePushEvents.id, eventId));
+    if (!event || !isToday(event.sourceType) || !options.todayBriefingBody) return null;
+    try {
+      return await options.todayBriefingBody(event.userId, event.zone);
+    } catch {
+      return "nohmi couldn't check your day. Open Today to try again.";
+    }
+  }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
     if (isToday(event.sourceType)) {
-      // Only today's briefing, while the person still wants it. Yesterday's never goes out late.
+      // Only this morning's briefing, while the person still wants it and inside the same grace
+      // window discovery uses: a held or retried briefing never goes out in the afternoon.
       const [owner] = await tx
-        .select({ zone: users.planningTimezone })
+        .select({
+          zone: users.planningTimezone,
+          minute: todayDashboardSettings.morningMinute,
+          enabled: todayDashboardSettings.morningBriefingEnabled,
+        })
         .from(users)
+        .leftJoin(todayDashboardSettings, eq(todayDashboardSettings.userId, users.id))
         .where(eq(users.id, event.userId));
-      const clock = owner ? localClockAt(now(), owner.zone) : null;
       return (
+        !!owner &&
         event.sourceId === event.userId &&
-        clock?.date === event.sourceRevision &&
-        (await morningEnabled(tx, event.userId))
+        (owner.enabled ?? true) &&
+        morningBriefingDueDate(now(), owner.zone, owner.minute ?? TODAY_MORNING_DEFAULT_MINUTE) ===
+          event.sourceRevision
       );
     }
     const alert = mailAlert(event.sourceType);
@@ -519,6 +549,9 @@ export function createNativePushService(options: {
           )
           .returning();
         if (!claimed) continue;
+        // The briefing reads the whole Today glance. Do that before the transaction that locks
+        // the device and session rows; every eligibility check still runs inside it.
+        const briefing = await briefingFor(claimed.eventId);
         await db.transaction(async (tx) => {
           const [snapshot] = await tx
             .select({ sessionId: nativePushDevices.sessionId })
@@ -644,16 +677,7 @@ export function createNativePushService(options: {
           }
           let body = mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.";
           if (isToday(row.event.sourceType)) {
-            let briefing: string | null;
-            try {
-              briefing = options.todayBriefingBody
-                ? await options.todayBriefingBody(row.event.userId, row.user.planningTimezone)
-                : null;
-            } catch {
-              // Never fall back to an all-clear: say plainly that Today could not be checked.
-              briefing = "nohmi couldn't check your day. Open Today to try again.";
-            }
-            if (briefing === null) {
+            if (!briefing) {
               await finish("suppressed", "not_set_up");
               return;
             }

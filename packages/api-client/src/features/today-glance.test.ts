@@ -20,6 +20,7 @@ describe("Today glance API client", () => {
       morningBriefing: { enabled: true, minute: 450 },
       status: "not_started",
       agentOrderAskedAt: null,
+      workspaceSetUp: true,
     };
     const fetch = vi
       .fn<typeof globalThis.fetch>()

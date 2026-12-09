@@ -6,8 +6,8 @@ import type {
   TodaySetup,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { PropsWithChildren, ReactNode, Ref } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TodayHome from "../../app/(workspaces)/index";
 import { MorningBriefingSettings } from "./morning-settings";
@@ -25,6 +25,9 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   push_state: null as null | { enabled: boolean; mailEnabled: boolean },
+  platform: { OS: "ios" },
+  focus: vi.fn(),
+  pickMinute: 6 * 60 + 45,
   toast: {
     loading: vi.fn(() => "toast-1"),
     success: vi.fn(),
@@ -34,7 +37,19 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
-  return { ...native, AppState: { addEventListener: () => ({ remove: () => {} }) } };
+  return {
+    ...native,
+    Platform: h.platform,
+    AccessibilityInfo: { sendAccessibilityEvent: h.focus },
+    // Headers keep their ref so the focus move can be observed.
+    Text: ({
+      children,
+      accessibilityRole,
+      ref,
+    }: PropsWithChildren<{ accessibilityRole?: string; ref?: Ref<HTMLHeadingElement> }>) =>
+      accessibilityRole === "header" ? <h2 ref={ref}>{children}</h2> : <span>{children}</span>,
+    AppState: { addEventListener: () => ({ remove: () => {} }) },
+  };
 });
 vi.mock("expo-router", () => ({
   router: { push: h.push },
@@ -67,7 +82,7 @@ vi.mock("../auth/context", () => ({
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../settings/profile-time", () => ({
   ProfileTime: ({ label, onChange }: { label: string; onChange: (minute: number) => void }) => (
-    <button type="button" onClick={() => onChange(6 * 60 + 45)}>
+    <button type="button" onClick={() => onChange(h.pickMinute)}>
       Pick {label}
     </button>
   ),
@@ -147,6 +162,7 @@ function setup(overrides: Partial<TodaySetup> = {}): TodaySetup {
     morningBriefing: { enabled: true, minute: 450 },
     status: "not_started",
     agentOrderAskedAt: null,
+    workspaceSetUp: true,
     ...overrides,
   };
 }
@@ -176,6 +192,8 @@ function mount(node: ReactNode = <TodayHome />) {
 beforeEach(() => {
   vi.clearAllMocks();
   h.push_state = null;
+  h.platform.OS = "ios";
+  h.pickMinute = 6 * 60 + 45;
   saved = setup();
   h.data = {
     owner: "owner",
@@ -343,15 +361,69 @@ it.each([
   expect(h.api.saveRitual).not.toHaveBeenCalled();
 });
 
-it("waits until a workspace is set up", async () => {
-  h.data = {
-    ...h.data,
-    glance: glance({ verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null } }),
-  };
+it.each([
+  ["nothing is set up yet", false],
+  ["the account could not be checked", null],
+])("waits while %s, even though the briefing covers Tasks", async (_label, workspaceSetUp) => {
+  // A brand-new account's glance still says "You're clear": Tasks is always readable.
+  saved = setup({ workspaceSetUp });
   mount();
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
+  expect(screen.getByRole("heading", { name: "You're clear" })).toBeVisible();
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
+});
+
+it("moves VoiceOver focus to each new setup question", async () => {
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  const heading = screen.getByRole("heading", { name: "Send your morning briefing at 7:30 AM?" });
+  expect(h.focus).toHaveBeenLastCalledWith(heading, "focus");
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  const next = await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
+  await waitFor(() => expect(h.focus).toHaveBeenLastCalledWith(next, "focus"));
+});
+
+it("cannot use a time that is not a time", async () => {
+  h.pickMinute = Number.NaN;
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Change time" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
+  const use = screen.getByRole("button", { name: "Choose a time" });
+  expect(use).toBeDisabled();
+  fireEvent.click(use);
+  expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
+});
+
+it("hides setup and the briefing setting on the web until web setup exists", async () => {
+  h.platform.OS = "web";
+  mount(
+    <>
+      <TodayHome />
+      <MorningBriefingSettings />
+    </>,
+  );
+  await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
+  expect(screen.getByRole("heading", { name: "You're clear" })).toBeVisible();
+  expect(screen.queryByLabelText("Today setup")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Morning briefing" })).toBeNull();
+  expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
+});
+
+it("reports a setup step that could not be saved with one Sonner error", async () => {
+  h.api.recordTodaySetupStep = vi.fn(async () => {
+    throw new Error("Network unavailable");
+  });
+  mount();
+  expect(await screen.findByRole("heading", { name: "Here's your day" })).toBeVisible();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
+      description: "Network unavailable",
+    }),
+  );
+  expect(h.toast.error).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(inlineResult)).toBeNull();
 });
 
 it("asks the agent order question once after an agent is added", async () => {
@@ -376,6 +448,34 @@ it("asks the agent order question once after an agent is added", async () => {
     ).toBeNull(),
   );
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("agent_order_asked");
+});
+
+it("does not ask the order question again after it was answered, even if saving failed", async () => {
+  saved = setup({ status: "completed" });
+  h.api.recordTodaySetupStep = vi.fn(async () => {
+    throw new Error("Network unavailable");
+  });
+  h.data = {
+    ...h.data,
+    glance: glance({
+      agentConnected: true,
+      needsYou: [item(1), item(2)],
+      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null },
+    }),
+  };
+  mount();
+  fireEvent.click(
+    await within(await screen.findByRole("group", { name: "Today setup" })).findByRole("button", {
+      name: "Yes",
+    }),
+  );
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Answer not saved", {
+      description: "Network unavailable",
+    }),
+  );
+  expect(screen.queryByRole("heading", { name: "Is this the right order for today?" })).toBeNull();
+  expect(h.push).not.toHaveBeenCalledWith("/agent-chat");
 });
 
 it("does not ask the order question without an agent or after it was asked", async () => {
@@ -409,6 +509,43 @@ it("autosaves the morning briefing switch and time silently", async () => {
   expect(h.toast.loading).not.toHaveBeenCalled();
   expect(h.toast.error).not.toHaveBeenCalled();
   expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
+it("saves picker changes in order and never lets an older response overwrite a newer value", async () => {
+  const pending: Array<(setup: TodaySetup) => void> = [];
+  h.api.updateMorningBriefing = vi.fn(
+    (_change: Partial<TodaySetup["morningBriefing"]>) =>
+      new Promise<TodaySetup>((resolve) => pending.push(resolve)),
+  );
+  mount(<MorningBriefingSettings />);
+  const toggle = await screen.findByRole("checkbox", { name: "Morning briefing" });
+  h.pickMinute = 6 * 60;
+  fireEvent.click(screen.getByRole("button", { name: "Pick Time" }));
+  h.pickMinute = 6 * 60 + 45;
+  fireEvent.click(screen.getByRole("button", { name: "Pick Time" }));
+  fireEvent.click(toggle);
+  // One save at a time: the later changes wait for the first.
+  await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(1));
+  expect(h.api.updateMorningBriefing).toHaveBeenLastCalledWith({ minute: 360 });
+  expect(screen.getByRole("checkbox", { name: "Morning briefing" })).not.toBeChecked();
+  await act(async () =>
+    pending[0]?.(setup({ status: "seen", morningBriefing: { enabled: true, minute: 360 } })),
+  );
+  await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(2));
+  expect(h.api.updateMorningBriefing).toHaveBeenLastCalledWith({ minute: 405 });
+  // The first response said "on"; the newer "off" still shows.
+  expect(screen.getByRole("checkbox", { name: "Morning briefing" })).not.toBeChecked();
+  await act(async () =>
+    pending[1]?.(setup({ status: "seen", morningBriefing: { enabled: true, minute: 405 } })),
+  );
+  await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(3));
+  expect(h.api.updateMorningBriefing).toHaveBeenLastCalledWith({ enabled: false });
+  expect(screen.getByRole("checkbox", { name: "Morning briefing" })).not.toBeChecked();
+  await act(async () =>
+    pending[2]?.(setup({ status: "seen", morningBriefing: { enabled: false, minute: 405 } })),
+  );
+  expect(screen.getByRole("checkbox", { name: "Morning briefing" })).not.toBeChecked();
+  expect(h.toast.error).not.toHaveBeenCalled();
 });
 
 it("restores the saved value and reports a failed autosave with one Sonner error", async () => {

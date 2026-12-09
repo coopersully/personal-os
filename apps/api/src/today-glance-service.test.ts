@@ -157,6 +157,7 @@ function proposal(n: number, workspace: "tasks" | "calendar"): ScheduleProposal 
 function options(overrides: Partial<TodayGlanceServiceOptions> = {}): TodayGlanceServiceOptions {
   return {
     agentConnected: vi.fn(async () => false),
+    hasCommitmentRecords: vi.fn(async () => false),
     listBudgetStatus: vi.fn(async () => []),
     listCalendars: vi.fn(async () => [calendarRecord()]),
     listEvents: vi.fn(async () => []),
@@ -470,6 +471,21 @@ describe("createTodayGlanceService", () => {
     );
   });
 
+  it("reports a background briefing read under its own origin", async () => {
+    const observeSourceFailure = vi.fn();
+    await createTodayGlanceService(
+      options({
+        listMailAccounts: async () => {
+          throw new Error("database timeout");
+        },
+        observeSourceFailure,
+      }),
+    ).glance(principal(), zone, "briefing-1", "morning_briefing");
+    expect(observeSourceFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ origin: "morning_briefing", requestId: "briefing-1" }),
+    );
+  });
+
   it("hides agent features when the agent directory cannot be read", async () => {
     const observeSourceFailure = vi.fn();
     const result = await glance({
@@ -492,6 +508,42 @@ describe("createTodayGlanceService", () => {
     });
     expect(coverage(result)).toMatchObject({ calendar: "covered", tasks: "covered" });
     expect(result.needsYou).toEqual([]);
+  });
+});
+
+describe("workspaceSetUp", () => {
+  const setUp = (overrides: Partial<TodayGlanceServiceOptions> = {}) =>
+    createTodayGlanceService(options(overrides)).workspaceSetUp(uuid(901));
+
+  it("is false for a new account with only the nohmi calendar, even though Tasks is covered", async () => {
+    expect(await setUp()).toBe(false);
+    // The glance itself still covers Tasks, which is why the verdict cannot be the signal.
+    expect((await glance()).verdict.kind).not.toBe("not_set_up");
+  });
+
+  it("is true once any one workspace is set up", async () => {
+    expect(await setUp({ hasCommitmentRecords: async () => true })).toBe(true);
+    expect(
+      await setUp({
+        listMailAccounts: async () => [{ health: "ready", lastSyncedAt: null }],
+      }),
+    ).toBe(true);
+    expect(
+      await setUp({ listCalendars: async () => [calendarRecord(), providerCalendar(null)] }),
+    ).toBe(true);
+    expect(await setUp({ listFinanceAccounts: async () => [financeAccount("manual", null)] })).toBe(
+      true,
+    );
+  });
+
+  it("answers from a working source and fails only when nothing was found set up", async () => {
+    const failing = async () => {
+      throw new Error("unavailable");
+    };
+    expect(await setUp({ listMailAccounts: failing, hasCommitmentRecords: async () => true })).toBe(
+      true,
+    );
+    await expect(setUp({ listMailAccounts: failing })).rejects.toThrow("unavailable");
   });
 });
 

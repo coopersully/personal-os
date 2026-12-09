@@ -63,6 +63,13 @@ export const todaySetupSchema = z.object({
    * Seam: no other workspace records an interrupt question yet, so only Today's own ask counts.
    */
   agentOrderAskedAt: isoDateTimeSchema.nullable(),
+  /**
+   * Whether any workspace is set up: Mail, a provider calendar or a Finances account is
+   * connected, or Tasks/Reminders holds at least one record. Setup is offered and the morning
+   * briefing is sent only once this is true. Null when it could not be checked; treat that as
+   * "not yet", never as set up.
+   */
+  workspaceSetUp: z.boolean().nullable(),
 });
 export type TodaySetup = z.infer<typeof todaySetupSchema>;
 
@@ -129,7 +136,8 @@ const workspaceLabel: Record<TodayGlanceWorkspace, string> = {
  * The notification body: the verdict line, then up to three counts-only items. It never names a
  * record, sender, amount or event title, because the lock screen shows it.
  *
- * Returns null when nothing is set up yet: an empty daily notification would only nag.
+ * Returns null when the glance has no connected source. The API also suppresses the briefing
+ * before any workspace is set up (`TodaySetup.workspaceSetUp`): an empty notification would nag.
  */
 export function morningBriefingBody(glance: TodayGlance): string | null {
   const { verdict } = glance;

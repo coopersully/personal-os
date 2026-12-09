@@ -18,7 +18,6 @@ import {
   desktopActivityQuerySchema,
   featureAccessPolicies,
   loginInputSchema,
-  morningBriefingBody,
   pinterestPinsQuerySchema,
   registerInputSchema,
   requestPasswordResetInputSchema,
@@ -192,6 +191,7 @@ import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { collectPages, createTodayGlanceService } from "./today-glance-service.js";
+import { createTodayBriefingBody, hasCommitmentRecords } from "./today-morning-briefing.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -937,31 +937,14 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     transport: createApnsTransport(pushConfig),
     ...(dependencies.now ? { now: dependencies.now } : {}),
     // The briefing reads the glance as the account owner would see it on Today.
-    todayBriefingBody: async (userId, timeZone) =>
-      morningBriefingBody(
-        await todayGlance.glance(
-          {
-            actorId: userId,
-            actorType: "user",
-            scopes: new Set([
-              "tasks:read",
-              "reminders:read",
-              "calendar:read",
-              "mail:read",
-              "finances:read",
-            ]),
-            userId,
-          },
-          timeZone,
-          `morning-briefing-${userId}`,
-        ),
-      ),
+    todayBriefingBody: (userId, timeZone) => createTodayBriefingBody(todayGlance)(userId, timeZone),
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
     enabled: () => pushConfig.enabled,
     dispatch: nativePush.dispatch,
     now,
+    ...(dependencies.log ? { log: dependencies.log } : {}),
   });
   const dispatchFinanceNotifications = createFinanceNotificationDispatcher({
     db: dependencies.db,
@@ -1745,6 +1728,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     agentConnected: async (principal) =>
       principal.actorType === "agent" ||
       (await agentAccounts.list(principal)).connections.some((connection) => connection.active),
+    hasCommitmentRecords: (userId) => hasCommitmentRecords(dependencies.db, userId),
     listBudgetStatus: (userId, month) => finances.getBudgetStatus(userId, month),
     listCalendars: (userId) => calendar.list(userId),
     listEvents: (userId, range) => calendar.listEvents(userId, range),
@@ -1800,9 +1784,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         durationMs: entry.durationMs,
         errorName: entry.error instanceof Error ? entry.error.name : "UnknownError",
         ...(entry.error instanceof AppError ? { errorCode: entry.error.code } : {}),
-        event: "today_glance_source_failed",
-        method: "GET",
-        path: "/v1/today/glance",
+        // A background briefing read is not a person's request; keep the two apart in logs.
+        ...(entry.origin === "morning_briefing"
+          ? {
+              event: "today_briefing_source_failed" as const,
+              method: "SCHEDULER",
+              path: "/internal/native-push/today-briefing",
+            }
+          : {
+              event: "today_glance_source_failed" as const,
+              method: "GET",
+              path: "/v1/today/glance",
+            }),
         requestId: entry.requestId,
         source: entry.source,
         status: 503,
@@ -1812,7 +1805,25 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
     glance: todayGlance,
   });
-  registerTodaySetup(app, dependencies.db, now);
+  registerTodaySetup(app, dependencies.db, now, async (userId, requestId) => {
+    const started = Date.now();
+    try {
+      return await todayGlance.workspaceSetUp(userId);
+    } catch (error) {
+      // Unknown is reported as null, which the app treats as "not yet", never as set up.
+      dependencies.log?.({
+        durationMs: Date.now() - started,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        ...(error instanceof AppError ? { errorCode: error.code } : {}),
+        event: "today_setup_signal_failed",
+        method: "GET",
+        path: "/v1/today/setup",
+        requestId,
+        status: 503,
+      });
+      return null;
+    }
+  });
   registerWorkspaceSearchRoutes({
     app,
     now,

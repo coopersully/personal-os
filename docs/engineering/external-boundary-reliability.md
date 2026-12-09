@@ -380,22 +380,32 @@ port, credential or agent schedule. The API's existing 30-second native-push pas
 account's morning time (`today_dashboard_settings.morning_minute`, default 7:30; independent of
 the `morning_hour` that times the dashboard and Mail digest) has arrived in its
 planning time zone and commits one `native_push_events` row of source type `today_briefing` whose
-revision is the local date. The unique event key is the per-user, per-local-date idempotency
-boundary, so later passes, restarts and a repeated fall-back hour are no-ops. Comparing wall-clock
-minutes keeps it DST-safe; a skipped spring-forward time sends at the first minute after it. A send
-missed by more than three hours (outage, restart) is skipped rather than delivered as a late
-"morning" briefing.
+revision is the local date. Its query returns only accounts due now that have no event for that
+local date, and skips a planning time zone PostgreSQL does not know instead of failing for
+everyone. The unique event key is the per-user, per-local-date idempotency boundary, so later
+passes, restarts and a repeated fall-back hour are no-ops. Comparing wall-clock minutes keeps it
+DST-safe; a skipped spring-forward time sends at the first minute after it. The three-hour cutoff
+applies twice: discovery commits no event more than three hours after the morning time, and
+delivery drops a queued, held or retried briefing once that window has passed (outage, restart,
+quiet hours under `wait`) rather than sending a late "morning" briefing. A failed discovery pass
+is logged as `native_push_morning_discovery_failed` and never blocks Finance discovery or
+dispatch; one account's failure is logged and passed over, then retried on a later pass.
 
 The briefing goes to every live device registered for Finance or Mail notifications; there is no
 separate device opt-in. The body is computed from the Today glance at submission, never stored:
 the verdict line plus at most three counts ("Tasks 2 · Mail 1"), with no titles, senders, amounts
 or event names, because the lock screen shows it. A stale glance says "Last checked 6:10"; a glance
-that cannot be read says nohmi couldn't check the day; an account with no workspace set up is
-suppressed (`not_set_up`). Switching the briefing off, or account notifications off, suppresses a
+that cannot be read says nohmi couldn't check the day. An account with no workspace set up is
+suppressed (`not_set_up`): set up means Mail, a provider calendar or a Finances account is
+connected, or Tasks/Reminders holds at least one record. The glance verdict cannot be that signal,
+because Tasks is always readable. The glance is read before the transaction that locks the device
+and session rows, and every eligibility check runs again inside it. A source the background read
+could not reach is logged as `today_briefing_source_failed`, separate from a person's
+`today_glance_source_failed`. Switching the briefing off, or account notifications off, suppresses a
 queued delivery. Whether the quiet window (22:00 to 8:00 by default) holds the briefing is
 the single `MORNING_BRIEFING_QUIET_HOURS` rule in `native-push-service.ts`: `exempt` (current) sends
-at the chosen time like an alarm; `wait` holds it until quiet hours end. Yesterday's queued briefing is suppressed once the local date
-changes. Delivery states are the existing `pending`, `submitting`, `accepted` (APNs accepted, not
+at the chosen time like an alarm; `wait` holds it until quiet hours end, within the three-hour
+cutoff. Yesterday's queued briefing is suppressed once the local date changes. Delivery states are the existing `pending`, `submitting`, `accepted` (APNs accepted, not
 shown), `uncertain` (no replay), `failed` and `suppressed`, with redacted outcome codes.
 
 Database integration tests prove scheduling, idempotency, DST, suppression and honest failure

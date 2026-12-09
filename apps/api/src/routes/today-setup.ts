@@ -6,17 +6,24 @@ import {
   todaySetupStepSchema,
 } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { AppEnv } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
 type Store = Pick<Database, "select">;
 
-async function readSetup(db: Store, userId: string): Promise<TodaySetup> {
-  const [row] = await db
-    .select()
-    .from(todayDashboardSettings)
-    .where(eq(todayDashboardSettings.userId, userId));
+/** Whether any workspace is set up, or null when that could not be checked. */
+export type WorkspaceSetUp = (userId: string, requestId: string) => Promise<boolean | null>;
+
+async function readSetup(
+  db: Store,
+  userId: string,
+  workspaceSetUp: Promise<boolean | null>,
+): Promise<TodaySetup> {
+  const [[row], setUp] = await Promise.all([
+    db.select().from(todayDashboardSettings).where(eq(todayDashboardSettings.userId, userId)),
+    workspaceSetUp,
+  ]);
   return {
     morningBriefing: {
       enabled: row?.morningBriefingEnabled ?? true,
@@ -24,6 +31,7 @@ async function readSetup(db: Store, userId: string): Promise<TodaySetup> {
     },
     status: row?.setupCompletedAt ? "completed" : row?.setupSeenAt ? "seen" : "not_started",
     agentOrderAskedAt: row?.agentOrderAskedAt?.toISOString() ?? null,
+    workspaceSetUp: setUp,
   };
 }
 
@@ -31,9 +39,16 @@ async function readSetup(db: Store, userId: string): Promise<TodaySetup> {
  * Today setup progress and the morning briefing setting. Both live on the account's Today settings
  * row so they hold across devices. Writes are the person's own; agents can read.
  */
-export function registerTodaySetup(app: Hono<AppEnv>, db: Database, now: () => Date) {
+export function registerTodaySetup(
+  app: Hono<AppEnv>,
+  db: Database,
+  now: () => Date,
+  workspaceSetUp: WorkspaceSetUp,
+) {
+  const read = (c: Context<AppEnv>, userId: string) =>
+    readSetup(db, userId, workspaceSetUp(userId, c.get("requestId")));
   app.get("/v1/today/setup", requireScope("today:read"), async (c) =>
-    c.json(await readSetup(db, c.get("principal").userId)),
+    c.json(await read(c, c.get("principal").userId)),
   );
 
   app.patch("/v1/today/morning-briefing", requireHuman, async (c) => {
@@ -49,7 +64,7 @@ export function registerTodaySetup(app: Hono<AppEnv>, db: Database, now: () => D
       .insert(todayDashboardSettings)
       .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...set })
       .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
-    return c.json(await readSetup(db, userId));
+    return c.json(await read(c, userId));
   });
 
   app.post("/v1/today/setup", requireHuman, async (c) => {
@@ -78,6 +93,6 @@ export function registerTodaySetup(app: Hono<AppEnv>, db: Database, now: () => D
       .insert(todayDashboardSettings)
       .values({ userId, morningMinute: TODAY_MORNING_DEFAULT_MINUTE, ...values })
       .onConflictDoUpdate({ target: todayDashboardSettings.userId, set });
-    return c.json(await readSetup(db, userId));
+    return c.json(await read(c, userId));
   });
 }

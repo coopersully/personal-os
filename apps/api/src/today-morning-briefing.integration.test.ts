@@ -7,6 +7,7 @@ import {
   nativePushDeliveries,
   nativePushEvents,
   notificationPreferences,
+  reminders,
   sessions,
   todayDashboardSettings,
   users,
@@ -28,7 +29,9 @@ import { createNativePushService } from "./native-push-service.js";
 import type { NativePushProviderResult, NativePushTransport } from "./native-push-transport.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodaySetup } from "./routes/today-setup.js";
-import type { AppEnv, Principal } from "./types.js";
+import { createTodayGlanceService } from "./today-glance-service.js";
+import { createTodayBriefingBody, hasCommitmentRecords } from "./today-morning-briefing.js";
+import type { AppEnv, Principal, RequestLog } from "./types.js";
 
 const zone = "America/New_York";
 // 7:30 New York time on December 7, 2026 (EST, UTC-5).
@@ -68,6 +71,40 @@ describe.sequential("daily morning briefing notification", () => {
     environment: "production" as const,
   };
   let quietRule: "exempt" | "wait" = "exempt";
+  /**
+   * The real Today glance and setup signal over the database: Tasks/Reminders are read from the
+   * reminders table; Mail, Calendar (only the nohmi calendar) and Finances are unconnected.
+   */
+  const realGlance = () =>
+    createTodayGlanceService({
+      agentConnected: async () => false,
+      hasCommitmentRecords: (userId) => hasCommitmentRecords(database.db, userId),
+      listBudgetStatus: async () => [],
+      listCalendars: async () => [
+        {
+          accountId: randomUUID(),
+          color: null,
+          id: randomUUID(),
+          isPrimary: true,
+          isSelected: true,
+          isWritable: true,
+          lastSyncedAt: null,
+          name: "nohmi",
+          provider: "local",
+          timezone: zone,
+        },
+      ],
+      listEvents: async () => [],
+      listFinanceAccounts: async () => [],
+      listMailAccounts: async () => [],
+      listMailNeedingReply: async () => [],
+      listReminders: async () => [],
+      listScheduleDecisions: async () => [],
+      listTasks: async () => [],
+      mailSummary: async () => ({ handledToday: 0, needReply: 0 }),
+      now: () => clock,
+    });
+  let realPath = false;
   const service = () =>
     createNativePushService({
       morningBriefingQuietHours: quietRule,
@@ -77,14 +114,19 @@ describe.sequential("daily morning briefing notification", () => {
       config,
       transport,
       now: () => clock,
-      todayBriefingBody: async () => morningBriefingBody(await briefing()),
+      todayBriefingBody: realPath
+        ? createTodayBriefingBody(realGlance())
+        : async () => morningBriefingBody(await briefing()),
     });
+  const logs: RequestLog[] = [];
+  let dispatch: ((continuing: () => boolean) => Promise<void>) | null = null;
   const runtime = () =>
     createNativePushRuntime({
       db: database.db,
       enabled: () => true,
-      dispatch: service().dispatch,
+      dispatch: dispatch ?? service().dispatch,
       now: () => clock,
+      log: (entry) => logs.push(entry),
     });
   async function tick() {
     const instance = runtime();
@@ -107,6 +149,9 @@ describe.sequential("daily morning briefing notification", () => {
     providerResult = "accepted";
     clock = morning;
     quietRule = "exempt";
+    realPath = false;
+    dispatch = null;
+    logs.length = 0;
     briefing = async () =>
       glance({ kind: "clear", count: 0, lastCheckedAt: morning.toISOString() });
   });
@@ -158,7 +203,12 @@ describe.sequential("daily morning briefing notification", () => {
       await next();
     });
     app.onError(errorResponse);
-    registerTodaySetup(app, database.db, () => clock);
+    registerTodaySetup(
+      app,
+      database.db,
+      () => clock,
+      (userId) => realGlance().workspaceSetUp(userId),
+    );
     registerTodayDashboard(app, database.db, () => clock);
     return app;
   }
@@ -219,7 +269,7 @@ describe.sequential("daily morning briefing notification", () => {
     expect(body).not.toContain("clear");
   });
 
-  it("sends nothing when switched off, before setup, or without a registered device", async () => {
+  it("sends nothing when switched off or without a registered device", async () => {
     const off = await owner();
     await routes(off).request("/v1/today/morning-briefing", {
       method: "PATCH",
@@ -230,12 +280,26 @@ describe.sequential("daily morning briefing notification", () => {
     await tick();
     expect(transport).not.toHaveBeenCalled();
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(0);
+  });
 
-    await owner();
-    briefing = async () => glance({ kind: "not_set_up", count: 0, lastCheckedAt: null });
+  it("waits for any workspace to be set up, through the real glance and setup signal", async () => {
+    realPath = true;
+    const principal = await owner();
+    const read = async () =>
+      (await (await routes(principal).request("/v1/today/setup")).json()) as TodaySetup;
+    // A new account: Tasks is readable and the nohmi calendar exists, but nothing is set up.
+    expect((await read()).workspaceSetUp).toBe(false);
     await tick();
     expect(transport).not.toHaveBeenCalled();
     expect(await deliveries()).toEqual([{ state: "suppressed", outcome: "not_set_up" }]);
+
+    // One reminder is enough: setup is offered and the next morning's briefing goes out.
+    await database.db.insert(reminders).values({ userId: principal.userId, title: "Call Sam" });
+    expect((await read()).workspaceSetUp).toBe(true);
+    clock = new Date(morning.getTime() + 86_400_000);
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0]?.[0].payload.aps.alert.body).toBe("You're clear");
   });
 
   it("suppresses a queued briefing switched off before it goes out", async () => {
@@ -322,7 +386,7 @@ describe.sequential("daily morning briefing notification", () => {
     expect(destination).toEqual({ audience: device?.audience, destination: "today" });
   });
 
-  it("stores setup progress once per account and keeps the hour column in step", async () => {
+  it("stores setup progress once per account and never touches the dashboard hour", async () => {
     const principal = await owner({ device: "none" });
     const app = routes(principal);
     const read = async () => (await (await app.request("/v1/today/setup")).json()) as TodaySetup;
@@ -330,6 +394,7 @@ describe.sequential("daily morning briefing notification", () => {
       morningBriefing: { enabled: true, minute: 450 },
       status: "not_started",
       agentOrderAskedAt: null,
+      workspaceSetUp: false,
     });
     const post = (step: string) =>
       app.request("/v1/today/setup", {
@@ -417,5 +482,165 @@ describe.sequential("daily morning briefing notification", () => {
       headers: { "content-type": "application/json" },
     });
     expect(response.status).toBe(403);
+    for (const step of ["seen", "completed", "agent_order_asked"]) {
+      const refused = await app.request("/v1/today/setup", {
+        method: "POST",
+        body: JSON.stringify({ step }),
+        headers: { "content-type": "application/json" },
+      });
+      expect(refused.status).toBe(403);
+    }
+    expect(
+      await database.db
+        .select()
+        .from(todayDashboardSettings)
+        .where(eq(todayDashboardSettings.userId, principal.userId)),
+    ).toEqual([]);
+  });
+
+  it("never sends a held briefing more than three hours after its morning time", async () => {
+    quietRule = "wait";
+    // 7:30 New York time falls in the default 22:00-8:00 quiet window; a long window holds it.
+    const principal = await owner();
+    await database.db.insert(notificationPreferences).values({
+      userId: principal.userId,
+      scope: "global",
+      revision: 1,
+      preferences: {
+        ...defaultNotificationPreferences,
+        quietStartMinute: 22 * 60,
+        quietEndMinute: 11 * 60,
+      },
+    });
+    await tick();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "quiet_hours" }]);
+    // 10:29 is the last minute of the window and still quiet; it stays held.
+    clock = new Date(morning.getTime() + (3 * 60 - 1) * 60_000);
+    await tick();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "quiet_hours" }]);
+    // Quiet hours end at 11:00, but the morning is over: it is dropped, never sent late.
+    clock = new Date(morning.getTime() + (3 * 60 + 30) * 60_000);
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([
+      { state: "suppressed", outcome: "authority_or_source_changed" },
+    ]);
+  });
+
+  it("sends a time skipped by spring forward at the first minute after it", async () => {
+    const principal = await owner();
+    await routes(principal).request("/v1/today/morning-briefing", {
+      method: "PATCH",
+      body: JSON.stringify({ minute: 2 * 60 + 30 }),
+      headers: { "content-type": "application/json" },
+    });
+    // March 14, 2027: 1:59 EST is 06:59Z, and the next minute is 3:00 EDT (07:00Z).
+    clock = new Date("2027-03-14T06:59:00Z");
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    clock = new Date("2027-03-14T07:00:00Z");
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends once when fall back repeats the morning time", async () => {
+    const principal = await owner();
+    await routes(principal).request("/v1/today/morning-briefing", {
+      method: "PATCH",
+      body: JSON.stringify({ minute: 60 + 30 }),
+      headers: { "content-type": "application/json" },
+    });
+    // November 7, 2027: 1:30 EDT is 05:30Z and 1:30 EST is 06:30Z.
+    clock = new Date("2027-11-07T05:30:00Z");
+    await tick();
+    clock = new Date("2027-11-07T06:30:00Z");
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await database.db.select().from(nativePushEvents)).toHaveLength(1);
+  });
+
+  /** The test database with one method replaced; everything else passes through. */
+  function databaseWith(name: "execute" | "transaction", replacement: unknown) {
+    return new Proxy(database.db, {
+      get(target, property, receiver) {
+        if (property === name) return replacement;
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
+  it("isolates a failed morning discovery: Finance discovery and dispatch still run", async () => {
+    await owner();
+    const ran = vi.fn(async () => {});
+    let calls = 0;
+    const execute = (query: Parameters<typeof database.db.execute>[0]) => {
+      calls += 1;
+      // The morning query runs first in a pass.
+      if (calls === 1) return Promise.reject(new Error("discovery down"));
+      return database.db.execute(query);
+    };
+    const failing = createNativePushRuntime({
+      db: databaseWith("execute", execute),
+      enabled: () => true,
+      dispatch: ran,
+      now: () => clock,
+      log: (entry) => logs.push(entry),
+    });
+    await failing.run();
+    // The Finance query ran after it, then dispatch.
+    expect(calls).toBe(2);
+    expect(ran).toHaveBeenCalledTimes(1);
+    expect(logs).toEqual([
+      expect.objectContaining({
+        event: "native_push_morning_discovery_failed",
+        errorName: "Error",
+        path: "/internal/native-push/today-briefing/pass",
+        status: 503,
+      }),
+    ]);
+    // The next pass discovers the briefing normally.
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes over one account's failure and an unknown time zone without stalling the rest", async () => {
+    const accounts = [await owner(), await owner(), await owner()].sort((left, right) =>
+      left.userId.localeCompare(right.userId),
+    );
+    const [first, second, third] = accounts as [Principal, Principal, Principal];
+    // PostgreSQL does not know this zone: the account is skipped in SQL, not failing the query.
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "Not/AZone" })
+      .where(eq(users.id, third.userId));
+    let transactions = 0;
+    const transaction = (work: Parameters<typeof database.db.transaction>[0]) => {
+      transactions += 1;
+      // The first account's enqueue fails once.
+      if (transactions === 1) return Promise.reject(new Error("enqueue failed"));
+      return database.db.transaction(work);
+    };
+    const flaky = createNativePushRuntime({
+      db: databaseWith("transaction", transaction),
+      enabled: () => true,
+      dispatch: async () => {},
+      now: () => clock,
+      log: (entry) => logs.push(entry),
+    });
+    await flaky.run();
+    const owners = async () =>
+      (await database.db.select().from(nativePushEvents)).map((event) => event.userId).sort();
+    expect(await owners()).toEqual([second.userId]);
+    expect(logs).toEqual([
+      expect.objectContaining({
+        event: "native_push_morning_discovery_failed",
+        path: "/internal/native-push/today-briefing/user",
+      }),
+    ]);
+    // A later pass retries it.
+    await flaky.run();
+    expect(await owners()).toEqual([first.userId, second.userId].sort());
+    expect(logs).toHaveLength(1);
   });
 });

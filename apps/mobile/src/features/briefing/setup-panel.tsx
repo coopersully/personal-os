@@ -1,7 +1,7 @@
 import { formatMorningMinute, type TodayGlance, type TodaySetup } from "@personal-os/domain";
 import { router } from "expo-router";
-import { type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { type ComponentRef, type PropsWithChildren, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Pressable, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
@@ -21,6 +21,14 @@ export type SetupStep = "day" | "briefing" | "morning" | "evening";
 
 function Card({ title, children }: PropsWithChildren<{ title: string }>) {
   const t = useTheme();
+  const heading = useRef<ComponentRef<typeof Text>>(null);
+  const shown = useRef(title);
+  useEffect(() => {
+    // A new step replaces the card's content in place; move VoiceOver to its question.
+    if (shown.current === title) return;
+    shown.current = title;
+    if (heading.current) AccessibilityInfo.sendAccessibilityEvent(heading.current, "focus");
+  }, [title]);
   return (
     <View
       accessibilityLabel="Today setup"
@@ -31,7 +39,11 @@ function Card({ title, children }: PropsWithChildren<{ title: string }>) {
         gap: spacing.sm,
       }}
     >
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}>
+      <Text
+        ref={heading}
+        accessibilityRole="header"
+        style={{ color: t.ink, fontSize: 17, fontWeight: "600" }}
+      >
         {title}
       </Text>
       {children}
@@ -132,6 +144,7 @@ export function TodaySetupPanel({
     );
 
   if (step === "briefing") {
+    const valid = Number.isInteger(minute) && minute >= 0 && minute <= 1439;
     const save = (value: number) =>
       morning.mutate({ enabled: true, minute: value }, { onSuccess: () => onStep("morning") });
     return (
@@ -146,8 +159,8 @@ export function TodaySetupPanel({
           {choosing ? (
             <Choice
               primary
-              label={`Use ${formatMorningMinute(minute)}`}
-              disabled={morning.isPending}
+              label={valid ? `Use ${formatMorningMinute(minute)}` : "Choose a time"}
+              disabled={morning.isPending || !valid}
               onPress={() => save(minute)}
             />
           ) : (
@@ -239,8 +252,12 @@ export function useTodaySetupFlow(glance: TodayGlance | null) {
     }
     setCurrent(next);
   };
-  const askOrder = !current && shouldAskAgentOrder(setup.data, glance);
+  // Answered on this device: never ask again here, even before the account confirms it. A failed
+  // save gets one Sonner error and the question returns on a later visit.
+  const [orderAnswered, setOrderAnswered] = useState(false);
+  const askOrder = !current && !orderAnswered && shouldAskAgentOrder(setup.data, glance);
   const answerOrder = (right: boolean) => {
+    setOrderAnswered(true);
     step.mutate("agent_order_asked");
     if (!right) router.push("/agent-chat");
   };

@@ -96,14 +96,20 @@ export type TodayGlanceServiceOptions = {
     userId: string,
     workspace: "tasks" | "calendar",
   ) => Promise<ScheduleProposal[]>;
+  /** Whether the person has at least one task or reminder (open, done or archived). */
+  hasCommitmentRecords: (userId: string) => Promise<boolean>;
   /** Observes a source that could not be read; the glance continues without it. */
   observeSourceFailure?: (entry: {
     durationMs: number;
     error: unknown;
     requestId: string;
     source: TodayGlanceWorkspace | "agent";
+    /** A person's request, or the background read behind the morning briefing. */
+    origin: TodayGlanceOrigin;
   }) => void;
 };
+
+export type TodayGlanceOrigin = "request" | "morning_briefing";
 
 type SourceRead<T> = { ok: true; value: T } | { ok: false };
 
@@ -133,6 +139,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     principal: Principal,
     timeZone: string,
     requestId: string,
+    origin: TodayGlanceOrigin = "request",
   ): Promise<TodayGlance> {
     const current = now();
     const generatedAt = current.toISOString();
@@ -154,6 +161,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
           error,
           requestId,
           source,
+          origin,
         });
         return { ok: false };
       }
@@ -288,7 +296,28 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     return { accounts, budgets };
   }
 
-  return { glance };
+  /**
+   * Whether any workspace is set up: Mail, a provider calendar or a Finances account is connected,
+   * or Tasks/Reminders holds a record. The nohmi calendar every account starts with does not count,
+   * and neither do the always-readable Tasks sources on their own: a brand-new account is not set
+   * up. Throws only when nothing was found set up and at least one check failed.
+   */
+  async function workspaceSetUp(userId: string): Promise<boolean> {
+    const checks = await Promise.allSettled([
+      options.hasCommitmentRecords(userId),
+      options.listMailAccounts(userId).then((accounts) => accounts.length > 0),
+      options
+        .listCalendars(userId)
+        .then((calendars) => calendars.some((calendar) => calendar.provider !== "local")),
+      options.listFinanceAccounts(userId).then((accounts) => accounts.length > 0),
+    ]);
+    if (checks.some((check) => check.status === "fulfilled" && check.value)) return true;
+    const failure = checks.find((check) => check.status === "rejected");
+    if (failure) throw failure.reason;
+    return false;
+  }
+
+  return { glance, workspaceSetUp };
 }
 
 const maximumPagesPerSource = 20;

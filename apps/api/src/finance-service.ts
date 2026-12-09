@@ -207,6 +207,7 @@ import {
 import { detectFinanceAnomalies } from "./finance-anomaly-service.js";
 import {
   cadenceFromDates,
+  continuedPayers,
   forecastCashflow,
   obsoleteMissingAlertIds,
   selectEffectiveRecord,
@@ -4049,6 +4050,16 @@ export function createFinanceService({
         const key = normalizedMerchant(item.merchant);
         expensesByMerchant.set(key, [...(expensesByMerchant.get(key) ?? []), item]);
       }
+    }
+    // A payer that renamed itself continues its earlier stream rather than starting over.
+    for (const [renamed, payer] of continuedPayers(incomeByPayer)) {
+      incomeByPayer.set(
+        payer,
+        [...(incomeByPayer.get(payer) ?? []), ...(incomeByPayer.get(renamed) ?? [])].toSorted(
+          (a, b) => a.transactionDate.localeCompare(b.transactionDate),
+        ),
+      );
+      incomeByPayer.delete(renamed);
     }
     for (const [payer, rows] of incomeByPayer) {
       const cadence = cadenceFromDates(rows.map((row) => row.transactionDate));

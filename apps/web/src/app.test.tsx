@@ -550,6 +550,7 @@ const mocks = vi.hoisted(() => ({
   getFinancialProfile: vi.fn(),
   updateFinancialProfile: vi.fn(),
   getFinanceSnapshot: vi.fn(),
+  getFinanceSpending: vi.fn(),
   getFinanceBudget: vi.fn(),
   getCanonicalFinanceBudgetStatus: vi.fn(),
   getFinanceInbox: vi.fn(),
@@ -811,6 +812,7 @@ function defaults() {
   mocks.getManagedMailHostSetup.mockResolvedValue({ schedules: [], bootstrap: "" });
   mocks.getFinanceConversationUnread.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringOccurrences.mockRejectedValue(unavailableCapability);
+  mocks.getFinanceSpending.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringItems.mockRejectedValue(unavailableCapability);
   mocks.listFinanceMerchants.mockRejectedValue(unavailableCapability);
   mocks.getNotificationStatus.mockRejectedValue(unavailableCapability);
@@ -1753,6 +1755,11 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  mocks.getFinanceSpending.mockResolvedValue({
+    snapshot: { netCents: 4250, coverage: "complete" },
+    currency: { unsupported: [] },
+    source: { freshness: "current" },
+  });
   const proposedBudget = completeFinancePlan();
   mocks.getFinanceBudget.mockResolvedValue({
     ...financeEnvelope(proposedBudget),

@@ -1200,8 +1200,32 @@ export const financeGuidedSetupContextSchema = z.object({
 });
 export type FinanceGuidedSetupContext = z.infer<typeof financeGuidedSetupContextSchema>;
 
+const queryFlagSchema = z.union([
+  z.boolean(),
+  z.enum(["true", "false"]).transform((value) => value === "true"),
+]);
+/** A query list arrives as repeated values, an array, or one comma-separated string. */
+const queryIdListSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" ? value.split(",").filter((part) => part.length > 0) : value,
+  z.array(idSchema).min(1).max(50),
+);
+/** Money in, money out or moves between your own accounts. */
+export const financeTransactionFlowSchema = z.enum(["in", "out", "transfer"]);
+export type FinanceTransactionFlow = z.infer<typeof financeTransactionFlowSchema>;
+
 export const financeTransactionQuerySchema = z.object({
   budgetId: idSchema.optional(),
+  accountIds: queryIdListSchema.optional(),
+  categoryIds: queryIdListSchema.optional(),
+  merchantIds: queryIdListSchema.optional(),
+  /** Only transactions without a category; combines with `categoryIds` as either. */
+  uncategorized: queryFlagSchema.optional(),
+  flow: financeTransactionFlowSchema.optional(),
+  /** Inclusive bounds on what was paid or received, in dollars, before splits. */
+  minAmount: z.coerce.number().nonnegative().max(100_000_000).optional(),
+  maxAmount: z.coerce.number().nonnegative().max(100_000_000).optional(),
+  hasNotes: queryFlagSchema.optional(),
   search: z.string().trim().min(1).max(160).optional(),
   accountId: idSchema.optional(),
   categoryId: idSchema.optional(),

@@ -2239,6 +2239,96 @@ describe.sequential("finance service", () => {
     ).toEqual([]);
   });
 
+  it("filters transactions by several accounts, money flow, amount range, category and notes", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Filter owner",
+        email: "finance-filters@example.com",
+        passwordHash: "unused",
+      })
+      .returning();
+    if (!owner) throw new Error("Filter owner was not created.");
+    const service = createFinanceService({ db: database.db, now: () => now });
+    const context = { principal: financePrincipal(owner.id), requestId: "finance-filters" };
+    const checking = await service.createAccount(
+      { balance: 100, institution: "Test", name: "Checking", provider: "manual" },
+      context,
+    );
+    const card = await service.createAccount(
+      { balance: 0, institution: "Test", name: "Card", provider: "manual" },
+      context,
+    );
+    const savings = await service.createAccount(
+      { balance: 0, institution: "Test", name: "Savings", provider: "manual" },
+      context,
+    );
+    const add = (
+      accountId: string,
+      merchant: string,
+      amount: number,
+      direction: "expense" | "income" | "transfer",
+      notes: string | null = null,
+    ) =>
+      service.createTransaction(
+        {
+          accountId,
+          amount,
+          category: null,
+          categoryConfidence: null,
+          date: "2026-07-19",
+          direction,
+          merchant,
+          notes,
+        },
+        context,
+      );
+    const groceries = await add(checking.id, "Grocer", 40, "expense", "weekly shop");
+    const coffee = await add(card.id, "Cafe", 6, "expense");
+    const pay = await add(checking.id, "Employer", 2_000, "income");
+    const moved = await add(savings.id, "Move to savings", 300, "transfer", "  ");
+    const ids = async (query: Partial<Parameters<typeof service.listTransactions>[1]>) =>
+      (await service.listTransactions(owner.id, { limit: 50, review: "all", ...query })).items
+        .map((row) => row.id)
+        .sort();
+
+    expect(await ids({ accountIds: [checking.id, card.id] })).toEqual(
+      [groceries.id, coffee.id, pay.id].sort(),
+    );
+    expect(await ids({ flow: "out" })).toEqual([groceries.id, coffee.id].sort());
+    expect(await ids({ flow: "in" })).toEqual([pay.id]);
+    expect(await ids({ flow: "transfer" })).toEqual([moved.id]);
+    expect(await ids({ minAmount: 6, maxAmount: 40 })).toEqual([groceries.id, coffee.id].sort());
+    expect(await ids({ minAmount: 300 })).toEqual([pay.id, moved.id].sort());
+    expect(await ids({ hasNotes: true })).toEqual([groceries.id]);
+    expect(await ids({ hasNotes: false })).toEqual([coffee.id, pay.id, moved.id].sort());
+    // Creation may categorize a known merchant, so compare with what was stored.
+    const uncategorized = [groceries, coffee].filter((row) => !row.categoryId).map((row) => row.id);
+    expect(await ids({ uncategorized: true, flow: "out" })).toEqual(uncategorized.sort());
+    const categorized = [groceries, coffee].find((row) => row.categoryId);
+    if (categorized?.categoryId)
+      expect(
+        await ids({ categoryIds: [categorized.categoryId], uncategorized: true, flow: "out" }),
+      ).toEqual([groceries.id, coffee.id].sort());
+    expect(await ids({ merchantIds: [coffee.merchantId ?? ""] })).toEqual(
+      coffee.merchantId ? [coffee.id] : [],
+    );
+    // Someone else filtering on this owner's account sees none of it.
+    expect(
+      (
+        await service.listTransactions(userId, {
+          accountIds: [checking.id],
+          limit: 50,
+          review: "all",
+        })
+      ).items,
+    ).toEqual([]);
+    await expect(ids({ minAmount: 50, maxAmount: 10 })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await database.db.delete(users).where(eq(users.id, owner.id));
+  });
+
   it("creates reusable categories without transactions and isolates owners", async () => {
     const service = createFinanceService({ db: database.db, now: () => now });
     const context = { principal: financePrincipal(userId), requestId: "category-create" };

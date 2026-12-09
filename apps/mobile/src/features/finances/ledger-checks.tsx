@@ -90,7 +90,7 @@ export function LedgerChecks() {
   const flag = (value: number) => (value > 0 ? ("attention" as const) : undefined);
   return (
     <FinanceScreen title="Ledger checks">
-      <Stack.Screen options={{ title: "ledger checks" }} />
+      <Stack.Screen options={{ title: "Ledger checks" }} />
       <SettingsAccentProvider workspace="finances">
         <ReadState query={health}>
           {checks ? (

@@ -688,7 +688,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
 
 it("lists income streams with their status and opens one", async () => {
   open("income");
-  expect(h.screen).toHaveBeenCalledWith({ title: "income" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Income" });
   press(await screen.findByRole("button", { name: /Acme payroll/ }).then(() => /Acme payroll/));
   const row = button(/Acme payroll/);
   expect(row.textContent).toContain("Needs confirmation · Every two weeks · Next ");
@@ -762,7 +762,7 @@ it("shows an empty recent list and an unknown view as unavailable", async () => 
   view.unmount();
   open("nope");
   expect(screen.getByText("This page is unavailable.")).toBeTruthy();
-  expect(h.screen).toHaveBeenLastCalledWith({ title: "cash flow" });
+  expect(h.screen).toHaveBeenLastCalledWith({ title: "Cash flow" });
 });
 
 // ── Recurring item ───────────────────────────────────────────────────────────
@@ -771,7 +771,7 @@ it("shows an income stream's status and only the actions income can take", async
   h.api.listFinanceRecurringSchedules.mockResolvedValue([]);
   open("item", { kind: "income", id: "inc-1" });
   expect(await screen.findByText("Schedule not confirmed")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "income" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Income" });
   expect(screen.getByText("Needs confirmation")).toBeTruthy();
   expect(screen.getByText("$2,500.00")).toBeTruthy();
   expect(screen.getByText("Account activity")).toBeTruthy();
@@ -831,7 +831,7 @@ it("shows a bill's confirmed schedule and cost statement", async () => {
   h.api.listFinanceRecurringItems.mockResolvedValue(items([], [stated]));
   open("item", { kind: "obligation", id: "ob-1" });
   expect(await screen.findByText("Schedule confirmed")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "recurring item" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Recurring item" });
   expect(screen.getByText(/Monthly from Jan 1, 2026 · Fixed, \$1,800\.00/)).toBeTruthy();
   expect(screen.getByText("Fixed cost")).toBeTruthy();
   expect(screen.getByText("Recorded by your agent as of Oct 1, 2026.")).toBeTruthy();
@@ -1233,7 +1233,7 @@ it("offers no cost form for savings, a paused item or an inexact amount", async 
 it("shows what was expected and matched, and opens the match and reverse forms", async () => {
   open("occurrence", routeRange);
   expect(await screen.findByText("Expected payment")).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "expected item" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Expected item" });
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith(range);
   expect(screen.getByText("$1,800.00")).toBeTruthy();
   expect(screen.getByText("$1,300.00")).toBeTruthy();
@@ -1509,7 +1509,7 @@ it("compares scenarios, shows the server's result and marks it stale after an ed
     fingerprint: "f",
   });
   open("scenarios");
-  expect(h.screen).toHaveBeenCalledWith({ title: "scenarios" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Scenarios" });
   expect(screen.getByText(/Current assumptions: enter starting cash/)).toBeTruthy();
   expect(save("Compare")).toHaveProperty("disabled", true);
   fillScenario("Baseline", "5000");
@@ -1782,7 +1782,7 @@ it("opens the match form on a fresh read, never on a cached copy being re-read",
     }),
   );
   expect(await screen.findByRole("button", { name: /Landlord LLC/ })).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "match" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Match" });
   client.clear();
 });
 

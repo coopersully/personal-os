@@ -52,7 +52,7 @@ export function ReviewBacklog() {
   const counts = assessment.data?.counts;
   return (
     <FinanceScreen title="Review backlog">
-      <Stack.Screen options={{ title: "review backlog" }} />
+      <Stack.Screen options={{ title: "Review backlog" }} />
       <ReadState query={assessment}>
         {counts ? (
           <>
@@ -197,7 +197,7 @@ export function ReviewHistory() {
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <FinanceScreen title="Review history">
-      <Stack.Screen options={{ title: "review history" }} />
+      <Stack.Screen options={{ title: "Review history" }} />
       <ReadState query={{ ...firstPage(query), feedbackKey: JSON.stringify(queryKey) }}>
         <Card rows>
           {rows.length ? (
@@ -259,7 +259,7 @@ export function ReviewHistoryItem({ id }: { id: string }) {
   const transactionId = item?.transactionId;
   return (
     <FinanceScreen title="Review evidence">
-      <Stack.Screen options={{ title: "review evidence" }} />
+      <Stack.Screen options={{ title: "Review evidence" }} />
       <ReadState query={query}>
         {item ? (
           <>

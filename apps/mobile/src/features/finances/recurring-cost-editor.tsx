@@ -203,7 +203,7 @@ export function FinanceRecurringCost() {
     opened.current = { item: { ...item, revision: item.revision }, account };
   return (
     <ReadState query={until(query, settled)}>
-      <Stack.Screen options={{ title: "cost" }} />
+      <Stack.Screen options={{ title: "Cost" }} />
       <ReadState query={accounts}>
         {opened.current ? (
           <CostForm {...opened.current} today={today} closed={!open} />

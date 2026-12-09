@@ -95,31 +95,31 @@ function AppRoutes() {
             <Stack.Screen name="calendar-event-edit" options={{ title: "event" }} />
             <Stack.Screen name="calendar-event-blocks" options={{ title: "block time" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
-            <Stack.Screen name="finance-budget-category" options={{ title: "category budget" }} />
+            <Stack.Screen name="finance-budget-category" options={{ title: "Category budget" }} />
             <Stack.Screen
               name="finance-budget-edit"
-              options={{ title: "edit budget", presentation: "modal" }}
+              options={{ title: "Edit budget", presentation: "modal" }}
             />
             <Stack.Screen name="finance-notification" options={{ title: "Finance update" }} />
             <Stack.Screen name="finance-chat-reference" options={{ title: "Finance reference" }} />
-            <Stack.Screen name="finance-account" options={{ title: "account" }} />
-            <Stack.Screen name="finance-account-edit" options={{ title: "edit account" }} />
+            <Stack.Screen name="finance-account" options={{ title: "Account" }} />
+            <Stack.Screen name="finance-account-edit" options={{ title: "Edit account" }} />
             <Stack.Screen
               name="finance-account-duplicate"
-              options={{ title: "duplicate account" }}
+              options={{ title: "Duplicate account" }}
             />
             <Stack.Screen
               name="finance-transaction-edit"
-              options={{ title: "edit transaction", presentation: "modal" }}
+              options={{ title: "Edit transaction", presentation: "modal" }}
             />
-            <Stack.Screen name="finance-transaction" options={{ title: "transaction" }} />
-            <Stack.Screen name="finance-setup" options={{ title: "finance setup" }} />
-            <Stack.Screen name="finance-automations" options={{ title: "automations" }} />
-            <Stack.Screen name="finance-settings" options={{ title: "finances settings" }} />
-            <Stack.Screen name="finance-activity" options={{ title: "activity" }} />
+            <Stack.Screen name="finance-transaction" options={{ title: "Transaction" }} />
+            <Stack.Screen name="finance-setup" options={{ title: "Finance setup" }} />
+            <Stack.Screen name="finance-automations" options={{ title: "Automations" }} />
+            <Stack.Screen name="finance-settings" options={{ title: "Finances settings" }} />
+            <Stack.Screen name="finance-activity" options={{ title: "Activity" }} />
             <Stack.Screen
               name="finance-automation-new"
-              options={{ title: "register automation" }}
+              options={{ title: "Register automation" }}
             />
             <Stack.Screen name="task-preferences" options={{ title: "task preferences" }} />
             <Stack.Screen name="task-browser" options={{ title: "tasks" }} />

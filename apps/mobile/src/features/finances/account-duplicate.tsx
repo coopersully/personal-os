@@ -259,7 +259,7 @@ export function FinanceAccountDuplicate() {
     query.data?.accounts.filter((item) => item.id !== id && related.has(item.id)) ?? [];
   return (
     <FinanceScreen title="Review duplicate">
-      <Stack.Screen options={{ title: "duplicate account" }} />
+      <Stack.Screen options={{ title: "Duplicate account" }} />
       <ReadState query={query}>
         {!account ? (
           <Copy secondary>This account is unavailable.</Copy>

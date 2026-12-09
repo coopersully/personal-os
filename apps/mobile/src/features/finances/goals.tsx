@@ -225,7 +225,7 @@ export function FinanceGoalScreen() {
   const progress = goal ? confirmedProgress(goal, owner, today) : null;
   return (
     <>
-      <Stack.Screen options={{ title: "goal" }} />
+      <Stack.Screen options={{ title: "Goal" }} />
       <ReadState query={query}>
         {goal ? (
           <FinanceScreen title={goal.name}>

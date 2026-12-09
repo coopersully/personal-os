@@ -7,7 +7,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner-native";
-import { Action, Actions } from "../../components/forms/form-rows";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -157,7 +156,7 @@ export function SetupMaintenance() {
           </Copy>
           <Copy secondary>
             {answered?.communication.headline ??
-              "Check categorization, reconciliation, and transaction evidence independently of your profile."}
+              "nohmi checks categories, matches and evidence in your records. Your profile isn’t changed."}
           </Copy>
           {payload?.recovery && <Copy>{payload.recovery.reason}</Copy>}
           {payload?.nextAction && <Copy>{payload.nextAction.reason}</Copy>}
@@ -179,17 +178,18 @@ export function SetupMaintenance() {
               onPress={() => void check()}
             />
           )}
-          <Actions inset={false}>
-            <Action
-              label={
-                input.operation === "resume"
-                  ? "Check maintenance progress"
-                  : "Start initial maintenance"
-              }
-              disabled={pending || unchecked}
-              onPress={() => void maintain()}
-            />
-          </Actions>
+          <FinanceRow
+            title={
+              input.operation === "resume"
+                ? "Check maintenance progress"
+                : run?.status === "completed" || run?.status === "completed_with_questions"
+                  ? "Check records again"
+                  : "Check records now"
+            }
+            icon="refresh"
+            disabled={pending || unchecked}
+            onPress={() => void maintain()}
+          />
         </Card>
       </ReadState>
     </Section>

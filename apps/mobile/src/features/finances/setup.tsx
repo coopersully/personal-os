@@ -99,7 +99,7 @@ function SetupBudget() {
           <Card rows>
             <FinanceRow
               title="Open budget"
-              subtitle="Changes to your profile do not approve or activate a revised budget."
+              subtitle="Changing your profile never changes an approved budget."
               icon="wallet"
               onPress={() => router.navigate("/finances/plan")}
             />

@@ -19,7 +19,7 @@ export function FinanceSettingsScreen() {
   const latest = status.data?.details.latestReview;
   return (
     <FinanceScreen title="Finances settings">
-      <Stack.Screen options={{ title: "finances settings" }} />
+      <Stack.Screen options={{ title: "Finances settings" }} />
       {onboarding.data && onboarding.data.completedAt === null && (
         <Card rows>
           <FinanceRow
@@ -115,7 +115,7 @@ export function FinanceSettingsScreen() {
 export function FinanceActivityScreen() {
   return (
     <FinanceScreen title="Activity">
-      <Stack.Screen options={{ title: "activity" }} />
+      <Stack.Screen options={{ title: "Activity" }} />
       <FinanceActivity onConversation={() => router.navigate("/finances/assistant")} />
     </FinanceScreen>
   );

@@ -236,7 +236,7 @@ export function BalanceBasisScreen() {
 
   return (
     <FinanceScreen title="Starting balance">
-      <Stack.Screen options={{ title: "starting balance" }} />
+      <Stack.Screen options={{ title: "Starting balance" }} />
       <ReadState query={sources}>
         {!account ? (
           <Copy secondary>This account is unavailable.</Copy>

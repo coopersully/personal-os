@@ -541,7 +541,7 @@ it("offers import only for an account that can take one", async () => {
   expect(
     await screen.findByText("Only a PayPal, Venmo or Zelle account can take a CSV import."),
   ).toBeTruthy();
-  expect(h.screen).toHaveBeenCalledWith({ title: "import" });
+  expect(h.screen).toHaveBeenCalledWith({ title: "Import" });
   view.unmount();
   h.params = { accountId: "gone" };
   mount(<FinanceTransactionImport />);

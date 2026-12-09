@@ -34,7 +34,7 @@ export function FinanceReviewsScreen() {
   }
   return (
     <FinanceScreen title="Finance review">
-      <Stack.Screen options={{ title: "finance review" }} />
+      <Stack.Screen options={{ title: "Finance review" }} />
       <Copy secondary>This review is unavailable.</Copy>
     </FinanceScreen>
   );

@@ -22,7 +22,7 @@ export function ReviewBatches() {
   );
   return (
     <FinanceScreen title="Grouped reviews">
-      <Stack.Screen options={{ title: "grouped reviews" }} />
+      <Stack.Screen options={{ title: "Grouped reviews" }} />
       <ReadState query={query}>
         {query.data?.length ? (
           <Card rows>
@@ -71,7 +71,7 @@ export function FinancePlaybook() {
   const titles = new Map(data?.playbook.rubric.map((check) => [check.id, check.title]));
   return (
     <FinanceScreen title="Priorities">
-      <Stack.Screen options={{ title: "priorities" }} />
+      <Stack.Screen options={{ title: "Priorities" }} />
       <ReadState query={query}>
         {data && (
           <>

@@ -43,7 +43,7 @@ export function Reimbursements() {
   const items = query.data?.reimbursements ?? [];
   return (
     <FinanceScreen title="Reimbursements">
-      <Stack.Screen options={{ title: "reimbursements" }} />
+      <Stack.Screen options={{ title: "Reimbursements" }} />
       <Copy secondary>Recorded receipts and what you still expect to recover.</Copy>
       <ReadState query={query}>
         <Card rows>
@@ -75,7 +75,7 @@ export function ReimbursementDetail({ id }: { id: string }) {
   const expense = item?.sourceExpense;
   return (
     <FinanceScreen title="Reimbursement">
-      <Stack.Screen options={{ title: "reimbursement" }} />
+      <Stack.Screen options={{ title: "Reimbursement" }} />
       <SettingsAccentProvider workspace="finances">
         <ReadState query={query}>
           {item ? (
@@ -207,7 +207,7 @@ export function ReimbursementCorrection({ id, matchId }: { id: string; matchId?:
     return <CorrectionForm record={opened.current.record} match={opened.current.match} />;
   return (
     <FinanceScreen title="Correction">
-      <Stack.Screen options={{ title: "correction" }} />
+      <Stack.Screen options={{ title: "Correction" }} />
       <ReadState query={query}>
         <Copy secondary>This correction is unavailable.</Copy>
       </ReadState>

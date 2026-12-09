@@ -15,7 +15,7 @@ export function PeriodReview({ id }: { id: string }) {
   const money = (value: number | null) => formatMoney(value, "USD");
   return (
     <FinanceScreen title="Period review">
-      <Stack.Screen options={{ title: "period review" }} />
+      <Stack.Screen options={{ title: "Period review" }} />
       <ReadState query={query}>
         {review ? (
           <>

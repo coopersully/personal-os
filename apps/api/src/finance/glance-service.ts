@@ -1,11 +1,13 @@
 import {
   type Database,
+  financeBalanceSnapshots,
   financeCategories,
   financeGlanceVerdicts,
   financeGoals,
   financeOnboardingStates,
   financeProviderItems,
   financesWorkspaceSettings,
+  financeVerdictPredictions,
 } from "@personal-os/database";
 import {
   type FinanceGlance,
@@ -14,11 +16,12 @@ import {
   projectFinanceGlanceLeftToSpend,
   projectFinanceGlanceVerdict,
   projectFinanceLeftToSpend,
+  scoreFinanceVerdict,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
   selectFinanceGlanceNextBill,
 } from "@personal-os/domain";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import type { createFinanceService } from "../finance-service.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
@@ -45,6 +48,44 @@ export function createFinanceGlanceService({
   now: () => Date;
   budgets: BudgetStatusReader;
 }) {
+  /** Scores each stored prediction whose period has ended, from the bank's own balances. */
+  async function scoreDue(userId: string, today: string) {
+    const due = await db
+      .select()
+      .from(financeVerdictPredictions)
+      .where(
+        and(
+          eq(financeVerdictPredictions.userId, userId),
+          isNull(financeVerdictPredictions.scoredAt),
+          lt(financeVerdictPredictions.untilDate, today),
+        ),
+      );
+    for (const prediction of due) {
+      const snapshots = prediction.accountIds.length
+        ? await db
+            .select({
+              accountId: financeBalanceSnapshots.accountId,
+              balanceCents: financeBalanceSnapshots.balanceCents,
+              observedOn: financeBalanceSnapshots.observedOn,
+            })
+            .from(financeBalanceSnapshots)
+            .where(
+              and(
+                eq(financeBalanceSnapshots.userId, userId),
+                inArray(financeBalanceSnapshots.accountId, prediction.accountIds),
+                lte(financeBalanceSnapshots.observedOn, prediction.untilDate),
+              ),
+            )
+            .orderBy(financeBalanceSnapshots.observedAt)
+        : [];
+      const score = scoreFinanceVerdict({ ...prediction, snapshots });
+      await db
+        .update(financeVerdictPredictions)
+        .set({ ...score, scoredAt: now() })
+        .where(eq(financeVerdictPredictions.id, prediction.id));
+    }
+  }
+
   const service = {
     /**
      * Stores the verdict when it differs from the last one, so a flip is recorded when inputs
@@ -65,6 +106,23 @@ export function createFinanceGlanceService({
           },
           setWhere: sql`${financeGlanceVerdicts.state} <> ${glance.state}`,
         });
+      // Keep what this verdict predicts, once a day, so it can be scored when payday passes.
+      const today = at.toISOString().slice(0, 10);
+      if ((glance.state === "okay" || glance.state === "heads_up") && glance.leftToSpend) {
+        const basis = await budgets.getSafeToSpendBasis(userId);
+        await db
+          .insert(financeVerdictPredictions)
+          .values({
+            userId,
+            recordedOn: today,
+            untilDate: glance.leftToSpend.untilDate,
+            state: glance.state,
+            predictedCents: glance.leftToSpend.amountCents,
+            accountIds: basis.spendingAccounts.map((account) => account.id),
+          })
+          .onConflictDoNothing();
+      }
+      await scoreDue(userId, today);
       return glance.state;
     },
     async getFinanceGlance(userId: string): Promise<FinanceGlance> {

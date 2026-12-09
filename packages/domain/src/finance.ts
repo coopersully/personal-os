@@ -4,15 +4,17 @@ import { z } from "zod";
 import { financeAccountBalancesSchema } from "./finance/account-balances.js";
 import { financeAccountRoleSchema } from "./finance/account-role.js";
 import { financeAccountReconciliationSchema } from "./finance/balance-reconciliation.js";
+import { financeForecastScorecardSchema } from "./finance/forecast-scorecard.js";
 import { financeObligationPlanningEvidenceSchema } from "./finance/planning-evidence.js";
 
 export * from "./finance/account-role.js";
 export * from "./finance/balance-reconciliation.js";
+export * from "./finance/forecast-scorecard.js";
 export * from "./finance/glance.js";
 export * from "./finance/mail-accounts.js";
+export * from "./finance/question-budget.js";
 export * from "./finance/setup-draft.js";
 export * from "./finance/setup-planning.js";
-export * from "./finance/question-budget.js";
 export * from "./finance/transfer-ladder.js";
 
 import {
@@ -1130,6 +1132,8 @@ export const financeLedgerHealthSchema = z.object({
   unresolvedReviews: z.number().int().nonnegative(),
   /** Per-account check that transactions explain the bank's balance; absent on older servers. */
   reconciliation: z.array(financeAccountReconciliationSchema).optional(),
+  /** How often past verdicts were right, scored against the bank's balances; absent on older servers. */
+  forecast: financeForecastScorecardSchema.optional(),
   /** What the transfer ladder would resolve in the open backlog now, per rung; nothing applied. */
   transferLadder: z
     .object({

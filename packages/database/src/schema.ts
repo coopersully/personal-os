@@ -6406,6 +6406,33 @@ export const financesWorkspaceSettings = pgTable(
  * The last Finances glance verdict per person. A read that finds a different state records the
  * change here in the same transaction; a later widget refresh push keys off it.
  */
+/**
+ * What a verdict predicted, kept so it can be scored once its period ends: the lowest spending
+ * balance the person would see before payday, against what the bank later reported.
+ */
+export const financeVerdictPredictions = pgTable(
+  "finance_verdict_predictions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    recordedOn: date("recorded_on", { mode: "string" }).notNull(),
+    untilDate: date("until_date", { mode: "string" }).notNull(),
+    state: text("state").$type<"okay" | "heads_up">().notNull(),
+    predictedCents: bigint("predicted_cents", { mode: "number" }).notNull(),
+    accountIds: jsonb("account_ids").$type<string[]>().notNull(),
+    actualLowestCents: bigint("actual_lowest_cents", { mode: "number" }),
+    outcome: text("outcome").$type<"hit" | "miss" | "unmeasured">(),
+    scoredAt: timestamp("scored_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("finance_verdict_predictions_user_day_idx").on(table.userId, table.recordedOn),
+    index("finance_verdict_predictions_unscored_idx").on(table.userId, table.scoredAt),
+  ],
+);
+
 export const financeGlanceVerdicts = pgTable(
   "finance_glance_verdicts",
   {

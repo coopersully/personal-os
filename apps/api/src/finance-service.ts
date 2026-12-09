@@ -35,6 +35,7 @@ import {
   financeSetupBackfillState,
   financeTransactionAllocations,
   financeTransactions,
+  financeVerdictPredictions,
   goals,
   users,
   workspaceMaintenanceRuns,
@@ -99,6 +100,7 @@ import {
   type FinanceProviderSourceAdmissionResult,
   financeCheckInDayIndex,
   financeDomainProfileSchema,
+  financeForecastScorecard,
   financeMaintenanceCandidateItemDraftSchema,
   financeMaintenanceCandidateItemPageSchema,
   financeMaintenanceCandidateItemProjectionSchema,
@@ -126,6 +128,7 @@ import {
   gte,
   ilike,
   inArray,
+  isNotNull,
   isNull,
   like,
   lt,
@@ -10100,8 +10103,22 @@ export function createFinanceService({
           }),
         }),
       );
+      const forecast = financeForecastScorecard(
+        (
+          await db
+            .select({ outcome: financeVerdictPredictions.outcome })
+            .from(financeVerdictPredictions)
+            .where(
+              and(
+                eq(financeVerdictPredictions.userId, userId),
+                isNotNull(financeVerdictPredictions.outcome),
+              ),
+            )
+        ).flatMap((row) => (row.outcome ? [row.outcome] : [])),
+      );
       return {
         asOf: now().toISOString(),
+        forecast,
         reconciliation,
         transferLadder,
         balanceOnlyAccounts: accounts.filter(

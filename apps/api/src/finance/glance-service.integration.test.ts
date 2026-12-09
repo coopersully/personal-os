@@ -15,6 +15,7 @@ import {
   financeProviderItems,
   financeRecurringObligations,
   financeTransactions,
+  financeVerdictPredictions,
   migrateDatabase,
   users,
 } from "@personal-os/database";
@@ -601,6 +602,59 @@ describe.sequential("Finances glance", () => {
       reason: `${account.name}’s transactions don’t match its balance yet`,
       leftToSpend: null,
     });
+  });
+
+  it("stores what the verdict predicts and scores it after payday", async () => {
+    const { person, account } = await ready();
+    await expect(service().recordFinanceGlanceVerdict(person.id)).resolves.toBe("okay");
+    await service().recordFinanceGlanceVerdict(person.id);
+    const [prediction] = await database.db
+      .select()
+      .from(financeVerdictPredictions)
+      .where(eq(financeVerdictPredictions.userId, person.id));
+    expect(prediction).toMatchObject({
+      state: "okay",
+      untilDate: "2026-12-11",
+      accountIds: [account.id],
+      scoredAt: null,
+    });
+    const recordedOn = prediction?.recordedOn ?? "";
+    const days = [
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+      "2026-12-11",
+    ];
+    await database.db.insert(financeBalanceSnapshots).values(
+      days
+        .filter((day) => day >= recordedOn)
+        .map((day, index) => ({
+          userId: person.id,
+          accountId: account.id,
+          balanceCents: 250_000 - index * 10_000,
+          currencyCode: "USD",
+          observedAt: new Date(`${day}T23:00:00Z`),
+          observedOn: day,
+        })),
+    );
+    const before = clock;
+    clock = new Date("2026-12-12T12:00:00Z");
+    try {
+      await service().recordFinanceGlanceVerdict(person.id);
+    } finally {
+      clock = before;
+    }
+    const [scored] = await database.db
+      .select()
+      .from(financeVerdictPredictions)
+      .where(eq(financeVerdictPredictions.id, prediction?.id ?? ""));
+    expect(scored).toMatchObject({ outcome: "hit", scoredAt: expect.any(Date) });
+    await expect(
+      createFinanceService({ db: database.db, now }).getLedgerHealth(person.id),
+    ).resolves.toMatchObject({ forecast: { scored: 1, verdictHitRate: 1, unmeasured: 0 } });
   });
 
   it("asks to set up Finances only before onboarding and any connected bank", async () => {

@@ -18,13 +18,24 @@ function groups() {
   };
 }
 
+// Every share and withdrawal runs in call order, so an older share still in flight can never
+// commit after a later sign-out: the last requested state always wins.
+let queue: Promise<void> = Promise.resolve();
+
 /**
  * Shares the signed-in session with widgets, or withdraws it at sign-out. The token stays in the
  * Keychain, readable only while the iPhone is unlocked; the App Group holds only an identity
  * marker so a locked widget can show that person's last glance. Failure never affects the app's
  * own session: widgets then ask the person to open nohmi.
  */
-export async function shareSessionWithWidgets(origin: string, token: string | null) {
+export function shareSessionWithWidgets(origin: string, token: string | null) {
+  const next = queue.then(() => handOff(origin, token));
+  // A failed handoff never blocks the ones after it.
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+async function handOff(origin: string, token: string | null) {
   const ids = groups();
   if (!ids) return;
   const storage = new ExtensionStorage(ids.appGroup);

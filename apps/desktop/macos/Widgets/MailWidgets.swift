@@ -44,7 +44,13 @@ enum MailGlanceSource {
     } catch Failure.signedOut {
       throw Failure.signedOut
     } catch {
-      if let cached { return Result(glance: cached, stale: true) }
+      // Signed out or switched while the request ran: the old person's glance is not shown.
+      let current = SharedSnapshotStore.read()?.identity
+      if let cached = MailWidgetIdentity.fallback(cached, readFor: snapshot.identity, now: current)
+      {
+        return Result(glance: cached, stale: true)
+      }
+      if current != snapshot.identity { throw Failure.signedOut }
       if case Failure.needsKeychain = error { throw error }
       throw Failure.unavailable(error.localizedDescription)
     }

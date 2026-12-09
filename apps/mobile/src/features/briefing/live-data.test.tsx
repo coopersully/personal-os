@@ -81,7 +81,12 @@ const sources: TodayGlanceSource[] = [
 function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
   return {
     version: 1,
-    verdict: { kind: "stale", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+    verdict: {
+      kind: "stale",
+      count: 0,
+      lastCheckedAt: "2026-12-07T06:10:00Z",
+      uncheckedWorkspace: null,
+    },
     needsYou: [],
     checklist: [],
     nextEvent: null,

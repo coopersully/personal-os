@@ -129,7 +129,12 @@ const item = (index: number, overrides: Partial<TodayGlanceItem> = {}): TodayGla
 function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
   return {
     version: 1,
-    verdict: { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+    verdict: {
+      kind: "clear",
+      count: 0,
+      lastCheckedAt: "2026-12-07T06:10:00Z",
+      uncheckedWorkspace: null,
+    },
     needsYou: [],
     checklist: [],
     nextEvent: null,
@@ -208,6 +213,9 @@ function mount() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  // The verdict names the day relative to now; only Date is faked so waitFor keeps real timers.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
   h.timezone = "UTC";
   h.data = data(glance());
   h.api = {
@@ -220,6 +228,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   for (const client of clients.splice(0)) client.clear();
 });
@@ -233,12 +242,34 @@ it("opens timezone settings before rendering the briefing", () => {
 });
 
 it.each([
-  [{ kind: "needs_you", count: 2, lastCheckedAt: null }, "2 things need you"],
-  [{ kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" }, "You're clear"],
-  [{ kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00Z" }, "Last checked 6:10"],
   [
-    { kind: "not_set_up", count: 0, lastCheckedAt: null },
+    { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
+    "2 things need you",
+  ],
+  [
+    { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
+    "You're clear",
+  ],
+  [
+    { kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
+    "Last checked 6:10",
+  ],
+  [
+    { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
     "Set up a workspace to start your briefing",
+  ],
+  [
+    { kind: "no_access", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+    "nohmi can't see your workspaces from here",
+  ],
+  [
+    { kind: "stale", count: 0, lastCheckedAt: null, uncheckedWorkspace: "mail" },
+    "Couldn't check Mail",
+  ],
+  [{ kind: "stale", count: 0, lastCheckedAt: null, uncheckedWorkspace: null }, "Not checked yet"],
+  [
+    { kind: "stale", count: 0, lastCheckedAt: "2026-12-06T06:10:00Z", uncheckedWorkspace: null },
+    "Last checked yesterday 6:10",
   ],
 ] as const)("shows the server verdict %j as one line", (verdict, line) => {
   h.data = data(glance({ verdict }));
@@ -249,7 +280,10 @@ it.each([
 it("shows at most five needs-you rows, each opening its record or completing in place", () => {
   const rows = Array.from({ length: 6 }, (_, index) => item(index + 1));
   h.data = data(
-    glance({ verdict: { kind: "needs_you", count: 8, lastCheckedAt: null }, needsYou: rows }),
+    glance({
+      verdict: { kind: "needs_you", count: 8, lastCheckedAt: null, uncheckedWorkspace: null },
+      needsYou: rows,
+    }),
   );
   mount();
   expect(screen.getAllByRole("button", { name: /^Task \d, Due/ })).toHaveLength(5);
@@ -351,7 +385,7 @@ it("shows a record once: Needs you wins over the daily checklist", () => {
   ];
   h.data = data(
     glance({
-      verdict: { kind: "needs_you", count: 1, lastCheckedAt: null },
+      verdict: { kind: "needs_you", count: 1, lastCheckedAt: null, uncheckedWorkspace: null },
       needsYou: [due],
       checklist,
     }),
@@ -402,7 +436,12 @@ it("shows only the next event with its leave-by time and links to Calendar", () 
 it("shows honest coverage with one-tap setup and retry for unconnected or lagging sources", () => {
   h.data = data(
     glance({
-      verdict: { kind: "stale", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+      verdict: {
+        kind: "stale",
+        count: 0,
+        lastCheckedAt: "2026-12-07T06:10:00Z",
+        uncheckedWorkspace: null,
+      },
       sources: [
         { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" },
         { workspace: "mail", coverage: "not_connected", checkedAt: null },
@@ -455,7 +494,10 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
 it("rests a due ritual as a card that never covers Today, opens on request and skips in one tap", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   h.data = data(
-    glance({ verdict: { kind: "needs_you", count: 1, lastCheckedAt: null }, needsYou: [item(1)] }),
+    glance({
+      verdict: { kind: "needs_you", count: 1, lastCheckedAt: null, uncheckedWorkspace: null },
+      needsYou: [item(1)],
+    }),
   );
   mount();
   const card = await screen.findByRole("group", { name: "Morning check-in" });

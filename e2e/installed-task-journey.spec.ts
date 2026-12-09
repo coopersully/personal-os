@@ -61,7 +61,8 @@ function todayRow(page: Page, title: string) {
 }
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The Expo briefing's one-line verdict, whichever state the account is in. */
-const verdict = /things? needs? you|You're clear|Last checked|Not checked yet|Set up a workspace/;
+const verdict =
+  /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/;
 
 test("Today → task → complete → return records one completion seen by a second session", async ({
   page,

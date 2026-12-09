@@ -46,7 +46,9 @@ streak. There is no faithful inverse, so Skip shows one Sonner result without Un
 
 ## Acceptance
 
-- Every verdict state renders, and a stale glance shows "Last checked".
+- Every verdict state renders, including `no_access` ("nohmi can't see your workspaces from here"),
+  "Couldn't check Mail" from `uncheckedWorkspace`, and "Last checked yesterday 6:10" (the line is
+  built with the current time).
 - Checking an item writes to Tasks with Sonner and a 10-second Undo, with no inline result text.
   Reopening a checklist task has Undo too; that Undo completes through the shared Tasks completion
   contract (`useTaskCompletion`).
@@ -55,11 +57,15 @@ streak. There is no faithful inverse, so Skip shows one Sonner result without Un
 
 ## Verification
 
-- Focused vitest: 278 of 279 passed. The one failure was an unrelated Finances test that passed when
-  rerun alone.
+- apps/mobile vitest: all 168 files pass after merging #505 at 246c6d69, including the briefing,
+  Tasks and app-route tests.
 - `tsc` for apps/mobile, biome and the icon contract pass.
-- Not run: the edited Playwright specs (`expo-workstation`, `installed-task-journey`), the simulator,
-  a device and TestFlight.
+- Expo Playwright (`PERSONAL_OS_E2E_RENDERER=expo`, Docker): `installed-task-journey` passes on
+  desktop and mobile Chromium. In `expo-workstation`, the Today login step and the Calendar test
+  pass; the Finances detailed view (no balance column header), Mail reply (Reply button still
+  shown) and, on mobile, Mail decisions ("More decision actions" not found) steps fail. 515 does not
+  change those screens.
+- Not run: the simulator, a device and TestFlight.
 
 ## Follow-ups
 

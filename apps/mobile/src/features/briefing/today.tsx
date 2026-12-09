@@ -390,7 +390,7 @@ export default function TodayHome() {
       </Screen>
     );
   const verdict = glance
-    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone)
+    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
     : data.loadFailed
       ? "Today couldn’t load"
       : "Checking your day…";

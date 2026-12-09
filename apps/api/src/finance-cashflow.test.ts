@@ -4,6 +4,7 @@ import {
   forecastCashflow,
   obsoleteMissingAlertIds,
   selectEffectiveRecord,
+  steadyAmounts,
 } from "./finance-cashflow.js";
 
 describe("finance cash-flow rules", () => {
@@ -158,5 +159,14 @@ describe("finance cash-flow rules", () => {
         today: "2026-07-19",
       }),
     ).toEqual(["missing-income", "missing-bill", "inactive-income", "other"]);
+  });
+});
+
+describe("steadyAmounts", () => {
+  it("accepts amounts near their median and rejects scattered ones", () => {
+    expect(steadyAmounts([1_500, 1_500, 1_620])).toBe(true);
+    expect(steadyAmounts([-9_000, -9_400, -8_900])).toBe(true);
+    expect(steadyAmounts([1_200, 4_800, 2_600])).toBe(false);
+    expect(steadyAmounts([])).toBe(false);
   });
 });

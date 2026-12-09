@@ -46,6 +46,15 @@ export function cadenceFromDates(dates: readonly string[]) {
   } as const;
 }
 
+/** Amounts are steady when each is within a quarter (or $5) of their median. */
+export function steadyAmounts(amounts: readonly number[]): boolean {
+  if (amounts.length === 0) return false;
+  const sorted = amounts.map(Math.abs).toSorted((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  const tolerance = Math.max(500, Math.round(median * 0.25));
+  return sorted.every((amount) => Math.abs(amount - median) <= tolerance);
+}
+
 type ForecastEvent = {
   amount: number;
   date: string | null;

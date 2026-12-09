@@ -210,6 +210,7 @@ import {
   forecastCashflow,
   obsoleteMissingAlertIds,
   selectEffectiveRecord,
+  steadyAmounts,
 } from "./finance-cashflow.js";
 import { parseFinanceCsv } from "./finance-csv.js";
 import { evaluateMerchantEvidence } from "./finance-merchant-evidence.js";
@@ -4179,10 +4180,17 @@ export function createFinanceService({
             a.createdAt.getTime() - b.createdAt.getTime() ||
             a.id.localeCompare(b.id),
         );
-      const everyday =
+      // A bill needs evidence: regular spacing, and amounts that stay close unless it is a
+      // known subscription. Three similar-looking dates alone no longer make a bill.
+      const evidenced =
         lastRow !== undefined &&
-        !isSubscription(lastRow) &&
-        rows.filter(isEverydaySpending).length * 2 >= rows.length;
+        cadence.regular &&
+        (isSubscription(lastRow) || steadyAmounts(rows.map((row) => row.amount)));
+      const everyday =
+        !evidenced ||
+        (lastRow !== undefined &&
+          !isSubscription(lastRow) &&
+          rows.filter(isEverydaySpending).length * 2 >= rows.length);
       // An inferred bill still waiting for review is withdrawn when it's everyday spending, or when
       // it repeats a bill the person already has; what the person confirmed always stays.
       const confirmed = matches.some((row) => row.source === "user");

@@ -147,7 +147,17 @@ function useAnswer() {
     }),
   );
   const missing = glance.data === null;
-  const draft = useFinanceRead(["left-to-spend"], (api) => api.getFinanceSetupDraft(), missing);
+  // An older server has neither the glance nor the setup draft; the card is then left out
+  // rather than shown as a failure the person cannot fix.
+  const draft = useFinanceRead(
+    ["left-to-spend"],
+    (api) =>
+      api.getFinanceSetupDraft().catch((error: unknown) => {
+        if (error instanceof ApiClientError && error.status === 404) return null;
+        throw error;
+      }),
+    missing,
+  );
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), missing);
   if (!missing) return { query: glance, verdict: glance.data as FinanceGlanceVerdict | undefined };
   const verdict =

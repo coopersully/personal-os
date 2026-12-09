@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { useFinanceRead } from "./data";
 
 /** Line classes whose carry lands on a category's spending room. */
@@ -20,7 +21,12 @@ type Read = {
 export function useBudgetCarry(month: string | undefined) {
   const rollover = useFinanceRead(
     ["budget-rollover"],
-    (api) => api.getFinanceBudgetRollover(),
+    // A server without rollover answers 404: nothing carries over, which is not a failed read.
+    (api) =>
+      api.getFinanceBudgetRollover().catch((error: unknown) => {
+        if (error instanceof ApiClientError && error.status === 404) return null;
+        throw error;
+      }),
     !!month,
   );
   const current = !!month && rollover.data?.currentMonth === month;

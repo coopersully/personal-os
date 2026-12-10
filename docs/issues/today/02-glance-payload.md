@@ -40,6 +40,11 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
   read separately: if the Finances glance fails, the line is null and logged, and coverage still
   comes from the accounts.
 - A record in "needs you" is not repeated in the checklist.
+- Mail rows, Mail's need-a-reply total and the handled count come from Mail's own `glance()`, the
+  service behind `GET /v1/mail/glance`, so Today and Mail's widgets share one rule owner. Mail
+  coverage uses each account's health and last sync from Mail's setup context: Mail's glance
+  reports only the newest sync across accounts (`checkedAt`), which would let one stopped account
+  read as covered, so Today keeps the oldest account's sync.
 
 ## Verification
 
@@ -47,8 +52,8 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
   catalog, surface and server tests.
 - PostgreSQL integration tests (`apps/api/src/today-glance.integration.test.ts`): the route's
   `today:read` requirement, per-workspace `no_access` over a real agent token, cross-owner
-  isolation, and Mail's needs-reply threads (open card title, snoozed card, another person's card
-  on the same subject).
+  isolation, and Mail's glance as Today reads it (open card title, snoozed card, another person's
+  card on the same subject, the need-a-reply total).
 - `tsc` passes for domain, api, api-client and mcp. Biome passes on changed files.
 
 ## Review findings fixed (independent review of #505)
@@ -87,8 +92,11 @@ A versioned `TodayGlance` domain type (`packages/domain/src/today-glance.ts`). `
 - Finance reviews add no rows yet.
 - The checklist uses `todayChecklistSeam` until the Tasks daily checklist (NOH-186, #470) lands.
 - `handledCount` counts Mail only: rule-filed mail and agent archives, snoozes and drafts.
-- Mail is read through `needsReplyThreads` and Mail's account health until Mail's own glance (the
-  #497 stack) lands; at that catch-up Today reads Mail through Mail's `glance()` and the Mail
-  integration case moves to whatever function remains.
+- Done at the main catch-up: Today reads Mail through Mail's `glance()`. The Today-side
+  `needsReplyThreads` and `needReplyRule` are gone; Mail's `ruleViews` is the one rule owner, and
+  the Mail integration case now exercises `mail.glance()`.
+- Mail's glance has no stale state of its own, so Mail staleness is still Today's 2 h limit on the
+  oldest account sync. If Mail adds an owner stale state or a per-account checked-at to its glance,
+  Today should read that instead.
 - Reading the Finances glance records a Finance verdict change (`finance_glance_verdicts`), so
   the Today glance GET is not side-effect free either.

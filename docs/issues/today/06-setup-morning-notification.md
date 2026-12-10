@@ -43,20 +43,24 @@ On deploy, accounts with Finance or Mail push on start receiving the briefing be
 Cooper chose to merge with this. The quiet-hours rule `MORNING_BRIEFING_QUIET_HOURS` stays
 `"exempt"`, so the briefing sends at its chosen time.
 
-## Migration renumbering (pending)
+## Migration renumbering (done)
 
-The migration is unreleased and is regenerated on top of `main` once the base chain (#502, #505,
-#515) and the Mail stack have landed. Until then it stays `0179` and is edited in place. When told:
+The migration was regenerated on top of `main` after merging #515 (which already contains `main`
+through `0183_finance_glance`):
 
-1. Merge current `main` into the branch; take `main`'s `_journal.json` and snapshots as they are.
-2. Delete `0179_today_morning_briefing.sql`, its journal entry and `meta/0011_snapshot.json`.
-3. Regenerate with Drizzle so the SQL gets the next tag and `idx`, and its snapshot chains to
-   `main`'s latest snapshot (`prevId` is that snapshot's `id`).
-4. Make sure the new entry's `when` is later than `main`'s latest `when`. The migrator skips a
-   migration whose `when` is older than the last applied one.
-5. Reapply the hand edits: the backfill comment and `UPDATE ... WHERE "morning_hour" <> 8`.
-6. Update the `schema.ts` comment on `morningMinute` ("migration 0179 copied ...") to the new
-   number, then run the migration integration tests.
+- The old `0179_today_morning_briefing.sql`, its journal entry and `meta/0011_snapshot.json` were
+  dropped in favor of the base's journal and snapshots.
+- `drizzle-kit generate` (`pnpm db:generate` in `packages/database`) produced the new migration,
+  renamed to the repository's tag sequence: `0184_today_morning_briefing`, journal `idx` 16,
+  `when` 1796881635662 (after `0183_finance_glance`'s 1796684847785), snapshot
+  `meta/0016_snapshot.json` with `prevId` `d6112232-cb40-4c0c-af6a-2eb60a6eddd9` (the `0183`
+  snapshot's `id`). A second `db:generate` reports no schema drift.
+- The hand edits were reapplied: the backfill comment and
+  `UPDATE ... WHERE "morning_hour" <> 8`, before the `morning_minute` check constraint. The SQL is
+  identical to the old `0179`.
+- The `schema.ts` comment on `morningMinute` now names migration `0184`.
+- The journal is monotonic in `when`, every snapshot chains to the one before it, and the
+  integration suites migrate a fresh database through `0184`.
 
 ## Verification
 

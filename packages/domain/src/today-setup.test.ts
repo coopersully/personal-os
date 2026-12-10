@@ -39,7 +39,12 @@ function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
     nextEvent: null,
     sources: [{ workspace: "tasks", coverage: "covered", checkedAt: "2026-12-07T12:30:00.000Z" }],
     timeZone: zone,
-    verdict: { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T12:30:00.000Z" },
+    verdict: {
+      kind: "clear",
+      count: 0,
+      lastCheckedAt: "2026-12-07T12:30:00.000Z",
+      uncheckedWorkspace: null,
+    },
     version: TODAY_GLANCE_VERSION,
     ...overrides,
   };
@@ -99,7 +104,7 @@ describe("morningBriefingBody", () => {
     const body = morningBriefingBody(
       glance({
         needsYou: [item("tasks", "a"), item("tasks", "b"), item("mail", "c")],
-        verdict: { kind: "needs_you", count: 3, lastCheckedAt: null },
+        verdict: { kind: "needs_you", count: 3, lastCheckedAt: null, uncheckedWorkspace: null },
         handledCount: 4,
         checklist: [
           { id: "x", recordId, kind: "task", title: "Hidden", done: false, path: "/tasks" },
@@ -115,7 +120,7 @@ describe("morningBriefingBody", () => {
       morningBriefingBody(
         glance({
           needsYou: [item("tasks", "a")],
-          verdict: { kind: "needs_you", count: 7, lastCheckedAt: null },
+          verdict: { kind: "needs_you", count: 7, lastCheckedAt: null, uncheckedWorkspace: null },
           handledCount: 2,
         }),
       ),
@@ -126,7 +131,12 @@ describe("morningBriefingBody", () => {
     const body = morningBriefingBody(
       glance({
         handledCount: 3,
-        verdict: { kind: "stale", count: 0, lastCheckedAt: "2026-12-07T11:10:00.000Z" },
+        verdict: {
+          kind: "stale",
+          count: 0,
+          lastCheckedAt: "2026-12-07T11:10:00.000Z",
+          uncheckedWorkspace: null,
+        },
       }),
     );
     expect(body).toBe("Last checked 6:10");
@@ -136,7 +146,9 @@ describe("morningBriefingBody", () => {
   it("sends nothing before any workspace is set up", () => {
     expect(
       morningBriefingBody(
-        glance({ verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null } }),
+        glance({
+          verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+        }),
       ),
     ).toBeNull();
   });

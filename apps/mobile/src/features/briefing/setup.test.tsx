@@ -140,7 +140,12 @@ vi.mock("./live-data", async (importOriginal) => ({
 function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
   return {
     version: 1,
-    verdict: { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+    verdict: {
+      kind: "clear",
+      count: 0,
+      lastCheckedAt: "2026-12-07T06:10:00Z",
+      uncheckedWorkspace: null,
+    },
     needsYou: [],
     checklist: [],
     nextEvent: null,
@@ -241,9 +246,9 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
   // The real briefing is underneath; its coverage rows add unconnected workspaces in one tap.
   expect(screen.getByRole("heading", { name: "You're clear" })).toBeVisible();
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("seen");
-  fireEvent.click(screen.getByRole("button", { name: "Add Mail" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mail, Not connected" }));
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
-  fireEvent.click(screen.getByRole("button", { name: "Add Finances" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finances, Not connected" }));
   expect(h.push).toHaveBeenCalledWith("/finance-setup");
 
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -433,7 +438,7 @@ it("asks the agent order question once after an agent is added", async () => {
     glance: glance({
       agentConnected: true,
       needsYou: [item(1), item(2)],
-      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null },
+      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
     }),
   };
   mount();
@@ -460,7 +465,7 @@ it("does not ask the order question again after it was answered, even if saving 
     glance: glance({
       agentConnected: true,
       needsYou: [item(1), item(2)],
-      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null },
+      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
     }),
   };
   mount();

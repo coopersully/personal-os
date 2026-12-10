@@ -192,6 +192,7 @@ import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today-glance-wiring.js";
+import { createTodayBriefingBody } from "./today-morning-briefing.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";

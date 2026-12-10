@@ -142,7 +142,8 @@ const workspaceLabel: Record<TodayGlanceWorkspace, string> = {
 export function morningBriefingBody(glance: TodayGlance): string | null {
   const { verdict } = glance;
   if (verdict.kind === "not_set_up") return null;
-  const line = todayGlanceVerdictLine(verdict, glance.timeZone);
+  // "Today" is the day the glance was read, so a check from yesterday says so.
+  const line = todayGlanceVerdictLine(verdict, glance.timeZone, new Date(glance.generatedAt));
   // A stale result only says when it last checked; it never implies the day is clear.
   if (verdict.kind === "stale") return line;
   const items: string[] = [];

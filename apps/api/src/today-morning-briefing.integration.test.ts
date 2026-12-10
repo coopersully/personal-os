@@ -59,7 +59,12 @@ describe.sequential("daily morning briefing notification", () => {
   let clock = morning;
   let providerResult: NativePushProviderResult = "accepted";
   let briefing: () => Promise<TodayGlance> = async () =>
-    glance({ kind: "clear", count: 0, lastCheckedAt: morning.toISOString() });
+    glance({
+      kind: "clear",
+      count: 0,
+      lastCheckedAt: morning.toISOString(),
+      uncheckedWorkspace: null,
+    });
   const transport = vi.fn<NativePushTransport>(async () => providerResult);
   const encryptionKey = Buffer.alloc(32, 7).toString("base64");
   const config = {
@@ -157,7 +162,12 @@ describe.sequential("daily morning briefing notification", () => {
     dispatch = null;
     logs.length = 0;
     briefing = async () =>
-      glance({ kind: "clear", count: 0, lastCheckedAt: morning.toISOString() });
+      glance({
+        kind: "clear",
+        count: 0,
+        lastCheckedAt: morning.toISOString(),
+        uncheckedWorkspace: null,
+      });
   });
 
   async function owner(options: { device?: "finance" | "mail" | "none" } = {}) {
@@ -257,7 +267,12 @@ describe.sequential("daily morning briefing notification", () => {
   it("says when it last checked when the glance is stale, never You're clear", async () => {
     await owner({ device: "mail" });
     briefing = async () =>
-      glance({ kind: "stale", count: 0, lastCheckedAt: "2026-12-07T11:10:00.000Z" });
+      glance({
+        kind: "stale",
+        count: 0,
+        lastCheckedAt: "2026-12-07T11:10:00.000Z",
+        uncheckedWorkspace: null,
+      });
     await tick();
     expect(transport.mock.calls[0]?.[0].payload.aps.alert.body).toBe("Last checked 6:10");
   });

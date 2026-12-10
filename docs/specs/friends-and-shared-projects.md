@@ -1,9 +1,12 @@
 # Friends and shared projects
 
-- **Status:** Draft, December 8, 2026
+- **Status:** Approved, December 10, 2026. Cooper took every recommendation. Building waits for
+  the open Tasks drafts to land (question 10).
 - **Owner:** Cooper
 - **Touches:** Tasks workspace, accounts, notifications, MCP
-- **Tracking:** None yet. Split into GitHub Issues once the questions at the bottom are answered.
+- **Mockups:** [iPhone and Mac canvas](https://claude.ai/artifact/WaLmoTwgQXKD8SG6s1QL8e)
+- **Design rules:** [shared redesign rules](../design/redesigns/shared.md) win over anything here.
+- **Tracking:** GitHub Issues #537 to #542, listed under [Build order](#build-order).
 
 ## The problem
 
@@ -218,46 +221,79 @@ v1, because they change who can see your data.
   leave out the rest.
 - An agent never gets another member's identity, account or memory through a shared project.
 
-## Open questions for Cooper
+## Decisions
 
-Answer yes or no. Each one has a recommendation.
+Cooper answered on December 10, 2026: every question as recommended. The answers below are now
+the plan.
 
-1. **Share at the project level, not the list level, in v1?** Recommend **yes**. You said "invite
+1. **Share at the project level, not the list level, in v1?** **Yes.** You said "invite
    people to projects," and a project (a trip, a move) is the natural unit of shared work. Whole
    lists can come next.
 2. **Make friends automatically when someone joins your project, instead of a separate friend
-   request?** Recommend **yes**. It's one step instead of two, and the friends list then exists to
+   request?** **Yes.** It's one step instead of two, and the friends list then exists to
    make the next invite faster.
 3. **Only two roles, owner and member, where members can edit everything except people and the
-   project itself?** Recommend **yes**. It matches Apple Reminders and Todoist and keeps the invite
+   project itself?** **Yes.** It matches Apple Reminders and Todoist and keeps the invite
    card to one sentence.
-4. **Require the friend to already have a nohmi account?** Recommend **yes** for now. Accounts are
+4. **Require the friend to already have a nohmi account?** **Yes**, for now. Accounts are
    still invite-code only for testers, and a share link shouldn't become a way around that. A link
    opened without an account shows "ask Cooper for a nohmi invite."
-5. **Keep inviting, joining and blocking human-only, so agents can't do them?** Recommend **yes**.
+5. **Keep inviting, joining and blocking human-only, so agents can't do them?** **Yes.**
    They change who can see your data, which is the one thing an agent shouldn't decide.
 6. **Show shared tasks assigned to you in Today and the Sunday plan, and hide unassigned ones?**
-   Recommend **yes**. Your day only fills with what's yours.
+   **Yes.** Your day only fills with what's yours.
 7. **When the owner deletes their nohmi account, delete the shared project for everyone?**
-   Recommend **no**: hand ownership to the longest-standing member, and delete it only if nobody
+   **No.** Hand ownership to the longest-standing member, and delete it only if nobody
    is left. Losing a shared move checklist because a friend left nohmi would feel wrong.
-8. **Cap a shared project at 8 people in v1?** Recommend **yes**. nohmi is for friends and
+8. **Cap a shared project at 8 people in v1?** **Yes.** nohmi is for friends and
    households, not teams, and a cap keeps notifications and the member list small.
-9. **Ship comments in v1?** Recommend **no**. Notes on the task plus your existing group chat cover
+9. **Ship comments in v1?** **No.** Notes on the task plus your existing group chat cover
    it; comments are the next thing to add if people ask.
-10. **Wait for Grant's Tasks work to land before building this?** Recommend **yes**. This touches
+10. **Wait for Grant's Tasks work to land before building this?** **Yes.** This touches
     the same tables and screens as the open Tasks drafts, so building in parallel means painful
     merges.
 
-## Rough build order
+## Design
 
-Once the questions are answered, each of these becomes one GitHub Issue and one pull request:
+How it looks follows the [shared redesign rules](../design/redesigns/shared.md). The mockups
+show every screen below on the iPhone and the Mac.
 
-1. Data: `friendships`, `project_invites`, `project_members`, and the three new task columns, with
-   the shared-access check in the Tasks service and tests proving a non-member sees nothing.
-2. Invite and join: create link, invite card, join, leave, remove, and the Shared sidebar section.
-3. Assignment: assign a task, assignee avatar, assigned tasks in Today and the Sunday plan, alerts
-   routed to the assignee.
-4. Friends: Settings › Friends with remove and block.
-5. MCP: shared projects in the list tools, `assign_task`, and the author/assignee fields.
-6. Notifications for "assigned to you" and "joined your project."
+- **An invite is a decision.** Opening a share link puts one decision card in front of you:
+  "Join **Move to the new apartment**?" with the project, who invited you, how many tasks and
+  members it has, and the one privacy line. No and Yes, Yes in Tasks purple, with the glint
+  border. Until you answer, it waits as the decision preview on Today and in Tasks' Needs you,
+  stacked with any other decisions, never listed.
+- **Sharing is one sheet.** **Share** on a project opens a sheet with the people already in it,
+  your friends as one-tap rows (a tap sends them the invite as a decision in their nohmi), and
+  **Copy invite link** for anyone else. The sheet says who can see what in one line.
+- **A shared project is a normal project.** Same rows, same add button. The header adds the
+  members' avatars. A task row adds the assignee's avatar on the right, and nothing else.
+- **Assigning is the one edit control.** On a task, "Assign" is a bordered pill that opens the
+  shared select list of members, with search focused.
+- **Today stays yours.** A task assigned to you shows in Today with the project as its second
+  line.
+- **Friends live in Settings.** Settings › Friends is a plain list: avatar, name, the projects
+  you share. Swipe or right-click for Remove and Block.
+- **Every answer is a toast.** Joining, leaving, removing and assigning each end in one
+  one-line toast with Undo where the change has an inverse.
+- No colored left edges on shared rows or cards. A shared project is marked by its avatars, not
+  a stripe.
+
+## Build order
+
+This waits for the open Tasks drafts (PRs 466, 470, 473, 499, 501 and 508) to land. Each step is
+one GitHub Issue and one pull request:
+
+1. [#537](https://github.com/coopersully/personal-os/issues/537) Data: `friendships`,
+   `project_invites`, `project_members`, and the three new task columns, with the shared-access
+   check in the Tasks service and tests proving a non-member sees nothing.
+2. [#538](https://github.com/coopersully/personal-os/issues/538) Invite and join: create link,
+   invite decision card, join, leave, remove, and the Shared sidebar section.
+3. [#539](https://github.com/coopersully/personal-os/issues/539) Assignment: assign a task,
+   assignee avatar, assigned tasks in Today and the Sunday plan, alerts routed to the assignee.
+4. [#540](https://github.com/coopersully/personal-os/issues/540) Friends: Settings › Friends with
+   remove and block.
+5. [#541](https://github.com/coopersully/personal-os/issues/541) MCP: shared projects in the list
+   tools, `assign_task`, and the author/assignee fields.
+6. [#542](https://github.com/coopersully/personal-os/issues/542) Notifications for "assigned to
+   you" and "joined your project."

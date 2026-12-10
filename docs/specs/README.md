@@ -32,4 +32,4 @@ Put one of these on the second line of each spec:
 
 | Spec | Status |
 | --- | --- |
-| [Friends and shared projects](friends-and-shared-projects.md) | Draft |
+| [Friends and shared projects](friends-and-shared-projects.md) | Approved |

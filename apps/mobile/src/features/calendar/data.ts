@@ -25,6 +25,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
@@ -135,10 +136,9 @@ export function useTasksInCalendar() {
       );
     } catch (error) {
       cache.setQueryData(key, current);
-      toast.error(
+      actionToast(
         next ? "Couldn’t show tasks and reminders" : "Couldn’t hide tasks and reminders",
-        { description: errorMessage(error) },
-      );
+      ).error(errorMessage(error));
     } finally {
       busy.current = false;
     }

@@ -52,6 +52,18 @@ final class CalendarNowTests: XCTestCase {
     XCTAssertTrue(evening.nothingLeft)
   }
 
+  func testSomeoneElsesEventIsListedButNeverNext() {
+    var now = today()
+    var theirs = event("their 1:1", "16:30", "17:00")
+    theirs.countsAsNext = false
+    now.later = [theirs] + now.later
+    let m = now.at(at("16:10"))
+    XCTAssertEqual(m.next?.id, "review")
+    XCTAssertTrue(m.rows.contains(.event(theirs)))
+    XCTAssertNil(secureJoinURL("http://meet.example.com/x"))
+    XCTAssertNotNil(secureJoinURL("https://meet.example.com/x"))
+  }
+
   func testFlagsOnlyWhatIsStillTrue() {
     let lunch = CalendarNow.Meal(meal: "lunch", endsAt: "2026-12-07T18:00:00Z", hasRoom: false)
     let dinner = CalendarNow.Meal(meal: "dinner", endsAt: "2026-12-08T01:30:00Z", hasRoom: true)

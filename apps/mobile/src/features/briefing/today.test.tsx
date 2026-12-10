@@ -476,6 +476,27 @@ it("shows honest coverage with one-tap setup and retry for unconnected or laggin
   expect(h.data.retrySource).toHaveBeenLastCalledWith("calendar");
 });
 
+it("names the day on a coverage line checked before today", () => {
+  h.data = data(
+    glance({
+      sources: [
+        { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-06T06:10:00Z" },
+        { workspace: "calendar", coverage: "stale", checkedAt: "2026-12-06T06:10:00Z" },
+        { workspace: "mail", coverage: "stale", checkedAt: "2026-12-04T06:10:00Z" },
+      ],
+    }),
+  );
+  mount();
+  const coverage = screen.getByRole("group", { name: "Coverage" });
+  expect(within(coverage).getByText("Tasks · Checked yesterday 6:10")).toBeVisible();
+  expect(
+    within(coverage).getByText("Calendar · Still syncing · last checked yesterday 6:10 · Retry"),
+  ).toBeVisible();
+  expect(
+    within(coverage).getByText("Mail · Still syncing · last checked Dec 4 6:10 · Retry"),
+  ).toBeVisible();
+});
+
 it("pulls to refresh through the glance and keeps an initial failure bounded and honest", () => {
   mount();
   fireEvent.click(screen.getByText("Pull to refresh"));
@@ -538,6 +559,47 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   );
   expect(screen.queryByRole("alertdialog")).toBeNull();
   await waitFor(() => expect(screen.queryByRole("group", { name: "Morning check-in" })).toBeNull());
+});
+
+it("rests the due ritual first, above the decision stack and Needs you", async () => {
+  h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
+  const decision = item(9, {
+    kind: "decision",
+    workspace: "calendar",
+    action: "yes_no",
+    urgency: "decision",
+    title: "Dentist",
+    path: "/reviews",
+  });
+  h.data = data(
+    glance({
+      verdict: { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
+      needsYou: [item(1), decision],
+      handledCount: 3,
+      agentConnected: true,
+    }),
+  );
+  mount();
+  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const after = [
+    screen.getByRole("heading", { name: "Decide" }),
+    screen.getByRole("heading", { name: "Needs you" }),
+    screen.getByText("Task 1"),
+    screen.getByText("Handled for you · 3 today"),
+    screen.getByRole("group", { name: "Coverage" }),
+  ];
+  for (const node of after)
+    expect(card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("still rests the due ritual when the glance fails to load", async () => {
+  h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
+  h.data = { ...data(undefined), loadFailed: true };
+  mount();
+  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const failure = screen.getByText(/so this is not an all-clear/);
+  expect(card.compareDocumentPosition(failure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(card).getByRole("button", { name: "Open morning check-in" })).toBeVisible();
 });
 
 it("saves ritual answers one at a time at the latest revision and reapplies once after a conflict", async () => {

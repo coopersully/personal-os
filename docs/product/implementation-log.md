@@ -129,7 +129,38 @@ person's own flexible categories, settable only through the existing settings up
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
-## 2026-12-06 — Calendar day checks: meals, overload and must-dos (draft candidate)
+## 2026-12-08 — Calendar on the Mac: widget and menu bar countdown (merged December 10)
+
+NOH-187 — The Mac widget bundle gains "Calendar now" (small and medium): the next event with a
+countdown and an https join button, then the rest of today with free blocks, and one warning line
+only while it is true. The menu bar shows the next event beside the nohmi icon ("standup · 30m")
+only when it starts within 60 minutes, otherwise a running event ("standup · now"), otherwise
+nothing; the menu lists now, next, join and up to four more events. Both read the redacted today
+answer the desktop app saves for the signed-in account, and neither names someone else's, free or
+cancelled event as next. Sign-out clears the menu at once, and a join link is opened only for the
+account whose menu offered it.
+
+- The 60-minute title rule is agreed with the Today menu bar work (#513). When #513 lands it
+  composes one menu bar item (needs-you count, then this countdown) from `menu_bar::model` and
+  `menu_bar::label`, and this code's own title and menu building is removed.
+- Verified with Rust and Swift unit tests and a widget bundle build. The widget has not been seen
+  in the macOS widget gallery and the menu bar title has not been seen in a running app.
+
+## 2026-12-07 — Calendar today: join link and a redacted answer (merged December 10)
+
+NOH-187 — The today answer's next commitment carries a `joinUrl`: its conference link, else its
+location when that is itself a web address. Only https links with a host and no credentials are
+offered. `GET /v1/calendars/today?privacy=redacted` (and the same MCP argument) keeps every
+private event's time, so free time, the next commitment and the checks are unchanged, but shows it
+as "Busy" with no notes, place, links or attendees. Widgets, the Mac menu bar and Siri read the
+redacted answer. Each occurrence also says whether it can be the next commitment
+(`countsAsNext`), so a widget that moves on without new data skips someone else's, free and
+cancelled events.
+
+- Focused API, route and service tests cover it. Not yet run against a real Google or iCloud
+  calendar.
+
+## 2026-12-06 — Calendar day checks: meals, overload and must-dos (merged December 10)
 
 NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no
 room and a stretch of commitments with no break, and sets open Tasks due today against today's
@@ -152,7 +183,7 @@ agent; `get_calendar_today` returns the same checks to agents.
   account's workday hours.
 - Not built: memory-based suggestions (for example a place to eat out) and held time.
 
-## 2026-12-06 — Tasks and reminders in Calendar (draft candidate)
+## 2026-12-06 — Tasks and reminders in Calendar (merged December 10)
 
 NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on
 their day. One header control turns them on or off in a single tap; the choice is saved as the
@@ -164,8 +195,10 @@ calendar workspace setting `showTasksAndReminders`, so it follows the account ac
   decides. Cooper decided on Dec 6 that they show by default; the default lives in that constant.
 - A failed save puts the control back and shows one Sonner error. A saved choice is silent.
 - The Next view is unchanged; it already lists Tasks due later in the week.
+- Migration `0184_calendar_tasks_toggle` adds the nullable column. It was written as `0170` on
+  the unmerged branch and renumbered after main's `0183` before it reached any shared database.
 
-## 2026-12-06 — Calendar today answer and free time (draft candidate)
+## 2026-12-06 — Calendar today answer and free time (merged December 10)
 
 NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in
 the browser) one tap away (`/calendar?view=next`). It shows the next commitment with its start
@@ -181,13 +214,17 @@ Month as its preferred view, and an address that names a date, still open that g
   the person owns. Read-only calendars are treated as someone else's and do not reduce it; the
   stored provider access role is the only ownership signal. All-day events leave the day free
   unless they are time off; free and cancelled events never count.
-- Repeating iCloud and nohmi series are expanded in the event's own timezone (with excluded
-  dates); a Google series is already synced as one record per occurrence. A rule nohmi cannot
-  expand is counted and reported instead of guessed. The iPhone conflict check from Nov 16 still
-  compares one-off events only.
-- Known gap: creating a nohmi (local) event ignores a repeat rule; a rule set by update is kept.
-- Focused API, integration, MCP and Expo tests cover it. It is a draft PR, not a release.
-
+- Repeating nohmi series are expanded in the event's own timezone (with excluded dates); a Google
+  series is already synced as one record per occurrence. A repeating iCloud series is reported as
+  not counted: the iCloud sync stores only its rule, not its deleted (EXDATE) or moved
+  (RECURRENCE-ID) occurrences. A rule nohmi cannot expand is also counted and reported instead of
+  guessed. The iPhone conflict check from Nov 16 still compares one-off events only.
+- An invitation the calendar's own account declined holds no time and is left out of the answer.
+- Completing or changing a task rereads the answer, so a finished must-do leaves the Next view.
+- Known gaps: creating a nohmi (local) event ignores a repeat rule (a rule set by update is kept),
+  and repeating iCloud series wait on the sync keeping their exceptions.
+- Focused API, integration, MCP and Expo tests cover it. Not yet run against a real Google or
+  iCloud calendar.
 
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 

@@ -141,6 +141,7 @@ pub fn calendar_now(response: &Value) -> Option<Value> {
             "title": event["title"].as_str()?.chars().take(240).collect::<String>(),
             "startsAt": starts,
             "endsAt": text(&item["endsAt"])?,
+            "countsAsNext": item["countsAsNext"].as_bool().unwrap_or(true),
         }))
     };
     let occurrences = |key: &str| -> Option<Vec<Value>> {
@@ -546,6 +547,7 @@ mod tests {
         assert_eq!(value["next"]["id"], "standup|2026-12-07T15:30:00Z");
         assert_eq!(value["happeningNow"][0]["title"], "Focus");
         assert_eq!(value["later"][0]["endsAt"], "2026-12-07T20:00:00Z");
+        assert_eq!(value["later"][0]["countsAsNext"], true);
         assert_eq!(value["freeBlocks"][0]["minutes"], 180);
         assert_eq!(
             value["meals"][0],

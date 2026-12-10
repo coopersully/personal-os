@@ -627,6 +627,12 @@ describe.sequential("workspace discovery and account preferences", () => {
       followSnapSensitivity: "generous",
       showTasksAndReminders: true,
     });
+    // An unrelated change keeps the stored choice unset, so the default keeps deciding.
+    const [unset] = await database.db
+      .select({ value: calendarWorkspaceSettings.showTasksAndReminders })
+      .from(calendarWorkspaceSettings)
+      .where(eq(calendarWorkspaceSettings.userId, userId));
+    expect(unset?.value).toBeNull();
     const hidden = await settings.update(
       "calendar",
       updateWorkspaceSettingsSchema.parse({

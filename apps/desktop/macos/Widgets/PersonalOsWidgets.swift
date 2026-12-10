@@ -477,7 +477,7 @@ struct CalendarNowView: View {
     Text(e.title).font(.headline).lineLimit(family == .systemSmall ? 2 : 1)
     HStack(spacing: 8) {
       Text("\(time(e.startsAt)) – \(time(e.endsAt))").font(.caption).foregroundStyle(.secondary)
-      if let url = validMeetingURL(e.joinUrl) {
+      if let url = secureJoinURL(e.joinUrl) {
         Link(destination: widgetMeetingRoute(url, snapshot: s)) {
           Text("join").font(.caption.weight(.semibold))
             .foregroundStyle(DesignTokens.Role.workspaceCalendar)

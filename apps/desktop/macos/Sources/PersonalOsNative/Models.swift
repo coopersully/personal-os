@@ -207,6 +207,8 @@ struct NativeSnapshot: Codable {
 /// The API's calendar today answer as the desktop app stored it (redacted, so a private event
 /// is titled "Busy"). Next, free time and day checks come from the API; `at(_:)` only picks
 /// what is current at a timeline entry's date, so the widget stays right between refreshes.
+/// The iPhone widget extension mirrors this model and `at(_:)` in
+/// `apps/mobile/targets/widgets/_shared/CalendarToday.swift`; change both together.
 struct CalendarNow: Codable, Equatable {
   struct Event: Codable, Equatable, Identifiable {
     var id: String
@@ -214,6 +216,10 @@ struct CalendarNow: Codable, Equatable {
     var startsAt: String
     var endsAt: String
     var joinUrl: String? = nil
+    /// The API's mark for an event that can be the next commitment (busy, own calendar, not
+    /// cancelled); absent in answers saved before it existed.
+    var countsAsNext: Bool? = nil
+    var canBeNext: Bool { countsAsNext ?? true }
     var start: Date? { parseDate(startsAt) }
     var end: Date? { parseDate(endsAt) }
   }
@@ -281,10 +287,13 @@ struct CalendarNow: Codable, Equatable {
       return start <= date && end > date
     }
     let upcoming = events.filter { ($0.start ?? .distantPast) > date }
-    let first = upcoming.first
+    // Someone else's, free or cancelled events are listed but never become next.
+    let first = upcoming.first { $0.canBeNext }
     // Rows follow the next event; with nothing next they are the free time left today.
     let after = first?.start ?? .distantPast
-    var rows: [(Date, Row)] = upcoming.dropFirst().compactMap { e in e.start.map { ($0, .event(e)) } }
+    var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
+      e.start.map { ($0, .event(e)) }
+    }
     for block in freeBlocks {
       guard let start = block.start, let end = block.end, end > date, start >= after else { continue }
       let minutes = start > date ? block.minutes : Int(end.timeIntervalSince(date) / 60)
@@ -348,6 +357,11 @@ func canonicalNotificationID(_ identifier: String) -> String {
   return nativePrefix + parts.dropFirst().joined(separator: ".")
 }
 
+/// A join link the Calendar widget may open: https only, as the API, iPhone and menu bar require.
+func secureJoinURL(_ raw: String?) -> URL? {
+  guard let url = validMeetingURL(raw), url.scheme?.lowercased() == "https" else { return nil }
+  return url
+}
 func validMeetingURL(_ raw: String?) -> URL? {
   guard let raw, let u = URL(string: raw),
     ["https", "http"].contains(u.scheme?.lowercased() ?? ""), u.host != nil, u.user == nil,

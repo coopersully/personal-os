@@ -145,6 +145,7 @@ export function SettingsSelect({
               aria-label={props["aria-label"]}
               aria-labelledby={props["aria-labelledby"]}
               aria-describedby={props["aria-describedby"]}
+              aria-invalid={props["aria-invalid"]}
               className="settings-select__trigger ml-auto flex h-auto min-h-8 max-w-full justify-end whitespace-normal text-right font-normal text-muted-foreground"
             >
               {label(selected)}
@@ -188,6 +189,7 @@ export function SettingsSelect({
             aria-label={props["aria-label"]}
             aria-labelledby={props["aria-labelledby"]}
             aria-describedby={props["aria-describedby"]}
+            aria-invalid={props["aria-invalid"]}
             className="settings-value-input"
             showClear={false}
             showTrigger={false}

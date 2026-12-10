@@ -17,7 +17,7 @@ import {
   financeTransactionCoverage,
 } from "@personal-os/database";
 import type { FinanceBudgetPlanContext, FinanceBudgetVersion } from "@personal-os/domain";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import {
   createFinanceBalanceBasisService,
@@ -25,7 +25,12 @@ import {
 } from "./balance-basis-service.js";
 import { createFinanceBudgetBaselineQualificationService } from "./baseline-qualification-service.js";
 import { budgetPlanningDate } from "./budget-plan-projection.js";
-import { type BudgetRoomSources, projectFinanceBudgetRoom } from "./budget-room.js";
+import { carriedInByCategory, readFinanceBudgetRollover } from "./budget-rollover-service.js";
+import {
+  type BudgetRoomSources,
+  budgetRoomFunding,
+  projectFinanceBudgetRoom,
+} from "./budget-room.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinancePositionService } from "./position-service.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
@@ -118,18 +123,30 @@ export async function readFinanceBudgetRoom(input: {
       return projectFinanceBudgetRoom(sources);
     }
   }
+  // Only spending accounts fund the room. Reserves (savings, vaults) stay out; every cash
+  // account is read, planning or not, so a vault can see the checking account on its connection.
   const accounts = await tx
-    .select({ id: financeAccounts.id })
+    .select({
+      id: financeAccounts.id,
+      name: financeAccounts.name,
+      kind: financeAccounts.kind,
+      provider: financeAccounts.provider,
+      providerSubtype: financeAccounts.providerSubtype,
+      providerItemRecordId: financeAccounts.providerItemRecordId,
+      providerItemId: financeAccounts.providerItemId,
+      includeInPlanning: financeAccounts.includeInPlanning,
+    })
     .from(financeAccounts)
-    .where(
-      and(
-        eq(financeAccounts.userId, userId),
-        inArray(financeAccounts.id, scope.accountIds),
-        eq(financeAccounts.kind, "cash"),
-        eq(financeAccounts.includeInPlanning, true),
-      ),
-    );
-  sources.fundingAccountIds = accounts.map((row) => row.id).sort();
+    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.kind, "cash")));
+  const funding = budgetRoomFunding(
+    accounts.map(({ providerItemRecordId, providerItemId, ...row }) => ({
+      ...row,
+      connectionId: providerItemRecordId ?? providerItemId ?? null,
+    })),
+    scope.accountIds,
+  );
+  sources.fundingAccountIds = funding.accountIds;
+  sources.fundingAssumptions = funding.assumptions;
   sources.spending = await createFinanceSpendingService({ db, now }).readSpending(
     userId,
     {
@@ -150,6 +167,24 @@ export async function readFinanceBudgetRoom(input: {
     qualification,
     scoped.ledger,
   );
+  // Last month's close by the person's rollover settings; carried money adds to what's left.
+  // A failed rollover read leaves the carry out and says so; it never fails the room. The
+  // savepoint keeps a failed query from aborting the rest of this read.
+  try {
+    sources.carriedInByCategory = carriedInByCategory(
+      await tx.transaction((savepoint) =>
+        readFinanceBudgetRollover({
+          db,
+          tx: savepoint,
+          userId,
+          asOf,
+          accountIds: scope.accountIds,
+        }),
+      ),
+    );
+  } catch {
+    sources.carryUnavailable = true;
+  }
   sources.position = await createFinancePositionService({ db, now }).readPosition(
     userId,
     { from: scope.period.from, through: today, accountIds: scope.accountIds },

@@ -18,8 +18,10 @@ import {
   financeAccounts,
   financeProviderItems,
   financeTransactions,
+  mailMessages,
   mailReviews,
   mailRuleWorkItems,
+  mailSenderSignals,
   mailStewardshipQuestions,
   mailThreadDispositions,
   mailThreads,
@@ -28,6 +30,7 @@ import {
   notificationIntents,
   notificationPreferences,
   reminders,
+  sessions,
   taskLists,
   taskProjects,
   textMessages,
@@ -66,8 +69,11 @@ describe.sequential("Personal OS API", () => {
     const tick = createApp({ db: database.db, config: appConfig });
     const finances = tick.runFinanceNotifications();
     expect(tick.runFinanceNotifications()).toBe(finances);
+    const mailScans = tick.runFinanceMailScans();
+    expect(tick.runFinanceMailScans()).toBe(mailScans);
     await Promise.all([
       finances,
+      mailScans,
       tick.dispatchNativePush(),
       tick.dispatchDueMailMaintenance(),
       tick.superviseICloudMail(),
@@ -75,6 +81,7 @@ describe.sequential("Personal OS API", () => {
     tick.quiesceTextingRecovery();
     expect(tick.runFinanceNotifications()).toBeNull();
     expect(tick.dispatchNativePush()).toBeNull();
+    expect(tick.runFinanceMailScans()).toBeNull();
   });
 
   let container: StartedPostgreSqlContainer;
@@ -4620,6 +4627,61 @@ describe.sequential("Personal OS API", () => {
     expect(JSON.stringify(callbackLogs.mock.calls)).not.toContain("raw-provider-canary");
   });
 
+  it("queues a look through Mail from setup and works it in the background, never in the request", async () => {
+    const [owner] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail look owner",
+        email: "mail-look-owner@example.test",
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    if (!owner) throw new Error("Mail look owner was not created.");
+    const token = await createAuthService({
+      db: database.db,
+      now: () => new Date("2026-07-13T12:00:00.000Z"),
+      sessionTtlDays: 30,
+    }).createAccessToken(owner.id, {
+      name: "Mail look",
+      scopes: ["finances:read", "finances:write"],
+    });
+    await database.db.insert(calendarAccounts).values({
+      calendarEnabled: false,
+      email: "look@icloud.com",
+      encryptedCredentials: encryptJson(
+        { email: "look@icloud.com", appSpecificPassword: "xxxx-xxxx-xxxx-xxxx" },
+        appConfig.encryptionKey,
+      ),
+      label: "iCloud",
+      mailEnabled: true,
+      provider: "icloud",
+      providerAccountId: "mail-look-icloud",
+      userId: owner.id,
+    });
+    const headers = { authorization: `Bearer ${token.token}` };
+    const started = await app.request("/v1/finances/setup/mail-accounts/scan", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(started.status).toBe(200);
+    const queued = (await started.json()).scan;
+    // The request returns the queued look; the woken pass may already be working on it.
+    expect(["queued", "running", "failed"]).toContain(queued.state);
+    expect(queued.mailboxes).toEqual([
+      expect.objectContaining({ provider: "icloud", address: "look@icloud.com", examined: 0 }),
+    ]);
+    // This iCloud connector can't page through Mail, so the woken pass reports it, honestly.
+    await vi.waitFor(async () => {
+      const read = await app.request("/v1/finances/setup/mail-accounts", { headers });
+      expect((await read.json()).scan).toMatchObject({
+        state: "failed",
+        mailboxes: [{ state: "failed", failure: "unavailable" }],
+      });
+    });
+  });
+
   it("authenticates Gmail push and acknowledges only after durable coalescing", async () => {
     const [pushUser] = await database.db
       .insert(users)
@@ -8558,6 +8620,85 @@ describe.sequential("Personal OS API", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  it("seeds learned Mail habits from history when the owner finishes Mail setup", async () => {
+    // Signed in directly: another registration or login would trip the file's shared auth limit.
+    const own = "mail-learning-owner@example.test";
+    const [user] = await database.db
+      .insert(users)
+      .values({
+        displayName: "Mail learning owner",
+        email: own,
+        passwordHash: "unused",
+        planningTimezone: "UTC",
+      })
+      .returning();
+    const userId = user?.id ?? "";
+    const token = `sess_${crypto.randomUUID().replaceAll("-", "")}`;
+    await database.db.insert(sessions).values({
+      expiresAt: new Date("2026-08-13T12:00:00.000Z"),
+      tokenHash: hashToken(token),
+      userId,
+    });
+    const [account] = await database.db
+      .insert(calendarAccounts)
+      .values({ email: own, label: "Learning", mailEnabled: true, provider: "google", userId })
+      .returning();
+    for (const [index, day] of [3, 2].entries()) {
+      const receivedAt = new Date(`2026-07-0${day}T12:00:00.000Z`);
+      const [thread] = await database.db
+        .insert(mailThreads)
+        .values({
+          accountId: account?.id ?? "",
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          provider: "google",
+          receivedAt,
+          remoteThreadId: `learning-${index}`,
+          snippet: "Snippet",
+          subject: "Lunch",
+          userId,
+        })
+        .returning();
+      await database.db.insert(mailMessages).values([
+        {
+          bodyText: "Body",
+          from: { address: "alex@learning.example", name: null },
+          receivedAt,
+          remoteMessageId: `learning-${index}-1`,
+          threadId: thread?.id ?? "",
+        },
+        {
+          bodyText: "Reply",
+          from: { address: own, name: null },
+          receivedAt: new Date(receivedAt.getTime() + 600_000),
+          remoteMessageId: `learning-${index}-2`,
+          threadId: thread?.id ?? "",
+        },
+      ]);
+    }
+    const alex = () =>
+      database.db
+        .select()
+        .from(mailSenderSignals)
+        .where(
+          and(
+            eq(mailSenderSignals.userId, userId),
+            eq(mailSenderSignals.address, "alex@learning.example"),
+          ),
+        );
+    const save = (body: object) =>
+      request("/v1/mail/managed/profile", {
+        auth: "none",
+        body,
+        headers: { authorization: `Session ${token}` },
+        method: "PATCH",
+      });
+    expect((await save({ goal: "Inbox zero" })).status).toBe(200);
+    expect(await alex()).toEqual([]);
+    expect((await save({ setupComplete: true })).status).toBe(200);
+    expect(await alex()).toMatchObject([{ conversations: 2, replies: 2, replyMinutes: 10 }]);
   });
 
   it("rejects HTTP work after runtime quiesce", async () => {

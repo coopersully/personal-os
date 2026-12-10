@@ -38,9 +38,8 @@ export interface FinanceOnboardingEvidenceInput {
   chat: FinanceConversationReadiness | null;
 }
 
+/** Household size and location are not setup questions; nohmi asks them only when needed. */
 const essentialIds = new Set([
-  "profile:location",
-  "profile:household_size",
   "profile:monthly_take_home",
   "profile:liquid_reserves",
   "profile:income_stability",
@@ -54,10 +53,6 @@ function reviewedValue(input: FinanceOnboardingEvidenceInput, id: string): strin
   const p = input.profile;
   if (!p) return null;
   switch (id) {
-    case "profile:location":
-      return p.jurisdiction;
-    case "profile:household_size":
-      return p.householdSize === null ? null : `${p.householdSize} people`;
     case "profile:monthly_take_home":
       return p.expectedMonthlyTakeHome === null
         ? null

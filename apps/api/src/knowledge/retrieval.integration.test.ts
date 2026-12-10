@@ -73,7 +73,12 @@ describe("purpose-bound memory retrieval", () => {
     await container?.stop();
   });
 
-  async function extendFixtureHistory(userId: string, recordId: string) {
+  /**
+   * Seeds revisions 2 through `through` as copies of the first one in a single transaction.
+   * Driving each one through the lifecycle service costs about 26 sequential queries per revision,
+   * which made long-history fixtures alone approach the five-second test budget (NOH-191).
+   */
+  async function extendFixtureHistory(userId: string, recordId: string, through = 102) {
     const [first] = await database.db
       .select({ snapshot: knowledgeRevisions.snapshot })
       .from(knowledgeRevisions)
@@ -81,7 +86,7 @@ describe("purpose-bound memory retrieval", () => {
     if (!first) throw new Error("Expected the original fixture revision.");
     await database.db.transaction(async (tx) => {
       await tx.insert(knowledgeRevisions).values(
-        Array.from({ length: 101 }, (_, i) => ({
+        Array.from({ length: through - 1 }, (_, i) => ({
           userId: userId,
           recordId: recordId,
           revision: i + 2,
@@ -90,7 +95,7 @@ describe("purpose-bound memory retrieval", () => {
       );
       await tx
         .update(knowledgeRecords)
-        .set({ revision: 102 })
+        .set({ revision: through })
         .where(eq(knowledgeRecords.id, recordId));
     });
   }
@@ -732,15 +737,15 @@ describe("purpose-bound memory retrieval", () => {
   it("continues history and export without reprojecting previously disclosed revisions", async () => {
     const f = await fixture();
     const record = await f.save(fact("first revision"));
-    for (let expectedRevision = 1; expectedRevision <= 51; expectedRevision++) {
-      await f.lifecycle.mutate(f.owner, {
-        action: "revise",
-        recordId: record.id,
-        expectedRevision,
-        mutationKey: randomUUID(),
-        content: fact(`revision ${expectedRevision + 1}`).content,
-      });
-    }
+    // Seed the long history directly; the newest revision still goes through the service.
+    await extendFixtureHistory(f.owner.userId, record.id, 51);
+    await f.lifecycle.mutate(f.owner, {
+      action: "revise",
+      recordId: record.id,
+      expectedRevision: 51,
+      mutationKey: randomUUID(),
+      content: fact("revision 52").content,
+    });
     const historyInput = { ...planning, recordId: record.id };
     const history = await f.search.history(f.owner, historyInput);
     const exported = await f.exporter.exportPage(f.owner, {});

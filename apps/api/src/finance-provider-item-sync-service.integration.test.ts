@@ -1466,6 +1466,87 @@ describe.sequential("Finance Provider Item synchronization", () => {
     );
   });
 
+  it("asks about a synced card charge that doesn't fit the card's purpose without re-sorting it", async () => {
+    const { accounts, userId } = await fixture({ accountCount: 1 });
+    const card = accounts[0];
+    if (!card?.providerAccountId) throw new Error("Card fixture was not created.");
+    const providerAccountId = card.providerAccountId;
+    const [travel, dining] = await database.db
+      .insert(financeCategories)
+      .values([
+        { group: "Spending", name: "Travel", slug: "travel", userId },
+        { group: "Spending", name: "Dining", slug: "dining", userId },
+      ])
+      .returning();
+    if (!travel || !dining) throw new Error("Category fixtures were not created.");
+    await database.db
+      .update(financeAccounts)
+      .set({ purposeCategoryId: travel.id })
+      .where(eq(financeAccounts.id, card.id));
+    const charge = (transactionId: string, pending: boolean) => ({
+      accountId: providerAccountId,
+      amount: 42,
+      currencyCode: "USD",
+      date: "2026-08-15",
+      merchantName: "Corner Bistro",
+      name: "CORNER BISTRO",
+      pending,
+      pendingTransactionId: null,
+      personalFinanceCategory: {
+        confidenceLevel: "HIGH" as const,
+        detailed: "FOOD_AND_DRINK_RESTAURANT",
+        primary: "FOOD_AND_DRINK",
+      },
+      transactionId,
+    });
+    const sync = createFinanceProviderItemSyncService({
+      db: database.db,
+      encryptionKey: key,
+      now: () => now,
+      plaid: plaid({
+        getAccounts: async () => [
+          { ...remoteAccount(providerAccountId), subtype: "credit card", type: "credit" },
+        ],
+        syncTransactions: async () => ({
+          ...emptyPage("card-purpose-finished"),
+          added: [charge(`posted-${userId}`, false), charge(`pending-${userId}`, true)],
+        }),
+      }),
+      prepareTransaction: async (remote) => ({
+        category: "Dining",
+        categoryConfidence: null,
+        categorySource: "provider" as const,
+        isTransfer: false,
+        merchant: remote.merchantName ?? remote.name,
+        needsReview: false,
+        remote,
+      }),
+      resolveProjectionLookups: async () => ({ categoryId: dining.id, merchantId: null }),
+      resolveScopeAccountId: async (_userId, scope) =>
+        scope.type === "target" && scope.entityType === "finance_account" ? scope.id : undefined,
+    });
+    await expect(
+      sync.syncAccount(card.id, { principal: principal(userId), requestId: "card-purpose" }),
+    ).resolves.toEqual({ changed: 2 });
+    const saved = await database.db
+      .select()
+      .from(financeTransactions)
+      .where(eq(financeTransactions.accountId, card.id));
+    expect(saved.map((row) => row.categoryId)).toEqual([dining.id, dining.id]);
+    const reviews = await database.db
+      .select()
+      .from(financeReviewCases)
+      .where(eq(financeReviewCases.userId, userId));
+    expect(reviews).toEqual([
+      expect.objectContaining({
+        rationale: `Charged to Account ${providerAccountId}, which is for Travel, but sorted as Dining.`,
+        reason: "card_purpose_mismatch",
+        status: "open",
+        transactionId: saved.find((row) => !row.pending)?.id,
+      }),
+    ]);
+  });
+
   it("clears an invalid Item cursor for one controlled replay", async () => {
     const { accounts, item, userId } = await fixture({ cursor: "opaque-cursor" });
     const target = accounts[0];

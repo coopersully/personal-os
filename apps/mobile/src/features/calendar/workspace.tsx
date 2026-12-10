@@ -29,6 +29,7 @@ import {
   formatDay,
   formatHour,
   timelineHours,
+  timelineTitleLines,
   weekDays,
 } from "./logic";
 import { TodayView } from "./today-view";
@@ -400,6 +401,7 @@ function Timeline({
   const t = useTheme();
   const openEvent = useContext(CalendarEventNavigation);
   const { startHour, endHour } = timelineHours(layouts);
+  const [eventsWidth, setEventsWidth] = useState(0);
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
   return (
     <View style={{ height: hours.length * hourHeight }}>
@@ -416,14 +418,21 @@ function Timeline({
           <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: t.line }} />
         </View>
       ))}
-      <View style={styles.events}>
+      <View
+        style={styles.events}
+        onLayout={(event) => setEventsWidth(event.nativeEvent.layout.width)}
+      >
         {layouts.map(({ event, startMinute, endMinute, column, columns }) => {
           const color = eventColor(event, calendars);
           const height = Math.max(28, ((endMinute - startMinute) / 60) * hourHeight - 2);
           const time = eventTimeLabel(event, day, timeZone);
           // Three or more side-by-side blocks are too narrow for one line; let the title wrap
-          // through the block's height. The accessible label always carries the whole event.
+          // between words through the block's height, or ellipsize one line when a word cannot
+          // fit. The accessible label always carries the whole event.
           const narrow = columns > 2;
+          const padding = narrow ? spacing.xs : spacing.sm;
+          // Block width less its 2pt gap, 3pt calendar stripe and horizontal padding.
+          const textWidth = eventsWidth / columns - 2 - 3 - padding * 2;
           return (
             <Pressable
               key={event.id}
@@ -457,13 +466,14 @@ function Timeline({
                   borderLeftWidth: 3,
                   borderLeftColor: color,
                   backgroundColor: `${color}26`,
-                  paddingHorizontal: narrow ? spacing.xs : spacing.sm,
+                  paddingHorizontal: padding,
                   paddingVertical: 4,
                   opacity: event.status === "cancelled" ? 0.6 : 1,
                 }}
               >
                 <Text
-                  numberOfLines={narrow ? Math.max(1, Math.floor((height - 8) / 16)) : 1}
+                  numberOfLines={narrow ? timelineTitleLines(event.title, textWidth, height) : 1}
+                  ellipsizeMode="tail"
                   style={{
                     color: t.ink,
                     fontSize: narrow ? 12 : 14,

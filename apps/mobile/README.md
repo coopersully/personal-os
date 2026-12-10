@@ -59,6 +59,20 @@ App ID needs the Associated Domains capability. Automatic signing is expected to
 archive fails on the provisioning profile, enable the capability for `app.personal-os.mobile` in
 the Apple developer portal and archive again.
 
+## Widgets and Siri
+
+`targets/widgets` is the iPhone widget extension. `@bacons/apple-targets` adds it to the generated
+Xcode project on every prebuild; edit the Swift there or `expo-target.config.js`, never `ios/`.
+Files in `targets/widgets/_shared` also build into the app. `MailGlance.swift` there is a symlink to
+the Mac widget's copy, so both platforms decode the glance the same way.
+`plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
+must be registered by the app. Mail may use at most its two phrases.
+
+Signing needs the `app.personal-os.mobile.widgets` App ID. Both App IDs need the
+`group.app.personal-os.mobile` App Group. The Keychain group `$(AppIdentifierPrefix)app.personal-os.mobile`
+is the app's own identifier, so existing Keychain items are unaffected. The app shares its session
+with widgets in `src/features/widgets/mail-widget-session.ios.ts`.
+
 ## TestFlight
 
 1. Accept any outstanding Apple Developer Program agreement in the developer account.

@@ -51,6 +51,11 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   435 tests; `tsc` for apps/web and e2e pass; biome has no new findings on changed files after
   dropping the app bar's unused weather prop. Playwright (product, installed-task-journey,
   mobile-navigation-refresh): 19 passed, 1 skipped (desktop-only test on mobile), 0 failed.
+- Coverage repair, reopen Undo and record-toggle tests (Dec 10, at b2b8eee5): vitest for
+  features/today, features/tasks, features/reminders and the full `app.test.tsx`
+  (`--testTimeout=120000`) pass 23 files, 448 tests; `tsc` for apps/web and e2e pass; biome is
+  clean on changed files. Playwright (product, installed-task-journey): 13 passed, 1 skipped
+  (desktop-only test on mobile), 0 failed.
 
 ## Catch-up with #509
 

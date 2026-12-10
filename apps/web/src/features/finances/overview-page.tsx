@@ -1,4 +1,8 @@
-import { ApiClientError } from "@personal-os/api-client";
+import {
+  ApiClientError,
+  financeMonthSpendingBasis,
+  financeMonthSpendingQuery,
+} from "@personal-os/api-client";
 import { cashflowScheduleRange } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -42,6 +46,19 @@ import {
   requireFinanceResult,
 } from "./position-material.js";
 
+/** Opens Spending on the same month and basis as the Overview figure. */
+const monthSpendingHref =
+  "/finances/spending?period=month&accounts=all&basis=personal_cost&pending=1&refunds=1&uncategorized=1";
+
+function monthSpendingRequest(timezone: string | null | undefined) {
+  if (!timezone) return null;
+  try {
+    return financeMonthSpendingQuery(timezone);
+  } catch {
+    return null;
+  }
+}
+
 const maintenanceLabels = {
   queued: "Maintenance queued",
   running: "Processing transaction evidence",
@@ -64,6 +81,24 @@ export function FinanceOverviewPage() {
     queryKey: ["finance-budget-current"],
     queryFn: async () => requireFinanceResult(await api.getFinanceBudget()),
   });
+  const monthRequest = monthSpendingRequest(me.data?.planningTimezone);
+  const monthSpending = useQuery({
+    queryKey: ["finance-spending", me.data?.id, monthRequest],
+    enabled: !!monthRequest,
+    queryFn: () => {
+      if (!monthRequest) throw new Error("Your account timezone is unavailable.");
+      return api.getFinanceSpending(monthRequest);
+    },
+  });
+  const spent = monthSpending.data ? monthSpending.data.snapshot.netCents / 100 : null;
+  const spentQualifier = !monthSpending.data
+    ? ""
+    : monthSpending.data.snapshot.coverage !== "complete" ||
+        monthSpending.data.currency.unsupported.length
+      ? " · Partial total"
+      : monthSpending.data.source.freshness !== "current"
+        ? " · Needs update"
+        : "";
   const status = useQuery({ queryKey: ["finance-status"], queryFn: () => api.getFinanceStatus() });
   const maintenance = useQuery({
     queryKey: ["finance-maintenance-history", 3],
@@ -120,9 +155,10 @@ export function FinanceOverviewPage() {
                   : "Reconciliation date unavailable"}
               </p>
               <p>
-                Balances use recorded amounts from planning accounts and your ownership share.
-                Spending opens this month without pending transactions. Its total can differ with
-                account or date filters, pending transactions, and refund adjustments.
+                Balances use recorded amounts from planning accounts and your ownership share. Spent
+                this month is your share of this month’s spending, including pending transactions
+                and subtracting refunds. Spending opens on the same basis; its total changes when
+                you adjust account, category or date filters.
               </p>
               {snapshot.data.communication.requiredDisclosures.length ? (
                 <ul className="list-disc pl-4">
@@ -138,16 +174,24 @@ export function FinanceOverviewPage() {
             <KeyMetrics label="Finance key metrics" layout="grid">
               <KeyMetric
                 compact
-                to="/finances/spending?period=month&pending=0"
+                to={monthSpendingHref}
                 label="Spent this month"
                 value={
-                  snapshot.data.data.budget.spent === null
-                    ? "Unavailable"
-                    : formatCompactMoney(snapshot.data.data.budget.spent)
+                  spent !== null
+                    ? formatCompactMoney(spent)
+                    : monthRequest && monthSpending.isPending
+                      ? "…"
+                      : "Unavailable"
                 }
-                exactValue={financeAmount(snapshot.data.data.budget.spent)}
+                exactValue={
+                  spent !== null
+                    ? financeAmount(spent)
+                    : monthRequest && monthSpending.isPending
+                      ? "Loading"
+                      : "Unavailable"
+                }
                 icon={ReceiptIcon}
-                description="Posted personal expenses · no pending or transfers"
+                description={`${financeMonthSpendingBasis}${spentQualifier}`}
               />
               <KeyMetric
                 compact

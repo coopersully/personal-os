@@ -2,10 +2,10 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceOnboardingSnapshot } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { FinanceSetupScreen, FinishFinanceSetup } from "./setup";
+import { FinanceSetupScreen, FinishFinanceSetup, resetFinanceSetupAutoOpen } from "./setup";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
@@ -135,6 +135,7 @@ vi.mock("react-native", () => {
     ),
   };
 });
+vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => <p>Guided setup</p> }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
@@ -175,7 +176,6 @@ vi.mock("expo-router", () => ({
 }));
 
 const RUN = "90000000-0000-4000-8000-000000000001";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const household = {
   questionId: "household",
@@ -247,31 +247,12 @@ function mount(node: ReactNode = <FinanceSetupScreen />) {
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
-/** Opens a choice row and picks one of its options. */
-function pick(row: RegExp, option: string | RegExp) {
-  press(row);
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: option }));
-}
-/** The option names a choice row offers. */
-function options(row: RegExp) {
-  press(row);
-  const dialog = screen.getByRole("dialog");
-  const names = within(dialog)
-    .getAllByRole("button")
-    .map((item) => item.getAttribute("aria-label") ?? item.textContent);
-  fireEvent.click(within(dialog).getByRole("button", { name: /^Cancel/ }));
-  return names.filter((name) => !name?.startsWith("Cancel"));
-}
-/** Fills the draft that `saved` records. */
-function review() {
-  pick(/^Household,/, "Answered");
-  pick(/^Debts,/, "None");
-  fireEvent.click(screen.getByLabelText("I reviewed my display preferences"));
-  pick(/^Automation,/, /^Later/);
-}
+/** Finished setup: the screen keeps budget and record upkeep. */
+const finished: FinanceOnboardingSnapshot = { ...saved, completedAt: "2026-11-18T15:00:00.000Z" };
 async function loaded() {
+  h.api.getFinanceOnboarding.mockResolvedValue(finished);
   mount();
-  await screen.findByRole("button", { name: /^Household,/ });
+  await screen.findByRole("button", { name: /Start initial maintenance|Check maintenance/ });
 }
 /** Action results are Sonner-only: no rendered copy may repeat a toast message. */
 function expectNoInlineResult() {
@@ -292,323 +273,12 @@ afterEach(() => {
   for (const mock of Object.values(h.api)) mock.mockReset();
 });
 
-// Review
+// Loading
 
-it("offers each question the answers it allows and saves the reviewed draft", async () => {
-  await loaded();
-  expect(screen.getByText("Two accounts are connected.")).toBeTruthy();
-  expect(screen.getByText("Saved answer: Two adults")).toBeTruthy();
-  expect(screen.getByText("Amounts are shown in USD.")).toBeTruthy();
-  expect(options(/^Household,/)).toEqual(["Answered", "Not sure"]);
-  expect(options(/^Debts,/)).toEqual(["None", "Not sure"]);
-  // Nothing to save until something is reviewed.
-  expect(button("Save review").disabled).toBe(true);
-
-  pick(/^Household,/, "Answered");
-  pick(/^Debts,/, "Not sure");
-  // A choice of automation is part of every save.
-  expect(button("Save review").disabled).toBe(true);
-  pick(/^Automation,/, /^Later/);
-  h.api.saveFinanceOnboardingAnswers.mockResolvedValue({
-    ...saved,
-    contextReview: "reviewed",
-    questions: [
-      { ...household, disposition: "answered" },
-      { ...debts, disposition: "unknown" },
-    ],
-    displayPreferences: snapshot.displayPreferences,
-  });
-  press("Save review");
-  expect(h.loading).toHaveBeenCalledWith("Saving setup review…");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Setup review saved", expect.any(Object)),
-  );
-  expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalledExactlyOnceWith({
-    expectedRevision: 3,
-    idempotencyKey: expect.stringMatching(UUID),
-    automationChoice: "later",
-    displayPreferencesReviewed: false,
-    answers: [
-      { questionId: "household", disposition: "answered" },
-      { questionId: "debts", disposition: "unknown" },
-    ],
-  });
-  // The draft now is what the server returned.
-  expect(screen.getByRole("button", { name: "Debts, Not sure" })).toBeTruthy();
-  expect(button("Save review").disabled).toBe(true);
-  expectNoInlineResult();
-});
-
-it("leaves an unreviewed question out of the save", async () => {
-  await loaded();
-  pick(/^Debts,/, "None");
-  pick(/^Automation,/, /^Set up/);
-  h.api.saveFinanceOnboardingAnswers.mockResolvedValue(snapshot);
-  press("Save review");
-  await waitFor(() => expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalled());
-  expect(h.api.saveFinanceOnboardingAnswers.mock.calls[0]?.[0]).toMatchObject({
-    automationChoice: "now",
-    answers: [{ questionId: "debts", disposition: "none" }],
-  });
-});
-
-it("reuses the key of an unconfirmed save for the same draft and not for another", async () => {
-  await loaded();
-  review();
-  h.api.saveFinanceOnboardingAnswers.mockRejectedValueOnce(rejection(503));
-  press("Save review");
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
-  press("Reload setup review");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Setup review reloaded", expect.any(Object)),
-  );
-
-  // The server still holds revision 3, so the same choices are the same request.
-  review();
-  h.api.saveFinanceOnboardingAnswers.mockRejectedValueOnce(rejection(503));
-  press("Save review");
-  await waitFor(() => expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalledTimes(2));
-  const [[first], [second]] = h.api.saveFinanceOnboardingAnswers.mock.calls as [
-    [{ idempotencyKey: string }],
-    [{ idempotencyKey: string }],
-  ];
-  expect(second.idempotencyKey).toBe(first.idempotencyKey);
-
-  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
-  press("Reload setup review");
-  await waitFor(() => expect(h.success).toHaveBeenCalledTimes(2));
-  pick(/^Household,/, "Not sure");
-  pick(/^Automation,/, /^Later/);
-  h.api.saveFinanceOnboardingAnswers.mockResolvedValue(saved);
-  press("Save review");
-  await waitFor(() => expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalledTimes(3));
-  const third = h.api.saveFinanceOnboardingAnswers.mock.calls[2]?.[0] as { idempotencyKey: string };
-  expect(third.idempotencyKey).toMatch(UUID);
-  expect(third.idempotencyKey).not.toBe(first.idempotencyKey);
-});
-
-it.each([
-  [
-    { source: { ...snapshot.source, state: "missing" } },
-    "Add an account or import records to continue.",
-  ],
-  [
-    { source: { ...snapshot.source, state: "ownership_required" } },
-    "Review account ownership to continue.",
-  ],
-  [
-    { source: { ...snapshot.source, state: "unavailable" } },
-    "Your financial records could not be checked.",
-  ],
-  [{ contextReview: "needs_review" }, "Review each financial context answer."],
-  [{ contextReview: "unavailable" }, "Your financial context could not be checked."],
-  [{}, "Review your display preferences."],
-  [{}, "Choose whether to set up automation now or later."],
-  [
-    { automationChoice: "now" },
-    "Connect an authorized agent and choose its cadence, or select Later.",
-  ],
-] as [
-  Partial<FinanceOnboardingSnapshot>,
-  string,
-][])("explains what still blocks finishing: %#", async (change, copy) => {
-  h.api.getFinanceOnboarding.mockResolvedValue({ ...snapshot, ...change });
-  await loaded();
-  expect(screen.getByText(copy)).toBeTruthy();
-  expect(button("Finish setup").disabled).toBe(true);
-});
-
-it("finishes only a saved review the server says can complete", async () => {
-  h.api.getFinanceOnboarding.mockResolvedValue(saved);
-  await loaded();
-  expect(screen.queryByText("Review your display preferences.")).toBeNull();
-  expect(button("Finish setup").disabled).toBe(false);
-  // An unsaved change must be saved first.
-  pick(/^Debts,/, "Not sure");
-  expect(button("Finish setup").disabled).toBe(true);
-  pick(/^Debts,/, "None");
-  expect(button("Finish setup").disabled).toBe(false);
-
-  h.api.completeFinanceOnboarding.mockResolvedValue({
-    ...saved,
-    revision: 5,
-    completedAt: "2026-11-18T15:00:00.000Z",
-  });
-  press("Finish setup");
-  expect(h.loading).toHaveBeenCalledWith("Finishing setup…");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Finance setup finished", expect.any(Object)),
-  );
-  expect(h.api.completeFinanceOnboarding).toHaveBeenCalledExactlyOnceWith({
-    expectedRevision: 4,
-    idempotencyKey: expect.stringMatching(UUID),
-    automationChoice: "later",
-  });
-  // Completion is the server's timestamp; the writes are gone and the answers are read-only.
-  expect(screen.getByText("Setup is complete. Your workspace remains available.")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Finish setup" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Save review" })).toBeNull();
-  expect(button(/^Household,/).disabled).toBe(true);
-  expectNoInlineResult();
-});
-
-it("does not show setup as complete when the server has not recorded completion", async () => {
-  h.api.getFinanceOnboarding.mockResolvedValue(saved);
-  await loaded();
-  h.api.completeFinanceOnboarding.mockResolvedValue({ ...saved, revision: 5 });
-  press("Finish setup");
-  await waitFor(() =>
-    expect(h.info).toHaveBeenCalledWith("Setup is still pending", expect.any(Object)),
-  );
-  expect(screen.queryByText("Setup is complete. Your workspace remains available.")).toBeNull();
-  expect(h.success).not.toHaveBeenCalled();
-});
-
-it("locks both writes after an unconfirmed outcome until the review is reloaded", async () => {
-  h.api.getFinanceOnboarding.mockResolvedValue(saved);
-  await loaded();
-  h.api.completeFinanceOnboarding.mockRejectedValue(new TypeError("Network request failed"));
-  press("Finish setup");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Couldn’t confirm setup finished. Reload the review before trying again.",
-      expect.any(Object),
-    ),
-  );
-  expect(h.api.completeFinanceOnboarding).toHaveBeenCalledTimes(1);
-  pick(/^Debts,/, "Not sure");
-  expect(button("Save review").disabled).toBe(true);
-  expect(button("Finish setup").disabled).toBe(true);
-  expect(screen.queryByText("Setup is complete. Your workspace remains available.")).toBeNull();
-
-  // A failed reload keeps the draft and the lock.
-  h.api.getFinanceOnboarding.mockRejectedValueOnce(rejection(500));
-  press("Reload setup review");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenLastCalledWith(
-      "Couldn’t reload the setup review. Your choices are still here.",
-      expect.any(Object),
-    ),
-  );
-  expect(screen.getByRole("button", { name: "Debts, Not sure" })).toBeTruthy();
-  expect(button("Save review").disabled).toBe(true);
-
-  // The reload shows what the server holds: here, the unconfirmed finish did land.
-  h.api.getFinanceOnboarding.mockResolvedValue({
-    ...saved,
-    revision: 5,
-    completedAt: "2026-11-18T15:00:00.000Z",
-  });
-  press("Reload setup review");
-  await screen.findByText("Setup is complete. Your workspace remains available.");
-  expect(screen.getByRole("button", { name: "Debts, None" })).toBeTruthy();
-  expectNoInlineResult();
-});
-
-it("reloads a review that changed elsewhere", async () => {
-  await loaded();
-  review();
-  h.api.saveFinanceOnboardingAnswers.mockRejectedValue(rejection(409));
-  h.api.getFinanceOnboarding.mockResolvedValue({
-    ...snapshot,
-    revision: 9,
-    questions: [household, { ...debts, disposition: "unknown" }],
-  });
-  press("Save review");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "This review changed elsewhere. Nothing was saved; the latest review is shown.",
-      expect.any(Object),
-    ),
-  );
-  expect(h.api.getFinanceOnboarding).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole("button", { name: "Debts, Not sure" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Household, Choose an answer" })).toBeTruthy();
-  // The reloaded review is writable again, against the new revision.
-  pick(/^Automation,/, /^Later/);
-  h.api.saveFinanceOnboardingAnswers.mockResolvedValue(saved);
-  press("Save review");
-  await waitFor(() => expect(h.api.saveFinanceOnboardingAnswers).toHaveBeenCalledTimes(2));
-  expect(h.api.saveFinanceOnboardingAnswers.mock.calls[1]?.[0]).toMatchObject({
-    expectedRevision: 9,
-  });
-  expectNoInlineResult();
-});
-
-it("keeps the lock when a review that changed elsewhere cannot be reloaded", async () => {
-  await loaded();
-  review();
-  h.api.saveFinanceOnboardingAnswers.mockRejectedValue(rejection(409));
-  h.api.getFinanceOnboarding.mockRejectedValue(rejection(500));
-  press("Save review");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "This review changed elsewhere and couldn’t be reloaded. Reload the review before trying again.",
-      expect.any(Object),
-    ),
-  );
-  expect(button("Save review").disabled).toBe(true);
-  expect(screen.getByRole("button", { name: "Debts, None" })).toBeTruthy();
-});
-
-it("adopts a newer server snapshot only while there are no unsaved choices", async () => {
-  h.api.getFinanceOnboarding.mockResolvedValue({ ...saved, automationChoice: "now" });
-  await loaded();
-  expect(
-    screen.getByText("Connect an authorized agent and choose its cadence, or select Later."),
-  ).toBeTruthy();
-  // A registration made on another screen is read again and lifts the blocker.
-  h.api.getFinanceOnboarding.mockResolvedValue({
-    ...saved,
-    automationChoice: "now",
-    automation: {
-      ...saved.automation,
-      registrationCount: 1,
-      authorizedRegistrationWithCadence: true,
-    },
-  });
-  await act(() => client.invalidateQueries({ queryKey: ["finances", "owner-a"] }));
-  await waitFor(() => expect(button("Finish setup").disabled).toBe(false));
-
-  // An unsaved choice is never replaced by a background read.
-  pick(/^Debts,/, "Not sure");
-  h.api.getFinanceOnboarding.mockResolvedValue({ ...saved, revision: 8 });
-  await act(() => client.invalidateQueries({ queryKey: ["finances", "owner-a"] }));
-  expect(screen.getByRole("button", { name: "Debts, Not sure" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: /^Automation, Set up/ })).toBeTruthy();
-});
-
-it("links to Finance automations while the choice is to set up automation now", async () => {
-  await loaded();
-  expect(screen.queryByRole("button", { name: /Finance automations/ })).toBeNull();
-  pick(/^Automation,/, /^Set up/);
-  press(/Finance automations/);
-  expect(h.push).toHaveBeenCalledWith("/finance-automations");
-  pick(/^Automation,/, /^Later/);
-  expect(screen.queryByRole("button", { name: /Finance automations/ })).toBeNull();
-});
-
-it("reports a refused save with the server's reason and keeps the draft writable", async () => {
-  await loaded();
-  review();
-  h.api.saveFinanceOnboardingAnswers.mockRejectedValue(rejection(400, "Debts cannot be none."));
-  press("Save review");
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Setup review not saved. Debts cannot be none.",
-      expect.any(Object),
-    ),
-  );
-  expect(button("Save review").disabled).toBe(false);
-  expect(screen.getByRole("button", { name: "Debts, None" })).toBeTruthy();
-  expectNoInlineResult();
-});
-
-it("offers a retry when the review cannot load", async () => {
+it("offers a retry when setup cannot load", async () => {
   h.api.getFinanceOnboarding.mockRejectedValue(rejection(500));
   mount();
   await screen.findByRole("button", { name: /Retry loading/ });
-  expect(screen.queryByRole("button", { name: "Save review" })).toBeNull();
   expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.any(Object));
 });
 
@@ -855,6 +525,7 @@ it("shows whichever of the last response and the run read is newer", async () =>
 // Overview
 
 it("shows Finish Finance setup on Overview only while the server has no completion", async () => {
+  h.api.getFinanceOnboarding.mockResolvedValue({ ...snapshot, existingAccess: true });
   const view = mount(<FinishFinanceSetup />);
   press(
     await screen
@@ -881,4 +552,42 @@ it("does not claim setup is unfinished while the read is pending or has failed",
   await act(async () => {});
   expect(screen.queryByRole("button", { name: /Finish Finance setup/ })).toBeNull();
   expect(h.error).not.toHaveBeenCalled();
+});
+
+it("opens setup on its own once per session when a bank is linked and setup is unfinished", async () => {
+  resetFinanceSetupAutoOpen();
+  const view = mount(<FinishFinanceSetup />);
+  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/finance-setup"));
+  view.unmount();
+  mount(<FinishFinanceSetup />);
+  await screen.findByRole("button", { name: /Finish Finance setup/ });
+  expect(h.push).toHaveBeenCalledTimes(1);
+});
+
+it("does not open setup on its own without a linked bank or for existing users", async () => {
+  for (const value of [
+    { ...snapshot, source: { ...snapshot.source, state: "missing" as const } },
+    { ...snapshot, existingAccess: true },
+  ]) {
+    resetFinanceSetupAutoOpen();
+    h.api.getFinanceOnboarding.mockResolvedValue(value);
+    const view = mount(<FinishFinanceSetup />);
+    await screen.findByRole("button", { name: /Finish Finance setup/ });
+    expect(h.push).not.toHaveBeenCalled();
+    view.unmount();
+  }
+});
+
+it("keeps finished setup on budget and upkeep without the guided flow", async () => {
+  await loaded();
+  expect(
+    screen.getByText("Setup is finished. Your budget and record upkeep live here."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check these" })).toBeNull();
+});
+
+it("opens the guided flow while setup is unfinished", async () => {
+  mount();
+  await screen.findByText("Guided setup");
+  expect(screen.queryByRole("button", { name: "Prepare budget" })).toBeNull();
 });

@@ -279,12 +279,17 @@ describe("agent-managed memory authority", () => {
       status: 409,
     });
     await expect(
-      f.act(f.agent, proposal, { action: "resolve_conflict", keep: "proposed" }),
+      f.act(f.agent, proposal, {
+        action: "resolve_conflict",
+        keep: "proposed",
+        expectedTargetRevision: 1,
+      }),
     ).rejects.toMatchObject({ status: 403 });
 
     const accepted = await f.act(f.owner, proposal, {
       action: "resolve_conflict",
       keep: "proposed",
+      expectedTargetRevision: 1,
     });
     expect(accepted).toMatchObject({ status: "active", ownerHeld: true, revision: 2 });
     expect(await f.get(f.owner, original.id)).toMatchObject({
@@ -328,6 +333,7 @@ describe("agent-managed memory authority", () => {
     const declined = await f.act(f.owner, proposal, {
       action: "resolve_conflict",
       keep: "current",
+      expectedTargetRevision: 1,
     });
     expect(declined).toMatchObject({ status: "superseded", supersededBy: original.id });
     expect(await f.get(f.owner, original.id)).toMatchObject({
@@ -337,7 +343,11 @@ describe("agent-managed memory authority", () => {
     });
     // Only a pending proposal can be resolved.
     await expect(
-      f.act(f.owner, original, { action: "resolve_conflict", keep: "proposed" }),
+      f.act(f.owner, original, {
+        action: "resolve_conflict",
+        keep: "proposed",
+        expectedTargetRevision: 1,
+      }),
     ).rejects.toMatchObject({ status: 409 });
   });
 
@@ -376,7 +386,11 @@ describe("agent-managed memory authority", () => {
     await expect(
       f.act(f.agent, original, { action: "supersede", replacementId: ownerReplacement.id }),
     ).rejects.toMatchObject({ status: 403 });
-    await f.act(f.owner, proposed, { action: "resolve_conflict", keep: "proposed" });
+    await f.act(f.owner, proposed, {
+      action: "resolve_conflict",
+      keep: "proposed",
+      expectedTargetRevision: 1,
+    });
     expect(await f.get(f.owner, original.id)).toMatchObject({
       status: "superseded",
       supersededBy: replacement.id,
@@ -435,7 +449,7 @@ describe("agent-managed memory authority", () => {
       { action: "set_access", agentAccess: "blocked" },
       { action: "set_sensitivity", sensitivity: "standard" },
       { action: "confirm" },
-      { action: "resolve_conflict", keep: "current" },
+      { action: "resolve_conflict", keep: "current", expectedTargetRevision: 1 },
     ];
     for (const action of forbidden)
       await expect(f.act(f.agent, saved, action)).rejects.toMatchObject({ status: 403 });
@@ -619,6 +633,7 @@ describe("agent-managed memory authority", () => {
     const accepted = await f.act(f.owner, proposal, {
       action: "resolve_conflict",
       keep: "proposed",
+      expectedTargetRevision: 2,
     });
     expect(accepted).toMatchObject({ status: "active", ownerHeld: true });
     expect(await f.get(f.owner, original.id)).toMatchObject({
@@ -658,7 +673,11 @@ describe("agent-managed memory authority", () => {
     await expect(f.records.get(f.agent, { id: proposal.id })).rejects.toMatchObject({
       status: 404,
     });
-    await f.act(f.owner, proposal, { action: "resolve_conflict", keep: "proposed" });
+    await f.act(f.owner, proposal, {
+      action: "resolve_conflict",
+      keep: "proposed",
+      expectedTargetRevision: 2,
+    });
     // The person blocked the memory the proposal replaces; accepting it never unblocks it (R21).
     expect(await f.get(f.owner, proposal.id)).toMatchObject({
       status: "active",
@@ -679,6 +698,7 @@ describe("agent-managed memory authority", () => {
     const accepted = await f.act(f.owner, proposal, {
       action: "resolve_conflict",
       keep: "proposed",
+      expectedTargetRevision: 2,
     });
     // The resolved proposal-to-original edge is still dropped (R11); only the settings carry.
     expect(accepted).toMatchObject({ status: "active", sensitivity: "sensitive", core: false });
@@ -693,6 +713,7 @@ describe("agent-managed memory authority", () => {
     const accepted = await f.act(f.owner, proposal, {
       action: "resolve_conflict",
       keep: "proposed",
+      expectedTargetRevision: 1,
     });
     expect(accepted).toMatchObject({
       sensitivity: "standard",
@@ -709,6 +730,7 @@ describe("agent-managed memory authority", () => {
     const accepted = await f.act(f.owner, narrowed, {
       action: "resolve_conflict",
       keep: "proposed",
+      expectedTargetRevision: 2,
     });
     expect(accepted).toMatchObject({
       scope: { workspace: "finances" },
@@ -723,6 +745,7 @@ describe("agent-managed memory authority", () => {
     const accepted = await f.act(f.owner, narrowed, {
       action: "resolve_conflict",
       keep: "proposed",
+      expectedTargetRevision: 1,
     });
     expect(accepted).toMatchObject({ scope: { workspace: "mail" } });
   });
@@ -735,7 +758,7 @@ describe("agent-managed memory authority", () => {
       { action: "set_access", agentAccess: "blocked" },
       { action: "widen", workspace: null },
       { action: "set_sensitivity", sensitivity: "standard" },
-      { action: "resolve_conflict", keep: "current" },
+      { action: "resolve_conflict", keep: "current", expectedTargetRevision: 1 },
       { action: "trash" },
     ]) {
       const response = await api.request(

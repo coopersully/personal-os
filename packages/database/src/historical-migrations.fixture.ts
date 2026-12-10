@@ -9,6 +9,14 @@ const archiveCommit = "f567b7b378a5c3d3d2080fd06ab3b379e5ac54d8";
 const archivePath = "packages/database/migrations";
 let extracted: string | undefined;
 
+/**
+ * The active migrations after the baseline. A database brought up through the archive must apply
+ * these too before it matches the current schema.
+ */
+export function currentMigrations(): string {
+  return fileURLToPath(new URL("../migrations", import.meta.url));
+}
+
 export function historicalMigrations(...segments: string[]): string {
   if (extracted) return join(extracted, archivePath, ...segments);
   const directory = mkdtempSync(join(tmpdir(), "personal-os-archived-migrations-"));

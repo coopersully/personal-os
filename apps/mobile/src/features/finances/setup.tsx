@@ -1,34 +1,61 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { useCurrentSession } from "./budget-write";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
+import { FinanceSetupFlow } from "./setup-flow";
 import { SetupMaintenance } from "./setup-maintenance";
-import { SetupReview, useFinanceOnboarding } from "./setup-review";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
-export { useFinanceOnboarding } from "./setup-review";
+/** The server's onboarding snapshot. Only its `completedAt` says setup is complete. */
+export function useFinanceOnboarding() {
+  return useFinanceRead(["onboarding"], (api) => api.getFinanceOnboarding());
+}
+
+/** Owners whose setup already opened on its own in this app session. */
+const openedThisSession = new Set<string>();
 
 /**
  * Overview's way into setup. It appears only when a server read says setup is unfinished; a
- * pending or failed read claims nothing.
+ * pending or failed read claims nothing. The first time Finances opens with a bank linked and
+ * setup unfinished, setup opens on its own, once per app session; it stays skippable.
  */
 export function FinishFinanceSetup() {
+  const { owner } = useFinance();
   const onboarding = useFinanceOnboarding();
-  if (!onboarding.data || onboarding.data.completedAt !== null) return null;
+  const data = onboarding.data;
+  const ready =
+    !!owner &&
+    !!data &&
+    data.completedAt === null &&
+    !data.existingAccess &&
+    (data.source.state === "usable" ||
+      data.source.state === "syncing" ||
+      data.source.state === "ownership_required");
+  useEffect(() => {
+    if (!ready || !owner || openedThisSession.has(owner)) return;
+    openedThisSession.add(owner);
+    router.push("/finance-setup");
+  }, [owner, ready]);
+  if (!data || data.completedAt !== null) return null;
   return (
     <Card rows>
       <FinanceRow
         title="Finish Finance setup"
-        subtitle="Review your answers and choose how to use Finance"
+        subtitle="Check what nohmi found in your bank"
         icon="settings"
         onPress={() => router.push("/finance-setup")}
       />
     </Card>
   );
+}
+
+/** Test seam: forget which owners already saw setup open on its own. */
+export function resetFinanceSetupAutoOpen() {
+  openedThisSession.clear();
 }
 
 /** Prepares a draft budget from the recorded profile, or opens the plan that already exists. */
@@ -93,11 +120,29 @@ function SetupBudget() {
   );
 }
 
-/** Finance setup on iPhone: the onboarding review, a first budget draft and record maintenance. */
+/**
+ * Finance setup on iPhone. Unfinished setup is the guided flow; finished setup keeps its budget
+ * and record maintenance. The choice is made once per visit, so finishing the flow shows its
+ * completion screen instead of switching views underneath it.
+ */
 export function FinanceSetupScreen() {
+  const onboarding = useFinanceOnboarding();
+  const [mode, setMode] = useState<"flow" | "manage" | null>(null);
+  const resolved =
+    mode ?? (onboarding.data ? (onboarding.data.completedAt ? "manage" : "flow") : null);
+  useEffect(() => {
+    if (mode === null && resolved !== null) setMode(resolved);
+  }, [mode, resolved]);
+  if (resolved === "flow") return <FinanceSetupFlow />;
+  if (resolved === null)
+    return (
+      <FinanceScreen title="Finance setup">
+        <ReadState query={onboarding}>{null}</ReadState>
+      </FinanceScreen>
+    );
   return (
     <FinanceScreen title="Finance setup">
-      <SetupReview />
+      <Copy secondary>Setup is finished. Your budget and record upkeep live here.</Copy>
       <SetupBudget />
       <SetupMaintenance />
     </FinanceScreen>

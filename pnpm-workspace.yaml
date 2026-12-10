@@ -8,9 +8,9 @@ overrides:
   "terser@>=5.0.0 <5.51.3": "5.51.3"
   "node-forge@>=1.0.0 <1.4.4": "1.4.4"
   "@modelcontextprotocol/node@2.1.0>@hono/node-server": "2.1.6"
-  "@modelcontextprotocol/sdk@1.29.0>@hono/node-server": "2.1.6"
-  "ajv@8.20.0>fast-uri": "3.1.4"
+  "fast-uri@>=3.0.0 <3.1.7": "3.1.7"
   "body-parser@>=2.0.0 <2.4.0": "2.4.0"
+  "brace-expansion@>=2.0.0 <2.1.6": "2.1.6"
   "brace-expansion@>=4.0.0 <5.0.12": "5.0.12"
   "glob@>=9.0.0 <14.0.6": "14.0.6"
   "minimatch@>=7.0.0 <11.0.10": "11.0.10"
@@ -27,9 +27,23 @@ overrides:
   "postcss@8.5.17": "8.5.23"
   "proxy-addr@<2.0.8": "2.0.8"
   "qs": "6.16.1"
+  "@grpc/grpc-js@>=1.14.0 <1.14.5": "1.14.5"
+  "systeminformation@<5.33.16": "5.33.16"
+  "undici@>=7.0.0 <7.30.1": "7.30.2"
+  "undici@>=8.0.0 <8.12.2": "8.12.2"
+  "vite@>=7.0.0 <7.3.7": "7.3.7"
+  "tinypool@<2.1.2": "2.1.2"
   "@modelcontextprotocol/client>zod": "4.6.7"
   "@modelcontextprotocol/core>zod": "4.6.7"
   "@modelcontextprotocol/server>zod": "4.6.7"
+  # @bacons/apple-targets (iPhone widgets) pins these through @bacons/xcode; no release moves them.
+  # @bacons/xcode never imports uuid (it uses node:crypto), and @expo/plist only parses with DOMParser.
+  "@bacons/xcode@1.0.0-alpha.32>uuid": "11.1.1"
+  "@expo/plist@0.0.18>@xmldom/xmldom": "0.8.15"
+  # react-native-svg's css-select 5 still asks for css-what 6. css-what 8.1.0 exports the same
+  # parse, isTraversal, SelectorType and AttributeAction (identical values); it is ESM-only, which
+  # Node 22's require(esm), Metro and Vitest all load.
+  "css-select@5>css-what": "8.1.0"
 
 # Tracked exception (COO-265): see docs/engineering/code-standards.md, Dependency audit exceptions.
 auditConfig:

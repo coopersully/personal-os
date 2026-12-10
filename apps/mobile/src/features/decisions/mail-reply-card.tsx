@@ -128,7 +128,8 @@ export function MailReplyCard({
       ),
     );
   }
-  async function act(action: "save" | "send" | "snooze" | "dismiss" | "resolve") {
+  const mutable = !decision.consequential && decision.urgency !== "urgent";
+  async function act(action: "save" | "send" | "snooze" | "dismiss" | "resolve" | "not_this_kind") {
     if (busy.current || (action === "send" && !canSend)) return;
     busy.current = true;
     setPending(true);
@@ -166,14 +167,19 @@ export function MailReplyCard({
           snooze: duration === 1 ? "Hidden until tomorrow" : `Snoozed for ${duration} days`,
           dismiss: "Decision dismissed",
           resolve: "Marked as handled",
+          not_this_kind: "Won’t ask about this kind again",
         }[action],
-        { id },
+        action === "not_this_kind"
+          ? { id, description: "Change this under Mail settings, Learned preferences." }
+          : { id },
       );
-    } catch {
+    } catch (error) {
       toast.error(
         action === "send"
           ? "Delivery is unconfirmed. Check Sent Mail before retrying."
-          : "Couldn’t save this decision. Check for updated mail.",
+          : action === "not_this_kind" && error instanceof Error && error.message
+            ? error.message
+            : "Couldn’t save this decision. Check for updated mail.",
         { id },
       );
       await refresh();
@@ -462,8 +468,19 @@ export function MailReplyCard({
                   destructive: true,
                   onPress: () => setLeft("dismiss"),
                 },
+                {
+                  // Acts at once: dismisses this card and remembers the kind and sender.
+                  id: "not_this_kind",
+                  label: "Not this kind",
+                  icon: "cancel",
+                  destructive: true,
+                  onPress: () => void act("not_this_kind"),
+                },
               ] as const
-            ).map((a) => ({ ...a, disabled: pending }))}
+            )
+              // Important decisions keep asking, so muting their kind is never offered.
+              .filter((a) => a.id !== "not_this_kind" || mutable)
+              .map((a) => ({ ...a, disabled: pending }))}
           />
         </View>
         <Pressable

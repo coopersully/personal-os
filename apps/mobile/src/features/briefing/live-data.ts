@@ -5,17 +5,19 @@ import type {
   TodayGlance,
   TodayGlanceChecklistItem,
   TodayGlanceItem,
+  TodayGlanceSource,
   TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { toast } from "sonner-native";
 import { mobileAppOrigin, useAuth } from "../auth/context";
 import { nativeLink } from "../links/parse";
 import { offerLink } from "../links/pending";
-import { errorMessage, useTaskAction } from "../tasks/data";
+import { refreshDueAlerts } from "../notifications/events";
+import { errorMessage, refreshTaskReads, useTaskAction } from "../tasks/data";
 import { useTaskCompletion } from "../tasks/task-completion";
 
 export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
@@ -35,13 +37,40 @@ export const workspaceName: Record<TodayGlanceWorkspace, string> = {
   finances: "Finances",
 };
 
+/** "6:10", the verdict line's clock style for checked-at times. */
+export const glanceClock = (at: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone })
+    .format(new Date(at))
+    .replace(/\s?[AP]M$/, "");
+
+/** A stale source is still syncing; it is not a failure and needs no reconnect advice. */
+export function stillSyncingLine(source: Pick<TodayGlanceSource, "checkedAt">, timeZone: string) {
+  return source.checkedAt
+    ? `Still syncing · last checked ${glanceClock(source.checkedAt, timeZone)}`
+    : "Still syncing · not checked yet";
+}
+
+/**
+ * Checklist items that are not already a "Needs you" row. The same record never shows twice;
+ * Needs you wins because it carries the reason and the urgency.
+ */
+export function distinctChecklist(glance: TodayGlance) {
+  const needsYou = new Set(glance.needsYou.map((item) => item.recordId));
+  return glance.checklist.filter((item) => !needsYou.has(item.recordId));
+}
+
 /**
  * Opens a glance row's record. Record links go through the same native-link contract as a
  * Universal Link (tasks and reminders to their editor, events to their detail, a conversation to
- * the reader); a workspace path without a record opens that workspace.
+ * the reader); a workspace path without a record opens that workspace. Expo web mounts no link
+ * opener, so there a record route is pushed directly and Mail opens the thread from its own URL.
  */
 export function openGlancePath(path: string) {
   const link = nativeLink(`${mobileAppOrigin}${path}`, mobileAppOrigin);
+  if (link && Platform.OS === "web") {
+    if (link.kind === "screen") return router.push(link.href);
+    if (link.kind === "conversation") return router.push(path as Href);
+  }
   if (link) return offerLink(link);
   router.push((path.split("?")[0] || "/") as Href);
 }
@@ -55,6 +84,14 @@ export function useTodayData() {
   const api = session.api();
   const owner = state.user?.id;
   const client = useQueryClient();
+  // The account a write or reread started in; a late result never lands in another account.
+  const scope = useRef(owner);
+  useEffect(() => {
+    scope.current = owner;
+    return () => {
+      scope.current = undefined;
+    };
+  }, [owner]);
   const glance = useQuery({
     queryKey: glanceKey(owner),
     queryFn: () => api.getTodayGlance(),
@@ -109,27 +146,85 @@ export function useTodayData() {
   }, [failed, feedbackId]);
   useEffect(() => () => void toast.dismiss(feedbackId), [feedbackId]);
 
+  /**
+   * Asks the owning workspace to sync where the client can, and says whether a source needs the
+   * person to reconnect it. A sync that fails to start still rereads the glance.
+   */
+  async function syncWorkspace(workspace: TodayGlanceWorkspace) {
+    try {
+      if (workspace === "mail" || workspace === "calendar") {
+        const accounts = (await api.listConnectors()).filter((account) =>
+          workspace === "mail" ? account.mailEnabled : account.calendarEnabled,
+        );
+        const reconnect = accounts.filter((account) => account.health.state === "reconnect");
+        await Promise.allSettled(
+          accounts
+            .filter((account) => !reconnect.includes(account))
+            .map((account) => api.syncConnector(account.id)),
+        );
+        return { reconnect: reconnect.length > 0 };
+      }
+      if (workspace === "finances") {
+        const { accounts } = await api.listFinanceAccounts();
+        const links = new Map<string, string>();
+        for (const account of accounts)
+          if (account.provider === "plaid" && account.status === "connected")
+            links.set(account.providerConnectionId ?? account.id, account.id);
+        await Promise.allSettled([...links.values()].map((id) => api.syncFinanceAccount(id)));
+        return { reconnect: accounts.some((account) => account.status === "needs_reauth") };
+      }
+    } catch {
+      // The reread below reports the source honestly either way.
+    }
+    return { reconnect: false };
+  }
+
   /** "Couldn't check · Retry" is an explicit command, so it keeps the normal Sonner lifecycle. */
   const retrySource = async (workspace: TodayGlanceWorkspace) => {
+    const started = owner;
     const name = workspaceName[workspace];
     const id = toast.loading(`Checking ${name}…`);
+    const { reconnect } = await syncWorkspace(workspace);
     const result = await latest.current.refetch();
+    if (scope.current !== started) return void toast.dismiss(id);
     const source = result.data?.sources.find((entry) => entry.workspace === workspace);
     if (result.isError)
       toast.error(`Couldn’t check ${name}`, { id, description: errorMessage(result.error) });
-    else if (source?.coverage === "covered") toast.success(`${name} checked`, { id });
-    else
-      toast.error(`${name} still couldn’t be checked`, {
+    else if (!source || source.coverage === "covered") toast.success(`${name} checked`, { id });
+    else if (source.coverage === "stale")
+      toast.info(`${name} is still syncing`, {
+        id,
+        description: stillSyncingLine(source, result.data?.timeZone ?? "UTC"),
+      });
+    else if (reconnect || source.coverage === "not_connected" || source.coverage === "no_access")
+      toast.error(`${name} needs to be reconnected`, {
         id,
         description: "Open Settings to reconnect it.",
         action: { label: "Settings", onClick: () => router.push(setupRoute[workspace]) },
       });
+    else
+      toast.error(`${name} still couldn’t be checked`, {
+        id,
+        description: "nohmi will keep trying. You can retry later.",
+      });
+  };
+
+  /** The initial-load "Try again" is an explicit refresh: one toast from loading to outcome. */
+  const retryLoad = async () => {
+    const started = owner;
+    const id = toast.loading("Checking your day…");
+    const result = await latest.current.refetch();
+    if (scope.current !== started) return void toast.dismiss(id);
+    if (result.isError)
+      toast.error("Today still couldn’t load", { id, description: errorMessage(result.error) });
+    else toast.success("Today is up to date", { id });
   };
 
   const taskCompletion = useTaskCompletion({ origin: { view: "today" } });
   const taskAction = useTaskAction();
   const [reading, setReading] = useState(false);
-  const pending = taskCompletion.pending || taskAction.pending || reading;
+  const [reopening, setReopening] = useState(false);
+  const pending = taskCompletion.pending || taskAction.pending || reading || reopening;
 
   /** Reads the record's current revision; the glance carries ids, not revisions. */
   async function readTask(recordId: string, failure: string): Promise<Task | null> {
@@ -187,23 +282,48 @@ export function useTodayData() {
     }
     const task = await readTask(item.recordId, "Couldn’t reopen this task");
     if (!task) return;
-    await taskAction.run<Task>(
-      "Reopening task…",
-      () => api.reopenTask(task.id, { expectedRevision: task.revision }),
-      () => void reread(),
-      undefined,
-      () => ({ message: "Task reopened" }),
-      async (reopened) => {
-        await api.completeTask(task.id, { expectedRevision: reopened.revision });
-        await reread();
-      },
-    );
+    await reopen(task);
+  }
+
+  /**
+   * Reopens a checked task with one Sonner toast. Its Undo completes the reopened revision
+   * through the shared Tasks completion contract, which owns that toast and its own Undo.
+   */
+  async function reopen(task: Task) {
+    const started = owner;
+    setReopening(true);
+    const id = toast.loading("Reopening task…");
+    try {
+      const reopened = await api.reopenTask(task.id, { expectedRevision: task.revision });
+      refreshDueAlerts();
+      if (scope.current !== started) return void toast.dismiss(id);
+      let used = false;
+      toast.success("Task reopened", {
+        id,
+        duration: 10_000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            if (used) return;
+            used = true;
+            void taskCompletion.complete(reopened);
+          },
+        },
+      });
+    } catch (error) {
+      if (scope.current !== started) return void toast.dismiss(id);
+      toast.error("Couldn’t reopen this task", { id, description: errorMessage(error) });
+    } finally {
+      setReopening(false);
+      if (scope.current === started) await Promise.all([reread(), refreshTaskReads(client)]);
+    }
   }
 
   /** Agent-only decision stack: one yes/no answer through the schedule-proposal API. */
   const [deciding, setDeciding] = useState(false);
   async function decide(item: TodayGlanceItem, side: "accept" | "decline") {
     if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar")) return;
+    const started = owner;
     setDeciding(true);
     const id = toast.loading("Saving decision…");
     try {
@@ -212,12 +332,19 @@ export function useTodayData() {
         { workspace: item.workspace, id: item.recordId },
         side,
       );
+      if (scope.current !== started) return void toast.dismiss(id);
       if (outcome === "applied")
         toast.success(side === "accept" ? "Schedule updated" : "Proposal declined", { id });
       else if (outcome === "stale")
         toast.info("The decision changed. Check the latest proposal.", { id });
       else toast.error("Couldn’t confirm this decision. You can retry.", { id });
-      await reread();
+      // The answer changes the decision queue, the proposal's record and its calendar.
+      await Promise.all([
+        reread(),
+        client.invalidateQueries({ queryKey: ["decisions", started] }),
+        client.invalidateQueries({ queryKey: ["calendar", started] }),
+        client.invalidateQueries({ queryKey: ["tasks"] }),
+      ]);
     } finally {
       setDeciding(false);
     }
@@ -228,7 +355,7 @@ export function useTodayData() {
     glance: glance.data as TodayGlance | undefined,
     loading: glance.isPending && !!owner,
     loadFailed: glance.isError && !glance.data,
-    retryLoad: () => void glance.refetch(),
+    retryLoad,
     pull,
     retrySource,
     complete,

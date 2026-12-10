@@ -79,7 +79,10 @@ describe.sequential("daily morning briefing notification", () => {
     createTodayGlanceService({
       agentConnected: async () => false,
       hasCommitmentRecords: (userId) => hasCommitmentRecords(database.db, userId),
-      listBudgetStatus: async () => [],
+      // Finances and Mail are unconnected, so the glance never asks them for their own glance.
+      financeGlance: async () => {
+        throw new Error("Finances is not connected");
+      },
       listCalendars: async () => [
         {
           accountId: randomUUID(),
@@ -97,11 +100,12 @@ describe.sequential("daily morning briefing notification", () => {
       listEvents: async () => [],
       listFinanceAccounts: async () => [],
       listMailAccounts: async () => [],
-      listMailNeedingReply: async () => [],
       listReminders: async () => [],
       listScheduleDecisions: async () => [],
       listTasks: async () => [],
-      mailSummary: async () => ({ handledToday: 0, needReply: 0 }),
+      mailGlance: async () => {
+        throw new Error("Mail is not connected");
+      },
       now: () => clock,
     });
   let realPath = false;

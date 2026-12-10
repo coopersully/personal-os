@@ -26,8 +26,12 @@ import type {
   CreateMailDraftInput,
   CreateMailRuleInput,
   KeepMailInInboxInput,
+  MailAddress,
   Mailbox,
   MailDraft,
+  MailDraftListQuery,
+  MailGlance,
+  MailGlanceQuery,
   MailListQuery,
   MailMessage,
   MailRecap,
@@ -52,12 +56,16 @@ import type {
 import {
   AUTOMATED_LOCAL_PART_PATTERN,
   FILED_PROVIDER_CATEGORIES,
+  MAIL_GLANCE_ROW_LIMIT,
+  MAIL_GLANCE_VERSION,
   MAIL_RECAP_ITEM_LIMIT,
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
   MAIL_RULE_RETURN_AFTER_DAYS,
   MAIL_RULE_WAITING_WINDOW_DAYS,
   MAIL_SCREENING_WINDOW_DAYS,
   MAIL_SENDER_ADDRESS_PATTERN,
+  mailGlanceReason,
+  mailGlanceSchema,
   mailProfilePreferencesSchema,
   mailRuleActionIsDue,
   mailRuleActionsMatchRetentionPreferences,
@@ -811,13 +819,13 @@ export function createMailService({
 
   const learning = createMailLearningService(db, now);
   /**
-   * Mail's plain "needs a reply" rule, shared by the status line and the Today glance. Learned
-   * habits refine it: a sender who usually needs the person counts even when read, and one who
-   * usually doesn't (or a domain the person accepted) never counts. Screened-out senders stay out.
+   * The plain-rule views behind the status line and the glance. `needReply` adds learned habits:
+   * a sender who usually needs the person counts even when read, and one who usually doesn't (or a
+   * domain the person accepted) never counts. Screened-out senders stay out of every view.
    */
-  async function needReplyRule(userId: string, at: Date) {
+  async function ruleViews(userId: string, at: Date, accountIds?: string[]) {
     const inbox = [
-      ...(await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery)),
+      ...(await threadConditions(userId, { accountIds, mailboxRole: "inbox" } as MailListQuery)),
       notBlockedSql(userId),
     ];
     const filed = ruleFiledSql(userId);
@@ -842,33 +850,31 @@ export function createMailService({
         ? [sql`split_part(${sender}, '@', 2) not in (${list(learned.domains)})`]
         : []),
     ];
-    return { filed, inbox, needReply };
+    const waiting = [
+      eq(mailThreads.userId, userId),
+      isNull(mailThreads.deletedAt),
+      ...(accountIds?.length ? [inArray(mailThreads.accountId, accountIds)] : []),
+      ruleLiveSql(),
+      notBlockedSql(userId),
+      ruleAwaitingSql(
+        new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
+        new Date(at.getTime() + 1),
+      ),
+    ];
+    return { filed, inbox, needReply, waiting };
   }
-  return {
-    managed: createManagedMailService(db, now),
-    learning,
-    /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
-    async ruleSummary(userId: string): Promise<MailRuleSummary> {
-      const at = now();
-      const { filed, inbox, needReply: needReplyConditions } = await needReplyRule(userId, at);
-      const [needReply, waiting, filedToday] = await Promise.all([
-        countThreads(needReplyConditions),
-        countThreads([
-          eq(mailThreads.userId, userId),
-          isNull(mailThreads.deletedAt),
-          ruleLiveSql(),
-          notBlockedSql(userId),
-          ruleAwaitingSql(
-            new Date(at.getTime() - MAIL_RULE_WAITING_WINDOW_DAYS * 86_400_000),
-            new Date(at.getTime() + 1),
-          ),
-        ]),
-        localMidnight(userId, at).then((since) =>
-          countThreads([...inbox, filed, gte(mailThreads.receivedAt, since)]),
-        ),
-      ]);
-      const since = await localMidnight(userId, at);
-      const [agent] = await db
+
+  /** Filed by rule plus archived, snoozed or drafted by an agent since local midnight, not undone. */
+  async function handledSince(
+    userId: string,
+    at: Date,
+    rules: { filed: SQL; inbox: SQL[] },
+    accountIds?: string[],
+  ) {
+    const since = await localMidnight(userId, at);
+    const [filedToday, [agent]] = await Promise.all([
+      countThreads([...rules.inbox, rules.filed, gte(mailThreads.receivedAt, since)]),
+      db
         .select({ count: sql<number>`count(*)::int` })
         .from(mailHandledActions)
         .where(
@@ -876,57 +882,277 @@ export function createMailService({
             eq(mailHandledActions.userId, userId),
             gte(mailHandledActions.handledAt, since),
             isNull(mailHandledActions.undoneAt),
+            ...(accountIds?.length
+              ? [
+                  sql`exists (
+                    select 1 from ${mailThreads}
+                    where ${mailThreads.id} = ${mailHandledActions.threadId}
+                      and ${inArray(mailThreads.accountId, accountIds)}
+                  )`,
+                ]
+              : []),
           ),
-        );
-      const [checked] = await db
-        .select({ at: sql<Date | string | null>`max(${mailboxes.lastSyncedAt})` })
-        .from(mailboxes)
-        .innerJoin(
-          calendarAccounts,
-          and(eq(calendarAccounts.id, mailboxes.accountId), eq(calendarAccounts.mailEnabled, true)),
-        )
-        .where(and(eq(mailboxes.userId, userId), isNull(mailboxes.deletedAt)));
+        ),
+    ]);
+    return { filedToday, handledToday: filedToday + (agent?.count ?? 0) };
+  }
+
+  /**
+   * New senders waiting for the yes/no card: inbox mail from a person (not a machine address)
+   * whose first message arrived within the screening window, whom the person has never
+   * written to and has not answered yet. Newest first. `accountIds` narrows the inbox searched.
+   */
+  async function senderScreening(
+    userId: string,
+    accountIds?: string[],
+  ): Promise<MailSenderScreening> {
+    const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
+    const inbox = await threadConditions(userId, {
+      accountIds,
+      mailboxRole: "inbox",
+    } as MailListQuery);
+    const sender = screenedSenderSql;
+    const rows = await db
+      .select({
+        from: mailThreads.from,
+        id: mailThreads.id,
+        receivedAt: mailThreads.receivedAt,
+        snippet: mailThreads.snippet,
+        subject: mailThreads.subject,
+      })
+      .from(mailThreads)
+      .where(
+        and(
+          ...inbox,
+          gte(mailThreads.receivedAt, since),
+          // The same address test the answer is validated with, so every card can be answered.
+          sql`char_length(${sender}) <= 320`,
+          sql`${sender} ~ ${MAIL_SENDER_ADDRESS_PATTERN}`,
+          sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
+          sql`not exists (
+            select 1 from ${calendarAccounts} own
+            where own.user_id = ${userId} and lower(trim(own.email)) = ${sender}
+          )`,
+          sql`not exists (
+            select 1 from ${mailSenderScreens}
+            where ${mailSenderScreens.userId} = ${userId}
+              and ${mailSenderScreens.address} = ${sender}
+          )`,
+          sql`not exists (
+            select 1 from mail_threads earlier
+            where earlier.user_id = ${userId}
+              and lower(trim(earlier.from_address->>'address')) = ${sender}
+              and earlier.received_at < ${since}
+          )`,
+          // Anyone the person has written to, from any connected account, is never screened.
+          // The uncorrelated subquery is computed once for the whole list, not per candidate.
+          sql`${sender} not in (
+            select lower(trim(recipient->>'address'))
+            from mail_messages sent
+            join mail_threads sent_thread on sent_thread.id = sent.thread_id
+            join calendar_accounts own on own.id = sent_thread.account_id
+            cross join lateral jsonb_array_elements(sent.to_addresses || sent.cc_addresses) recipient
+            where sent_thread.user_id = ${userId}
+              and lower(trim(sent.from_address->>'address')) = lower(trim(own.email))
+              and recipient->>'address' is not null
+          )`,
+        ),
+      )
+      .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
+      .limit(500);
+    const newest = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const address = row.from.address.trim().toLowerCase();
+      if (!newest.has(address)) newest.set(address, row);
+    }
+    const [first] = newest.entries();
+    return {
+      next: first
+        ? {
+            address: first[0],
+            name: first[1].from.name?.trim() || null,
+            receivedAt: first[1].receivedAt.toISOString(),
+            snippet: first[1].snippet,
+            subject: first[1].subject,
+            threadId: first[1].id,
+          }
+        : null,
+      pending: newest.size,
+    };
+  }
+
+  /** The latest finished sync of any connected inbox in scope, or null before the first one. */
+  async function lastCheckedAt(userId: string, accountIds?: string[]) {
+    const [checked] = await db
+      .select({ at: sql<Date | string | null>`max(${mailboxes.lastSyncedAt})` })
+      .from(mailboxes)
+      .innerJoin(
+        calendarAccounts,
+        and(eq(calendarAccounts.id, mailboxes.accountId), eq(calendarAccounts.mailEnabled, true)),
+      )
+      .where(
+        and(
+          eq(mailboxes.userId, userId),
+          isNull(mailboxes.deletedAt),
+          ...(accountIds?.length ? [inArray(mailboxes.accountId, accountIds)] : []),
+        ),
+      );
+    return checked?.at ? new Date(checked.at).toISOString() : null;
+  }
+
+  return {
+    managed: createManagedMailService(db, now),
+    learning,
+    /** The counts behind the inbox's status line; every count is a plain rule, not a model. */
+    async ruleSummary(userId: string): Promise<MailRuleSummary> {
+      const at = now();
+      const rules = await ruleViews(userId, at);
+      const [needReply, waiting, handled, checkedAt] = await Promise.all([
+        countThreads(rules.needReply),
+        countThreads(rules.waiting),
+        handledSince(userId, at, rules),
+        lastCheckedAt(userId),
+      ]);
       return {
-        checkedAt: checked?.at ? new Date(checked.at).toISOString() : null,
-        filedToday,
-        handledToday: filedToday + (agent?.count ?? 0),
+        checkedAt,
+        filedToday: handled.filedToday,
+        handledToday: handled.handledToday,
         needReply,
         waiting,
       };
     },
     /**
-     * The conversations behind the status line's "need a reply" count, longest waiting first,
-     * with the title of an open agent decision card when one exists. Today's glance reads these.
+     * The Mail glance for widgets and voice: who needs a reply and who the person is waiting on,
+     * by name and longest first, the next new sender and what was handled today. It reuses the
+     * status line's plain rules and learned habits, so its counts match the inbox exactly.
      */
-    async needsReplyThreads(userId: string, limit: number) {
-      const { needReply } = await needReplyRule(userId, now());
-      const rows = await db
+    async glance(userId: string, query: MailGlanceQuery = {}): Promise<MailGlance> {
+      const at = now();
+      const covered = await db
         .select({
-          from: mailThreads.from,
-          id: mailThreads.id,
-          // Raw names: inside a select list Drizzle renders bare column names, so the subquery
-          // names the outer thread explicitly.
-          openDecisionTitle: sql<string | null>`(
-            select c.card->>'title' from managed_mail_decisions c
-            where c.thread_id = mail_threads.id
-              and c.user_id = ${userId}
-              and c.card->>'state' = 'open'
-            limit 1
-          )`,
-          receivedAt: mailThreads.receivedAt,
-          subject: mailThreads.subject,
+          email: calendarAccounts.email,
+          id: calendarAccounts.id,
+          label: calendarAccounts.label,
         })
-        .from(mailThreads)
-        .where(and(...needReply))
-        .orderBy(asc(mailThreads.receivedAt), asc(mailThreads.id))
-        .limit(limit);
-      return rows.map((row) => ({
-        from: { address: row.from.address, name: row.from.name?.trim() || null },
-        id: row.id,
-        openDecisionTitle: row.openDecisionTitle,
-        receivedAt: row.receivedAt.toISOString(),
-        subject: row.subject,
-      }));
+        .from(calendarAccounts)
+        .where(
+          and(
+            eq(calendarAccounts.userId, userId),
+            eq(calendarAccounts.mailEnabled, true),
+            ...(query.accountIds ? [inArray(calendarAccounts.id, query.accountIds)] : []),
+          ),
+        )
+        .orderBy(asc(calendarAccounts.id));
+      if (query.accountIds && !covered.length)
+        throw new AppError("not_found", "No connected Mail account matches that filter.");
+      const rules = await ruleViews(userId, at, query.accountIds);
+      // The person's own latest message in the thread: who it went to and when.
+      const latestOwn = sql`(
+        select m.to_addresses->0 from mail_messages m
+        where m.thread_id = mail_threads.id
+        order by m.received_at desc, m.id desc limit 1
+      )`;
+      const latestAt = sql`(
+        select m.received_at from mail_messages m
+        where m.thread_id = mail_threads.id
+        order by m.received_at desc, m.id desc limit 1
+      )`;
+      const [needReply, waiting, needRows, waitRows, screening, handled, checkedAt] =
+        await Promise.all([
+          countThreads(rules.needReply),
+          countThreads(rules.waiting),
+          db
+            .select({
+              accountId: mailThreads.accountId,
+              // Raw names: Drizzle renders bare column names inside a select list, and a bare
+              // "id" here would resolve to the subquery's own table rather than the thread.
+              draftReady: sql<boolean>`exists (
+                select 1 from mail_drafts d
+                where d.thread_id = mail_threads.id
+                  and d.user_id = ${userId}
+                  and d.sent_at is null
+                  and d.send_status = 'draft'
+              )`,
+              from: mailThreads.from,
+              id: mailThreads.id,
+              replyTo: sql<MailAddress | null>`(
+                select m.reply_to_addresses->0 from mail_messages m
+                where m.thread_id = mail_threads.id
+                order by m.received_at desc, m.id desc limit 1
+              )`,
+              reason: sql<string | null>`(
+                select c.card->>'title' from managed_mail_decisions c
+                where c.thread_id = mail_threads.id
+                  and c.user_id = ${userId}
+                  and c.card->>'state' = 'open'
+              )`,
+              receivedAt: mailThreads.receivedAt,
+              subject: mailThreads.subject,
+            })
+            .from(mailThreads)
+            .where(and(...rules.needReply))
+            .orderBy(asc(mailThreads.receivedAt), asc(mailThreads.id))
+            .limit(MAIL_GLANCE_ROW_LIMIT),
+          db
+            .select({
+              accountId: mailThreads.accountId,
+              id: mailThreads.id,
+              person: sql<MailAddress | null>`${latestOwn}`,
+              since: sql<Date | string>`${latestAt}`,
+              subject: mailThreads.subject,
+            })
+            .from(mailThreads)
+            .where(and(...rules.waiting))
+            .orderBy(sql`${latestAt} asc`, asc(mailThreads.id))
+            .limit(MAIL_GLANCE_ROW_LIMIT),
+          // Screening is one queue across accounts; a filtered glance keeps only matching cards.
+          senderScreening(userId, query.accountIds),
+          handledSince(userId, at, rules, query.accountIds),
+          lastCheckedAt(userId, query.accountIds),
+        ]);
+      return mailGlanceSchema.parse({
+        accounts: covered,
+        checkedAt,
+        counts: {
+          handledToday: handled.handledToday,
+          needReply,
+          newSenders: screening.pending,
+          waiting,
+        },
+        generatedAt: at.toISOString(),
+        needsReply: needRows.map((row) => ({
+          accountId: row.accountId,
+          draftReady: Boolean(row.draftReady),
+          from: { address: row.from.address, name: row.from.name?.trim() || null },
+          reason: mailGlanceReason(row.reason),
+          replyTo: row.replyTo?.address
+            ? { address: row.replyTo.address, name: row.replyTo.name?.trim() || null }
+            : null,
+          subject: row.subject,
+          threadId: row.id,
+          waitingSince: row.receivedAt.toISOString(),
+        })),
+        nextNewSender: screening.next
+          ? {
+              address: screening.next.address,
+              name: screening.next.name,
+              receivedAt: screening.next.receivedAt,
+              subject: screening.next.subject,
+              threadId: screening.next.threadId,
+            }
+          : null,
+        version: MAIL_GLANCE_VERSION,
+        waitingOn: waitRows.map((row) => ({
+          accountId: row.accountId,
+          person: {
+            address: row.person?.address ?? "",
+            name: row.person?.name?.trim() || null,
+          },
+          since: new Date(row.since).toISOString(),
+          subject: row.subject,
+          threadId: row.id,
+        })),
+      });
     },
     /**
      * Everything handled without the person since local midnight: receipts and newsletters the
@@ -1059,77 +1285,8 @@ export function createMailService({
      * whose first message arrived within the screening window, whom the person has never
      * written to and has not answered yet. Newest first.
      */
-    async senderScreening(userId: string): Promise<MailSenderScreening> {
-      const since = new Date(now().getTime() - MAIL_SCREENING_WINDOW_DAYS * 86_400_000);
-      const inbox = await threadConditions(userId, { mailboxRole: "inbox" } as MailListQuery);
-      const sender = screenedSenderSql;
-      const rows = await db
-        .select({
-          from: mailThreads.from,
-          id: mailThreads.id,
-          receivedAt: mailThreads.receivedAt,
-          snippet: mailThreads.snippet,
-          subject: mailThreads.subject,
-        })
-        .from(mailThreads)
-        .where(
-          and(
-            ...inbox,
-            gte(mailThreads.receivedAt, since),
-            // The same address test the answer is validated with, so every card can be answered.
-            sql`char_length(${sender}) <= 320`,
-            sql`${sender} ~ ${MAIL_SENDER_ADDRESS_PATTERN}`,
-            sql`not (split_part(${sender}, '@', 1) ~* ${AUTOMATED_LOCAL_PART_PATTERN})`,
-            sql`not exists (
-              select 1 from ${calendarAccounts} own
-              where own.user_id = ${userId} and lower(trim(own.email)) = ${sender}
-            )`,
-            sql`not exists (
-              select 1 from ${mailSenderScreens}
-              where ${mailSenderScreens.userId} = ${userId}
-                and ${mailSenderScreens.address} = ${sender}
-            )`,
-            sql`not exists (
-              select 1 from mail_threads earlier
-              where earlier.user_id = ${userId}
-                and lower(trim(earlier.from_address->>'address')) = ${sender}
-                and earlier.received_at < ${since}
-            )`,
-            // Anyone the person has written to, from any connected account, is never screened.
-            // The uncorrelated subquery is computed once for the whole list, not per candidate.
-            sql`${sender} not in (
-              select lower(trim(recipient->>'address'))
-              from mail_messages sent
-              join mail_threads sent_thread on sent_thread.id = sent.thread_id
-              join calendar_accounts own on own.id = sent_thread.account_id
-              cross join lateral jsonb_array_elements(sent.to_addresses || sent.cc_addresses) recipient
-              where sent_thread.user_id = ${userId}
-                and lower(trim(sent.from_address->>'address')) = lower(trim(own.email))
-                and recipient->>'address' is not null
-            )`,
-          ),
-        )
-        .orderBy(desc(mailThreads.receivedAt), desc(mailThreads.id))
-        .limit(500);
-      const newest = new Map<string, (typeof rows)[number]>();
-      for (const row of rows) {
-        const address = row.from.address.trim().toLowerCase();
-        if (!newest.has(address)) newest.set(address, row);
-      }
-      const [first] = newest.entries();
-      return {
-        next: first
-          ? {
-              address: first[0],
-              name: first[1].from.name?.trim() || null,
-              receivedAt: first[1].receivedAt.toISOString(),
-              snippet: first[1].snippet,
-              subject: first[1].subject,
-              threadId: first[1].id,
-            }
-          : null,
-        pending: newest.size,
-      };
+    senderScreening(userId: string): Promise<MailSenderScreening> {
+      return senderScreening(userId);
     },
     /** Records the card's answer, or clears it so the sender is treated as new again. */
     async screenSender(userId: string, input: ScreenMailSenderInput) {
@@ -1360,7 +1517,11 @@ export function createMailService({
         );
       }
       const [account] = await db
-        .select({ id: calendarAccounts.id })
+        .select({
+          email: calendarAccounts.email,
+          id: calendarAccounts.id,
+          label: calendarAccounts.label,
+        })
         .from(calendarAccounts)
         .where(
           and(
@@ -1424,14 +1585,30 @@ export function createMailService({
       return serializeMailDraft(updated, now());
     },
 
-    async listDrafts(userId: string): Promise<MailDraft[]> {
+    async listDrafts(userId: string, query: MailDraftListQuery = {}): Promise<MailDraft[]> {
       const listedAt = now();
+      // A decision owns at most one draft (draft_id is unique), so the join adds no rows.
       const drafts = await db
-        .select()
+        .select({ decision: managedMailDecisions.threadId, draft: mailDrafts })
         .from(mailDrafts)
-        .where(eq(mailDrafts.userId, userId))
+        .leftJoin(
+          managedMailDecisions,
+          and(
+            eq(managedMailDecisions.draftId, mailDrafts.id),
+            eq(managedMailDecisions.userId, userId),
+          ),
+        )
+        .where(
+          and(
+            eq(mailDrafts.userId, userId),
+            query.threadId ? eq(mailDrafts.threadId, query.threadId) : undefined,
+          ),
+        )
         .orderBy(desc(mailDrafts.updatedAt));
-      return drafts.map((draft) => serializeMailDraft(draft, listedAt));
+      return drafts.map(({ decision, draft }) => ({
+        ...serializeMailDraft(draft, listedAt),
+        ...(decision ? { managedDecision: true as const } : {}),
+      }));
     },
 
     async deleteDraft(userId: string, id: string): Promise<void> {

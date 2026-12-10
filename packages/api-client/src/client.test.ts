@@ -1036,6 +1036,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/pace")
       return json({ pace: { asOf: "2026-07-21", cells: [], period: "week" } });
+    if (url.pathname === "/v1/finances/budget/rollover")
+      return json({ month: url.searchParams.get("month") ?? "2026-06", close: null });
     if (url.pathname === "/v1/finances/health")
       return json({
         health: {
@@ -2659,6 +2661,10 @@ describe("Personal OS API client", () => {
       reviewCount: 1,
     });
     await expect(api.getFinanceBudgetPace("week")).resolves.toMatchObject({ period: "week" });
+    await expect(api.getFinanceBudgetRollover()).resolves.toMatchObject({ month: "2026-06" });
+    await expect(api.getFinanceBudgetRollover("2026-05")).resolves.toMatchObject({
+      month: "2026-05",
+    });
     await expect(api.getFinanceWealthSummary()).resolves.toMatchObject({ netWorth: 1000 });
     await expect(api.getExecutionPolicySettings()).resolves.toEqual({
       reviewBypassEnabled: false,

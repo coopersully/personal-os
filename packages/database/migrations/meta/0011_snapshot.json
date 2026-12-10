@@ -1,5 +1,5 @@
 {
-  "id": "25d3de06-efe7-4772-a4bd-74214be8f5f5",
+  "id": "faf02b72-9f73-4985-8fb0-41dae3d7eb48",
   "prevId": "ae605a99-f8a6-41d1-ab0e-f4f7392b6897",
   "version": "7",
   "dialect": "postgresql",
@@ -5407,6 +5407,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "line_group": {
+          "name": "line_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "category_id": {
           "name": "category_id",
           "type": "uuid",
@@ -5554,7 +5560,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "finance_budget_allocations_line_group_check": {
+          "name": "finance_budget_allocations_line_group_check",
+          "value": "\"finance_budget_allocations\".\"line_group\" IS NULL OR \"finance_budget_allocations\".\"line_group\" IN ('fixed', 'flexible', 'saving')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_budget_baseline_qualifications": {
@@ -32295,38 +32306,6 @@
           "notNull": true,
           "default": 8
         },
-        "morning_minute": {
-          "name": "morning_minute",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 450
-        },
-        "morning_briefing_enabled": {
-          "name": "morning_briefing_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "setup_seen_at": {
-          "name": "setup_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "setup_completed_at": {
-          "name": "setup_completed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agent_order_asked_at": {
-          "name": "agent_order_asked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "user_id": {
           "name": "user_id",
           "type": "uuid",
@@ -32371,10 +32350,6 @@
         "today_dashboard_settings_morning_hour_check": {
           "name": "today_dashboard_settings_morning_hour_check",
           "value": "\"today_dashboard_settings\".\"morning_hour\" between 0 and 23"
-        },
-        "today_dashboard_settings_morning_minute_check": {
-          "name": "today_dashboard_settings_morning_minute_check",
-          "value": "\"today_dashboard_settings\".\"morning_minute\" between 0 and 1439"
         }
       },
       "isRLSEnabled": false

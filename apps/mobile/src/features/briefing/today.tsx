@@ -26,7 +26,15 @@ import {
 } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
-import { openGlancePath, setupRoute, useTodayData, workspaceName } from "./live-data";
+import {
+  distinctChecklist,
+  glanceClock,
+  openGlancePath,
+  setupRoute,
+  stillSyncingLine,
+  useTodayData,
+  workspaceName,
+} from "./live-data";
 import { TodayRitualCard } from "./ritual-card";
 import { AgentOrderQuestion, TodaySetupPanel, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
@@ -45,8 +53,6 @@ const time = (at: string, timeZone: string) =>
   new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone }).format(
     new Date(at),
   );
-/** "6:10", the verdict line's clock style for checked-at times. */
-const clock = (at: string, timeZone: string) => time(at, timeZone).replace(/\s?[AP]M$/, "");
 
 function Section({ title, children }: PropsWithChildren<{ title: string }>) {
   const t = useTheme();
@@ -94,6 +100,7 @@ function Row({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={[title, context].filter(Boolean).join(", ")}
+        {...(reason ? { accessibilityHint: reason } : {})}
         onPress={onPress}
         style={{ flex: 1, minWidth: 0 }}
       >
@@ -126,7 +133,7 @@ function CheckButton({
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
-      accessibilityState={{ checked }}
+      accessibilityState={{ checked, disabled }}
       disabled={disabled}
       onPress={onPress}
       hitSlop={8}
@@ -229,6 +236,7 @@ function DecisionStack({ glance, data }: { glance: TodayGlance; data: Data }) {
   );
 }
 
+/** The Tasks daily checklist, minus any record already shown under Needs you. */
 function Checklist({ items, data }: { items: TodayGlanceChecklistItem[]; data: Data }) {
   const t = useTheme();
   if (!items.length) return null;
@@ -291,24 +299,25 @@ function ComingUp({ glance }: { glance: TodayGlance }) {
   );
 }
 
-function sourceLine(source: TodayGlanceSource, timeZone: string) {
+/** What a source's coverage line says, and the one repair it offers. */
+function sourceStatus(source: TodayGlanceSource, timeZone: string) {
   switch (source.coverage) {
     case "covered":
-      return source.checkedAt ? `Checked ${clock(source.checkedAt, timeZone)}` : "Checked";
+      return {
+        status: source.checkedAt ? `Checked ${glanceClock(source.checkedAt, timeZone)}` : "Checked",
+      };
     case "stale":
-      return source.checkedAt
-        ? `Last checked ${clock(source.checkedAt, timeZone)} · Retry`
-        : "Not checked yet · Retry";
+      return { status: stillSyncingLine(source, timeZone), action: "Retry" };
     case "failed":
-      return "Couldn’t check · Retry";
+      return { status: "Couldn’t check", action: "Retry" };
     case "not_connected":
-      return `Not connected · Add ${workspaceName[source.workspace]}`;
+      return { status: "Not connected", action: `Add ${workspaceName[source.workspace]}` };
     case "no_access":
-      return "No access";
+      return { status: "No access" };
   }
 }
 
-/** Every source says when it was checked; unconnected and failed sources offer their repair. */
+/** Every source says when it was checked; unconnected and lagging sources offer their repair. */
 function Coverage({ glance, data }: { glance: TodayGlance; data: Data }) {
   const t = useTheme();
   if (!glance.sources.length) return null;
@@ -316,31 +325,35 @@ function Coverage({ glance, data }: { glance: TodayGlance; data: Data }) {
     <View accessibilityLabel="Coverage" style={{ gap: 0 }}>
       {glance.sources.map((source) => {
         const name = workspaceName[source.workspace];
-        const repair =
-          source.coverage === "not_connected"
-            ? { label: `Add ${name}`, run: () => router.push(setupRoute[source.workspace]) }
-            : source.coverage === "failed" || source.coverage === "stale"
-              ? { label: `Retry ${name}`, run: () => void data.retrySource(source.workspace) }
-              : null;
+        const { status, action } = sourceStatus(source, glance.timeZone);
+        const line = `${name} · ${[status, action].filter(Boolean).join(" · ")}`;
         const text = (
           <Text key="line" style={{ color: t.secondary, fontSize: 12 }}>
-            {name} · {sourceLine(source, glance.timeZone)}
+            {line}
           </Text>
         );
-        return repair ? (
+        if (!action)
+          return (
+            <View key={source.workspace} style={{ minHeight: 28, justifyContent: "center" }}>
+              {text}
+            </View>
+          );
+        const run =
+          source.coverage === "not_connected"
+            ? () => router.push(setupRoute[source.workspace])
+            : () => void data.retrySource(source.workspace);
+        // VoiceOver reads the full line first; the repair is the hint, not the whole label.
+        return (
           <Pressable
             key={source.workspace}
             accessibilityRole="button"
-            accessibilityLabel={repair.label}
-            onPress={repair.run}
+            accessibilityLabel={`${name}, ${status.replaceAll(" · ", ", ")}`}
+            accessibilityHint={action}
+            onPress={run}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
             {text}
           </Pressable>
-        ) : (
-          <View key={source.workspace} style={{ minHeight: 28, justifyContent: "center" }}>
-            {text}
-          </View>
         );
       })}
     </View>
@@ -379,7 +392,7 @@ export default function TodayHome() {
       </Screen>
     );
   const verdict = glance
-    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone)
+    ? todayGlanceVerdictLine(glance.verdict, glance.timeZone, new Date())
     : data.loadFailed
       ? "Today couldn’t load"
       : "Checking your day…";
@@ -469,7 +482,7 @@ export default function TodayHome() {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={data.retryLoad}
+                onPress={() => void data.retryLoad()}
                 style={{ minHeight: 44, justifyContent: "center" }}
               >
                 <Text style={{ color: t.ink, fontWeight: "600" }}>Try again</Text>
@@ -489,7 +502,7 @@ export default function TodayHome() {
               <DecisionStack glance={glance} data={data} />
               {setupFlow.askOrder && <AgentOrderQuestion onAnswer={setupFlow.answerOrder} />}
               <NeedsYou glance={glance} data={data} />
-              <Checklist items={glance.checklist} data={data} />
+              <Checklist items={distinctChecklist(glance)} data={data} />
               <ComingUp glance={glance} />
               {glance.handledCount > 0 && (
                 <Text style={{ color: t.secondary, fontSize: 13 }}>

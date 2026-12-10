@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import {
   latestRitualResponses,
   type RitualActionInput,
@@ -11,7 +12,7 @@ import {
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, Text, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
@@ -20,16 +21,17 @@ import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
-import { confirm } from "../tasks/ui";
 
 const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
+type Snapshot = { state: RitualState; receivedAt: number };
+const isConflict = (error: unknown) => error instanceof ApiClientError && error.status === 409;
 const ritualName = (occurrence: RitualOccurrence) =>
   occurrence.definition.kind === "night" ? "Evening check-in" : "Morning check-in";
 
 /**
  * The due morning or evening ritual as a resting card. It never covers the screen and never opens
- * itself: the person opens the checklist when ready, and Skip is one ordinary confirmation.
- * Streaks are quiet information only.
+ * itself: the person opens the checklist when ready. Skip is one tap (Dec 8 rituals decision 6)
+ * with no Undo, because the ritual API has no un-skip. Streaks are a quiet number only.
  *
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
@@ -44,11 +46,32 @@ export function TodayRitualCard() {
   const [busy, setBusy] = useState(false);
   const query = useQuery({
     queryKey: ritualKey(owner),
-    queryFn: async () => ({ state: await api.getCurrentRitual(), receivedAt: Date.now() }),
+    queryFn: async (): Promise<Snapshot> => ({
+      state: await api.getCurrentRitual(),
+      receivedAt: Date.now(),
+    }),
     enabled: !!owner,
     refetchInterval: 60_000,
     meta: { scopedReadFeedback: true },
   });
+  // A failed read never hides the card silently: one deduplicated, retryable Sonner error.
+  const feedbackId = `today-ritual-${owner}`;
+  const failed = query.isError;
+  const refetch = useRef(query.refetch);
+  refetch.current = query.refetch;
+  useEffect(() => {
+    if (failed)
+      toast.error("Couldn’t check your check-in", {
+        id: feedbackId,
+        description: "Today will try again shortly.",
+        action: { label: "Retry", onClick: () => void refetch.current() },
+      });
+    else toast.dismiss(feedbackId);
+  }, [failed, feedbackId]);
+  useEffect(() => () => void toast.dismiss(feedbackId), [feedbackId]);
+  // Answers, Done and Skip run one at a time so each write carries the latest revision.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+
   const snapshot = query.data;
   const occurrence = snapshot?.state.current ?? null;
   // Server time plus elapsed local time, so a wrong device clock cannot show or hide the card.
@@ -61,22 +84,46 @@ export function TodayRitualCard() {
   const steps = ritualDefinitionForDate(current.definition, current.scheduledLocalDate).steps;
   const name = ritualName(current);
   const accept = (next: RitualState) =>
-    client.setQueryData(ritualKey(owner), { state: next, receivedAt: Date.now() });
-  const mutation = async () => ({
+    client.setQueryData<Snapshot>(ritualKey(owner), { state: next, receivedAt: Date.now() });
+  /** The occurrence as the cache holds it now, or null once it is settled or replaced. */
+  const latest = () => {
+    const cached = client.getQueryData<Snapshot>(ritualKey(owner))?.state.current;
+    return cached?.id === current.id && cached.status === "pending" ? cached : null;
+  };
+  const reread = async () => accept(await api.getCurrentRitual());
+  const mutation = async (revision: number) => ({
     requestId: randomUUID(),
     deviceId: await ritualDeviceId(),
-    expectedRevision: current.revision,
+    expectedRevision: revision,
     observedAt: new Date().toISOString(),
   });
+  function enqueue<T>(work: () => Promise<T>) {
+    const next = queue.current.then(work, work);
+    queue.current = next.catch(() => {});
+    return next;
+  }
 
+  /** Records Done or Skip at the latest revision; one revision conflict rereads and reapplies. */
   async function act(kind: Extract<RitualActionInput["kind"], "skip" | "complete">) {
     if (busy) return;
     setBusy(true);
     const id = toast.loading(kind === "skip" ? "Skipping check-in…" : "Finishing check-in…");
     try {
-      const result = await api.recordRitualAction(current.id, { ...(await mutation()), kind });
-      accept(result.state);
-      if (result.outcome === "applied") {
+      const outcome = await enqueue(async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const target = latest();
+          if (!target) return "changed";
+          const result = await api.recordRitualAction(target.id, {
+            ...(await mutation(target.revision)),
+            kind,
+          });
+          accept(result.state);
+          if (result.outcome === "applied") return "applied";
+          if (result.outcome !== "conflict") return "changed";
+        }
+        return "changed";
+      });
+      if (outcome === "applied") {
         toast.success(kind === "skip" ? "Check-in skipped" : "Check-in complete", { id });
         setOpen(false);
       } else
@@ -84,29 +131,39 @@ export function TodayRitualCard() {
     } catch (error) {
       toast.error(
         kind === "skip" ? "Couldn’t skip this check-in" : "Couldn’t finish this check-in",
-        {
-          id,
-          description: errorMessage(error),
-        },
+        { id, description: errorMessage(error) },
       );
     } finally {
       setBusy(false);
     }
   }
 
-  /** Answers save silently; only a failure reaches Sonner. */
-  async function answer(step: RitualStep, value: string | boolean) {
-    try {
+  /** Answers save silently in order; a revision conflict rereads once, then only a failure toasts. */
+  function answer(step: RitualStep, value: string | boolean) {
+    const save = async () => {
+      const target = latest();
+      if (!target) return;
       accept(
-        await api.saveRitualResponse(current.id, step.id, {
-          ...(await mutation()),
+        await api.saveRitualResponse(target.id, step.id, {
+          ...(await mutation(target.revision)),
           value,
           submitted: ritualAnswerIsValid(step, value),
         }),
       );
-    } catch (error) {
-      toast.error("Couldn’t save this answer", { description: errorMessage(error) });
-    }
+    };
+    void enqueue(async () => {
+      try {
+        try {
+          await save();
+        } catch (error) {
+          if (!isConflict(error)) throw error;
+          await reread();
+          await save();
+        }
+      } catch (error) {
+        toast.error("Couldn’t save this answer", { description: errorMessage(error) });
+      }
+    });
   }
 
   const answers = latestRitualResponses(current);
@@ -136,17 +193,17 @@ export function TodayRitualCard() {
         </View>
       </View>
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        <CardButton label="Open" primary onPress={() => setOpen(true)} />
+        <CardButton
+          label="Open"
+          accessibilityLabel={`Open ${name.toLowerCase()}`}
+          primary
+          onPress={() => setOpen(true)}
+        />
         <CardButton
           label="Skip"
+          accessibilityLabel={`Skip ${name.toLowerCase()}`}
           disabled={busy}
-          onPress={() =>
-            confirm(
-              `Skip today’s ${name.toLowerCase()}?`,
-              "Today stays the same. You can check in again next time.",
-              () => void act("skip"),
-            )
-          }
+          onPress={() => void act("skip")}
         />
       </View>
       <Modal
@@ -163,7 +220,7 @@ export function TodayRitualCard() {
                 key={step.id}
                 step={step}
                 value={answers[step.id]?.value}
-                save={(value) => void answer(step, value)}
+                save={(value) => answer(step, value)}
               />
             ))}
             <CardButton
@@ -254,11 +311,13 @@ function RitualStepRow({
 
 function CardButton({
   label,
+  accessibilityLabel,
   onPress,
   primary = false,
   disabled = false,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   primary?: boolean;
   disabled?: boolean;
@@ -267,6 +326,8 @@ function CardButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={{

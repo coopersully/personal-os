@@ -414,6 +414,17 @@ presents the banner (permission, Focus, a sleeping or offline phone, the one-hou
 that a TestFlight build routes the tap to Today. Those need the deployment owner's APNs evidence
 and a device smoke at the briefing time.
 
+## Finance setup Mail look
+
+Finance setup's look through Mail for missed accounts is background work: the setup request commits
+a queued `finance_mail_scan_runs` row and returns, and leased scheduler passes read Gmail and
+iCloud a bounded page at a time, committing a resume cursor with each page. The boundary record,
+limits and what could still fail in production (Gmail quota shared with the Mail sync, token
+refresh and revocation, iCloud IMAP throttling, lease expiry on a slow page, senders outside the
+known domains) are in
+[connector reliability](connector-reliability.md#finance-setup-look-through-mail). Only mocked
+providers and local PostgreSQL have exercised it.
+
 ## Finance host instruction delivery
 
 The API owns current Finance workflow instructions; external hosts retain their existing cadence and

@@ -12,10 +12,14 @@
  *
  * The payload is versioned because native widgets cache it and decode it outside the app. Add
  * optional fields within a version; anything that would break an older decoder bumps `version`.
+ * One exception was made before any client decoded version 1: the `no_access` verdict kind and
+ * the required `verdict.uncheckedWorkspace` field were added within it. From now on any new verdict
+ * kind or required field bumps `version`.
  */
 
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { addLocalDays, type LocalDate, localDateAt } from "./time.js";
 
 export const TODAY_GLANCE_VERSION = 1;
 /** Most rows "needs you" shows, across all workspaces. */
@@ -109,21 +113,43 @@ export type TodayGlanceMoney = z.infer<typeof todayGlanceMoneySchema>;
 
 /**
  * - `needs_you`: covered sources found items. `count` is the full total, not the capped list.
- * - `clear`: every connected source is covered and found nothing. Unconnected sources are listed
- *   in `sources` and are not part of the claim.
+ * - `clear`: every connected source is covered and found nothing. Unconnected sources and sources
+ *   the caller cannot read are listed in `sources` and are not part of the claim.
  * - `stale`: some connected source is stale or failed, so nohmi cannot say clear. Show
- *   "Last checked {lastCheckedAt}" instead of a verdict, plus any items already known.
- * - `not_set_up`: no workspace is connected yet.
+ *   "Last checked {lastCheckedAt}" instead of a verdict, or "Couldn't check {uncheckedWorkspace}"
+ *   when that source has no successful check to name, plus any items already known.
+ * - `not_set_up`: no workspace is connected yet, and the caller can read every workspace.
+ * - `no_access`: nothing readable is connected, but the caller's grant hides at least one
+ *   workspace, so nohmi cannot tell whether the person has set anything up.
+ *
+ * `no_access` was added before any client decoded version 1 (no widget, Siri intent or menu bar
+ * shipped with it), so it stays within version 1 as a one-time exception. Any later new kind bumps
+ * `version`.
  */
+export const todayGlanceVerdictKindSchema = z.enum([
+  "needs_you",
+  "clear",
+  "stale",
+  "not_set_up",
+  "no_access",
+]);
+export type TodayGlanceVerdictKind = z.infer<typeof todayGlanceVerdictKindSchema>;
+
 export const todayGlanceVerdictSchema = z.object({
-  kind: z.enum(["needs_you", "clear", "stale", "not_set_up"]),
+  kind: todayGlanceVerdictKindSchema,
   count: z.int().nonnegative(),
   /**
    * The oldest checked-at among connected sources. When stale, the oldest among the stale or
-   * failed sources (falling back to all connected sources when none of those has checked yet),
-   * so "Last checked 6:10" names the data that is actually behind.
+   * failed sources, so "Last checked 6:10" names the data that is actually behind. Null when a
+   * lagging source has never checked successfully: a covered source's time would wrongly read
+   * as if the lagging one had just been checked.
    */
   lastCheckedAt: isoDateTimeSchema.nullable(),
+  /**
+   * When stale with no time to name: the lagging source with no successful check. Added as a
+   * required field within version 1 under the same one-time exception as `no_access`.
+   */
+  uncheckedWorkspace: todayGlanceWorkspaceSchema.nullable(),
 });
 export type TodayGlanceVerdict = z.infer<typeof todayGlanceVerdictSchema>;
 
@@ -181,21 +207,33 @@ export function todayGlanceVerdict(
   const connected = sources.filter(
     (source) => source.coverage !== "not_connected" && source.coverage !== "no_access",
   );
-  if (connected.length === 0) return { kind: "not_set_up", count, lastCheckedAt: null };
+  if (connected.length === 0) {
+    // A scope-limited caller cannot see whether the hidden workspaces are set up.
+    const hidden = sources.some((source) => source.coverage === "no_access");
+    return {
+      kind: hidden ? "no_access" : "not_set_up",
+      count,
+      lastCheckedAt: null,
+      uncheckedWorkspace: null,
+    };
+  }
   const lagging = connected.filter((source) => source.coverage !== "covered");
   if (lagging.length > 0) {
-    // The stale line names the source holding the verdict back, not a covered one whose longer
-    // freshness window (bank data refreshes daily) would show an older, irrelevant time.
+    // The stale line names the source holding the verdict back, never a covered one: a covered
+    // source's time would read as if the lagging one had been checked then.
+    const unchecked = lagging.find((source) => source.checkedAt === null);
     return {
       kind: "stale",
       count,
-      lastCheckedAt: oldestCheckedAt(lagging) ?? oldestCheckedAt(connected),
+      lastCheckedAt: unchecked ? null : oldestCheckedAt(lagging),
+      uncheckedWorkspace: unchecked?.workspace ?? null,
     };
   }
   return {
     kind: count > 0 ? "needs_you" : "clear",
     count,
     lastCheckedAt: oldestCheckedAt(connected),
+    uncheckedWorkspace: null,
   };
 }
 
@@ -208,8 +246,22 @@ function oldestCheckedAt(sources: readonly TodayGlanceSource[]): string | null {
   );
 }
 
-/** The one-line verdict every surface shows or speaks, in the person's time zone. */
-export function todayGlanceVerdictLine(verdict: TodayGlanceVerdict, timeZone: string): string {
+const workspaceNames: Record<TodayGlanceWorkspace, string> = {
+  tasks: "Tasks",
+  calendar: "Calendar",
+  mail: "Mail",
+  finances: "Finances",
+};
+
+/**
+ * The one-line verdict every surface shows or speaks, in the person's time zone. A last-checked
+ * time from an earlier day names the day ("Last checked yesterday 6:10").
+ */
+export function todayGlanceVerdictLine(
+  verdict: TodayGlanceVerdict,
+  timeZone: string,
+  now: Date = new Date(),
+): string {
   switch (verdict.kind) {
     case "needs_you":
       return verdict.count === 1 ? "1 thing needs you" : `${verdict.count} things need you`;
@@ -217,16 +269,34 @@ export function todayGlanceVerdictLine(verdict: TodayGlanceVerdict, timeZone: st
       return "You're clear";
     case "not_set_up":
       return "Set up a workspace to start your briefing";
+    case "no_access":
+      return "nohmi can't see your workspaces from here";
     case "stale": {
-      if (!verdict.lastCheckedAt) return "Not checked yet";
+      if (!verdict.lastCheckedAt) {
+        return verdict.uncheckedWorkspace
+          ? `Couldn't check ${workspaceNames[verdict.uncheckedWorkspace]}`
+          : "Not checked yet";
+      }
+      const checked = new Date(verdict.lastCheckedAt);
       const time = new Intl.DateTimeFormat("en-US", {
         hour: "numeric",
         minute: "2-digit",
         timeZone,
       })
-        .format(new Date(verdict.lastCheckedAt))
+        .format(checked)
         .replace(/\s?[AP]M$/, "");
-      return `Last checked ${time}`;
+      return `Last checked ${dayWords(checked, now, timeZone)}${time}`;
     }
   }
+}
+
+/** "" for today, "yesterday " for the day before, otherwise "Dec 5 ". */
+function dayWords(checked: Date, now: Date, timeZone: string): string {
+  const key = ({ year, month, day }: LocalDate) => `${year}-${month}-${day}`;
+  const checkedDay = key(localDateAt(checked, timeZone));
+  const today = localDateAt(now, timeZone);
+  if (checkedDay === key(today)) return "";
+  if (checkedDay === key(addLocalDays(today, -1))) return "yesterday ";
+  const date = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone });
+  return `${date.format(checked)} `;
 }

@@ -14,7 +14,7 @@ async function login(page: Page, key: "demo-full" | "qa-loaded") {
   // Today opens on the briefing's one-line verdict, read from the shared glance.
   await expect(
     page.locator(".expo-workspace-content").getByRole("heading", {
-      name: /things? needs? you|You're clear|Last checked|Not checked yet|Set up a workspace/,
+      name: /things? needs? you|You're clear|Last checked|Not checked yet|Couldn't check|Set up a workspace|can't see your workspaces/,
     }),
   ).toBeVisible({ timeout: 30_000 });
 }
@@ -44,7 +44,6 @@ test("Expo workstation keeps a chat draft and a deferred decision across indepen
       await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
       await page.getByRole("link", { name: "Messages", exact: true }).first().click();
       await expect(workspace.getByLabel("Reply to your agent")).toHaveValue(draft);
-      await page.getByRole("link", { name: "Today at a Glance", exact: true }).first().click();
       await page.goto("/finances/accounts");
       await workspace.getByRole("link", { name: "Detailed view" }).click();
       await expect(page).toHaveURL(/\/finances\/accounts\?layout=expanded$/);

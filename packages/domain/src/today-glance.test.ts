@@ -83,19 +83,41 @@ describe("orderTodayGlanceItems", () => {
 });
 
 describe("todayGlanceVerdict", () => {
-  it("is not set up when no workspace is connected or readable", () => {
+  it("is not set up only when every workspace is readable and none is connected", () => {
+    expect(
+      todayGlanceVerdict(
+        [source("mail", "not_connected", null), source("finances", "not_connected", null)],
+        0,
+      ),
+    ).toEqual({ count: 0, kind: "not_set_up", lastCheckedAt: null, uncheckedWorkspace: null });
+  });
+
+  it("does not ask a scope-limited caller to set up workspaces it cannot see", () => {
     expect(
       todayGlanceVerdict(
         [source("mail", "not_connected", null), source("finances", "no_access", null)],
         0,
       ),
-    ).toEqual({ count: 0, kind: "not_set_up", lastCheckedAt: null });
+    ).toEqual({ count: 0, kind: "no_access", lastCheckedAt: null, uncheckedWorkspace: null });
+    expect(
+      todayGlanceVerdict(
+        (["tasks", "calendar", "mail", "finances"] as const).map((workspace) =>
+          source(workspace, "no_access", null),
+        ),
+        0,
+      ).kind,
+    ).toBe("no_access");
   });
 
   it("is clear only when every connected source is covered and nothing was found", () => {
     expect(
       todayGlanceVerdict([source("tasks", "covered"), source("mail", "not_connected", null)], 0),
-    ).toEqual({ count: 0, kind: "clear", lastCheckedAt: "2026-12-07T11:10:00.000Z" });
+    ).toEqual({
+      count: 0,
+      kind: "clear",
+      lastCheckedAt: "2026-12-07T11:10:00.000Z",
+      uncheckedWorkspace: null,
+    });
   });
 
   it("needs you with the full uncapped count", () => {
@@ -112,11 +134,34 @@ describe("todayGlanceVerdict", () => {
           [source("tasks", "covered"), source("mail", coverage, "2026-12-07T09:00:00.000Z")],
           0,
         ),
-      ).toEqual({ count: 0, kind: "stale", lastCheckedAt: "2026-12-07T09:00:00.000Z" });
+      ).toEqual({
+        count: 0,
+        kind: "stale",
+        lastCheckedAt: "2026-12-07T09:00:00.000Z",
+        uncheckedWorkspace: null,
+      });
     }
   });
 
-  it("keeps the known count when stale and reports the oldest checked time", () => {
+  it("keeps the known count when stale and reports the oldest lagging checked time", () => {
+    expect(
+      todayGlanceVerdict(
+        [
+          source("tasks", "covered", "2026-12-07T12:00:00.000Z"),
+          source("calendar", "stale", "2026-12-07T05:00:00.000Z"),
+          source("mail", "failed", "2026-12-07T08:00:00.000Z"),
+        ],
+        2,
+      ),
+    ).toEqual({
+      count: 2,
+      kind: "stale",
+      lastCheckedAt: "2026-12-07T05:00:00.000Z",
+      uncheckedWorkspace: null,
+    });
+  });
+
+  it("names a lagging source with no successful check instead of any time", () => {
     expect(
       todayGlanceVerdict(
         [
@@ -126,7 +171,7 @@ describe("todayGlanceVerdict", () => {
         ],
         2,
       ),
-    ).toEqual({ count: 2, kind: "stale", lastCheckedAt: "2026-12-07T05:00:00.000Z" });
+    ).toEqual({ count: 2, kind: "stale", lastCheckedAt: null, uncheckedWorkspace: "mail" });
   });
 
   it("names the lagging source's time when a covered source checked longer ago", () => {
@@ -138,13 +183,19 @@ describe("todayGlanceVerdict", () => {
         ],
         0,
       ),
-    ).toEqual({ count: 0, kind: "stale", lastCheckedAt: "2026-12-07T09:00:00.000Z" });
+    ).toEqual({
+      count: 0,
+      kind: "stale",
+      lastCheckedAt: "2026-12-07T09:00:00.000Z",
+      uncheckedWorkspace: null,
+    });
+    // A covered source's time never stands in for a failed source that has no check.
     expect(
       todayGlanceVerdict(
         [source("finances", "covered", "2026-12-06T23:00:00.000Z"), source("mail", "failed", null)],
         0,
       ),
-    ).toEqual({ count: 0, kind: "stale", lastCheckedAt: "2026-12-06T23:00:00.000Z" });
+    ).toEqual({ count: 0, kind: "stale", lastCheckedAt: null, uncheckedWorkspace: "mail" });
   });
 
   it("leaves unconnected and inaccessible sources out of the claim and the checked time", () => {
@@ -157,42 +208,112 @@ describe("todayGlanceVerdict", () => {
         ],
         0,
       ),
-    ).toEqual({ count: 0, kind: "clear", lastCheckedAt: "2026-12-07T12:00:00.000Z" });
+    ).toEqual({
+      count: 0,
+      kind: "clear",
+      lastCheckedAt: "2026-12-07T12:00:00.000Z",
+      uncheckedWorkspace: null,
+    });
   });
 });
 
 describe("todayGlanceVerdictLine", () => {
   it("pluralizes the needs-you count", () => {
     expect(
-      todayGlanceVerdictLine({ count: 1, kind: "needs_you", lastCheckedAt: null }, "UTC"),
+      todayGlanceVerdictLine(
+        { count: 1, kind: "needs_you", lastCheckedAt: null, uncheckedWorkspace: null },
+        "UTC",
+      ),
     ).toBe("1 thing needs you");
     expect(
-      todayGlanceVerdictLine({ count: 3, kind: "needs_you", lastCheckedAt: null }, "UTC"),
+      todayGlanceVerdictLine(
+        { count: 3, kind: "needs_you", lastCheckedAt: null, uncheckedWorkspace: null },
+        "UTC",
+      ),
     ).toBe("3 things need you");
   });
 
   it("says clear and not set up plainly", () => {
-    expect(todayGlanceVerdictLine({ count: 0, kind: "clear", lastCheckedAt: null }, "UTC")).toBe(
-      "You're clear",
-    );
     expect(
-      todayGlanceVerdictLine({ count: 0, kind: "not_set_up", lastCheckedAt: null }, "UTC"),
+      todayGlanceVerdictLine(
+        { count: 0, kind: "clear", lastCheckedAt: null, uncheckedWorkspace: null },
+        "UTC",
+      ),
+    ).toBe("You're clear");
+    expect(
+      todayGlanceVerdictLine(
+        { count: 0, kind: "not_set_up", lastCheckedAt: null, uncheckedWorkspace: null },
+        "UTC",
+      ),
     ).toBe("Set up a workspace to start your briefing");
   });
 
   it("shows the stale time in the person's time zone without AM or PM", () => {
-    const verdict = { count: 0, kind: "stale", lastCheckedAt: "2026-12-07T11:10:00.000Z" } as const;
-    expect(todayGlanceVerdictLine(verdict, "America/New_York")).toBe("Last checked 6:10");
-    expect(todayGlanceVerdictLine(verdict, "UTC")).toBe("Last checked 11:10");
+    const now = new Date("2026-12-07T22:00:00.000Z");
+    const verdict = {
+      count: 0,
+      kind: "stale",
+      lastCheckedAt: "2026-12-07T11:10:00.000Z",
+      uncheckedWorkspace: null,
+    } as const;
+    expect(todayGlanceVerdictLine(verdict, "America/New_York", now)).toBe("Last checked 6:10");
+    expect(todayGlanceVerdictLine(verdict, "UTC", now)).toBe("Last checked 11:10");
     expect(
-      todayGlanceVerdictLine({ ...verdict, lastCheckedAt: "2026-12-07T21:05:00.000Z" }, "UTC"),
+      todayGlanceVerdictLine({ ...verdict, lastCheckedAt: "2026-12-07T21:05:00.000Z" }, "UTC", now),
     ).toBe("Last checked 9:05");
   });
 
+  it("names the day when the last check was before today in the person's zone", () => {
+    const verdict = {
+      count: 0,
+      kind: "stale",
+      lastCheckedAt: "2026-12-07T11:10:00.000Z",
+      uncheckedWorkspace: null,
+    } as const;
+    // 6:10 Dec 7 in New York; at 00:30 Dec 8 local it was yesterday.
+    expect(
+      todayGlanceVerdictLine(verdict, "America/New_York", new Date("2026-12-08T05:30:00.000Z")),
+    ).toBe("Last checked yesterday 6:10");
+    // At 23:00 Dec 7 local (04:00Z Dec 8) it is still today there, though not in UTC.
+    expect(
+      todayGlanceVerdictLine(verdict, "America/New_York", new Date("2026-12-08T04:00:00.000Z")),
+    ).toBe("Last checked 6:10");
+    expect(
+      todayGlanceVerdictLine(verdict, "America/New_York", new Date("2026-12-10T15:00:00.000Z")),
+    ).toBe("Last checked Dec 7 6:10");
+  });
+
+  it("says which source it couldn't check instead of borrowing another source's time", () => {
+    expect(
+      todayGlanceVerdictLine(
+        { count: 0, kind: "stale", lastCheckedAt: null, uncheckedWorkspace: "mail" },
+        "UTC",
+      ),
+    ).toBe("Couldn't check Mail");
+    expect(
+      todayGlanceVerdictLine(
+        { count: 0, kind: "stale", lastCheckedAt: null, uncheckedWorkspace: "finances" },
+        "UTC",
+      ),
+    ).toBe("Couldn't check Finances");
+  });
+
+  it("tells a scope-limited caller it can't see the workspaces", () => {
+    expect(
+      todayGlanceVerdictLine(
+        { count: 0, kind: "no_access", lastCheckedAt: null, uncheckedWorkspace: null },
+        "UTC",
+      ),
+    ).toBe("nohmi can't see your workspaces from here");
+  });
+
   it("admits when nothing has been checked yet", () => {
-    expect(todayGlanceVerdictLine({ count: 0, kind: "stale", lastCheckedAt: null }, "UTC")).toBe(
-      "Not checked yet",
-    );
+    expect(
+      todayGlanceVerdictLine(
+        { count: 0, kind: "stale", lastCheckedAt: null, uncheckedWorkspace: null },
+        "UTC",
+      ),
+    ).toBe("Not checked yet");
   });
 });
 
@@ -207,7 +328,12 @@ describe("todayGlanceSchema", () => {
     nextEvent: null,
     sources: [source("tasks", "covered")],
     timeZone: "America/New_York",
-    verdict: { count: 0, kind: "clear", lastCheckedAt: "2026-12-07T11:10:00.000Z" },
+    verdict: {
+      count: 0,
+      kind: "clear",
+      lastCheckedAt: "2026-12-07T11:10:00.000Z",
+      uncheckedWorkspace: null,
+    },
     version: TODAY_GLANCE_VERSION,
   };
   const checklistItem = {

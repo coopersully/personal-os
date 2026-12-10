@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { ApiClientError } from "@personal-os/api-client";
 import type {
   RitualOccurrence,
   RitualState,
@@ -24,7 +26,6 @@ const h = vi.hoisted(() => ({
   timezone: "UTC" as string | undefined,
   push: vi.fn(),
   open: vi.fn(),
-  confirm: vi.fn(),
   hero: vi.fn(),
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
@@ -42,7 +43,6 @@ vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-00000
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
-vi.mock("../tasks/ui", () => ({ confirm: h.confirm }));
 vi.mock("../auth/origin", () => ({
   mobileApiOrigin: "https://api.example.test",
   mobileAppOrigin: "https://app.example.test",
@@ -129,7 +129,12 @@ const item = (index: number, overrides: Partial<TodayGlanceItem> = {}): TodayGla
 function glance(overrides: Partial<TodayGlance> = {}): TodayGlance {
   return {
     version: 1,
-    verdict: { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+    verdict: {
+      kind: "clear",
+      count: 0,
+      lastCheckedAt: "2026-12-07T06:10:00Z",
+      uncheckedWorkspace: null,
+    },
     needsYou: [],
     checklist: [],
     nextEvent: null,
@@ -208,6 +213,9 @@ function mount() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  // The verdict names the day relative to now; only Date is faked so waitFor keeps real timers.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
   h.timezone = "UTC";
   h.data = data(glance());
   h.api = {
@@ -220,6 +228,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   for (const client of clients.splice(0)) client.clear();
 });
@@ -233,12 +242,34 @@ it("opens timezone settings before rendering the briefing", () => {
 });
 
 it.each([
-  [{ kind: "needs_you", count: 2, lastCheckedAt: null }, "2 things need you"],
-  [{ kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" }, "You're clear"],
-  [{ kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00Z" }, "Last checked 6:10"],
   [
-    { kind: "not_set_up", count: 0, lastCheckedAt: null },
+    { kind: "needs_you", count: 2, lastCheckedAt: null, uncheckedWorkspace: null },
+    "2 things need you",
+  ],
+  [
+    { kind: "clear", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
+    "You're clear",
+  ],
+  [
+    { kind: "stale", count: 1, lastCheckedAt: "2026-12-07T06:10:00Z", uncheckedWorkspace: null },
+    "Last checked 6:10",
+  ],
+  [
+    { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
     "Set up a workspace to start your briefing",
+  ],
+  [
+    { kind: "no_access", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+    "nohmi can't see your workspaces from here",
+  ],
+  [
+    { kind: "stale", count: 0, lastCheckedAt: null, uncheckedWorkspace: "mail" },
+    "Couldn't check Mail",
+  ],
+  [{ kind: "stale", count: 0, lastCheckedAt: null, uncheckedWorkspace: null }, "Not checked yet"],
+  [
+    { kind: "stale", count: 0, lastCheckedAt: "2026-12-06T06:10:00Z", uncheckedWorkspace: null },
+    "Last checked yesterday 6:10",
   ],
 ] as const)("shows the server verdict %j as one line", (verdict, line) => {
   h.data = data(glance({ verdict }));
@@ -249,7 +280,10 @@ it.each([
 it("shows at most five needs-you rows, each opening its record or completing in place", () => {
   const rows = Array.from({ length: 6 }, (_, index) => item(index + 1));
   h.data = data(
-    glance({ verdict: { kind: "needs_you", count: 8, lastCheckedAt: null }, needsYou: rows }),
+    glance({
+      verdict: { kind: "needs_you", count: 8, lastCheckedAt: null, uncheckedWorkspace: null },
+      needsYou: rows,
+    }),
   );
   mount();
   expect(screen.getAllByRole("button", { name: /^Task \d, Due/ })).toHaveLength(5);
@@ -285,6 +319,11 @@ it("hides agent-only reasons and the decision stack until an agent is connected"
   h.data = data(glance({ needsYou: rows, agentConnected: true }));
   mount();
   expect(screen.getByText(/Reason 1/)).toBeVisible();
+  // VoiceOver hears the agent's reason with the row, not only sighted readers.
+  expect(screen.getByRole("button", { name: "Task 1, Due 1:00 PM" })).toHaveAttribute(
+    "aria-description",
+    "Reason 1",
+  );
   expect(screen.getByRole("heading", { name: "Decide" })).toBeVisible();
   expect(screen.getByText("Clears your morning")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Yes: Dentist" }));
@@ -324,6 +363,52 @@ it("checks daily-checklist items in place without inline result copy", () => {
   expect(screen.queryByText(/completed|reopened|undo/i)).toBeNull();
 });
 
+it("shows a record once: Needs you wins over the daily checklist", () => {
+  const due = item(1);
+  const checklist = [
+    {
+      id: "task:dup",
+      recordId: due.recordId,
+      kind: "task" as const,
+      title: "Task 1",
+      done: false,
+      path: due.path,
+    },
+    {
+      id: "task:c",
+      recordId: "c",
+      kind: "task" as const,
+      title: "Stretch",
+      done: false,
+      path: "/tasks?task=c",
+    },
+  ];
+  h.data = data(
+    glance({
+      verdict: { kind: "needs_you", count: 1, lastCheckedAt: null, uncheckedWorkspace: null },
+      needsYou: [due],
+      checklist,
+    }),
+  );
+  mount();
+  expect(screen.getAllByRole("checkbox", { name: "Complete Task 1" })).toHaveLength(1);
+  const list = screen.getByRole("heading", { name: "Daily checklist" })
+    .parentElement as HTMLElement;
+  expect(within(list).queryByText("Task 1")).toBeNull();
+  expect(within(list).getByText("Stretch")).toBeVisible();
+  // A checklist made only of Needs you records is not shown at all.
+  cleanup();
+  h.data = data(glance({ needsYou: [due], checklist: [checklist[0] as (typeof checklist)[0]] }));
+  mount();
+  expect(screen.queryByRole("heading", { name: "Daily checklist" })).toBeNull();
+});
+
+it("disables the check while a write is pending, matching the Tasks row", () => {
+  h.data = { ...data(glance({ needsYou: [item(1)] })), pending: true };
+  mount();
+  expect(screen.getByRole("checkbox", { name: "Complete Task 1" })).toBeDisabled();
+});
+
 it("shows only the next event with its leave-by time and links to Calendar", () => {
   const event = {
     recordId: "event",
@@ -348,14 +433,20 @@ it("shows only the next event with its leave-by time and links to Calendar", () 
   expect(screen.queryByText(/Handled for you/)).toBeNull();
 });
 
-it("shows honest coverage with one-tap setup and retry for unconnected or failed sources", () => {
+it("shows honest coverage with one-tap setup and retry for unconnected or lagging sources", () => {
   h.data = data(
     glance({
-      verdict: { kind: "stale", count: 0, lastCheckedAt: "2026-12-07T06:10:00Z" },
+      verdict: {
+        kind: "stale",
+        count: 0,
+        lastCheckedAt: "2026-12-07T06:10:00Z",
+        uncheckedWorkspace: null,
+      },
       sources: [
         { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" },
         { workspace: "mail", coverage: "not_connected", checkedAt: null },
         { workspace: "finances", coverage: "failed", checkedAt: "2026-12-07T05:00:00Z" },
+        { workspace: "calendar", coverage: "stale", checkedAt: "2026-12-07T06:10:00Z" },
       ],
     }),
   );
@@ -364,11 +455,25 @@ it("shows honest coverage with one-tap setup and retry for unconnected or failed
   expect(within(coverage).getByText("Tasks · Checked 6:10")).toBeVisible();
   expect(within(coverage).getByText("Mail · Not connected · Add Mail")).toBeVisible();
   expect(within(coverage).getByText("Finances · Couldn’t check · Retry")).toBeVisible();
+  // A stale source is still syncing: no failure or reconnect wording.
+  expect(
+    within(coverage).getByText("Calendar · Still syncing · last checked 6:10 · Retry"),
+  ).toBeVisible();
+  expect(screen.queryByText(/reconnect/i)).toBeNull();
   expect(screen.queryByText("You're clear")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Add Mail" }));
+  // The label carries the whole line; the repair is the hint.
+  const add = screen.getByRole("button", { name: "Mail, Not connected" });
+  expect(add).toHaveAttribute("aria-description", "Add Mail");
+  fireEvent.click(add);
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
-  fireEvent.click(screen.getByRole("button", { name: "Retry Finances" }));
+  const retry = screen.getByRole("button", { name: "Finances, Couldn’t check" });
+  expect(retry).toHaveAttribute("aria-description", "Retry");
+  fireEvent.click(retry);
   expect(h.data.retrySource).toHaveBeenCalledWith("finances");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Calendar, Still syncing, last checked 6:10" }),
+  );
+  expect(h.data.retrySource).toHaveBeenLastCalledWith("calendar");
 });
 
 it("pulls to refresh through the glance and keeps an initial failure bounded and honest", () => {
@@ -386,13 +491,17 @@ it("pulls to refresh through the glance and keeps an initial failure bounded and
   expect(h.hero).toHaveBeenLastCalledWith(false);
 });
 
-it("rests a due ritual as a card that never covers Today, opens on request and skips after one confirmation", async () => {
+it("rests a due ritual as a card that never covers Today, opens on request and skips in one tap", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   h.data = data(
-    glance({ verdict: { kind: "needs_you", count: 1, lastCheckedAt: null }, needsYou: [item(1)] }),
+    glance({
+      verdict: { kind: "needs_you", count: 1, lastCheckedAt: null, uncheckedWorkspace: null },
+      needsYou: [item(1)],
+    }),
   );
   mount();
   const card = await screen.findByRole("group", { name: "Morning check-in" });
+  // The streak is a quiet number: no warnings and no week strip.
   expect(within(card).getByText("2 steps · 4-day streak")).toBeVisible();
   // The briefing stays on screen and nothing opens by itself.
   expect(screen.getByRole("heading", { name: "1 thing needs you" })).toBeVisible();
@@ -400,7 +509,7 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
-  fireEvent.click(within(card).getByRole("button", { name: "Open" }));
+  fireEvent.click(within(card).getByRole("button", { name: "Open morning check-in" }));
   const sheet = screen.getByRole("dialog");
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
   await waitFor(() =>
@@ -414,11 +523,8 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   fireEvent.click(within(sheet).getByRole("button", { name: "Close Morning check-in" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 
-  fireEvent.click(within(card).getByRole("button", { name: "Skip" }));
-  expect(h.confirm).toHaveBeenCalledOnce();
-  expect(h.api.recordRitualAction).not.toHaveBeenCalled();
-  const accept = h.confirm.mock.calls[0]?.[2] as () => void;
-  act(() => accept());
+  // Skip is one tap: no confirmation, one Sonner result, and no Undo (the API has no un-skip).
+  fireEvent.click(within(card).getByRole("button", { name: "Skip morning check-in" }));
   await waitFor(() =>
     expect(h.api.recordRitualAction).toHaveBeenCalledWith(
       "occurrence",
@@ -426,10 +532,91 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
     ),
   );
   expect(h.api.recordRitualAction).toHaveBeenCalledOnce();
+  expect(h.toast.loading).toHaveBeenCalledWith("Skipping check-in…");
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Check-in skipped", { id: "toast-1" }),
   );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   await waitFor(() => expect(screen.queryByRole("group", { name: "Morning check-in" })).toBeNull());
+});
+
+it("saves ritual answers one at a time at the latest revision and reapplies once after a conflict", async () => {
+  const at = (revision: number, responses: RitualOccurrence["responses"] = []) =>
+    ritual({ ...occurrence, revision, responses });
+  h.api.getCurrentRitual.mockResolvedValue(at(2));
+  let release: (() => void) | undefined;
+  h.api.saveRitualResponse
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(at(3));
+        }),
+    )
+    .mockRejectedValueOnce(
+      new ApiClientError({ code: "conflict", message: "This ritual changed.", status: 409 }),
+    )
+    .mockResolvedValueOnce(at(6));
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning check-in" }));
+  const sheet = screen.getByRole("dialog");
+  fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
+  fireEvent.click(within(sheet).getByRole("checkbox", { name: "Pick one thing" }));
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledOnce());
+  // Another device moved the occurrence on before the second answer reached the server.
+  h.api.getCurrentRitual.mockResolvedValue(at(5));
+  await act(async () => release?.());
+  await waitFor(() => expect(h.api.saveRitualResponse).toHaveBeenCalledTimes(3));
+  const revisions = h.api.saveRitualResponse.mock.calls.map(
+    (call) => (call[2] as { expectedRevision: number }).expectedRevision,
+  );
+  expect(revisions).toEqual([2, 3, 5]);
+  expect(h.api.saveRitualResponse.mock.calls[2]?.[1]).toBe("plan");
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("reapplies Done once at the reread revision after a conflict", async () => {
+  const answered = {
+    ...occurrence,
+    responses: occurrence.definition.steps.map((step, index) => ({
+      id: `r${index}`,
+      requestId: "00000000-0000-4000-8000-0000000000ab",
+      stepId: step.id,
+      value: true,
+      submitted: true,
+      observedAt: "2026-12-07T08:00:00Z",
+      recordedAt: "2026-12-07T08:00:00Z",
+    })),
+  } satisfies RitualOccurrence;
+  h.api.getCurrentRitual.mockResolvedValue(ritual(answered));
+  h.api.recordRitualAction
+    .mockResolvedValueOnce({ outcome: "conflict", state: ritual({ ...answered, revision: 4 }) })
+    .mockResolvedValueOnce({
+      outcome: "applied",
+      state: ritual({ ...answered, revision: 5, status: "completed" }),
+    });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Check-in complete", { id: "toast-1" }),
+  );
+  const revisions = h.api.recordRitualAction.mock.calls.map(
+    (call) => (call[1] as { expectedRevision: number }).expectedRevision,
+  );
+  expect(revisions).toEqual([2, 4]);
+});
+
+it("raises one Sonner error when the ritual cannot be read", async () => {
+  h.api.getCurrentRitual.mockRejectedValue(new Error("offline"));
+  mount();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t check your check-in",
+      expect.objectContaining({ id: "today-ritual-owner", action: expect.any(Object) }),
+    ),
+  );
+  expect(h.toast.error).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/check-in/)).toBeNull();
 });
 
 it("shows no ritual card when nothing is due", async () => {

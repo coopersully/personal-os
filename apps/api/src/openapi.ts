@@ -10,6 +10,7 @@ import {
   createManagedMailListSchema,
   executeFinanceReviewBatchInputSchema,
   financeAttentionSnapshotSchema,
+  financeBudgetRolloverResponseSchema,
   financeBudgetStartPolicySchema,
   financeBudgetStartPreviewSchema,
   financeConversationAgentCardInputSchema,
@@ -17,6 +18,7 @@ import {
   financeConversationMessageSchema,
   financeDecisionDeclineSchema,
   financeEvidenceRefreshSchema,
+  financeGlanceResponseSchema,
   financeMaintenanceInputSchema,
   financeMaintenancePayloadSchema,
   financeOpeningPositionSchema,
@@ -252,6 +254,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         SpecialistPrompt: z.toJSONSchema(specialistPromptSchema, { io: "input" }),
         SpecialistResult: z.toJSONSchema(specialistResultSchema, { io: "input" }),
         FinanceAttention: z.toJSONSchema(financeAttentionSnapshotSchema, { io: "input" }),
+        FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceBudgetStart: z.toJSONSchema(financeBudgetStartPolicySchema.nullable(), {
           io: "input",
         }),
@@ -263,6 +266,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           io: "input",
         }),
         FinanceOpeningPosition: z.toJSONSchema(financeOpeningPositionSchema, { io: "input" }),
+        FinanceBudgetRollover: z.toJSONSchema(financeBudgetRolloverResponseSchema, {
+          io: "input",
+        }),
         ConfirmFinanceOpeningStatement: z.toJSONSchema(confirmFinanceOpeningStatementInputSchema, {
           io: "input",
         }),
@@ -523,6 +529,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           ["finances:read"],
         ),
       },
+      "/v1/finances/glance": {
+        get: workspaceOperation(
+          "One Finances verdict for widgets and Siri, served with Cache-Control: no-store: okay, heads up, can't tell or not set up, with one plain reason and no account numbers or charge list. Each read also records the verdict, storing the previous state when it changes",
+          "FinanceGlance",
+          ["finances:read"],
+        ),
+      },
       "/v1/finances/budget-start": {
         get: workspaceOperation("Approved first maintained month or null", "FinanceBudgetStart", [
           "finances:read",
@@ -564,6 +577,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           200,
           true,
         ),
+      },
+      "/v1/finances/budget/rollover": {
+        get: {
+          ...workspaceOperation(
+            "A closed month by the owner's rollover settings: each line's carry, overrun coverage in give-way order, uncovered overrun (never borrowed from next month), the leftover destination and what carried into this month",
+            "FinanceBudgetRollover",
+            ["finances:read"],
+          ),
+          parameters: [queryParameter("month", { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" })],
+        },
       },
       "/v1/finances/opening-position": {
         get: {
@@ -2173,7 +2196,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Source-aware Mail setup context" } } },
       },
       "/v1/mail/drafts": {
-        get: { security, responses: { 200: { description: "Owned Mail drafts and send state" } } },
+        get: {
+          security,
+          parameters: [queryParameter("threadId", { format: "uuid", type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Owned Mail drafts and send state; threadId lists only that conversation's drafts. A draft a managed Mail decision owns carries managedDecision: true and is edited from that decision.",
+            },
+          },
+        },
         post: {
           security,
           responses: {
@@ -2230,6 +2262,18 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           security,
           responses: {
             200: { description: "Plain-rule inbox counts: need a reply, waiting, filed today" },
+          },
+        },
+      },
+      "/v1/mail/glance": {
+        get: {
+          security,
+          parameters: [queryParameter("accountIds", { type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Versioned widget and voice glance: who needs a reply, who you are waiting on, the next new sender and handled today",
+            },
           },
         },
       },

@@ -472,6 +472,7 @@ export const personalOsToolCatalog = {
   update_mail: write("mail", ["mail:write"], { openWorld: true }),
   bulk_update_mail: write("mail", ["mail:write"], { openWorld: true }),
   get_mail_rule_summary: read("mail", ["mail:read"]),
+  get_mail_glance: read("mail", ["mail:read"]),
   get_mail_recap: read("mail", ["mail:read"]),
   undo_mail_recap_item: write("mail", ["mail:write"], { openWorld: true }),
   get_mail_learning: read("mail", ["mail:read"]),

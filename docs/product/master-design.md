@@ -63,6 +63,9 @@ cleanup, and one or more external agent hosts. The current implementation may be
 but product, storage, authorization, retrieval, notification, and audit contracts must always be
 designed and tested for many mutually isolated users. Shared household or delegated access requires
 an explicit future sharing and consent model; it must never arise from weak tenant boundaries.
+The first such model is approved but not built: a person may invite friends into one Tasks
+Project, which stays in its owner's tenant and grants members access only to that Project, with
+social actions kept human-only ([friends and shared projects](../specs/friends-and-shared-projects.md)).
 
 | Job | Success outcome |
 | --- | --- |

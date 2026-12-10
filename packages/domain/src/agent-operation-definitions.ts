@@ -2149,6 +2149,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  get_mail_glance: {
+    readOnly: true,
+    legacyScopes: ["mail:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "mail",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   get_mail_recap: {
     readOnly: true,
     legacyScopes: ["mail:read"],

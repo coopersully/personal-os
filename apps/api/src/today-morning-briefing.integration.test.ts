@@ -136,6 +136,7 @@ describe.sequential("daily morning briefing notification", () => {
       config,
       transport,
       now: () => clock,
+      log: (entry) => logs.push(entry),
       todayBriefingBody: realPath
         ? createTodayBriefingBody(glanceService ?? realGlance())
         : async () => briefingRead(morningBriefingBody(await briefing())),
@@ -649,6 +650,67 @@ describe.sequential("daily morning briefing notification", () => {
     expect(transport).toHaveBeenCalledTimes(1);
     expect(transport.mock.calls[0]?.[0].payload.aps.alert.body).toContain("couldn't check");
     expect(await deliveries()).toEqual([{ state: "accepted", outcome: "accepted" }]);
+    const timedOut = logs.filter((entry) => entry.event === "today_briefing_read_timed_out");
+    expect(timedOut).toEqual([
+      expect.objectContaining({
+        durationMs: expect.any(Number),
+        path: "/internal/native-push/today-briefing",
+        requestId: expect.stringMatching(/^morning-briefing-[0-9a-f-]{36}$/),
+        status: 504,
+      }),
+    ]);
+    expect(timedOut[0]?.requestId).not.toContain(principal.userId);
+  });
+
+  it("logs a set-up check that timed out and sends nothing", async () => {
+    realPath = true;
+    readTimeoutMs = 20;
+    await owner();
+    const real = realGlance();
+    glanceService = { ...real, workspaceSetUp: () => new Promise<never>(() => {}) };
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "setup_unknown" }]);
+    expect(logs.filter((entry) => entry.event === "today_briefing_read_timed_out")).toHaveLength(1);
+  });
+
+  it("fails after three lease expiries and treats a missing lease as expired", async () => {
+    await owner();
+    // Every read outlives the 60-second submission lease.
+    briefing = async () => {
+      clock = new Date(clock.getTime() + 61_000);
+      return glance({
+        kind: "clear",
+        count: 0,
+        lastCheckedAt: morning.toISOString(),
+        uncheckedWorkspace: null,
+      });
+    };
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await tick();
+      expect(await deliveries()).toEqual([
+        { state: attempt < 3 ? "pending" : "failed", outcome: "lease_expired" },
+      ]);
+      clock = new Date(clock.getTime() + 60_000);
+    }
+    expect(transport).not.toHaveBeenCalled();
+
+    // A claim whose lease is missing is never treated as live.
+    await database.db.delete(users);
+    clock = morning;
+    await owner();
+    briefing = async () => {
+      await database.db.update(nativePushDeliveries).set({ leaseUntil: null });
+      return glance({
+        kind: "clear",
+        count: 0,
+        lastCheckedAt: morning.toISOString(),
+        uncheckedWorkspace: null,
+      });
+    };
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "lease_expired" }]);
   });
 
   it("never sends once its claim was called uncertain while Today was being read", async () => {

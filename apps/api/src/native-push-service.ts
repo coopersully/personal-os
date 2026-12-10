@@ -34,7 +34,7 @@ import type {
 } from "./native-push-transport.js";
 import { decryptJson, encryptJson, hashToken } from "./security.js";
 import type { TodayBriefingRead } from "./today-morning-briefing.js";
-import type { Principal } from "./types.js";
+import type { Principal, RequestLog } from "./types.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Store = Pick<Database, "insert" | "select" | "execute">;
@@ -198,7 +198,10 @@ export function createNativePushService(options: {
     userId: string,
     timeZone: string,
     signal?: AbortSignal,
+    requestId?: string,
   ) => Promise<TodayBriefingRead>;
+  /** Records a briefing read that ran out of time. */
+  log?: ((entry: RequestLog) => void) | undefined;
   /** Overrides MORNING_BRIEFING_READ_TIMEOUT_MS; tests shorten it. */
   todayBriefingReadTimeoutMs?: number;
   /** Overrides MORNING_BRIEFING_QUIET_HOURS; tests exercise both values. */
@@ -232,15 +235,37 @@ export function createNativePushService(options: {
       .from(users)
       .where(eq(users.id, userId));
     if (!owner || !options.todayBriefingBody) return { status: "not_set_up" };
+    // Never derived from the user id; the source-failure logs for this read share it.
+    const requestId = `morning-briefing-${randomUUID()}`;
+    const signal = AbortSignal.timeout(
+      options.todayBriefingReadTimeoutMs ?? MORNING_BRIEFING_READ_TIMEOUT_MS,
+    );
+    const started = Date.now();
+    let read: TodayBriefingRead;
+    let failure: unknown = null;
     try {
-      return await options.todayBriefingBody(
-        userId,
-        owner.zone,
-        AbortSignal.timeout(options.todayBriefingReadTimeoutMs ?? MORNING_BRIEFING_READ_TIMEOUT_MS),
-      );
-    } catch {
-      return { status: "ready", body: COULD_NOT_CHECK };
+      read = await options.todayBriefingBody(userId, owner.zone, signal, requestId);
+    } catch (error) {
+      failure = error;
+      read = { status: "ready", body: COULD_NOT_CHECK };
     }
+    // A timed-out set-up check (setup_unknown) or glance ("couldn't check") is logged once.
+    if (signal.aborted && (failure !== null || read.status === "setup_unknown"))
+      options.log?.({
+        durationMs: Date.now() - started,
+        errorName:
+          failure instanceof Error
+            ? failure.name
+            : signal.reason instanceof Error
+              ? signal.reason.name
+              : "TimeoutError",
+        event: "today_briefing_read_timed_out",
+        method: "SCHEDULER",
+        path: "/internal/native-push/today-briefing",
+        requestId,
+        status: 504,
+      });
+    return read;
   }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
     if (isToday(event.sourceType)) {
@@ -637,10 +662,11 @@ export function createNativePushService(options: {
               ),
             )
             .for("update", { of: [nativePushDevices] });
-          // Lock order: session, device, then this delivery. Send only under a live claim: the
-          // row must still be submitting with its lease unexpired. A pass that found the lease
-          // stale has already called it uncertain, and this one must not send; with the row
-          // locked, a later stale-lease sweep waits for this outcome instead of overwriting it.
+          // Lock order: session, device, then this delivery. The claim is live only if, when this
+          // row is locked, it is still submitting and its lease has not run out: a pass that found
+          // the lease stale has already called it uncertain, and this one must not send. From
+          // then on the lock keeps the outcome exclusive; a stale-lease sweep waits for it
+          // instead of overwriting it.
           const [held] = await tx
             .select({ leaseUntil: nativePushDeliveries.leaseUntil })
             .from(nativePushDeliveries)

@@ -50,7 +50,7 @@ function bounded<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
 
 /**
  * The morning briefing, read as the account owner would see Today. Each read gets its own request
- * id; the user id never goes into it. `signal` bounds both reads so the caller's submission lease
+ * id (the caller's, so its own logs match); the user id never goes into it. `signal` bounds both reads so the caller's submission lease
  * cannot run out while it waits, and is passed into them so no new source read starts after it.
  */
 export function createTodayBriefingBody(service: TodayGlanceService) {
@@ -58,6 +58,7 @@ export function createTodayBriefingBody(service: TodayGlanceService) {
     userId: string,
     timeZone: string,
     signal?: AbortSignal,
+    requestId: string = `morning-briefing-${randomUUID()}`,
   ): Promise<TodayBriefingRead> => {
     let setUp: boolean;
     try {
@@ -81,7 +82,7 @@ export function createTodayBriefingBody(service: TodayGlanceService) {
           userId,
         },
         timeZone,
-        `morning-briefing-${randomUUID()}`,
+        requestId,
         "morning_briefing",
         signal,
       ),

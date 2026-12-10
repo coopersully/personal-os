@@ -970,6 +970,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     config: pushConfig,
     transport: createApnsTransport(pushConfig),
     ...(dependencies.now ? { now: dependencies.now } : {}),
+    log: dependencies.log,
     // The briefing reads the glance as the account owner would see it on Today.
     todayBriefingBody: createTodayBriefingBody(todayGlance),
   });

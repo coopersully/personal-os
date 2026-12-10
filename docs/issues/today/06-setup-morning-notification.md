@@ -93,11 +93,17 @@ through `0183_finance_glance`):
 ## What could still fail in production
 
 - **Pool pressure from abandoned reads.** The deadline stops waiting and stops new source reads,
-  but the workspace services take no abort signal. A query already in flight keeps its PostgreSQL
-  pool connection until it finishes, and a slow provider-backed read (Mail setup context, Finance
-  glance) keeps running. Many slow briefings at one morning minute could hold connections that
-  requests need. The dispatch pass claims at most 25 deliveries and reads Today once per event, so
-  the bound is about 25 abandoned reads per pass.
+  including the next Tasks and Reminders page, but the workspace services take no abort signal. A
+  query already in flight keeps its PostgreSQL pool connection until it finishes, and a slow
+  provider-backed read (Mail setup context, Finance glance) keeps running. One abandoned glance is
+  several concurrent queries (Tasks, Reminders, Calendar, Mail, Finances and the agent directory),
+  so a pass that claims 25 briefings can hold a multiple of 25 connections, not 25. Abandoned reads
+  are not awaited, so they can still be running when the next pass starts and add to its reads.
+- **Delayed Finance and Mail pushes.** Deliveries in a pass are submitted one at a time, and each
+  new briefing event's Today read can take up to the 20-second deadline. Finance and Mail
+  deliveries behind them in the same pass can wait up to about 25 × 20 seconds (about 8 minutes)
+  in the worst case. A timed-out read is logged as `today_briefing_read_timed_out` with its request
+  id and duration.
 - **Real APNs.** Tests use a stub transport; acceptance by APNs is not proof that a banner
   appeared.
 

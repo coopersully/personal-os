@@ -77,9 +77,13 @@ export type TodayGlanceRange = { from: string; to: string };
 export type TodayGlanceServiceOptions = {
   now: () => Date;
   /** Open tasks due before the end of today or reserved today (the Tasks "today" view). */
-  listTasks: (userId: string) => Promise<TodayGlanceCommitment[]>;
-  /** Open reminders due before `dueBefore`. */
-  listReminders: (userId: string, dueBefore: string) => Promise<TodayGlanceCommitment[]>;
+  listTasks: (userId: string, signal?: AbortSignal) => Promise<TodayGlanceCommitment[]>;
+  /** Open reminders due before `dueBefore`. Paged; no page starts once `signal` aborts. */
+  listReminders: (
+    userId: string,
+    dueBefore: string,
+    signal?: AbortSignal,
+  ) => Promise<TodayGlanceCommitment[]>;
   listCalendars: (userId: string) => Promise<Calendar[]>;
   listEvents: (userId: string, range: TodayGlanceRange) => Promise<CalendarEvent[]>;
   /** Mail-enabled provider accounts, with the health and last sync Mail reports for each. */
@@ -185,7 +189,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     const skip = <T>(): Promise<SourceRead<T> | null> => Promise.resolve(null);
     const [tasks, calendar, mail, finances, agent] = await Promise.all([
       readable("tasks")
-        ? read("tasks", () => readTasks(userId, today.to))
+        ? read("tasks", () => readTasks(userId, today.to, signal))
         : skip<TodayGlanceCommitment[]>(),
       readable("calendar")
         ? read("calendar", () => readCalendar(userId, today))
@@ -300,10 +304,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     });
   }
 
-  async function readTasks(userId: string, endOfToday: string) {
+  async function readTasks(userId: string, endOfToday: string, signal?: AbortSignal) {
     const [tasks, reminders] = await Promise.all([
-      options.listTasks(userId),
-      options.listReminders(userId, endOfToday),
+      options.listTasks(userId, signal),
+      options.listReminders(userId, endOfToday, signal),
     ]);
     return [...tasks, ...reminders];
   }
@@ -378,11 +382,14 @@ const maximumPagesPerSource = 20;
  */
 export async function collectPages<T>(
   page: (cursor: string | null) => Promise<{ items: T[]; nextCursor: string | null }>,
+  /** Once aborted, no further page query starts. */
+  signal?: AbortSignal,
 ): Promise<T[]> {
   const items: T[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
   for (let index = 0; index < maximumPagesPerSource; index += 1) {
+    signal?.throwIfAborted();
     const result = await page(cursor);
     items.push(...result.items);
     if (result.nextCursor === null) return items;

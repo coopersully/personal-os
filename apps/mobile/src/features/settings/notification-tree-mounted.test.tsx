@@ -166,7 +166,13 @@ it("places device controls first and links compact summaries to dedicated native
   ).toBeTruthy();
   expect(global).toHaveTextContent("On · Quiet Hours");
   // The morning briefing setting sits in the device notifications tree.
-  expect(screen.getByRole("region", { name: "Morning briefing setting" })).toBeInTheDocument();
+  const briefing = screen.getByRole("region", { name: "Morning briefing setting" });
+  // After the device controls, before the policy summaries.
+  expect(
+    screen.getByText("iPhone device notifications").compareDocumentPosition(briefing) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(briefing.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole("button", { name: /Finances Policy/ })).toHaveTextContent(
     "Uses Global Policy",
   );

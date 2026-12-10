@@ -840,6 +840,20 @@ describe("providerCoverage", () => {
 });
 
 describe("collectPages", () => {
+  it("starts no page query after the signal aborts", async () => {
+    const controller = new AbortController();
+    const page = vi.fn(async (cursor: string | null) => {
+      // The deadline passes while the first page is read.
+      controller.abort();
+      return { items: [cursor], nextCursor: "next" };
+    });
+    await expect(collectPages(page, controller.signal)).rejects.toThrow();
+    expect(page).toHaveBeenCalledTimes(1);
+    const never = vi.fn(async () => ({ items: [], nextCursor: null }));
+    await expect(collectPages(never, AbortSignal.abort())).rejects.toThrow();
+    expect(never).not.toHaveBeenCalled();
+  });
+
   it("follows cursors and rejects a repeated cursor or a runaway list", async () => {
     const pages = [
       { items: [1, 2], nextCursor: "a" },

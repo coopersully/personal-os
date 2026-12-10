@@ -221,3 +221,49 @@ it("keeps what was typed while the open message saved before a reply link replac
   expect(error).not.toHaveBeenCalled();
   expect(screen.queryByText(/Couldn’t/)).toBeNull();
 });
+
+it("keeps the composer open with one Sonner error when typing keeps changing it while closing", async () => {
+  const error = vi.spyOn(toast, "error");
+  vi.spyOn(api, "listMailDrafts").mockResolvedValue([]);
+  let typed = 0;
+  // Every save sees another edit land while it runs.
+  const typeMore = () => {
+    typed += 1;
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: `Still typing ${typed}` },
+    });
+  };
+  const saved = (input: Record<string, unknown>, id: string) =>
+    ({
+      ...input,
+      createdAt: thread.receivedAt,
+      id,
+      reconciliationState: "none",
+      sendClaimedAt: null,
+      sendStatus: "draft",
+      sentAt: null,
+      updatedAt: thread.receivedAt,
+    }) as never;
+  vi.spyOn(api, "createMailDraft").mockImplementation(async (input) => {
+    typeMore();
+    return saved(input, "66666666-6666-4666-8666-666666666666");
+  });
+  const update = vi.spyOn(api, "updateMailDraft").mockImplementation(async (id, input) => {
+    typeMore();
+    return saved(input, id);
+  });
+  mount(`/mail?thread=${thread.id}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Compose a message" }));
+  fireEvent.change(await screen.findByLabelText("Message"), { target: { value: "Started" } });
+  fireEvent.keyDown(screen.getByLabelText("Message"), { key: "Escape" });
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(
+      "You’re still editing the open draft, so it’s still open. Try again.",
+    ),
+  );
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledTimes(2);
+  // The composer and the latest text stay; no inline copy repeats the error.
+  expect(screen.getByLabelText("Message")).toHaveValue("Still typing 3");
+  expect(screen.queryByText(/still editing/)).toBeNull();
+});

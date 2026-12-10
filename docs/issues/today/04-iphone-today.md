@@ -57,15 +57,15 @@ streak. There is no faithful inverse, so Skip shows one Sonner result without Un
 
 ## Verification
 
-- apps/mobile vitest: 174 files, 2794 tests pass after merging #505 at 246c6d69, including the briefing,
-  Tasks and app-route tests.
+- apps/mobile vitest: 176 files, 2816 tests pass after merging #505 at 4b538ebd (which brings in
+  main with the Mail widgets stack), including the briefing, Tasks and app-route tests.
 - `tsc` for apps/mobile, biome and the icon contract pass.
 - Expo Playwright (`PERSONAL_OS_E2E_RENDERER=expo`, Docker): `installed-task-journey` passes on
-  desktop and mobile Chromium. In `expo-workstation`, the Today login step and the Calendar test
-  pass. The remaining failures also fail on origin/main at 0d99970e: Mail decisions ("More
-  decision actions" not found) and Mail reply (the Reply button still shows after "Conversation
-  actions"), on desktop and mobile. One Finances detailed-view failure ("Loading finances", no
-  balance column header) passed on rerun and on main, so it was a slow load, not this branch.
+  desktop and mobile Chromium. In `expo-workstation`, the Today login step passes on both, and the
+  desktop Mail reply and Calendar tests pass. The remaining failures fail identically on
+  origin/main at 7bc4c6ac: Mail decisions ("More decision actions" not found) on desktop and
+  mobile, and the mobile Mail reply (the draft save request never arrives). 515 does not change
+  those screens.
 - Not run: the simulator, a device and TestFlight.
 
 ## Follow-ups

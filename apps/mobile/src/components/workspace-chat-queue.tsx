@@ -19,10 +19,10 @@ export function WorkspaceChatQueue({
     >
       {needsSetup
         ? "Message saved. "
-        : `Queued for ${workspace} · Next upkeep, or sooner if your agent is available.`}
+        : `Queued for ${workspace} · Your agent answers at its next check, or sooner if it’s available.`}
       {needsSetup && (
         <Text accessibilityRole="link" style={{ color: theme.information }} onPress={onSetup}>
-          Set up inbox upkeep
+          Add an agent
         </Text>
       )}
     </Text>

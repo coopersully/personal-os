@@ -217,7 +217,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | `/calendar` | Expo for every valid destination except `review`, parsed by the shared Calendar destination: day, agenda and `view=next` (the today answer, NOH-187) on the iPhone screen, week and month on the DOM grids (`features/calendar/grid.web.tsx`), and bare Calendar on Next unless the account chose a preferred grid (a dated address without a view keeps the account's view preference or the viewport). `follow` and `weekends` are kept across views. Grid moves use the shared revision and one Sonner toast with Undo. A repeating event opens in Expo like any other record; edits go through the shared occurrence contract (`@personal-os/client-features/calendar`, NOH-150). `review` and unmodeled keys use Web. | Web Calendar | Export-host acceptance of the grid (keyboard, drag, default layout); then package 32 deletes the web grid. |
 | `/tasks`, `/reminders` | Expo for supported canonical filters, sorts, details, container views, archive and valid detail links. Archived List and Project links (`?archive=list|project`) open read-only. Web takes other shapes, e.g. `?review=open`. | Web Tasks or Reminders | Exercise remaining archive/review links, legacy query normalization and selected task/reminder identity on reload. |
 | `/tasks/views`, `/tasks/lists`, `/tasks/projects` | Expo with no query. A query returns control to Web. | Workspace wildcard redirects to Today for these paths. | Verify direct entry, directory selection and query-bearing links, with an explicit destination for unsupported variants. |
-| `/mail` | Expo supports account(s), mailbox, thread, search up to 200 characters, new compose, unread, and snoozed/sent/starred/drafts views in the combinations accepted by the guard. Desktop layout, reply-compose links and mixed filters such as unread + starred use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |
+| `/mail` | Expo for every destination the shared Mail parser accepts: account(s), mailbox, thread, search up to 200 characters, unread and snoozed/sent/starred/drafts views, new compose, reply compose in an open conversation, and `layout=desktop`. Legacy spellings and mixed filters such as unread + starred are canonicalized by a history replace. Windows wider than 900px open the list + reader split unless the account's conversation layout is `single`; `layout=desktop` forces it. The iPhone filter line (view across inboxes), managed-list chips and a floating compose action replace form fields; the workspace header owns search. Managed pages, review overlays, reply compose with no thread and longer searches use Web. | Web Mail | Verify the desktop layout, account-scoped bookmarks, reply/draft state and back navigation. Preserve handling for malformed or contradictory filters. |
 | `/finances`, `/finances/chat`, `/finances/accounts` | Expo for bare overview and chat, and accounts with optional `accountSearch`. Extra/repeated keys, chat message references and review links use Web. | Web Finance | Verify account search, referenced conversations, and review/recovery links with their original account and item selected. |
 | `/finances/spending`, `/finances/plan`, `/finances/assistant` | Expo spending accepts today/week/month/custom and Summary/Transactions. Plan accepts Budget/Cash flow/Wealth. Assistant accepts For you/Conversation/Activity. Other keys or values use Web. Other Finance subpaths, e.g. `/finances/transactions`, also use Web except the explicit decision queue. | Web Finance, including legacy Finance redirects | Verify expanded layouts, bulk actions, specialist subpaths and their query state before removing each guard. |
 | Native-style detail links | Expo owns the exact task, calendar-event and finance paths in the [layout allowlist](../../apps/mobile/src/app/_layout.web.tsx), including `/task-editor`, `/calendar-event-edit` and `/finance-transaction`. | These top-level paths reach the workspace wildcard and redirect to Today. | Verify direct entry with valid, missing and stale IDs, then return to the originating list. |
@@ -558,34 +558,63 @@ and the CI desktop matrix still compiles the Windows shell against Vite.
 `pnpm test:pwa-upgrade` (`e2e/check-pwa-upgrade.mjs`) arrives with the NOH-160 worker
 retirement (merged alongside).
 
-### Expo-native browser shell (flagged, NOH-140 steps 1–2)
+### Expo-native browser shell (NOH-140)
 
-Expo-owned routes still render inside the web shell from `apps/web/src/app.tsx`, which costs every
-Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The replacement
-shell lives in `apps/mobile/src/features/shell` behind `EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`, off by
-default, so production keeps the web host until the fallback loader lands.
+Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx`, which cost
+every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). With
+`EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` at export time, the browser opens every document in the
+Expo-native shell in `apps/mobile/src/features/shell`. It is off by default: turning it on failed
+browser acceptance because its sign-in screens lack the web policy links and registration
+history, and its header ignores the Mail reader layout
+([NOH-237](https://linear.app/nohmi/issue/NOH-237)). Without it every document uses the
+compatibility web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app
+always keeps the compatibility host. The measurements for this wave
+(`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
-- **Entry.** `_layout.web.tsx` decides once per document: with the flag on, outside the Mac app,
-  and when `shellOwns` the dispatched entry (an `owns` route, `/login`, `/forgot-password`, or a
-  `verifyEmail`/`resetPassword` link), it renders `ExpoBrowserShell`; otherwise the web host.
+- **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
+  canonical, invalid links carry their notice) and renders `ExpoBrowserShell` around the routed
+  `Slot`. Expo Router is the only history owner.
 - **Session gates** (`gate.ts`, `browser-shell.tsx`): a cookie session with the iPhone session's
-  surface (`browser-session.ts`), so features read `useAuth()` unchanged. Sign-in return goes
-  through `signInHref` and `navigationReturnTarget`. Also: verify-email and reset-password
-  screens, account recovery for an unreachable account (and after a failed revalidation on
-  focus), the themed `AppToaster`, the document theme, and the signed-out reset (manager draft,
-  account cache).
+  surface (`browser-session.ts`), so features read `useAuth()` unchanged. Public web pages (`/`,
+  `/signup`, `/downloads`, `/dev/errors`) open without waiting for the account. Signed out, every
+  other location goes to `/login?next=…` through `signInHref`; a signed-in visit to a sign-in
+  screen returns to `navigationReturnTarget(next)` (an Expo route or a web page) or Today. An
+  unfinished account goes to `/setup`. Also: verify-email and reset-password screens, account
+  recovery for an unreachable account (and after a failed revalidation on focus), the themed
+  `AppToaster`, the document theme, and the signed-out reset (manager draft, recovery state and
+  web cache).
 - **Frame** (`shell-frame.tsx`): at 768 px and wider, a rail in iPhone workspace order with
   Messages and Settings, the workspace's page sidebar (the iPhone dock's pages, the Finance
   unread count, Mail Decisions once a steward is active), and the iPhone workspace header as the
-  app bar (switching, search, account). Narrower: the iPhone header and page dock.
-- **Renderer context.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or
-  web components with tooltips, get `RendererContext` from `@personal-os/web/expo-host`: a
-  controlled router over Expo's location whose navigations go through Expo Router.
-- **Handoff.** Registration, setup, unfinished accounts and every location `owns` rejects load a
-  new document in the web host (`handoff.ts`). The step 4 loader replaces this.
+  app bar (switching, search, account). Narrower: the iPhone header and page dock. Every shell
+  navigation goes through `shellNavigate`, which applies the central dispatch before
+  `router.push`/`replace`.
+- **Docked manager** (`manager-pane.tsx`): at 1024 px and wider, the Expo manager conversation is
+  docked beside the routed screen, outside the `Slot`, so its draft and scroll position survive
+  workspace changes. The app-bar toggle hides or shows it and remembers the choice under the web
+  shell's `agent-chat-hidden` key; narrower, the toggle opens `/messages`. The conversation
+  screens themselves (`/messages`, `*/messages`) show no pane. While it is open,
+  `ManagerPaneVisibility` lets Today leave its decision preview to the pane.
+- **Web fallback.** A location `owns` rejects renders `@personal-os/web/expo-host` loaded with
+  `import()` on first use, so its code stays out of the Expo route bundles. The web host gets a
+  controlled location (`router` prop: Expo's location in, every navigation out through
+  `shellNavigate`), so back/forward, reloads and sign-in return work across the boundary. It
+  keeps one web query client per account (cleared when the account ends or changes), reports its
+  own sign-out back to the shell's session, and shows the same Expo conversation in its manager
+  pane.
+- **Entry preload** (`route-preload.tsx`, `web-host-loader.ts`): while the session check runs,
+  the shell starts loading the entry's route modules (the navigator's focused path) or, for a web
+  entry, the web host. Otherwise the route module would start loading only once the account
+  opens, and React's 300 ms Suspense fallback throttle would hold the screen back after it
+  arrives. Every caller reaches the web host through `loadWebHost()`, never a static import, so
+  Metro keeps it out of `__common`.
+- **Renderer entry.** Expo web screens that still use `useRendererLocation`/`RendererLink`, or web
+  components with tooltips, get `RendererContext` from the light `@personal-os/web/renderer`
+  entry (controlled router, `TooltipProvider` and the web CSS). It never imports `web-root`.
 
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
-and for the flagged shell `PERSONAL_OS_E2E_RENDERER=expo-export EXPO_PUBLIC_NOHMI_EXPO_SHELL=1`.
+`PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in
+return, the Settings fallback (direct entry, reload, back to an Expo route) and sign-out.
 
 ## Remaining phases
 

@@ -293,7 +293,9 @@ API (all owner-scoped; person-only routes require a signed-in session):
   - A pending proposal (`proposed`) is settled only with `resolve_conflict`. The person's
     `confirm`, `dispute` or `revise` of a pending proposal returns 409 and changes nothing.
     Accepting a proposal (`keep: "proposed"`) whose original another proposal already replaced
-    returns 409; `keep: "current"` still retires it.
+    returns 409; `keep: "current"` still retires it. A proposal's `proposalTargetId` names the
+    record it changes (null on every other record); `resolve_conflict` requires
+    `expectedTargetRevision`, that record's revision as compared, and returns 409 if it moved.
 - `POST /v1/knowledge/search`; `POST /v1/knowledge/context`.
 - `GET /v1/knowledge/tags`; `POST /v1/knowledge/tags/merge`; `POST /v1/knowledge/tags/unmerge`
   (person only).

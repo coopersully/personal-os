@@ -134,26 +134,83 @@ inbox while always preserving account identity, provider capabilities, and sourc
 - Maintain Mail toward zero untriaged important communication, producing questions and a durable
   review rather than hiding uncertainty.
 
+### Plain inbox rules
+
+Mail sorts the inbox before any agent is connected. Plain rules, not a model, file receipts and
+newsletters out of the main list: mail from a machine-style sender (no-reply, notifications,
+receipts, orders and similar) or from Gmail's Promotions and Updates categories. A conversation the
+person answered last comes back to the inbox after three quiet days and stops coming back after
+fourteen. One status line at the top of the inbox reads like “3 need a reply, 2 waiting, 41 filed
+today”. A Filed chip lists what the rules filed, and **Move to inbox** keeps a conversation in the
+inbox from then on, with Undo. Nothing changes at the provider. Agents read the same counts with
+`get_mail_rule_summary` and change the same setting with `keep_mail_in_inbox`.
+
+### New senders
+
+The first mail from someone the person has never corresponded with asks one yes/no question at
+the top of the inbox: “Let them into your inbox?”. It is swipeable and has Undo. No keeps that
+sender out of the sorted inbox without deleting any mail; the answer can be reversed under
+Settings → Mail → New senders. People the person has written to, addresses whose first message is
+older than fourteen days and machine-style senders are never screened. Screening is a plain rule
+and works with no agent connected. Agents read the same card with `get_mail_sender_screening`,
+list answers with `list_screened_mail_senders` and record the person's answer with
+`screen_mail_sender`.
+
+### Handled for you
+
+The inbox status line answers four things: what needs you, what is waiting, what was handled and
+when Mail was last checked (“3 need a reply, 2 waiting, 45 handled today · Checked 9:40 AM”). Once
+anything has been handled that day, tapping the line opens the day's recap: receipts and
+newsletters the rules filed, and conversations an agent archived, snoozed or drafted, with counts.
+Each conversation is one tap away and each item has Undo. On a day when nothing was handled there is
+no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
+with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
+
+Widgets and Siri read one combined glance (`GET /v1/mail/glance`, MCP `get_mail_glance`): who needs a
+reply and who the person is waiting on, by name and longest first, the next new sender, what was
+handled today and when Mail last checked. It has no unread count and uses the same rules as the
+status line, so the widget and the inbox never disagree.
+
+The main Mail widget is "Needs you" on the Mac and iPhone: names first, then subject, then how
+long. There is never an unread-count widget. On the iPhone Lock Screen it shows names only, unless
+the person turns subjects on. "Handled today" appears only in the footer. A "New sender" widget asks
+the inbox's new-sender question with No and Yes, offers Undo, and deletes nothing. A "Waiting on"
+widget lists people the person is waiting to hear from; tapping one opens that conversation with a
+reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
+on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
+existing draft, or the only one belongs to a Mail decision, it opens the conversation without
+saving one and says so. Siri never sends mail. The app registers only Mail's
+two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for Spotlight or Siri,
+and there is no "watch this thread" Live Activity for now.
+
+### What needs you
+
+Mail learns which senders need the person from plain counts, with no model: replies and reply
+speed, stars, setup and decision-card answers, conversations opened then archived without a reply,
+and mail never opened, over the last 180 days. Finishing Mail setup seeds these counts from history;
+after that they are rebuilt at most once a day. A habit for one sender applies on its own and
+changes the inbox's “need a reply” count; Mail settings list each one under Learned from your mail
+with a control to remove it. A broader rule, such as everyone at one company, applies only after
+the person answers a yes/no suggestion. “Not this kind” on a decision card dismisses it and keeps
+that kind of decision from that sender out until the person removes the preference. Learning never
+sends mail or changes anything at the provider. Agents read the same state with
+`get_mail_learning` and record the person's answers with `answer_mail_learning`.
+
 ### Manage Mail
 
-After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail host, the inbox menu offers **Set up inbox upkeep**. Guided setup walks through preferences, starter lists, and registration of a dedicated Mail agent using the owner’s subscription. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
+After each inbox review, Manage Mail can publish one brief inbox-wide status per hour. Lead with what needs attention and any deadline. On iPhone the search bar stays above the Mail-tinted status overlay. The status occupies the filter area beneath search, and its blur fades into the conversations below. The header control dismisses and reopens it in place. Without an active Mail agent, the inbox menu offers **Add an agent**. Person-facing Mail text says “agent”: no screen, toast, accessibility label or notification says inbox upkeep, host, subscription host or Manage Mail. Those remain internal names in code, APIs and agent instructions. Agent setup has three steps. First the person connects a dedicated Mail agent using their subscription; nohmi notices the registration itself and moves on, with no connection check to press. Second, about ten yes/no cards drawn from the person's own mail of the last two weeks ask whether the first guess is right (“I would have flagged this. Right?”). Third, one question: “How often should I interrupt you?” Setup ends on the first real decision cards, not in chat. Decisions and Inbox summary appear after registration. Mail chat saves messages independently of Orchestrator; an available subscription host can answer immediately and scheduled-only hosts answer on upkeep. Tapping the message opens earlier updates. The external host owns the actual review cadence.
 
 Decisions live in their own tab. Users can create a list from the filter row or hold a list to rename it, edit its details, or change who manages it. Turning off agent management preserves membership and reserves edits for the owner.
 
 On iPhone, the conversation view and account selection are independent and together read as a sentence, such as “All conversations across all inboxes.” The native tab bar orders Decisions, Inbox and Chat first, with Compose as a separate action. The Decisions tab brings
 review cards, saved lists, and agent conversations together.
 
-The iPhone setup uses the signup tour’s avatar, aura, and glass Back control on every step. Each title fits on one line. Each profile describes its review behavior beside the choice. The inbox goal can be left empty, chosen from Inbox zero, Prioritize replies, or Stay on top of follow-ups, or written in the person’s own words.
+The iPhone setup uses the signup tour’s avatar, aura, and glass Back control on every step. Each title fits on one line. On the check step, Back undoes the last answer. A calibration answer records the sender, the first guess and whether the person agreed; the agent reads it with the rest of the profile and treats a disagreement as a strong signal. With no recent mail, the step says so and setup continues.
 
-During setup the person chooses Quiet, Balanced (default), or Proactive and can tune three
-independent judgments: what deserves attention, when an alert should interrupt them, and when
-to suggest following up. They can change these settings, their inbox goal, and standing instructions
-later. Seeing more possible concerns need not increase interruptions. Balanced favors a digest for
-ordinary decisions and an early alert when waiting would cost an opportunity. Existing channel,
-privacy, quiet-hour and action permissions still apply.
+The interrupt question has three answers: Only when it can't wait (default), Once a day, and As it happens. Only when it can't wait sends ordinary decisions to the daily digest and interrupts for a consequential change. Once a day keeps everything in the digest unless a deadline falls before it. As it happens interrupts for any time-sensitive change. It replaces the earlier Quiet, Balanced and Proactive profile and its three review levels; existing accounts keep their alert behavior (Quiet becomes Once a day, Balanced becomes Only when it can't wait, Proactive becomes As it happens). The inbox goal and standing instructions are not asked during setup. They stay in Mail settings, where the goal can be left empty, chosen from Inbox zero, Prioritize replies, or Stay on top of follow-ups, or written in the person’s own words. Existing channel, privacy, quiet-hour and action permissions still apply.
 
-Needs action, Waiting for follow-up, and Unsubscribe from are permanent starter lists, all
-selected during setup and individually switchable afterward. A list has a title, description,
+Needs action, Waiting for follow-up, and Unsubscribe from are permanent starter lists. All three
+are on by default, setup does not ask about them, and each can be switched off later in Mail settings. A list has a title, description,
 linked messages, read state, and last meaningful update. Custom lists expire after 30 days by
 default and may be kept permanently. Opening a list acknowledges its current contents; harmless
 maintenance retries do not make it unread. Expiration removes the grouping while retaining the

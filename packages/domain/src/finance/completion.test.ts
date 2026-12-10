@@ -820,3 +820,44 @@ describe("complete canonical Finance completion manifests", () => {
     expect(sealFinanceCompletionManifest([...targets].reverse(), digest)).toEqual(sealed);
   });
 });
+
+describe("completion bounds", () => {
+  it("refuses an oversized raw scope, too many chunks and malformed anchor revisions", () => {
+    const one = target(1);
+    expect(() =>
+      canonicalizeFinanceCompletionTargets(Array.from({ length: 30_001 }, () => one)),
+    ).toThrow("scope_exceeds_limit");
+    const sealed = sealFinanceCompletionManifest([one], digest);
+    expect(() =>
+      validateFinanceCompletionManifestEvidence(
+        sealed.root,
+        Array.from({ length: 101 }, () => sealed.chunks[0]),
+        digest,
+      ),
+    ).toThrow("evidence_too_large");
+    expect(
+      financeCompletionTargetSchema.safeParse({
+        ...one,
+        sourceAnchors: [{ kind: "current_backlog", snapshot, capturedRevision: "x" }],
+      }).success,
+    ).toBe(false);
+    const merged = canonicalizeFinanceCompletionTargets([
+      {
+        ...one,
+        capturedRevision: "3",
+        sourceAnchors: [{ kind: "audit", id: id(7), capturedRevision: "3" }],
+      },
+      {
+        ...one,
+        capturedRevision: "2",
+        sourceAnchors: [{ kind: "audit", id: id(8), capturedRevision: "2" }],
+      },
+      {
+        ...one,
+        capturedRevision: "2",
+        sourceAnchors: [{ kind: "audit", id: id(9), capturedRevision: "2" }],
+      },
+    ]);
+    expect(merged.targets[0]?.capturedRevision).toBe("2");
+  });
+});

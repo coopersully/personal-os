@@ -166,6 +166,29 @@ Each conversation is one tap away and each item has Undo. On a day when nothing 
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
 with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
 
+Widgets and Siri read one combined glance (`GET /v1/mail/glance`, MCP `get_mail_glance`): who needs a
+reply and who the person is waiting on, by name and longest first, the next new sender, what was
+handled today and when Mail last checked. It has no unread count and uses the same rules as the
+status line, so the widget and the inbox never disagree.
+
+The main Mail widget is "Needs you" on the Mac and iPhone: names first, then subject, then how
+long. There is never an unread-count widget. On the iPhone Lock Screen it shows names only, unless
+the person turns subjects on. "Handled today" appears only in the footer. A "New sender" widget asks
+the inbox's new-sender question with No and Yes, offers Undo, and deletes nothing. A "Waiting on"
+widget lists people the person is waiting to hear from; tapping one opens that conversation with a
+reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
+on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
+existing draft, or the only one belongs to a Mail decision, it opens the conversation without
+saving one and says so. Siri never sends mail. The app registers only Mail's two phrases, "What
+needs me?" and "Draft a reply to…". On iPhone a Mail Focus filter narrows which accounts widgets
+and Siri show and applies one of the interrupt answers on the device while that Focus is on;
+Finance is never held back. Shortcuts gets three plain actions with no phrase of their own: Get
+mail that needs me, Check mail now and Snooze thread. Get mail that needs me returns up to six
+conversations with the total and whether some weren't listed, and fails rather than answer from
+an older copy. Mail is not
+indexed for Spotlight or Siri,
+and there is no "watch this thread" Live Activity for now.
+
 ### What needs you
 
 Mail learns which senders need the person from plain counts, with no model: replies and reply

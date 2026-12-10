@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 
 vi.mock("react", async () => {
@@ -29,6 +30,12 @@ const h = vi.hoisted(() => ({
   hero: vi.fn(),
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
+  sky: {} as {
+    sky: { source: string; chromeDark: boolean; ink: string; secondary: string };
+    label: string;
+    busy: boolean;
+    requestLocation: ReturnType<typeof vi.fn>;
+  },
 }));
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
@@ -98,14 +105,7 @@ vi.mock("../../components/workspace-header-inset", async () => {
   };
 });
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
-vi.mock("./sky-context", () => ({
-  useTodaySky: () => ({
-    sky: { source: "time", chromeDark: true, ink: "white", secondary: "white" },
-    label: "Time-based sky",
-    busy: false,
-    requestLocation: vi.fn(),
-  }),
-}));
+vi.mock("./sky-context", () => ({ useTodaySky: () => h.sky }));
 vi.mock("./live-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./live-data")>()),
   useTodayData: () => h.data,
@@ -217,6 +217,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-07T08:00:00Z"));
   h.timezone = "UTC";
+  h.sky = {
+    sky: { source: "time", chromeDark: true, ink: "white", secondary: "white" },
+    label: "Time-based sky",
+    busy: false,
+    requestLocation: vi.fn(),
+  };
   h.data = data(glance());
   h.api = {
     getCurrentRitual: vi.fn(async () => ritual(null)),
@@ -690,4 +696,101 @@ it("shows no ritual card when nothing is due", async () => {
   mount();
   await waitFor(() => expect(h.api.getCurrentRitual).toHaveBeenCalled());
   expect(screen.queryByText(/check-in/)).toBeNull();
+});
+
+it("counts a stack of decisions and shows only the top one's own words", () => {
+  const decision = (index: number) =>
+    item(index, {
+      kind: "decision",
+      workspace: "calendar",
+      action: "yes_no",
+      urgency: "decision",
+      title: `Proposal ${index}`,
+      context: "",
+      reason: "",
+      path: "/reviews",
+    });
+  h.data = data(glance({ needsYou: [decision(1), decision(2)], agentConnected: true }));
+  mount();
+  expect(screen.getByRole("heading", { name: "Decide · 1 of 2" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Yes: Proposal 1" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Yes: Proposal 2" })).toBeNull();
+});
+
+it("shows the money line under Coming up and names an untitled event", () => {
+  h.data = data(glance({ money: { text: "$420 left to spend this month", path: "/finances" } }));
+  const view = mount();
+  expect(screen.getByRole("heading", { name: "Coming up" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "$420 left to spend this month" }));
+  expect(h.open).toHaveBeenCalledWith("/finances");
+  expect(screen.queryByText(/Starts|Leave by/)).toBeNull();
+  view.unmount();
+
+  h.data = data(
+    glance({
+      nextEvent: {
+        recordId: "event",
+        title: "",
+        startsAt: "2026-12-07T12:00:00Z",
+        endsAt: "2026-12-07T13:00:00Z",
+        location: null,
+        leaveBy: null,
+        path: "/calendar?event=event",
+      },
+    }),
+  );
+  mount();
+  expect(screen.getByRole("button", { name: "Untitled event, Starts 12:00 PM" })).toBeVisible();
+});
+
+it("says a covered source with no check time is checked, and offers no repair for no access", () => {
+  h.data = data(
+    glance({
+      sources: [
+        { workspace: "tasks", coverage: "covered", checkedAt: null },
+        { workspace: "mail", coverage: "no_access", checkedAt: null },
+      ],
+    }),
+  );
+  const view = mount();
+  const coverage = screen.getByRole("group", { name: "Coverage" });
+  expect(within(coverage).getByText("Tasks · Checked")).toBeVisible();
+  expect(within(coverage).getByText("Mail · No access")).toBeVisible();
+  expect(within(coverage).queryByRole("button")).toBeNull();
+  view.unmount();
+
+  h.data = data(glance({ sources: [] }));
+  mount();
+  expect(screen.queryByRole("group", { name: "Coverage" })).toBeNull();
+});
+
+it("says it is checking the day while the first glance loads", () => {
+  h.data = { ...data(undefined), loading: true };
+  mount();
+  expect(screen.getByRole("heading", { name: "Checking your day…" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Today couldn’t load" })).toBeNull();
+});
+
+it("dates the iPhone briefing and offers local weather only for a time-based sky", () => {
+  const view = mount();
+  expect(screen.queryByText("Monday, December 7")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
+  expect(h.sky.requestLocation).toHaveBeenCalledOnce();
+  expect(screen.getByText("Time-based sky · Use local weather")).toBeVisible();
+  view.unmount();
+
+  Platform.OS = "ios";
+  try {
+    h.sky = {
+      ...h.sky,
+      sky: { ...h.sky.sky, source: "weather" },
+      label: "Local weather",
+    };
+    mount();
+    expect(screen.getByText("Monday, December 7")).toBeVisible();
+    expect(screen.getByText("Local weather")).toBeVisible();
+    expect(screen.queryByText(/Use local weather/)).toBeNull();
+  } finally {
+    Platform.OS = "web";
+  }
 });

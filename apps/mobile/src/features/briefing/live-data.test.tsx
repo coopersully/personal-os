@@ -10,7 +10,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { openGlancePath, useTodayData } from "./live-data";
+import { errorMessage } from "../tasks/data";
+import { openGlancePath, stillSyncingLine, useTodayData } from "./live-data";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -170,8 +171,11 @@ function server() {
   };
 }
 
+/** The mounted hook, for branches no Consumer button reaches. */
+let hook: ReturnType<typeof useTodayData>;
 function Consumer() {
   const data = useTodayData();
+  hook = data;
   const [pulled, setPulled] = useState("");
   return (
     <>
@@ -536,4 +540,210 @@ it("routes record paths directly on Expo web, which mounts no link opener", () =
   } finally {
     h.platform.OS = "ios";
   }
+});
+
+it("says a stale source has not been checked yet when it has no checked-at time", () => {
+  expect(stillSyncingLine({ checkedAt: null }, "UTC")).toBe("Still syncing · not checked yet");
+  expect(
+    stillSyncingLine(
+      { checkedAt: "2026-12-08T06:10:00Z" },
+      "UTC",
+      new Date("2026-12-08T08:00:00Z"),
+    ),
+  ).toBe("Still syncing · last checked 6:10");
+});
+
+it("unchecks a done reminder by reopening it with an Undo that completes it again", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  await act(() => hook.toggleChecklist(checklistItem("reminder", true)));
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenCalledWith("Reminder reopened", withUndo(10_000)),
+  );
+  expect(h.api.completeReminder).toHaveBeenCalledWith(reminderId, false, "v1");
+  act(() => lastAction(h.toast.success)?.onClick());
+  await waitFor(() =>
+    expect(h.api.completeReminder).toHaveBeenLastCalledWith(reminderId, true, "v1+"),
+  );
+  expect(h.api.reopenTask).not.toHaveBeenCalled();
+});
+
+it("raises one Sonner error when the task cannot be read or reopened, and writes nothing else", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  h.api.getTask.mockRejectedValueOnce(new Error("Task is gone"));
+  await act(() => hook.toggleChecklist(checklistItem("task", true)));
+  expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reopen this task", {
+    description: errorMessage(new Error("Task is gone")),
+  });
+  expect(h.api.reopenTask).not.toHaveBeenCalled();
+
+  h.api.getTask.mockRejectedValueOnce(new Error("Task is gone"));
+  await act(() => hook.complete({ kind: "task", recordId: taskId }));
+  expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t complete this task", {
+    description: errorMessage(new Error("Task is gone")),
+  });
+  expect(h.api.completeTask).not.toHaveBeenCalled();
+
+  h.api.reopenTask.mockRejectedValueOnce(new Error("Someone changed this task"));
+  await act(() => hook.toggleChecklist(checklistItem("task", true)));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t reopen this task", {
+      id: "toast-1",
+      description: errorMessage(new Error("Someone changed this task")),
+    }),
+  );
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Couldn’t reopen/)).toBeNull();
+});
+
+it("completes only tasks and reminders; other glance rows are not completable", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  await act(() => hook.complete({ kind: "event", recordId: taskId }));
+  expect(h.api.getTask).not.toHaveBeenCalled();
+  expect(h.api.getReminder).not.toHaveBeenCalled();
+  expect(h.toast.loading).not.toHaveBeenCalled();
+});
+
+it("drops a reopen result that lands after the account changed", async () => {
+  let finish: (() => void) | undefined;
+  h.api.reopenTask.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ id: taskId, lifecycle: "open", revision: 4 });
+      }),
+  );
+  const view = mount();
+  await screen.findByText("Loaded");
+  act(() => void hook.toggleChecklist(checklistItem("task", true)));
+  await waitFor(() => expect(finish).toBeDefined());
+  h.owner = "other";
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  await act(async () => finish?.());
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
+  expect(h.toast.success).not.toHaveBeenCalled();
+});
+
+it("reports a Retry whose reread fails, and a source missing from the glance as checked", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  // Calendar has no source on this glance: syncing its calendar connectors settles it.
+  await act(() => hook.retrySource("calendar"));
+  expect(h.api.syncConnector).toHaveBeenCalledTimes(2);
+  expect(h.toast.success).toHaveBeenCalledWith("Calendar checked", { id: "toast-1" });
+
+  h.api.getTodayGlance.mockRejectedValue(new Error("offline"));
+  await act(() => hook.retrySource("mail"));
+  expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t check Mail", {
+    id: "toast-1",
+    description: errorMessage(new Error("offline")),
+  });
+});
+
+it("advises reconnecting a source that is not connected or whose finance link needs sign-in", async () => {
+  current = glance({
+    sources: [
+      { workspace: "tasks", coverage: "not_connected", checkedAt: null },
+      { workspace: "finances", coverage: "failed", checkedAt: null },
+    ],
+  });
+  h.api.listFinanceAccounts.mockResolvedValue({
+    accounts: [
+      { id: "card", provider: "plaid", status: "connected", providerConnectionId: null },
+      { id: "loan", provider: "plaid", status: "needs_reauth", providerConnectionId: "old" },
+    ],
+  });
+  mount();
+  await screen.findByText("Loaded");
+  await act(() => hook.retrySource("tasks"));
+  expect(h.toast.error).toHaveBeenLastCalledWith(
+    "Tasks needs to be reconnected",
+    expect.objectContaining({ id: "toast-1", description: "Open Settings to reconnect it." }),
+  );
+  await act(() => hook.retrySource("finances"));
+  // An account without a link id syncs by its own id; one needing sign-in is not synced.
+  expect(h.api.syncFinanceAccount).toHaveBeenCalledExactlyOnceWith("card");
+  expect(h.toast.error).toHaveBeenLastCalledWith(
+    "Finances needs to be reconnected",
+    expect.objectContaining({ id: "toast-1" }),
+  );
+  act(() => lastAction(h.toast.error)?.onClick());
+  expect(h.push).toHaveBeenLastCalledWith("/finance-setup");
+});
+
+it("still rereads the glance when the workspace sync cannot start", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  const reads = h.api.getTodayGlance.mock.calls.length;
+  h.api.listConnectors.mockRejectedValueOnce(new Error("offline"));
+  await act(() => hook.retrySource("mail"));
+  expect(h.api.getTodayGlance.mock.calls.length).toBeGreaterThan(reads);
+  expect(h.toast.error).toHaveBeenLastCalledWith(
+    "Mail still couldn’t be checked",
+    expect.objectContaining({ id: "toast-1" }),
+  );
+});
+
+it("dismisses Retry and Try again results that land after the account changed", async () => {
+  let release: (() => void) | undefined;
+  h.api.listConnectors.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve([]);
+      }),
+  );
+  const view = mount();
+  await screen.findByText("Loaded");
+  act(() => void hook.retrySource("mail"));
+  await waitFor(() => expect(release).toBeDefined());
+  let reread: (() => void) | undefined;
+  h.api.getTodayGlance.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        reread = () => resolve(current);
+      }),
+  );
+  act(() => void hook.retryLoad());
+  h.owner = "other";
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <Consumer />
+    </QueryClientProvider>,
+  );
+  await act(async () => release?.());
+  await waitFor(() => expect(reread).toBeDefined());
+  await act(async () => reread?.());
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledTimes(2));
+  expect(h.toast.success).not.toHaveBeenCalled();
+  expect(h.toast.error).not.toHaveBeenCalled();
+});
+
+it("reports a stale or unconfirmed decision and ignores rows that are not schedule decisions", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  h.api.answerScheduleProposal.mockRejectedValue(new Error("Lost response"));
+  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "stale" });
+  await act(() => hook.decide(decision, "decline"));
+  expect(h.toast.info).toHaveBeenLastCalledWith(
+    "The decision changed. Check the latest proposal.",
+    { id: "toast-1" },
+  );
+  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "pending" });
+  await act(() => hook.decide(decision, "decline"));
+  expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t confirm this decision. You can retry.", {
+    id: "toast-1",
+  });
+  h.api.answerScheduleProposal.mockResolvedValue({});
+  h.api.getScheduleProposal.mockResolvedValueOnce({ status: "declined" });
+  await act(() => hook.decide(decision, "decline"));
+  expect(h.toast.success).toHaveBeenLastCalledWith("Proposal declined", { id: "toast-1" });
+
+  h.api.answerScheduleProposal.mockClear();
+  await act(() => hook.decide({ ...decision, workspace: "mail" }, "accept"));
+  expect(h.api.answerScheduleProposal).not.toHaveBeenCalled();
 });

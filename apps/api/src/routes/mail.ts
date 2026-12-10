@@ -6,6 +6,7 @@ import {
   createMailDraftInputSchema,
   createMailRuleInputSchema,
   keepMailInInboxSchema,
+  mailDraftListQuerySchema,
   mailGlanceQuerySchema,
   mailListQuerySchema,
   mailSnoozeInputSchema,
@@ -59,7 +60,12 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
     context.json({ setup: await mail.listSetupContext(context.get("principal").userId) }),
   );
   app.get("/v1/mail/drafts", async (context) =>
-    context.json({ drafts: await mail.listDrafts(context.get("principal").userId) }),
+    context.json({
+      drafts: await mail.listDrafts(
+        context.get("principal").userId,
+        mailDraftListQuerySchema.parse(context.req.query()),
+      ),
+    }),
   );
   app.post("/v1/mail/drafts", async (context) =>
     context.json(

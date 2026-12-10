@@ -31,16 +31,21 @@ struct MailReplyEntity: AppEntity {
   var accountId: String
   var name: String?
   var address: String
+  /// Where the reply goes: the latest message's Reply-To, else the sender.
+  var recipient: MailGlancePerson
   var subject: String
   var display: String { MailGlancePerson(name: name, address: address).display }
-  init(id: String, accountId: String, name: String?, address: String, subject: String) {
-    (self.id, self.accountId, self.name, self.address, self.subject) =
-      (id, accountId, name, address, subject)
+  init(
+    id: String, accountId: String, name: String?, address: String, recipient: MailGlancePerson,
+    subject: String
+  ) {
+    (self.id, self.accountId, self.name, self.address, self.recipient, self.subject) =
+      (id, accountId, name, address, recipient, subject)
   }
   init(_ row: MailGlanceNeedsReply) {
     self.init(
       id: row.threadId, accountId: row.accountId, name: row.from.name, address: row.from.address,
-      subject: row.subject)
+      recipient: row.replyTo ?? row.from, subject: row.subject)
   }
   var displayRepresentation: DisplayRepresentation {
     DisplayRepresentation(title: "\(display)", subtitle: "\(subject)")
@@ -94,8 +99,11 @@ enum MailReplyDrafts {
   /// The ID of an unsent nohmi draft on the conversation, creating an empty one if needed.
   static func saved(for person: MailReplyEntity) async throws -> String {
     struct Drafts: Decodable { var drafts: [Draft] }
+    // Only this conversation's drafts, so the widget transport's size limit is never at stake.
     let existing = try JSONDecoder().decode(
-      Drafts.self, from: await MailGlanceLoader.authorized(path: "/v1/mail/drafts"))
+      Drafts.self,
+      from: await MailGlanceLoader.authorized(
+        path: "/v1/mail/drafts", query: [URLQueryItem(name: "threadId", value: person.id)]))
     if let draft = existing.drafts.first(where: {
       $0.threadId == person.id && $0.sentAt == nil && $0.sendStatus == "draft"
     }) {
@@ -130,11 +138,13 @@ enum MailReplyDrafts {
     }
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    let name = person.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = person.recipient.name?.trimmingCharacters(in: .whitespacesAndNewlines)
     return try encoder.encode(
       Body(
         accountId: person.accountId, threadId: person.id,
-        to: [Recipient(address: person.address, name: name?.isEmpty == false ? name : nil)],
+        to: [
+          Recipient(address: person.recipient.address, name: name?.isEmpty == false ? name : nil)
+        ],
         subject: replySubject(person.subject)))
   }
 

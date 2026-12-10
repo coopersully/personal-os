@@ -66,7 +66,12 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
       accountId: string,
       key: string,
       from: { address: string; name: string | null },
-      options: { daysAgo: number; unread?: boolean; reply?: { to: string; daysAgo: number } },
+      options: {
+        daysAgo: number;
+        unread?: boolean;
+        reply?: { to: string; daysAgo: number };
+        replyTo?: { address: string; name: string | null };
+      },
     ) {
       const [row] = await f.db
         .insert(mailThreads)
@@ -91,6 +96,7 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
         from,
         receivedAt: at(options.daysAgo),
         remoteMessageId: `${key}-1`,
+        replyTo: options.replyTo ? [options.replyTo] : [],
         threadId: row.id,
       });
       if (options.reply)
@@ -145,7 +151,11 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
       work.id,
       "Budget review",
       { address: "kim@work.example", name: "Kim" },
-      { daysAgo: 1, unread: true },
+      {
+        daysAgo: 1,
+        replyTo: { address: "budget@work.example", name: " Budget team " },
+        unread: true,
+      },
     );
 
     // An agent's open card supplies the reason, and an unsent draft means a reply is ready.
@@ -182,8 +192,14 @@ describe("the Mail glance for widgets and Siri through MCP", () => {
       draftReady: false,
       from: { address: "grant@friend.example", name: "Grant Lee" },
       reason: null,
+      replyTo: null,
       subject: "Saturday plans",
       waitingSince: at(2).toISOString(),
+    });
+    // A reply goes to Reply-To when the message names one, as in the app's composer.
+    expect(all.needsReply[1]?.replyTo).toEqual({
+      address: "budget@work.example",
+      name: "Budget team",
     });
     expect(all.needsReply[2]).toMatchObject({
       draftReady: true,

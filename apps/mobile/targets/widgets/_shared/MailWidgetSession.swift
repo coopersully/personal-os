@@ -175,12 +175,12 @@ enum MailGlanceLoader {
   }
 
   /// A request with the shared session, for the app's Siri intents.
-  static func authorized(path: String, method: String = "GET", body: Data? = nil) async throws
-    -> Data
-  {
+  static func authorized(
+    path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil
+  ) async throws -> Data {
     switch MailWidgetSession.read() {
     case .signedIn(let credentials):
-      return try await send(credentials, path: path, method: method, body: body)
+      return try await send(credentials, path: path, query: query, method: method, body: body)
     case .locked: throw NativeError.message("Unlock your iPhone to continue")
     case .signedOut: throw Failure.signedOut
     case .unavailable: throw NativeError.message("Open nohmi to finish setting up")

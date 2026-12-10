@@ -29,6 +29,7 @@ import type {
   MailAddress,
   Mailbox,
   MailDraft,
+  MailDraftListQuery,
   MailGlance,
   MailGlanceQuery,
   MailListQuery,
@@ -1074,6 +1075,11 @@ export function createMailService({
               )`,
               from: mailThreads.from,
               id: mailThreads.id,
+              replyTo: sql<MailAddress | null>`(
+                select m.reply_to_addresses->0 from mail_messages m
+                where m.thread_id = mail_threads.id
+                order by m.received_at desc, m.id desc limit 1
+              )`,
               reason: sql<string | null>`(
                 select c.card->>'title' from managed_mail_decisions c
                 where c.thread_id = mail_threads.id
@@ -1119,6 +1125,9 @@ export function createMailService({
           draftReady: Boolean(row.draftReady),
           from: { address: row.from.address, name: row.from.name?.trim() || null },
           reason: mailGlanceReason(row.reason),
+          replyTo: row.replyTo?.address
+            ? { address: row.replyTo.address, name: row.replyTo.name?.trim() || null }
+            : null,
           subject: row.subject,
           threadId: row.id,
           waitingSince: row.receivedAt.toISOString(),
@@ -1576,12 +1585,17 @@ export function createMailService({
       return serializeMailDraft(updated, now());
     },
 
-    async listDrafts(userId: string): Promise<MailDraft[]> {
+    async listDrafts(userId: string, query: MailDraftListQuery = {}): Promise<MailDraft[]> {
       const listedAt = now();
       const drafts = await db
         .select()
         .from(mailDrafts)
-        .where(eq(mailDrafts.userId, userId))
+        .where(
+          and(
+            eq(mailDrafts.userId, userId),
+            query.threadId ? eq(mailDrafts.threadId, query.threadId) : undefined,
+          ),
+        )
         .orderBy(desc(mailDrafts.updatedAt));
       return drafts.map((draft) => serializeMailDraft(draft, listedAt));
     },

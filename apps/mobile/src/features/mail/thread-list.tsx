@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, Text, View } from "react-native";
+import { toast } from "sonner-native";
 import { BackLink } from "../../components/back-link";
 import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
@@ -164,21 +165,50 @@ export function MailThreadList({
   useEffect(() => {
     if (!showLists || !notification || !mailThread) return;
     let active = true;
+    // A draft that no longer exists, or was sent before the link opened, opens the conversation
+    // alone; a lookup that failed is reported with a retry instead of read as "no draft".
+    const lookup = async (draftId: string) =>
+      (await listDrafts.current()).find(
+        (d) =>
+          d.id === draftId && d.threadId === mailThread && d.sendStatus !== "sent" && !d.sentAt,
+      );
     void Promise.all([
       reader.current(mailThread),
-      // A draft that no longer exists (sent or deleted) opens the conversation alone.
       mailDraft
-        ? listDrafts.current().then(
-            (drafts) => drafts.find((d) => d.id === mailDraft && d.threadId === mailThread),
-            () => undefined,
+        ? lookup(mailDraft).then(
+            (draft) => ({ draft }),
+            () => "failed" as const,
           )
-        : undefined,
-    ]).then(([thread, draft]) => {
-      if (active) {
-        setNativeOpen(thread);
-        setNativeReplying(draft ? { draft } : reply ? {} : null);
-        router.setParams({ notification: "", mailThread: "", mailDraft: "", reply: "" });
-      }
+        : { draft: undefined },
+    ]).then(([thread, found]) => {
+      if (!active) return;
+      setNativeOpen(thread);
+      const draft = found === "failed" ? undefined : found.draft;
+      setNativeReplying(draft ? { draft } : reply ? {} : null);
+      router.setParams({ notification: "", mailThread: "", mailDraft: "", reply: "" });
+      if (found !== "failed" || !thread || !mailDraft) return;
+      const id = "mail-draft-link";
+      const retry = async () => {
+        toast.loading("Opening the draft…", { id });
+        try {
+          const again = await lookup(mailDraft);
+          if (!again) {
+            toast.error("That draft was sent or deleted.", { id });
+            return;
+          }
+          setNativeReplying({ draft: again });
+          toast.success("Draft opened", { id });
+        } catch {
+          toast.error("Couldn’t open the draft.", {
+            id,
+            action: { label: "Retry", onClick: () => void retry() },
+          });
+        }
+      };
+      toast.error("Couldn’t open the draft.", {
+        id,
+        action: { label: "Retry", onClick: () => void retry() },
+      });
     });
     return () => {
       active = false;

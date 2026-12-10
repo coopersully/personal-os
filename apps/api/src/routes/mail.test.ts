@@ -75,6 +75,10 @@ describe("Mail routes", () => {
       app.request(path, { headers: { "content-type": "application/json" }, ...init });
 
     expect((await request("/v1/mail/drafts")).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, {});
+    expect((await request(`/v1/mail/drafts?threadId=${accountId}`)).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, { threadId: accountId });
+    expect((await request("/v1/mail/drafts?threadId=not-a-thread")).status).toBe(400);
     expect(
       (
         await request("/v1/mail/drafts", {
@@ -193,6 +197,10 @@ describe("Mail routes", () => {
     expect((await request("/v1/mailboxes")).status).toBe(200);
     expect((await request("/v1/mail/setup-context")).status).toBe(200);
     expect((await request("/v1/mail/drafts")).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, {});
+    expect((await request(`/v1/mail/drafts?threadId=${accountId}`)).status).toBe(200);
+    expect(mail.listDrafts).toHaveBeenLastCalledWith(id, { threadId: accountId });
+    expect((await request("/v1/mail/drafts?threadId=not-a-thread")).status).toBe(400);
     expect((await request("/v1/mail/rules")).status).toBe(200);
     expect((await request("/v1/mail/threads?limit=10")).status).toBe(200);
     const counts = await request(`/v1/mail/counts?accountIds=${accountId}`);

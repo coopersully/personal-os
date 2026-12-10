@@ -74,6 +74,7 @@ import { createRitualsApiClient } from "./features/rituals.js";
 import { createTaskWorkspaceApiClient } from "./features/task-workspace.js";
 import { createTaskApiClient } from "./features/tasks.js";
 import { createTextingApiClient } from "./features/texting.js";
+import { createTodayGlanceApi } from "./features/today-glance.js";
 
 export class ApiClientError extends Error {
   public readonly code: string;
@@ -246,6 +247,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceActivityApi(request),
     ...createAutomationHostApi(request),
     ...createAgentAccountApi(request),
+    ...createTodayGlanceApi(request),
     ...createCalendarApiClient(request),
     ...createGoalsApiClient(request),
     ...createKnowledgeApiClient(request),

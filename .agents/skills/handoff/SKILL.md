@@ -9,12 +9,9 @@ description: Take delivery ownership of a nohmi worktree or PR through independe
 It is not a claim that the work is ready or already deployed. Use the repository ship-it engine
 and its checkpoint/evaluator scripts; do not create a competing merge procedure or registry.
 
-Use `docs/engineering/development-handbook.md` and its offline planner to identify missing steps
-and reusable receipts. This does not replace this skill's authority, role or acceptance gates.
-
 ## Accept responsibility safely
 
-Read `AGENTS.md`, `docs/engineering/acceptance-contract.md`, `delivery-verification.md`, and
+Read `docs/engineering/acceptance-contract.md`, `delivery-verification.md`, and
 `../ship-it/SKILL.md`. Resolve the actual worktree, branch, dirty/untracked work, source/base,
 PR (if one exists), scope, direct issues, existing owner, active children and verification processes.
 Preserve uncommitted work and pending operations. Never reset or clean the tree as a handoff step.
@@ -50,18 +47,9 @@ reviewed production criteria, then reconcile the full issue scope. Report merged
 blocked, shipped, or complete-without-runtime-deployment accurately. Completion requires the local
 production evaluator and inspected provider evidence. A saved checkpoint alone is not a wakeup.
 
-Cooper's standing oversight grant in `AGENTS.md` permits the assigned outcome owner to perform normal
-protected merge of assigned work and necessary bounded prerequisites after review and verification,
-without routine clarification or separate per-PR permission. Outside that assignment, explicit merge
-intent such as “ship it” or “get this merged” supplies the grant. Preserve self-review and applicable
-independent review as separate evidence. Merge authority includes observation of the configured
-production deployment path within scope. It does not grant ad hoc production writes, provider effects, manual migrations,
-rollback, secret changes or protection bypass. Prepare scoped recovery and route those operations
-to their existing authorized operator when needed. Never manufacture production traffic/effects
-for a smoke test without corresponding authorization.
-
-A request merely to transfer context or prepare a handoff creates no new grant and does not remove
-an existing standing or explicit scoped grant. Record its source in the checkpoint and continue
-within it without re-confirmation. Explicit read-only, draft-only, no-merge or later pause/revocation
-instructions constrain that scope. Ask only for indispensable missing information or an explicit
-platform approval, not routine implementation or merge decisions. Assigned workers still never merge.
+Merge authority and its limits come from the root `AGENTS.md` **Merge authority** section; record
+its source in the checkpoint once. It also covers observing the configured production deployment
+path within scope. It does not grant ad hoc production writes, provider effects, manual migrations,
+rollback, secret changes or protection bypass: prepare scoped recovery and route those to their
+authorized operator. Never manufacture production traffic or effects for a smoke test. A request
+only to transfer context or prepare a handoff neither creates nor removes a grant.

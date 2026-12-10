@@ -126,7 +126,10 @@ policy, not proof that all gates are already automated. Preserve existing role a
 Use `docs/engineering/development-handbook.md` to select the next required step and reuse valid
 evidence. Run policy-complete verification on the frozen candidate after review convergence and before
 merge; only the Git-verified prose exception in `delivery-verification.md` may omit full stages.
-Draft publication and early review use focused checks. The complete local command remains:
+Draft publication and early review use focused checks; an authorized ship-it run follows
+`docs/engineering/delivery-verification.md` instead of rerunning full suites per step, and
+metadata-only changes refresh only metadata gates. The complete local command, which uses the
+shared host runner, remains:
 
 ```bash
 pnpm verify
@@ -175,11 +178,3 @@ This includes repository mirror checks, lint, type checking, coverage enforcemen
   and failure states. Record what could still fail in production despite green tests.
 - Connector changes also follow `docs/engineering/connector-reliability.md` and keep provider
   timeouts and required ports aligned with the checked production network contract.
-
-## Shipping verification policy
-
-For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
-verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
-any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
-shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

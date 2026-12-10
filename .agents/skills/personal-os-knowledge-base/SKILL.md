@@ -1,6 +1,6 @@
 ---
 name: personal-os-knowledge-base
-description: Find, apply, and update nohmi's authoritative engineering-facing product, architecture, design, deployment, release, MCP, and development documentation. Use when implementation, review, planning, or debugging needs durable repository context or reveals behavior future engineers and agents must know.
+description: Routes questions to nohmi's authoritative product, architecture, design, deployment and engineering docs, and says when to update them. Use when work needs durable repository context not covered by a more specific skill, or reveals behavior future contributors must know.
 ---
 
 # personal-os knowledge base

@@ -5,10 +5,6 @@ description: Design a nohmi workspace, feature, flow or screen so it feels inevi
 
 # nohmi feature design
 
-Apply the repository [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
-to assigned durable work; pure discussion or a design proposal with no repository change creates
-no tracking work.
-
 The goal is always the same: **make it feel inevitable.** Read
 [`docs/design/principles.md`](../../../docs/design/principles.md) first; it holds the rules and
 the inevitability test this workflow ends with. Use

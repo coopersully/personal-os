@@ -5,9 +5,7 @@ description: Brainstorm nohmi product ideas with Cooper and narrow them to one w
 
 # nohmi brainstorm
 
-A brainstorm is a conversation, not a document. Pure discussion creates no tracking work; apply
-the repository [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
-only when it produces assigned repository work.
+A brainstorm is a conversation, not a document.
 
 Read [`docs/design/principles.md`](../../../docs/design/principles.md) and the relevant product
 docs first, so ideas build on what nohmi already decided instead of reopening it. When an idea is

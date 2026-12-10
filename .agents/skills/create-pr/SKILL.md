@@ -1,6 +1,6 @@
 ---
 name: create-pr
-description: Use when preparing, publishing, opening, or materially refining a GitHub pull request for nohmi repository work.
+description: Opens or materially refines one nohmi pull request so the diff, docs, PR body Work map and Nohmi Linear issues agree. Use when publishing a branch as a PR or rewriting an existing PR's title, body or scope. Never merges; delivery belongs to handoff.
 ---
 
 # Create a nohmi Pull Request
@@ -35,7 +35,6 @@ auto-merge, or mutate another Linear Project.
 
 Read:
 
-- `AGENTS.md`
 - `docs/engineering/pr-rubric.md`
 - `docs/engineering/work-context.md`
 - `docs/engineering/feature-ownership.md`
@@ -175,11 +174,3 @@ commit SHA, PR state/URL, Nohmi Project and milestone, every direct Linear issue
 structured backlink result, duplicate-search result, checks, docs, risks, audit path, and blockers.
 
 Do not claim a PR, Linear write, link, comment, or check succeeded without verifying it.
-
-## Shipping verification policy
-
-For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
-verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
-any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
-shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

@@ -5,8 +5,7 @@ description: Design, build or review nohmi rituals and the Today workspace, incl
 
 # nohmi rituals and Today
 
-Apply the repository [tracking lifecycle](../../../docs/engineering/work-context.md#mandatory-tracking-lifecycle)
-to assigned durable work; pure discussion creates no tracking work. Design changes also follow
+Design changes also follow
 [`nohmi-feature-design`](../nohmi-feature-design/SKILL.md) and the
 [design principles](../../../docs/design/principles.md).
 

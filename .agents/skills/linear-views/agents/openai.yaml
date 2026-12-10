@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nohmi Linear Views"
+  short_description: "Show Nohmi bugs, my issues or the active cycle"
+  default_prompt: "Use $linear-views to show my current assigned Nohmi Linear issues."

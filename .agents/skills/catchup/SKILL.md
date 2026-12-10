@@ -1,6 +1,6 @@
 ---
 name: catchup
-description: Use when updating a nohmi branch from its pull request base, resolving merge conflicts, merging main, or making a published PR current.
+description: Brings a nohmi branch up to date with its PR base, resolving conflicts by preserving both intents and re-verifying. Use when merging main into a branch, resolving merge conflicts, or making a published PR current.
 ---
 
 # Catch up branch
@@ -18,7 +18,7 @@ Treat base synchronization as engineering work, not a mechanical Git operation.
 
 ## Workflow
 
-1. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
+1. Read `docs/engineering/pr-rubric.md`, `docs/engineering/work-context.md`,
    `../linear-context/SKILL.md`, and `../linear-work-sync/SKILL.md` for a published PR.
 2. Run `git status -sb`; resolve branch, upstream, PR URL, base, draft state, and head SHA.
 3. Fetch the base. Inspect incoming commits, paths, and diff before integration.
@@ -43,11 +43,3 @@ Treat base synchronization as engineering work, not a mechanical Git operation.
 Use the PR workflow output contract. Include source/base, integration strategy, incoming changes,
 conflicts and resolutions, branch adaptations, commit/push state, exact verification, Nohmi Linear
 issue/backlink state, audit path, and blockers.
-
-## Shipping verification policy
-
-For an authorized ship-it run, follow `docs/engineering/delivery-verification.md`: converge review
-with focused checks, freeze/commit the candidate, then obtain complete local or equivalent hosted
-verification. This replaces duplicate full-suite invocations in the steps above; it does not waive
-any required check, unexplained failure, or issue-specific acceptance. Local `pnpm verify` uses the
-shared host runner. Metadata-only changes refresh metadata gates, not unchanged source verification.

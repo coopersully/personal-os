@@ -1,6 +1,6 @@
 ---
 name: pr-briefing
-description: Use when auditing nohmi's open pull request queue, summarizing review work, or deciding which PR needs attention next.
+description: Summarizes nohmi's open pull request queue into read-only triage buckets with one next action per PR. Use when asked which PRs need attention, for a queue audit, or for a review-work summary.
 ---
 
 # PR briefing
@@ -13,7 +13,7 @@ diffs or mutate GitHub.
 1. Resolve the repository and list every open PR, including drafts and Dependabot.
 2. Gather compact metadata first: number, title, URL, author, draft, base/head, timestamps,
    mergeability, review decision, labels, and check rollup.
-3. Read `AGENTS.md`, `docs/engineering/pr-rubric.md`, and `../linear-context/SKILL.md`. For every
+3. Read `docs/engineering/pr-rubric.md`, and `../linear-context/SKILL.md`. For every
    human-authored PR, validate the Nohmi Project and direct issue links in its Work map against the
    issues' structured PR backlinks and live statuses.
 4. For non-draft human-authored PRs, gather unresolved review threads and the latest human review,

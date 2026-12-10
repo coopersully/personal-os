@@ -90,6 +90,8 @@ struct NativeSettings: Codable {
   var petWorkspaces: [String]
   var widgetWorkspaces: [String]?
   var notifications: NotificationPreferences
+  /// The workspaces this Mac's ambient surfaces (widgets and the menu bar) may show.
+  var ambientWorkspaces: [String] { widgetWorkspaces ?? ["tasks", "reminders", "calendar"] }
 }
 struct WorkItem: Codable, Identifiable {
   var id: String
@@ -138,6 +140,9 @@ struct NativeSnapshot: Codable {
   /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
   /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
   var financesVisible: Bool? = nil
+  /// The one Finances privacy gate for ambient surfaces: Finance widgets, the Today glance widget
+  /// and the menu bar all show money only when Finances is among the ambient workspaces.
+  static func financesVisible(in workspaces: [String]) -> Bool { workspaces.contains("finances") }
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -169,7 +174,7 @@ struct NativeSnapshot: Codable {
     if !workspaces.contains("reminders") { copy.reminders = [] }
     if !workspaces.contains("calendar") { copy.events = [] }
     if !workspaces.contains("finances") { copy.financeSummary = nil }
-    copy.financesVisible = workspaces.contains("finances")
+    copy.financesVisible = Self.financesVisible(in: workspaces)
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
     let today = calendar.startOfDay(for: now)
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!

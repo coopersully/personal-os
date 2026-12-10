@@ -69,9 +69,9 @@ final class NativeCompanion {
   }
   /// The host renders this into the menu bar item: count, briefing rows and coverage.
   private func publishTodayMenu() {
+    // The same gate as the widget snapshot's `financesVisible`, so the two never disagree.
     let financesVisible =
-      settings.map { ($0.petWorkspaces + ($0.widgetWorkspaces ?? [])).contains("finances") }
-      ?? false
+      settings.map { NativeSnapshot.financesVisible(in: $0.ambientWorkspaces) } ?? false
     let glance = snapshot?.glance.map { financesVisible ? $0 : $0.hidingFinances() }
     let model = TodayMenuModel.make(
       glance: glance, hostStale: snapshot?.glanceStale ?? true, now: Date())
@@ -372,7 +372,7 @@ final class NativeCompanion {
     notifications.reconcile(s, preferences: settings.notifications)
     do {
       try SharedSnapshotStore.write(
-        s, workspaces: settings.widgetWorkspaces ?? ["tasks", "reminders", "calendar"])
+        s, workspaces: settings.ambientWorkspaces)
       widgetError = nil
     } catch { widgetError = error.localizedDescription }
   }

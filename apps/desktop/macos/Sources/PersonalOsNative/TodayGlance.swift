@@ -155,8 +155,8 @@ struct TodayGlance: Codable, Equatable {
 }
 
 extension TodayGlance {
-  /// The menu bar shows finance rows and the money line only when finances are opted in on this
-  /// Mac (the pet or widget workspaces), the same opt-in the host uses to read budget status.
+  /// The menu bar shows finance rows and the money line only when `NativeSnapshot.financesVisible`
+  /// holds for this Mac's ambient (widget) workspaces, the same gate the Finance widgets use.
   /// Hidden rows still count toward the verdict.
   func hidingFinances() -> TodayGlance {
     var copy = self

@@ -34,8 +34,9 @@
   `stale || todayGlanceStale` as stale. The snapshot's own `stale` is untouched, so Tasks &
   Reminders is not degraded.
 - **Finance rows without the opt-in.** The menu bar hides finance-review rows and the money line
-  unless finances are in the pet or widget workspaces, the same opt-in the host uses for budget
-  status. Align with `financesVisible` from #512 when catching up with main.
+  unless `NativeSnapshot.financesVisible(in:)` holds for the Mac's ambient (widget) workspaces,
+  the one gate the Finance widgets and the Today glance widget snapshot also use. Finances in the
+  pet alone does not open it.
 - **Out-of-order menu updates.** `today_menu` bypasses the action queue and the startup gate. Each
   update carries the companion's increasing sequence, and the host drops any that is not newer,
   so a signed-in menu cannot overwrite the cleared one after sign-out.

@@ -29,6 +29,17 @@ Today is the cross-workspace operating surface, not a fifth workspace. It presen
 commitments, decisions, exceptions, and completed work that matter now without flattening the four
 workspace models into one generic record type.
 
+As decided on December 7, 2026 (target scope), Today answers “what needs me today, and is
+everything else fine?” It owns no records: only the briefing order, the morning and evening
+rituals and the morning notification. People can make their own rituals, and each ritual is
+owned by Today or by one workspace (Sunday planning by Tasks, the payday stack by Finances); a
+due ritual's card shows at the top of Today and in its owning workspace. This follows Cooper's
+December 8 answers in the [rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8).
+Each workspace contributes rows, a checked-at time and a coverage state to one shared glance
+payload that feeds Today, widgets, the morning notification, the Mac menu bar and Siri. Without
+an agent, Today orders rows by fixed rules; ranking with reasons appears only after an agent is
+added. See [master design 6.2](master-design.md#62-today-the-daily-operating-surface).
+
 ## Shared agent conversation
 
 The target is a manager conversation available across windows. Each specialist retains
@@ -37,7 +48,9 @@ threads, send free-form requests, follow up across workspaces, and bring decisio
 to the person. Specialist actions obey their existing permissions and approval rules.
 
 The externally scheduled manager runs each morning. It reads current workspace records
-and available specialist results, publishes Today at a Glance, and notifies the person.
+and available specialist results, publishes the Today brief, and notifies the person. (This
+earlier text called the manager's Today board “Today at a Glance”; it is not the Mac widget of that
+name, and the December 7 briefing above wins where they conflict.)
 During the day it updates the brief quietly unless a decision is needed, waiting matters,
 or the person's plans for today change.
 
@@ -179,8 +192,14 @@ widget lists people the person is waiting to hear from; tapping one opens that c
 reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
 on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
 existing draft, or the only one belongs to a Mail decision, it opens the conversation without
-saving one and says so. Siri never sends mail. The app registers only Mail's
-two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for Spotlight or Siri,
+saving one and says so. Siri never sends mail. The app registers only Mail's two phrases, "What
+needs me?" and "Draft a reply to…". On iPhone a Mail Focus filter narrows which accounts widgets
+and Siri show and applies one of the interrupt answers on the device while that Focus is on;
+Finance is never held back. Shortcuts gets three plain actions with no phrase of their own: Get
+mail that needs me, Check mail now and Snooze thread. Get mail that needs me returns up to six
+conversations with the total and whether some weren't listed, and fails rather than answer from
+an older copy. Mail is not
+indexed for Spotlight or Siri,
 and there is no "watch this thread" Live Activity for now.
 
 ### What needs you

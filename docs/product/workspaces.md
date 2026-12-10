@@ -31,8 +31,10 @@ workspace models into one generic record type.
 
 As decided on December 7, 2026 (target scope), Today answers “what needs me today, and is
 everything else fine?” It owns no records: only the briefing order, the morning and evening
-rituals and the morning notification. Workspace-specific rituals stay with their workspace
-(Sunday planning in Tasks, the payday stack in Finances); Today shows their card only when due.
+rituals and the morning notification. People can make their own rituals, and each ritual is
+owned by Today or by one workspace (Sunday planning by Tasks, the payday stack by Finances); a
+due ritual's card shows at the top of Today and in its owning workspace. This follows Cooper's
+December 8 answers in the [rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8).
 Each workspace contributes rows, a checked-at time and a coverage state to one shared glance
 payload that feeds Today, widgets, the morning notification, the Mac menu bar and Siri. Without
 an agent, Today orders rows by fixed rules; ranking with reasons appears only after an agent is
@@ -46,7 +48,9 @@ threads, send free-form requests, follow up across workspaces, and bring decisio
 to the person. Specialist actions obey their existing permissions and approval rules.
 
 The externally scheduled manager runs each morning. It reads current workspace records
-and available specialist results, publishes Today at a Glance, and notifies the person.
+and available specialist results, publishes the Today brief, and notifies the person. (This
+earlier text called the manager's Today board “Today at a Glance”; it is not the Mac widget of that
+name, and the December 7 briefing above wins where they conflict.)
 During the day it updates the brief quietly unless a decision is needed, waiting matters,
 or the person's plans for today change.
 
@@ -174,6 +178,29 @@ newsletters the rules filed, and conversations an agent archived, snoozed or dra
 Each conversation is one tap away and each item has Undo. On a day when nothing was handled there is
 no recap. The recap is in the app only; nohmi does not text or push it. Agents read the same recap
 with `get_mail_recap` and undo an item with `undo_mail_recap_item`.
+
+Widgets and Siri read one combined glance (`GET /v1/mail/glance`, MCP `get_mail_glance`): who needs a
+reply and who the person is waiting on, by name and longest first, the next new sender, what was
+handled today and when Mail last checked. It has no unread count and uses the same rules as the
+status line, so the widget and the inbox never disagree.
+
+The main Mail widget is "Needs you" on the Mac and iPhone: names first, then subject, then how
+long. There is never an unread-count widget. On the iPhone Lock Screen it shows names only, unless
+the person turns subjects on. "Handled today" appears only in the footer. A "New sender" widget asks
+the inbox's new-sender question with No and Yes, offers Undo, and deletes nothing. A "Waiting on"
+widget lists people the person is waiting to hear from; tapping one opens that conversation with a
+reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
+on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
+existing draft, or the only one belongs to a Mail decision, it opens the conversation without
+saving one and says so. Siri never sends mail. The app registers only Mail's two phrases, "What
+needs me?" and "Draft a reply to…". On iPhone a Mail Focus filter narrows which accounts widgets
+and Siri show and applies one of the interrupt answers on the device while that Focus is on;
+Finance is never held back. Shortcuts gets three plain actions with no phrase of their own: Get
+mail that needs me, Check mail now and Snooze thread. Get mail that needs me returns up to six
+conversations with the total and whether some weren't listed, and fails rather than answer from
+an older copy. Mail is not
+indexed for Spotlight or Siri,
+and there is no "watch this thread" Live Activity for now.
 
 ### What needs you
 

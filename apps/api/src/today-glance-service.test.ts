@@ -5,6 +5,7 @@ import type {
   ConnectionHealthState,
   FinanceAccount,
   FinanceGlance,
+  MailGlanceNeedsReply,
   ScheduleProposal,
 } from "@personal-os/domain";
 import { accessScopeSchema } from "@personal-os/domain";
@@ -15,7 +16,6 @@ import {
   providerCoverage,
   TODAY_GLANCE_STALE_AFTER_MS,
   type TodayGlanceCommitment,
-  type TodayGlanceMailThread,
   type TodayGlanceServiceOptions,
   todayChecklistSeam,
 } from "./today-glance-service.js";
@@ -103,14 +103,25 @@ function event(n: number, startsAt: string, overrides: Partial<CalendarEvent> = 
   } as CalendarEvent;
 }
 
-function mailThread(n: number, receivedAt: string, title: string | null = null) {
+function mailThread(n: number, waitingSince: string, reason: string | null = null) {
   return {
+    accountId: uuid(900),
+    draftReady: false,
     from: { address: `person${n}@example.com`, name: n % 2 ? `Person ${n}` : null },
-    id: uuid(n),
-    openDecisionTitle: title,
-    receivedAt,
+    reason,
+    replyTo: null,
     subject: `Subject ${n}`,
-  } satisfies TodayGlanceMailThread;
+    threadId: uuid(n),
+    waitingSince,
+  } satisfies MailGlanceNeedsReply;
+}
+
+/** Mail's own glance, as Today reads it: rows plus the plain-rule counts. */
+function mailGlance(
+  needsReply: MailGlanceNeedsReply[],
+  counts: { handledToday: number; needReply: number },
+) {
+  return async () => ({ counts: { ...counts, newSenders: 0, waiting: 0 }, needsReply });
 }
 
 function financeAccount(
@@ -177,11 +188,10 @@ function options(overrides: Partial<TodayGlanceServiceOptions> = {}): TodayGlanc
     listEvents: vi.fn(async () => []),
     listFinanceAccounts: vi.fn(async () => []),
     listMailAccounts: vi.fn(async () => []),
-    listMailNeedingReply: vi.fn(async () => []),
     listReminders: vi.fn(async () => []),
     listScheduleDecisions: vi.fn(async () => []),
     listTasks: vi.fn(async () => []),
-    mailSummary: vi.fn(async () => ({ handledToday: 0, needReply: 0 })),
+    mailGlance: vi.fn(mailGlance([], { handledToday: 0, needReply: 0 })),
     now: () => current,
     ...overrides,
   };
@@ -223,10 +233,10 @@ describe("createTodayGlanceService", () => {
   it("orders overdue, timed today and mail rows, and caps needs-you at five with the full count", async () => {
     const result = await glance({
       listMailAccounts: async () => [{ health: "ready", lastSyncedAt: "2026-12-07T14:30:00.000Z" }],
-      listMailNeedingReply: async () => [
-        mailThread(20, "2026-12-05T12:00:00.000Z"),
-        mailThread(21, "2026-12-06T12:00:00.000Z"),
-      ],
+      mailGlance: mailGlance(
+        [mailThread(20, "2026-12-05T12:00:00.000Z"), mailThread(21, "2026-12-06T12:00:00.000Z")],
+        { handledToday: 12, needReply: 4 },
+      ),
       listReminders: async () => [reminder(10, "2026-12-07T14:00:00.000Z")],
       listTasks: async () => [
         task(1, "2026-12-07T20:00:00.000Z"),
@@ -235,7 +245,6 @@ describe("createTodayGlanceService", () => {
         task(4, "2026-12-09T17:00:00.000Z"),
         task(5, null, "2026-12-07T18:00:00.000Z"),
       ],
-      mailSummary: async () => ({ handledToday: 12, needReply: 4 }),
     });
     expect(result.needsYou.map((row) => [row.id, row.urgency])).toEqual([
       [`task:${uuid(2)}`, "overdue"],
@@ -424,6 +433,42 @@ describe("createTodayGlanceService", () => {
     expect(glanceRead).toHaveBeenCalledTimes(1);
   });
 
+  it("does not wait on a bank account still being linked", async () => {
+    const linking = financeAccount("needs_reauth", null);
+    const onlyLinking = await glance({ listFinanceAccounts: async () => [linking] });
+    expect(coverage(onlyLinking).finances).toBe("not_connected");
+    expect(onlyLinking.verdict.kind).toBe("clear");
+    const withBank = await glance({
+      listFinanceAccounts: async () => [
+        linking,
+        financeAccount("connected", "2026-12-07T14:00:00.000Z"),
+      ],
+    });
+    expect(coverage(withBank).finances).toBe("covered");
+    // A linked account that synced before and now needs sign-in still fails Finances.
+    const reauth = await glance({
+      listFinanceAccounts: async () => [financeAccount("needs_reauth", "2026-12-07T14:00:00.000Z")],
+    });
+    expect(coverage(reauth).finances).toBe("failed");
+  });
+
+  it("keeps Finance coverage and drops only the money line when Finance's glance fails", async () => {
+    const observeSourceFailure = vi.fn();
+    const result = await glance({
+      financeGlance: async () => {
+        throw new Error("unavailable");
+      },
+      listFinanceAccounts: async () => [financeAccount("connected", "2026-12-07T14:00:00.000Z")],
+      observeSourceFailure,
+    });
+    expect(coverage(result).finances).toBe("covered");
+    expect(result.money).toBeNull();
+    expect(result.verdict.kind).toBe("clear");
+    expect(observeSourceFailure).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ source: "finances" }),
+    );
+  });
+
   it("decides Calendar failure from the source's health alone", async () => {
     const recent = "2026-12-07T14:00:00.000Z";
     const healthy = providerCalendar(recent);
@@ -503,13 +548,13 @@ describe("createTodayGlanceService", () => {
       listMailAccounts: async () => [
         { health: "ready" as const, lastSyncedAt: "2026-12-07T14:30:00.000Z" },
       ],
-      listMailNeedingReply: async () => [
-        mailThread(21, "2026-12-06T12:00:00.000Z", "Dana is waiting on the contract"),
-      ],
+      mailGlance: mailGlance(
+        [mailThread(21, "2026-12-06T12:00:00.000Z", "Dana is waiting on the contract")],
+        { handledToday: 0, needReply: 1 },
+      ),
       listScheduleDecisions: vi.fn(async (_userId: string, workspace: "tasks" | "calendar") =>
         workspace === "tasks" ? [proposal(40, "tasks")] : [proposal(42, "calendar")],
       ),
-      mailSummary: async () => ({ handledToday: 0, needReply: 1 }),
     };
     const without = await glance(shared);
     expect(without.agentConnected).toBe(false);
@@ -552,11 +597,11 @@ describe("createTodayGlanceService", () => {
       tasks: "no_access",
     });
     expect(fakes.listTasks).not.toHaveBeenCalled();
-    expect(fakes.listReminders).toHaveBeenCalledWith(uuid(901), today.to);
+    expect(fakes.listReminders).not.toHaveBeenCalled();
     expect(fakes.listCalendars).not.toHaveBeenCalled();
     expect(fakes.listEvents).not.toHaveBeenCalled();
     expect(fakes.listMailAccounts).not.toHaveBeenCalled();
-    expect(fakes.mailSummary).not.toHaveBeenCalled();
+    expect(fakes.mailGlance).not.toHaveBeenCalled();
     expect(fakes.listScheduleDecisions).not.toHaveBeenCalled();
 
     const none = await createTodayGlanceService(options()).glance(
@@ -579,9 +624,11 @@ describe("createTodayGlanceService", () => {
       zone,
       "request-1",
     );
+    // `no_access` contributes no rows and no count, so the verdict never sits above a row.
     expect(coverage(remindersOnly).tasks).toBe("no_access");
-    expect(remindersOnly.needsYou.map((row) => row.id)).toEqual([`reminder:${uuid(10)}`]);
-    expect(remindersOnly.verdict).toMatchObject({ count: 1, kind: "needs_you" });
+    expect(remindersOnly.needsYou).toEqual([]);
+    expect(remindersOnly.checklist).toEqual([]);
+    expect(remindersOnly.verdict).toMatchObject({ count: 0, kind: "clear" });
 
     const tasksOnly = await service.glance(
       principal(["today:read", "tasks:read"]),
@@ -589,7 +636,8 @@ describe("createTodayGlanceService", () => {
       "request-1",
     );
     expect(coverage(tasksOnly).tasks).toBe("no_access");
-    expect(tasksOnly.verdict.kind).toBe("no_access");
+    expect(tasksOnly.needsYou).toEqual([]);
+    expect(tasksOnly.verdict).toMatchObject({ count: 0, kind: "no_access" });
 
     const both = await service.glance(
       principal(["today:read", "tasks:read", "reminders:read"]),
@@ -597,6 +645,16 @@ describe("createTodayGlanceService", () => {
       "request-1",
     );
     expect(coverage(both).tasks).toBe("covered");
+    expect(both.needsYou.map((row) => row.id)).toEqual([`task:${uuid(1)}`, `reminder:${uuid(10)}`]);
+    expect(both.verdict).toMatchObject({ count: 2, kind: "needs_you" });
+  });
+
+  it("asks no decisions of a Tasks grant it cannot fully read", async () => {
+    const listScheduleDecisions = vi.fn(async () => []);
+    await createTodayGlanceService(
+      options({ agentConnected: async () => true, listScheduleDecisions }),
+    ).glance(principal(["today:read", "tasks:read", "calendar:read"]), zone, "request-1");
+    expect(listScheduleDecisions).toHaveBeenCalledExactlyOnceWith(uuid(901), "calendar");
   });
 
   it("treats an agent caller as a connected agent without reading the agent directory", async () => {

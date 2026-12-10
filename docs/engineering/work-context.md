@@ -37,6 +37,15 @@ independent authorized work; oversight's kickoff gate still blocks new dependent
 merge may proceed until traceability is restored. Use `linear-context` and `linear-work-sync` for
 live lookup, sanitized audit and readback mechanics.
 
+### Scoped exception: Today issues 01–09
+
+For the Today issues 01–09 only, Cooper replaced Linear issue creation with Markdown records in
+[`docs/issues/today/`](../issues/today/README.md) on 2026-12-09, because the Linear workspace is at
+its issue limit. Each record is added and kept current by the pull request that delivers it.
+Those pull requests still carry the Work map with the `Nohmi` Project row and an existing NOH issue
+(NOH-59 or the slice's own issue), so the CI Work map gate passes. This exception covers no other
+work.
+
 ## Ownership model
 
 | Information | Durable owner |

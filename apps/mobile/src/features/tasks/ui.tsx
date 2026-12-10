@@ -81,12 +81,19 @@ export function State({
     </View>
   );
 }
-export function confirm(title: string, message: string, accept: () => void, destructive = false) {
+export function confirm(
+  title: string,
+  message: string,
+  accept: () => void,
+  destructive = false,
+  decline?: () => void,
+) {
   if (Platform.OS === "web") {
     if (globalThis.confirm(`${title}\n\n${message}`)) accept();
+    else decline?.();
   } else
     Alert.alert(title, message, [
-      { text: "Cancel", style: "cancel" },
+      { text: "Cancel", style: "cancel", onPress: decline },
       { text: "Continue", style: destructive ? "destructive" : "default", onPress: accept },
     ]);
 }

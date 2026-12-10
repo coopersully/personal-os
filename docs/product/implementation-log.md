@@ -10,21 +10,23 @@ client exposes `getTodayGlance()`. No client uses it yet; Today, widgets, the mo
 and Siri still read their existing sources.
 
 - Rows: open tasks and reminders overdue or due later today (`overdue`, `timed_today`; Tasks has no
-  date-only due yet, so `due_today` comes only from Mail), and Mail conversations from the existing
-  plain "need a reply" rule, longest waiting first. Finance reviews do not contribute rows yet.
+  date-only due yet, so `due_today` comes only from Mail), and Mail conversations read through
+  Mail's own glance (`GET /v1/mail/glance`'s service), so Today and Mail's widgets share one
+  "need a reply" rule, longest waiting first. Finance reviews do not contribute rows yet.
 - With an agent connected, pending schedule proposals become yes/no `decision` rows and Mail rows
   carry the open decision card's title as the reason. Without one, reasons are null and no decision
   rows appear. Managed Mail cards, Finance decisions and Mail rule proposals are not decision rows
   yet. If the agent directory or a workspace's decision queue can't be read, that workspace (Tasks,
   Calendar) is `failed`, so a hidden yes/no never reads as clear.
-- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is covered only with both
-  `tasks:read` and `reminders:read` (with one, its rows still show but Tasks is `no_access`).
+- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is read only with both
+  `tasks:read` and `reminders:read` (with one, Tasks is `no_access` and shows no rows).
   Provider calendars, Mail accounts and linked bank accounts are `failed` when the connection's
   health needs reconnection or operator attention. A provider that is retrying counts as covered
   while its last result is fresh. A source is `stale` when its owning workspace says so (a Finance
   account's own `stale` synchronization) or when the oldest last successful sync is older than
   2 hours (Mail), 6 hours (Calendar) or 24 hours (Finances, Finance's own limit). Finance
-  coverage leaves out accounts excluded from planning and accounts disconnected on purpose. A
+  coverage leaves out accounts excluded from planning, accounts disconnected on purpose and bank
+  accounts still being linked. A
   source the caller cannot read is `no_access` and contributes nothing; a source that cannot be
   read is `failed` and logged as `today_glance_source_failed` with `sourceOutcome: "failed"` on
   the 200 response.
@@ -36,14 +38,87 @@ and Siri still read their existing sources.
   until the Tasks daily checklist API lands, leaving out any record already in "needs you".
   `leaveBy` is always null: events carry no travel estimate. The money line is the Finances
   glance's own left-to-spend sentence ("$420 left until Friday"); it is null when Finance can't
-  tell. `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
+  tell or its glance can't be read (coverage still comes from the accounts). `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
   drafts); other agent actions are not counted yet.
 - Verified with domain unit tests for ordering, verdict and caps, service and wiring unit tests
   with fakes, an API client test, an MCP server test, and PostgreSQL integration tests for the
   route (scope, per-workspace `no_access` over an agent token, cross-owner isolation) and Mail's
-  needs-reply threads. Not verified on a device or in production.
+  glance as Today reads it. Not verified on a device or in production.
 
-## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
+## 2026-12-07 — Mail Focus filter and Shortcuts actions
+
+On iPhone, a Mail Focus filter chooses which accounts Mail's widgets and Siri show and how often
+Mail may interrupt during that Focus. Every push now carries a `filter-criteria` value (`finance`,
+`mail.new`, `mail.agent` or `mail.summary`), and iOS silences the ones the Focus's interrupt
+answer leaves out. Nothing about the Focus is sent to nohmi. Three plain Shortcuts actions are added
+without Siri phrases: Get mail that needs me, Check mail now (nohmi's latest state and a widget
+refresh, not a provider sync) and Snooze thread. A Mac Focus filter is not built.
+
+- Verified with API tests for the criteria on Mail and Finance pushes and an iPhone simulator build
+  whose metadata lists the Focus filter and the three actions while the app still registers two
+  Siri phrases. No Focus was turned on and no push was received on a device. Tracking issue to file.
+
+## 2026-12-07 — "Waiting on" widget and Siri reply drafts
+
+A small and medium "Waiting on" widget lists the people the person is waiting to hear from, by name
+and longest wait first, from the same Mail glance as "Needs you". Tapping a row opens that
+conversation with a reply started; nothing is sent from the widget. "Draft a reply to…" in Siri now
+saves a nohmi draft on the conversation (reusing an unsent one) through `POST /v1/mail/drafts` and
+opens it for review. The iPhone app opens a conversation's reply or a named draft from a widget or
+Siri link. An agent filling in Siri's draft is not built yet; the draft starts empty.
+
+- Verified with mobile tests for opening a reply, a saved draft and an already-sent draft from a
+  link, a Mac widget bundle build, offline renders and an iPhone simulator build. Siri was not
+  spoken to and no widget row was tapped on a device. Tracking issue to file.
+
+## 2026-12-07 — "New sender" widget on the Mac and iPhone
+
+A medium "New sender" widget asks the inbox's new-sender question: who it is, the subject, and "Let
+them into your inbox?" with No and Yes buttons. The buttons call `PUT /v1/mail/senders/screen`, the
+same endpoint as the inbox card. Undo stays on the widget for ten minutes and clears the answer.
+Screening out deletes nothing. The widget's layout, its intents and the screening model are one set
+of Swift files that both the Mac widget bundle and the iPhone widget extension build. Whether
+"Answer a new sender" appears in Shortcuts from a widget extension is not yet verified.
+
+- Verified on the Mac by building the widget bundle (its App Intents metadata lists both screening
+  intents), Swift unit tests for the request body, Undo window and heading, and offline renders. The
+  iPhone extension was verified by a simulator build. No button was tapped in a placed widget.
+  Tracking issue to file.
+
+## 2026-12-07 — iPhone "Needs you" widget and two Mail Siri phrases
+
+The iPhone app gains a widget extension (`targets/widgets`, generated by `@bacons/apple-targets` on
+prebuild, bundle ID `app.personal-os.mobile.widgets`). "Needs you" comes in small, medium and large
+Home Screen sizes and inline, rectangular and circular Lock Screen sizes: names first, then how
+long; no unread count and no red. Lock Screen widgets hide subjects unless the person turns them
+on. Rows open their conversation through `personal-os://mail?mailThread=…`, the route Mail
+notifications use. At sign-in the app shares its session with widgets and Siri through the
+`group.app.personal-os.mobile` App Group and the `$(AppIdentifierPrefix)app.personal-os.mobile`
+Keychain group. The token stays readable only while the iPhone is unlocked, so a locked widget
+shows the last glance it read. The app registers exactly two Mail App Shortcuts, "What needs me in
+nohmi?" and "Draft a reply to … in nohmi". The second opens the conversation and sends nothing.
+
+- Verified by a Release simulator build whose App Intents metadata lists only those two phrases,
+  and by focused tests for the session handoff. Not yet verified on a device. Tracking issue to
+  file (Nohmi Linear write access missing).
+
+## 2026-12-07 — One Mail glance for widgets and Siri
+
+`GET /v1/mail/glance` (`mail:read`) returns one small, versioned answer for widgets and voice: up to
+six conversations that need a reply (sender, subject, waiting since, an agent's open-card reason and
+whether an unsent draft exists), up to six people the person is waiting on, the next new sender,
+counts for need a reply, waiting, new senders and handled today, and when Mail last checked. Both
+lists are longest waiting first. It reuses the inbox status line's plain rules and learned habits,
+so its counts match the status line. An optional `accountIds` filter covers only those accounts and
+is refused when it names none of the owner's Mail accounts. The schema lives in
+`packages/domain/src/mail-glance.ts` (`version: 1`); the typed client method is `getMailGlance` and
+the MCP tool is `get_mail_glance`.
+
+- Verified with an MCP-through-PostgreSQL integration test (ordering, agent reason, draft ready,
+  account filter, owner isolation, parity with `get_mail_rule_summary`) and domain unit tests. No
+  widget or Siri action reads it yet; tracking issue to file (Nohmi Linear write access missing).
+
+## 2026-12-07 — Finances glance answers "Am I okay?"
 
 The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer
 for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's

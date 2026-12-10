@@ -19,10 +19,7 @@ export type TodayGlanceWiringDependencies = {
   calendar: Pick<ReturnType<typeof createCalendarService>, "list" | "listEvents">;
   financeGlance: Pick<ReturnType<typeof createFinanceGlanceService>, "getFinanceGlance">;
   finances: Pick<ReturnType<typeof createFinanceService>, "listFinanceAccounts">;
-  mail: Pick<
-    ReturnType<typeof createMailService>,
-    "listSetupContext" | "needsReplyThreads" | "ruleSummary"
-  >;
+  mail: Pick<ReturnType<typeof createMailService>, "glance" | "listSetupContext">;
   reminders: Pick<ReturnType<typeof createReminderService>, "list">;
   tasks: Pick<ReturnType<typeof createTaskService>, "list">;
   /** Replaced in tests; defaults to the pending proposal queue in PostgreSQL. */
@@ -50,7 +47,6 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
         health: account.health.state,
         lastSyncedAt: account.lastSyncedAt,
       })),
-    listMailNeedingReply: (userId, limit) => mail.needsReplyThreads(userId, limit),
     listReminders: async (userId, dueBefore) =>
       (
         await collectPages((cursor) =>
@@ -85,7 +81,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           scheduledAt: task.scheduledAt,
           title: task.title,
         })),
-    mailSummary: (userId) => mail.ruleSummary(userId),
+    mailGlance: (userId) => mail.glance(userId),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.
     observeSourceFailure: (entry) =>

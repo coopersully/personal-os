@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { ApiClientError } from "@personal-os/api-client";
 import type { MailMessage, MailThread, User } from "@personal-os/domain";
 import { resolveWorkspaceSettings } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, type NavigateFunction, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/api";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -49,8 +51,10 @@ afterEach(() => {
 });
 
 let search = "";
+let navigate: NavigateFunction = () => {};
 function Location() {
   search = useLocation().search;
+  navigate = useNavigate();
   return null;
 }
 
@@ -127,4 +131,49 @@ it("drops a reply link that names no conversation", async () => {
   mount("/mail?compose=reply");
   await waitFor(() => expect(search).toBe(""));
   expect(screen.queryByLabelText("To")).toBeNull();
+});
+
+it("saves an open message before a reply link replaces it, and keeps it when saving fails", async () => {
+  const error = vi.spyOn(toast, "error");
+  // A definite refusal: nothing was saved, so the open message is still only on this page.
+  const create = vi
+    .spyOn(api, "createMailDraft")
+    .mockRejectedValue(
+      new ApiClientError({ code: "rate_limited", message: "Slow down", status: 429 }),
+    );
+  mount(`/mail?thread=${thread.id}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Compose a message" }));
+  fireEvent.change(await screen.findByLabelText("Message"), {
+    target: { value: "Half-written note" },
+  });
+  act(() => navigate(`/mail?thread=${thread.id}&compose=reply`));
+  await waitFor(() =>
+    expect(error).toHaveBeenCalledWith(
+      "Couldn’t save the open draft, so it’s still open. Save it, then try again.",
+    ),
+  );
+  // The open message and its edits stay; the failure is reported only through Sonner.
+  expect(screen.getByLabelText("Message")).toHaveValue("Half-written note");
+  expect(screen.getByLabelText("To")).toHaveValue("");
+  expect(screen.queryByText(/Couldn’t save the open draft/)).toBeNull();
+
+  create.mockImplementation(
+    async (input) =>
+      ({
+        ...input,
+        createdAt: thread.receivedAt,
+        id: "44444444-4444-4444-8444-444444444444",
+        reconciliationState: "none",
+        sendClaimedAt: null,
+        sendStatus: "draft",
+        sentAt: null,
+        updatedAt: thread.receivedAt,
+      }) as never,
+  );
+  vi.spyOn(api, "listMailDrafts").mockResolvedValue([]);
+  act(() => navigate(`/mail?thread=${thread.id}&compose=reply`));
+  // Saved first, then the linked reply replaces it.
+  await waitFor(() => expect(screen.getByLabelText("To")).toHaveValue("leasing@landlord.example"));
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ body: "Half-written note" }));
+  expect(screen.getByLabelText("Message")).toHaveValue("");
 });

@@ -3356,6 +3356,102 @@ it("reports a failed draft lookup with one Sonner error and opens the draft on r
   expect(h.toast.success).toHaveBeenCalledWith("Draft opened", { id: "mail-draft-link" });
 });
 
+/** The linked conversation's account, with the person's own address so Reply is offered. */
+const withOwnAddress = () =>
+  h.accounts.mockResolvedValue({
+    accounts: [
+      ...accounts,
+      {
+        accountId: "10000000-0000-4000-8000-000000000002",
+        label: "Home",
+        email: "me@example.test",
+        mailboxes: [],
+      } as unknown as MailSetupAccount,
+    ],
+  });
+/** A draft link whose first lookup failed, with the lookup's next answers under the test's control. */
+const failedDraftLink = async () => {
+  let fail = true;
+  h.drafts.mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return [savedDraft()];
+  });
+  await openDraftLink();
+  await waitFor(() => expect(errorsWith("Couldn’t open the draft.")).toHaveLength(1));
+  return () => {
+    fail = false;
+  };
+};
+
+it("asks the reply being written before a draft Retry replaces it, and keeps it when declined", async () => {
+  withOwnAddress();
+  const recover = await failedDraftLink();
+  fireEvent.click(await screen.findByRole("button", { name: "Conversation actions" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+  const typed = await waitFor(() => {
+    const field = draftMessage();
+    if (!field) throw new Error("No composer yet");
+    return field;
+  });
+  fireEvent.change(typed, { target: { value: "My own words" } });
+  recover();
+  const ask = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
+  try {
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    await waitFor(() =>
+      expect(h.toast.info).toHaveBeenCalledWith("Kept the reply you’re writing.", {
+        id: "mail-draft-link",
+      }),
+    );
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(draftMessage()?.value).toBe("My own words");
+    expect(h.toast.success).not.toHaveBeenCalledWith("Draft opened", expect.anything());
+
+    ask.mockReturnValue(true);
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    // Confirmed: the saved draft mounts as its own composer, not inside the reply's state.
+    await waitFor(() => expect(draftMessage()?.value).toBe("Happy to sign Friday."));
+    expect(h.toast.success).toHaveBeenCalledWith("Draft opened", { id: "mail-draft-link" });
+  } finally {
+    ask.mockRestore();
+  }
+});
+
+it("drops a draft Retry once its conversation has closed", async () => {
+  const recover = await failedDraftLink();
+  fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "From widget" })).toBeNull());
+  recover();
+  await act(async () => retryOf("Couldn’t open the draft.")());
+  expect(h.toast.dismiss).toHaveBeenCalledWith("mail-draft-link");
+  expect(h.toast.success).not.toHaveBeenCalledWith("Draft opened", expect.anything());
+  expect(draftMessage()).toBeNull();
+});
+
+it("reports a draft Retry as opened only once its composer starts", async () => {
+  // Unsettled sends cannot be restored on this device.
+  forgetUnconfirmedSends();
+  h.marksFail = true;
+  try {
+    const recover = await failedDraftLink();
+    recover();
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    // Unsettled sends could not be restored, so the same toast returns to the error with Retry.
+    await waitFor(() => expect(errorsWith("Couldn’t open the draft.")).toHaveLength(2));
+    expect(h.toast.success).not.toHaveBeenCalledWith("Draft opened", expect.anything());
+    expect(errorsWith("Couldn’t load mail.")).toHaveLength(0);
+    expect(draftMessage()).toBeNull();
+    expect(screen.queryByText(/Couldn’t/)).toBeNull();
+
+    h.marksFail = false;
+    await act(async () => retryOf("Couldn’t open the draft.")());
+    await waitFor(() => expect(draftMessage()?.value).toBe("Happy to sign Friday."));
+    expect(h.toast.success).toHaveBeenCalledWith("Draft opened", { id: "mail-draft-link" });
+  } finally {
+    h.marksFail = false;
+  }
+});
+
 it.each([
   { label: "Mark 1 conversation as read", unread: true, change: { unread: false } },
   { label: "Mark 1 conversation as unread", unread: false, change: { unread: true } },

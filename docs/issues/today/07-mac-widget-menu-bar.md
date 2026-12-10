@@ -22,9 +22,14 @@
 
 ## Verification
 
-- `cargo test`: 90 passed. `swift test` for the macOS package: 138 passed after merging #505 (12 in `TodayGlanceTests`).
-- `build-widgets.sh` built the widget extension.
-- Not run: an installed, signed app, the widget gallery, and the real menu bar.
+- After merging #505 at 4b538ebd (main with the Mail widgets): `cargo test` 90 passed; `swift test`
+  for the macOS package 173 passed; `build-widgets.sh` built the extension with the Today, Mail and
+  Finance sources together.
+- A debug bundle (`tauri build --debug --bundles app`, separate review identifier so the installed
+  app's settings and Keychain session are untouched) launched against the worktree's local API and
+  showed the sign-in window.
+- Not run: signing in to a fixture account and opening the real menu bar dropdown (no app-control
+  approval in that session), and the widget gallery, which needs a signed, installed bundle.
 
 ## Review fixes (head dc84de28)
 

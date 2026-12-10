@@ -7,13 +7,43 @@ import {
 } from "@personal-os/domain";
 import { eq, sql } from "drizzle-orm";
 import type { Context, Hono } from "hono";
-import type { AppEnv } from "../types.js";
+import { AppError } from "../errors.js";
+import type { AppEnv, RequestLog } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
 type Store = Pick<Database, "select">;
 
 /** Whether any workspace is set up, or null when that could not be checked. */
 export type WorkspaceSetUp = (userId: string, requestId: string) => Promise<boolean | null>;
+
+/**
+ * Adapts the glance's set-up check to the route. A failed check is logged and reported as null,
+ * which the app treats as "not yet", never as set up.
+ */
+export function workspaceSetUpSignal(
+  check: (userId: string) => Promise<boolean>,
+  log?: (entry: RequestLog) => void,
+  clock: () => number = Date.now,
+): WorkspaceSetUp {
+  return async (userId, requestId) => {
+    const started = clock();
+    try {
+      return await check(userId);
+    } catch (error) {
+      log?.({
+        durationMs: clock() - started,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+        ...(error instanceof AppError ? { errorCode: error.code } : {}),
+        event: "today_setup_signal_failed",
+        method: "GET",
+        path: "/v1/today/setup",
+        requestId,
+        status: 503,
+      });
+      return null;
+    }
+  };
+}
 
 async function readSetup(
   db: Store,

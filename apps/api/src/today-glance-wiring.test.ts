@@ -1,6 +1,7 @@
 import type { Database } from "@personal-os/database";
 import { accessScopeSchema, type FinanceAccount } from "@personal-os/domain";
 import { describe, expect, it, vi } from "vitest";
+import { AppError } from "./errors.js";
 import {
   createTodayGlanceWiring,
   type TodayGlanceWiringDependencies,
@@ -156,5 +157,68 @@ describe("createTodayGlanceWiring", () => {
       sourceOutcome: "failed",
       status: 200,
     });
+  });
+  it("reads open reminders due today through Reminders, as checklist commitments", async () => {
+    const reminderId = "00000000-0000-4000-8000-000000000960";
+    const reminders = {
+      list: vi.fn(async () => ({
+        items: [{ dueAt: "2026-12-07T18:00:00.000Z", id: reminderId, title: "Call the bank" }],
+        nextCursor: null,
+      })),
+    };
+    const result = await createTodayGlanceWiring(dependencies({ reminders } as never)).glance(
+      caller,
+      "UTC",
+      "request-4",
+    );
+    expect(reminders.list).toHaveBeenCalledWith(
+      userId,
+      expect.objectContaining({ completed: false, limit: 100 }),
+    );
+    expect(JSON.stringify(result)).toContain("Call the bank");
+  });
+
+  it("logs a morning briefing source failure as a scheduler read with its error code", async () => {
+    const log = vi.fn();
+    const financeGlance = {
+      getFinanceGlance: vi.fn(async () => {
+        throw new AppError("service_unavailable", "Finances are unavailable.");
+      }),
+    };
+    await createTodayGlanceWiring(dependencies({ financeGlance, log })).glance(
+      caller,
+      "UTC",
+      "morning-briefing-1",
+      "morning_briefing",
+    );
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        errorCode: "service_unavailable",
+        errorName: "AppError",
+        event: "today_briefing_source_failed",
+        method: "SCHEDULER",
+        path: "/internal/native-push/today-briefing",
+        requestId: "morning-briefing-1",
+        source: "finances",
+      }),
+    );
+  });
+
+  it("names a thrown non-error as an unknown error", async () => {
+    const log = vi.fn();
+    const financeGlance = {
+      getFinanceGlance: vi.fn(async () => {
+        throw "unavailable";
+      }),
+    };
+    await createTodayGlanceWiring(dependencies({ financeGlance, log })).glance(
+      caller,
+      "UTC",
+      "request-5",
+    );
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ errorName: "UnknownError", source: "finances" }),
+    );
+    expect(log.mock.calls[0]?.[0]).not.toHaveProperty("errorCode");
   });
 });

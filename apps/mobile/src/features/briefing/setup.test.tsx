@@ -352,6 +352,42 @@ it("reports a failed answer with Sonner and stays on the question", async () => 
   expect(screen.queryByText(inlineResult)).toBeNull();
 });
 
+it("reports a failed check-in answer with Sonner, even without an error message", async () => {
+  h.api.saveRitual = vi.fn(async () => {
+    throw "offline";
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Morning check-in not turned on", {
+      description: "Try again in a moment.",
+    }),
+  );
+  // The question stays so the person can answer again; nothing reports inline.
+  expect(
+    screen.getByRole("heading", { name: "Want a one-minute morning check-in?" }),
+  ).toBeVisible();
+  expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
+it("falls back to a plain retry line when a briefing save fails without a message", async () => {
+  h.api.updateMorningBriefing = vi.fn(async () => {
+    throw new Error("");
+  });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
+      description: "Try again in a moment.",
+    }),
+  );
+  expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
 it.each([
   ["after it was seen and left", setup({ status: "seen" })],
   ["after it was completed", setup({ status: "completed" })],

@@ -175,7 +175,7 @@ import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodayGlance } from "./routes/today-glance.js";
-import { registerTodaySetup } from "./routes/today-setup.js";
+import { registerTodaySetup, workspaceSetUpSignal } from "./routes/today-setup.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -1762,25 +1762,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
     glance: todayGlance,
   });
-  registerTodaySetup(app, dependencies.db, now, async (userId, requestId) => {
-    const started = Date.now();
-    try {
-      return await todayGlance.workspaceSetUp(userId);
-    } catch (error) {
-      // Unknown is reported as null, which the app treats as "not yet", never as set up.
-      dependencies.log?.({
-        durationMs: Date.now() - started,
-        errorName: error instanceof Error ? error.name : "UnknownError",
-        ...(error instanceof AppError ? { errorCode: error.code } : {}),
-        event: "today_setup_signal_failed",
-        method: "GET",
-        path: "/v1/today/setup",
-        requestId,
-        status: 503,
-      });
-      return null;
-    }
-  });
+  registerTodaySetup(
+    app,
+    dependencies.db,
+    now,
+    workspaceSetUpSignal((userId) => todayGlance.workspaceSetUp(userId), dependencies.log),
+  );
   registerWorkspaceSearchRoutes({
     app,
     now,

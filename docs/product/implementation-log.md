@@ -1,5 +1,23 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — iPhone Calendar widgets and two Calendar Siri phrases (merged December 10)
+
+The shared iPhone widget extension gains Calendar's "calendar next" (Home Screen small, Lock Screen
+inline and rectangular) and "calendar now" (Home Screen medium) widgets (NOH-187). They read
+`GET /v1/calendars/today?privacy=redacted` with the session the app shares with widgets, so
+private events are "Busy", and cache the last answer for the signed-in identity. "next" shows the
+next event with a system countdown and a join link; "now" adds the rest of today with free blocks
+as their own rows and one warning line only while it is true. Timelines carry an entry for each
+event, free-block and check boundary left today. A device-only Calendar setting, "Hide titles on
+the Lock Screen" (off by default), makes the Lock Screen widgets show every event as Busy. Siri
+gains "What's next in nohmi?" and "When am I free today in nohmi?", which answer in speech and a
+snippet from the same answer, need no agent and change nothing. While the iPhone is locked, Siri
+also follows "Hide titles on the Lock Screen". Taps open Calendar; "join" opens the call. The
+rectangular Lock Screen widget says "may be outdated" on a cached answer. The shared bundle
+registers Mail's and Calendar's widgets together, and the app has four App Shortcuts of its ten.
+Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
+Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
+
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 
 `GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the

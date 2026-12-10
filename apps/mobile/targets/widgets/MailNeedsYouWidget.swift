@@ -270,6 +270,8 @@ struct NohmiWidgets: WidgetBundle {
     MailNeedsYouWidget()
     MailNewSenderWidget()
     MailWaitingOnWidget()
+    CalendarNextWidget()
+    CalendarNowWidget()
   }
 }
 

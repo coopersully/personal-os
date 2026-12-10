@@ -61,6 +61,16 @@ describe("design research essays", () => {
     expect(parsed.summaryInBody).toBe(false);
   });
 
+  it("keeps a quoted sentence whole in the summary", () => {
+    const parsed = parseResearchEssay(
+      "empty",
+      `# Empty\n\nMost products treat it as nothing. A screen that says "Nothing needs you." ${"and on ".repeat(30)}to the end.`,
+    );
+    expect(parsed.summary).toBe(
+      'Most products treat it as nothing. A screen that says "Nothing needs you."',
+    );
+  });
+
   it("rejects an essay with no title", () => {
     expect(() => parseResearchEssay("x", "no title")).toThrow(/no "# " title/);
   });

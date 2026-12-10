@@ -167,9 +167,9 @@ enum MailGlanceLoader {
     switch MailWidgetSession.read() {
     case .signedIn(let credentials):
       return try await send(credentials, path: path, query: query, method: method, body: body)
-    case .locked: throw NativeError.message("Unlock your iPhone to continue")
+    case .locked: throw Failure.locked
     case .signedOut: throw Failure.signedOut
-    case .unavailable: throw NativeError.message("Open nohmi to finish setting up")
+    case .unavailable: throw Failure.unavailable("Open nohmi to finish setting up")
     }
   }
 

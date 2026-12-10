@@ -235,6 +235,36 @@ enum MailWidgetIdentity {
   }
 }
 
+/// Siri's "draft a reply" on one conversation: reuse an unsent nohmi draft, else save an empty
+/// one, then open the conversation. Nothing is ever sent. Only the session refusing (signed out,
+/// locked, not set up) ends the request; any other failure to find or save a draft still opens
+/// the conversation, with a new draft when one could be saved and alone otherwise.
+enum MailReplyDraftPlan {
+  /// Whether a failure is the session's refusal, which the person must resolve in nohmi.
+  static func stops(_ error: Error) -> Bool { error is MailGlanceLoadFailure }
+
+  /// The draft to open with the conversation, or nil to open the conversation alone.
+  static func draft(
+    existing: () async throws -> String?, create: () async throws -> String
+  ) async throws -> String? {
+    do {
+      if let id = try await existing() { return id }
+    } catch let error where stops(error) {
+      throw error
+    } catch {
+      // An unreadable lookup (too large, offline, malformed) is not worth failing for: a new
+      // draft is saved instead, and the person can discard whichever they do not want.
+    }
+    do {
+      return try await create()
+    } catch let error where stops(error) {
+      throw error
+    } catch {
+      return nil
+    }
+  }
+}
+
 enum MailGlanceLoadFailure: Error {
   case signedOut
   /// Locked with nothing cached yet.

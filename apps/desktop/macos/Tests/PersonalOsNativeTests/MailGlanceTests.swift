@@ -57,6 +57,65 @@ final class MailGlanceTests: XCTestCase {
     XCTAssertThrowsError(try MailGlance.decode(JSONEncoder().encode(future)))
   }
 
+  private struct Oversize: Error {}
+  private struct Offline: Error {}
+  private actor Calls {
+    var created = 0
+    func create() -> Int {
+      created += 1
+      return created
+    }
+  }
+
+  func testSiriDraftReusesAnUnsentDraftWithoutSavingAnother() async throws {
+    let calls = Calls()
+    let draft = try await MailReplyDraftPlan.draft(
+      existing: { "draft-1" }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(draft, "draft-1")
+    let created = await calls.created
+    XCTAssertEqual(created, 0)
+  }
+
+  func testSiriDraftIsSavedAndOpenedWhenTheLookupFails() async throws {
+    let calls = Calls()
+    // A conversation whose drafts exceed the transport limit is not a reason to fail.
+    let draft = try await MailReplyDraftPlan.draft(
+      existing: { throw Oversize() }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(draft, "new-1")
+    let none = try await MailReplyDraftPlan.draft(
+      existing: { nil }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(none, "new-2")
+  }
+
+  func testSiriOpensTheConversationAloneWhenNoDraftCanBeFoundOrSaved() async throws {
+    let draft = try await MailReplyDraftPlan.draft(
+      existing: { throw Oversize() }, create: { throw Offline() })
+    XCTAssertNil(draft)
+  }
+
+  func testSiriDraftStopsWhenTheSessionRefuses() async {
+    for failure in [MailGlanceLoadFailure.signedOut, .locked, .unavailable("Set up")] {
+      let calls = Calls()
+      do {
+        _ = try await MailReplyDraftPlan.draft(
+          existing: { throw failure }, create: { "new-\(await calls.create())" })
+        XCTFail("A refused session must end the request")
+      } catch {
+        XCTAssertTrue(MailReplyDraftPlan.stops(error))
+      }
+      let created = await calls.created
+      XCTAssertEqual(created, 0, "Nothing is saved for a refused session")
+      // Signed out while saving, after a lookup that failed for another reason.
+      do {
+        _ = try await MailReplyDraftPlan.draft(
+          existing: { throw Oversize() }, create: { throw failure })
+        XCTFail("A refused session must end the request")
+      } catch {
+        XCTAssertTrue(MailReplyDraftPlan.stops(error))
+      }
+    }
+  }
+
   func testWidgetDurationsAreCompactAndSpokenOnesAreWords() {
     XCTAssertEqual(MailGlanceText.waited("2026-12-07T15:39:50Z", now: now), "now")
     XCTAssertEqual(MailGlanceText.waited("2026-12-07T15:28:00Z", now: now), "12m")

@@ -73,7 +73,19 @@ struct DraftReplyIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    let draftId = try await MailReplyDrafts.saved(for: person)
+    let draftId: String?
+    do {
+      draftId = try await MailReplyDraftPlan.draft(
+        existing: { try await MailReplyDrafts.unsent(for: person) },
+        create: { try await MailReplyDrafts.create(for: person) })
+    } catch MailGlanceLoader.Failure.signedOut {
+      throw NativeError.message("Open nohmi and sign in to continue")
+    } catch MailGlanceLoader.Failure.locked {
+      throw NativeError.message("Unlock your iPhone to continue")
+    } catch MailGlanceLoader.Failure.unavailable(let message) {
+      throw NativeError.message(message)
+    }
+    // With no draft the conversation still opens, so the person can reply there.
     await UIApplication.shared.open(mailThreadURL(person.id, draft: draftId))
     return .result()
   }
@@ -87,19 +99,22 @@ enum MailReplyDrafts {
     var sendStatus: String
   }
 
-  /// The ID of an unsent nohmi draft on the conversation, creating an empty one if needed.
-  static func saved(for person: MailReplyEntity) async throws -> String {
+  /// The ID of an unsent nohmi draft on the conversation, if one exists. Only this
+  /// conversation's drafts are read; a response over the transport limit throws, and the plan
+  /// then saves a new draft instead.
+  static func unsent(for person: MailReplyEntity) async throws -> String? {
     struct Drafts: Decodable { var drafts: [Draft] }
-    // Only this conversation's drafts, so the widget transport's size limit is never at stake.
     let existing = try JSONDecoder().decode(
       Drafts.self,
       from: await MailGlanceLoader.authorized(
         path: "/v1/mail/drafts", query: [URLQueryItem(name: "threadId", value: person.id)]))
-    if let draft = existing.drafts.first(where: {
+    return existing.drafts.first(where: {
       $0.threadId == person.id && $0.sentAt == nil && $0.sendStatus == "draft"
-    }) {
-      return draft.id
-    }
+    })?.id
+  }
+
+  /// Saves an empty draft reply on the conversation and returns its ID.
+  static func create(for person: MailReplyEntity) async throws -> String {
     struct Created: Decodable { var draft: Draft }
     let created = try JSONDecoder().decode(
       Created.self,

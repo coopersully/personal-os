@@ -36,6 +36,11 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
 - Playwright (product, installed-task-journey, mobile-navigation-refresh): 17 passed, 1 skipped,
   2 desktop product tests failed on a heavily loaded host (a 45s test timeout after the Coming up
   assertions passed, and Mail reviews still loading). Both passed on mobile.
+- After merging #505 at 4b538ebd (which brings in main with the Mail widgets stack): vitest for
+  features/today, features/tasks, features/reminders and the full `app.test.tsx` pass 22 files,
+  435 tests; `tsc` for apps/web and e2e pass; biome has no new findings on changed files after
+  dropping the app bar's unused weather prop. Playwright (product, installed-task-journey,
+  mobile-navigation-refresh): 19 passed, 1 skipped (desktop-only test on mobile), 0 failed.
 
 ## Follow-ups
 

@@ -28,6 +28,47 @@ final class MailGlanceTests: XCTestCase {
       subject: subject, waitingSince: since, reason: nil, draftReady: draft)
   }
 
+  func testGetMailThatNeedsMeRefusesAnOlderCopy() {
+    // Even an empty older copy is refused: an automation must not read it as nothing needing you.
+    for old in [glance(), glance(needsReply: [row("Jo", "Lease", "2026-12-07T09:00:00Z")])] {
+      XCTAssertThrowsError(try MailNeedsMeList.answer(old, stale: true)) { error in
+        XCTAssertEqual(error as? MailNeedsMeList.Refusal, .stale)
+      }
+    }
+    XCTAssertEqual(
+      MailNeedsMeList.Refusal.stale.message,
+      "Couldn't get Mail's latest state, so I didn't return an older list. Try again when you're online."
+    )
+    XCTAssertThrowsError(try MailNeedsMeList.answer(glance(checkedAt: nil), stale: false)) {
+      XCTAssertEqual($0 as? MailNeedsMeList.Refusal, .notChecked)
+    }
+  }
+
+  func testGetMailThatNeedsMeListsAFreshGlanceAndTheFullCount() throws {
+    let rows = (1...6).map { row("P\($0)", "S\($0)", "2026-12-07T0\($0):00:00Z") }
+    let counts = MailGlanceCounts(needReply: 9, waiting: 0, newSenders: 0, handledToday: 0)
+    let many = try MailNeedsMeList.answer(glance(needsReply: rows, counts: counts), stale: false)
+    XCTAssertEqual(many.listed, rows)
+    XCTAssertEqual(many.total, 9)
+    XCTAssertTrue(many.hasMore, "A shortcut can tell some conversations weren't listed")
+    XCTAssertEqual(many.generatedAt, "2026-12-07T15:40:00Z")
+    XCTAssertEqual(
+      MailNeedsMeList.dialog(many), "9 conversations need your reply. Here are the 6 waiting longest.")
+
+    let all = try MailNeedsMeList.answer(glance(needsReply: rows), stale: false)
+    XCTAssertEqual(all.total, 6)
+    XCTAssertFalse(all.hasMore)
+    XCTAssertEqual(MailNeedsMeList.dialog(all), "6 conversations need your reply.")
+    let one = try MailNeedsMeList.answer(glance(needsReply: [rows[0]]), stale: false)
+    XCTAssertFalse(one.hasMore)
+    XCTAssertEqual(MailNeedsMeList.dialog(one), "1 conversation needs your reply.")
+    let none = try MailNeedsMeList.answer(glance(), stale: false)
+    XCTAssertEqual(
+      none, MailNeedsMeList.Answer(listed: [], total: 0, generatedAt: "2026-12-07T15:40:00Z"))
+    XCTAssertFalse(none.hasMore)
+    XCTAssertEqual(MailNeedsMeList.dialog(none), "Nothing needs your reply.")
+  }
+
   func testDecodesTheApiEnvelopeAndRefusesOtherVersions() throws {
     let body = """
       {"glance":{"version":1,"accounts":[{"id":"a","label":"Home","email":null}],

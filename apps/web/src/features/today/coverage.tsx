@@ -32,6 +32,13 @@ function reconnectPath(workspace: TodayGlanceWorkspace): string {
   return workspace === "finances" ? "/finances/accounts" : connectionsPath;
 }
 
+/** What the reconnect toast tells the person to open; it matches where Reconnect goes. */
+function reconnectAdvice(workspace: TodayGlanceWorkspace): string {
+  return workspace === "finances"
+    ? "Open Finances accounts to reconnect your bank."
+    : "Open Settings › Connections to reconnect it.";
+}
+
 /** Where a source that is not connected is set up. */
 function setupPath(workspace: TodayGlanceWorkspace): string {
   if (workspace === "finances") return "/finances";
@@ -145,6 +152,8 @@ export function useCoverageRetry() {
     const label = workspaceIdentities[workspace].label;
     const id = toast.loading(`Checking ${label}…`);
     const { reconnect } = await syncWorkspace(workspace);
+    // An account replaced during the sync gets no reread and no result.
+    if (!sameTaskQueryScope(currentScope(), started)) return void toast.dismiss(id);
     let glance: TodayGlance;
     try {
       glance = await queryClient.fetchQuery({ ...todayGlanceQuery, staleTime: 0 });
@@ -164,7 +173,7 @@ export function useCoverageRetry() {
     else if (reconnect)
       toast.error(`${label} needs to be reconnected.`, {
         id,
-        description: "Open Settings to reconnect it.",
+        description: reconnectAdvice(workspace),
         action: { label: "Reconnect", onClick: () => navigate(reconnectPath(workspace)) },
       });
     else if (source.coverage === "not_connected")
@@ -179,8 +188,10 @@ export function useCoverageRetry() {
       });
   }
 
-  return async (workspace: TodayGlanceWorkspace) => {
-    if (retrying.current.has(workspace)) return;
+  /** Whether the signed-in account is known; until then Retry is disabled, never a no-op. */
+  const ready = !!scope;
+  const retry = async (workspace: TodayGlanceWorkspace) => {
+    if (!ready || retrying.current.has(workspace)) return;
     retrying.current.add(workspace);
     try {
       await run(workspace);
@@ -188,6 +199,7 @@ export function useCoverageRetry() {
       retrying.current.delete(workspace);
     }
   };
+  return { ready, retry };
 }
 
 export function CoverageSection({
@@ -200,7 +212,7 @@ export function CoverageSection({
   timeZone: string;
 }) {
   const needsReconnect = useReconnectNeeds(sources);
-  const retry = useCoverageRetry();
+  const { ready, retry } = useCoverageRetry();
   return (
     <section aria-labelledby="today-coverage" className="today-briefing__coverage">
       <h3 id="today-coverage" className="today-briefing__label">
@@ -213,6 +225,7 @@ export function CoverageSection({
             now={now}
             reconnect={source.coverage === "failed" && needsReconnect(source.workspace)}
             retry={() => void retry(source.workspace)}
+            retryReady={ready}
             source={source}
             timeZone={timeZone}
           />
@@ -226,12 +239,14 @@ function CoverageRow({
   now,
   reconnect,
   retry,
+  retryReady,
   source,
   timeZone,
 }: {
   now: Date;
   reconnect: boolean;
   retry: () => void;
+  retryReady: boolean;
   source: TodayGlanceSource;
   timeZone: string;
 }) {
@@ -262,7 +277,13 @@ function CoverageRow({
       {canRetry || add ? (
         <span className="today-briefing__repairs">
           {canRetry ? (
-            <Button aria-label={`Retry ${label}`} onClick={retry} size="sm" variant="ghost">
+            <Button
+              aria-label={`Retry ${label}`}
+              disabled={!retryReady}
+              onClick={retry}
+              size="sm"
+              variant="ghost"
+            >
               Retry
             </Button>
           ) : null}

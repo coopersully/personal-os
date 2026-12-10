@@ -291,6 +291,35 @@ it("reopens a task at the given revision through the exposed reopen", async () =
   expect(h.toast.success).toHaveBeenCalledWith("Task reopened.", { id: "toast-1" });
 });
 
+it("bounds the Undo chain: a completion's Undo reopens without offering a further Undo", async () => {
+  const state = server();
+  h.api.reopenTask = vi.fn(async (id: string, input: { expectedRevision?: number }) => {
+    const found = state.tasks.get(id) as Task;
+    if (input.expectedRevision !== found.revision)
+      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+    const reopened = { ...found, lifecycle: "open", revision: found.revision + 1 } as Task;
+    state.tasks.set(id, reopened);
+    return reopened;
+  });
+  const { result } = renderHook(() => useTaskCompletion({ offerUndo: true }), {
+    wrapper: wrapper(queryClient),
+  });
+  await act(async () => {
+    await result.current.complete({ id: ids[0] as string, revision: 3 });
+  });
+  const completed = h.toast.success.mock.lastCall?.[1] as
+    | { action?: { label: string; onClick: () => void } }
+    | undefined;
+  expect(completed?.action?.label).toBe("Undo");
+  await act(async () => completed?.action?.onClick());
+  await waitFor(() =>
+    expect(h.api.reopenTask).toHaveBeenCalledWith(ids[0], { expectedRevision: 4 }),
+  );
+  await waitFor(() => expect(h.toast.success.mock.lastCall?.[0]).toBe("Task reopened."));
+  // The reopen's result carries no action and no extended duration: the chain ends here.
+  expect(h.toast.success.mock.lastCall?.[1]).toEqual({ id: "toast-1" });
+});
+
 it("offers a ten-second Undo on a reopen only when asked, completing the reopened revision", async () => {
   const state = server();
   // The task starts completed at revision 3; reopening returns revision 4.

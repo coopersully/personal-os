@@ -43,6 +43,12 @@ export { todayGlanceQuery, todayGlanceQueryKey } from "./glance-query";
 
 export function TodayPage() {
   const glance = useQuery(todayGlanceQuery);
+  /*
+   * Due ritual card seam. A due ritual rests first on Today, above the verdict and Needs you
+   * (docs/design/pages/today.md). The web card arrives with #509 and renders here, above the
+   * loading, error and briefing states, so it shows even while the glance loads or after it
+   * failed; see "Catch-up with #509" in docs/issues/today/05-web-today.md.
+   */
   if (glance.isError && !glance.data)
     return (
       <InlineError
@@ -79,11 +85,6 @@ export function TodayBriefing({
   const needsYouFocus = useRowFocusHandoff(needsYou, verdictRef);
   return (
     <section aria-label="Today briefing" className="today-briefing" data-page="today">
-      {/*
-       * Due ritual card seam. A due ritual rests here, first in the briefing and above the
-       * verdict and Needs you (docs/design/pages/today.md). The web card arrives with #509; see
-       * "Catch-up with #509" in docs/issues/today/05-web-today.md.
-       */}
       <h2
         className="today-briefing__verdict"
         data-verdict={glance.verdict.kind}

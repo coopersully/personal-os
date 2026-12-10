@@ -28,7 +28,10 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   earlier day is named with the verdict line's day words), "Couldn't check" and "Not connected".
   A failed or stale source offers Retry: Mail and Calendar sync their connectors, Finances syncs
   each connected bank link once, and every retry rereads the glance in one Sonner toast from
-  loading to outcome. A second tap on the same source while it runs is ignored. "Reconnect X"
+  loading to outcome. A second tap on the same source while it runs is ignored, Retry stays
+  disabled until the signed-in account is known, and a retry whose account was replaced gets no
+  reread and no result. The reconnect toast names where Reconnect goes (Settings › Connections
+  for Mail and Calendar, Finances accounts for a bank). "Reconnect X"
   appears only when that connection's health says reconnect (a Plaid link in `needs_reauth` for
   Finances), "Add X" only for a source that is not connected, and a stale source gets no
   reconnect advice.
@@ -63,10 +66,15 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
 `DueRitualCard`. This PR does not integrate it yet. When #509 lands, the catch-up merge into this
 branch does the following:
 
-- Render `<DueRitualCard key={userId} userId={userId} onSettled={…} />` as the first child of the
-  `today-briefing` section, where the ritual seam comment now sits above the verdict. Take
-  `userId` from the `me` query, or pass it in from the `/today` route. `onSettled` moves focus to
-  the verdict `h2`, or to `#main-content` when there is no verdict.
+- Render `<DueRitualCard key={userId} userId={userId} onSettled={focusTodayContent} />` from
+  `TodayPage` in `features/today/briefing.tsx`, above the loading, error and briefing states, so a
+  due ritual still shows while the glance is loading or after it failed. `TodayPage` reads
+  `userId` from the `me` query (`useQuery({ queryKey: ["me"], queryFn: api.getMe })`) and renders
+  the card only once `me` has resolved. The card stays first, before the verdict `h2`.
+- Move #509's `focusTodayContent` out of `app.tsx` into `features/today/briefing.tsx` beside
+  `TodayPage`. When the card leaves it focuses the verdict `h2` (`.today-briefing__verdict`,
+  which already has `tabIndex={-1}`), and falls back to `#main-content` with #509's temporary
+  `tabindex` when no verdict is rendered (loading or error).
 - Keep #509's removal of `BrowserRitual`. Keep the `DueRitualCard` import and drop the
   commitment-scope imports.
 - Move #509's "card first in the real Today layout" `app.test` into `briefing.test.tsx` or a

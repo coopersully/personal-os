@@ -653,7 +653,10 @@ describe("handled and coverage", () => {
     await waitFor(() =>
       expect(h.toast.error).toHaveBeenCalledWith(
         "Calendar needs to be reconnected.",
-        expect.objectContaining({ id: "toast-1" }),
+        expect.objectContaining({
+          id: "toast-1",
+          description: "Open Settings › Connections to reconnect it.",
+        }),
       ),
     );
     expect(h.api.syncConnector).not.toHaveBeenCalled();
@@ -716,6 +719,127 @@ describe("handled and coverage", () => {
     );
     expect(h.toast.loading).toHaveBeenCalledOnce();
     expect(h.api.syncConnector).toHaveBeenCalledOnce();
+  });
+
+  it("drops a retry whose account was replaced mid-sync: no reread and no result", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    h.api.listConnectors = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve([
+              {
+                id: "google",
+                mailEnabled: true,
+                calendarEnabled: true,
+                health: { state: "ready" },
+              },
+            ]);
+        }),
+    );
+    h.api.syncConnector = vi.fn(async () => ({ changed: 0, pending: false, nextSyncAt: null }));
+    h.api.getTodayGlance = vi.fn(async () => glance({ sources: [covered("mail")] }));
+    show(glance({ sources: [{ workspace: "mail", coverage: "failed", checkedAt: null }] }));
+    await user.click(screen.getByRole("button", { name: "Retry Mail" }));
+    act(() => queryClient.setQueryData(["me"], { id: "user-b" }));
+    await act(async () => release());
+    await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
+    expect(h.api.getTodayGlance).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(["today-glance"])).toBeUndefined();
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(h.toast.error).not.toHaveBeenCalled();
+    expect(h.toast.info).not.toHaveBeenCalled();
+  });
+
+  it("reports a still-syncing source as information with the day-named line", async () => {
+    const user = userEvent.setup();
+    h.api.listConnectors = vi.fn(async () => []);
+    h.api.getTodayGlance = vi.fn(async () =>
+      glance({
+        sources: [{ workspace: "mail", coverage: "stale", checkedAt: "2026-12-06T06:10:00.000Z" }],
+      }),
+    );
+    show(glance({ sources: [{ workspace: "mail", coverage: "failed", checkedAt: null }] }));
+    await user.click(screen.getByRole("button", { name: "Retry Mail" }));
+    await waitFor(() => expect(h.toast.info).toHaveBeenCalledOnce());
+    const [title, options] = h.toast.info.mock.lastCall ?? [];
+    expect(title).toBe("Mail is still syncing.");
+    expect(options?.id).toBe("toast-1");
+    expect(options?.description).toMatch(/^Still syncing · last checked .*6:10$/);
+    expect(options?.action).toBeUndefined();
+    expect(h.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed reread on the same toast", async () => {
+    const user = userEvent.setup();
+    h.api.listConnectors = vi.fn(async () => []);
+    h.api.getTodayGlance = vi.fn(async () => {
+      throw new Error("Network down");
+    });
+    show(glance({ sources: [{ workspace: "calendar", coverage: "failed", checkedAt: null }] }));
+    await user.click(screen.getByRole("button", { name: "Retry Calendar" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith("Couldn’t check Calendar.", {
+        id: "toast-1",
+        description: "Network down",
+      }),
+    );
+    expect(h.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("offers Add when the reread finds the source is not connected", async () => {
+    const user = userEvent.setup();
+    h.api.listFinanceAccounts = vi.fn(async () => ({ accounts: [] }));
+    h.api.getTodayGlance = vi.fn(async () =>
+      glance({ sources: [{ workspace: "finances", coverage: "not_connected", checkedAt: null }] }),
+    );
+    show(glance({ sources: [{ workspace: "finances", coverage: "failed", checkedAt: null }] }));
+    await user.click(screen.getByRole("button", { name: "Retry Finances" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Finances isn’t connected.",
+        expect.objectContaining({
+          id: "toast-1",
+          action: expect.objectContaining({ label: "Add" }),
+        }),
+      ),
+    );
+    act(() => h.toast.error.mock.lastCall?.[1]?.action?.onClick());
+    expect(h.navigate).toHaveBeenCalledWith("/finances");
+  });
+
+  it("names the Finances accounts page in its reconnect advice", async () => {
+    const user = userEvent.setup();
+    h.api.listFinanceAccounts = vi.fn(async () => ({
+      accounts: [{ id: "checking", provider: "plaid", status: "needs_reauth" }],
+    }));
+    const failed = glance({
+      sources: [{ workspace: "finances", coverage: "failed", checkedAt: null }],
+    });
+    h.api.getTodayGlance = vi.fn(async () => failed);
+    show(failed);
+    await user.click(screen.getByRole("button", { name: "Retry Finances" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Finances needs to be reconnected.",
+        expect.objectContaining({
+          description: "Open Finances accounts to reconnect your bank.",
+        }),
+      ),
+    );
+    act(() => h.toast.error.mock.lastCall?.[1]?.action?.onClick());
+    expect(h.navigate).toHaveBeenCalledWith("/finances/accounts");
+  });
+
+  it("keeps Retry disabled until the signed-in account is known", async () => {
+    queryClient.removeQueries({ queryKey: ["me"] });
+    let resolveMe: (value: { id: string }) => void = () => {};
+    h.api.getMe = vi.fn(() => new Promise((resolve) => (resolveMe = resolve)));
+    show(glance({ sources: [{ workspace: "mail", coverage: "failed", checkedAt: null }] }));
+    expect(screen.getByRole("button", { name: "Retry Mail" })).toBeDisabled();
+    await act(async () => resolveMe({ id: "user-a" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry Mail" })).toBeEnabled());
   });
 
   it("retries a failed first-party Tasks source by rereading the glance", async () => {

@@ -130,7 +130,8 @@ export function useTaskCompletion({
    * Reopens the exact revision a completion returned (or a freshly read one), so an edit made
    * elsewhere in between is never overwritten. A result for a replaced account is dropped. With
    * `offerUndo`, the result offers a ten-second Undo that completes the revision the reopen
-   * returned; a completion's own Undo never passes it, so Undo never chains.
+   * returned. A completion's own Undo calls reopen without it, so the chain is bounded at two
+   * steps: reopen, Undo (complete), Undo (reopen), and nothing further.
    */
   async function reopen(
     completed: Target,

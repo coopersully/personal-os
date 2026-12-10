@@ -14,6 +14,10 @@ struct CalendarNow: Codable, Equatable {
     var startsAt: String
     var endsAt: String
     var joinUrl: String? = nil
+    /// The API's mark for an event that can be the next commitment (busy, own calendar, not
+    /// cancelled); absent in answers cached before it existed.
+    var countsAsNext: Bool? = nil
+    var canBeNext: Bool { countsAsNext ?? true }
     var start: Date? { parseDate(startsAt) }
     var end: Date? { parseDate(endsAt) }
   }
@@ -91,10 +95,11 @@ struct CalendarNow: Codable, Equatable {
       return start <= date && end > date
     }
     let upcoming = events.filter { ($0.start ?? .distantPast) > date }
-    let first = upcoming.first
+    // Someone else's, free or cancelled events are listed but never become next.
+    let first = upcoming.first { $0.canBeNext }
     // Rows follow the next event; with nothing next they are the free time left today.
     let after = first?.start ?? .distantPast
-    var rows: [(Date, Row)] = upcoming.dropFirst().compactMap { e in
+    var rows: [(Date, Row)] = upcoming.filter { $0.id != first?.id }.compactMap { e in
       e.start.map { ($0, .event(e)) }
     }
     for block in freeBlocks {
@@ -140,10 +145,11 @@ struct CalendarNow: Codable, Equatable {
     var event: EventFields
     var startsAt: String
     var endsAt: String
+    var countsAsNext: Bool?
     func asEvent(joinUrl: String? = nil) -> Event {
       Event(
         id: "\(event.id)|\(startsAt)", title: String(event.title.prefix(240)), startsAt: startsAt,
-        endsAt: endsAt, joinUrl: joinUrl)
+        endsAt: endsAt, joinUrl: joinUrl, countsAsNext: countsAsNext)
     }
   }
   private struct Answer: Decodable {
@@ -244,6 +250,13 @@ enum CalendarTodayLoader {
     var today: CalendarNow
     /// True when this is a cached answer because a fresh one could not be read.
     var stale: Bool
+    /// True when the iPhone was locked, so the answer may be spoken or shown on a locked screen.
+    var locked = false
+    /// The answer as a locked screen may show it: every title "Busy" when this iPhone hides
+    /// titles on the Lock Screen.
+    var forDisplay: CalendarNow {
+      locked && CalendarWidgetSettings.hideLockScreenTitles ? today.busyTitles : today
+    }
   }
 
   static var cache: CalendarTodayCache? {
@@ -266,7 +279,7 @@ enum CalendarTodayLoader {
     case .signedIn(let value): credentials = value
     case .signedOut: throw Failure.signedOut
     case .locked:
-      if let cached { return Result(today: cached, stale: true) }
+      if let cached { return Result(today: cached, stale: true, locked: true) }
       throw Failure.locked
     case .unavailable:
       if let cached { return Result(today: cached, stale: true) }

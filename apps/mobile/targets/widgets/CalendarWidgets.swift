@@ -173,17 +173,19 @@ struct CalendarHomeView: View {
   }
 }
 
-/// Lock Screen answers, with every title "Busy" when the person hides titles.
-private func lockScreenToday(_ entry: CalendarEntry) -> CalendarNow? {
-  guard case .ready(let today, _) = entry.state else { return nil }
-  return entry.hideLockScreenTitles ? today.busyTitles : today
+/// Lock Screen answers, with every title "Busy" when the person hides titles, and whether the
+/// answer is a cached one that may be outdated.
+private func lockScreenToday(_ entry: CalendarEntry) -> (today: CalendarNow, stale: Bool)? {
+  guard case .ready(let today, let stale) = entry.state else { return nil }
+  return (entry.hideLockScreenTitles ? today.busyTitles : today, stale)
 }
 
 /// One line above the clock: "standup in 12 min".
 struct CalendarInlineView: View {
   let entry: CalendarEntry
   var body: some View {
-    if let today = lockScreenToday(entry) {
+    // One line has no room for "may be outdated"; the rectangular widget and Home Screen say it.
+    if let today = lockScreenToday(entry)?.today {
       let m = today.at(entry.date)
       if let next = m.next, let start = next.start {
         let minutes = max(1, Int((start.timeIntervalSince(entry.date) / 60).rounded(.up)))
@@ -191,6 +193,8 @@ struct CalendarInlineView: View {
           minutes < 60
             ? "\(next.title) in \(minutes) min" : "\(next.title) at \(time(start))"
         ).privacySensitive()
+      } else if let running = m.now.last {
+        Text("\(running.title) until \(time(running.end))").privacySensitive()
       } else {
         Text("nothing left today")
       }
@@ -205,7 +209,7 @@ struct CalendarRectangularView: View {
   let entry: CalendarEntry
   var body: some View {
     VStack(alignment: .leading, spacing: 1) {
-      if let today = lockScreenToday(entry) {
+      if let (today, stale) = lockScreenToday(entry) {
         let m = today.at(entry.date)
         if let event = m.next ?? m.now.last {
           Text(event.title).font(.headline).lineLimit(1).privacySensitive().widgetAccentable()
@@ -214,7 +218,9 @@ struct CalendarRectangularView: View {
         } else {
           Text("nothing left today").font(.headline).widgetAccentable()
         }
-        if let free = m.free.first {
+        if stale {
+          Text("may be outdated").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        } else if let free = m.free.first {
           Text("\(calendarDurationText(minutes: free.minutes)) free until \(time(free.until))")
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -246,7 +252,7 @@ struct CalendarNextWidget: Widget {
   let kind = "app.personal-os.mobile.calendar-next"
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: kind, provider: CalendarProvider()) { CalendarNextView(entry: $0) }
-      .configurationDisplayName("next")
+      .configurationDisplayName("calendar next")
       .description("Your next event, how long until it starts and a way to join.")
       .supportedFamilies([.systemSmall, .accessoryInline, .accessoryRectangular])
   }
@@ -259,7 +265,7 @@ struct CalendarNowWidget: Widget {
       CalendarHomeView(entry: entry, medium: true)
         .containerBackground(.background, for: .widget).widgetURL(calendarURL)
     }
-    .configurationDisplayName("now")
+    .configurationDisplayName("calendar now")
     .description("Your next event, then the rest of today and its free time.")
     .supportedFamilies([.systemMedium])
   }

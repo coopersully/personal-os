@@ -305,6 +305,27 @@ without obscuring provider truth.
   appropriate calendar.
 - Immediate visibility into conflicts, stale synchronization, unsupported mutations, and recovery.
 
+### Next and glances
+
+Calendar answers three questions in order: what's next, what the rest of today holds, and what
+later this week affects today (Cooper, December 4 and 6, 2026). It opens on this Next view; Day,
+Week and Month are one tap away. One API answer (`GET /v1/calendars/today`, MCP
+`get_calendar_today`) carries the next commitment with its join link, the rest of today, free
+blocks inside work hours, this week's deadlines and the day checks (room for meals, long stretches
+with no break, must-dos against free time). It works with no agent.
+
+- Only the person's own busy, uncancelled events can be next; someone else's calendars are listed
+  but never reduce free time. Dated tasks and reminders show beside events by default, behind one
+  saved toggle.
+- Widgets, the Mac menu bar and Siri read the redacted answer, so a private event is only "Busy".
+  On the iPhone, "Hide titles on the Lock Screen" is a device-only setting, off by default.
+- Target, decided December 7, 2026: iPhone "calendar next" and "calendar now" widgets and two Lock
+  Screen widgets, a Mac Calendar widget, a menu bar countdown with join, and Siri answers for
+  "what's next" and "when am I free". Later: a Live Activity before each event, add event, hold
+  time and join by Siri, a large widget, Control Center controls and Apple Watch.
+- What is built and what is not is recorded in the implementation log and
+  [Calendar widgets and Siri tracking notes](calendar-widgets-siri-tracking.md).
+
 ### Agent interface
 
 - Run guided setup to learn calendar meanings, writable destinations, privacy, work hours, buffers,

@@ -14,10 +14,10 @@ struct WhatsNextIntent: AppIntent {
     do {
       let result = try await CalendarTodayLoader.load()
       let now = Date()
-      let answer = CalendarSpoken.whatsNext(result.today, now: now)
+      let answer = CalendarSpoken.whatsNext(result.forDisplay, now: now)
       return .result(
         dialog: "\(result.stale ? "From the last check: " + answer : answer)",
-        view: AnyView(CalendarSnippet(today: result.today, now: now, showFree: false)))
+        view: AnyView(CalendarSnippet(today: result.forDisplay, now: now, showFree: false)))
     } catch {
       return .result(dialog: "\(CalendarSpoken.failure(error))", view: AnyView(EmptyView()))
     }
@@ -33,10 +33,10 @@ struct WhenAmIFreeIntent: AppIntent {
     do {
       let result = try await CalendarTodayLoader.load()
       let now = Date()
-      let answer = CalendarSpoken.whenFree(result.today, now: now)
+      let answer = CalendarSpoken.whenFree(result.forDisplay, now: now)
       return .result(
         dialog: "\(result.stale ? "From the last check: " + answer : answer)",
-        view: AnyView(CalendarSnippet(today: result.today, now: now, showFree: true)))
+        view: AnyView(CalendarSnippet(today: result.forDisplay, now: now, showFree: true)))
     } catch {
       return .result(dialog: "\(CalendarSpoken.failure(error))", view: AnyView(EmptyView()))
     }

@@ -204,7 +204,10 @@ export function eventOccurrences(
 /**
  * Every occurrence on shown calendars that overlaps `range`, earliest first. A Google series is
  * already synced as one record per occurrence, so a Google record that still carries a rule is
- * the series itself and is left out rather than counted twice.
+ * the series itself and is left out rather than counted twice. An iCloud series is stored with
+ * its rule only: its deleted dates (EXDATE) and moved occurrences (RECURRENCE-ID) are not kept,
+ * so expanding it would show deleted or moved meetings at their old times. It is reported as not
+ * counted instead, until the iCloud sync keeps those exceptions.
  */
 export function expandOccurrences(
   events: readonly CalendarEvent[],
@@ -217,7 +220,9 @@ export function expandOccurrences(
     if (event.recurrence.length && event.provider === "google") continue;
     const found = eventOccurrences(event, range, timeZone);
     if (found === null) unexpanded += 1;
-    else occurrences.push(...found);
+    else if (event.recurrence.length && event.provider === "icloud") {
+      if (found.length) unexpanded += 1;
+    } else occurrences.push(...found);
   }
   occurrences.sort(
     (left, right) =>
@@ -309,7 +314,21 @@ export type CalendarTodayInput = {
   events: readonly CalendarEvent[];
   /** Open tasks, or null when the caller cannot read Tasks. */
   tasks: readonly Task[] | null;
+  /** The connected account's address for each calendar id, to spot invitations it declined. */
+  calendarEmails?: ReadonlyMap<string, string>;
 };
+
+/** Whether the calendar's own account declined this invitation; it then holds no time. */
+export function declinedByCalendarAccount(
+  event: CalendarEvent,
+  calendarEmails: ReadonlyMap<string, string> | undefined,
+) {
+  const email = calendarEmails?.get(event.calendarId)?.trim().toLowerCase();
+  if (!email) return false;
+  return (event.attendees ?? []).some(
+    (attendee) => attendee.response === "declined" && attendee.email.trim().toLowerCase() === email,
+  );
+}
 
 export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const { now, timeZone } = input;
@@ -323,7 +342,10 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
   const shown = new Set(input.calendars.map((calendar) => calendar.id));
   const { occurrences, unexpanded } = expandOccurrences(
-    input.events.filter((event) => shown.has(event.calendarId)),
+    input.events.filter(
+      (event) =>
+        shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
+    ),
     span,
     timeZone,
   );
@@ -347,14 +369,13 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const timed = todays.filter((occurrence) => !occurrence.event.allDay);
   const notEnded = timed.filter((occurrence) => Date.parse(occurrence.endsAt) > current);
   const happeningNow = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) <= current);
+  const countsAsNext = (occurrence: CalendarOccurrence) =>
+    own.has(occurrence.event.calendarId) &&
+    occurrence.event.status !== "cancelled" &&
+    (occurrence.event.transparency ?? "busy") === "busy";
+  for (const occurrence of listed) occurrence.countsAsNext = countsAsNext(occurrence);
   const upcoming = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) > current);
-  const next =
-    upcoming.find(
-      (occurrence) =>
-        own.has(occurrence.event.calendarId) &&
-        occurrence.event.status !== "cancelled" &&
-        (occurrence.event.transparency ?? "busy") === "busy",
-    ) ?? null;
+  const next = upcoming.find(countsAsNext) ?? null;
   const later = upcoming.filter((occurrence) => occurrence !== next);
 
   const workStart = localDateTimeToUtc(today, input.workday.start, timeZone).getTime();

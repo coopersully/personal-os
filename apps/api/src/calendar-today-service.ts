@@ -1,4 +1,9 @@
-import { type Database, users } from "@personal-os/database";
+import {
+  calendarAccounts,
+  calendars as calendarRows,
+  type Database,
+  users,
+} from "@personal-os/database";
 import type {
   AccessScope,
   Calendar,
@@ -31,10 +36,14 @@ type CalendarTodayServiceOptions = {
 
 const maximumTaskPages = 20;
 
-/** Open tasks due before `dueBefore`; deadlines past the week cannot affect it. */
-async function openTasksDueBefore(
+/**
+ * Open tasks due from `dueAfter` (the start of today) to `dueBefore`; deadlines past the week cannot
+ * affect it, and overdue tasks are not part of the answer.
+ */
+async function openTasksDue(
   options: CalendarTodayServiceOptions,
   userId: string,
+  dueAfter: string,
   dueBefore: string,
 ): Promise<Task[]> {
   const items: Task[] = [];
@@ -42,6 +51,7 @@ async function openTasksDueBefore(
   for (let page = 0; page < maximumTaskPages; page += 1) {
     const result = await options.listTasks(userId, {
       lifecycle: "open",
+      dueAfter,
       dueBefore,
       limit: 100,
       ...(cursor ? { cursor } : {}),
@@ -76,11 +86,19 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       // Today through the last day of the week; `nextWeekStart` is always after today.
       const range = localDateRange(today, weekEnd, user.timeZone);
       const canReadTasks = scopes?.has("tasks:read") ?? true;
-      const [calendars, events, tasks] = await Promise.all([
+      const [calendars, events, tasks, accountEmails] = await Promise.all([
         options.listCalendars(userId),
         options.listEvents(userId, range, { includeRepeating: true }),
-        canReadTasks ? openTasksDueBefore(options, userId, range.to) : Promise.resolve(null),
+        canReadTasks ? openTasksDue(options, userId, range.from, range.to) : Promise.resolve(null),
+        options.db
+          .select({ calendarId: calendarRows.id, email: calendarAccounts.email })
+          .from(calendarRows)
+          .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendarRows.accountId))
+          .where(eq(calendarRows.userId, userId)),
       ]);
+      const calendarEmails = new Map(
+        accountEmails.flatMap(({ calendarId, email }) => (email ? [[calendarId, email]] : [])),
+      );
       return buildCalendarToday({
         now,
         timeZone: user.timeZone,
@@ -89,6 +107,7 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
         calendars: calendars.filter((calendar) => calendar.isSelected),
         events,
         tasks,
+        calendarEmails,
       });
     },
   };

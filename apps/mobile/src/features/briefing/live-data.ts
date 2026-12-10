@@ -1,12 +1,13 @@
 import { applyScheduleDecision } from "@personal-os/api-client/decisions";
-import type {
-  Reminder,
-  Task,
-  TodayGlance,
-  TodayGlanceChecklistItem,
-  TodayGlanceItem,
-  TodayGlanceSource,
-  TodayGlanceWorkspace,
+import {
+  dayWords,
+  type Reminder,
+  type Task,
+  type TodayGlance,
+  type TodayGlanceChecklistItem,
+  type TodayGlanceItem,
+  type TodayGlanceSource,
+  type TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Href, router, useFocusEffect } from "expo-router";
@@ -37,16 +38,26 @@ export const workspaceName: Record<TodayGlanceWorkspace, string> = {
   finances: "Finances",
 };
 
-/** "6:10", the verdict line's clock style for checked-at times. */
-export const glanceClock = (at: string, timeZone: string) =>
-  new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone })
-    .format(new Date(at))
+/**
+ * "6:10", or "yesterday 6:10" / "Dec 5 6:10" for an earlier day: the verdict line's clock style
+ * for checked-at times, with the domain's day words.
+ */
+export const glanceClock = (at: string, timeZone: string, now: Date = new Date()) => {
+  const checked = new Date(at);
+  const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone })
+    .format(checked)
     .replace(/\s?[AP]M$/, "");
+  return `${dayWords(checked, now, timeZone)}${time}`;
+};
 
 /** A stale source is still syncing; it is not a failure and needs no reconnect advice. */
-export function stillSyncingLine(source: Pick<TodayGlanceSource, "checkedAt">, timeZone: string) {
+export function stillSyncingLine(
+  source: Pick<TodayGlanceSource, "checkedAt">,
+  timeZone: string,
+  now: Date = new Date(),
+) {
   return source.checkedAt
-    ? `Still syncing · last checked ${glanceClock(source.checkedAt, timeZone)}`
+    ? `Still syncing · last checked ${glanceClock(source.checkedAt, timeZone, now)}`
     : "Still syncing · not checked yet";
 }
 
@@ -179,8 +190,21 @@ export function useTodayData() {
     return { reconnect: false };
   }
 
+  /** Workspaces with a retry in flight; a double tap starts one sync and one toast, not two. */
+  const retrying = useRef(new Set<TodayGlanceWorkspace>());
+
   /** "Couldn't check · Retry" is an explicit command, so it keeps the normal Sonner lifecycle. */
   const retrySource = async (workspace: TodayGlanceWorkspace) => {
+    if (retrying.current.has(workspace)) return;
+    retrying.current.add(workspace);
+    try {
+      await runRetrySource(workspace);
+    } finally {
+      retrying.current.delete(workspace);
+    }
+  };
+
+  async function runRetrySource(workspace: TodayGlanceWorkspace) {
     const started = owner;
     const name = workspaceName[workspace];
     const id = toast.loading(`Checking ${name}…`);
@@ -207,7 +231,7 @@ export function useTodayData() {
         id,
         description: "nohmi will keep trying. You can retry later.",
       });
-  };
+  }
 
   /** The initial-load "Try again" is an explicit refresh: one toast from loading to outcome. */
   const retryLoad = async () => {

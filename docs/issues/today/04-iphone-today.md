@@ -15,12 +15,15 @@ iPhone Today reads only the glance. It shows, in order:
 - the next event with "Leave by …" or "Starts …";
 - the money line and the handled count;
 - a coverage footer: "Checked 6:10", "Not connected · Add Mail", "Couldn't check · Retry", and
-  "Still syncing · last checked 6:10 · Retry" for a stale source. Each repair button's VoiceOver
+  "Still syncing · last checked 6:10 · Retry" for a stale source. A check from an earlier day
+  names it with the verdict line's day words ("last checked yesterday 6:10"). Each repair button's VoiceOver
   label is the whole line ("Mail, Not connected"); the action is the hint ("Add Mail", "Retry").
   Retry asks the workspace to sync (Mail and Calendar connectors, connected bank links) and then
-  rereads the glance. Only a source that needs reconnecting gets Settings advice.
+  rereads the glance. Only a source that needs reconnecting gets Settings advice. A second tap on
+  the same source while its retry runs is ignored.
 
-A resting ritual card never opens by itself. Skip is one tap with no confirmation (Dec 8 rituals
+A due ritual rests as the first card in the content, above the decision stack and Needs you, and
+it shows even when the glance fails to load. It never opens by itself. Skip is one tap with no confirmation (Dec 8 rituals
 decision 6). Answers, Done and Skip are saved one at a time at the latest revision; a revision
 conflict rereads `/rituals/current` and reapplies once. The streak is a number only, with no
 warnings and no week strip (decision 7). A failed ritual read raises one Sonner error.

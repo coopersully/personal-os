@@ -473,6 +473,9 @@ export default function TodayHome() {
             gap: spacing.lg,
           }}
         >
+          {/* A due ritual rests first, above the decisions and Needs you, and does not depend
+              on the glance: it still shows when the glance could not load. */}
+          <TodayRitualCard />
           {data.loadFailed && !glance && (
             <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
               <Text style={{ color: t.secondary }}>
@@ -498,7 +501,6 @@ export default function TodayHome() {
                   Handled for you · {glance.handledCount} today
                 </Text>
               )}
-              <TodayRitualCard />
               <Coverage glance={glance} data={data} />
             </>
           )}

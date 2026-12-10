@@ -230,11 +230,15 @@ const withUndo = (duration: number) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Checked-at lines name the day relative to now; only Date is faked so waitFor keeps real timers.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-08T08:00:00Z"));
   h.owner = "owner";
   current = glance();
   server();
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   for (const client of clients.splice(0)) client.clear();
 });
@@ -361,7 +365,8 @@ it("retries a failed source by syncing its workspace, with one Sonner lifecycle"
   act(() => lastAction(h.toast.error)?.onClick());
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
 
-  // A stale source is still syncing: an informational result with no reconnect advice.
+  // A stale source is still syncing: an informational result with no reconnect advice, and a
+  // check from an earlier day names the day.
   current = glance({
     sources: [{ workspace: "mail", coverage: "stale", checkedAt: "2026-12-07T06:10:00Z" }],
   });
@@ -369,7 +374,7 @@ it("retries a failed source by syncing its workspace, with one Sonner lifecycle"
   await waitFor(() =>
     expect(h.toast.info).toHaveBeenCalledWith("Mail is still syncing", {
       id: "toast-1",
-      description: "Still syncing · last checked 6:10",
+      description: "Still syncing · last checked yesterday 6:10",
     }),
   );
 
@@ -380,6 +385,42 @@ it("retries a failed source by syncing its workspace, with one Sonner lifecycle"
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Mail checked", { id: "toast-1" }),
   );
+});
+
+it("ignores a second Retry tap while the same source is still being checked", async () => {
+  mount();
+  await screen.findByText("Loaded");
+  let release = () => {};
+  h.api.listConnectors.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve([
+            { id: "google", mailEnabled: true, calendarEnabled: true, health: { state: "ready" } },
+          ]);
+      }),
+  );
+  fireEvent.click(screen.getByText("Retry mail"));
+  fireEvent.click(screen.getByText("Retry mail"));
+  await waitFor(() => expect(h.api.listConnectors).toHaveBeenCalledOnce());
+  // Another workspace is not blocked by Mail's retry.
+  fireEvent.click(screen.getByText("Retry finances"));
+  await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalledOnce());
+  act(() => release());
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Mail still couldn’t be checked",
+      expect.objectContaining({ id: "toast-1" }),
+    ),
+  );
+  expect(h.toast.loading.mock.calls.filter(([title]) => title === "Checking Mail…")).toHaveLength(
+    1,
+  );
+  expect(h.api.syncConnector).toHaveBeenCalledOnce();
+
+  // Once the first retry settles, the source can be retried again.
+  fireEvent.click(screen.getByText("Retry mail"));
+  await waitFor(() => expect(h.api.listConnectors).toHaveBeenCalledTimes(2));
 });
 
 it("syncs each connected finance link once when Finances is retried", async () => {

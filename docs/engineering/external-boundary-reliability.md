@@ -398,8 +398,13 @@ or event names, because the lock screen shows it. A stale glance says "Last chec
 that cannot be read says nohmi couldn't check the day. An account with no workspace set up is
 suppressed (`not_set_up`): set up means Mail, a provider calendar or a Finances account is
 connected, or Tasks/Reminders holds at least one record. The glance verdict cannot be that signal,
-because Tasks is always readable. The glance is read before the transaction that locks the device
-and session rows, and every eligibility check runs again inside it. A source the background read
+because Tasks is always readable. A set-up check that fails or times out sends nothing: the
+delivery retries as `pending` (`setup_unknown`) for at most three attempts, then is suppressed;
+"couldn't check" is only for a set-up account whose glance failed. Both reads share a 20-second
+deadline inside the 60-second submission lease, and the result is read once per event per pass.
+The glance is read before the transaction that locks the session, device and then delivery rows;
+every eligibility check runs again inside it, and nothing is sent unless the delivery is still
+`submitting`. A source the background read
 could not reach is logged as `today_briefing_source_failed`, separate from a person's
 `today_glance_source_failed`. Switching the briefing off, or account notifications off, suppresses a
 queued delivery. Whether the quiet window (22:00 to 8:00 by default) holds the briefing is

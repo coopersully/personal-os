@@ -38,7 +38,7 @@ import {
 } from "@personal-os/database";
 import type { Task, TaskListQuery } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { createApp, type PersonalOsApp } from "./app.js";
 import { createAuthService } from "./auth-service.js";
 import { createDailyBriefService } from "./daily-brief-service.js";
@@ -320,6 +320,39 @@ describe.sequential("Personal OS API", () => {
       displayName: "Amber Finch",
       avatarSeed: current.avatarSeed,
     });
+  });
+
+  it("composes Today setup with the same glance the morning briefing reads", async () => {
+    const registration = await request("/v1/auth/register", {
+      auth: "none",
+      body: {
+        displayName: "Today setup owner",
+        email: "today-setup-owner@example.test",
+        password: "LocalTestOnly123!",
+        planningTimezone: "America/New_York",
+      },
+    });
+    expect(registration.status).toBe(201);
+    const owner = await payload(registration);
+    const read = async () => {
+      const response = await app.request("/v1/today/setup", {
+        headers: { authorization: `Session ${owner.sessionToken}` },
+      });
+      expect(response.status).toBe(200);
+      return payload(response);
+    };
+    expect((await app.request("/v1/today/setup")).status).toBe(401);
+    // A brand-new account: only the nohmi calendar and an empty Tasks, so not set up yet.
+    expect(await read()).toEqual({
+      agentOrderAskedAt: null,
+      morningBriefing: { enabled: true, minute: 450 },
+      status: "not_started",
+      workspaceSetUp: false,
+    });
+    await database.db.execute(
+      sql`INSERT INTO reminders (user_id, title) VALUES (${owner.user.id}, 'Call Sam')`,
+    );
+    expect((await read()).workspaceSetUp).toBe(true);
   });
 
   it("composes authenticated notification status and human preferences without publication authority", async () => {

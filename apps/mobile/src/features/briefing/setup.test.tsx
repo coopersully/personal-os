@@ -571,6 +571,31 @@ it("restores the saved value and reports a failed autosave with one Sonner error
   expect(screen.queryByText(inlineResult)).toBeNull();
 });
 
+it("reports a failing burst of picker changes with one Sonner error", async () => {
+  const pending: Array<(error: Error) => void> = [];
+  h.api.updateMorningBriefing = vi.fn(
+    (_change: Partial<TodaySetup["morningBriefing"]>) =>
+      new Promise<TodaySetup>((_resolve, reject) => pending.push(reject)),
+  );
+  mount(<MorningBriefingSettings />);
+  await screen.findByRole("checkbox", { name: "Morning briefing" });
+  for (const minute of [6 * 60, 6 * 60 + 15, 6 * 60 + 45]) {
+    h.pickMinute = minute;
+    fireEvent.click(screen.getByRole("button", { name: "Pick Time" }));
+  }
+  for (const call of [1, 2, 3]) {
+    await waitFor(() => expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(call));
+    await act(async () => pending[call - 1]?.(new Error("Network unavailable")));
+  }
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
+      description: "Network unavailable",
+    }),
+  );
+  expect(h.toast.error).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(inlineResult)).toBeNull();
+});
+
 it("says how to receive the briefing when this iPhone has no push opt-in", async () => {
   h.push_state = { enabled: false, mailEnabled: false };
   mount(<MorningBriefingSettings />);

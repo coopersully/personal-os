@@ -948,6 +948,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     topic: "app.personal-os.mobile",
     environment: "production" as const,
   };
+  // Built before the push service: the morning briefing reads the same glance Today shows.
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  const todayGlance = createTodayGlanceWiring({
+    agentAccounts,
+    calendar,
+    db: dependencies.db,
+    financeGlance,
+    finances,
+    log: dependencies.log,
+    mail,
+    now,
+    reminders,
+    tasks,
+  });
   const nativePush = createNativePushService({
     appBaseUrl: dependencies.config.appBaseUrl,
     db: dependencies.db,
@@ -956,7 +971,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     transport: createApnsTransport(pushConfig),
     ...(dependencies.now ? { now: dependencies.now } : {}),
     // The briefing reads the glance as the account owner would see it on Today.
-    todayBriefingBody: (userId, timeZone) => createTodayBriefingBody(todayGlance)(userId, timeZone),
+    todayBriefingBody: createTodayBriefingBody(todayGlance),
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
@@ -1742,20 +1757,6 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
-  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
-  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
-  const todayGlance = createTodayGlanceWiring({
-    agentAccounts,
-    calendar,
-    db: dependencies.db,
-    financeGlance,
-    finances,
-    log: dependencies.log,
-    mail,
-    now,
-    reminders,
-    tasks,
-  });
   registerTodayGlance(app, {
     getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
     glance: todayGlance,

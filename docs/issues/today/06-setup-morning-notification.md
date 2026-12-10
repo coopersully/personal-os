@@ -22,6 +22,22 @@
   a provider calendar or a Finances account is connected, or Tasks/Reminders holds at least one
   record (`TodaySetup.workspaceSetUp`; null when it could not be checked, treated as not yet). The
   glance verdict cannot be the signal because Tasks is always readable.
+- **Delivery when a read fails.** The push outbox reads Today at submission, under the delivery's
+  60-second submission lease:
+  - The set-up check comes first. If it fails or times out, unknown means "not yet", never "set
+    up": nothing is sent, even to an account that is set up. The delivery goes back to `pending`
+    (`setup_unknown`) and retries a minute later, at most three attempts, then is suppressed with the
+    same code. It never retries past the three-hour cutoff.
+  - "nohmi couldn't check your day" is only for a set-up account whose glance failed or timed out.
+  - Both reads share one 20-second deadline (`MORNING_BRIEFING_READ_TIMEOUT_MS`), well inside the
+    lease. An abort signal bounds them; the abandoned read's result is ignored.
+  - Before calling APNs, the delivery row is locked and must still be `submitting`. A pass that
+    found the lease stale has already recorded it as `uncertain`, so this pass sends nothing. While
+    the row is locked, a stale-lease sweep waits for the outcome instead of overwriting it. The
+    deadline keeps the send under a live claim; the lock keeps exactly-once honest if it does not.
+    Lock order is session, device, then delivery.
+  - Today is read once per briefing event in a dispatch pass and shared by every device it goes to.
+    Finance and Mail deliveries never read the event or Today.
 - **iPhone only for now.** Setup and the briefing setting are hidden on the web: the web time field
   is typed and setup is tap-only. Web setup is a follow-up below.
 

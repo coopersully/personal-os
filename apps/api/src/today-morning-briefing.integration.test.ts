@@ -30,7 +30,11 @@ import type { NativePushProviderResult, NativePushTransport } from "./native-pus
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
 import { registerTodaySetup } from "./routes/today-setup.js";
 import { createTodayGlanceService } from "./today-glance-service.js";
-import { createTodayBriefingBody, hasCommitmentRecords } from "./today-morning-briefing.js";
+import {
+  briefingRead,
+  createTodayBriefingBody,
+  hasCommitmentRecords,
+} from "./today-morning-briefing.js";
 import type { AppEnv, Principal, RequestLog } from "./types.js";
 
 const zone = "America/New_York";
@@ -76,6 +80,10 @@ describe.sequential("daily morning briefing notification", () => {
     environment: "production" as const,
   };
   let quietRule: "exempt" | "wait" = "exempt";
+  /** When set, the set-up check's Tasks/Reminders read fails. */
+  let setupFails = false;
+  /** Overrides the Today read timeout. */
+  let readTimeoutMs: number | undefined;
   /**
    * The real Today glance and setup signal over the database: Tasks/Reminders are read from the
    * reminders table; Mail, Calendar (only the nohmi calendar) and Finances are unconnected.
@@ -83,7 +91,10 @@ describe.sequential("daily morning briefing notification", () => {
   const realGlance = () =>
     createTodayGlanceService({
       agentConnected: async () => false,
-      hasCommitmentRecords: (userId) => hasCommitmentRecords(database.db, userId),
+      hasCommitmentRecords: async (userId) => {
+        if (setupFails) throw new Error("reminders unreadable");
+        return hasCommitmentRecords(database.db, userId);
+      },
       // Finances and Mail are unconnected, so the glance never asks them for their own glance.
       financeGlance: async () => {
         throw new Error("Finances is not connected");
@@ -114,9 +125,11 @@ describe.sequential("daily morning briefing notification", () => {
       now: () => clock,
     });
   let realPath = false;
+  let glanceService: ReturnType<typeof realGlance> | null = null;
   const service = () =>
     createNativePushService({
       morningBriefingQuietHours: quietRule,
+      ...(readTimeoutMs === undefined ? {} : { todayBriefingReadTimeoutMs: readTimeoutMs }),
       appBaseUrl: "https://app.example.com",
       db: database.db,
       encryptionKey,
@@ -124,8 +137,8 @@ describe.sequential("daily morning briefing notification", () => {
       transport,
       now: () => clock,
       todayBriefingBody: realPath
-        ? createTodayBriefingBody(realGlance())
-        : async () => morningBriefingBody(await briefing()),
+        ? createTodayBriefingBody(glanceService ?? realGlance())
+        : async () => briefingRead(morningBriefingBody(await briefing())),
     });
   const logs: RequestLog[] = [];
   let dispatch: ((continuing: () => boolean) => Promise<void>) | null = null;
@@ -159,6 +172,9 @@ describe.sequential("daily morning briefing notification", () => {
     clock = morning;
     quietRule = "exempt";
     realPath = false;
+    glanceService = null;
+    setupFails = false;
+    readTimeoutMs = undefined;
     dispatch = null;
     logs.length = 0;
     briefing = async () =>
@@ -576,6 +592,107 @@ describe.sequential("daily morning briefing notification", () => {
     await tick();
     expect(transport).toHaveBeenCalledTimes(1);
     expect(await database.db.select().from(nativePushEvents)).toHaveLength(1);
+  });
+
+  it("sends nothing when the set-up check fails, even to a new account, and retries", async () => {
+    realPath = true;
+    setupFails = true;
+    await owner();
+    await tick();
+    // Unknown is "not yet", never "set up": no "couldn't check" briefing goes out.
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "setup_unknown" }]);
+    // A later pass within the morning's window that can check sends nothing to an account with
+    // no workspace set up.
+    setupFails = false;
+    clock = new Date(morning.getTime() + 2 * 60_000);
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "suppressed", outcome: "not_set_up" }]);
+  });
+
+  it("stops retrying a set-up check that keeps failing after three attempts", async () => {
+    realPath = true;
+    setupFails = true;
+    await owner();
+    for (const minutes of [0, 2, 4]) {
+      clock = new Date(morning.getTime() + minutes * 60_000);
+      await tick();
+    }
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "suppressed", outcome: "setup_unknown" }]);
+  });
+
+  it("keeps couldn't check for a set-up account whose glance cannot be read", async () => {
+    realPath = true;
+    const principal = await owner();
+    await database.db.insert(reminders).values({ userId: principal.userId, title: "Call Sam" });
+    const real = realGlance();
+    glanceService = {
+      ...real,
+      glance: async () => {
+        throw new Error("glance down");
+      },
+    };
+    await tick();
+    expect(transport.mock.calls[0]?.[0].payload.aps.alert.body).toContain("couldn't check");
+  });
+
+  it("bounds a slow Today read and says it couldn't check, inside the claim", async () => {
+    realPath = true;
+    readTimeoutMs = 20;
+    const principal = await owner();
+    await database.db.insert(reminders).values({ userId: principal.userId, title: "Call Sam" });
+    const real = realGlance();
+    glanceService = { ...real, glance: () => new Promise<never>(() => {}) };
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0]?.[0].payload.aps.alert.body).toContain("couldn't check");
+    expect(await deliveries()).toEqual([{ state: "accepted", outcome: "accepted" }]);
+  });
+
+  it("never sends once its claim was called uncertain while Today was being read", async () => {
+    await owner();
+    briefing = async () => {
+      // A later pass found this lease stale and recorded it as uncertain.
+      await database.db
+        .update(nativePushDeliveries)
+        .set({ state: "uncertain", outcomeCode: "submission_interrupted" });
+      return glance({
+        kind: "clear",
+        count: 0,
+        lastCheckedAt: morning.toISOString(),
+        uncheckedWorkspace: null,
+      });
+    };
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "uncertain", outcome: "submission_interrupted" }]);
+  });
+
+  it("reads Today once per briefing for every device in a pass", async () => {
+    const principal = await owner();
+    clock = new Date(morning.getTime() - 3_600_000);
+    await service().register(principal, {
+      installationId: randomUUID(),
+      token: randomUUID().replaceAll("-", "").repeat(2),
+      environment: "production",
+      financeEnabled: false,
+      mailEnabled: true,
+    });
+    clock = morning;
+    const reads = vi.fn(async () =>
+      glance({
+        kind: "clear",
+        count: 0,
+        lastCheckedAt: morning.toISOString(),
+        uncheckedWorkspace: null,
+      }),
+    );
+    briefing = reads;
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(reads).toHaveBeenCalledTimes(1);
   });
 
   /** The test database with one method replaced; everything else passes through. */

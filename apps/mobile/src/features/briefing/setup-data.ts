@@ -48,8 +48,8 @@ let latestMorningChange = 0;
  * confirmed save stays silent, and a failure restores the saved value with one Sonner error.
  *
  * A spinning picker can send several changes. They share one mutation scope, so the server applies
- * them in order, and only the newest change's response or failure touches the cache: an older
- * response never overwrites a newer value.
+ * them in order, and only the newest change's response or failure touches the cache or reports:
+ * an older response never overwrites a newer value, and a failing burst shows one Sonner error.
  */
 export function useMorningBriefingChange() {
   const { state, session } = useAuth();
@@ -72,8 +72,9 @@ export function useMorningBriefingChange() {
       return { previous, sequence };
     },
     onError: (error, _change, context) => {
-      actionToast("Morning briefing not saved").error(message(error));
+      // Only the newest change reports, so a failing burst of picker changes shows one error.
       if (context?.sequence !== latestMorningChange) return;
+      actionToast("Morning briefing not saved").error(message(error));
       // Show the account's real setting again rather than a guess.
       void client.invalidateQueries({ queryKey: key });
       if (context.previous) client.setQueryData(key, context.previous);

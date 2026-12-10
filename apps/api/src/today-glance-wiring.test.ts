@@ -55,9 +55,11 @@ function dependencies(
     } as never,
     listScheduleDecisions: vi.fn(async () => []),
     mail: {
+      glance: vi.fn(async () => ({
+        counts: { handledToday: 0, needReply: 0, newSenders: 0, waiting: 0 },
+        needsReply: [],
+      })),
       listSetupContext: vi.fn(async () => ({ accounts: [] })),
-      needsReplyThreads: vi.fn(async () => []),
-      ruleSummary: vi.fn(async () => ({ handledToday: 0, needReply: 0 })),
     } as never,
     now: () => current,
     reminders: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
@@ -77,6 +79,52 @@ describe("createTodayGlanceWiring", () => {
       checkedAt: "2026-12-07T14:00:00.000Z",
       coverage: "covered",
       workspace: "finances",
+    });
+  });
+
+  it("reads Mail's rows and counts through Mail's own glance", async () => {
+    const threadId = "00000000-0000-4000-8000-000000000950";
+    const mail = {
+      glance: vi.fn(async () => ({
+        counts: { handledToday: 7, needReply: 3, newSenders: 0, waiting: 1 },
+        needsReply: [
+          {
+            accountId: "00000000-0000-4000-8000-000000000951",
+            draftReady: false,
+            from: { address: "dana@example.com", name: "Dana" },
+            reason: null,
+            replyTo: null,
+            subject: "Contract",
+            threadId,
+            waitingSince: "2026-12-06T12:00:00.000Z",
+          },
+        ],
+      })),
+      listSetupContext: vi.fn(async () => ({
+        accounts: [{ health: { state: "ready" }, lastSyncedAt: "2026-12-07T14:30:00.000Z" }],
+      })),
+    };
+    const result = await createTodayGlanceWiring(dependencies({ mail } as never)).glance(
+      caller,
+      "UTC",
+      "request-3",
+    );
+    expect(mail.glance).toHaveBeenCalledExactlyOnceWith(userId);
+    expect(result.needsYou).toEqual([
+      expect.objectContaining({
+        at: "2026-12-06T12:00:00.000Z",
+        context: "From Dana",
+        id: `mail_thread:${threadId}`,
+        title: "Contract",
+      }),
+    ]);
+    // Mail's full total, not only the rows returned, and Mail's own handled count.
+    expect(result.verdict).toMatchObject({ count: 3, kind: "needs_you" });
+    expect(result.handledCount).toBe(7);
+    expect(result.sources.find((source) => source.workspace === "mail")).toEqual({
+      checkedAt: "2026-12-07T14:30:00.000Z",
+      coverage: "covered",
+      workspace: "mail",
     });
   });
 

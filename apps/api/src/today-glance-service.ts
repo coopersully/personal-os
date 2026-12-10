@@ -5,6 +5,8 @@ import type {
   ConnectionHealthState,
   FinanceAccount,
   FinanceGlance,
+  MailGlance,
+  MailGlanceNeedsReply,
   ScheduleProposal,
   TodayGlance,
   TodayGlanceChecklistItem,
@@ -70,15 +72,6 @@ export type TodayGlanceProviderAccount = {
   ownerStale?: boolean;
 };
 
-export type TodayGlanceMailThread = {
-  id: string;
-  subject: string;
-  from: { name: string | null; address: string };
-  receivedAt: string;
-  /** The title of an open agent decision card for this conversation. */
-  openDecisionTitle: string | null;
-};
-
 export type TodayGlanceRange = { from: string; to: string };
 
 export type TodayGlanceServiceOptions = {
@@ -89,11 +82,13 @@ export type TodayGlanceServiceOptions = {
   listReminders: (userId: string, dueBefore: string) => Promise<TodayGlanceCommitment[]>;
   listCalendars: (userId: string) => Promise<Calendar[]>;
   listEvents: (userId: string, range: TodayGlanceRange) => Promise<CalendarEvent[]>;
-  /** Mail-enabled provider accounts. */
+  /** Mail-enabled provider accounts, with the health and last sync Mail reports for each. */
   listMailAccounts: (userId: string) => Promise<TodayGlanceProviderAccount[]>;
-  /** Mail's status-line counts: plain-rule need-a-reply total and work handled since midnight. */
-  mailSummary: (userId: string) => Promise<{ needReply: number; handledToday: number }>;
-  listMailNeedingReply: (userId: string, limit: number) => Promise<TodayGlanceMailThread[]>;
+  /**
+   * Mail's own glance, so Today and Mail's widgets share one "needs a reply" rule owner: its
+   * conversations (longest waiting first), the plain-rule total and work handled since midnight.
+   */
+  mailGlance: (userId: string) => Promise<Pick<MailGlance, "counts" | "needsReply">>;
   /** Finance accounts in planning; accounts excluded from planning are left out. */
   listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
   /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
@@ -308,12 +303,14 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
   async function readMail(userId: string) {
     const accounts = await options.listMailAccounts(userId);
     if (accounts.length === 0) return { accounts, handledToday: 0, needReply: 0, threads: [] };
-    const [summary, threads] = await Promise.all([
-      options.mailSummary(userId),
+    const glance = await options.mailGlance(userId);
+    return {
+      accounts,
+      handledToday: glance.counts.handledToday,
+      needReply: glance.counts.needReply,
       // No more than "needs you" can show: every Mail row sorts with the same urgency.
-      options.listMailNeedingReply(userId, TODAY_GLANCE_NEEDS_YOU_LIMIT),
-    ]);
-    return { accounts, handledToday: summary.handledToday, needReply: summary.needReply, threads };
+      threads: glance.needsReply.slice(0, TODAY_GLANCE_NEEDS_YOU_LIMIT),
+    };
   }
 
   /**
@@ -561,16 +558,16 @@ function nextTimedEvent(
   };
 }
 
-function mailItem(thread: TodayGlanceMailThread, agentConnected: boolean): TodayGlanceItem {
+function mailItem(thread: MailGlanceNeedsReply, agentConnected: boolean): TodayGlanceItem {
   return {
     action: "open",
-    at: thread.receivedAt,
+    at: thread.waitingSince,
     context: `From ${thread.from.name ?? thread.from.address}`,
-    id: `mail_thread:${thread.id}`,
+    id: `mail_thread:${thread.threadId}`,
     kind: "mail_thread",
-    path: `/mail?thread=${encodeURIComponent(thread.id)}`,
-    reason: agentConnected ? oneLine(thread.openDecisionTitle) : null,
-    recordId: thread.id,
+    path: `/mail?thread=${encodeURIComponent(thread.threadId)}`,
+    reason: agentConnected ? oneLine(thread.reason) : null,
+    recordId: thread.threadId,
     title: thread.subject.trim() || "(No subject)",
     urgency: "due_today",
     workspace: "mail",

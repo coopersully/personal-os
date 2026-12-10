@@ -182,7 +182,7 @@ describe.sequential("Today glance", () => {
     });
   });
 
-  describe("Mail's needs-reply threads", () => {
+  describe("Mail's glance as Today reads it", () => {
     async function mailbox(principal: Principal) {
       const [account] = await client.db
         .insert(calendarAccounts)
@@ -322,18 +322,18 @@ describe.sequential("Today glance", () => {
       );
       await card(otherPrincipal, foreign, "Someone else's contract decision");
 
-      const rows = await mail.needsReplyThreads(owner.userId, 5);
-      expect(rows.map((row) => [row.id, row.subject, row.openDecisionTitle])).toEqual([
+      const owned = await mail.glance(owner.userId);
+      expect(owned.needsReply.map((row) => [row.threadId, row.subject, row.reason])).toEqual([
         [open.thread.id, "Invoice", "Dana is waiting on the invoice"],
         [snoozed.thread.id, "Lease", null],
         [plain.thread.id, "Contract", null],
       ]);
-      expect(rows[0]).toMatchObject({
+      expect(owned.needsReply[0]).toMatchObject({
         from: { address: "dana@example.com", name: "Dana" },
-        receivedAt: "2026-12-05T12:00:00.000Z",
+        waitingSince: "2026-12-05T12:00:00.000Z",
       });
-      expect(await mail.needsReplyThreads(owner.userId, 1)).toHaveLength(1);
-      expect((await mail.needsReplyThreads(other.userId, 5)).map((row) => row.id)).toEqual([
+      expect(owned.counts.needReply).toBe(3);
+      expect((await mail.glance(other.userId)).needsReply.map((row) => row.threadId)).toEqual([
         foreign.thread.id,
       ]);
     });

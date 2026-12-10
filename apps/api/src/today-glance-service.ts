@@ -348,7 +348,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
    * or Tasks/Reminders holds a record. The nohmi calendar every account starts with does not count,
    * and neither do the always-readable Tasks sources on their own: a brand-new account is not set
    * up. Throws only when nothing was found set up and at least one check failed, or when `signal`
- * was already aborted.
+   * was already aborted.
    */
   async function workspaceSetUp(userId: string, signal?: AbortSignal): Promise<boolean> {
     // Nothing starts after the caller's deadline; checks already running finish unobserved.

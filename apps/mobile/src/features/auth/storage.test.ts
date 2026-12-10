@@ -52,8 +52,31 @@ it("keeps browser preview tokens in memory only and discards them with the insta
   expect(h.share).not.toHaveBeenCalled();
 });
 
-it("does not share a missing session with widgets", async () => {
+it("withdraws widget access when this origin has no saved session", async () => {
   h.getItemAsync.mockResolvedValue(null);
   expect(await sessionStorage("https://api.example.test").read()).toBeNull();
-  expect(h.share).not.toHaveBeenCalled();
+  // A session another origin left with the widgets does not outlive the switch.
+  expect(h.share.mock.calls).toEqual([["https://api.example.test", null]]);
+});
+
+it("finishes the widget handoff before restore returns the token", async () => {
+  h.getItemAsync.mockResolvedValue("session");
+  let finish = () => {};
+  h.share.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+  let restored = false;
+  const read = sessionStorage("https://api.example.test")
+    .read()
+    .then(() => (restored = true));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(restored).toBe(false);
+  finish();
+  await read;
+  expect(restored).toBe(true);
+});
+
+it("withdraws widget access at sign-out even when deleting the token fails", async () => {
+  const failure = new Error("Keychain unavailable");
+  h.deleteItemAsync.mockRejectedValueOnce(failure);
+  await expect(sessionStorage("https://api.example.test").write(null)).rejects.toBe(failure);
+  expect(h.share.mock.calls).toEqual([["https://api.example.test", null]]);
 });

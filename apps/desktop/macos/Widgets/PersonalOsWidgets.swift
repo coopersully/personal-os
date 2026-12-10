@@ -351,5 +351,7 @@ struct GlanceWidget: Widget {
     TasksWidget()
     GlanceWidget()
     MailNeedsYouWidget()
+    FinanceVerdictWidget()
+    FinanceLeftToSpendWidget()
   }
 }

@@ -41,25 +41,21 @@ enum MailWidgetSession {
     return value
   }
 
-  struct Credentials: Decodable {
-    var origin: String
-    var token: String
-  }
-  enum Access {
-    case signedIn(Credentials)
-    case signedOut
-    /// The iPhone is locked, so the Keychain will not release the token.
-    case locked
-    case unavailable
-  }
+  typealias Credentials = MailWidgetCredentials
+  typealias Access = MailWidgetAccess<Credentials>
 
   /// `origin|sha256(token)`, written by the app at sign-in and removed at sign-out.
   static var identity: String? {
     appGroup.flatMap { UserDefaults(suiteName: $0)?.string(forKey: identityKey) }
   }
 
-  static func read() -> Access {
-    guard let keychainGroup else { return .unavailable }
+  /// The Keychain session, only if it belongs to `expected` (by default the current marker).
+  static func read(expecting expected: String? = MailWidgetSession.identity) -> Access {
+    MailWidgetIdentity.access(keychain(), expecting: expected, normalize: canonicalWidgetOrigin)
+  }
+
+  static func keychain() -> MailWidgetKeychainRead {
+    guard let keychainGroup else { return .failed }
     let query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
@@ -70,15 +66,10 @@ enum MailWidgetSession {
     ]
     var item: CFTypeRef?
     switch SecItemCopyMatching(query as CFDictionary, &item) {
-    case errSecSuccess:
-      guard let data = item as? Data,
-        let credentials = try? JSONDecoder().decode(Credentials.self, from: data),
-        let origin = canonicalWidgetOrigin(credentials.origin), !credentials.token.isEmpty
-      else { return .signedOut }
-      return .signedIn(Credentials(origin: origin, token: credentials.token))
-    case errSecItemNotFound: return .signedOut
+    case errSecSuccess: return (item as? Data).map { .found($0) } ?? .failed
+    case errSecItemNotFound: return .notFound
     case errSecInteractionNotAllowed: return .locked
-    default: return .unavailable
+    default: return .failed
     }
   }
 
@@ -115,12 +106,7 @@ let mailInboxURL = URL(string: "personal-os://mail")!
 /// Reads the Mail glance for widgets and Siri, falling back to the last glance this person read
 /// when the request fails or the iPhone is locked.
 enum MailGlanceLoader {
-  enum Failure: Error {
-    case signedOut
-    /// Locked with nothing cached yet.
-    case locked
-    case unavailable(String)
-  }
+  typealias Failure = MailGlanceLoadFailure
   struct Result {
     var glance: MailGlance
     /// True when this is a cached glance because a fresh one could not be read.
@@ -128,36 +114,14 @@ enum MailGlanceLoader {
   }
 
   static func load(accountIds: [String]) async throws -> Result {
-    guard let identity = MailWidgetSession.identity else {
-      // Signed out: forget what the last person's widgets showed.
-      MailWidgetSession.cache?.clear()
-      throw Failure.signedOut
-    }
-    let cache = MailWidgetSession.cache
-    let cached = cache?.read(identity: identity, accountIds: accountIds)
-    let credentials: MailWidgetSession.Credentials
-    switch MailWidgetSession.read() {
-    case .signedIn(let value): credentials = value
-    case .signedOut: throw Failure.signedOut
-    case .locked:
-      if let cached { return Result(glance: cached, stale: true) }
-      throw Failure.locked
-    case .unavailable:
-      if let cached { return Result(glance: cached, stale: true) }
-      throw Failure.unavailable("Open nohmi to finish setting up widgets.")
-    }
-    do {
-      let glance = try await fetch(credentials, accountIds: accountIds)
-      // A sign-out or switch while the request ran must not publish this glance.
-      guard MailWidgetSession.identity == identity else { throw Failure.signedOut }
-      try? cache?.write(glance, identity: identity, accountIds: accountIds)
-      return Result(glance: glance, stale: false)
-    } catch Failure.signedOut {
-      throw Failure.signedOut
-    } catch {
-      if let cached { return Result(glance: cached, stale: true) }
-      throw Failure.unavailable(error.localizedDescription)
-    }
+    let result = try await MailGlanceSessionReader.widgets(
+      identity: { MailWidgetSession.identity },
+      keychain: MailWidgetSession.keychain,
+      normalize: canonicalWidgetOrigin,
+      cache: MailWidgetSession.cache,
+      fetch: { try await fetch($0, accountIds: $1) }
+    ).load(accountIds: accountIds)
+    return Result(glance: result.glance, stale: result.stale)
   }
 
   private static func fetch(_ credentials: MailWidgetSession.Credentials, accountIds: [String])

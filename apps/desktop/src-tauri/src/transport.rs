@@ -234,6 +234,7 @@ async fn activate_account(
     {
         crate::native::call(app, json!({"op":"clear"})).await?;
         crate::ritual::hide(app).await;
+        crate::menu_bar::forget(app);
     }
     crate::native::call(app, json!({"op":"configure","settings":next})).await?;
     if cfg!(target_os = "macos") {

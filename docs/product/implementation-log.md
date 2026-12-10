@@ -174,6 +174,21 @@ person's own flexible categories, settable only through the existing settings up
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
+## 2026-12-06 — Tasks and reminders in Calendar (merged December 10)
+
+NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on
+their day. One header control turns them on or off in a single tap; the choice is saved as the
+calendar workspace setting `showTasksAndReminders`, so it follows the account across devices.
+
+- Rows reuse the Tasks row. Completing one calls the same Tasks or reminder mutation with its
+  revision, with a ten-second Undo; opening one goes to the Tasks editor. Calendar keeps no copy.
+- Until a person chooses, the column stays null and `calendarShowsTasksAndRemindersByDefault`
+  decides. Cooper decided on Dec 6 that they show by default; the default lives in that constant.
+- A failed save puts the control back and shows one Sonner error. A saved choice is silent.
+- The Next view is unchanged; it already lists Tasks due later in the week.
+- Migration `0184_calendar_tasks_toggle` adds the nullable column. It was written as `0170` on
+  the unmerged branch and renumbered after main's `0183` before it reached any shared database.
+
 ## 2026-12-06 — Calendar today answer and free time (merged December 10)
 
 NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in

@@ -11,9 +11,11 @@ import type {
   CreateEventInput,
   EventBlockMode,
   LocalDate,
+  TaskWorkspaceItem,
   UpdateEventInput,
 } from "@personal-os/domain";
 import {
+  calendarShowsTasksAndRemindersByDefault,
   getDefaultWorkspacePreferences,
   localDateAt,
   localDateToIso,
@@ -23,6 +25,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { toast } from "sonner-native";
+import { actionToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
@@ -95,6 +98,89 @@ export function useCalendarLayoutPreferences() {
     showWeekends: preferences?.showWeekends ?? defaults.showWeekends,
     autoFollowToday: preferences?.autoFollowToday ?? defaults.autoFollowToday,
   };
+}
+
+/**
+ * Whether Calendar shows dated tasks and reminders beside events (NOH-190): the account's saved
+ * choice, shared with Settings, and one tap to flip it. The flip shows at once and is saved like
+ * any preference; a refused save puts the old choice back with one Sonner error.
+ */
+export function useTasksInCalendar() {
+  const { api, epoch, owner } = useCalendarScope();
+  const cache = useQueryClient();
+  const settings = useSettingsResource("workspace-calendar", (client) =>
+    client.getWorkspaceSettings("calendar"),
+  );
+  const key = ["settings", owner, epoch, "workspace-calendar"];
+  // Nothing shows until the saved choice is known, so an account that turned them off sees no flash.
+  const shown =
+    !!settings.data &&
+    (settings.data.preferences.showTasksAndReminders ?? calendarShowsTasksAndRemindersByDefault);
+  const busy = useRef(false);
+  const toggle = async () => {
+    const current = settings.data;
+    if (!current || busy.current) return;
+    busy.current = true;
+    const next = !shown;
+    cache.setQueryData(key, {
+      ...current,
+      preferences: { ...current.preferences, showTasksAndReminders: next },
+    });
+    try {
+      cache.setQueryData(
+        key,
+        await api.updateWorkspaceSettings("calendar", {
+          expectedRevision: current.revision,
+          preferences: { showTasksAndReminders: next },
+        }),
+      );
+    } catch (error) {
+      cache.setQueryData(key, current);
+      actionToast(
+        next ? "Couldn’t show tasks and reminders" : "Couldn’t hide tasks and reminders",
+      ).error(errorMessage(error));
+    } finally {
+      busy.current = false;
+    }
+  };
+  return { ready: !!settings.data, shown, toggle };
+}
+
+/**
+ * Open and completed tasks and reminders due within `days` local days from `from`. Tasks own
+ * them; the read lives under the Tasks cache root, so any Tasks change rereads it.
+ */
+export function useCalendarTaskItems(from: LocalDate | null, days: number, enabled: boolean) {
+  const { api, epoch, owner, timeZone } = useCalendarScope();
+  const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
+  return useQuery({
+    queryKey: ["tasks", "calendar", owner, epoch, range?.from, range?.to],
+    queryFn: async () => {
+      if (!range) throw new Error("Your account timezone is unavailable.");
+      const items: TaskWorkspaceItem[] = [];
+      let cursor: string | undefined;
+      // A bounded range; five pages of 100 is far beyond one week of dated items.
+      for (let page = 0; page < 5; page += 1) {
+        const result = await api.listTaskWorkspace({
+          view: "all",
+          kind: "all",
+          status: "open_and_completed",
+          due: "dated",
+          dueAfter: range.from,
+          dueBefore: range.to,
+          sort: "date",
+          limit: 100,
+          ...(cursor ? { cursor } : {}),
+        });
+        items.push(...result.items);
+        if (!result.nextCursor) break;
+        cursor = result.nextCursor;
+      }
+      return items;
+    },
+    enabled: !!owner && !!range && enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 /** What a new event starts from: the account's event length and approved default calendar. */

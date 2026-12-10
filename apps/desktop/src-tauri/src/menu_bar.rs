@@ -21,10 +21,15 @@ const STALE_AFTER_MINUTES: i64 = 15;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
+    /// The occurrence id the desktop snapshot gives (event id and start), so two private
+    /// "Busy" events at the same time stay two rows.
+    pub id: String,
     pub title: String,
     pub starts_at: DateTime<Utc>,
     pub ends_at: DateTime<Utc>,
     pub join_url: Option<String>,
+    /// The API's mark for an event that can be the next commitment; absent means yes.
+    pub counts_as_next: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -55,14 +60,27 @@ struct Saved {
 static SAVED: Mutex<Option<Saved>> = Mutex::new(None);
 /// The last model shown, so an unchanged minute does not rebuild an open menu.
 static SHOWN: Mutex<Option<Model>> = Mutex::new(None);
+/// The server and account the menu now on screen was built for.
+static MENU_OWNER: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// The link behind the menu's "join" item.
 static JOIN_URL: Mutex<Option<String>> = Mutex::new(None);
 
-pub fn set_join_url(url: Option<&str>) {
-    *JOIN_URL.lock().unwrap() = url.map(str::to_string);
+/// A poisoned lock only means another refresh panicked; the value is still usable.
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
-pub fn join_url() -> Option<String> {
-    JOIN_URL.lock().unwrap().clone()
+
+pub fn set_join_url(url: Option<&str>) {
+    *lock(&JOIN_URL) = url.map(str::to_string);
+}
+/// The menu's join link with the server and account its menu was built for, so the action is
+/// checked against the account that is signed in when it is clicked.
+pub fn join_target() -> Option<(String, String, String)> {
+    let url = lock(&JOIN_URL).clone()?;
+    let (server, account) = lock(&MENU_OWNER).clone()?;
+    Some((url, server, account))
 }
 
 fn time(raw: &Value) -> Option<DateTime<Utc>> {
@@ -73,6 +91,7 @@ fn time(raw: &Value) -> Option<DateTime<Utc>> {
 
 fn event(value: &Value) -> Option<Event> {
     Some(Event {
+        id: value["id"].as_str().unwrap_or_default().to_string(),
         title: value["title"].as_str()?.to_string(),
         starts_at: time(&value["startsAt"])?,
         ends_at: time(&value["endsAt"])?,
@@ -80,6 +99,7 @@ fn event(value: &Value) -> Option<Event> {
             .as_str()
             .filter(|url| safe_join_url(url))
             .map(str::to_string),
+        counts_as_next: value["countsAsNext"].as_bool().unwrap_or(true),
     })
 }
 
@@ -129,10 +149,14 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
         .chain(calendar_today["later"].as_array().into_iter().flatten());
     for value in candidates {
         if let Some(e) = event(value) {
-            if !events
-                .iter()
-                .any(|x| x.title == e.title && x.starts_at == e.starts_at)
-            {
+            let same = |x: &Event| {
+                if e.id.is_empty() || x.id.is_empty() {
+                    x.title == e.title && x.starts_at == e.starts_at
+                } else {
+                    x.id == e.id
+                }
+            };
+            if !events.iter().any(same) {
                 events.push(e);
             }
         }
@@ -142,8 +166,13 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
         .iter()
         .filter(|e| e.starts_at <= now && e.ends_at > now)
         .collect();
-    let mut upcoming = events.iter().filter(|e| e.starts_at > now);
-    let first = upcoming.next();
+    // Someone else's, free or cancelled events are listed but never become next.
+    let first = events
+        .iter()
+        .find(|e| e.starts_at > now && e.counts_as_next);
+    let upcoming = events
+        .iter()
+        .filter(|e| e.starts_at > now && Some(*e) != first);
     let mut rows = Vec::new();
     if let Some(e) = current.last() {
         rows.push(Row::Now((*e).clone()));
@@ -190,7 +219,7 @@ where
 
 /// Saves the answer the coordinator just published for this account, or forgets it.
 pub fn save(server_url: &str, account_id: &str, calendar_today: Option<&Value>, stale: bool) {
-    *SAVED.lock().unwrap() = calendar_today.map(|value| Saved {
+    *lock(&SAVED) = calendar_today.map(|value| Saved {
         server_url: server_url.into(),
         account_id: account_id.into(),
         calendar_today: value.clone(),
@@ -207,19 +236,23 @@ pub async fn refresh(app: &tauri::AppHandle) {
     let state = app.state::<DesktopState>();
     let server = state.settings.lock().await.server_url.clone();
     let account = state.account_id.lock().await.clone();
-    let saved = SAVED.lock().unwrap().clone();
+    let saved = lock(&SAVED).clone();
     let now = Utc::now();
-    let model = match (saved, account) {
+    let (model, owner) = match (saved, account) {
         (Some(s), Some(account)) if s.server_url == server && s.account_id == account => {
             let old = time(&s.calendar_today["generatedAt"])
                 .is_none_or(|at| (now - at).num_minutes() >= STALE_AFTER_MINUTES);
-            model(&s.calendar_today, now, s.stale || old)
+            (
+                model(&s.calendar_today, now, s.stale || old),
+                Some((server, account)),
+            )
         }
         // Signed out, another account or no answer: nothing beside the icon.
-        _ => Model::default(),
+        _ => (Model::default(), None),
     };
+    *lock(&MENU_OWNER) = owner;
     {
-        let mut shown = SHOWN.lock().unwrap();
+        let mut shown = lock(&SHOWN);
         if shown.as_ref() == Some(&model) {
             return;
         }
@@ -232,6 +265,13 @@ pub async fn refresh(app: &tauri::AppHandle) {
     if let Ok(menu) = crate::lifecycle::tray_menu(app, &model.rows) {
         let _ = tray.set_menu(Some(menu));
     }
+}
+
+/// Forgets the saved answer and clears the title and menu now, on sign-out or a server switch.
+pub fn forget(app: &tauri::AppHandle) {
+    save("", "", None, false);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { refresh(&app).await });
 }
 
 /// Keeps the countdown current: one refresh just after each minute turns.
@@ -326,6 +366,37 @@ mod tests {
     }
 
     #[test]
+    fn someone_elses_event_is_listed_but_never_next() {
+        let mut value = today();
+        let mut theirs = occurrence("their 1:1", "15:10", "15:20");
+        theirs["countsAsNext"] = json!(false);
+        value["later"] = json!([theirs]);
+        let m = model(&value, at("15:00"), false);
+        assert_eq!(m.title.as_deref(), Some("standup · 30m"));
+        assert!(m
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Later(e) if e.title == "their 1:1")));
+    }
+
+    #[test]
+    fn two_private_events_at_once_stay_two_rows() {
+        let mut value = today();
+        let mut a = occurrence("Busy", "17:00", "18:00");
+        a["id"] = json!("a|2026-12-07T17:00:00Z");
+        let mut b = occurrence("Busy", "17:00", "18:00");
+        b["id"] = json!("b|2026-12-07T17:00:00Z");
+        value["later"] = json!([a, b]);
+        let m = model(&value, at("16:30"), false);
+        let busy = m
+            .rows
+            .iter()
+            .filter(|r| matches!(r, Row::Next(e) | Row::Later(e) if e.title == "Busy"))
+            .count();
+        assert_eq!(busy, 2);
+    }
+
+    #[test]
     fn nothing_beside_the_icon_when_the_day_is_done() {
         let m = model(&today(), at("22:00"), false);
         assert_eq!(m, Model::default());
@@ -348,11 +419,11 @@ mod tests {
     fn saved_answers_belong_to_one_account() {
         save("https://api.test", "user", Some(&today()), false);
         assert_eq!(
-            SAVED.lock().unwrap().as_ref().map(|s| s.account_id.clone()),
+            lock(&SAVED).as_ref().map(|s| s.account_id.clone()),
             Some("user".into())
         );
         save("https://api.test", "user", None, false);
-        assert!(SAVED.lock().unwrap().is_none());
+        assert!(lock(&SAVED).is_none());
         assert!(menu_id_is_calendar("calendar-join"));
         assert!(!menu_id_is_calendar("open"));
         assert_eq!(

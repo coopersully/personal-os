@@ -456,6 +456,7 @@ async fn save_settings(
         state.invalidate();
         crate::ritual::hide(&app).await;
         *state.account_id.lock().await = None;
+        crate::menu_bar::forget(&app);
         *state.pending_action.lock().await = None;
         *state.deferred_action.lock().await = None;
         for operation in

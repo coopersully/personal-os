@@ -344,13 +344,11 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
                 "calendar-join" => {
-                    if let Some(url) = crate::menu_bar::join_url() {
+                    // The link belongs to the account its menu was built for; `action` refuses it
+                    // when another account is signed in now.
+                    if let Some((url, server, account)) = crate::menu_bar::join_target() {
                         tauri::async_runtime::spawn(async move {
-                            let state = app.state::<DesktopState>();
-                            let server = state.settings.lock().await.server_url.clone();
-                            let account = state.account_id.lock().await.clone();
-                            let value =
-                                crate::menu_bar::join_action(&url, &server, account.as_deref());
+                            let value = crate::menu_bar::join_action(&url, &server, Some(&account));
                             action(app, value).await;
                         });
                     }

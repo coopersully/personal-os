@@ -116,6 +116,23 @@ person's own flexible categories, settable only through the existing settings up
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
+## 2026-12-08 — Calendar on the Mac: widget and menu bar countdown (merged December 10)
+
+NOH-187 — The Mac widget bundle gains "Calendar now" (small and medium): the next event with a
+countdown and an https join button, then the rest of today with free blocks, and one warning line
+only while it is true. The menu bar shows the next event beside the nohmi icon ("standup · 30m")
+only when it starts within 60 minutes, otherwise a running event ("standup · now"), otherwise
+nothing; the menu lists now, next, join and up to four more events. Both read the redacted today
+answer the desktop app saves for the signed-in account, and neither names someone else's, free or
+cancelled event as next. Sign-out clears the menu at once, and a join link is opened only for the
+account whose menu offered it.
+
+- The 60-minute title rule is agreed with the Today menu bar work (#513). When #513 lands it
+  composes one menu bar item (needs-you count, then this countdown) from `menu_bar::model` and
+  `menu_bar::label`, and this code's own title and menu building is removed.
+- Verified with Rust and Swift unit tests and a widget bundle build. The widget has not been seen
+  in the macOS widget gallery and the menu bar title has not been seen in a running app.
+
 ## 2026-12-07 — Calendar today: join link and a redacted answer (merged December 10)
 
 NOH-187 — The today answer's next commitment carries a `joinUrl`: its conference link, else its

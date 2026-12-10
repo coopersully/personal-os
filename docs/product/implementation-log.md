@@ -1,5 +1,21 @@
 # nohmi — Implementation Log
 
+## 2026-12-10 — Friends and shared projects in Tasks
+
+A Project can be shared with up to 8 people ([spec](../specs/friends-and-shared-projects.md),
+GitHub #537 to #541). The Project and its tasks stay in the owner's account; members reach them
+through `project_members`, and every Tasks read and write checks that membership. Owners share a
+7-day link (`/join?invite=…`, hashed at rest) or invite a friend directly; joining makes you
+friends with the owner and the inviter. Members add, edit, complete and assign tasks; only the
+owner moves tasks or removes people; anyone can leave. Today, Upcoming and Scheduled show only
+your own tasks and shared tasks assigned to you, so the app's due alerts reach the assignee only.
+Settings › Friends lists friends with Remove and Block; blocking ends shared memberships both ways
+and revokes direct invites. MCP gains `list_shared_projects` and `assign_task`; agents may assign
+but never invite, join, leave or block. Push notifications for "assigned to you" and "joined your
+project" (#542) are not built, and invites are not yet in Today's decision preview. Verified by
+service and HTTP integration tests against PostgreSQL and mounted iPhone/web component tests; not
+yet tried on a device or with two real accounts.
+
 ## 2026-12-07 — iPhone Calendar widgets and two Calendar Siri phrases (merged December 10)
 
 The shared iPhone widget extension gains Calendar's "calendar next" (Home Screen small, Lock Screen

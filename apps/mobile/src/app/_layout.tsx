@@ -118,6 +118,11 @@ function AuthenticatedLayout() {
               name="task-container"
               options={{ title: "organize", presentation: "modal" }}
             />
+            <Stack.Screen
+              name="project-share"
+              options={{ title: "share", presentation: "modal" }}
+            />
+            <Stack.Screen name="project-invite" options={{ title: "invite" }} />
             <Stack.Screen name="reminders" options={{ title: "reminders" }} />
             <Stack.Screen
               name="profile"

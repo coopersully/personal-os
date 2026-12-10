@@ -131,6 +131,7 @@ describe("calendar today", () => {
     expect(today.next?.startsInMinutes).toBe(30);
     expect(today.happeningNow.map((item) => item.event.title)).toEqual(["In progress"]);
     expect(today.later.map((item) => item.event.title)).toEqual(["Lunch"]);
+    expect(today.next?.occurrence.countsAsNext).toBe(true);
     expect(today.nothingLeft).toBe(false);
   });
 
@@ -158,6 +159,8 @@ describe("calendar today", () => {
     });
     expect(today.next).toBeNull();
     expect(today.later).toHaveLength(1);
+    // Widgets that move on to a later row without new data skip it too.
+    expect(today.later[0]?.countsAsNext).toBe(false);
   });
 
   it("lists this week's deadlines and own all-day events, not later ones", () => {
@@ -267,7 +270,7 @@ describe("free time", () => {
 
   it("counts a repeating event whose series began weeks ago", () => {
     const weekly = event({
-      provider: "icloud",
+      provider: "local",
       title: "Weekly 1:1",
       // Wednesdays 13:00–14:00 New York, first on October 28, before daylight saving ended.
       startsAt: "2026-10-28T17:00:00.000Z",
@@ -281,6 +284,38 @@ describe("free time", () => {
       repeating: true,
     });
     expect(today.freeTime.blocks.map((block) => block.minutes)).toEqual([180, 180]);
+  });
+
+  it("leaves out an invitation the calendar's own account declined", () => {
+    const attendee = (email: string, response: "declined" | "accepted") => ({
+      email,
+      name: null,
+      response,
+      isOrganizer: false,
+    });
+    const declined = event({
+      title: "Declined sync",
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T16:00:00.000Z",
+      attendees: [attendee("Me@Example.com ", "declined"), attendee("sam@example.com", "accepted")],
+    });
+    const someoneElseDeclined = event({
+      title: "Review",
+      startsAt: "2026-12-09T17:00:00.000Z",
+      endsAt: "2026-12-09T18:00:00.000Z",
+      attendees: [attendee("me@example.com", "accepted"), attendee("sam@example.com", "declined")],
+    });
+    const today = buildCalendarToday({
+      ...base,
+      events: [declined, someoneElseDeclined],
+      calendarEmails: new Map([[ownId, "me@example.com"]]),
+    });
+    expect(today.next?.occurrence.event.title).toBe("Review");
+    expect(today.later).toEqual([]);
+    expect(today.freeTime.blocks.map((block) => block.minutes)).toEqual([120, 240]);
+    // Without the account's address nothing is known to be declined.
+    const unknown = buildCalendarToday({ ...base, events: [declined] });
+    expect(unknown.next?.occurrence.event.title).toBe("Declined sync");
   });
 
   it("counts time off as busy for the whole day", () => {
@@ -475,6 +510,25 @@ describe("occurrence expansion", () => {
     ]);
   });
 
+  it("reports an iCloud series in range as not counted, since its exceptions are not stored", () => {
+    const weekly = event({
+      provider: "icloud",
+      startsAt: "2026-12-07T14:00:00.000Z",
+      endsAt: "2026-12-07T15:00:00.000Z",
+      recurrence: ["RRULE:FREQ=WEEKLY"],
+    });
+    const ended = event({
+      provider: "icloud",
+      startsAt: "2025-01-06T14:00:00.000Z",
+      endsAt: "2025-01-06T15:00:00.000Z",
+      recurrence: ["RRULE:FREQ=WEEKLY;COUNT=2"],
+    });
+    expect(expandOccurrences([weekly, ended], range, zone)).toEqual({
+      occurrences: [],
+      unexpanded: 1,
+    });
+  });
+
   it("leaves a synced Google series to its synced occurrences", () => {
     const series = event({
       provider: "google",
@@ -545,6 +599,15 @@ describe("join link", () => {
     expect(joinUrl({ conferenceUrl: null, location: "Conference room B" })).toBeNull();
     expect(joinUrl({ conferenceUrl: null, location: "javascript:alert(1)" })).toBeNull();
     expect(joinUrl({ conferenceUrl: null, location: "ftp://files.example.com" })).toBeNull();
+    // Every client opens only https links, so the answer offers no other.
+    expect(joinUrl({ conferenceUrl: null, location: "http://zoom.us/j/1" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: "http://meet.example.com/x", location: null })).toBeNull();
+    expect(
+      joinUrl({ conferenceUrl: "https://user:pass@meet.example.com/x", location: null }),
+    ).toBeNull();
+    expect(
+      joinUrl({ conferenceUrl: "http://meet.example.com/x", location: "https://zoom.us/j/9" }),
+    ).toBe("https://zoom.us/j/9");
     expect(joinUrl({ conferenceUrl: null, location: null })).toBeNull();
   });
 

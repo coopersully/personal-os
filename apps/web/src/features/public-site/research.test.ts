@@ -101,7 +101,7 @@ describe("design research essays", () => {
     expect(researchHref("figure.png", published, "image")).toBe(
       "https://github.com/coopersully/personal-os/raw/main/docs/design/research/figure.png",
     );
-    for (const href of ["https://example.com", "#local", "/docs/", "mailto:a@b.c"])
+    for (const href of ["", "https://example.com", "#local", "/docs/", "mailto:a@b.c"])
       expect(researchHref(href, published)).toBe(href);
   });
 

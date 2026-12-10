@@ -240,6 +240,10 @@ test("a guide chapter link from before the guide moved still reaches the chapter
   await page.goto("/docs/#finances");
   await expect(page).toHaveURL(/\/docs\/guide\/#finances$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi guide.");
+  await page.goto("/docs/#help");
+  await expect(page).toHaveURL(/\/docs\/guide\/#help$/);
+  await page.goto("/docs/#mail-what-you-can-do");
+  await expect(page).toHaveURL(/\/docs\/guide\/#mail-what-you-can-do$/);
   await page.goto("/docs/#research");
   await expect(page).toHaveURL(/\/docs\/#research$/);
 });

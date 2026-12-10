@@ -196,7 +196,7 @@ export function researchHref(
   published: ReadonlySet<string>,
   kind: "link" | "image" = "link",
 ): string {
-  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href) || href.startsWith("/")) return href;
+  if (!href || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href) || href.startsWith("/")) return href;
   const [path = "", hash] = href.split("#");
   const resolved = normalize(`${researchSourceDirectory}/${path}`);
   const anchor = hash ? `#${hash}` : "";

@@ -17,7 +17,7 @@ const helpLinks = [
 ];
 
 /** Hub section anchors. Guide chapter anchors that land here move on to the guide. */
-export const docsHubSections = ["library", "research", "help"] as const;
+export const docsHubSections = ["library", "research", "policies"] as const;
 
 function seriesNumber(number: number | null) {
   return number === null ? null : String(number).padStart(2, "0");
@@ -131,8 +131,8 @@ export function DocsHub({
               </p>
             )}
           </section>
-          <section aria-labelledby="help" className="public-docs-section">
-            <h2 id="help">policies and help</h2>
+          <section aria-labelledby="policies" className="public-docs-section">
+            <h2 id="policies">policies and help</h2>
             <ul className="public-docs-links">
               {helpLinks.map(({ href, label, description }) => (
                 <li key={href}>

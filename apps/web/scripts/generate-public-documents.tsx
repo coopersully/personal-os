@@ -12,7 +12,7 @@
 //   tsx scripts/generate-public-documents.tsx --describe <dir>
 //     After the service worker is added, checks the static metadata and icons, gives every file
 //     an owner and writes /static-output.json for the release wiring.
-import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ReactElement } from "react";
@@ -133,10 +133,13 @@ export async function loadResearchArticles(): Promise<ResearchArticle[]> {
   return researchArticles(published, (slug) => sources.get(slug) as string, readme);
 }
 
-/** The hub forwards a guide chapter link from before the guide moved (`/docs/#mail`). */
-function hubScript(chapters: readonly string[]): string {
-  const forwarded = chapters.filter((id) => !(docsHubSections as readonly string[]).includes(id));
-  return `(()=>{const chapters=${JSON.stringify(forwarded)};const id=decodeURIComponent(location.hash.slice(1));if(chapters.includes(id))location.replace("/docs/guide/#"+id)})();`;
+/**
+ * The hub forwards a guide link from before the guide moved: a chapter (`/docs/#mail`) or one of
+ * its sections (`/docs/#mail-what-you-can-do`). The hub's own section anchors stay put.
+ */
+export function hubScript(chapters: readonly string[]): string {
+  const hub = docsHubSections as readonly string[];
+  return `(()=>{const chapters=${JSON.stringify(chapters)};const hub=${JSON.stringify(hub)};const id=decodeURIComponent(location.hash.slice(1));if(id&&!hub.includes(id)&&chapters.some(c=>id===c||id.startsWith(c+"-")))location.replace("/docs/guide/#"+encodeURIComponent(id))})();`;
 }
 
 /** Root-relative directory paths (`privacy`, `docs/mail`) mapped to complete HTML documents. */
@@ -336,6 +339,9 @@ async function generateForVite(): Promise<void> {
   await mkdir(landingDirectory, { recursive: true });
   await writeFile(new URL("landing.fragment", landingDirectory), renderLanding());
   const pages = await renderPublicDocuments([developmentStylesheet]);
+  // Generated directories are rewritten whole, so an essay taken off research.json leaves no page.
+  for (const path of new Set([...pages.keys()].map((page) => page.split("/")[0] as string)))
+    await rm(fileURLToPath(new URL(`public/${path}/`, root)), { recursive: true, force: true });
   await writePages(fileURLToPath(new URL("public/", root)), pages);
   // Vite serves and emits every generated directory page, research essays included.
   await writeFile(new URL("directories.json", landingDirectory), JSON.stringify([...pages.keys()]));

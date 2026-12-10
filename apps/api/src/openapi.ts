@@ -55,6 +55,7 @@ import {
   specialistResultSchema,
   taskWorkspacePageSchema,
   textingRoutineRegistrationSchema,
+  todayGlanceSchema,
   todayPreferenceSchema,
   todayPublicationSchema,
   updateManagedMailDecisionSchema,
@@ -136,6 +137,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
   return {
     components: {
       schemas: {
+        TodayGlanceResponse: z.toJSONSchema(z.object({ glance: todayGlanceSchema })),
         MailMaintenanceRequest: z.toJSONSchema(mailMaintenanceRequestSchema, { io: "input" }),
         MailStatusHistory: z.toJSONSchema(
           z.object({ statuses: z.array(mailInboxStatusSchema), nextBefore: z.string().nullable() }),
@@ -1127,6 +1129,25 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: { description: "Persisted dashboard" },
             409: { description: "Stale date, revision or publication state" },
+          },
+        },
+      },
+      "/v1/today/glance": {
+        get: {
+          security,
+          summary:
+            "Read the shared Today glance: verdict, needs-you rows, checklist, next event, money line, handled count and per-source coverage",
+          responses: {
+            200: {
+              description:
+                "Glance payload; sources the caller cannot read report no_access and contribute no rows",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/TodayGlanceResponse" },
+                },
+              },
+            },
+            403: { description: "Requires today:read" },
           },
         },
       },

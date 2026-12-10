@@ -227,6 +227,8 @@ records what has shipped.
 - **Honest coverage.** Every source shows when it was last checked. An unconnected or
   failed source is never counted as clear. When a result is stale, Today shows
   “Last checked 6:10” instead of a verdict.
+  A source is stale when its owning workspace says so, or after 2h Mail / 6h Calendar /
+  24h Finances without a successful check.
 - **Ordering without an agent.** Fixed rules: overdue, then timed today, then due today.
   Mail rows use Mail's plain rules. Cross-workspace ranking with a reason per row, the
   single yes/no decision stack and ritual pre-fill appear only after an agent is added

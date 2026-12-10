@@ -70,6 +70,9 @@ export function CustomRange({
   );
 }
 
+/** Categories shown before "Show more"; one extra row is never hidden behind a tap. */
+export const spendingListPreview = 5;
+
 export function SpendingList({
   dashboard,
   from,
@@ -81,11 +84,16 @@ export function SpendingList({
   through: string;
   onOpen?: OpenSpendingEvidence;
 }) {
+  // The largest few answer "where did it go"; the rest wait one tap away.
+  const [expanded, setExpanded] = useState(false);
+  const hidden = dashboard.groups.length - spendingListPreview;
+  const shown =
+    expanded || hidden <= 1 ? dashboard.groups : dashboard.groups.slice(0, spendingListPreview);
   return (
     <>
       <Card rows={dashboard.groups.length > 0}>
         {dashboard.groups.length ? (
-          dashboard.groups.map((item) => (
+          shown.map((item) => (
             <FinanceRow
               key={item.id}
               title={item.label}
@@ -96,6 +104,13 @@ export function SpendingList({
           ))
         ) : (
           <Copy secondary>No spending in this period.</Copy>
+        )}
+        {hidden > 1 && (
+          <FinanceRow
+            title={expanded ? "Show fewer" : `Show ${hidden} more`}
+            icon="views"
+            onPress={() => setExpanded(!expanded)}
+          />
         )}
       </Card>
       {dashboard.excludedUncategorizedCents !== 0 && (

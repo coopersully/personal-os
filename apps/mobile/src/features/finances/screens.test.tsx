@@ -16,6 +16,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -354,6 +355,13 @@ const spending = {
   currency: { unsupported: [] },
   source: { freshness: "stale" },
   groups: [{ id: "groceries", label: "Groceries", netCents: 4200 }],
+};
+/** Chooses a spending period from its menu. */
+const pickPeriod = (label: string) => {
+  fireEvent.click(screen.getByRole("button", { name: /^Period, / }));
+  fireEvent.click(
+    within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByLabelText(label),
+  );
 };
 function mount(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -1232,9 +1240,9 @@ it("resets the spending drill-down when changing period and opens full transacti
   });
   fireEvent.click(screen.getByRole("button", { name: /All categories/ }));
   expect(screen.queryByText(/Spending contribution:/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Month" }));
+  pickPeriod("This month");
   expect(h.setParams).toHaveBeenLastCalledWith({ period: "month" });
-  fireEvent.click(screen.getByRole("button", { name: "Week" }));
+  pickPeriod("This week");
   expect(h.setParams).toHaveBeenLastCalledWith({ period: "week" });
 });
 it("preserves actionable source and planning state across account groups", async () => {
@@ -3869,7 +3877,7 @@ it("retains transaction search and status while a new period's summary is pendin
     ),
   );
   const previousFrom = h.api.listFinanceTransactions.mock.calls.at(-1)?.[0].from;
-  fireEvent.click(screen.getByRole("button", { name: "Month" }));
+  pickPeriod("This month");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
       expect.objectContaining({ search: "coffee", pending: true }),

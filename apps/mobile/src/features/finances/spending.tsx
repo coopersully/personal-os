@@ -15,7 +15,8 @@ import { ActivityIndicator, Alert, TextInput, View } from "react-native";
 import { toast } from "sonner-native";
 import { FilterChip } from "../../components/filter-chip";
 import { EntityPicker } from "../../components/forms/entity-picker";
-import { Action, Actions } from "../../components/forms/form-rows";
+import { EnumChoice } from "../../components/forms/enum-choice";
+import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { categoryIcon, categoryLabel } from "./category-presentation";
@@ -402,9 +403,9 @@ export function Transactions({
 }
 const periodLabels = {
   today: "Today",
-  week: "Week",
-  month: "Month",
-  custom: "Custom",
+  week: "This week",
+  month: "This month",
+  custom: "Custom dates",
 } as const satisfies Record<SpendingPeriod, string>;
 const periods = Object.keys(periodLabels) as SpendingPeriod[];
 const viewLabels = { list: "List", trends: "Trends", rhythm: "Rhythm" } as const;
@@ -535,16 +536,23 @@ export function FinanceSpendingScreen() {
           router.setParams({ mode: next });
         }}
       />
-      <Segments
-        value={periodLabels[period]}
-        options={periods.map((item) => periodLabels[item])}
-        onChange={(next) => {
-          const value = periods.find((item) => periodLabels[item] === next) ?? "week";
-          setChosen(value);
-          router.setParams({ period: value });
-          setEvidence(null);
-        }}
-      />
+      {/* The period is a menu: one choice that frames everything below it. */}
+      <SettingsAccentProvider workspace="finances">
+        <Group>
+          <EnumChoice
+            label="Period"
+            icon="calendar"
+            value={period}
+            options={periods.map((item) => ({ value: item, label: periodLabels[item] }))}
+            onChange={(next) => {
+              const value = isPeriod(next) ? next : "week";
+              setChosen(value);
+              router.setParams({ period: value });
+              setEvidence(null);
+            }}
+          />
+        </Group>
+      </SettingsAccentProvider>
       {period === "custom" && dates && (
         <CustomRange
           from={dates.from}

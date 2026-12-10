@@ -5,6 +5,7 @@ export * from "./automation.js";
 export * from "./automation-host-continuation.js";
 export * from "./calendar.js";
 export * from "./calendar-stewardship.js";
+export * from "./calendar-today.js";
 export * from "./common.js";
 export * from "./connection.js";
 export * from "./desktop.js";

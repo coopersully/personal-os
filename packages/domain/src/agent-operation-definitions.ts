@@ -1961,6 +1961,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  get_calendar_today: {
+    readOnly: true,
+    legacyScopes: ["calendar:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "calendar",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   list_calendars: {
     readOnly: true,
     legacyScopes: ["calendar:read"],

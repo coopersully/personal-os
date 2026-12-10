@@ -17,6 +17,7 @@ import type { Context, Hono } from "hono";
 import { type ZodType, z } from "zod";
 import type { createCalendarService } from "../calendar-service.js";
 import type { createCalendarStewardshipService } from "../calendar-stewardship-service.js";
+import type { createCalendarTodayService } from "../calendar-today-service.js";
 import { AppError } from "../errors.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
@@ -28,6 +29,7 @@ type CalendarRouteOptions = {
   calendar: ReturnType<typeof createCalendarService>;
   mutationContext: (context: Context<AppEnv>) => MutationContext;
   stewardship: ReturnType<typeof createCalendarStewardshipService>;
+  today: ReturnType<typeof createCalendarTodayService>;
 };
 
 /** Register the Calendar-owned HTTP surface without constructing shared services. */
@@ -36,6 +38,7 @@ export function registerCalendarRoutes({
   calendar,
   mutationContext,
   stewardship,
+  today,
 }: CalendarRouteOptions) {
   const calendarFeatureAccess = requireFeatureAccess("calendar");
   const calendarReadAccess = requireScope("calendar:read");
@@ -72,6 +75,11 @@ export function registerCalendarRoutes({
         context.get("principal").userId,
         await parseBody(context, previewCalendarCommitmentInputSchema),
       ),
+    }),
+  );
+  app.get("/v1/calendars/today", async (context) =>
+    context.json({
+      today: await today.today(context.get("principal").userId, context.get("principal").scopes),
     }),
   );
   app.get("/v1/calendars/status", async (context) =>

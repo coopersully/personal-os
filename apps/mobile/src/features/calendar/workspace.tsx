@@ -7,12 +7,14 @@ import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { radius, spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { calendarOpeningView } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
   useCalendarEvents,
   useCalendarRefresh,
   useCalendarScope,
   useCalendars,
+  useCalendarToday,
   useToday,
   useWeekStart,
 } from "./data";
@@ -30,6 +32,7 @@ import {
   timelineTitleLines,
   weekDays,
 } from "./logic";
+import { TodayView } from "./today-view";
 import {
   AddEventButton,
   CalendarEventNavigation,
@@ -42,7 +45,7 @@ import {
   Segments,
 } from "./ui";
 
-const views = ["Day", "Agenda"] as const;
+const views = ["Day", "Agenda", "Next"] as const;
 const hourHeight = 56;
 const gutter = 52;
 
@@ -52,9 +55,9 @@ export function CalendarScreen({
 }: {
   browser?: {
     day: LocalDate | null;
-    view: "Day" | "Agenda";
+    view: "Day" | "Agenda" | "Next";
     setDay: (day: LocalDate | null) => void;
-    setView: (view: "Day" | "Agenda" | "Week" | "Month") => void;
+    setView: (view: "Day" | "Agenda" | "Next" | "Week" | "Month") => void;
   };
 } = {}) {
   const t = useTheme();
@@ -62,7 +65,7 @@ export function CalendarScreen({
   const { timeZone } = useCalendarScope();
   const today = useToday(timeZone);
   const [nativePicked, setNativePicked] = useState<LocalDate | null>(null);
-  const [nativeView, setNativeView] = useState<(typeof views)[number]>("Day");
+  const [nativeView, setNativeView] = useState<(typeof views)[number]>(calendarOpeningView);
   const [choosing, setChoosing] = useState(false);
   const picked = browser ? browser.day : nativePicked;
   const setPicked = browser?.setDay ?? setNativePicked;
@@ -70,12 +73,17 @@ export function CalendarScreen({
   const day = picked ?? today;
   const weekStart = useWeekStart();
   const week = useMemo(() => (day && weekStart ? weekDays(day, weekStart) : []), [day, weekStart]);
+  // Next reads its own answer; the events behind Day and Agenda are read only when shown.
+  // Next always answers for today, so it has no date of its own to move through.
+  const next = view === "Next";
   const events = useCalendarEvents(
     view === "Day" ? (week[0] ?? null) : day,
     view === "Day" ? 7 : agendaDayCount,
+    !next,
   );
+  const todayAnswer = useCalendarToday(next);
   const calendars = useCalendars();
-  const refresh = useCalendarRefresh([events, calendars]);
+  const refresh = useCalendarRefresh(next ? [todayAnswer, calendars] : [events, calendars]);
   const calendarsById: CalendarsById = useMemo(
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
@@ -104,18 +112,22 @@ export function CalendarScreen({
             <View style={{ flex: 1 }}>
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={formatDay(day)}
+                accessibilityLabel={next ? `Today, ${formatDay(today)}` : formatDay(day)}
                 style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
               >
-                {formatDay(day, "short")}
+                {next ? "Today" : formatDay(day, "short")}
               </Text>
             </View>
-            <IconButton
-              label="Previous day"
-              flipped
-              onPress={() => setPicked(addLocalDays(day, -1))}
-            />
-            <IconButton label="Next day" onPress={() => setPicked(addLocalDays(day, 1))} />
+            {!next && (
+              <>
+                <IconButton
+                  label="Previous day"
+                  flipped
+                  onPress={() => setPicked(addLocalDays(day, -1))}
+                />
+                <IconButton label="Next day" onPress={() => setPicked(addLocalDays(day, 1))} />
+              </>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Choose calendars"
@@ -130,13 +142,13 @@ export function CalendarScreen({
             {browser ? (
               <Segments
                 value={view}
-                options={["Day", "Agenda", "Week", "Month"] as const}
+                options={["Day", "Agenda", "Next", "Week", "Month"] as const}
                 onChange={browser.setView}
               />
             ) : (
               <Segments value={view} options={views} onChange={setNativeView} />
             )}
-            {!isToday && (
+            {!isToday && !next && (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Go to today"
@@ -238,7 +250,17 @@ export function CalendarScreen({
               </Text>
             </Pressable>
           )}
-          {events.isPending ? (
+          {calendars.data && !shown.length ? (
+            <Card>
+              <Copy>
+                {calendars.data.length
+                  ? "Every calendar is hidden. Choose calendars to see their events."
+                  : "No calendars yet. Connect or create one in Settings."}
+              </Copy>
+            </Card>
+          ) : next ? (
+            <TodayView calendars={calendarsById} />
+          ) : events.isPending ? (
             <ActivityIndicator
               color={t.secondary}
               accessibilityLabel="Loading calendar"
@@ -250,14 +272,6 @@ export function CalendarScreen({
               leading={<Icon name="disconnected" color={tint} />}
               onPress={() => void events.refetch()}
             />
-          ) : calendars.data && !shown.length ? (
-            <Card>
-              <Copy>
-                {calendars.data.length
-                  ? "Every calendar is hidden. Choose calendars to see their events."
-                  : "No calendars yet. Connect or create one in Settings."}
-              </Copy>
-            </Card>
           ) : view === "Day" ? (
             <DayView
               events={events.data}

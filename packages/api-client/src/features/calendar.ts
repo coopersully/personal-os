@@ -6,6 +6,7 @@ import type {
   CalendarEventMutationRevision,
   CalendarReview,
   CalendarStatus,
+  CalendarToday,
   CreateCalendarReviewInput,
   CreateEventBlockInput,
   CreateEventInput,
@@ -89,6 +90,11 @@ export function createCalendarApiClient(request: ApiRequest) {
     async getCalendarStatus(): Promise<CalendarStatus> {
       const response = await request<{ status: CalendarStatus }>("/v1/calendars/status");
       return response.status;
+    },
+    /** Today's next commitment, the rest of today, this week's deadlines and free time. */
+    async getCalendarToday(): Promise<CalendarToday> {
+      const response = await request<{ today: CalendarToday }>("/v1/calendars/today");
+      return response.today;
     },
     async getEvent(id: string): Promise<CalendarEvent> {
       const response = await request<{ event: CalendarEvent }>(

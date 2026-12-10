@@ -184,8 +184,33 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
   return { read, event: merged };
 }
 
+/**
+ * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
+ * free time, computed by the API from every shown calendar with repeating events expanded.
+ */
+export function useCalendarToday(enabled = true) {
+  const { api, epoch, owner } = useCalendarScope();
+  return useQuery({
+    queryKey: ["calendar", owner, epoch, "today"],
+    queryFn: () => api.getCalendarToday(),
+    enabled: !!owner && enabled,
+    // The next commitment moves as the day does.
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+/** The current time, advanced every half minute while mounted. */
+export function useNow(intervalMs = 30_000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
 /** One bounded read of `days` local days; the server returns only shown calendars. */
-export function useCalendarEvents(from: LocalDate | null, days: number) {
+export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { api, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   return useQuery({
@@ -194,7 +219,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number) {
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
-    enabled: !!owner && !!range,
+    enabled: !!owner && !!range && enabled,
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: keepPreviousData,
   });

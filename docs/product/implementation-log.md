@@ -174,6 +174,20 @@ person's own flexible categories, settable only through the existing settings up
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
+## 2026-12-07 — Calendar today: join link and a redacted answer (merged December 10)
+
+NOH-187 — The today answer's next commitment carries a `joinUrl`: its conference link, else its
+location when that is itself a web address. Only https links with a host and no credentials are
+offered. `GET /v1/calendars/today?privacy=redacted` (and the same MCP argument) keeps every
+private event's time, so free time, the next commitment and the checks are unchanged, but shows it
+as "Busy" with no notes, place, links or attendees. Widgets, the Mac menu bar and Siri read the
+redacted answer. Each occurrence also says whether it can be the next commitment
+(`countsAsNext`), so a widget that moves on without new data skips someone else's, free and
+cancelled events.
+
+- Focused API, route and service tests cover it. Not yet run against a real Google or iCloud
+  calendar.
+
 ## 2026-12-06 — Calendar day checks: meals, overload and must-dos (merged December 10)
 
 NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no

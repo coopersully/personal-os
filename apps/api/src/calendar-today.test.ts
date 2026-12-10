@@ -1,10 +1,12 @@
 import type { Calendar, CalendarEvent, Task } from "@personal-os/domain";
 import {
+  applyCalendarTodayPrivacy,
   buildCalendarToday,
   eventOccurrences,
   expandOccurrences,
   freeBlocks,
   isOwnCalendar,
+  joinUrl,
   longestStretch,
   nextWeekStart,
 } from "./calendar-today.js";
@@ -573,5 +575,184 @@ describe("helpers", () => {
         { from: 5_400_000, to: 9_000_000 },
       ]).map((block) => block.minutes),
     ).toEqual([60, 90]);
+  });
+});
+
+describe("join link", () => {
+  it("offers the next commitment's conference link", () => {
+    const call = event({
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T16:00:00.000Z",
+      conferenceUrl: "https://meet.google.com/abc-defg-hij",
+      location: "https://zoom.us/j/1",
+    });
+    expect(buildCalendarToday({ ...base, events: [call] }).next?.joinUrl).toBe(
+      "https://meet.google.com/abc-defg-hij",
+    );
+  });
+
+  it("falls back to a location that is a web address and ignores one that is a place", () => {
+    expect(joinUrl({ conferenceUrl: null, location: " https://zoom.us/j/123 " })).toBe(
+      "https://zoom.us/j/123",
+    );
+    expect(joinUrl({ conferenceUrl: null, location: "Room 4, https://zoom.us/j/1" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: "Conference room B" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: "javascript:alert(1)" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: null, location: "ftp://files.example.com" })).toBeNull();
+    // Every client opens only https links, so the answer offers no other.
+    expect(joinUrl({ conferenceUrl: null, location: "http://zoom.us/j/1" })).toBeNull();
+    expect(joinUrl({ conferenceUrl: "http://meet.example.com/x", location: null })).toBeNull();
+    expect(
+      joinUrl({ conferenceUrl: "https://user:pass@meet.example.com/x", location: null }),
+    ).toBeNull();
+    expect(
+      joinUrl({ conferenceUrl: "http://meet.example.com/x", location: "https://zoom.us/j/9" }),
+    ).toBe("https://zoom.us/j/9");
+    expect(joinUrl({ conferenceUrl: null, location: null })).toBeNull();
+  });
+
+  it("is null when the next commitment has nowhere to join", () => {
+    const meeting = event({
+      startsAt: "2026-12-09T15:30:00.000Z",
+      endsAt: "2026-12-09T16:00:00.000Z",
+      location: "Cafe on Main",
+    });
+    expect(buildCalendarToday({ ...base, events: [meeting] }).next?.joinUrl).toBeNull();
+  });
+});
+
+describe("privacy", () => {
+  const secret = {
+    title: "Therapy",
+    notes: "Bring the journal",
+    location: "https://doxy.me/room",
+    conferenceUrl: "https://meet.google.com/xyz",
+    url: "https://example.com/booking",
+    visibility: "private" as const,
+    attendees: [
+      {
+        email: "doctor@example.com",
+        name: "Dr. A",
+        response: "accepted" as const,
+        isOrganizer: true,
+      },
+    ],
+  };
+  const answer = () =>
+    buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          ...secret,
+          startsAt: "2026-12-09T15:30:00.000Z",
+          endsAt: "2026-12-09T16:30:00.000Z",
+        }),
+        event({
+          ...secret,
+          startsAt: "2026-12-09T14:30:00.000Z",
+          endsAt: "2026-12-09T15:15:00.000Z",
+        }),
+        event({
+          ...secret,
+          startsAt: "2026-12-09T18:00:00.000Z",
+          endsAt: "2026-12-09T19:00:00.000Z",
+        }),
+        event({
+          title: "Design review",
+          startsAt: "2026-12-09T20:00:00.000Z",
+          endsAt: "2026-12-09T21:00:00.000Z",
+          conferenceUrl: "https://meet.google.com/open",
+        }),
+        event({
+          ...secret,
+          allDay: true,
+          startsAt: "2026-12-09T05:00:00.000Z",
+          endsAt: "2026-12-10T05:00:00.000Z",
+        }),
+        event({
+          ...secret,
+          allDay: true,
+          startsAt: "2026-12-10T05:00:00.000Z",
+          endsAt: "2026-12-11T05:00:00.000Z",
+        }),
+      ],
+    });
+
+  it("shows everything by default", () => {
+    const today = answer();
+    expect(applyCalendarTodayPrivacy(today, "full")).toBe(today);
+    expect(today.next?.occurrence.event.title).toBe("Therapy");
+    expect(today.next?.joinUrl).toBe("https://meet.google.com/xyz");
+  });
+
+  it("reduces private events to busy time in a redacted view without changing time", () => {
+    const today = answer();
+    const redacted = applyCalendarTodayPrivacy(today, "redacted");
+    const occurrences = [
+      redacted.next?.occurrence,
+      ...redacted.happeningNow,
+      ...redacted.later,
+      ...redacted.allDay,
+      ...redacted.ahead.items.flatMap((item) =>
+        item.kind === "all_day_event" ? [item.occurrence] : [],
+      ),
+    ];
+    const hidden = occurrences.filter((item) => item?.event.visibility === "private");
+    expect(hidden).toHaveLength(5);
+    for (const item of hidden) {
+      expect(item?.event).toMatchObject({
+        title: "Busy",
+        notes: null,
+        location: null,
+        conferenceUrl: null,
+        url: null,
+        attendees: [],
+      });
+    }
+    expect(JSON.stringify(redacted)).not.toMatch(/Therapy|journal|doxy|xyz|booking|doctor/);
+    expect(redacted.next?.joinUrl).toBeNull();
+    expect(redacted.next?.startsInMinutes).toBe(today.next?.startsInMinutes);
+    expect(redacted.next?.occurrence.startsAt).toBe(today.next?.occurrence.startsAt);
+    expect(
+      redacted.later.find((item) => item.event.title === "Design review")?.event.conferenceUrl,
+    ).toBe("https://meet.google.com/open");
+    expect(redacted.freeTime).toEqual(today.freeTime);
+    expect(redacted.checks).toEqual(today.checks);
+    // The full answer is not changed by redacting a copy.
+    expect(today.next?.occurrence.event.title).toBe("Therapy");
+  });
+
+  it("keeps a non-private next commitment's join link in a redacted view", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          startsAt: "2026-12-09T15:30:00.000Z",
+          endsAt: "2026-12-09T16:00:00.000Z",
+          conferenceUrl: "https://meet.google.com/open",
+        }),
+      ],
+    });
+    expect(applyCalendarTodayPrivacy(today, "redacted").next?.joinUrl).toBe(
+      "https://meet.google.com/open",
+    );
+    expect(applyCalendarTodayPrivacy({ ...today, next: null }, "redacted").next).toBeNull();
+  });
+
+  it("leaves a private event without attendees without adding them", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({
+          title: "Private",
+          visibility: "private",
+          startsAt: "2026-12-09T15:30:00.000Z",
+          endsAt: "2026-12-09T16:00:00.000Z",
+        }),
+      ],
+    });
+    const redacted = applyCalendarTodayPrivacy(today, "redacted");
+    expect(redacted.next?.occurrence.event.title).toBe("Busy");
+    expect(redacted.next?.occurrence.event).not.toHaveProperty("attendees");
   });
 });

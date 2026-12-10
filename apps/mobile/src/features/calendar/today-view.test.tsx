@@ -135,6 +135,7 @@ function answer(values: Partial<CalendarToday> = {}): CalendarToday {
     next: {
       occurrence: occurrence("Weekly 1:1", "2026-12-09T15:30:00.000Z", "2026-12-09T16:00:00.000Z"),
       startsInMinutes: 30,
+      joinUrl: null,
     },
     happeningNow: [],
     later: [occurrence("Design review", "2026-12-09T18:00:00.000Z", "2026-12-09T19:00:00.000Z")],

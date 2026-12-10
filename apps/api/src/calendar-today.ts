@@ -6,12 +6,14 @@ import type {
   CalendarFreeBlock,
   CalendarOccurrence,
   CalendarToday,
+  CalendarTodayPrivacy,
   LocalDate,
   Task,
 } from "@personal-os/domain";
 import {
   addLocalDays,
   calendarBreakMinimumMinutes,
+  calendarBusyTitle,
   calendarFreeBlockMinimumMinutes,
   calendarMealMinimumMinutes,
   calendarMealWindows,
@@ -318,6 +320,81 @@ export type CalendarTodayInput = {
   calendarEmails?: ReadonlyMap<string, string>;
 };
 
+/**
+ * Where to join an event: its conference link, else its location when the location is itself a
+ * web address (iCloud and many invitations put the video link there).
+ */
+export function joinUrl(event: Pick<CalendarEvent, "conferenceUrl" | "location">): string | null {
+  return secureLink(event.conferenceUrl) ?? secureLink(event.location);
+}
+
+/** An https address with a host and no credentials; every client opens only these. */
+function secureLink(raw: string | null | undefined): string | null {
+  const value = raw?.trim();
+  if (!value || /\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname && !url.username && !url.password
+      ? url.toString()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isPrivate(occurrence: CalendarOccurrence) {
+  return occurrence.event.visibility === "private";
+}
+
+/** A private occurrence reduced to busy time: its span and status stay, its details go. */
+function busyOnly(occurrence: CalendarOccurrence): CalendarOccurrence {
+  if (!isPrivate(occurrence)) return occurrence;
+  const { attendees: _attendees, ...event } = occurrence.event;
+  return {
+    ...occurrence,
+    event: {
+      ...event,
+      title: calendarBusyTitle,
+      notes: null,
+      location: null,
+      conferenceUrl: null,
+      url: null,
+      ...(occurrence.event.attendees ? { attendees: [] } : {}),
+    },
+  };
+}
+
+/**
+ * The today answer as `privacy` allows. A redacted answer keeps every private event's time, so
+ * free time, the next commitment and the day checks are unchanged, but shows it only as busy:
+ * no title, notes, place, links or attendees.
+ */
+export function applyCalendarTodayPrivacy(
+  today: CalendarToday,
+  privacy: CalendarTodayPrivacy,
+): CalendarToday {
+  if (privacy === "full") return today;
+  return {
+    ...today,
+    next: today.next
+      ? {
+          ...today.next,
+          occurrence: busyOnly(today.next.occurrence),
+          joinUrl: isPrivate(today.next.occurrence) ? null : today.next.joinUrl,
+        }
+      : null,
+    happeningNow: today.happeningNow.map(busyOnly),
+    later: today.later.map(busyOnly),
+    allDay: today.allDay.map(busyOnly),
+    ahead: {
+      ...today.ahead,
+      items: today.ahead.items.map((item) =>
+        item.kind === "all_day_event" ? { ...item, occurrence: busyOnly(item.occurrence) } : item,
+      ),
+    },
+  };
+}
+
 /** Whether the calendar's own account declined this invitation; it then holds no time. */
 export function declinedByCalendarAccount(
   event: CalendarEvent,
@@ -451,6 +528,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       ? {
           occurrence: next,
           startsInMinutes: Math.max(0, Math.ceil((Date.parse(next.startsAt) - current) / 60_000)),
+          joinUrl: joinUrl(next.event),
         }
       : null,
     happeningNow,

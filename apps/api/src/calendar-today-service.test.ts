@@ -146,6 +146,26 @@ describe("calendar today service", () => {
     });
   });
 
+  it("shows a private event only as busy in the redacted answer", async () => {
+    const secret = {
+      ...event(shownId, "Therapy"),
+      visibility: "private",
+      location: "https://meet.example.com/private",
+      notes: "Room 2",
+    } as CalendarEvent;
+    const today = await service({ events: [secret] }).today(userId, undefined, "redacted");
+    expect(today.next?.occurrence.event).toMatchObject({
+      title: "Busy",
+      notes: null,
+      location: null,
+      conferenceUrl: null,
+    });
+    expect(today.next?.joinUrl).toBeNull();
+    expect(JSON.stringify(today)).not.toMatch(/Therapy|Room 2|meet\.example/);
+    const full = await service({ events: [secret] }).today(userId, undefined, "full");
+    expect(full.next?.occurrence.event.title).toBe("Therapy");
+  });
+
   it("reports a missing account", async () => {
     await expect(service({ db: fakeDb({ user: false }) }).today(userId)).rejects.toMatchObject({
       code: "not_found",

@@ -26,8 +26,9 @@ glance endpoint (PR 505); not merged.
   (draft PR 470). The due ritual card is not rendered on Today yet; the resting ritual card is
   being rebuilt separately. “Handled for you” is a count, not an
   expandable list.
-- Verified with component unit tests and updated app tests; e2e specs were updated to the
-  briefing but not run locally. Not verified in a browser against a live API or in production.
+- Verified with component unit tests, updated app tests and the Playwright `product`,
+  `installed-task-journey` and `mobile-navigation-refresh` specs on desktop and mobile Chromium.
+  Not verified against a live API or in production.
 
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 

@@ -25,6 +25,8 @@ type CompletionTransport = Pick<typeof api, "completeTask" | "getTask"> &
   Partial<Pick<typeof api, "reopenTask">>;
 
 const persistent = { duration: Number.POSITIVE_INFINITY };
+/** How long a reopen's Undo stays offered (the ten-second Undo rule). */
+const reopenUndoDuration = 10_000;
 
 /**
  * Completes a Task through the shared contract (completeTaskCommand + taskCompletionCachePlan)
@@ -126,9 +128,14 @@ export function useTaskCompletion({
 
   /**
    * Reopens the exact revision a completion returned (or a freshly read one), so an edit made
-   * elsewhere in between is never overwritten. A result for a replaced account is dropped.
+   * elsewhere in between is never overwritten. A result for a replaced account is dropped. With
+   * `offerUndo`, the result offers a ten-second Undo that completes the revision the reopen
+   * returned; a completion's own Undo never passes it, so Undo never chains.
    */
-  async function reopen(completed: Target): Promise<boolean> {
+  async function reopen(
+    completed: Target,
+    { offerUndo: undoReopen = false }: { offerUndo?: boolean } = {},
+  ): Promise<boolean> {
     const started = scope;
     const reopenTask = transport.reopenTask;
     if (!started || !reopenTask || lock.current) return false;
@@ -137,8 +144,9 @@ export function useTaskCompletion({
     const id = toast.loading("Reopening task…");
     try {
       let failure: unknown = null;
+      let reopened: Target | null = null;
       try {
-        await reopenTask(completed.id, { expectedRevision: completed.revision });
+        reopened = await reopenTask(completed.id, { expectedRevision: completed.revision });
       } catch (error) {
         failure = error ?? new Error("Reopen failed");
       }
@@ -156,7 +164,16 @@ export function useTaskCompletion({
       }
       // Material invalidation includes every ["tasks"] read as well as Today's glance.
       await invalidateMaterial(queryClient);
-      toast.success("Task reopened.", { id });
+      const undoTarget = undoReopen ? reopened : null;
+      toast.success("Task reopened.", {
+        id,
+        ...(undoTarget
+          ? {
+              duration: reopenUndoDuration,
+              action: { label: "Undo", onClick: () => void complete(undoTarget) },
+            }
+          : {}),
+      });
       return true;
     } finally {
       lock.current = false;

@@ -22,6 +22,16 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   row's control, the section heading or the verdict when the completed row leaves.
 - Reminder writes carry `expectedUpdatedAt`; Undo guards on the version the write returned.
 - Late task or reminder results for a replaced account are dropped, including Undo.
+- Unchecking a checklist task reopens it with a ten-second Undo that completes the revision the
+  reopen returned.
+- Coverage matches iPhone: "Checked 6:10", "Still syncing · last checked yesterday 6:10" (an
+  earlier day is named with the verdict line's day words), "Couldn't check" and "Not connected".
+  A failed or stale source offers Retry: Mail and Calendar sync their connectors, Finances syncs
+  each connected bank link once, and every retry rereads the glance in one Sonner toast from
+  loading to outcome. A second tap on the same source while it runs is ignored. "Reconnect X"
+  appears only when that connection's health says reconnect (a Plaid link in `needs_reauth` for
+  Finances), "Add X" only for a source that is not connected, and a stale source gets no
+  reconnect advice.
 
 ## Verification
 
@@ -42,8 +52,26 @@ timeline, all-day strip, weather popover and card dashboard are deleted.
   dropping the app bar's unused weather prop. Playwright (product, installed-task-journey,
   mobile-navigation-refresh): 19 passed, 1 skipped (desktop-only test on mobile), 0 failed.
 
+## Catch-up with #509
+
+#509 (`cooper/noh-59-ritual-resting-card`) merges to main on its own and brings the web
+`DueRitualCard`. This PR does not integrate it yet. When #509 lands, the catch-up merge into this
+branch does the following:
+
+- Render `<DueRitualCard key={userId} userId={userId} onSettled={…} />` as the first child of the
+  `today-briefing` section, where the ritual seam comment now sits above the verdict. Take
+  `userId` from the `me` query, or pass it in from the `/today` route. `onSettled` moves focus to
+  the verdict `h2`, or to `#main-content` when there is no verdict.
+- Keep #509's removal of `BrowserRitual`. Keep the `DueRitualCard` import and drop the
+  commitment-scope imports.
+- Move #509's "card first in the real Today layout" `app.test` into `briefing.test.tsx` or a
+  Today route test, asserting the card comes before the verdict.
+- In `e2e/rituals.spec.ts`, keep #509's ritual flows but switch every "up next" / "Today's
+  calendar" anchor to the region "Today briefing".
+- Update `docs/design/pages/today.md` and remove "Not yet on web: the due ritual card".
+
 ## Follow-ups
 
-- The ritual card is not on web Today; it arrives with #509.
+- The ritual card is not on web Today; it arrives with #509 (see "Catch-up with #509").
 - Web setup and the morning briefing setting.
 - Handled for you is a count only.

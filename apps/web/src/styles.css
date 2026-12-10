@@ -1512,7 +1512,10 @@ p {
   color: var(--foreground);
   min-width: 5rem;
 }
-.today-briefing__repair {
+.today-briefing__repairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
   margin-inline-start: auto;
 }
 .occasion-card {

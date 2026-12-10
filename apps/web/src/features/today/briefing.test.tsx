@@ -8,15 +8,25 @@ import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { TodayBriefing, TodayPage } from "./briefing";
 
-type ToastOptions = { id?: string; action?: { label: string; onClick: () => void } };
+type ToastOptions = {
+  id?: string;
+  description?: string;
+  action?: { label: string; onClick: () => void };
+};
 const h = vi.hoisted(() => ({
   api: {} as Record<string, unknown>,
   toast: {
     loading: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
     success: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
     error: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
+    info: vi.fn((_title: string, _options?: ToastOptions) => "toast-1"),
     dismiss: vi.fn(),
   },
+  navigate: vi.fn(),
+}));
+vi.mock("react-router-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router-dom")>()),
+  useNavigate: () => h.navigate,
 }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/api", () => ({
@@ -384,9 +394,10 @@ describe("daily checklist", () => {
     expect(screen.queryByText(/Task completed/)).not.toBeInTheDocument();
   });
 
-  it("unchecks a done item by reopening it in Tasks", async () => {
+  it("unchecks a done item by reopening it in Tasks, with a ten-second Undo", async () => {
     h.api.getTask = vi.fn(async (id: string) => ({ id, revision: 6, lifecycle: "completed" }));
     h.api.reopenTask = vi.fn(async (id: string) => ({ id, revision: 7, lifecycle: "open" }));
+    h.api.completeTask = vi.fn(async (id: string) => ({ id, revision: 8, lifecycle: "completed" }));
     show(glance({ checklist }));
     await userEvent.click(screen.getByRole("checkbox", { name: "Mark Water plants not done" }));
     await waitFor(() =>
@@ -394,7 +405,20 @@ describe("daily checklist", () => {
     );
     expect(h.toast.loading).toHaveBeenCalledWith("Reopening task…");
     await waitFor(() =>
-      expect(h.toast.success).toHaveBeenCalledWith("Task reopened.", { id: "toast-1" }),
+      expect(h.toast.success).toHaveBeenCalledWith(
+        "Task reopened.",
+        expect.objectContaining({
+          id: "toast-1",
+          duration: 10_000,
+          action: expect.objectContaining({ label: "Undo" }),
+        }),
+      ),
+    );
+    expect(screen.queryByText(/Task reopened/)).not.toBeInTheDocument();
+    // Undo completes the exact revision the reopen returned.
+    await act(async () => h.toast.success.mock.lastCall?.[1]?.action?.onClick());
+    await waitFor(() =>
+      expect(h.api.completeTask).toHaveBeenCalledWith(uuid(12), { expectedRevision: 7 }),
     );
   });
 
@@ -505,29 +529,209 @@ describe("handled and coverage", () => {
     const rows = within(coverage).getAllByRole("listitem");
     expect(rows.map((item) => item.textContent?.trim())).toEqual([
       "TasksChecked 2:10",
-      "CalendarCouldn’t checkReconnect Calendar",
+      "CalendarCouldn’t checkRetry",
       "MailNot connectedAdd Mail",
-      "FinancesLast checked 6:10",
+      "FinancesStill syncing · last checked 6:10Retry",
     ]);
     expect(within(coverage).getByRole("link", { name: "Add Mail" })).toHaveAttribute(
       "href",
       "/settings?page=connections",
     );
+    // A stale source is still syncing: no failure or reconnect advice.
+    expect(within(coverage).queryByText(/reconnect/i)).not.toBeInTheDocument();
     // An unconnected or failed source never reads as clear.
     expect(within(coverage).queryByText(/clear/i)).not.toBeInTheDocument();
   });
 
-  it("repairs a failed first-party Tasks source by opening Tasks, as a button-styled link", () => {
+  it("names the day on a coverage line checked before today", () => {
     show(
       glance({
-        sources: [{ workspace: "tasks", coverage: "failed", checkedAt: null }],
+        sources: [
+          { workspace: "tasks", coverage: "covered", checkedAt: "2026-12-06T06:10:00.000Z" },
+          { workspace: "mail", coverage: "stale", checkedAt: "2026-12-06T06:10:00.000Z" },
+          { workspace: "finances", coverage: "stale", checkedAt: "2026-12-04T06:10:00.000Z" },
+        ],
       }),
     );
     const coverage = screen.getByRole("region", { name: "Coverage" });
-    const open = within(coverage).getByRole("link", { name: "Open Tasks" });
-    expect(open).toHaveAttribute("href", "/tasks");
-    expect(open).toHaveAttribute("data-slot", "button");
+    expect(within(coverage).getByText("Checked yesterday 6:10")).toBeInTheDocument();
+    expect(
+      within(coverage).getByText("Still syncing · last checked yesterday 6:10"),
+    ).toBeInTheDocument();
+    expect(
+      within(coverage).getByText("Still syncing · last checked Dec 4 6:10"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers Reconnect only when the failed source's own connection health says so", async () => {
+    h.api.listConnectors = vi.fn(async () => [
+      { id: "google", mailEnabled: true, calendarEnabled: false, health: { state: "reconnect" } },
+      { id: "work", mailEnabled: false, calendarEnabled: true, health: { state: "retrying" } },
+    ]);
+    h.api.listFinanceAccounts = vi.fn(async () => ({
+      accounts: [{ id: "checking", provider: "plaid", status: "needs_reauth" }],
+    }));
+    show(
+      glance({
+        sources: [
+          { workspace: "mail", coverage: "failed", checkedAt: null },
+          { workspace: "calendar", coverage: "failed", checkedAt: null },
+          { workspace: "finances", coverage: "failed", checkedAt: null },
+        ],
+      }),
+    );
+    const coverage = screen.getByRole("region", { name: "Coverage" });
+    expect(await within(coverage).findByRole("link", { name: "Reconnect Mail" })).toHaveAttribute(
+      "href",
+      "/settings?page=connections",
+    );
+    expect(
+      await within(coverage).findByRole("link", { name: "Reconnect Finances" }),
+    ).toHaveAttribute("href", "/finances/accounts");
+    // Calendar's connector is only retrying: Retry, but no reconnect advice.
+    expect(within(coverage).getByRole("button", { name: "Retry Calendar" })).toBeInTheDocument();
+    expect(within(coverage).queryByRole("link", { name: "Reconnect Calendar" })).toBeNull();
+  });
+
+  it("retries a failed source by syncing its workspace and rereading the glance in one toast", async () => {
+    const user = userEvent.setup();
+    h.api.listConnectors = vi.fn(async () => [
+      { id: "google", mailEnabled: true, calendarEnabled: true, health: { state: "retrying" } },
+      { id: "work", mailEnabled: false, calendarEnabled: true, health: { state: "ready" } },
+    ]);
+    h.api.syncConnector = vi.fn(async () => ({ changed: 0, pending: true, nextSyncAt: null }));
+    const failed = glance({
+      sources: [{ workspace: "mail", coverage: "failed", checkedAt: null }],
+    });
+    h.api.getTodayGlance = vi.fn(async () => failed);
+    show(failed);
+    await user.click(screen.getByRole("button", { name: "Retry Mail" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith("Mail still couldn’t be checked.", {
+        id: "toast-1",
+        description: "nohmi will keep trying. You can retry later.",
+      }),
+    );
+    expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Checking Mail…");
+    // Only Mail's connectors sync, and the glance is reread.
+    expect(h.api.syncConnector).toHaveBeenCalledExactlyOnceWith("google");
+    expect(h.api.getTodayGlance).toHaveBeenCalled();
+
+    // Covered after the reread: one success on the same toast.
+    h.api.getTodayGlance = vi.fn(async () => glance({ sources: [covered("mail")] }));
+    await user.click(screen.getByRole("button", { name: "Retry Mail" }));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Mail checked.", { id: "toast-1" }),
+    );
+
+    // Still syncing after the reread: informational, with the day-named line and no reconnect.
+    h.api.getTodayGlance = vi.fn(async () =>
+      glance({
+        sources: [{ workspace: "mail", coverage: "stale", checkedAt: "2026-12-06T06:10:00.000Z" }],
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Retry Mail" }));
+    await waitFor(() => expect(h.toast.info).toHaveBeenCalledOnce());
+    expect(h.toast.info.mock.lastCall?.[0]).toBe("Mail is still syncing.");
+    expect(h.toast.info.mock.lastCall?.[1]?.description).toMatch(
+      /^Still syncing · last checked (yesterday |Dec 6 )6:10$/,
+    );
+  });
+
+  it("points a source whose connection needs reconnecting to its repair, without syncing it", async () => {
+    const user = userEvent.setup();
+    h.api.listConnectors = vi.fn(async () => [
+      { id: "google", mailEnabled: false, calendarEnabled: true, health: { state: "reconnect" } },
+    ]);
+    h.api.syncConnector = vi.fn();
+    const failed = glance({
+      sources: [{ workspace: "calendar", coverage: "failed", checkedAt: null }],
+    });
+    h.api.getTodayGlance = vi.fn(async () => failed);
+    show(failed);
+    await user.click(screen.getByRole("button", { name: "Retry Calendar" }));
+    await waitFor(() =>
+      expect(h.toast.error).toHaveBeenCalledWith(
+        "Calendar needs to be reconnected.",
+        expect.objectContaining({ id: "toast-1" }),
+      ),
+    );
+    expect(h.api.syncConnector).not.toHaveBeenCalled();
+    act(() => h.toast.error.mock.lastCall?.[1]?.action?.onClick());
+    expect(h.navigate).toHaveBeenCalledWith("/settings?page=connections");
+  });
+
+  it("syncs each connected finance link once when Finances is retried", async () => {
+    const user = userEvent.setup();
+    h.api.listFinanceAccounts = vi.fn(async () => ({
+      accounts: [
+        { id: "checking", provider: "plaid", status: "connected", providerConnectionId: "link" },
+        { id: "savings", provider: "plaid", status: "connected", providerConnectionId: "link" },
+        { id: "cash", provider: "manual", status: "manual", providerConnectionId: null },
+      ],
+    }));
+    h.api.syncFinanceAccount = vi.fn(async () => 0);
+    const failed = glance({
+      sources: [{ workspace: "finances", coverage: "failed", checkedAt: null }],
+    });
+    h.api.getTodayGlance = vi.fn(async () => glance({ sources: [covered("finances")] }));
+    show(failed);
+    await user.click(screen.getByRole("button", { name: "Retry Finances" }));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Finances checked.", { id: "toast-1" }),
+    );
+    expect(h.api.syncFinanceAccount).toHaveBeenCalledExactlyOnceWith("savings");
+  });
+
+  it("ignores a second Retry tap while the same source is still being checked", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    h.api.listConnectors = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          release = () =>
+            resolve([
+              {
+                id: "google",
+                mailEnabled: true,
+                calendarEnabled: true,
+                health: { state: "ready" },
+              },
+            ]);
+        }),
+    );
+    h.api.syncConnector = vi.fn(async () => ({ changed: 0, pending: false, nextSyncAt: null }));
+    const failed = glance({
+      sources: [{ workspace: "mail", coverage: "failed", checkedAt: null }],
+    });
+    h.api.getTodayGlance = vi.fn(async () => glance({ sources: [covered("mail")] }));
+    show(failed);
+    const retry = screen.getByRole("button", { name: "Retry Mail" });
+    await user.click(retry);
+    await user.click(retry);
+    expect(h.toast.loading).toHaveBeenCalledOnce();
+    act(() => release());
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Mail checked.", { id: "toast-1" }),
+    );
+    expect(h.toast.loading).toHaveBeenCalledOnce();
+    expect(h.api.syncConnector).toHaveBeenCalledOnce();
+  });
+
+  it("retries a failed first-party Tasks source by rereading the glance", async () => {
+    const user = userEvent.setup();
+    const failed = glance({
+      sources: [{ workspace: "tasks", coverage: "failed", checkedAt: null }],
+    });
+    h.api.getTodayGlance = vi.fn(async () => glance({ sources: [covered("tasks")] }));
+    show(failed);
+    const coverage = screen.getByRole("region", { name: "Coverage" });
     expect(within(coverage).queryByText(/Reconnect Tasks/)).not.toBeInTheDocument();
+    await user.click(within(coverage).getByRole("button", { name: "Retry Tasks" }));
+    await waitFor(() =>
+      expect(h.toast.success).toHaveBeenCalledWith("Tasks checked.", { id: "toast-1" }),
+    );
+    expect(h.api.getTodayGlance).toHaveBeenCalledOnce();
   });
 
   it("hides the handled section when nothing was handled", () => {

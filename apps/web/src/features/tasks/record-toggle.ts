@@ -10,7 +10,7 @@ export type RecordToggle = { kind: "task" | "reminder"; recordId: string; done: 
 /**
  * Checks or unchecks a Task or Reminder in place from a surface that only knows its id (Today's
  * glance rows). Tasks go through the shared completion contract with Undo on an acknowledged
- * write; reminders go through the Reminders completion hook. Each write reads the current
+ * completion or reopen; reminders go through the Reminders completion hook. Each write reads the current
  * revision first, so it never overwrites an edit made elsewhere. Resolves whether it applied.
  */
 export function useTaskOrReminderToggle() {
@@ -38,7 +38,8 @@ export function useTaskOrReminderToggle() {
       if (kind === "reminder") return await reminders.setCompleted(recordId, done);
       const task = await readTask(recordId);
       if (!task) return false;
-      if (!done) return await completion.reopen(task);
+      // Unchecking offers a ten-second Undo that completes the revision the reopen returned.
+      if (!done) return await completion.reopen(task, { offerUndo: true });
       const result = await completion.complete(task);
       return result?.kind === "completed";
     } finally {

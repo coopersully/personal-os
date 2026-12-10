@@ -291,6 +291,53 @@ it("reopens a task at the given revision through the exposed reopen", async () =
   expect(h.toast.success).toHaveBeenCalledWith("Task reopened.", { id: "toast-1" });
 });
 
+it("offers a ten-second Undo on a reopen only when asked, completing the reopened revision", async () => {
+  const state = server();
+  // The task starts completed at revision 3; reopening returns revision 4.
+  state.tasks.set(
+    ids[0] as string,
+    {
+      ...(state.tasks.get(ids[0] as string) as Task),
+      lifecycle: "completed",
+    } as Task,
+  );
+  h.api.reopenTask = vi.fn(async (id: string, input: { expectedRevision?: number }) => {
+    const found = state.tasks.get(id) as Task;
+    if (input.expectedRevision !== found.revision)
+      throw new ApiClientError({ status: 409, code: "conflict", message: "Changed" });
+    const reopened = { ...found, lifecycle: "open", revision: found.revision + 1 } as Task;
+    state.tasks.set(id, reopened);
+    state.audits.push("task.reopened");
+    return reopened;
+  });
+  const { result } = completion();
+  await act(async () => {
+    expect(
+      await result.current.reopen({ id: ids[0] as string, revision: 3 }, { offerUndo: true }),
+    ).toBe(true);
+  });
+  const options = h.toast.success.mock.lastCall?.[1] as
+    | { duration?: number; action?: { label: string; onClick: () => void } }
+    | undefined;
+  expect(h.toast.success).toHaveBeenLastCalledWith(
+    "Task reopened.",
+    expect.objectContaining({ id: "toast-1", duration: 10_000 }),
+  );
+  expect(options?.action?.label).toBe("Undo");
+  await act(async () => options?.action?.onClick());
+  await waitFor(() =>
+    expect(h.api.completeTask).toHaveBeenCalledWith(
+      ids[0],
+      expect.objectContaining({
+        expectedRevision: 4,
+      }),
+    ),
+  );
+  await waitFor(() => expect(state.audits).toEqual(["task.reopened", "task.completed"]));
+  // The hook was not asked for completion Undo, so the Undo's own result offers none.
+  expect(h.toast.success).toHaveBeenLastCalledWith("Task completed.", { id: "toast-1" });
+});
+
 it("drops a reopen (including Undo) that resolves after the account was replaced", async () => {
   server();
   let release: (task: Task) => void = () => {};

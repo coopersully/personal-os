@@ -5,7 +5,6 @@ import {
   type TodayGlanceItem,
   type TodayGlanceMoney,
   type TodayGlanceNextEvent,
-  type TodayGlanceSource,
   todayGlanceVerdictLine,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,10 +26,12 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item";
-import { WorkspaceIcon, workspaceIdentities } from "@/components/workspace-identity";
+import { WorkspaceIcon } from "@/components/workspace-identity";
 import { useTaskOrReminderToggle } from "@/features/tasks/record-toggle";
 import { classifyMutationError } from "@/lib/feedback";
 import { invalidateMaterial } from "@/lib/material-queries";
+import { CoverageSection } from "./coverage";
+import { todayGlanceQuery } from "./glance-query";
 
 /**
  * Today's verdict-first briefing (December 7, 2026 contract). The server's glance is the single
@@ -38,13 +39,7 @@ import { invalidateMaterial } from "@/lib/material-queries";
  * records; every row links to its workspace record and every in-place write goes through that
  * workspace's own API.
  */
-export const todayGlanceQueryKey = ["today-glance"] as const;
-
-export const todayGlanceQuery = {
-  queryFn: () => api.getTodayGlance(),
-  queryKey: todayGlanceQueryKey,
-  refetchInterval: 60_000,
-};
+export { todayGlanceQuery, todayGlanceQueryKey } from "./glance-query";
 
 export function TodayPage() {
   const glance = useQuery(todayGlanceQuery);
@@ -84,6 +79,11 @@ export function TodayBriefing({
   const needsYouFocus = useRowFocusHandoff(needsYou, verdictRef);
   return (
     <section aria-label="Today briefing" className="today-briefing" data-page="today">
+      {/*
+       * Due ritual card seam. A due ritual rests here, first in the briefing and above the
+       * verdict and Needs you (docs/design/pages/today.md). The web card arrives with #509; see
+       * "Catch-up with #509" in docs/issues/today/05-web-today.md.
+       */}
       <h2
         className="today-briefing__verdict"
         data-verdict={glance.verdict.kind}
@@ -150,21 +150,7 @@ export function TodayBriefing({
         </section>
       ) : null}
 
-      {/*
-       * Due ritual card seam. The resting ritual card is being rebuilt in features/tracking
-       * (slice 3); Today renders it here once that component exists.
-       */}
-
-      <section aria-labelledby="today-coverage" className="today-briefing__coverage">
-        <h3 id="today-coverage" className="today-briefing__label">
-          Coverage
-        </h3>
-        <ul>
-          {glance.sources.map((source) => (
-            <CoverageRow key={source.workspace} source={source} timeZone={timeZone} />
-          ))}
-        </ul>
-      </section>
+      <CoverageSection now={now} sources={glance.sources} timeZone={timeZone} />
     </section>
   );
 }
@@ -445,56 +431,6 @@ function DecisionControls({
         No
       </Button>
     </div>
-  );
-}
-
-const connectionsPath = "/settings?page=connections";
-
-function repairPath(source: TodayGlanceSource): string {
-  if (source.workspace === "finances") return "/finances/accounts";
-  if (source.workspace === "tasks") return "/tasks";
-  return connectionsPath;
-}
-
-function setupPath(source: TodayGlanceSource): string {
-  return source.workspace === "finances" ? "/finances" : connectionsPath;
-}
-
-function CoverageRow({ source, timeZone }: { source: TodayGlanceSource; timeZone: string }) {
-  const label = workspaceIdentities[source.workspace].label;
-  const checked = source.checkedAt ? clock(source.checkedAt, timeZone) : null;
-  const [status, repair] = ((): [string, { label: string; to: string } | null] => {
-    switch (source.coverage) {
-      case "covered":
-        return [checked ? `Checked ${checked}` : "Checked", null];
-      case "stale":
-        return [checked ? `Last checked ${checked}` : "Not checked yet", null];
-      case "failed":
-        // First-party Tasks has no connection to repair; its page is where the person recovers.
-        return [
-          "Couldn’t check",
-          {
-            label: source.workspace === "tasks" ? `Open ${label}` : `Reconnect ${label}`,
-            to: repairPath(source),
-          },
-        ];
-      case "not_connected":
-        return ["Not connected", { label: `Add ${label}`, to: setupPath(source) }];
-      case "no_access":
-        return ["No access", null];
-    }
-  })();
-  return (
-    <li data-coverage={source.coverage} data-workspace={source.workspace}>
-      <WorkspaceIcon size="sm" workspace={source.workspace} />
-      <span className="today-briefing__source">{label}</span>
-      <span className="today-briefing__source-status">{status}</span>
-      {repair ? (
-        <Button asChild className="today-briefing__repair" size="sm" variant="ghost">
-          <Link to={repair.to}>{repair.label}</Link>
-        </Button>
-      ) : null}
-    </li>
   );
 }
 

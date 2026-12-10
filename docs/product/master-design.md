@@ -466,11 +466,12 @@ they differ from December 7.
   Any other ritual can turn one on. When it is on, the ritual's notification still sends once.
 
 **Current implementation (NOH-59, PR #509).** It replaces the earlier full-viewport takeover and
-covers decisions 6, 7, 10 and 11 of the target above. This describes the code, not production;
-release status lives in the [implementation log](implementation-log.md).
+implements part of December 8 decisions 6, 7, 10 and 11
+([rituals spec](../design/redesigns/rituals/spec.md#decisions-cooper-december-8)). This describes
+the code, not production; release status lives in the [implementation log](implementation-log.md).
 
-- **Web:** nothing floats. A due morning or evening ritual is a resting card at the top of Today,
-  above needs you; Open shows the steps in place inside the card and Close returns to it. It never
+- **Web:** nothing floats. A due morning or evening ritual is a resting card at the top of the existing
+  Today page; Open shows the steps in place inside the card and Close returns to it. It never
   opens by itself, never traps focus, and other pages show no ritual. After the card's own skip or
   completion, focus moves to the Today content. The explicit ritual preview in Settings keeps its
   full-viewport dialog as a non-recording interim; it is the only full-viewport ritual surface left
@@ -478,8 +479,8 @@ release status lives in the [implementation log](implementation-log.md).
 - **Mac:** the small floating card in the lower-right corner of the primary display is opt-in
   through the desktop setting `showDueRituals` ("Show due rituals on the desktop"), off by default
   and saved with the other desktop settings. It does not take focus and grows into the checklist
-  only when opened. When the setting is off, nothing floats; the same Today card shows in the app.
-  The menu bar dot is not part of this change.
+  only when opened. When the setting is off, nothing floats on its own; the same Today card shows
+  in the app. The menu bar dot is not part of this change.
 - **Skip:** one tap with no dialog. One Sonner toast goes from loading to the confirmed result.
   There is no Undo yet, because the ritual API has no un-skip action.
 - **Streak:** the streak number stays, with no warnings. The 7-day dots strip is removed.

@@ -42,6 +42,7 @@ export const linkRoutes: readonly LinkRoute[] = [
   },
   { path: "/calendar", param: "event", open: (id) => screen("/calendar-event", { id }) },
   { path: "/mail", param: "thread", open: (id) => ({ kind: "conversation", id }) },
+  { path: "/join", param: "invite", open: (token) => screen("/project-invite", { token }) },
 ];
 
 /**

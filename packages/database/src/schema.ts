@@ -2359,6 +2359,7 @@ export const taskProjects = pgTable(
       .on(table.userId, table.listId, table.normalizedName)
       .where(sql`${table.deletedAt} is null`),
     uniqueIndex("task_projects_location_idx").on(table.id, table.userId, table.listId),
+    uniqueIndex("task_projects_ownership_idx").on(table.id, table.userId),
     uniqueIndex("task_projects_create_idempotency_idx")
       .on(table.userId, table.createIdempotencyKey)
       .where(sql`${table.createIdempotencyKey} is not null`),
@@ -2512,12 +2513,27 @@ export const reminders = pgTable(
     taskCancelledAt: timestamp("task_cancelled_at", { withTimezone: true }),
     taskCreateIdempotencyKey: uuid("task_create_idempotency_key"),
     taskCreateIdempotencyFingerprint: text("task_create_idempotency_fingerprint"),
+    /** Who added a Task. Set for every new Task; shown in shared Projects. */
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** Who completed a Task, cleared when it reopens. */
+    completedByUserId: uuid("completed_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    /** The one member of a shared Project a Task is handed to. Null for personal Tasks. */
+    assigneeUserId: uuid("assignee_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [
     index("reminders_user_due_idx").on(table.userId, table.completedAt, table.dueAt),
+    index("reminders_task_assignee_idx")
+      .on(table.assigneeUserId, table.taskLifecycle)
+      .where(sql`${table.assigneeUserId} is not null`),
     index("reminders_user_task_idx").on(table.userId, table.kind, table.status, table.scheduledAt),
     index("reminders_task_list_idx")
       .on(table.userId, table.taskListId, table.taskLifecycle)
@@ -2598,6 +2614,120 @@ export const reminders = pgTable(
           AND ${table.taskCreateIdempotencyFingerprint} IS NULL
         )
       `,
+    ),
+  ],
+);
+
+/** One row per pair of people who share, or shared, a Project. `user_low_id` sorts first. */
+export const friendships = pgTable(
+  "friendships",
+  {
+    userLowId: uuid("user_low_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userHighId: uuid("user_high_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"active" | "blocked">().notNull().default("active"),
+    blockedByUserId: uuid("blocked_by_user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userLowId, table.userHighId] }),
+    index("friendships_high_idx").on(table.userHighId),
+    check("friendships_order_check", sql`${table.userLowId} < ${table.userHighId}`),
+    check("friendships_state_check", sql`${table.state} IN ('active', 'blocked')`),
+    check(
+      "friendships_block_check",
+      sql`
+        (${table.state} = 'active' AND ${table.blockedByUserId} IS NULL)
+        OR (
+          ${table.state} = 'blocked'
+          AND ${table.blockedByUserId} IN (${table.userLowId}, ${table.userHighId})
+        )
+      `,
+    ),
+  ],
+);
+
+/** A link, or a direct invite to one friend, to join a shared Project. */
+export const projectInvites = pgTable(
+  "project_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull(),
+    ownerUserId: uuid("owner_user_id").notNull(),
+    invitedByUserId: uuid("invited_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Set for a direct invite to a friend; null for a link. */
+    inviteeUserId: uuid("invitee_user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 of a link's token. Null for a direct invite. */
+    tokenHash: text("token_hash"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    maxUses: integer("max_uses").notNull().default(1),
+    usedCount: integer("used_count").notNull().default(0),
+    declinedAt: timestamp("declined_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_invites_token_idx")
+      .on(table.tokenHash)
+      .where(sql`${table.tokenHash} is not null`),
+    index("project_invites_invitee_idx")
+      .on(table.inviteeUserId, table.expiresAt)
+      .where(sql`${table.inviteeUserId} is not null`),
+    index("project_invites_project_idx").on(table.projectId),
+    foreignKey({
+      columns: [table.projectId, table.ownerUserId],
+      foreignColumns: [taskProjects.id, taskProjects.userId],
+      name: "project_invites_project_fk",
+    }).onDelete("cascade"),
+    check(
+      "project_invites_kind_check",
+      sql`(${table.tokenHash} IS NULL) <> (${table.inviteeUserId} IS NULL)`,
+    ),
+    check(
+      "project_invites_token_check",
+      sql`${table.tokenHash} IS NULL OR ${table.tokenHash} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check(
+      "project_invites_uses_check",
+      sql`${table.maxUses} BETWEEN 1 AND 8 AND ${table.usedCount} BETWEEN 0 AND ${table.maxUses}`,
+    ),
+  ],
+);
+
+/** A person, other than its owner, who belongs to a shared Project. */
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid("project_id").notNull(),
+    ownerUserId: uuid("owner_user_id").notNull(),
+    memberUserId: uuid("member_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"active" | "left" | "removed">().notNull().default("active"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull(),
+    leftAt: timestamp("left_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.memberUserId] }),
+    index("project_members_member_idx").on(table.memberUserId, table.state),
+    foreignKey({
+      columns: [table.projectId, table.ownerUserId],
+      foreignColumns: [taskProjects.id, taskProjects.userId],
+      name: "project_members_project_fk",
+    }).onDelete("cascade"),
+    check("project_members_state_check", sql`${table.state} IN ('active', 'left', 'removed')`),
+    check("project_members_not_owner_check", sql`${table.memberUserId} <> ${table.ownerUserId}`),
+    check(
+      "project_members_left_check",
+      sql`(${table.state} = 'active') = (${table.leftAt} IS NULL)`,
     ),
   ],
 );

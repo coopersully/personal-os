@@ -6,7 +6,7 @@
 - **Spec:** [friends-and-shared-projects.md](friends-and-shared-projects.md)
 - **Mockups:** [iPhone and Mac canvas](https://claude.ai/artifact/WaLmoTwgQXKD8SG6s1QL8e)
 
-All six wait for the open Tasks drafts (PRs 466, 470, 473, 499, 501, 508) to land.
+Cooper asked on December 10, 2026 to build and merge this without waiting for the Tasks drafts. Rows 1 to 5 are built in one pull request; row 6 is still open.
 
 | # | Issue | Done when |
 | --- | --- | --- |
@@ -15,6 +15,6 @@ All six wait for the open Tasks drafts (PRs 466, 470, 473, 499, 501, 508) to lan
 | 3 | [#539](https://github.com/coopersully/personal-os/issues/539) Assign shared tasks, alerts go to the assignee | The owner never gets an alert for someone else's task |
 | 4 | [#540](https://github.com/coopersully/personal-os/issues/540) Settings › Friends with remove and block | Block takes you out of their projects and stops invites |
 | 5 | [#541](https://github.com/coopersully/personal-os/issues/541) Shared projects over MCP | Agents can add and assign, never invite, join or block |
-| 6 | [#542](https://github.com/coopersully/personal-os/issues/542) Notifications for assigned and joined | Only those two events notify |
+| 6 | [#542](https://github.com/coopersully/personal-os/issues/542) Notifications for assigned and joined | Only those two events notify (not built; see the spec's What shipped) |
 
 When Linear has room again, file one NOH issue per row and link it here.

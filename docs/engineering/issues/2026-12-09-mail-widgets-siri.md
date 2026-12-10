@@ -24,7 +24,7 @@ Cooper on December 7.
 - **Verified:** Release simulator build with the expected App Intents metadata and entitlements; a
   simulator run showed the session handoff working; a signed archive built (nothing uploaded);
   focused tests and type checks. `pnpm audit --prod` passes with narrow overrides for the widget
-  tooling's uuid and xmldom.
+  tooling's uuid and xmldom, and (added on #514) css-what 8.1.0 under react-native-svg's css-select.
 - **Not verified:** no widget placed, no real glance seen in a widget, no Siri phrase spoken.
 
 ### New sender widget with Yes and No (#506)

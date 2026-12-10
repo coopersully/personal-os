@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { GuideChapter } from "./guide-pages.js";
@@ -70,7 +71,13 @@ export function DocsHub({
 }) {
   return (
     <PublicSiteLayout>
-      <main id="content" tabIndex={-1} className="public-editorial public-docs">
+      <main
+        id="content"
+        tabIndex={-1}
+        className="public-editorial public-docs"
+        data-guide-chapters={chapters.map(({ id }) => id).join(" ")}
+        data-hub-sections={docsHubSections.join(" ")}
+      >
         <EditorialHero eyebrow={eyebrow} title={title} intro={intro} />
         <div className="public-docs-body">
           <section aria-labelledby="library" className="public-docs-section">
@@ -160,9 +167,11 @@ function headingText(children: ReactNode): string {
 export function ResearchMarkdown({
   markdown,
   published,
+  onHeading,
 }: {
   markdown: string;
   published: ReadonlySet<string>;
+  onHeading?: (heading: { id: string; text: string }) => void;
 }) {
   return (
     <div className="public-prose public-editorial-prose public-research-prose">
@@ -170,7 +179,11 @@ export function ResearchMarkdown({
         skipHtml
         remarkPlugins={[remarkGfm]}
         components={{
-          h2: ({ children }) => <h2 id={headingId(headingText(children))}>{children}</h2>,
+          h2: ({ children }) => {
+            const text = headingText(children);
+            onHeading?.({ id: headingId(text), text });
+            return <h2 id={headingId(text)}>{children}</h2>;
+          },
           h3: ({ children }) => <h3 id={headingId(headingText(children))}>{children}</h3>,
           a: ({ href, children }) => {
             const target = researchHref(href ?? "", published);
@@ -201,6 +214,19 @@ export function ResearchMarkdown({
   );
 }
 
+/** An essay's h2s exactly as the renderer writes them, so the contents rail always lands. */
+export function essayHeadings(markdown: string, published: ReadonlySet<string>) {
+  const headings: { id: string; text: string }[] = [];
+  renderToStaticMarkup(
+    <ResearchMarkdown
+      markdown={markdown}
+      published={published}
+      onHeading={(heading) => headings.push(heading)}
+    />,
+  );
+  return headings;
+}
+
 /** `/docs/research/<slug>/`: a design research essay with its contents and the next essay. */
 export function ResearchArticlePage({
   article,
@@ -214,6 +240,7 @@ export function ResearchArticlePage({
   const previous = articles[index - 1];
   const next = articles[index + 1];
   const number = seriesNumber(article.number);
+  const headings = essayHeadings(article.markdown, published);
   return (
     <PublicSiteLayout>
       <main id="content" tabIndex={-1} className="public-editorial public-research">
@@ -229,11 +256,11 @@ export function ResearchArticlePage({
             <a className="site-link" href="/docs/#research">
               all research
             </a>
-            {article.headings.length > 1 && (
+            {headings.length > 1 && (
               <nav aria-label="In this essay" className="public-research-contents">
                 <p className="site-label">in this essay</p>
                 <ol>
-                  {article.headings.map(({ id, text }) => (
+                  {headings.map(({ id, text }) => (
                     <li key={id}>
                       <a href={`#${id}`}>{text}</a>
                     </li>

@@ -45,10 +45,6 @@ describe("design research essays", () => {
     expect(parsed.markdown).not.toContain("Cooper's call");
     expect(parsed.summary).toBe("Rams wrote for objects. nohmi has none.");
     expect(parsed.summaryInBody).toBe(true);
-    expect(parsed.headings).toEqual([
-      { id: "the-thesis", text: "The thesis" },
-      { id: "ten-tests-one-screen", text: "Ten tests, one screen" },
-    ]);
     expect(parsed.minutes).toBe(1);
   });
 

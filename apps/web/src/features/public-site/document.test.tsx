@@ -132,7 +132,7 @@ it("renders the guide as one page with contents, hidden search and examples in e
 const article = (
   slug: string,
   number: number | null,
-  markdown = "## One\n\nBody.",
+  markdown = "## One\n\nBody.\n\n## Two\n\nMore.",
 ): ResearchArticle => ({
   slug,
   number,
@@ -142,10 +142,6 @@ const article = (
   sources: number ? "Dieter Rams" : null,
   minutes: 9,
   markdown,
-  headings: [
-    { id: "one", text: "One" },
-    { id: "two", text: "Two" },
-  ],
 });
 
 function hub(articles: ResearchArticle[]) {
@@ -200,7 +196,7 @@ it("renders an essay from Markdown with contents, safe links and its neighbours"
     article(
       "middle",
       2,
-      "## One\n\nSee [first](first.md) and [principles](../principles.md).\n\n<script>alert(1)</script>\n\n## Two\n\n| a | b |\n| - | - |\n| 1 | 2 |",
+      "## One\n\nSee [first](first.md) and [principles](../principles.md).\n\n<script>alert(1)</script>\n\n## Two\n\n~~~\n## Not a heading\n~~~\n\n| a | b |\n| - | - |\n| 1 | 2 |",
     ),
     article("last", 3),
   ];

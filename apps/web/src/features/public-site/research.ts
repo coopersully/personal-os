@@ -19,7 +19,6 @@ export type ResearchArticle = {
   minutes: number;
   /** The essay body: its title and the repository status list removed. */
   markdown: string;
-  headings: { id: string; text: string }[];
 };
 
 export type ResearchSeriesEntry = {
@@ -113,14 +112,6 @@ export function parseResearchEssay(
     (thesisAt >= 0 ? paragraphAfter(body, thesisAt + 1) : paragraphAfter(body, 0));
   const markdown = body.join("\n").trim();
   const words = plainText(markdown).split(" ").length;
-  const headings: { id: string; text: string }[] = [];
-  let fenced = false;
-  for (const line of body) {
-    if (line.startsWith("```")) fenced = !fenced;
-    const heading = !fenced && line.match(/^## (.+)$/);
-    if (heading)
-      headings.push({ id: headingId(heading[1] as string), text: plainText(heading[1] as string) });
-  }
   return {
     slug,
     title,
@@ -128,7 +119,6 @@ export function parseResearchEssay(
     summaryInBody: !metadata.has("thesis"),
     minutes: Math.max(1, Math.round(words / 230)),
     markdown,
-    headings,
   };
 }
 

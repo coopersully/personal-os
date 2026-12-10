@@ -135,12 +135,10 @@ export async function loadResearchArticles(): Promise<ResearchArticle[]> {
 
 /**
  * The hub forwards a guide link from before the guide moved: a chapter (`/docs/#mail`) or one of
- * its sections (`/docs/#mail-what-you-can-do`). The hub's own section anchors stay put.
+ * its sections (`/docs/#mail-what-you-can-do`), on load and on a later hash change. The chapter
+ * ids come from the page's `data-guide-chapters`; the hub's own section anchors stay put.
  */
-export function hubScript(chapters: readonly string[]): string {
-  const hub = docsHubSections as readonly string[];
-  return `(()=>{const chapters=${JSON.stringify(chapters)};const hub=${JSON.stringify(hub)};const id=decodeURIComponent(location.hash.slice(1));if(id&&!hub.includes(id)&&chapters.some(c=>id===c||id.startsWith(c+"-")))location.replace("/docs/guide/#"+encodeURIComponent(id))})();`;
-}
+export const hubScript = `(()=>{const main=document.querySelector("[data-guide-chapters]");if(!main)return;const chapters=main.dataset.guideChapters.split(" ");const hub=main.dataset.hubSections.split(" ");const forward=()=>{const id=decodeURIComponent(location.hash.slice(1));if(id&&!hub.includes(id)&&chapters.some(c=>id===c||id.startsWith(c+"-")))location.replace("/docs/guide/#"+encodeURIComponent(id))};forward();addEventListener("hashchange",forward)})();`;
 
 /** Root-relative directory paths (`privacy`, `docs/mail`) mapped to complete HTML documents. */
 export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<string, string>> {
@@ -192,11 +190,7 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
     ) : (
       <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
     );
-    const script = hub
-      ? hubScript(chapters.map(({ id }) => id))
-      : slug === "docs/guide"
-        ? guideScript
-        : undefined;
+    const script = hub ? hubScript : slug === "docs/guide" ? guideScript : undefined;
     pages.set(slug, htmlDocument(metadata, stylesheets, darkTokens, body, script));
   }
   for (const article of articles) {

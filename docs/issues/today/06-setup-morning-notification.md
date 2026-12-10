@@ -30,12 +30,14 @@
     same code. It never retries past the three-hour cutoff.
   - "nohmi couldn't check your day" is only for a set-up account whose glance failed or timed out.
   - Both reads share one 20-second deadline (`MORNING_BRIEFING_READ_TIMEOUT_MS`), well inside the
-    lease. An abort signal bounds them; the abandoned read's result is ignored.
-  - Before calling APNs, the delivery row is locked and must still be `submitting`. A pass that
-    found the lease stale has already recorded it as `uncertain`, so this pass sends nothing. While
-    the row is locked, a stale-lease sweep waits for the outcome instead of overwriting it. The
-    deadline keeps the send under a live claim; the lock keeps exactly-once honest if it does not.
-    Lock order is session, device, then delivery.
+    lease. The abort signal goes into both reads: after it fires, no new source read starts, and
+    the abandoned result is ignored.
+  - Before calling APNs, the delivery row is locked and must still be `submitting` with its lease
+    unexpired. A pass that found the lease stale has already recorded it as `uncertain`, so this
+    pass sends nothing. A lease that ran out with nothing sent goes back to `pending`
+    (`lease_expired`), or `failed` after three attempts. While the row is locked, a stale-lease
+    sweep waits for the outcome instead of overwriting it. Lock order is session, device, then
+    delivery.
   - Today is read once per briefing event in a dispatch pass and shared by every device it goes to.
     Finance and Mail deliveries never read the event or Today.
 - **iPhone only for now.** Setup and the briefing setting are hidden on the web: the web time field
@@ -87,6 +89,17 @@ through `0183_finance_glance`):
   autosave, web hiding, step failures, focus) and the setup signal.
 - `tsc`, biome and the contract scripts pass.
 - Not run: real APNs delivery (tests use a stub), a native build, the simulator and a device.
+
+## What could still fail in production
+
+- **Pool pressure from abandoned reads.** The deadline stops waiting and stops new source reads,
+  but the workspace services take no abort signal. A query already in flight keeps its PostgreSQL
+  pool connection until it finishes, and a slow provider-backed read (Mail setup context, Finance
+  glance) keeps running. Many slow briefings at one morning minute could hold connections that
+  requests need. The dispatch pass claims at most 25 deliveries and reads Today once per event, so
+  the bound is about 25 abandoned reads per pass.
+- **Real APNs.** Tests use a stub transport; acceptance by APNs is not proof that a banner
+  appeared.
 
 ## Follow-ups
 

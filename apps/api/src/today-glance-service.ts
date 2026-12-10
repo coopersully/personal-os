@@ -145,6 +145,11 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     timeZone: string,
     requestId: string,
     origin: TodayGlanceOrigin = "request",
+    /**
+     * Once aborted, no further source read starts. Reads already in flight run to completion,
+     * because the workspace services take no signal; their results are discarded.
+     */
+    signal?: AbortSignal,
   ): Promise<TodayGlance> {
     const current = now();
     const generatedAt = current.toISOString();
@@ -159,10 +164,13 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       source: TodayGlanceWorkspace | "agent",
       operation: () => Promise<T>,
     ): Promise<SourceRead<T>> {
+      if (signal?.aborted) return { ok: false };
       const started = Date.now();
       try {
         return { ok: true, value: await operation() };
       } catch (error) {
+        // An abandoned read is the caller's deadline, not a source failure.
+        if (signal?.aborted) return { ok: false };
         options.observeSourceFailure?.({
           durationMs: Date.now() - started,
           error,
@@ -183,7 +191,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
         ? read("calendar", () => readCalendar(userId, today))
         : skip<Awaited<ReturnType<typeof readCalendar>>>(),
       readable("mail")
-        ? read("mail", () => readMail(userId))
+        ? read("mail", () => readMail(userId, signal))
         : skip<Awaited<ReturnType<typeof readMail>>>(),
       readable("finances")
         ? read("finances", () => readFinances(userId))
@@ -308,9 +316,10 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     return { calendars, events };
   }
 
-  async function readMail(userId: string) {
+  async function readMail(userId: string, signal?: AbortSignal) {
     const accounts = await options.listMailAccounts(userId);
     if (accounts.length === 0) return { accounts, handledToday: 0, needReply: 0, threads: [] };
+    signal?.throwIfAborted();
     const glance = await options.mailGlance(userId);
     return {
       accounts,
@@ -338,9 +347,12 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
    * Whether any workspace is set up: Mail, a provider calendar or a Finances account is connected,
    * or Tasks/Reminders holds a record. The nohmi calendar every account starts with does not count,
    * and neither do the always-readable Tasks sources on their own: a brand-new account is not set
-   * up. Throws only when nothing was found set up and at least one check failed.
+   * up. Throws only when nothing was found set up and at least one check failed, or when `signal`
+ * was already aborted.
    */
-  async function workspaceSetUp(userId: string): Promise<boolean> {
+  async function workspaceSetUp(userId: string, signal?: AbortSignal): Promise<boolean> {
+    // Nothing starts after the caller's deadline; checks already running finish unobserved.
+    signal?.throwIfAborted();
     const checks = await Promise.allSettled([
       options.hasCommitmentRecords(userId),
       options.listMailAccounts(userId).then((accounts) => accounts.length > 0),

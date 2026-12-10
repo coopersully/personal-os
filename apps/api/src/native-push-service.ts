@@ -637,12 +637,12 @@ export function createNativePushService(options: {
               ),
             )
             .for("update", { of: [nativePushDevices] });
-          // Lock order: session, device, then this delivery. Hold the claim for the rest of the
-          // submission. A pass that found the lease stale has already called it uncertain, and
-          // this one must not send; with the row locked, a later stale-lease sweep waits for this
-          // outcome instead of overwriting it.
+          // Lock order: session, device, then this delivery. Send only under a live claim: the
+          // row must still be submitting with its lease unexpired. A pass that found the lease
+          // stale has already called it uncertain, and this one must not send; with the row
+          // locked, a later stale-lease sweep waits for this outcome instead of overwriting it.
           const [held] = await tx
-            .select({ id: nativePushDeliveries.id })
+            .select({ leaseUntil: nativePushDeliveries.leaseUntil })
             .from(nativePushDeliveries)
             .where(
               and(
@@ -671,6 +671,12 @@ export function createNativePushService(options: {
                   eq(nativePushDeliveries.state, "submitting"),
                 ),
               );
+          if (!held.leaseUntil || held.leaseUntil <= now()) {
+            // The lease ran out before the send, and nothing was sent: retry like a provider
+            // retry, never send under an expired claim.
+            await finish(claimed.attempts < 3 ? "pending" : "failed", "lease_expired");
+            return;
+          }
           if (
             !row ||
             row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||

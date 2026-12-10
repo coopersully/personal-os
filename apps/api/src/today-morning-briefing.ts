@@ -34,7 +34,10 @@ export async function hasCommitmentRecords(db: Pick<Database, "execute">, userId
   return result.rows[0]?.found === true;
 }
 
-/** Rejects once the signal aborts; the abandoned read's result is ignored. */
+/**
+ * Rejects once the signal aborts. The service also stops starting new source reads, but a query
+ * already in flight keeps its pool connection until it finishes; its result is ignored.
+ */
 function bounded<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return read;
   return new Promise<T>((resolve, reject) => {
@@ -48,7 +51,7 @@ function bounded<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
 /**
  * The morning briefing, read as the account owner would see Today. Each read gets its own request
  * id; the user id never goes into it. `signal` bounds both reads so the caller's submission lease
- * cannot run out while it waits.
+ * cannot run out while it waits, and is passed into them so no new source read starts after it.
  */
 export function createTodayBriefingBody(service: TodayGlanceService) {
   return async (
@@ -58,7 +61,7 @@ export function createTodayBriefingBody(service: TodayGlanceService) {
   ): Promise<TodayBriefingRead> => {
     let setUp: boolean;
     try {
-      setUp = await bounded(service.workspaceSetUp(userId), signal);
+      setUp = await bounded(service.workspaceSetUp(userId, signal), signal);
     } catch {
       return { status: "setup_unknown" };
     }
@@ -80,6 +83,7 @@ export function createTodayBriefingBody(service: TodayGlanceService) {
         timeZone,
         `morning-briefing-${randomUUID()}`,
         "morning_briefing",
+        signal,
       ),
       signal,
     );

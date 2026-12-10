@@ -404,7 +404,8 @@ delivery retries as `pending` (`setup_unknown`) for at most three attempts, then
 deadline inside the 60-second submission lease, and the result is read once per event per pass.
 The glance is read before the transaction that locks the session, device and then delivery rows;
 every eligibility check runs again inside it, and nothing is sent unless the delivery is still
-`submitting`. A source the background read
+`submitting` with an unexpired lease (`lease_expired` retries otherwise). Reads already in flight
+at the deadline keep their pool connections until they finish. A source the background read
 could not reach is logged as `today_briefing_source_failed`, separate from a person's
 `today_glance_source_failed`. Switching the briefing off, or account notifications off, suppresses a
 queued delivery. Whether the quiet window (22:00 to 8:00 by default) holds the briefing is

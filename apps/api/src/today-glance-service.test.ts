@@ -702,6 +702,46 @@ describe("createTodayGlanceService", () => {
     );
   });
 
+  it("starts no source read after the caller's deadline, and logs no failure for it", async () => {
+    const controller = new AbortController();
+    const observeSourceFailure = vi.fn();
+    const fakes = options({
+      listMailAccounts: vi.fn(async () => {
+        // The deadline passes while the first Mail query runs.
+        controller.abort();
+        return [{ health: "ready" as const, lastSyncedAt: current.toISOString() }];
+      }),
+      observeSourceFailure,
+    });
+    await createTodayGlanceService(fakes).glance(
+      principal(),
+      zone,
+      "briefing-1",
+      "morning_briefing",
+      controller.signal,
+    );
+    // Mail's second query and every read after the deadline never start.
+    expect(fakes.mailGlance).not.toHaveBeenCalled();
+    expect(fakes.listScheduleDecisions).not.toHaveBeenCalled();
+    expect(observeSourceFailure).not.toHaveBeenCalled();
+
+    const aborted = AbortSignal.abort();
+    const before = options();
+    await createTodayGlanceService(before).glance(
+      principal(),
+      zone,
+      "briefing-2",
+      "morning_briefing",
+      aborted,
+    );
+    expect(before.listTasks).not.toHaveBeenCalled();
+    expect(before.listMailAccounts).not.toHaveBeenCalled();
+    await expect(
+      createTodayGlanceService(before).workspaceSetUp(uuid(901), aborted),
+    ).rejects.toThrow();
+    expect(before.hasCommitmentRecords).not.toHaveBeenCalled();
+  });
+
   it("hides agent features and refuses clear when the agent directory cannot be read", async () => {
     const observeSourceFailure = vi.fn();
     const listScheduleDecisions = vi.fn(async () => []);

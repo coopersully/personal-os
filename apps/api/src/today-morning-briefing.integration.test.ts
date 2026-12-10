@@ -670,6 +670,29 @@ describe.sequential("daily morning briefing notification", () => {
     expect(await deliveries()).toEqual([{ state: "uncertain", outcome: "submission_interrupted" }]);
   });
 
+  it("never sends under a lease that ran out while Today was being read, and retries", async () => {
+    await owner();
+    let slow = true;
+    briefing = async () => {
+      // The read outlives the 60-second submission lease.
+      if (slow) clock = new Date(clock.getTime() + 61_000);
+      slow = false;
+      return glance({
+        kind: "clear",
+        count: 0,
+        lastCheckedAt: morning.toISOString(),
+        uncheckedWorkspace: null,
+      });
+    };
+    await tick();
+    expect(transport).not.toHaveBeenCalled();
+    expect(await deliveries()).toEqual([{ state: "pending", outcome: "lease_expired" }]);
+    clock = new Date(clock.getTime() + 60_000);
+    await tick();
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await deliveries()).toEqual([{ state: "accepted", outcome: "accepted" }]);
+  });
+
   it("reads Today once per briefing for every device in a pass", async () => {
     const principal = await owner();
     clock = new Date(morning.getTime() - 3_600_000);

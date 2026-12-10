@@ -127,17 +127,54 @@ enum MailGlanceLoader {
   private static func fetch(_ credentials: MailWidgetSession.Credentials, accountIds: [String])
     async throws -> MailGlance
   {
-    guard var c = URLComponents(string: credentials.origin + "/v1/mail/glance") else {
+    var query: [URLQueryItem] = []
+    if !accountIds.isEmpty {
+      query = [URLQueryItem(name: "accountIds", value: accountIds.joined(separator: ","))]
+    }
+    let data = try await send(credentials, path: "/v1/mail/glance", query: query)
+    return try MailGlance.decode(data)
+  }
+
+  /// Answers the new-sender question; a nil decision clears the answer. The session must belong
+  /// to the identity captured for the request (see `MailScreenRequest`).
+  static func screen(address: String, decision: MailSenderDecision?, rendered: String?)
+    async throws -> String?
+  {
+    try await MailScreenRequest(
+      identity: { MailWidgetSession.identity },
+      credentials: { captured in
+        switch MailWidgetSession.read(expecting: captured) {
+        case .signedIn(let credentials): return credentials
+        case .locked: throw NativeError.message("Unlock your iPhone to answer")
+        case .signedOut: throw NativeError.message("Open nohmi and sign in")
+        case .unavailable: throw NativeError.message("Open nohmi to finish setting up widgets")
+        }
+      },
+      send: { credentials, body in
+        _ = try await send(
+          credentials, path: "/v1/mail/senders/screen", method: "PUT", body: body)
+      }
+    ).run(address: address, decision: decision, rendered: rendered)
+  }
+
+  private static func send(
+    _ credentials: MailWidgetSession.Credentials, path: String, query: [URLQueryItem] = [],
+    method: String = "GET", body: Data? = nil
+  ) async throws -> Data {
+    guard var c = URLComponents(string: credentials.origin + path) else {
       throw NativeError.message("Invalid nohmi server")
     }
-    if !accountIds.isEmpty {
-      c.queryItems = [URLQueryItem(name: "accountIds", value: accountIds.joined(separator: ","))]
-    }
+    if !query.isEmpty { c.queryItems = query }
     guard let url = c.url else { throw NativeError.message("Invalid nohmi server") }
     var request = URLRequest(url: url)
+    request.httpMethod = method
     request.timeoutInterval = 15
     request.setValue("Session \(credentials.token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = body
+    }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
@@ -151,9 +188,9 @@ enum MailGlanceLoader {
     }
     if response.statusCode == 401 { throw Failure.signedOut }
     guard (200..<300).contains(response.statusCode), data.count <= 1024 * 1024 else {
-      throw NativeError.message("nohmi could not read Mail (\(response.statusCode))")
+      throw NativeError.message("nohmi could not complete this (\(response.statusCode))")
     }
-    return try MailGlance.decode(data)
+    return data
   }
 }
 

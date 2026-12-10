@@ -82,9 +82,9 @@ final class WidgetTransport: NSObject, URLSessionTaskDelegate {
     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
     completionHandler: @escaping (URLRequest?) -> Void
   ) { completionHandler(nil) }
-  func request(origin: String, path: String, token: String, method: String = "GET") async throws
-    -> [String: Any]
-  {
+  func request(
+    origin: String, path: String, token: String, method: String = "GET", body: Data? = nil
+  ) async throws -> [String: Any] {
     guard let url = URL(string: origin + path) else {
       throw NativeError.message("Invalid nohmi server")
     }
@@ -93,7 +93,10 @@ final class WidgetTransport: NSObject, URLSessionTaskDelegate {
     request.timeoutInterval = 15
     request.setValue("Session \(token)", forHTTPHeaderField: "Authorization")
     request.setValue("application/json", forHTTPHeaderField: "Accept")
-    if method == "POST" {
+    if let body {
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      request.httpBody = body
+    } else if method == "POST" {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = Data("{\"completed\":true}".utf8)
     }
@@ -351,6 +354,7 @@ struct GlanceWidget: Widget {
     TasksWidget()
     GlanceWidget()
     MailNeedsYouWidget()
+    MailNewSenderWidget()
     FinanceVerdictWidget()
     FinanceLeftToSpendWidget()
   }

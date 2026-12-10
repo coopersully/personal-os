@@ -206,6 +206,25 @@ clients that do not ask for rules see the provider inbox unchanged.
   settings, Learned preferences.
 - Learning never sends mail or changes anything at the provider, and calls no model.
 
+### Widgets and Siri
+
+- **Needs you** (Mac small, medium and large; iPhone Home Screen and Lock Screen). Names first, then
+  subject, then how long. The longest-waiting person is listed first. There is no unread count and
+  no red. The footer reads "2 waiting · 45 handled today · Checked 9:40". An empty widget says
+  "Nothing needs you.", which is the success state. Each row opens its conversation. Lock Screen
+  widgets show names only unless **Show subjects on the Lock Screen** is on. An account filter is a
+  widget setting.
+- **New sender** (Mac and iPhone medium). The inbox card's question on the widget: "New sender" (or
+  "New sender · 3 waiting"), the name and address, the subject, then "Let them into your inbox?"
+  with No and Yes. After an answer, the widget shows "Let Jacob in" or "Screened out Jacob" with
+  Undo for ten minutes. Screening out deletes nothing. With nobody waiting it says
+  "No new senders."
+- **Siri.** "What needs me in nohmi?" answers with names and how long, without opening the app.
+  "Draft a reply to … in nohmi" is Mail's only other phrase. Siri never sends mail. Before Mail's
+  first sync, Siri never says that nothing needs the person.
+- **Not for now.** No Spotlight or Siri indexing of mail, no "watch this thread" Live Activity and
+  no unread-count widget. A Mac menu bar item comes later.
+
 ### Recurring Manage Mail
 
 The owner shares setup instructions with their external agent. Codex registers its actual routine ID,

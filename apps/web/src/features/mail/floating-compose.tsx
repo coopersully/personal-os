@@ -245,11 +245,45 @@ export function FloatingMailComposer({
     [available, reset],
   );
 
+  /**
+   * Opens another message (a linked reply, Reply or Forward) in place of the open one. Edits in
+   * the open composer are saved first, as Close does; if they cannot be saved, or the person keeps
+   * an unconfirmed local copy, the open composer and its edits stay.
+   */
+  const replaceWith = async (nextIntent: ComposeIntent) => {
+    if (saveTimeoutRef.current !== null) {
+      window.clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    if (!open || (!dirty && !uncertainCreateRef.current)) return openComposer(nextIntent);
+    if (uncertainCreateRef.current || sendUncertain || !accountId) {
+      confirmDiscard({
+        title: "Replace this local copy?",
+        description:
+          "The open message couldn’t be saved as it is. Replacing it discards the edits held only in this composer. It does not delete a saved draft or send anything.",
+        actionLabel: "Discard and open",
+        returnFocus: triggerRef.current,
+        onConfirm: () => openComposer(nextIntent),
+      });
+      return;
+    }
+    setSaveState("saving");
+    try {
+      await persist();
+    } catch {
+      setSaveState("idle");
+      toast.error("Couldn’t save the open draft, so it’s still open. Save it, then try again.");
+      return;
+    }
+    openComposer(nextIntent);
+  };
+  const replaceRef = useRef(replaceWith);
+  replaceRef.current = replaceWith;
   useEffect(() => {
     if (!intent) return;
-    openComposer(intent);
+    void replaceRef.current(intent);
     onIntentHandled?.();
-  }, [intent, onIntentHandled, openComposer]);
+  }, [intent, onIntentHandled]);
 
   const snapshot = useCallback(
     () => ({

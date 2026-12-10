@@ -45,7 +45,7 @@ import {
   withMailChanges,
 } from "./logic";
 import { NewSenderCard } from "./new-sender-card";
-import { MailReader } from "./reader";
+import { type DraftStart, MailReader } from "./reader";
 import { RecapSheet } from "./recap-sheet";
 import { MailRefreshMark } from "./refresh-mark";
 import {
@@ -156,7 +156,12 @@ export function MailThreadList({
   const cache = useQueryClient();
   const [nativeOpened, setNativeOpen] = useState<MailThreadSummary | null>(null);
   /** A reply a deep link asked for on the opened conversation, with its saved draft if any. */
-  const [nativeReplying, setNativeReplying] = useState<{ draft?: MailDraft } | null>(null);
+  const [nativeReplying, setNativeReplying] = useState<{
+    draft?: MailDraft;
+    onStarted?: (outcome: DraftStart) => void;
+  } | null>(null);
+  /** The conversation open now, and a count of opens, so a late draft Retry can tell it moved. */
+  const openedNow = useRef<{ id: string | null; generation: number }>({ id: null, generation: 0 });
   const readThread = useMailThreadRead();
   const reader = useRef(readThread);
   reader.current = readThread;
@@ -182,33 +187,44 @@ export function MailThreadList({
         : { draft: undefined },
     ]).then(([thread, found]) => {
       if (!active) return;
+      openedNow.current = { id: thread?.id ?? null, generation: openedNow.current.generation + 1 };
+      const generation = openedNow.current.generation;
       setNativeOpen(thread);
       const draft = found === "failed" ? undefined : found.draft;
       setNativeReplying(draft ? { draft } : reply ? {} : null);
       router.setParams({ notification: "", mailThread: "", mailDraft: "", reply: "" });
       if (found !== "failed" || !thread || !mailDraft) return;
       const id = "mail-draft-link";
+      const failed = () =>
+        toast.error("Couldn’t open the draft.", {
+          id,
+          action: { label: "Retry", onClick: () => void retry() },
+        });
+      // The retry belongs to the conversation the link opened, and only while it stays open.
+      const stillOpen = () =>
+        openedNow.current.id === mailThread && openedNow.current.generation === generation;
       const retry = async () => {
+        if (!stillOpen()) return toast.dismiss(id);
         toast.loading("Opening the draft…", { id });
+        let again: MailDraft | undefined;
         try {
-          const again = await lookup(mailDraft);
-          if (!again) {
-            toast.error("That draft was sent or deleted.", { id });
-            return;
-          }
-          setNativeReplying({ draft: again });
-          toast.success("Draft opened", { id });
+          again = await lookup(mailDraft);
         } catch {
-          toast.error("Couldn’t open the draft.", {
-            id,
-            action: { label: "Retry", onClick: () => void retry() },
-          });
+          return stillOpen() ? failed() : toast.dismiss(id);
         }
+        if (!stillOpen()) return toast.dismiss(id);
+        if (!again) return toast.error("That draft was sent or deleted.", { id });
+        // Success is reported only once the reader has started the draft's composer.
+        setNativeReplying({
+          draft: again,
+          onStarted: (outcome) => {
+            if (outcome === "opened") toast.success("Draft opened", { id });
+            else if (outcome === "kept") toast.info("Kept the reply you’re writing.", { id });
+            else failed();
+          },
+        });
       };
-      toast.error("Couldn’t open the draft.", {
-        id,
-        action: { label: "Retry", onClick: () => void retry() },
-      });
+      failed();
     });
     return () => {
       active = false;
@@ -224,6 +240,7 @@ export function MailThreadList({
   const setWriting = browser?.compose ?? setNativeWriting;
   const setOpen = (thread: MailThreadSummary | null) => {
     if (browser) return browser.open(thread?.id ?? null);
+    openedNow.current = { id: thread?.id ?? null, generation: openedNow.current.generation + 1 };
     // A reply a deep link asked for belongs to the conversation it opened.
     setNativeReplying(null);
     setNativeOpen(thread);
@@ -807,6 +824,7 @@ export function MailThreadList({
                   replying: {
                     open: true,
                     ...(nativeReplying.draft ? { draft: nativeReplying.draft } : {}),
+                    ...(nativeReplying.onStarted ? { onStarted: nativeReplying.onStarted } : {}),
                     set: (next: boolean) => {
                       if (!next) setNativeReplying(null);
                     },

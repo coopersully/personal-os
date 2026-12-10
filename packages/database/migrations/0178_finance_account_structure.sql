@@ -1,0 +1,10 @@
+ALTER TABLE "finance_accounts" ADD COLUMN "confirmed_role" text;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD COLUMN "parent_account_id" uuid;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD COLUMN "purpose_category_id" uuid;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD COLUMN "notes" text;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_parent_account_id_finance_accounts_id_fk" FOREIGN KEY ("parent_account_id") REFERENCES "public"."finance_accounts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_purpose_category_id_finance_categories_id_fk" FOREIGN KEY ("purpose_category_id") REFERENCES "public"."finance_categories"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "finance_accounts_parent_account_id_idx" ON "finance_accounts" USING btree ("parent_account_id") WHERE "finance_accounts"."parent_account_id" IS NOT NULL;--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_confirmed_role_check" CHECK ("finance_accounts"."confirmed_role" IS NULL OR "finance_accounts"."confirmed_role" IN ('checking', 'savings', 'credit_card', 'retirement', 'investment', 'loan', 'vault', 'other'));--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_parent_account_check" CHECK ("finance_accounts"."parent_account_id" IS NULL OR ("finance_accounts"."confirmed_role" = 'vault' AND "finance_accounts"."parent_account_id" <> "finance_accounts"."id"));--> statement-breakpoint
+ALTER TABLE "finance_accounts" ADD CONSTRAINT "finance_accounts_notes_check" CHECK ("finance_accounts"."notes" IS NULL OR char_length("finance_accounts"."notes") BETWEEN 1 AND 2000);

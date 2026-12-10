@@ -128,6 +128,10 @@ struct NativeSnapshot: Codable {
   var stale: Bool
   /// The calendar today answer for the Calendar now widget; nil when it could not be read.
   var calendarToday: CalendarNow? = nil
+  /// Whether the workspace filter that produced this copy includes Finances. The host sets it
+  /// only through `filtered(workspaces:)`, so an App Group snapshot without it (written by an
+  /// earlier build, or never filtered) keeps Finance widgets closed rather than guessing.
+  var financesVisible: Bool? = nil
   var identity: String { "\(serverUrl)|\(accountId)" }
   var calendar: Calendar {
     var c = Calendar(identifier: .gregorian)
@@ -162,6 +166,7 @@ struct NativeSnapshot: Codable {
       copy.calendarToday = nil
     }
     if !workspaces.contains("finances") { copy.financeSummary = nil }
+    copy.financesVisible = workspaces.contains("finances")
     // Ambient storage is bounded, even if the API accidentally returns its entire history.
     let today = calendar.startOfDay(for: now)
     let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!

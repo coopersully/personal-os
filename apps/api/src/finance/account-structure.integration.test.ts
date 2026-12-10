@@ -1,0 +1,180 @@
+import { resolve } from "node:path";
+import {
+  auditEvents,
+  createDatabaseClient,
+  financeAccounts,
+  financeCategories,
+  migrateDatabase,
+  users,
+} from "@personal-os/database";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { and, eq } from "drizzle-orm";
+import { createFinanceService } from "../finance-service.js";
+
+const now = new Date("2026-12-06T16:00:00Z");
+function required<T>(value: T | undefined): T {
+  if (!value) throw new Error("Missing account fixture");
+  return value;
+}
+
+describe.sequential("Finance account structure", () => {
+  let container: StartedPostgreSqlContainer;
+  let database: ReturnType<typeof createDatabaseClient>;
+  beforeAll(async () => {
+    container = await new PostgreSqlContainer("postgres:17.5-alpine")
+      .withLabels({ "nohmi.test.owner": "finance-account-structure" })
+      .start();
+    database = createDatabaseClient(container.getConnectionUri());
+    await migrateDatabase(database.db, resolve("packages/database/migrations"));
+  }, 120_000);
+  afterAll(async () => {
+    await database.close();
+    await container.stop();
+  });
+
+  async function fixture() {
+    const db = database.db;
+    const owner = required(
+      (
+        await db
+          .insert(users)
+          .values({
+            displayName: "Account owner",
+            email: `${crypto.randomUUID()}@example.com`,
+            passwordHash: "unused",
+          })
+          .returning()
+      )[0],
+    );
+    const account = (values: Partial<typeof financeAccounts.$inferInsert>) =>
+      db
+        .insert(financeAccounts)
+        .values({
+          userId: owner.id,
+          provider: "plaid",
+          status: "connected",
+          name: "Checking",
+          institution: "Synthetic Bank",
+          kind: "cash",
+          kindSource: "provider",
+          providerType: "depository",
+          providerSubtype: "checking",
+          providerAccountId: crypto.randomUUID(),
+          balance: 250_000,
+          currencyCode: "USD",
+          ...values,
+        })
+        .returning()
+        .then((rows) => required(rows[0]));
+    const checking = await account({});
+    const vault = await account({ name: "Travel vault", providerSubtype: "cash management" });
+    const card = await account({
+      name: "Freedom",
+      kind: "debt",
+      providerType: "credit",
+      providerSubtype: "credit card",
+    });
+    const gas = required(
+      (
+        await db
+          .insert(financeCategories)
+          .values({ userId: owner.id, name: "Gas", slug: "gas", group: "Transportation" })
+          .returning()
+      )[0],
+    );
+    const context = {
+      actorId: owner.id,
+      actorType: "user" as const,
+      bypassEnabled: false,
+      canMutate: true,
+      canSelfApprove: false,
+      requestId: "account-structure",
+      userId: owner.id,
+    };
+    const service = createFinanceService({ db, now: () => now });
+    const update = (id: string, change: Record<string, unknown>) =>
+      service.updateFinanceAccount(id, { idempotencyKey: crypto.randomUUID(), ...change }, context);
+    return { owner, checking, vault, card, gas, account, update, service };
+  }
+
+  it("confirms a vault inside checking and a card's purpose, and reads them back", async () => {
+    const { checking, vault, card, gas, update, service, owner } = await fixture();
+    await expect(
+      update(vault.id, { role: "vault", parentAccountId: checking.id, notes: "  Japan trip  " }),
+    ).resolves.toMatchObject({
+      data: {
+        confirmedRole: "vault",
+        parentAccountId: checking.id,
+        notes: "Japan trip",
+        kind: "cash",
+        kindSource: "user",
+      },
+    });
+    await expect(
+      update(card.id, { role: "credit_card", purposeCategoryId: gas.id }),
+    ).resolves.toMatchObject({
+      data: { confirmedRole: "credit_card", purposeCategoryId: gas.id, kind: "debt" },
+    });
+    const listed = await service.listFinanceAccounts(owner.id, { includeExcluded: true });
+    expect(listed.accounts.find((row) => row.id === vault.id)).toMatchObject({
+      parentAccountId: checking.id,
+    });
+    const [audit] = await database.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, vault.id), eq(auditEvents.userId, owner.id)));
+    expect(audit?.after).toMatchObject({ confirmedRole: "vault", hasNotes: true });
+    expect(JSON.stringify(audit?.after)).not.toContain("Japan");
+
+    // Blank notes clear; a new role that isn't a vault drops the parent.
+    await expect(update(vault.id, { notes: "  ", role: "savings" })).resolves.toMatchObject({
+      data: { notes: null, confirmedRole: "savings", parentAccountId: null },
+    });
+    // Clearing the role returns to nohmi's guess and keeps the kind.
+    await expect(update(card.id, { role: null })).resolves.toMatchObject({
+      data: { confirmedRole: null, kind: "debt" },
+    });
+  });
+
+  it("refuses structures that would count money twice or point outside the person's data", async () => {
+    const { checking, vault, card, update } = await fixture();
+    const other = await fixture();
+    await expect(update(card.id, { parentAccountId: checking.id })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(
+      update(vault.id, { role: "vault", parentAccountId: vault.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(
+      update(vault.id, { role: "vault", parentAccountId: other.checking.id }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(update(card.id, { purposeCategoryId: other.gas.id })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(update(card.id, { role: "checking", kind: "debt" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await update(vault.id, { role: "vault", parentAccountId: checking.id });
+    // A vault can't hold another vault, and an account holding a vault can't become one.
+    await expect(
+      update(card.id, { role: "vault", parentAccountId: vault.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(update(checking.id, { role: "vault" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+  });
+
+  it("refuses a parent that nohmi guesses is a vault, as the setup screen shows it", async () => {
+    const { account, card, update } = await fixture();
+    const bank = { providerItemId: `item-${crypto.randomUUID()}` };
+    await account({ name: "Bank checking", ...bank });
+    const guessed = await account({
+      name: "Bank vault",
+      providerSubtype: "cash management",
+      ...bank,
+    });
+    await expect(
+      update(card.id, { role: "vault", parentAccountId: guessed.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+  });
+});

@@ -25,6 +25,7 @@ import type {
   CalendarRecommendation,
   CalendarReviewState,
   CalendarSourceFreshness,
+  ConnectorAccountProvider,
   ConnectorCapabilities,
   ConnectorFailureCategory,
   ConnectorSubscriptionKind,
@@ -33,6 +34,7 @@ import type {
   ConnectorSyncStatus,
   ConnectorSyncTriggerReason,
   DomainProfile,
+  FinanceAccountRole,
   FinanceAttentionSnapshot,
   FinanceBudgetPolicyEvaluation,
   FinanceBudgetPolicyEvaluationInput,
@@ -50,6 +52,7 @@ import type {
   MailboxRole,
   MailDispositionKind,
   MailHealthDimension,
+  MailMessageIngestedEvent,
   MailObligationKind,
   MailObligationState,
   MailProvider,
@@ -1084,7 +1087,7 @@ export const calendarAccounts = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<CalendarProvider>().notNull(),
+    provider: text("provider").$type<ConnectorAccountProvider>().notNull(),
     label: text("label").notNull(),
     providerAccountId: text("provider_account_id"),
     email: text("email"),
@@ -1321,6 +1324,58 @@ export const mailMessages = pgTable(
   (table) => [uniqueIndex("mail_messages_remote_idx").on(table.threadId, table.remoteMessageId)],
 );
 
+/**
+ * Durable outbox for `MailMessageIngestedEvent`. A row commits with the first projection of a
+ * new inbound message; the worker delivers it at least once to registered consumers.
+ * `dedupe_key` (RFC 5322 Message-ID, else the provider message id) keeps a message that moves
+ * between mailboxes from being announced twice for one account.
+ */
+export const mailIngestOutbox = pgTable(
+  "mail_ingest_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+    dedupeKey: text("dedupe_key").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    payload: jsonb("payload").$type<MailMessageIngestedEvent>().notNull(),
+    status: text("status").$type<"pending" | "delivered" | "failed">().notNull().default("pending"),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+    claimId: uuid("claim_id"),
+    claimExpiresAt: timestamp("claim_expires_at", { withTimezone: true }),
+    lastErrorCode: text("last_error_code"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("mail_ingest_outbox_dedupe_idx").on(table.accountId, table.dedupeKey),
+    uniqueIndex("mail_ingest_outbox_message_idx").on(table.messageId),
+    index("mail_ingest_outbox_due_idx").on(table.status, table.availableAt),
+    index("mail_ingest_outbox_created_idx").on(table.createdAt),
+    check(
+      "mail_ingest_outbox_status_check",
+      sql`${table.status} IN ('pending', 'delivered', 'failed')`,
+    ),
+    check("mail_ingest_outbox_attempt_count_check", sql`${table.attemptCount} >= 0`),
+    check(
+      "mail_ingest_outbox_claim_check",
+      sql`(${table.claimId} IS NULL) = (${table.claimExpiresAt} IS NULL)`,
+    ),
+    check(
+      "mail_ingest_outbox_delivered_check",
+      sql`(${table.status} = 'delivered') = (${table.deliveredAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
 export const mailCalendarCommitmentIntakes = pgTable(
   "mail_calendar_commitment_intakes",
   {
@@ -1491,6 +1546,124 @@ export const mailSnoozes = pgTable(
   (table) => [
     uniqueIndex("mail_snoozes_thread_idx").on(table.threadId),
     index("mail_snoozes_until_idx").on(table.until),
+  ],
+);
+
+/** A conversation the person kept in the inbox although the plain Mail rules would file it. */
+export const mailRuleOverrides = pgTable(
+  "mail_rule_overrides",
+  {
+    threadId: uuid("thread_id")
+      .primaryKey()
+      .references(() => mailThreads.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    keptAt: timestamp("kept_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("mail_rule_overrides_user_idx").on(table.userId)],
+);
+
+/** The person's answer to the new-sender card: let this address into the inbox, or keep it out. */
+export const mailSenderScreens = pgTable(
+  "mail_sender_screens",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    decision: text("decision").$type<"allowed" | "blocked">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.address] }),
+    check("mail_sender_screens_decision_check", sql`${table.decision} in ('allowed', 'blocked')`),
+  ],
+);
+
+/**
+ * Something an agent did in Mail without the person: archived, snoozed or drafted. The daily recap
+ * lists these with Undo; `before` keeps what Undo needs (the mailbox IDs an archive removed).
+ */
+export const mailHandledActions = pgTable(
+  "mail_handled_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").references(() => mailThreads.id, { onDelete: "cascade" }),
+    draftId: uuid("draft_id").references(() => mailDrafts.id, { onDelete: "set null" }),
+    kind: text("kind").$type<"archived" | "snoozed" | "drafted">().notNull(),
+    actorId: text("actor_id"),
+    /** Archive: the mailboxes before. Snooze: the snooze end the agent set, to undo only its own. */
+    before: jsonb("before")
+      .$type<{ mailboxIds?: string[]; snoozedUntil?: string }>()
+      .notNull()
+      .default({}),
+    handledAt: timestamp("handled_at", { withTimezone: true }).notNull(),
+    undoneAt: timestamp("undone_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("mail_handled_actions_user_time_idx").on(table.userId, table.handledAt),
+    // A draft appears in the recap once, however often its create is retried.
+    uniqueIndex("mail_handled_actions_draft_idx")
+      .on(table.draftId)
+      .where(sql`${table.draftId} is not null`),
+    check(
+      "mail_handled_actions_kind_check",
+      sql`${table.kind} in ('archived', 'snoozed', 'drafted')`,
+    ),
+  ],
+);
+
+/**
+ * Per-sender counts behind "needs you": replies, reply speed, stars, decision answers, mail opened
+ * then archived and mail never opened. Recomputed from Mail history; never calls a model.
+ */
+export const mailSenderSignals = pgTable(
+  "mail_sender_signals",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased email address. */
+    address: text("address").notNull(),
+    conversations: integer("conversations").notNull().default(0),
+    replies: integer("replies").notNull().default(0),
+    /** Median minutes from their message to the person's reply, when there were replies. */
+    replyMinutes: integer("reply_minutes"),
+    stars: integer("stars").notNull().default(0),
+    answeredYes: integer("answered_yes").notNull().default(0),
+    answeredNo: integer("answered_no").notNull().default(0),
+    openedThenArchived: integer("opened_then_archived").notNull().default(0),
+    neverOpened: integer("never_opened").notNull().default(0),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.address] })],
+);
+
+/**
+ * The person's answers about what Mail learned: a removed habit is never relearned silently, and a
+ * broader rule applies only once accepted.
+ */
+export const mailLearningChoices = pgTable(
+  "mail_learning_choices",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    choice: text("choice").$type<"removed" | "accepted" | "declined">().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.key] }),
+    check(
+      "mail_learning_choices_choice_check",
+      sql`${table.choice} in ('removed', 'accepted', 'declined')`,
+    ),
   ],
 );
 
@@ -1935,7 +2108,7 @@ export const connectorSubscriptions = pgTable(
     accountId: uuid("account_id")
       .notNull()
       .references(() => calendarAccounts.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<"google" | "icloud">().notNull(),
+    provider: text("provider").$type<"google" | "icloud" | "imap">().notNull(),
     kind: text("kind").$type<ConnectorSubscriptionKind>().notNull(),
     calendarId: uuid("calendar_id").references(() => calendars.id, { onDelete: "cascade" }),
     channelId: text("channel_id"),
@@ -1964,10 +2137,13 @@ export const connectorSubscriptions = pgTable(
     ),
     uniqueIndex("connector_subscriptions_channel_idx").on(table.channelId),
     index("connector_subscriptions_due_idx").on(table.status, table.nextAttemptAt),
-    check("connector_subscriptions_provider_check", sql`${table.provider} IN ('google', 'icloud')`),
+    check(
+      "connector_subscriptions_provider_check",
+      sql`${table.provider} IN ('google', 'icloud', 'imap')`,
+    ),
     check(
       "connector_subscriptions_kind_check",
-      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle')`,
+      sql`${table.kind} IN ('gmail_mailbox', 'google_calendar_list', 'google_calendar_events', 'icloud_mail_idle', 'imap_mail_idle')`,
     ),
     check(
       "connector_subscriptions_status_check",
@@ -2549,6 +2725,18 @@ export const financeAccounts = pgTable(
       "depository" | "investment" | "brokerage" | "credit" | "loan" | "other"
     >(),
     providerSubtype: text("provider_subtype"),
+    /** What the person said this account is; null while nohmi still infers it from the provider. */
+    confirmedRole: text("confirmed_role").$type<FinanceAccountRole>(),
+    /** The account a vault or bucket lives inside; its balance is counted once, as part of it. */
+    parentAccountId: uuid("parent_account_id").references((): AnyPgColumn => financeAccounts.id, {
+      onDelete: "set null",
+    }),
+    /** A card's one purpose. Charges keep their own category; one that doesn't fit is asked about. */
+    purposeCategoryId: uuid("purpose_category_id").references(
+      (): AnyPgColumn => financeCategories.id,
+      { onDelete: "set null" },
+    ),
+    notes: text("notes"),
     includeInPlanning: boolean("include_in_planning").notNull().default(true),
     ownershipType: text("ownership_type")
       .$type<"individual" | "joint" | "unknown">()
@@ -2621,6 +2809,21 @@ export const financeAccounts = pgTable(
     check(
       "finance_accounts_currency_code_check",
       sql`${table.currencyCode} IS NULL OR ${table.currencyCode} ~ '^[A-Z]{3}$'`,
+    ),
+    index("finance_accounts_parent_account_id_idx")
+      .on(table.parentAccountId)
+      .where(sql`${table.parentAccountId} IS NOT NULL`),
+    check(
+      "finance_accounts_confirmed_role_check",
+      sql`${table.confirmedRole} IS NULL OR ${table.confirmedRole} IN ('checking', 'savings', 'credit_card', 'retirement', 'investment', 'loan', 'vault', 'other')`,
+    ),
+    check(
+      "finance_accounts_parent_account_check",
+      sql`${table.parentAccountId} IS NULL OR (${table.confirmedRole} = 'vault' AND ${table.parentAccountId} <> ${table.id})`,
+    ),
+    check(
+      "finance_accounts_notes_check",
+      sql`${table.notes} IS NULL OR char_length(${table.notes}) BETWEEN 1 AND 2000`,
     ),
     check(
       "finance_accounts_kind_source_check",
@@ -3182,6 +3385,7 @@ export const financeReviewCases = pgTable(
       .$type<
         | "ambiguous_merchant"
         | "amount_changed"
+        | "card_purpose_mismatch"
         | "low_confidence"
         | "one_time"
         | "possible_duplicate"
@@ -3195,6 +3399,7 @@ export const financeReviewCases = pgTable(
     reasonCode: text("reason_code")
       .$type<
         | "budget_variance"
+        | "card_purpose_mismatch"
         | "category_ambiguity"
         | "merchant_identity"
         | "missing_provenance"
@@ -3773,6 +3978,10 @@ export const financeBudgetAllocations = pgTable(
     kind: text("kind").$type<"buffer" | "debt" | "goal" | "savings" | "spending">().notNull(),
     amount: integer("amount_cents").notNull(),
     description: text("description"),
+    /** Which part of the budget the line belongs to; null for lines made before groups. */
+    lineGroup: text("line_group").$type<"fixed" | "flexible" | "saving">(),
+    /** A monthly set-aside for a yearly or quarterly bill; rollover settings treat it apart. */
+    setAside: boolean("set_aside").notNull().default(false),
     categoryId: uuid("category_id").references(() => financeCategories.id, {
       onDelete: "set null",
     }),
@@ -3789,6 +3998,14 @@ export const financeBudgetAllocations = pgTable(
       table.allocationKey,
     ),
     index("finance_budget_allocations_user_idx").on(table.userId),
+    check(
+      "finance_budget_allocations_line_group_check",
+      sql`${table.lineGroup} IS NULL OR ${table.lineGroup} IN ('fixed', 'flexible', 'saving')`,
+    ),
+    check(
+      "finance_budget_allocations_set_aside_check",
+      sql`NOT ${table.setAside} OR ${table.kind} = 'spending'`,
+    ),
   ],
 );
 
@@ -4002,6 +4219,132 @@ export const financeRecurringObligations = pgTable(
     uniqueIndex("finance_recurring_owner_id_idx").on(table.userId, table.id),
     index("finance_recurring_user_status_idx").on(table.userId, table.status),
     uniqueIndex("finance_recurring_user_merchant_idx").on(table.userId, table.merchant),
+  ],
+);
+
+/**
+ * Bank and card accounts found in connected Mail that aren't linked yet. Only the institution,
+ * the kind of account, the last four digits and a reference to the email are kept, with the
+ * person's answer: connected, not mine or closed. One row per institution and last four.
+ */
+export const financeMailAccountFinds = pgTable(
+  "finance_mail_account_finds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    mailAccountId: uuid("mail_account_id")
+      .notNull()
+      .references(() => calendarAccounts.id, { onDelete: "cascade" }),
+    findKey: text("find_key").notNull(),
+    institutionKey: text("institution_key").notNull(),
+    institution: text("institution").notNull(),
+    kind: text("kind")
+      .$type<"account" | "checking" | "credit_card" | "investment" | "loan" | "savings">()
+      .notNull(),
+    last4: text("last4"),
+    sender: text("sender").notNull(),
+    remoteThreadId: text("remote_thread_id").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    answer: text("answer").$type<"closed" | "connected" | "not_mine">(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    revision: integer("revision").notNull().default(1),
+    ...timestamps,
+  },
+  (table) => [
+    check("finance_mail_account_finds_revision_check", sql`${table.revision} > 0`),
+    check(
+      "finance_mail_account_finds_kind_check",
+      sql`${table.kind} IN ('account', 'checking', 'credit_card', 'investment', 'loan', 'savings')`,
+    ),
+    check(
+      "finance_mail_account_finds_answer_check",
+      sql`${table.answer} IS NULL OR ${table.answer} IN ('closed', 'connected', 'not_mine')`,
+    ),
+    check(
+      "finance_mail_account_finds_last4_check",
+      sql`${table.last4} IS NULL OR ${table.last4} ~ '^[0-9]{4}$'`,
+    ),
+    uniqueIndex("finance_mail_account_finds_user_key_idx").on(table.userId, table.findKey),
+  ],
+);
+
+/** Where one mailbox's part of a look through Mail has got to. Never holds message content. */
+export type FinanceMailScanMailboxProgress = {
+  mailAccountId: string;
+  provider: "google" | "icloud";
+  address: string;
+  state: "queued" | "running" | "done" | "failed";
+  examined: number;
+  total: number | null;
+  opened: number;
+  /** Gmail's page token, or the IMAP folder and UID to continue below. */
+  cursor:
+    | string
+    | { folder: number; path: string; uidValidity: string; below: number | null }
+    | null;
+  failure: "reconnect" | "unavailable" | null;
+  /** Consecutive transient failures; the mailbox fails after a few. */
+  attempts: number;
+  /** A provider's rate limit can hold one mailbox back without holding the others. */
+  notBefore: string | null;
+  /** Bodies opened per institution, so one busy sender can't use up the mailbox's budget. */
+  openedByInstitution?: Record<string, number>;
+  /** True when the look stopped at its message or body limit with mail still unread. */
+  capped?: boolean;
+};
+
+/**
+ * A durable look through a person's connected Mail for bank and card accounts. One open run per
+ * person; the scheduler claims it under a lease, works a page per mailbox, and commits progress
+ * and cursors so a run interrupted by a crash or deploy resumes when its lease expires.
+ */
+export const financeMailScanRuns = pgTable(
+  "finance_mail_scan_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    status: text("status").$type<"queued" | "running" | "done" | "failed">().notNull(),
+    mailboxes: jsonb("mailboxes").$type<FinanceMailScanMailboxProgress[]>().notNull(),
+    found: integer("found").notNull().default(0),
+    /** Passes that failed outright; the run fails after a few rather than retrying forever. */
+    passFailures: integer("pass_failures").notNull().default(0),
+    leaseClaimId: uuid("lease_claim_id"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    check(
+      "finance_mail_scan_runs_status_check",
+      sql`${table.status} IN ('queued', 'running', 'done', 'failed')`,
+    ),
+    check(
+      "finance_mail_scan_runs_lease_check",
+      sql`(${table.status} = 'running') = (${table.leaseClaimId} IS NOT NULL AND ${table.leaseExpiresAt} IS NOT NULL) AND (${table.leaseClaimId} IS NULL) = (${table.leaseExpiresAt} IS NULL)`,
+    ),
+    check(
+      "finance_mail_scan_runs_finished_check",
+      sql`(${table.status} IN ('done', 'failed')) = (${table.finishedAt} IS NOT NULL)`,
+    ),
+    check("finance_mail_scan_runs_found_check", sql`${table.found} >= 0`),
+    check("finance_mail_scan_runs_pass_failures_check", sql`${table.passFailures} >= 0`),
+    check(
+      "finance_mail_scan_runs_mailboxes_check",
+      sql`jsonb_typeof(${table.mailboxes}) = 'array' AND jsonb_array_length(${table.mailboxes}) <= 20`,
+    ),
+    uniqueIndex("finance_mail_scan_runs_open_user_idx")
+      .on(table.userId)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_due_idx")
+      .on(table.status, table.nextAttemptAt, table.leaseExpiresAt)
+      .where(sql`${table.status} IN ('queued', 'running')`),
+    index("finance_mail_scan_runs_user_created_idx").on(table.userId, table.createdAt),
   ],
 );
 
@@ -5941,6 +6284,8 @@ export const financesWorkspaceSettings = pgTable(
     spendAccountIds: uuid("spend_account_ids").array(),
     cashAccountIds: uuid("cash_account_ids").array(),
     investmentAccountIds: uuid("investment_account_ids").array(),
+    /** The glance's chosen budget categories; null follows the largest flexible budgets. */
+    financeGlanceCategoryIds: uuid("finance_glance_category_ids").array(),
     financeTransactionView: text("finance_transaction_view").notNull().default("table"),
     financeTransactionGroup: text("finance_transaction_group").notNull().default("none"),
     financeManualVisibility: text("finance_manual_visibility").notNull().default("auto"),
@@ -5957,6 +6302,16 @@ export const financesWorkspaceSettings = pgTable(
       .notNull()
       .default(true),
     financeSpendingPeriod: text("finance_spending_period").notNull().default("week"),
+    financeRolloverFlexible: text("finance_rollover_flexible").notNull().default("reset"),
+    financeRolloverGoals: text("finance_rollover_goals").notNull().default("carry_over"),
+    financeRolloverSetAsides: text("finance_rollover_set_asides").notNull().default("carry_over"),
+    financeRolloverLeftover: text("finance_rollover_leftover").notNull().default("savings"),
+    // No foreign key: a removed goal stays chosen and month close falls back to savings.
+    financeRolloverLeftoverGoalId: uuid("finance_rollover_leftover_goal_id"),
+    financeRolloverOverrun: text("finance_rollover_overrun")
+      .notNull()
+      .default("lowest_priority_first"),
+    financeCheckInDay: text("finance_check_in_day").notNull().default("sunday"),
   },
   (table) => [
     check("finances_workspace_settings_revision_check", sql`${table.revision} > 0`),
@@ -5987,6 +6342,52 @@ export const financesWorkspaceSettings = pgTable(
     check(
       "finances_transaction_group_check",
       sql`${table.financeTransactionGroup} IN ('none', 'date', 'category', 'merchant', 'direction', 'posting')`,
+    ),
+    check(
+      "finances_rollover_modes_check",
+      sql`${table.financeRolloverFlexible} IN ('reset','carry_over') AND ${table.financeRolloverGoals} IN ('reset','carry_over') AND ${table.financeRolloverSetAsides} IN ('reset','carry_over')`,
+    ),
+    check(
+      "finances_rollover_leftover_check",
+      sql`${table.financeRolloverLeftover} IN ('savings','goal')`,
+    ),
+    check(
+      "finances_rollover_overrun_check",
+      sql`${table.financeRolloverOverrun} IN ('lowest_priority_first','protect_goals')`,
+    ),
+    check(
+      "finances_check_in_day_check",
+      sql`${table.financeCheckInDay} IN ('sunday','monday','tuesday','wednesday','thursday','friday','saturday')`,
+    ),
+    check(
+      "finances_glance_category_ids_check",
+      sql`${table.financeGlanceCategoryIds} IS NULL OR cardinality(${table.financeGlanceCategoryIds}) <= 4`,
+    ),
+  ],
+);
+
+/**
+ * The last Finances glance verdict per person. A read that finds a different state records the
+ * change here in the same transaction; a later widget refresh push keys off it.
+ */
+export const financeGlanceVerdicts = pgTable(
+  "finance_glance_verdicts",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    state: text("state").$type<"okay" | "heads_up" | "cant_tell" | "not_set_up">().notNull(),
+    previousState: text("previous_state").$type<"okay" | "heads_up" | "cant_tell" | "not_set_up">(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "finance_glance_verdicts_state_check",
+      sql`${table.state} IN ('okay', 'heads_up', 'cant_tell', 'not_set_up')`,
+    ),
+    check(
+      "finance_glance_verdicts_previous_state_check",
+      sql`${table.previousState} IS NULL OR (${table.previousState} IN ('okay', 'heads_up', 'cant_tell', 'not_set_up') AND ${table.previousState} <> ${table.state})`,
     ),
   ],
 );

@@ -50,6 +50,7 @@ vi.mock("./use-finance-workspace-readiness", () => ({
 
 const api = vi.hoisted(() => ({
   getMe: vi.fn(),
+  getFinanceSpending: vi.fn(),
   listAgentAccessWorkItems: vi.fn(),
   createFinanceAccount: vi.fn(),
   getFinanceConfiguration: vi.fn(),
@@ -149,6 +150,12 @@ beforeEach(() => {
   api.getMe.mockResolvedValue({
     id: "11111111-1111-4111-8111-111111111111",
     planningTimezone: "America/New_York",
+  });
+  // Spent this month reads Spending, so only the snapshot's Cash and Net worth stay unknown.
+  api.getFinanceSpending.mockResolvedValue({
+    snapshot: { netCents: 12_345, coverage: "complete" },
+    currency: { unsupported: [] },
+    source: { freshness: "current" },
   });
   api.getWorkspaceSettings.mockResolvedValue(resolveWorkspaceSettings("finances", {}));
   api.getFinanceConfiguration.mockResolvedValue({
@@ -348,7 +355,7 @@ describe("Finance position pages", () => {
     });
     mount(<FinanceOverviewPage />);
     const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
-    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(3);
+    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
     const plan = await screen.findByRole("region", { name: "Complete plan" });
     expect(await within(plan).findByText("proposed")).toBeVisible();
     expect(within(plan).getByText("2026-09")).toBeVisible();
@@ -369,7 +376,7 @@ describe("Finance position pages", () => {
     const failure = await screen.findByRole("region", { name: "Complete plan unavailable" });
     expect(within(failure).getByRole("button", { name: "Try again" })).toBeVisible();
     const metrics = screen.getByRole("region", { name: "Finance key metrics" });
-    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(3);
+    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
     expect(await screen.findByText("No recorded changes yet.")).toBeVisible();
     expect(screen.queryByText("private budget source failure")).not.toBeInTheDocument();
     expect(screen.queryByText("No plan yet.")).not.toBeInTheDocument();
@@ -1239,7 +1246,7 @@ it("keeps account evidence visible when its refresh fails and allows source-spec
   await waitFor(() => expect(toast.error).toHaveBeenCalled());
   expect(screen.queryByText(/Showing the last available update/)).not.toBeInTheDocument();
   const metrics = screen.getByRole("region", { name: "Finance key metrics" });
-  expect(within(metrics).getAllByText("Unavailable")).toHaveLength(3);
+  expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "About these totals" }));
   expect(screen.getByText("Partial evidence")).toBeVisible();
   expect(client.getQueryData(["finance-snapshot"])).toEqual(snapshot);
@@ -1249,7 +1256,7 @@ it("keeps account evidence visible when its refresh fails and allows source-spec
   await waitFor(() => expect(api.getFinanceSnapshot).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(client.getQueryState(["finance-snapshot"])?.status).toBe("success"));
   expect(client.getQueryData(["finance-snapshot"])).toEqual(snapshot);
-  expect(within(metrics).getAllByText("Unavailable")).toHaveLength(3);
+  expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
   await waitFor(() =>
     expect(screen.queryByText("Financial position unavailable")).not.toBeInTheDocument(),
   );
@@ -1438,7 +1445,7 @@ it.each([
     ).toBeVisible();
   } else {
     const metrics = await screen.findByRole("region", { name: "Finance key metrics" });
-    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(3);
+    expect(within(metrics).getAllByText("Unavailable")).toHaveLength(2);
   }
   expect(entry).toBeVisible();
 });

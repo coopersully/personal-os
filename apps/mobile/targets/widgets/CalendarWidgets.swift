@@ -130,7 +130,7 @@ struct CalendarHomeView: View {
         let m = today.at(entry.date)
         if let next = m.next {
           CalendarHeadline(event: next, next: true, now: entry.date, titleLines: medium ? 1 : 2)
-        } else if let current = m.now.last {
+        } else if let current = m.current {
           CalendarHeadline(event: current, next: false, now: entry.date, titleLines: medium ? 1 : 2)
         } else {
           Text("calendar").font(.caption.weight(.semibold)).foregroundStyle(calendarAccent)
@@ -193,7 +193,7 @@ struct CalendarInlineView: View {
           minutes < 60
             ? "\(next.title) in \(minutes) min" : "\(next.title) at \(time(start))"
         ).privacySensitive()
-      } else if let running = m.now.last {
+      } else if let running = m.current {
         Text("\(running.title) until \(time(running.end))").privacySensitive()
       } else {
         Text("nothing left today")
@@ -211,7 +211,7 @@ struct CalendarRectangularView: View {
     VStack(alignment: .leading, spacing: 1) {
       if let (today, stale) = lockScreenToday(entry) {
         let m = today.at(entry.date)
-        if let event = m.next ?? m.now.last {
+        if let event = m.next ?? m.current {
           Text(event.title).font(.headline).lineLimit(1).privacySensitive().widgetAccentable()
           Text(m.next == nil ? "now · until \(time(event.end))" : "\(time(event.start)) – \(time(event.end))")
             .font(.caption).lineLimit(1)

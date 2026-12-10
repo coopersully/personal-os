@@ -54,6 +54,8 @@ struct CalendarNow: Codable, Equatable {
     var rows: [Row]
     var flag: Flag?
     var nothingLeft: Bool { now.isEmpty && next == nil }
+    /// The running event a headline or Siri names: the person's own, never someone else's.
+    var current: Event? { now.last { $0.canBeNext } }
     /// Free blocks only, for the Lock Screen's second line.
     var free: [(until: Date, minutes: Int)] {
       rows.compactMap {
@@ -350,7 +352,7 @@ enum CalendarSpoken {
   static func whatsNext(_ today: CalendarNow, now: Date) -> String {
     let m = today.at(now)
     guard let next = m.next, let start = next.start else {
-      if let current = m.now.last, let end = current.end {
+      if let current = m.current, let end = current.end {
         return "\(current.title) until \(time(end)), then nothing else today."
       }
       return "Nothing left on your calendar today."

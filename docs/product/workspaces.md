@@ -308,8 +308,8 @@ without obscuring provider truth.
 ### Next and glances
 
 Calendar answers three questions in order: what's next, what the rest of today holds, and what
-later this week affects today (Cooper, December 4 and 6, 2026). It opens on this Next view; Day,
-Week and Month are one tap away. One API answer (`GET /v1/calendars/today`, MCP
+later this week affects today (Cooper, December 4 and 6, 2026). It opens on this Next view; Day and
+Agenda are one tap away, and the browser adds Week and Month. One API answer (`GET /v1/calendars/today`, MCP
 `get_calendar_today`) carries the next commitment with its join link, the rest of today, free
 blocks inside work hours, this week's deadlines and the day checks (room for meals, long stretches
 with no break, must-dos against free time). It works with no agent.

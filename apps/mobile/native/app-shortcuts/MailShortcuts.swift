@@ -78,12 +78,8 @@ struct DraftReplyIntent: AppIntent {
       draftId = try await MailReplyDraftPlan.draft(
         existing: { try await MailReplyDrafts.unsent(for: person) },
         create: { try await MailReplyDrafts.create(for: person) })
-    } catch MailGlanceLoader.Failure.signedOut {
-      throw NativeError.message("Open nohmi and sign in to continue")
-    } catch MailGlanceLoader.Failure.locked {
-      throw NativeError.message("Unlock your iPhone to continue")
-    } catch MailGlanceLoader.Failure.unavailable(let message) {
-      throw NativeError.message(message)
+    } catch {
+      throw MailGlanceLoader.explained(error)
     }
     // With no draft the conversation still opens, so the person can reply there.
     await UIApplication.shared.open(mailThreadURL(person.id, draft: draftId))

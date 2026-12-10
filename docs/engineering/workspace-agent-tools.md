@@ -8783,6 +8783,23 @@ Read the current planning date, revision, pinned slots, daily layout and manager
 }
 ```
 
+## get_today_glance
+
+Read the shared Today glance: the verdict, up to five rows that need the person, up to three checklist items, the next event, the money line, the handled count and each source's coverage and last-checked time. A stale, failed or unconnected source is never counted as clear; sources this grant cannot read report no_access.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getTodayGlance`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## get_weekly_check_in
 
 Review the previous complete Sunday through Saturday in the planning timezone, or read a saved week. Unavailable domains return null.

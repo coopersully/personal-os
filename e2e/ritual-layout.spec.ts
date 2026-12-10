@@ -130,6 +130,8 @@ test("native ritual surface and clouds fill the whole window after resize", asyn
       value: {
         invoke: async (command: string, args?: { body?: { value?: string } }) => {
           if (command === "ritual_state") return projected();
+          // The shell opens a ritual the person chose as the checklist, not the resting card.
+          if (command === "ritual_ready") return { expanded: true };
           if (command === "ritual_mutate") {
             responses = [
               {
@@ -170,7 +172,7 @@ test("native ritual surface and clouds fill the whole window after resize", asyn
     await expect(page.getByRole("checkbox", { name: "Drink water" })).toBeVisible();
     await expect(draft).toHaveValue("An unfinished thought across displays");
     await expect(draft).toHaveAttribute("data-resize-marker", "retained");
-    for (const name of ["Snooze", "Skip for Today"]) {
+    for (const name of ["Minimize", "Skip for Today"]) {
       const escapeButton = page.getByRole("button", { name, exact: true });
       await expect(
         page.locator(".ritual-card").getByRole("button", { name, exact: true }),

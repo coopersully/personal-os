@@ -189,7 +189,10 @@ export function FloatingMailComposer({
       setSaveState("saving");
       try {
         // Edits typed while closing are saved too; if they keep coming, the composer stays.
-        if (!(await saveUntilSettled())) return;
+        if (!(await saveUntilSettled())) {
+          toast.error("You’re still editing the open draft, so it’s still open. Try again.");
+          return;
+        }
       } catch (caught) {
         setOperationFeedback(
           classifyMutationError(caught, { action: "save the draft", form: true }),

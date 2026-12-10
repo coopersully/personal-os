@@ -96,6 +96,10 @@ enum MailNeedsMeList {
     var listed: [MailGlanceNeedsReply]
     /// Every conversation that needs a reply, listed or not.
     var total: Int
+    /// When the glance was made; it identifies this answer.
+    var generatedAt: String
+    /// Some conversations that need a reply aren't listed.
+    var hasMore: Bool { total > listed.count }
   }
 
   enum Refusal: Error, Equatable {
@@ -118,7 +122,8 @@ enum MailNeedsMeList {
     if stale { throw Refusal.stale }
     guard glance.checkedAt != nil else { throw Refusal.notChecked }
     return Answer(
-      listed: glance.needsReply, total: max(glance.counts.needReply, glance.needsReply.count))
+      listed: glance.needsReply, total: max(glance.counts.needReply, glance.needsReply.count),
+      generatedAt: glance.generatedAt)
   }
 
   static func dialog(_ answer: Answer) -> String {

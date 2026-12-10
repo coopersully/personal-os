@@ -183,8 +183,9 @@ saving one and says so. Siri never sends mail. The app registers only Mail's two
 needs me?" and "Draft a reply to…". On iPhone a Mail Focus filter narrows which accounts widgets
 and Siri show and applies one of the interrupt answers on the device while that Focus is on;
 Finance is never held back. Shortcuts gets three plain actions with no phrase of their own: Get
-mail that needs me, Check mail now and Snooze thread. Get mail that needs me lists up to six
-conversations with the total, and fails rather than answer from an older copy. Mail is not
+mail that needs me, Check mail now and Snooze thread. Get mail that needs me returns up to six
+conversations with the total and whether some weren't listed, and fails rather than answer from
+an older copy. Mail is not
 indexed for Spotlight or Siri,
 and there is no "watch this thread" Live Activity for now.
 

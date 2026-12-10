@@ -161,16 +161,57 @@ enum MailReplyDrafts {
 // Plain Shortcuts actions. They have no Siri phrase of their own, so Mail still registers only the
 // two phrases below; people add these to their own shortcuts.
 
+/// The result of Get mail that needs me. A shortcut reads the conversations, the total and whether
+/// any were left out as properties, so it never mistakes the short list for all of them.
+struct MailNeedsYouEntity: AppEntity {
+  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Mail that needs you"
+  static var defaultQuery = MailNeedsYouQuery()
+  /// When the glance was made.
+  var id: String
+  @Property(title: "Conversations")
+  var conversations: [MailReplyEntity]
+  @Property(title: "Total that need a reply")
+  var total: Int
+  @Property(title: "Has more than listed")
+  var hasMore: Bool
+  var summary: String
+
+  init(_ answer: MailNeedsMeList.Answer) {
+    id = answer.generatedAt
+    summary = MailNeedsMeList.dialog(answer)
+    conversations = answer.listed.map(MailReplyEntity.init)
+    total = answer.total
+    hasMore = answer.hasMore
+  }
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(
+      title: "\(summary)",
+      subtitle: "\(conversations.map(\.display).joined(separator: ", "))")
+  }
+}
+
+/// Finds a result again only while Mail's latest state is the one it came from; an older result
+/// is never re-created from newer mail.
+struct MailNeedsYouQuery: EntityQuery {
+  func entities(for identifiers: [String]) async throws -> [MailNeedsYouEntity] {
+    let result = try await MailGlanceLoader.load(accountIds: [])
+    guard let answer = try? MailNeedsMeList.answer(result.glance, stale: result.stale),
+      identifiers.contains(answer.generatedAt)
+    else { return [] }
+    return [MailNeedsYouEntity(answer)]
+  }
+}
+
 /// Returns the people who need a reply, longest waiting first, for use in a shortcut. Only Mail's
 /// latest state is used: when only an earlier copy can be read the action fails rather than
 /// return an old, possibly empty, list as current.
 struct GetMailThatNeedsMeIntent: AppIntent {
   static var title: LocalizedStringResource = "Get mail that needs me"
   static var description = IntentDescription(
-    "Get up to six conversations that need your reply, longest waiting first. The result also says how many need a reply in all.")
+    "Get up to six conversations that need your reply, longest waiting first, with how many need a reply in all and whether some weren't listed.")
   static var openAppWhenRun = false
 
-  func perform() async throws -> some IntentResult & ReturnsValue<[MailReplyEntity]> & ProvidesDialog {
+  func perform() async throws -> some IntentResult & ReturnsValue<MailNeedsYouEntity> & ProvidesDialog {
     let answer: MailNeedsMeList.Answer
     do {
       let result = try await MailGlanceLoader.load(accountIds: [])
@@ -181,8 +222,7 @@ struct GetMailThatNeedsMeIntent: AppIntent {
       throw NativeError.message(MailGlanceSpokenFailure.text(error))
     }
     return .result(
-      value: answer.listed.map(MailReplyEntity.init),
-      dialog: "\(MailNeedsMeList.dialog(answer))")
+      value: MailNeedsYouEntity(answer), dialog: "\(MailNeedsMeList.dialog(answer))")
   }
 }
 

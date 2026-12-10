@@ -53,8 +53,8 @@ Cooper on December 7.
   builds into an App Intents extension (`apps/mobile/targets/intents`, bundle
   `app.personal-os.mobile.intents`), because iOS runs a Focus filter in the extension when nohmi
   isn't running; without it the widgets kept the previous Focus's accounts. Get mail that needs me
-  refuses an older copy instead of returning it as current, lists up to six conversations and says
-  how many need a reply in all.
+  refuses an older copy instead of returning it as current, returns up to six conversations with the
+  total and whether some weren't listed, as properties a later Shortcuts action can read.
 - **Verified:** API tests for the criteria on Mail and Finance pushes; type check; iPhone simulator
   build whose metadata lists the Focus filter and the three actions with two Siri phrases.
 - **Not verified:** no Focus turned on, no filtered push received, actions not run in Shortcuts.

@@ -50,13 +50,22 @@ final class MailGlanceTests: XCTestCase {
     let many = try MailNeedsMeList.answer(glance(needsReply: rows, counts: counts), stale: false)
     XCTAssertEqual(many.listed, rows)
     XCTAssertEqual(many.total, 9)
+    XCTAssertTrue(many.hasMore, "A shortcut can tell some conversations weren't listed")
+    XCTAssertEqual(many.generatedAt, "2026-12-07T15:40:00Z")
     XCTAssertEqual(
       MailNeedsMeList.dialog(many), "9 conversations need your reply. Here are the 6 waiting longest.")
 
+    let all = try MailNeedsMeList.answer(glance(needsReply: rows), stale: false)
+    XCTAssertEqual(all.total, 6)
+    XCTAssertFalse(all.hasMore)
+    XCTAssertEqual(MailNeedsMeList.dialog(all), "6 conversations need your reply.")
     let one = try MailNeedsMeList.answer(glance(needsReply: [rows[0]]), stale: false)
+    XCTAssertFalse(one.hasMore)
     XCTAssertEqual(MailNeedsMeList.dialog(one), "1 conversation needs your reply.")
     let none = try MailNeedsMeList.answer(glance(), stale: false)
-    XCTAssertEqual(none, MailNeedsMeList.Answer(listed: [], total: 0))
+    XCTAssertEqual(
+      none, MailNeedsMeList.Answer(listed: [], total: 0, generatedAt: "2026-12-07T15:40:00Z"))
+    XCTAssertFalse(none.hasMore)
     XCTAssertEqual(MailNeedsMeList.dialog(none), "Nothing needs your reply.")
   }
 

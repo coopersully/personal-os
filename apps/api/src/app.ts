@@ -174,6 +174,7 @@ import { registerTextingRoutes } from "./routes/texting.js";
 import { registerTextingAgentRoutes } from "./routes/texting-agent.js";
 import { registerTextingRecoveryRoutes } from "./routes/texting-recovery.js";
 import { registerTodayDashboard } from "./routes/today-dashboard.js";
+import { registerTodayGlance } from "./routes/today-glance.js";
 import { registerWeeklyReview } from "./routes/weekly-review.js";
 import { registerWorkspaceSearchRoutes } from "./routes/workspace-search.js";
 import { createTaskListService } from "./task-list-service.js";
@@ -189,6 +190,7 @@ import { createTextingRecoveryService } from "./texting-recovery-service.js";
 import { createTextingService } from "./texting-service.js";
 import { createSmsAdmission, createSmsApprovalAdmission } from "./texting-sms-admission.js";
 import { createDashboardNotices } from "./today-dashboard-notices.js";
+import { createTodayGlanceWiring } from "./today-glance-wiring.js";
 import type { AppDependencies, AppEnv, Principal } from "./types.js";
 import { createWeatherService } from "./weather-service.js";
 import { requireWorkspaceSourceExecution } from "./workspace-execution.js";
@@ -1734,6 +1736,23 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     now,
     localManagerDemo?.notifyDashboard ?? dashboardNotices.enqueue,
   );
+  const agentAccounts = createAgentAccountService({ db: dependencies.db, now });
+  const financeGlance = createFinanceGlanceService({ db: dependencies.db, now, budgets: finances });
+  registerTodayGlance(app, {
+    getTimeZone: async (userId) => (await auth.getUser(userId)).planningTimezone,
+    glance: createTodayGlanceWiring({
+      agentAccounts,
+      calendar,
+      db: dependencies.db,
+      financeGlance,
+      finances,
+      log: dependencies.log,
+      mail,
+      now,
+      reminders,
+      tasks,
+    }),
+  });
   registerWorkspaceSearchRoutes({
     app,
     now,
@@ -1837,7 +1856,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerFinanceGlanceRoutes({
     app,
-    glance: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
+    glance: financeGlance,
   });
   registerFinanceSetupMailAccountRoutes({
     app,
@@ -1883,7 +1902,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerAgentAccountRoutes({
     app,
-    accounts: createAgentAccountService({ db: dependencies.db, now }),
+    accounts: agentAccounts,
   });
   registerAutomationHostRoutes({
     app,

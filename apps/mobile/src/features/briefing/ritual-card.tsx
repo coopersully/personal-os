@@ -13,7 +13,15 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, Text, TextInput, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  type StyleProp,
+  Text,
+  TextInput,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { toast } from "sonner-native";
 import { Icon } from "../../components/icons";
 import { SheetHeader } from "../../components/sheet-header";
@@ -36,7 +44,7 @@ const ritualName = (occurrence: RitualOccurrence) =>
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
  */
-export function TodayRitualCard() {
+export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}) {
   const t = useTheme();
   const { session, state: auth } = useAuth();
   const api = session.api();
@@ -171,12 +179,15 @@ export function TodayRitualCard() {
   return (
     <View
       accessibilityLabel={name}
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        padding: spacing.md,
-        gap: spacing.sm,
-      }}
+      style={[
+        {
+          backgroundColor: t.surface,
+          borderRadius: radius.panel,
+          padding: spacing.md,
+          gap: spacing.sm,
+        },
+        style,
+      ]}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
         <Icon name="today" color={t.secondary} size={16} />

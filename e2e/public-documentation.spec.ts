@@ -277,7 +277,7 @@ test("public button highlights retain readable labels in dark system appearance"
   for (const control of [
     page
       .getByRole("navigation", { name: "product navigation" })
-      .getByRole("link", { name: "guide" }),
+      .getByRole("link", { name: "docs" }),
     page.getByRole("button", { name: "Keep it", exact: true }),
     page.getByRole("button", { name: "No", exact: true }),
   ]) {

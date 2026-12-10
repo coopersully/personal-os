@@ -15,12 +15,23 @@
 import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
+import {
+  DocsHub,
+  docsHubSections,
+  ResearchArticlePage,
+} from "../src/features/public-site/docs-hub.js";
 import { PublicDocument } from "../src/features/public-site/document.js";
-import { legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
+import { guideChapters, legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
 import { ProductLanding } from "../src/features/public-site/landing.js";
 import { publicDocuments } from "../src/features/public-site/layout.js";
+import {
+  type ResearchArticle,
+  researchArticles,
+  researchSourceDirectory,
+} from "../src/features/public-site/research.js";
 import { associationPath } from "../src/features/public-site/static-output.js";
 import { writeStaticOutputManifest } from "./static-output-files.js";
 
@@ -37,13 +48,107 @@ export function renderLanding(): string {
   );
 }
 
+type PageMetadata = {
+  path: string;
+  title: string;
+  intro: string;
+  type: "WebPage" | "TechArticle" | "CollectionPage" | "Article";
+  ogType: "website" | "article";
+  index?: boolean;
+};
+
+function htmlDocument(
+  { path, title, intro, type, ogType }: PageMetadata,
+  stylesheets: string[],
+  darkTokens: string,
+  body: ReactElement,
+  script?: string,
+): string {
+  const url = `${origin}/${path}/`;
+  const pageTitle = title.replace(/\.$/, "");
+  const structuredData = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": type,
+    headline: pageTitle,
+    name: pageTitle,
+    description: intro,
+    url,
+    isPartOf: { "@type": "WebSite", name: "nohmi", url: `${origin}/` },
+    ...(type === "Article" ? { author: { "@type": "Person", name: "Cooper Sullivan" } } : {}),
+  }).replace(/</g, "\\u003c");
+  const html = renderToStaticMarkup(
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="description" content={intro} />
+        <title>{`${pageTitle} · nohmi`}</title>
+        <link rel="canonical" href={url} />
+        <meta property="og:type" content={ogType} />
+        <meta property="og:site_name" content="nohmi" />
+        <meta property="og:title" content={pageTitle} />
+        <meta property="og:description" content={intro} />
+        <meta property="og:url" content={url} />
+        <meta property="og:image" content={`${origin}/brand/og.jpg`} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <script
+          type="application/ld+json"
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time structured data from repository-owned copy.
+          dangerouslySetInnerHTML={{ __html: structuredData }}
+        />
+        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+        {stylesheets.map((href) => (
+          <link key={href} rel="stylesheet" href={href} />
+        ))}
+        <style>{`@media (prefers-color-scheme: dark) { :root { ${darkTokens} } }`}</style>
+      </head>
+      <body>
+        {body}
+        {script && (
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time repository-owned script.
+          <script dangerouslySetInnerHTML={{ __html: script }} />
+        )}
+      </body>
+    </html>,
+  );
+  return `<!doctype html>\n${html}\n`;
+}
+
+/** The published design research essays, read from docs/design/research. */
+export async function loadResearchArticles(): Promise<ResearchArticle[]> {
+  const { published } = JSON.parse(
+    await readFile(new URL("content/public/research.json", root), "utf8"),
+  ) as { published: string[] };
+  const directory = new URL(`../../${researchSourceDirectory}/`, root);
+  const sources = new Map<string, string>();
+  for (const slug of published) {
+    const source = await readFile(new URL(`${slug}.md`, directory), "utf8").catch(() => null);
+    if (source === null)
+      throw new Error(
+        `research.json lists ${slug}, but ${researchSourceDirectory}/${slug}.md is missing.`,
+      );
+    sources.set(slug, source);
+  }
+  const readme = await readFile(new URL("README.md", directory), "utf8").catch(() => null);
+  return researchArticles(published, (slug) => sources.get(slug) as string, readme);
+}
+
+/** The hub forwards a guide chapter link from before the guide moved (`/docs/#mail`). */
+function hubScript(chapters: readonly string[]): string {
+  const forwarded = chapters.filter((id) => !(docsHubSections as readonly string[]).includes(id));
+  return `(()=>{const chapters=${JSON.stringify(forwarded)};const id=decodeURIComponent(location.hash.slice(1));if(chapters.includes(id))location.replace("/docs/guide/#"+id)})();`;
+}
+
 /** Root-relative directory paths (`privacy`, `docs/mail`) mapped to complete HTML documents. */
 export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<string, string>> {
   const theme = await readFile(new URL("src/styles.css", root), "utf8");
   const darkTokens = theme.match(/^\.dark \{([\s\S]*?)^\}/m)?.[1];
   if (!darkTokens) throw new Error("Missing shared dark theme tokens.");
   const guideScript = await readFile(new URL("content/public/guide.js", root), "utf8");
-  const pages = new Map<string, string>();
+  const documents = new Map<
+    string,
+    { eyebrow: string; title: string; intro: string; content: string }
+  >();
   for (const { slug } of publicDocuments) {
     let content = await readFile(new URL(`content/public/${slug}.html`, root), "utf8");
     function take(pattern: RegExp) {
@@ -55,63 +160,72 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
     const eyebrow = take(/<p class="eyebrow">([^<]+)<\/p>/);
     const title = take(/<h1>([^<]+)<\/h1>/);
     const intro = take(/<p class="intro">([^<]+)<\/p>/);
-    const url = `${origin}/${slug}/`;
-    const pageTitle = title.replace(/\.$/, "");
-    const structuredData = JSON.stringify({
-      "@context": "https://schema.org",
-      "@type": slug === "docs" ? "TechArticle" : "WebPage",
-      headline: pageTitle,
-      name: pageTitle,
-      description: intro,
-      url,
-      isPartOf: { "@type": "WebSite", name: "nohmi", url: `${origin}/` },
-    }).replace(/</g, "\\u003c");
-    const html = renderToStaticMarkup(
-      <html lang="en">
-        <head>
-          <meta charSet="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <meta name="description" content={intro} />
-          <title>{`${pageTitle} · nohmi`}</title>
-          <link rel="canonical" href={url} />
-          <meta property="og:type" content="article" />
-          <meta property="og:site_name" content="nohmi" />
-          <meta property="og:title" content={pageTitle} />
-          <meta property="og:description" content={intro} />
-          <meta property="og:url" content={url} />
-          <meta property="og:image" content={`${origin}/brand/og.jpg`} />
-          <meta name="twitter:card" content="summary_large_image" />
-          <script
-            type="application/ld+json"
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time structured data from repository-owned copy.
-            dangerouslySetInnerHTML={{ __html: structuredData }}
-          />
-          <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-          {stylesheets.map((href) => (
-            <link key={href} rel="stylesheet" href={href} />
-          ))}
-          <style>{`@media (prefers-color-scheme: dark) { :root { ${darkTokens} } }`}</style>
-        </head>
-        <body>
-          <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
-          {slug === "docs" && (
-            // biome-ignore lint/security/noDangerouslySetInnerHtml: build-time repository-owned script.
-            <script dangerouslySetInnerHTML={{ __html: guideScript }} />
-          )}
-        </body>
-      </html>,
-    );
-    pages.set(slug, `<!doctype html>\n${html}\n`);
+    documents.set(slug, { eyebrow, title, intro, content });
   }
-  // Former per-workspace guide addresses keep working and point search engines at the one guide.
+  const document = (slug: string) => {
+    const found = documents.get(slug);
+    if (!found) throw new Error(`Missing public document: ${slug}`);
+    return found;
+  };
+  const guide = document("docs/guide");
+  const chapters = guideChapters(guide.content).map(({ id, label }) => ({ id, label }));
+  const articles = await loadResearchArticles();
+  const pages = new Map<string, string>();
+  for (const [slug, { eyebrow, title, intro, content }] of documents) {
+    const hub = slug === "docs";
+    const metadata: PageMetadata = {
+      path: slug,
+      title,
+      intro,
+      type: hub ? "CollectionPage" : slug === "docs/guide" ? "TechArticle" : "WebPage",
+      ogType: "article",
+    };
+    const body = hub ? (
+      <DocsHub
+        {...{ eyebrow, title, intro, chapters, articles }}
+        guide={guide}
+        manifesto={document("manifesto")}
+      />
+    ) : (
+      <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
+    );
+    const script = hub
+      ? hubScript(chapters.map(({ id }) => id))
+      : slug === "docs/guide"
+        ? guideScript
+        : undefined;
+    pages.set(slug, htmlDocument(metadata, stylesheets, darkTokens, body, script));
+  }
+  for (const article of articles) {
+    const path = `docs/research/${article.slug}`;
+    pages.set(
+      path,
+      htmlDocument(
+        { path, title: article.title, intro: article.summary, type: "Article", ogType: "article" },
+        stylesheets,
+        darkTokens,
+        <ResearchArticlePage article={article} articles={articles} />,
+      ),
+    );
+  }
+  // Former guide addresses keep working and point search engines at the guide.
   for (const chapter of legacyGuideChapters) {
-    const target = `/docs/#${chapter}`;
+    const target = `/docs/guide/#${chapter}`;
     pages.set(
       `docs/${chapter}`,
-      `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi guide · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/"><meta http-equiv="refresh" content="0; url=${target}"></head><body><p><a href="${target}">This guide moved. Continue to the nohmi guide.</a></p></body></html>\n`,
+      `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi guide · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/guide/"><meta http-equiv="refresh" content="0; url=${target}"></head><body><p><a href="${target}">This guide moved. Continue to the nohmi guide.</a></p></body></html>\n`,
     );
   }
   return pages;
+}
+
+/** Every indexable public page, for /sitemap.xml. Legacy redirects stay out. */
+export function sitemap(pages: Iterable<string>): string {
+  const legacy = new Set(legacyGuideChapters.map((chapter) => `docs/${chapter}`));
+  const paths = ["", ...[...pages].filter((path) => !legacy.has(path)).map((path) => `${path}/`)];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths
+    .map((path) => `  <url><loc>${origin}/${path}</loc></url>`)
+    .join("\n")}\n</urlset>\n`;
 }
 
 async function writePages(directory: string, pages: Map<string, string>): Promise<void> {
@@ -119,6 +233,7 @@ async function writePages(directory: string, pages: Map<string, string>): Promis
     await mkdir(join(directory, path), { recursive: true });
     await writeFile(join(directory, path, "index.html"), html);
   }
+  await writeFile(join(directory, "sitemap.xml"), sitemap(pages.keys()));
 }
 
 /** The stylesheets a built shell links, in order, so public pages share its compiled CSS. */
@@ -190,14 +305,15 @@ export async function completeExport(output: string): Promise<void> {
   const shell = await readFile(join(output, "index.html"), "utf8");
   const stylesheets = stylesheetLinks(shell);
   if (stylesheets.length === 0) throw new Error(`No compiled stylesheet in ${output}/index.html.`);
-  await writePages(output, await renderPublicDocuments(stylesheets));
+  const pages = await renderPublicDocuments(stylesheets);
+  await writePages(output, pages);
   await writeFile(
     join(output, "index.html"),
     withLanding(shell, await landingHead(), renderLanding()),
   );
   const skills = await agentSkillDirectory();
   await cp(skills.source, join(output, skills.target), { recursive: true });
-  console.log(`Added ${publicDocuments.length} public documents and the landing to ${output}.`);
+  console.log(`Added ${pages.size} public pages and the landing to ${output}.`);
 }
 
 /** Checks the finished output and writes /static-output.json for the release wiring. */
@@ -221,8 +337,10 @@ async function generateForVite(): Promise<void> {
   await writeFile(new URL("landing.fragment", landingDirectory), renderLanding());
   const pages = await renderPublicDocuments([developmentStylesheet]);
   await writePages(fileURLToPath(new URL("public/", root)), pages);
+  // Vite serves and emits every generated directory page, research essays included.
+  await writeFile(new URL("directories.json", landingDirectory), JSON.stringify([...pages.keys()]));
   console.log(
-    `Rendered ${publicDocuments.length} public documents into ${fileURLToPath(new URL("public/", root))}`,
+    `Rendered ${pages.size} public pages into ${fileURLToPath(new URL("public/", root))}`,
   );
 }
 

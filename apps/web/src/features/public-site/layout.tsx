@@ -12,7 +12,8 @@ import {
 export const publicDocuments = [
   { slug: "about", label: "about" },
   { slug: "manifesto", label: "manifesto" },
-  { slug: "docs", label: "guide" },
+  { slug: "docs", label: "docs" },
+  { slug: "docs/guide", label: "guide" },
   { slug: "privacy", label: "privacy" },
   { slug: "terms", label: "terms" },
   { slug: "data-use", label: "data use" },
@@ -25,8 +26,9 @@ const footerGroups = [
     title: "product",
     links: [
       { href: "/about/", label: "about" },
+      { href: "/docs/", label: "docs" },
+      { href: "/docs/guide/", label: "guide" },
       { href: "/manifesto/", label: "manifesto" },
-      { href: "/docs/", label: "guide" },
       { href: "/support/", label: "support" },
     ],
   },
@@ -82,7 +84,7 @@ export function PublicSiteLayout({
             <NavigationMenu aria-label="product navigation" viewport={false}>
               <NavigationMenuList className="flex-wrap gap-1">
                 <NavigationMenuItem>
-                  <NavigationMenuLink href="/docs/">guide</NavigationMenuLink>
+                  <NavigationMenuLink href="/docs/">docs</NavigationMenuLink>
                 </NavigationMenuItem>
                 <NavigationMenuItem>
                   <NavigationMenuLink href="/manifesto/">manifesto</NavigationMenuLink>

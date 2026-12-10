@@ -61,7 +61,7 @@ function WorkspacePreview({
           <span className="site-label">{voice}</span>
           <MessageBubble human={false}>{suggestion}</MessageBubble>
         </div>
-        <a className="site-link" href={live ? `/docs/#${workspace}` : src}>
+        <a className="site-link" href={live ? `/docs/guide/#${workspace}` : src}>
           {live ? `${workspace} guide` : `view ${workspace} screen`}
         </a>
       </div>
@@ -111,7 +111,7 @@ export function ProductPreviews() {
         <>
           <nav aria-label="Workspace guides" className="flex flex-wrap justify-center gap-6">
             {previews.map(({ workspace }) => (
-              <a className="site-link" key={workspace} href={`/docs/#${workspace}`}>
+              <a className="site-link" key={workspace} href={`/docs/guide/#${workspace}`}>
                 {workspace}
               </a>
             ))}

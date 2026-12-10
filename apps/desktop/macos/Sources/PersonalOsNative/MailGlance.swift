@@ -236,31 +236,60 @@ enum MailWidgetIdentity {
 }
 
 /// Siri's "draft a reply" on one conversation: reuse an unsent nohmi draft, else save an empty
-/// one, then open the conversation. Nothing is ever sent. Only the session refusing (signed out,
-/// locked, not set up) ends the request; any other failure to find or save a draft still opens
-/// the conversation, with a new draft when one could be saved and alone otherwise.
+/// one, then open the conversation. Nothing is ever sent. A new draft is saved only after the
+/// lookup confirmed there is none, so Siri never doubles a draft it could not see. Only the
+/// session refusing (signed out, locked, not set up) ends the request; any other failure opens
+/// the conversation alone and says why.
 enum MailReplyDraftPlan {
+  enum Outcome: Equatable {
+    /// An unsent draft already on the conversation.
+    case existing(String)
+    /// A new empty draft, saved after the lookup found none.
+    case created(String)
+    /// The existing drafts could not be checked, so nothing was saved.
+    case lookupFailed
+    /// No draft was found, and saving a new one failed.
+    case saveFailed
+
+    var draftId: String? {
+      switch self {
+      case .existing(let id), .created(let id): return id
+      case .lookupFailed, .saveFailed: return nil
+      }
+    }
+    /// What Siri says when it opens the conversation without a draft.
+    var spoken: String? {
+      switch self {
+      case .existing, .created: return nil
+      case .lookupFailed:
+        return "I opened the conversation, but couldn't check for an existing draft, so I didn't save a new one."
+      case .saveFailed: return "I opened the conversation, but couldn't save a draft."
+      }
+    }
+  }
+
   /// Whether a failure is the session's refusal, which the person must resolve in nohmi.
   static func stops(_ error: Error) -> Bool { error is MailGlanceLoadFailure }
 
-  /// The draft to open with the conversation, or nil to open the conversation alone.
   static func draft(
     existing: () async throws -> String?, create: () async throws -> String
-  ) async throws -> String? {
+  ) async throws -> Outcome {
+    let found: String?
     do {
-      if let id = try await existing() { return id }
+      found = try await existing()
     } catch let error where stops(error) {
       throw error
     } catch {
-      // An unreadable lookup (too large, offline, malformed) is not worth failing for: a new
-      // draft is saved instead, and the person can discard whichever they do not want.
+      // Too large, offline or malformed: a draft may exist, so none is saved.
+      return .lookupFailed
     }
+    if let found { return .existing(found) }
     do {
-      return try await create()
+      return .created(try await create())
     } catch let error where stops(error) {
       throw error
     } catch {
-      return nil
+      return .saveFailed
     }
   }
 }

@@ -12,6 +12,9 @@ Read the [brand kit](brand-kit.md) for the brand direction, the psychology behin
 - [`principles.md`](principles.md) holds the rules for deciding what a workspace or
   feature should be: make it feel inevitable, benchmark the best apps, denoise, and
   prefer a clear yes or no when the decision supports it.
+- [`research/`](research/README.md) holds design research essays (Jony Ive, Ryo Lu, Dieter Rams,
+  calm technology and others) that explain where the principles come from. They are reading, not
+  contract; where they differ, the principles and foundations win.
 - [Component catalog](library/catalog.json) defines component selection, usage, implementation links and preview variations. The [authoring guide](library/README.md) explains how to add or update a story.
 - [`system.md`](system.md) defines the cross-product visual language, interaction
   rules, component contracts, and the agent implementation protocol.

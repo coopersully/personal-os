@@ -125,6 +125,11 @@ Run this before calling a design done. Any "no" is a reason to keep going.
 6. Does every word, element and color earn its place?
 7. Would someone who saw it say "of course," rather than "interesting"?
 
+## Further reading
+
+The [design research essays](research/README.md) go deeper on the sources behind these rules,
+starting with [inevitability and care](research/inevitability-and-care.md).
+
 ## Sources
 
 - Jony Ive, Icon magazine (July 2003) and Telegraph interview, via

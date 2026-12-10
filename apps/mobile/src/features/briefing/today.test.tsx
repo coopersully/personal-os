@@ -561,7 +561,7 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   await waitFor(() => expect(screen.queryByRole("group", { name: "Morning check-in" })).toBeNull());
 });
 
-it("rests the due ritual first, above the decision stack and Needs you", async () => {
+it("rests the due ritual above the verdict line, the decision stack and Needs you", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   const decision = item(9, {
     kind: "decision",
@@ -581,7 +581,9 @@ it("rests the due ritual first, above the decision stack and Needs you", async (
   );
   mount();
   const card = await screen.findByRole("group", { name: "Morning check-in" });
+  // The date (page chrome) may stay above the card; the verdict text comes after it.
   const after = [
+    screen.getByRole("heading", { name: "2 things need you" }),
     screen.getByRole("heading", { name: "Decide" }),
     screen.getByRole("heading", { name: "Needs you" }),
     screen.getByText("Task 1"),
@@ -597,8 +599,11 @@ it("still rests the due ritual when the glance fails to load", async () => {
   h.data = { ...data(undefined), loadFailed: true };
   mount();
   const card = await screen.findByRole("group", { name: "Morning check-in" });
-  const failure = screen.getByText(/so this is not an all-clear/);
-  expect(card.compareDocumentPosition(failure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  for (const node of [
+    screen.getByRole("heading", { name: "Today couldn’t load" }),
+    screen.getByText(/so this is not an all-clear/),
+  ])
+    expect(card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(within(card).getByRole("button", { name: "Open morning check-in" })).toBeVisible();
 });
 

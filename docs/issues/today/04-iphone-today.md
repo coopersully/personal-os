@@ -22,8 +22,9 @@ iPhone Today reads only the glance. It shows, in order:
   rereads the glance. Only a source that needs reconnecting gets Settings advice. A second tap on
   the same source while its retry runs is ignored.
 
-A due ritual rests as the first card in the content, above the decision stack and Needs you, and
-it shows even when the glance fails to load. It never opens by itself. Skip is one tap with no confirmation (Dec 8 rituals
+A due ritual rests in the hero directly above the verdict line (below the date), so it comes
+before the verdict, the decision stack and Needs you, and it shows even when the glance fails to
+load. With no ritual due the card renders nothing and the hero is unchanged. It never opens by itself. Skip is one tap with no confirmation (Dec 8 rituals
 decision 6). Answers, Done and Skip are saved one at a time at the latest revision; a revision
 conflict rereads `/rituals/current` and reapplies once. The streak is a number only, with no
 warnings and no week strip (decision 7). A failed ritual read raises one Sonner error.

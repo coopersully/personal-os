@@ -436,6 +436,10 @@ export default function TodayHome() {
               }).format(new Date())}
             </Text>
           )}
+          {/* A due ritual rests directly above the verdict line (today.md layout), below the
+              date. It does not depend on the glance, so it still shows when the glance could
+              not load, and it renders nothing when no ritual is due. */}
+          <TodayRitualCard style={{ marginVertical: spacing.sm }} />
           <Text
             accessibilityRole="header"
             style={{
@@ -475,9 +479,6 @@ export default function TodayHome() {
             gap: spacing.lg,
           }}
         >
-          {/* A due ritual rests first, above the decisions and Needs you, and does not depend
-              on the glance: it still shows when the glance could not load. */}
-          <TodayRitualCard />
           {data.loadFailed && !glance && (
             <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
               <Text style={{ color: t.secondary }}>

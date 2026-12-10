@@ -54,7 +54,11 @@ Coverage
 **Web implementation (branch, stacked on the glance endpoint).** Web Today renders this
 briefing from the shared glance: verdict, needs you, checklist, coming up (next event and the money
 line), handled count and coverage. Completing a needs-you row keeps focus on the page: the next
-row's control, else the section heading. The schedule timeline, all-day strip and “up next” queue
+row's control, else the section heading. Coverage names an earlier check's day (“Checked
+yesterday 6:10”). A couldn’t-check or still-syncing source offers Retry, reported through one Sonner
+toast from loading to outcome and disabled until the signed-in account is known; Reconnect appears
+only when that source's own connection health says so, pointing to Settings › Connections for Mail
+and Calendar or Finances accounts for a bank. The schedule timeline, all-day strip and “up next” queue
 are removed from web Today. Not yet on web: the due ritual card, the expandable handled list, and
 setup on the real briefing.
 The sections below describe the removed schedule-first layout until they are rewritten.

@@ -11,9 +11,15 @@ glance endpoint (PR 505); not merged.
   (title, one context line, workspace icon, link to the record), the daily checklist, the next
   event with leave-by (start time when null) linking to Calendar, the glance money line linking to
   Finances, a “handled today” count linking
-  to Activity, and a coverage row per source (“Checked 6:10”, “Last checked”, “Couldn’t check” with
-  a reconnect link, “Not connected” with an “Add Mail”-style link). An unconnected calendar shows no
-  “Coming up” section rather than an empty one.
+  to Activity, and a coverage row per source (“Checked 6:10”, “Still syncing · last checked 6:10”,
+  “Couldn’t check”, “Not connected” with an “Add Mail”-style link). An earlier check names its day
+  (“Checked yesterday 6:10”). An unconnected calendar shows no “Coming up” section rather than an
+  empty one.
+- Coverage repair: a couldn’t-check or still-syncing source offers Retry, which syncs the owning
+  workspace where the web client can and rereads the glance through one Sonner toast from loading
+  to outcome; Retry stays disabled until the signed-in account is known. “Reconnect Mail”-style
+  links appear only when that source’s own connection health says to reconnect, and point to
+  Settings › Connections for Mail and Calendar or Finances accounts for a bank.
 - In place: needs-you tasks and reminders complete with a checkbox; checklist items check and
   uncheck. Tasks go through the shared compare-and-set completion, which now optionally offers
   Undo (reopening the exact completed revision); reminders offer Undo. Feedback is one Sonner

@@ -18,6 +18,19 @@ registers Mail's and Calendar's widgets together, and the app has four App Short
 Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
 Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
 
+## 2026-12-07 — Mail Focus filter and Shortcuts actions
+
+On iPhone, a Mail Focus filter chooses which accounts Mail's widgets and Siri show and how often
+Mail may interrupt during that Focus. Every push now carries a `filter-criteria` value (`finance`,
+`mail.new`, `mail.agent` or `mail.summary`), and iOS silences the ones the Focus's interrupt
+answer leaves out. Nothing about the Focus is sent to nohmi. Three plain Shortcuts actions are added
+without Siri phrases: Get mail that needs me, Check mail now (nohmi's latest state and a widget
+refresh, not a provider sync) and Snooze thread. A Mac Focus filter is not built.
+
+- Verified with API tests for the criteria on Mail and Finance pushes and an iPhone simulator build
+  whose metadata lists the Focus filter and the three actions while the app still registers two
+  Siri phrases. No Focus was turned on and no push was received on a device. Tracking issue to file.
+
 ## 2026-12-07 — "Waiting on" widget and Siri reply drafts
 
 A small and medium "Waiting on" widget lists the people the person is waiting to hear from, by name

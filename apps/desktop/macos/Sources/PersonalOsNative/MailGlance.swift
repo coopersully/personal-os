@@ -87,6 +87,54 @@ func mailThreadPath(_ threadId: String) -> String {
   return c.string ?? "/mail"
 }
 
+/// "Get mail that needs me" for a shortcut. It answers only from a fresh glance, so an automation
+/// never concludes nothing needs a reply from an old copy, and it reports the full count beside
+/// the few conversations the glance lists.
+enum MailNeedsMeList {
+  struct Answer: Equatable {
+    /// Longest waiting first; the glance lists only the first few.
+    var listed: [MailGlanceNeedsReply]
+    /// Every conversation that needs a reply, listed or not.
+    var total: Int
+    /// When the glance was made; it identifies this answer.
+    var generatedAt: String
+    /// Some conversations that need a reply aren't listed.
+    var hasMore: Bool { total > listed.count }
+  }
+
+  enum Refusal: Error, Equatable {
+    /// Only an earlier copy could be read.
+    case stale
+    /// Mail hasn't finished its first check, so there is nothing to vouch for.
+    case notChecked
+
+    var message: String {
+      switch self {
+      case .stale:
+        return "Couldn't get Mail's latest state, so I didn't return an older list. Try again when you're online."
+      case .notChecked:
+        return "Mail hasn't finished checking your inbox yet, so I can't say what needs you."
+      }
+    }
+  }
+
+  static func answer(_ glance: MailGlance, stale: Bool) throws -> Answer {
+    if stale { throw Refusal.stale }
+    guard glance.checkedAt != nil else { throw Refusal.notChecked }
+    return Answer(
+      listed: glance.needsReply, total: max(glance.counts.needReply, glance.needsReply.count),
+      generatedAt: glance.generatedAt)
+  }
+
+  static func dialog(_ answer: Answer) -> String {
+    let total = answer.total
+    if total == 0 { return "Nothing needs your reply." }
+    let noun = total == 1 ? "conversation needs" : "conversations need"
+    if answer.listed.count >= total { return "\(total) \(noun) your reply." }
+    return "\(total) \(noun) your reply. Here are the \(answer.listed.count) waiting longest."
+  }
+}
+
 enum MailGlanceText {
   /// How long, compact for a widget row: "now", "12m", "3h", "2d", "3w".
   static func waited(_ since: String, now: Date) -> String {
@@ -329,6 +377,8 @@ enum MailGlanceLoadFailure: Error {
   /// Locked with nothing cached yet.
   case locked
   case unavailable(String)
+  /// None of the requested accounts is connected any more.
+  case notFound
 }
 
 /// What a widget may use for one person's session.

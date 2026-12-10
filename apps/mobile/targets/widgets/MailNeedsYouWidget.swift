@@ -6,31 +6,6 @@ import WidgetKit
 // badge; an empty widget is the success state. Home Screen rows open their own conversation. Lock
 // Screen widgets show names only unless the person turns subjects on.
 
-struct MailAccountEntity: AppEntity {
-  static var typeDisplayRepresentation: TypeDisplayRepresentation = "Mail account"
-  static var defaultQuery = MailAccountQuery()
-  var id: String
-  var label: String
-  var email: String?
-  var displayRepresentation: DisplayRepresentation {
-    DisplayRepresentation(title: "\(label)", subtitle: email.map { "\($0)" })
-  }
-}
-
-struct MailAccountQuery: EntityQuery {
-  func entities(for identifiers: [String]) async throws -> [MailAccountEntity] {
-    let known = (try? await suggestedEntities()) ?? []
-    // Keep a chosen account while offline; the widget filters by its ID either way.
-    return identifiers.map { id in
-      known.first { $0.id == id } ?? MailAccountEntity(id: id, label: "Mail account", email: nil)
-    }
-  }
-  func suggestedEntities() async throws -> [MailAccountEntity] {
-    let result = try await MailGlanceLoader.load(accountIds: [])
-    return result.glance.accounts.map { MailAccountEntity(id: $0.id, label: $0.label, email: $0.email) }
-  }
-}
-
 struct MailNeedsYouConfiguration: WidgetConfigurationIntent {
   static var title: LocalizedStringResource = "Needs you"
   static var description = IntentDescription("Who needs a reply, by name.")

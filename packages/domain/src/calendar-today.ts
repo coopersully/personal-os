@@ -13,6 +13,24 @@ const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Free blocks shorter than this are not offered as free time. */
 export const calendarFreeBlockMinimumMinutes = 15;
 
+/*
+ * Day checks (NOH-189). How meal times are learned is not decided, so these are plain,
+ * documented constants rather than anything inferred about the person.
+ */
+
+/** Local meal windows, in minutes after midnight, that a day should leave room in. */
+export const calendarMealWindows = [
+  { meal: "breakfast", start: 7 * 60, end: 10 * 60 },
+  { meal: "lunch", start: 11 * 60 + 30, end: 14 * 60 },
+  { meal: "dinner", start: 17 * 60 + 30, end: 20 * 60 + 30 },
+] as const;
+/** The shortest free stretch inside a meal window that counts as room for the meal. */
+export const calendarMealMinimumMinutes = 30;
+/** A gap between commitments shorter than this is not a break. */
+export const calendarBreakMinimumMinutes = 15;
+/** A stretch of commitments with no break at least this long makes the day overloaded. */
+export const calendarOverloadMinutes = 3 * 60;
+
 /**
  * One occurrence of an event on the calendar. A repeating event is one record; each of its
  * occurrences carries the record and its own span.
@@ -59,6 +77,42 @@ export const calendarAheadItemSchema = z.discriminatedUnion("kind", [
 ]);
 export type CalendarAheadItem = z.infer<typeof calendarAheadItemSchema>;
 
+const calendarSpanSchema = z.object({ startsAt: isoDateTimeSchema, endsAt: isoDateTimeSchema });
+
+export const calendarMealCheckSchema = z.object({
+  meal: z.enum(["breakfast", "lunch", "dinner"]),
+  window: calendarSpanSchema,
+  /** A free stretch of at least `calendarMealMinimumMinutes` falls inside the window. */
+  hasRoom: z.boolean(),
+});
+export type CalendarMealCheck = z.infer<typeof calendarMealCheckSchema>;
+
+export const calendarDayChecksSchema = z.object({
+  /** Each meal window today, whether or not it has passed, measured on the person's own calendars. */
+  meals: z.array(calendarMealCheckSchema),
+  /** Today's longest stretch of commitments with no break, when it is long enough to overload the day. */
+  overload: calendarSpanSchema.extend({ minutes: z.number().int().positive() }).nullable(),
+  /** Open tasks due today, set against the rest of today's free time. */
+  mustDos: z.object({
+    /** False when the caller cannot read Tasks. */
+    included: z.boolean(),
+    tasks: z.array(
+      z.object({
+        id: idSchema,
+        title: z.string(),
+        dueAt: isoDateTimeSchema,
+        estimateMinutes: z.number().int().nullable(),
+      }),
+    ),
+    estimatedMinutes: z.number().int().nonnegative(),
+    /** Must-dos with no estimate, so `estimatedMinutes` understates them. */
+    unestimated: z.number().int().nonnegative(),
+    /** The same as `freeTime.totalMinutes`. */
+    freeMinutes: z.number().int().nonnegative(),
+  }),
+});
+export type CalendarDayChecks = z.infer<typeof calendarDayChecksSchema>;
+
 export const calendarTodaySchema = z.object({
   generatedAt: isoDateTimeSchema,
   timeZone: z.string(),
@@ -100,5 +154,6 @@ export const calendarTodaySchema = z.object({
     /** Repeating events whose rule nohmi could not expand, so their occurrences are missing. */
     unexpandedRepeatingEvents: z.number().int().nonnegative(),
   }),
+  checks: calendarDayChecksSchema,
 });
 export type CalendarToday = z.infer<typeof calendarTodaySchema>;

@@ -169,8 +169,26 @@ function answer(values: Partial<CalendarToday> = {}): CalendarToday {
       othersCalendars: [],
       unexpandedRepeatingEvents: 0,
     },
+    checks: {
+      meals: [
+        meal("breakfast", "2026-12-09T12:00:00.000Z", "2026-12-09T15:00:00.000Z", true),
+        meal("lunch", "2026-12-09T16:30:00.000Z", "2026-12-09T19:00:00.000Z", true),
+        meal("dinner", "2026-12-09T22:30:00.000Z", "2026-12-10T01:30:00.000Z", true),
+      ],
+      overload: null,
+      mustDos: { included: true, tasks: [], estimatedMinutes: 0, unestimated: 0, freeMinutes: 300 },
+    },
     ...values,
   } as CalendarToday;
+}
+
+function meal(
+  name: "breakfast" | "lunch" | "dinner",
+  startsAt: string,
+  endsAt: string,
+  hasRoom: boolean,
+) {
+  return { meal: name, window: { startsAt, endsAt }, hasRoom };
 }
 
 let client: QueryClient;
@@ -266,4 +284,68 @@ it("offers a retry when today's answer cannot be read", async () => {
   h.api.getCalendarToday.mockResolvedValue(answer());
   press(/Retry loading/);
   expect(await screen.findByText("Weekly 1:1")).toBeVisible();
+});
+
+it("points out a day with no room for a meal or no break, and sets must-dos against free time", async () => {
+  const checks = answer().checks;
+  h.api.getCalendarToday.mockResolvedValue(
+    answer({
+      checks: {
+        meals: [
+          // Breakfast has already passed, so it is not pointed out.
+          meal("breakfast", "2026-12-09T12:00:00.000Z", "2026-12-09T15:00:00.000Z", false),
+          meal("lunch", "2026-12-09T16:30:00.000Z", "2026-12-09T19:00:00.000Z", false),
+          checks.meals[2] as CalendarToday["checks"]["meals"][number],
+        ],
+        overload: {
+          startsAt: "2026-12-09T18:00:00.000Z",
+          endsAt: "2026-12-09T21:30:00.000Z",
+          minutes: 210,
+        },
+        mustDos: {
+          included: true,
+          tasks: [
+            {
+              id: "task-2",
+              title: "Call the bank",
+              dueAt: "2026-12-09T20:00:00.000Z",
+              estimateMinutes: 45,
+            },
+            {
+              id: "task-3",
+              title: "File the report",
+              dueAt: "2026-12-09T22:00:00.000Z",
+              estimateMinutes: null,
+            },
+          ],
+          estimatedMinutes: 45,
+          unestimated: 1,
+          freeMinutes: 300,
+        },
+      },
+    }),
+  );
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No room for lunch, 11:30 AM – 2:00 PM.")).toBeVisible();
+  expect(screen.queryByText(/No room for breakfast/)).toBeNull();
+  expect(screen.queryByText(/No room for dinner/)).toBeNull();
+  expect(screen.getByText("3 hr 30 min with no break, 1:00 PM – 4:30 PM.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Must-dos today" })).toBeVisible();
+  expect(screen.getByText("45 min of must-dos · 5 hr free")).toBeVisible();
+  expect(screen.getByText("One must-do has no estimate, so it may take longer.")).toBeVisible();
+  press(/Call the bank/);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/task-editor",
+    params: { id: "task-2", kind: "task" },
+  });
+  // Nothing is offered to apply: the checks only point things out.
+  expect(screen.queryByRole("button", { name: /Accept|Apply|Hold|Add to calendar/ })).toBeNull();
+});
+
+it("shows no checks or must-dos section when the day has room and nothing is due", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("Weekly 1:1");
+  expect(screen.queryByText(/No room for/)).toBeNull();
+  expect(screen.queryByText(/with no break/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Must-dos today" })).toBeNull();
 });

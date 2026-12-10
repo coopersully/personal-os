@@ -9,9 +9,11 @@ import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useCalendarToday, useNow } from "./data";
 import { formatClock, formatDay } from "./logic";
 import {
+  dayNotes,
   durationLabel,
   freeBlockLabel,
   freeTimeCaveats,
+  mustDoSummary,
   occurrenceEvent,
   restOfToday,
   startsInLabel,
@@ -70,6 +72,9 @@ export function TodayAnswer({
   const rows = restOfToday(today);
   const caveats = freeTimeCaveats(today);
   const next = today.next?.occurrence;
+  const notes = dayNotes(today.checks, today.timeZone, now);
+  const { mustDos } = today.checks;
+  const mustDoLine = mustDoSummary(mustDos);
   return (
     <>
       <View style={{ gap: spacing.sm }}>
@@ -136,10 +141,54 @@ export function TodayAnswer({
             <Copy>Nothing left today.</Copy>
           </Card>
         )}
+        {notes.map((note) => (
+          <View
+            key={note.key}
+            style={{ flexDirection: "row", gap: spacing.sm, alignItems: "center" }}
+          >
+            <Icon
+              name={note.kind === "meal" ? "categoryDining" : "attention"}
+              size={16}
+              color={t.secondary}
+            />
+            <Copy>{note.text}</Copy>
+          </View>
+        ))}
         {caveats.map((caveat) => (
           <Copy key={caveat}>{caveat}</Copy>
         ))}
       </View>
+      {mustDoLine && (
+        <View style={{ gap: spacing.sm }}>
+          <SectionTitle>Must-dos today</SectionTitle>
+          <Copy>{mustDoLine}</Copy>
+          <Card rows>
+            {mustDos.tasks.map((task) => (
+              <RecordRow
+                key={task.id}
+                title={task.title}
+                subtitle={[
+                  `Due ${formatClock(task.dueAt, today.timeZone)}`,
+                  task.estimateMinutes ? durationLabel(task.estimateMinutes) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                leading={<Icon name="tasks" size={18} color={workspaceColor(t, "tasks")} />}
+                onPress={() =>
+                  router.push({ pathname: "/task-editor", params: { id: task.id, kind: "task" } })
+                }
+              />
+            ))}
+          </Card>
+          {!!mustDos.unestimated && (
+            <Copy>
+              {mustDos.unestimated === 1
+                ? "One must-do has no estimate, so it may take longer."
+                : `${mustDos.unestimated} must-dos have no estimate, so they may take longer.`}
+            </Copy>
+          )}
+        </View>
+      )}
       <View style={{ gap: spacing.sm }}>
         <SectionTitle>Later this week</SectionTitle>
         {today.ahead.items.length ? (

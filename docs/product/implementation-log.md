@@ -174,6 +174,29 @@ person's own flexible categories, settable only through the existing settings up
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
+## 2026-12-06 — Calendar day checks: meals, overload and must-dos (merged December 10)
+
+NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no
+room and a stretch of commitments with no break, and sets open Tasks due today against today's
+free time. The API computes the checks in `GET /v1/calendars/today` (`checks`), so they work with no
+agent; `get_calendar_today` returns the same checks to agents.
+
+- Meal windows are documented constants, not learned: breakfast 7:00–10:00, lunch 11:30–2:00,
+  dinner 5:30–8:30 local, each needing a free 30 minutes (`calendarMealWindows`,
+  `calendarMealMinimumMinutes`). Windows that have passed are not pointed out.
+- A day is overloaded when its longest stretch of own timed commitments, joining gaps shorter
+  than 15 minutes, reaches 3 hours (`calendarOverloadMinutes`, `calendarBreakMinimumMinutes`).
+- Must-dos are open Tasks due today (overdue items from earlier days are not included), summed by
+  estimate against the rest of today's workday free time; items with no estimate are counted.
+- The checks only point things out: nothing is offered to apply, nothing is written to Google or
+  iCloud, and there is nothing to dismiss, so nothing nags.
+- Cooper decided on Dec 6 that these flags work with no agent, that meal times, day start and end
+  and work hours come from the "shape of your day" step in Calendar setup (NOH-193, not built),
+  that memory-based suggestions appear only with an agent, and that held time stays in nohmi until
+  pushed. Until NOH-193 exists the meal windows are the constants above and free time uses the
+  account's workday hours.
+- Not built: memory-based suggestions (for example a place to eat out) and held time.
+
 ## 2026-12-06 — Tasks and reminders in Calendar (merged December 10)
 
 NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on

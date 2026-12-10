@@ -1,6 +1,7 @@
 import type {
   Calendar,
   CalendarAheadItem,
+  CalendarDayChecks,
   CalendarEvent,
   CalendarFreeBlock,
   CalendarOccurrence,
@@ -10,7 +11,11 @@ import type {
 } from "@personal-os/domain";
 import {
   addLocalDays,
+  calendarBreakMinimumMinutes,
   calendarFreeBlockMinimumMinutes,
+  calendarMealMinimumMinutes,
+  calendarMealWindows,
+  calendarOverloadMinutes,
   localDateAt,
   localDateRange,
   localDateTimeToUtc,
@@ -268,6 +273,26 @@ export function freeBlocks(
   return blocks;
 }
 
+/**
+ * The longest stretch of `busy` with no break, where gaps shorter than `breakMinutes` join two
+ * commitments into one stretch; null when there is nothing busy.
+ */
+export function longestStretch(
+  busy: readonly Range[],
+  breakMinutes = calendarBreakMinimumMinutes,
+): Range | null {
+  const sorted = [...busy].sort((left, right) => left.from - right.from);
+  let longest: Range | null = null;
+  let stretch: Range | null = null;
+  for (const interval of sorted) {
+    if (stretch && interval.from - stretch.to < breakMinutes * 60_000)
+      stretch = { from: stretch.from, to: Math.max(stretch.to, interval.to) };
+    else stretch = { ...interval };
+    if (!longest || stretch.to - stretch.from > longest.to - longest.from) longest = stretch;
+  }
+  return longest;
+}
+
 export type WeekStart = "sunday" | "monday";
 
 /** The first day after the week containing `day` ends. */
@@ -397,6 +422,26 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
       left.date.localeCompare(right.date) ||
       aheadItemTitle(left).localeCompare(aheadItemTitle(right)),
   );
+  const totalMinutes = blocks.reduce((total, block) => total + block.minutes, 0);
+  const checks = dayChecks({
+    today,
+    timeZone,
+    todayRange: { from: Date.parse(todayRange.from), to: Date.parse(todayRange.to) },
+    // Timed commitments only: an all-day trip or day off is not a day without a meal or a break.
+    busy: occurrences
+      .filter(
+        (occurrence) =>
+          !occurrence.event.allDay &&
+          own.has(occurrence.event.calendarId) &&
+          occupiesTime(occurrence),
+      )
+      .map((occurrence) => ({
+        from: Date.parse(occurrence.startsAt),
+        to: Date.parse(occurrence.endsAt),
+      })),
+    tasks: input.tasks,
+    freeMinutes: totalMinutes,
+  });
   const lastAheadDay = addLocalDays(weekEnd, -1);
   return {
     generatedAt: now.toISOString(),
@@ -425,7 +470,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
         endsAt: new Date(window.to).toISOString(),
       },
       blocks,
-      totalMinutes: blocks.reduce((total, block) => total + block.minutes, 0),
+      totalMinutes,
       minimumBlockMinutes: calendarFreeBlockMinimumMinutes,
       countedCalendarIds: input.calendars
         .filter((calendar) => own.has(calendar.id))
@@ -434,6 +479,78 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
         .filter((calendar) => !own.has(calendar.id))
         .map((calendar) => ({ id: calendar.id, name: calendar.name })),
       unexpandedRepeatingEvents: unexpanded,
+    },
+    checks,
+  };
+}
+
+/**
+ * Today's meal room, overload and must-dos (NOH-189). Each check only points something out; none
+ * changes a calendar or a task.
+ */
+function dayChecks(input: {
+  today: LocalDate;
+  timeZone: string;
+  todayRange: Range;
+  busy: readonly Range[];
+  tasks: readonly Task[] | null;
+  freeMinutes: number;
+}): CalendarDayChecks {
+  const { today, timeZone, todayRange } = input;
+  const busy = input.busy
+    .map((interval) => ({
+      from: Math.max(interval.from, todayRange.from),
+      to: Math.min(interval.to, todayRange.to),
+    }))
+    .filter((interval) => interval.to > interval.from);
+  const meals = calendarMealWindows.map(({ meal, start, end }) => {
+    const window = {
+      from: localDateTimeToUtc(today, start, timeZone).getTime(),
+      to: localDateTimeToUtc(today, end, timeZone).getTime(),
+    };
+    return {
+      meal,
+      window: {
+        startsAt: new Date(window.from).toISOString(),
+        endsAt: new Date(window.to).toISOString(),
+      },
+      hasRoom: freeBlocks(window, busy, calendarMealMinimumMinutes).length > 0,
+    };
+  });
+  const stretch = longestStretch(busy);
+  const stretchMinutes = stretch ? Math.floor((stretch.to - stretch.from) / 60_000) : 0;
+  const tasks = (input.tasks ?? [])
+    .filter(
+      (task) =>
+        task.lifecycle === "open" &&
+        task.deletedAt === null &&
+        task.dueAt !== null &&
+        Date.parse(task.dueAt) >= todayRange.from &&
+        Date.parse(task.dueAt) < todayRange.to,
+    )
+    .map((task) => ({
+      id: task.id,
+      title: task.title,
+      dueAt: task.dueAt as string,
+      estimateMinutes: task.estimateMinutes ?? null,
+    }))
+    .sort((left, right) => left.dueAt.localeCompare(right.dueAt));
+  return {
+    meals,
+    overload:
+      stretch && stretchMinutes >= calendarOverloadMinutes
+        ? {
+            startsAt: new Date(stretch.from).toISOString(),
+            endsAt: new Date(stretch.to).toISOString(),
+            minutes: stretchMinutes,
+          }
+        : null,
+    mustDos: {
+      included: input.tasks !== null,
+      tasks,
+      estimatedMinutes: tasks.reduce((total, task) => total + (task.estimateMinutes ?? 0), 0),
+      unestimated: tasks.filter((task) => task.estimateMinutes === null).length,
+      freeMinutes: input.freeMinutes,
     },
   };
 }

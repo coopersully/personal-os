@@ -1,6 +1,6 @@
 import type { CalendarToday } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
-import { durationLabel, freeTimeCaveats, startsInLabel } from "./today";
+import { dayNotes, durationLabel, freeTimeCaveats, mustDoSummary, startsInLabel } from "./today";
 
 const freeTime = (values: Partial<CalendarToday["freeTime"]>) =>
   ({
@@ -49,5 +49,47 @@ describe("today labels", () => {
         }),
       ),
     ).toEqual(["2 calendars belong to other people and don’t reduce free time."]);
+  });
+});
+
+describe("day checks", () => {
+  const mustDos = (values: Partial<CalendarToday["checks"]["mustDos"]>) => ({
+    included: true,
+    tasks: [],
+    estimatedMinutes: 0,
+    unestimated: 0,
+    freeMinutes: 0,
+    ...values,
+  });
+  const task = { id: "t", title: "T", dueAt: "2026-12-09T20:00:00.000Z", estimateMinutes: null };
+
+  it("sums must-dos against free time, or counts them when none has an estimate", () => {
+    expect(mustDoSummary(mustDos({}))).toBeNull();
+    expect(mustDoSummary(mustDos({ tasks: [task], estimatedMinutes: 90, freeMinutes: 60 }))).toBe(
+      "1 hr 30 min of must-dos · 1 hr free",
+    );
+    expect(mustDoSummary(mustDos({ tasks: [task, task] }))).toBe("2 must-dos · No free time left");
+    expect(mustDoSummary(mustDos({ tasks: [task], freeMinutes: 30 }))).toBe(
+      "1 must-do · 30 min free",
+    );
+  });
+
+  it("leaves out an overload that has already ended", () => {
+    const now = new Date("2026-12-09T22:00:00.000Z");
+    expect(
+      dayNotes(
+        {
+          meals: [],
+          overload: {
+            startsAt: "2026-12-09T14:00:00.000Z",
+            endsAt: "2026-12-09T18:00:00.000Z",
+            minutes: 240,
+          },
+          mustDos: mustDos({}),
+        },
+        "America/New_York",
+        now,
+      ),
+    ).toEqual([]);
   });
 });

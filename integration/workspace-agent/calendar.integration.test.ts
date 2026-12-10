@@ -74,6 +74,11 @@ describe("Calendar MCP execution", () => {
           next: { occurrence: { startsAt: string; repeating: boolean }; startsInMinutes: number };
           freeTime: { blocks: { minutes: number }[] };
           ahead: { tasksIncluded: boolean };
+          checks: {
+            meals: { meal: string; hasRoom: boolean }[];
+            overload: unknown;
+            mustDos: { included: boolean };
+          };
         };
       }
     ).result;
@@ -86,6 +91,14 @@ describe("Calendar MCP execution", () => {
     expect(today.freeTime.blocks.map((block) => block.minutes)).toEqual([60, 240]);
     // This credential cannot read Tasks, so deadlines from Tasks are reported as missing.
     expect(today.ahead.tasksIncluded).toBe(false);
+    // A one-hour lunch meeting leaves room for lunch (11:30 to noon) and no stretch overloads the day.
+    expect(today.checks.meals.map(({ meal, hasRoom }) => [meal, hasRoom])).toEqual([
+      ["breakfast", true],
+      ["lunch", true],
+      ["dinner", true],
+    ]);
+    expect(today.checks.overload).toBeNull();
+    expect(today.checks.mustDos.included).toBe(false);
     await api.deleteCalendar(calendar.id);
   });
   it("does not discover writes in the read-only view and rejects a revoked credential", async () => {

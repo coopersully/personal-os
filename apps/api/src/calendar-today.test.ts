@@ -5,6 +5,7 @@ import {
   expandOccurrences,
   freeBlocks,
   isOwnCalendar,
+  longestStretch,
   nextWeekStart,
 } from "./calendar-today.js";
 
@@ -343,6 +344,136 @@ describe("free time", () => {
       ],
     });
     expect(today.freeTime.unexpandedRepeatingEvents).toBe(1);
+  });
+});
+
+describe("day checks", () => {
+  it("points out a meal window with no room, on the person's own timed commitments only", () => {
+    const today = buildCalendarToday({
+      ...base,
+      calendars: [...base.calendars, calendar(othersId, { isWritable: false, name: "Sam" })],
+      events: [
+        // 11:30–12:45 and 1:00–2:00 in New York leave only 15 minutes for lunch.
+        event({ startsAt: "2026-12-09T16:30:00.000Z", endsAt: "2026-12-09T17:45:00.000Z" }),
+        event({ startsAt: "2026-12-09T18:00:00.000Z", endsAt: "2026-12-09T19:00:00.000Z" }),
+        // Someone else's evening and a day off do not take away dinner or breakfast.
+        event({
+          calendarId: othersId,
+          startsAt: "2026-12-09T22:30:00.000Z",
+          endsAt: "2026-12-10T01:30:00.000Z",
+        }),
+        event({
+          allDay: true,
+          eventType: "out_of_office",
+          startsAt: "2026-12-09T00:00:00.000Z",
+          endsAt: "2026-12-10T00:00:00.000Z",
+        }),
+      ],
+    });
+    expect(today.checks.meals).toEqual([
+      {
+        meal: "breakfast",
+        window: { startsAt: "2026-12-09T12:00:00.000Z", endsAt: "2026-12-09T15:00:00.000Z" },
+        hasRoom: true,
+      },
+      {
+        meal: "lunch",
+        window: { startsAt: "2026-12-09T16:30:00.000Z", endsAt: "2026-12-09T19:00:00.000Z" },
+        hasRoom: false,
+      },
+      {
+        meal: "dinner",
+        window: { startsAt: "2026-12-09T22:30:00.000Z", endsAt: "2026-12-10T01:30:00.000Z" },
+        hasRoom: true,
+      },
+    ]);
+  });
+
+  it("points out the longest stretch with no break when it overloads the day", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [
+        event({ startsAt: "2026-12-09T13:00:00.000Z", endsAt: "2026-12-09T15:00:00.000Z" }),
+        // A ten-minute gap is not a break.
+        event({ startsAt: "2026-12-09T15:10:00.000Z", endsAt: "2026-12-09T16:30:00.000Z" }),
+        // Fifteen minutes is.
+        event({ startsAt: "2026-12-09T16:45:00.000Z", endsAt: "2026-12-09T18:00:00.000Z" }),
+        event({
+          startsAt: "2026-12-09T19:00:00.000Z",
+          endsAt: "2026-12-09T20:00:00.000Z",
+          transparency: "free",
+        }),
+      ],
+    });
+    expect(today.checks.overload).toEqual({
+      startsAt: "2026-12-09T13:00:00.000Z",
+      endsAt: "2026-12-09T16:30:00.000Z",
+      minutes: 210,
+    });
+    const light = buildCalendarToday({
+      ...base,
+      events: [
+        event({ startsAt: "2026-12-09T13:00:00.000Z", endsAt: "2026-12-09T15:00:00.000Z" }),
+        event({ startsAt: "2026-12-09T15:15:00.000Z", endsAt: "2026-12-09T17:00:00.000Z" }),
+      ],
+    });
+    expect(light.checks.overload).toBeNull();
+  });
+
+  it("sets today's must-dos against the rest of today's free time", () => {
+    const today = buildCalendarToday({
+      ...base,
+      events: [event({ startsAt: "2026-12-09T17:00:00.000Z", endsAt: "2026-12-09T18:00:00.000Z" })],
+      tasks: [
+        task({ id: "a", title: "File the report", dueAt: "2026-12-09T22:00:00.000Z" }),
+        task({
+          id: "b",
+          title: "Call the bank",
+          dueAt: "2026-12-09T20:00:00.000Z",
+          estimateMinutes: 45,
+        }),
+        task({ id: "c", title: "Tomorrow", dueAt: "2026-12-10T20:00:00.000Z" }),
+        task({ id: "d", title: "Yesterday", dueAt: "2026-12-08T20:00:00.000Z" }),
+        task({
+          id: "e",
+          title: "Done",
+          dueAt: "2026-12-09T20:00:00.000Z",
+          lifecycle: "completed",
+        }),
+      ],
+    });
+    expect(today.checks.mustDos).toEqual({
+      included: true,
+      tasks: [
+        { id: "b", title: "Call the bank", dueAt: "2026-12-09T20:00:00.000Z", estimateMinutes: 45 },
+        {
+          id: "a",
+          title: "File the report",
+          dueAt: "2026-12-09T22:00:00.000Z",
+          estimateMinutes: null,
+        },
+      ],
+      estimatedMinutes: 45,
+      unestimated: 1,
+      freeMinutes: 360,
+    });
+    expect(today.checks.mustDos.freeMinutes).toBe(today.freeTime.totalMinutes);
+    expect(buildCalendarToday({ ...base, events: [], tasks: null }).checks.mustDos).toMatchObject({
+      included: false,
+      tasks: [],
+    });
+  });
+
+  it("joins commitments separated by less than a break", () => {
+    const hour = 3_600_000;
+    expect(longestStretch([])).toBeNull();
+    expect(
+      longestStretch([
+        { from: 0, to: hour },
+        { from: hour + 5 * 60_000, to: 2 * hour },
+        { from: 3 * hour, to: 6 * hour },
+      ]),
+    ).toEqual({ from: 3 * hour, to: 6 * hour });
   });
 });
 

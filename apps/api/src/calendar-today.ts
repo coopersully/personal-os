@@ -344,14 +344,13 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const timed = todays.filter((occurrence) => !occurrence.event.allDay);
   const notEnded = timed.filter((occurrence) => Date.parse(occurrence.endsAt) > current);
   const happeningNow = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) <= current);
+  const countsAsNext = (occurrence: CalendarOccurrence) =>
+    own.has(occurrence.event.calendarId) &&
+    occurrence.event.status !== "cancelled" &&
+    (occurrence.event.transparency ?? "busy") === "busy";
+  for (const occurrence of listed) occurrence.countsAsNext = countsAsNext(occurrence);
   const upcoming = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) > current);
-  const next =
-    upcoming.find(
-      (occurrence) =>
-        own.has(occurrence.event.calendarId) &&
-        occurrence.event.status !== "cancelled" &&
-        (occurrence.event.transparency ?? "busy") === "busy",
-    ) ?? null;
+  const next = upcoming.find(countsAsNext) ?? null;
   const later = upcoming.filter((occurrence) => occurrence !== next);
 
   const workStart = localDateTimeToUtc(today, input.workday.start, timeZone).getTime();

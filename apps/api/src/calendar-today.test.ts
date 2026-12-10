@@ -128,6 +128,7 @@ describe("calendar today", () => {
     expect(today.next?.startsInMinutes).toBe(30);
     expect(today.happeningNow.map((item) => item.event.title)).toEqual(["In progress"]);
     expect(today.later.map((item) => item.event.title)).toEqual(["Lunch"]);
+    expect(today.next?.occurrence.countsAsNext).toBe(true);
     expect(today.nothingLeft).toBe(false);
   });
 
@@ -155,6 +156,8 @@ describe("calendar today", () => {
     });
     expect(today.next).toBeNull();
     expect(today.later).toHaveLength(1);
+    // Widgets that move on to a later row without new data skip it too.
+    expect(today.later[0]?.countsAsNext).toBe(false);
   });
 
   it("lists this week's deadlines and own all-day events, not later ones", () => {

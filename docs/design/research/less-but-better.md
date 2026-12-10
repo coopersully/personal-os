@@ -39,8 +39,8 @@ principles. nohmi's brand chose "the phone's own type and gestures" over a custo
 platform is, in part, Rams's.
 
 The principles came out of a question Rams asked himself in the late 1970s, faced with what
-Vitsœ's history calls "an impenetrable confusion of forms, colours and noises": is my design
-good design? Three years earlier, in a 1976 speech in New York, he had described the problem
+Vitsœ's account calls "an impenetrable confusion of forms, colours and noises": is my design
+good design? A few years earlier, in a 1976 speech in New York, he had described the problem
 nohmi exists to solve:
 
 > "The majority of products that we encounter in our day-to-day lives scream for attention."

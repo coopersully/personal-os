@@ -174,11 +174,14 @@ status line, so the widget and the inbox never disagree.
 The main Mail widget is "Needs you" on the Mac and iPhone: names first, then subject, then how
 long. There is never an unread-count widget. On the iPhone Lock Screen it shows names only, unless
 the person turns subjects on. "Handled today" appears only in the footer. A "New sender" widget asks
-the inbox's new-sender question with No and Yes, offers Undo, and deletes nothing. Siri answers
-"What needs me?" out loud and, as the target, saves a draft reply for review; it never sends mail.
-Today "Draft a reply to…" opens the conversation without saving a draft. The app registers only
-Mail's two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for Spotlight or
-Siri, and there is no "watch this thread" Live Activity for now.
+the inbox's new-sender question with No and Yes, offers Undo, and deletes nothing. A "Waiting on"
+widget lists people the person is waiting to hear from; tapping one opens that conversation with a
+reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
+on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
+existing draft, or the only one belongs to a Mail decision, it opens the conversation without
+saving one and says so. Siri never sends mail. The app registers only Mail's
+two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for Spotlight or Siri,
+and there is no "watch this thread" Live Activity for now.
 
 ### What needs you
 

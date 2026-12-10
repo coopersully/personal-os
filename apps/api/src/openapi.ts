@@ -2130,7 +2130,16 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: { security, responses: { 200: { description: "Source-aware Mail setup context" } } },
       },
       "/v1/mail/drafts": {
-        get: { security, responses: { 200: { description: "Owned Mail drafts and send state" } } },
+        get: {
+          security,
+          parameters: [queryParameter("threadId", { format: "uuid", type: "string" })],
+          responses: {
+            200: {
+              description:
+                "Owned Mail drafts and send state; threadId lists only that conversation's drafts. A draft a managed Mail decision owns carries managedDecision: true and is edited from that decision.",
+            },
+          },
+        },
         post: {
           security,
           responses: {

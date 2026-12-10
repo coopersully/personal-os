@@ -17,6 +17,8 @@ struct MailGlanceNeedsReply: Codable, Equatable, Identifiable {
   var threadId: String
   var accountId: String
   var from: MailGlancePerson
+  /// Where a reply goes when the latest message named a Reply-To; nil otherwise.
+  var replyTo: MailGlancePerson? = nil
   var subject: String
   var waitingSince: String
   var reason: String?
@@ -230,6 +232,95 @@ enum MailWidgetIdentity {
   /// the one signed in.
   static func fallback<T>(_ cached: T?, readFor captured: String, now current: String?) -> T? {
     current == captured ? cached : nil
+  }
+}
+
+/// Siri's "draft a reply" on one conversation: reuse an unsent nohmi draft, else save an empty
+/// one, then open the conversation. Nothing is ever sent. A new draft is saved only after the
+/// lookup confirmed there is none, so Siri never doubles a draft it could not see. Only the
+/// session refusing (signed out, locked, not set up) ends the request; any other failure opens
+/// the conversation alone and says why.
+enum MailReplyDraftPlan {
+  /// A draft from the drafts list, as Siri needs it.
+  struct Draft: Decodable, Equatable {
+    var id: String
+    var threadId: String?
+    var sentAt: String?
+    var sendStatus: String
+    /// True when a managed Mail decision owns the draft; only that decision can edit it.
+    var managedDecision: Bool?
+
+    init(
+      id: String, threadId: String?, sentAt: String? = nil, sendStatus: String = "draft",
+      managedDecision: Bool? = nil
+    ) {
+      (self.id, self.threadId, self.sentAt, self.sendStatus, self.managedDecision) =
+        (id, threadId, sentAt, sendStatus, managedDecision)
+    }
+    /// Unsent and still a draft on this conversation.
+    func isUnsent(on threadId: String) -> Bool {
+      self.threadId == threadId && sentAt == nil && sendStatus == "draft"
+    }
+    var ownedByDecision: Bool { managedDecision == true }
+  }
+
+  enum Outcome: Equatable {
+    /// An unsent draft already on the conversation.
+    case existing(String)
+    /// A new empty draft, saved after the lookup found none.
+    case created(String)
+    /// The existing drafts could not be checked, so nothing was saved.
+    case lookupFailed
+    /// No draft was found, and saving a new one failed.
+    case saveFailed
+    /// The conversation's only unsent reply belongs to a Mail decision, so nothing was saved.
+    case decisionOwned
+
+    var draftId: String? {
+      switch self {
+      case .existing(let id), .created(let id): return id
+      case .lookupFailed, .saveFailed, .decisionOwned: return nil
+      }
+    }
+    /// What Siri says when it opens the conversation without a draft.
+    var spoken: String? {
+      switch self {
+      case .existing, .created: return nil
+      case .lookupFailed:
+        return "I opened the conversation, but couldn't check for an existing draft, so I didn't save a new one."
+      case .saveFailed: return "I opened the conversation, but couldn't save a draft."
+      case .decisionOwned:
+        return "A reply to this is waiting in a Mail decision, so I opened the conversation and didn't save a draft."
+      }
+    }
+  }
+
+  /// Whether a failure is the session's refusal, which the person must resolve in nohmi.
+  static func stops(_ error: Error) -> Bool { error is MailGlanceLoadFailure }
+
+  /// `drafts` lists the conversation's drafts. An ordinary unsent one is reused; one a Mail
+  /// decision owns is never opened in the ordinary composer and never gets a draft beside it.
+  static func draft(
+    on threadId: String, drafts: () async throws -> [Draft], create: () async throws -> String
+  ) async throws -> Outcome {
+    let unsent: [Draft]
+    do {
+      unsent = try await drafts().filter { $0.isUnsent(on: threadId) }
+    } catch let error where stops(error) {
+      throw error
+    } catch {
+      // Too large, offline or malformed: a draft may exist, so none is saved.
+      return .lookupFailed
+    }
+    if let ordinary = unsent.first(where: { !$0.ownedByDecision }) { return .existing(ordinary.id) }
+    if !unsent.isEmpty { return .decisionOwned }
+    do {
+      return .created(try await create())
+    } catch let error where stops(error) {
+      throw error
+    } catch {
+      return .saveFailed
+    }
   }
 }
 

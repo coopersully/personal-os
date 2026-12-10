@@ -294,6 +294,7 @@ struct NohmiWidgets: WidgetBundle {
   var body: some Widget {
     MailNeedsYouWidget()
     MailNewSenderWidget()
+    MailWaitingOnWidget()
   }
 }
 

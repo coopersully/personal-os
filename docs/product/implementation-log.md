@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-07 — "Waiting on" widget and Siri reply drafts
+
+A small and medium "Waiting on" widget lists the people the person is waiting to hear from, by name
+and longest wait first, from the same Mail glance as "Needs you". Tapping a row opens that
+conversation with a reply started; nothing is sent from the widget. "Draft a reply to…" in Siri now
+saves a nohmi draft on the conversation (reusing an unsent one) through `POST /v1/mail/drafts` and
+opens it for review. The iPhone app opens a conversation's reply or a named draft from a widget or
+Siri link. An agent filling in Siri's draft is not built yet; the draft starts empty.
+
+- Verified with mobile tests for opening a reply, a saved draft and an already-sent draft from a
+  link, a Mac widget bundle build, offline renders and an iPhone simulator build. Siri was not
+  spoken to and no widget row was tapped on a device. Tracking issue to file.
+
 ## 2026-12-07 — "New sender" widget on the Mac and iPhone
 
 A medium "New sender" widget asks the inbox's new-sender question: who it is, the subject, and "Let

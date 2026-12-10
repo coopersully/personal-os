@@ -1036,6 +1036,8 @@ function apiFetch() {
       });
     if (url.pathname === "/v1/finances/budgets/pace")
       return json({ pace: { asOf: "2026-07-21", cells: [], period: "week" } });
+    if (url.pathname === "/v1/finances/budget/rollover")
+      return json({ month: url.searchParams.get("month") ?? "2026-06", close: null });
     if (url.pathname === "/v1/finances/health")
       return json({
         health: {
@@ -2661,6 +2663,10 @@ describe("Personal OS API client", () => {
       reviewCount: 1,
     });
     await expect(api.getFinanceBudgetPace("week")).resolves.toMatchObject({ period: "week" });
+    await expect(api.getFinanceBudgetRollover()).resolves.toMatchObject({ month: "2026-06" });
+    await expect(api.getFinanceBudgetRollover("2026-05")).resolves.toMatchObject({
+      month: "2026-05",
+    });
     await expect(api.getFinanceWealthSummary()).resolves.toMatchObject({ netWorth: 1000 });
     await expect(api.getExecutionPolicySettings()).resolves.toEqual({
       reviewBypassEnabled: false,
@@ -3363,7 +3369,8 @@ it("preserves managed Mail revisions and opaque list and preference IDs at the w
     return json({
       list: { id: "saved list" },
       decision: { version: 9 },
-      profile: { preset: "quiet" },
+      profile: { interrupt: "daily" },
+      candidates: [{ threadId: "t" }],
     });
   };
   const api = createApiClient({ baseUrl: "https://api.example.com", fetch });
@@ -3376,8 +3383,9 @@ it("preserves managed Mail revisions and opaque list and preference IDs at the w
       days: 3,
     }),
   ).toEqual({ version: 9 });
-  expect(await api.adoptManagedMailSuggestion("my/key")).toEqual({ preset: "quiet" });
-  expect(await api.removeManagedMailPreference("my/key")).toEqual({ preset: "quiet" });
+  expect(await api.adoptManagedMailSuggestion("my/key")).toEqual({ interrupt: "daily" });
+  expect(await api.removeManagedMailPreference("my/key")).toEqual({ interrupt: "daily" });
+  expect(await api.getManagedMailCalibration()).toEqual([{ threadId: "t" }]);
   expect(calls).toEqual([
     ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: false, expectedUpdatedAt: now }],
     ["PATCH", "/v1/mail/managed/lists/my%2Flist/read", { read: true }],
@@ -3388,5 +3396,6 @@ it("preserves managed Mail revisions and opaque list and preference IDs at the w
     ],
     ["POST", "/v1/mail/managed/suggestions/my%2Fkey/adopt", {}],
     ["DELETE", "/v1/mail/managed/preferences/my%2Fkey", null],
+    ["GET", "/v1/mail/managed/calibration", null],
   ]);
 });

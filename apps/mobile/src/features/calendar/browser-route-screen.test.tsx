@@ -32,7 +32,7 @@ const h = vi.hoisted(() => ({
         setView: (view: string) => void;
       },
 }));
-vi.mock("@personal-os/web/expo-host", () => ({
+vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => ({ pathname: "/calendar", search: h.search }),
   useRendererNavigate: () => h.navigate,
 }));

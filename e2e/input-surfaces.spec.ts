@@ -72,7 +72,7 @@ for (const width of [390, 1100]) {
     const inviteLink = page.getByRole("button", { name: "Have an invite? Create an account" });
     await expect(inviteLink.locator("svg")).toHaveCount(0);
     await inviteLink.click();
-    const title = page.getByRole("heading", { name: "Redeem Invite Code" });
+    const title = page.getByRole("heading", { name: "Redeem your invite code" });
     await expect(title).toBeVisible();
     const titleBox = await title.boundingBox();
     expect(titleBox).not.toBeNull();

@@ -188,7 +188,8 @@ export function FloatingMailComposer({
     if (!skipSave && dirty && accountId && !sendUncertain) {
       setSaveState("saving");
       try {
-        await persist();
+        // Edits typed while closing are saved too; if they keep coming, the composer stays.
+        if (!(await saveUntilSettled())) return;
       } catch (caught) {
         setOperationFeedback(
           classifyMutationError(caught, { action: "save the draft", form: true }),
@@ -245,11 +246,51 @@ export function FloatingMailComposer({
     [available, reset],
   );
 
+  /**
+   * Opens another message (a linked reply, Reply or Forward) in place of the open one. Edits in
+   * the open composer are saved first, as Close does; if they cannot be saved, or the person keeps
+   * an unconfirmed local copy, the open composer and its edits stay.
+   */
+  const replaceWith = async (nextIntent: ComposeIntent) => {
+    if (saveTimeoutRef.current !== null) {
+      window.clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    if (!open || (!dirty && !uncertainCreateRef.current)) return openComposer(nextIntent);
+    if (uncertainCreateRef.current || sendUncertain || !accountId) {
+      confirmDiscard({
+        title: "Replace this local copy?",
+        description:
+          "The open message couldn’t be saved as it is. Replacing it discards the edits held only in this composer. It does not delete a saved draft or send anything.",
+        actionLabel: "Discard and open",
+        returnFocus: triggerRef.current,
+        onConfirm: () => openComposer(nextIntent),
+      });
+      return;
+    }
+    setSaveState("saving");
+    let settled: boolean;
+    try {
+      settled = await saveUntilSettled();
+    } catch {
+      setSaveState("idle");
+      toast.error("Couldn’t save the open draft, so it’s still open. Save it, then try again.");
+      return;
+    }
+    // Typing kept changing the message while it saved; it stays open rather than lose those edits.
+    if (!settled) {
+      toast.error("You’re still editing the open draft, so it’s still open. Try again.");
+      return;
+    }
+    openComposer(nextIntent);
+  };
+  const replaceRef = useRef(replaceWith);
+  replaceRef.current = replaceWith;
   useEffect(() => {
     if (!intent) return;
-    openComposer(intent);
+    void replaceRef.current(intent);
     onIntentHandled?.();
-  }, [intent, onIntentHandled, openComposer]);
+  }, [intent, onIntentHandled]);
 
   const snapshot = useCallback(
     () => ({
@@ -320,6 +361,24 @@ export function FloatingMailComposer({
     );
     return operation;
   }, [client, snapshot]);
+
+  // The latest render's save, so a save started after typing sends what was typed.
+  const latestPersist = useRef(persist);
+  latestPersist.current = persist;
+  /**
+   * Saves until what is saved is what is on screen: edits typed while a save runs are saved too.
+   * False when the message kept changing, so the caller keeps the composer open.
+   */
+  const saveUntilSettled = async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const version = editVersionRef.current;
+      await latestPersist.current();
+      // Let edits typed during the save render, so the next save sees them.
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      if (editVersionRef.current === version) return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
     if (!open || !dirty || !accountId || sendUncertain || createUncertain) return;

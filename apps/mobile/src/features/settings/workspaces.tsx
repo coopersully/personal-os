@@ -3,6 +3,7 @@ import {
   calendarAutomaticEvidenceKindSchema,
   calendarProfilePreferencesSchema,
   type DomainProfile,
+  financeCheckInDaySchema,
   mailProfilePreferencesSchema,
   type UpsertDomainProfileInput,
   upsertDomainProfileInputSchema,
@@ -23,11 +24,12 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
+import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsListPublisher, useSettingsResource } from "./data";
-import { FinanceConfigurationSettings } from "./finance-settings";
+import { FinanceConfigurationSettings, requireCompletedFinanceResult } from "./finance-settings";
 import {
   MailRulePreview,
   mailRuleActionsSummary,
@@ -88,6 +90,12 @@ const labels: Record<string, string> = {
   financeSpendingSubtractRefunds: "Subtract refunds",
   financeSpendingPeriod: "Spending period",
   financeTransactionGroup: "Transaction grouping",
+  financeRolloverFlexible: "Flexible spending left over",
+  financeRolloverGoals: "Goal money left over",
+  financeRolloverSetAsides: "Set-asides left over",
+  financeRolloverLeftover: "Everything else left over",
+  financeRolloverOverrun: "When a month runs over",
+  financeCheckInDay: "Weekly check-in",
 };
 const preferenceIcons: Record<string, IconName> = {
   includeArchivedInSearch: "archive",
@@ -112,6 +120,12 @@ const preferenceIcons: Record<string, IconName> = {
   financeSpendingSubtractRefunds: "reply",
   financeSpendingPeriod: "calendar",
   financeTransactionGroup: "categoryLayers",
+  financeRolloverFlexible: "wallet",
+  financeRolloverGoals: "target",
+  financeRolloverSetAsides: "calendar",
+  financeRolloverLeftover: "wallet",
+  financeRolloverOverrun: "categoryLayers",
+  financeCheckInDay: "calendar",
 };
 const choices: Record<string, readonly string[]> = {
   swipeLeft: ["archive", "unread", "snooze", "star", "none"],
@@ -128,6 +142,18 @@ const choices: Record<string, readonly string[]> = {
   financeSpendingBasis: ["personal_cost", "full_outflow"],
   financeSpendingPeriod: ["today", "week", "month", "custom"],
   financeTransactionGroup: ["none", "date", "category", "merchant", "direction", "posting"],
+  financeRolloverFlexible: ["reset", "carry_over"],
+  financeRolloverGoals: ["carry_over", "reset"],
+  financeRolloverSetAsides: ["carry_over", "reset"],
+  financeRolloverOverrun: ["lowest_priority_first", "protect_goals"],
+  financeCheckInDay: financeCheckInDaySchema.options,
+};
+/** Plain words for choices whose stored value reads poorly on its own. */
+const choiceLabels: Record<string, string> = {
+  reset: "Starts fresh",
+  carry_over: "Carries over",
+  lowest_priority_first: "Lowest priority gives way",
+  protect_goals: "Never touch goals",
 };
 const preferenceGroups = [
   { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
@@ -166,6 +192,22 @@ const preferenceGroups = [
     help: "These apply to Spending on iPhone, web and desktop.",
   },
   {
+    title: "Budget rollover",
+    keys: [
+      "financeRolloverFlexible",
+      "financeRolloverGoals",
+      "financeRolloverSetAsides",
+      "financeRolloverLeftover",
+      "financeRolloverOverrun",
+    ],
+    help: "How each month closes. Carried money adds to that line next month. Anything else left over goes to savings or a goal you pick. When a month runs over, the buffer gives way first, then flexible lines, then goals from low to high priority unless you protect them. Bills and set-asides never give way, and nohmi never borrows from next month.",
+  },
+  {
+    title: "Weekly check-in",
+    keys: ["financeCheckInDay"],
+    help: "Your weekly budget pace starts on this day.",
+  },
+  {
     title: "Transaction defaults on other devices",
     keys: ["financeManualVisibility", "financeTransactionGroup"],
   },
@@ -189,7 +231,8 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
   const queue = useWorkspacePreferenceQueue(initial);
   const [failed, setFailed] = useState(queue.blocked);
   const [recovery, setRecovery] = useState(0);
-  const save = (key: string, value: unknown) => {
+  const save = (key: string, value: unknown) => saveAll({ [key]: value });
+  const saveAll = (changes: Record<string, unknown>) => {
     // Native picker events can already be queued when the control becomes disabled.
     // Reject before optimism so the displayed value always remains retryable.
     if (saving.current) {
@@ -197,21 +240,25 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
       return;
     }
     saving.current = true;
-    edits.current[key] = (edits.current[key] ?? 0) + 1;
+    for (const key of Object.keys(changes)) edits.current[key] = (edits.current[key] ?? 0) + 1;
     const submittedEdits = { ...edits.current };
     const isCurrentScope = () =>
       scope.current.owner === owner && scope.current.epoch === epoch && session.epoch() === epoch;
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => ({ ...current, ...changes }));
     void action
       .run(async () => {
         try {
-          const candidate = workspacePreferenceSchemas[initial.workspace].parse({
+          const candidate: Record<string, unknown> = workspacePreferenceSchemas[
+            initial.workspace
+          ].parse({
             ...queue.current.preferences,
-            [key]: value,
+            ...changes,
           });
-          const next = await queue.save({
-            [key]: candidate[key as keyof typeof candidate],
-          } as Partial<WorkspacePreferences>);
+          const next = await queue.save(
+            Object.fromEntries(
+              Object.keys(changes).map((key) => [key, candidate[key]]),
+            ) as Partial<WorkspacePreferences>,
+          );
           if (!isCurrentScope()) return next;
           const queryKey = ["settings", owner, epoch, `workspace-${initial.workspace}`];
           // A pre-write read must not overwrite the accepted server response later.
@@ -259,6 +306,17 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
     const label = labels[key] ?? key;
     const value = draft[key];
     const disabled = action.pending || queue.pending || failed || queue.blocked;
+    if (key === "financeRolloverLeftover")
+      return (
+        <LeftoverChoice
+          key={key}
+          label={label}
+          leftover={String(value)}
+          goalId={(draft.financeRolloverLeftoverGoalId as string | null | undefined) ?? null}
+          disabled={disabled}
+          onChange={(changes) => saveAll(changes)}
+        />
+      );
     if (typeof value === "boolean")
       return (
         <ToggleRow
@@ -287,7 +345,7 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
                   ? value === "split"
                     ? "Split view"
                     : "Single column"
-                  : human(value),
+                  : (choiceLabels[value] ?? human(value)),
           }))}
           onChange={(next) => save(key, next)}
         />
@@ -324,6 +382,58 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
         </Section>
       )}
     </>
+  );
+}
+
+/**
+ * Where leftover goes: savings, or one of the person's active goals. A goal that's no longer
+ * active stays listed so the person sees why leftover is going to savings for now.
+ */
+function LeftoverChoice({
+  label,
+  leftover,
+  goalId,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  leftover: string;
+  goalId: string | null;
+  disabled: boolean;
+  onChange: (changes: Record<string, unknown>) => void;
+}) {
+  const goals = useSettingsResource("finance-goals", async (api) =>
+    requireCompletedFinanceResult(await api.listFinanceGoals()),
+  );
+  const active = (goals.data ?? []).filter((goal) => goal.status === "active");
+  const value = leftover === "goal" && goalId ? goalId : "savings";
+  const missing = value !== "savings" && !active.some((goal) => goal.id === value);
+  if (!goals.data && (goals.isPending || goals.isError))
+    return (
+      <State
+        loading={goals.isPending}
+        retry={goals.isError ? () => void goals.refetch() : undefined}
+      />
+    );
+  return (
+    <Choice
+      label={label}
+      icon="wallet"
+      value={value}
+      disabled={disabled}
+      options={[
+        { value: "savings", label: "Savings" },
+        ...(missing ? [{ value, label: "A goal that’s gone · savings for now" }] : []),
+        ...active.map((goal) => ({ value: goal.id, label: goal.name })),
+      ]}
+      onChange={(next) =>
+        onChange(
+          next === "savings"
+            ? { financeRolloverLeftover: "savings", financeRolloverLeftoverGoalId: null }
+            : { financeRolloverLeftover: "goal", financeRolloverLeftoverGoalId: next },
+        )
+      }
+    />
   );
 }
 
@@ -676,6 +786,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
               />
             </Section>
             <MailRules />
+            <ScreenedSenders />
           </>
         )}
         {workspace === "calendar" && <CalendarSources />}
@@ -737,6 +848,40 @@ export function validateGuidancePreferences(
       : calendarProfilePreferencesSchema
     ).parse(preferences);
   return preferences;
+}
+/** Senders answered on the new-sender card. Either answer can be reversed here. */
+function ScreenedSenders() {
+  const senders = useSettingsResource("mail-screened-senders", (api) =>
+    api.listScreenedMailSenders(),
+  );
+  const screen = useScreenSender();
+  return (
+    <Section title="New senders">
+      {senders.data?.map((sender) => (
+        <SettingsActionRow
+          key={sender.address}
+          icon={sender.decision === "blocked" ? "cancel" : "check"}
+          label={`${sender.decision === "blocked" ? "Let in" : "Screen out"} ${sender.address}`}
+          onPress={() =>
+            void screen(
+              sender.address,
+              sender.decision === "blocked" ? "allowed" : "blocked",
+              sender.decision,
+            )
+          }
+        />
+      ))}
+      {!senders.data && (
+        <State
+          loading={senders.isPending}
+          retry={senders.isError ? () => void senders.refetch() : undefined}
+        />
+      )}
+      {senders.data?.length === 0 && (
+        <State empty="Senders you let in or screen out from the inbox appear here." />
+      )}
+    </Section>
+  );
 }
 function MailRules() {
   const rules = useSettingsResource("mail-rules", (api) => api.listMailRules());

@@ -12,7 +12,8 @@ it.each([
   ["another selector", ".other-dialog { backdrop-filter: blur(24px); }", "", false],
   ["a nested card", ".browser-ritual .card { backdrop-filter: blur(24px); }", "", false],
   ["an arbitrary utility", "", 'const classes = "backdrop-blur-xl";', false],
-] as const)("allows no backdrop-filter exception: %s", async (_label, css, source, allowed) => {
+  ["no backdrop", ".browser-ritual { border-radius: 24px; }", "", true],
+] as const)("allows only CSS without a backdrop-filter: %s", async (_label, css, source, allowed) => {
   const root = await mkdtemp(join(tmpdir(), "nohmi-theme-contract-"));
   const src = join(root, "apps/web/src");
   try {

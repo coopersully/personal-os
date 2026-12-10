@@ -79,10 +79,7 @@ test("morning and evening previews fill the viewport independently of the ritual
   }
 });
 
-test("native ritual surface and clouds fill the whole window after resize", async ({
-  page,
-}, info) => {
-  test.skip(!!info.project.use.isMobile, "Native window geometry is a desktop concern");
+function nativeRitualState() {
   const now = new Date().toISOString();
   const definition = {
     id: "morning",
@@ -97,7 +94,7 @@ test("native ritual surface and clouds fill the whole window after resize", asyn
       { id: "reflection", kind: "short_text", label: "Reflection", optional: true },
     ],
   };
-  const state = {
+  return {
     definitions: [definition],
     serverNow: now,
     syncStatus: "saved",
@@ -119,6 +116,66 @@ test("native ritual surface and clouds fill the whole window after resize", asyn
       actions: [],
     },
   };
+}
+
+test("native resting card fits its window and opens into the checklist on request", async ({
+  page,
+}, info) => {
+  test.skip(!!info.project.use.isMobile, "Native window geometry is a desktop concern");
+  await page.setViewportSize({ width: 340, height: 176 });
+  await page.addInitScript((snapshot) => {
+    const calls: { command: string; args: unknown }[] = [];
+    Object.defineProperty(window, "__ritualCalls", { value: calls });
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      value: {
+        invoke: async (command: string, args?: unknown) => {
+          calls.push({ command, args });
+          if (command === "ritual_state") return snapshot;
+          // A due ritual that opened by itself rests as the card until the person opens it.
+          if (command === "ritual_ready") return { expanded: false };
+          return undefined;
+        },
+      },
+    });
+  }, nativeRitualState());
+  await page.goto("/index.html#ritual");
+  await expect(page.locator(".ritual-surface")).toHaveAttribute("data-ready", "true");
+  await applyProductionStyles(page);
+  const card = page.locator(".ritual-ready-card");
+  await fillsViewport(page, card);
+  await expect(page.getByText("Your morning ritual is ready")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("0 of 2 steps done")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("checkbox", { name: "Drink water" })).toHaveCount(0);
+  await page.screenshot({
+    path: info.outputPath("native-resting-card.png"),
+    animations: "disabled",
+    scale: "css",
+  });
+  await page.getByRole("button", { name: "Open morning ritual" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __ritualCalls: { command: string; args: unknown }[] }
+        ).__ritualCalls.filter((call) => call.command === "ritual_set_expanded"),
+      ),
+    )
+    .toEqual([
+      {
+        command: "ritual_set_expanded",
+        args: { occurrenceId: "layout-preview", expanded: true },
+      },
+    ]);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Drink water" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Minimize", exact: true })).toBeVisible();
+});
+
+test("native ritual surface and clouds fill the whole window after resize", async ({
+  page,
+}, info) => {
+  test.skip(!!info.project.use.isMobile, "Native window geometry is a desktop concern");
+  const state = nativeRitualState();
   await page.addInitScript((snapshot) => {
     let responses: { stepId: string; value: string; submitted: boolean; observedAt: string }[] = [];
     let revision = 1;

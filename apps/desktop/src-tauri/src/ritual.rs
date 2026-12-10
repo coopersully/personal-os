@@ -632,12 +632,12 @@ pub async fn ritual_ready(
         json!({"op":"ritual_style_checklist","windowAddress":address,"animate":true,"kind":kind,"expanded":expanded}),
     )
     .await?;
-    if expanded {
-        window.set_focus().map_err(|e| e.to_string())?;
-    }
     if styled["prepared"] != true {
         hide(&app).await;
         return Err("Ritual checklist unavailable; retrying presentation".into());
+    }
+    if expanded {
+        window.set_focus().map_err(|e| e.to_string())?;
     }
     *runtime.ready.lock().await = Some(occurrence_id);
     Ok(json!({ "expanded": expanded }))

@@ -56,6 +56,12 @@ export const calendarOccurrenceSchema = z.object({
   startsAt: isoDateTimeSchema,
   endsAt: isoDateTimeSchema,
   repeating: z.boolean(),
+  /**
+   * Whether this occurrence can be the person's next commitment: busy, not cancelled and on a
+   * calendar they own. Widgets that move on to a later row without new data pick only these.
+   * Absent means true, for answers written before the flag existed.
+   */
+  countsAsNext: z.boolean().optional(),
 });
 export type CalendarOccurrence = z.infer<typeof calendarOccurrenceSchema>;
 

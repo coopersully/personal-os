@@ -370,12 +370,19 @@ describe("ritual presentation", () => {
 
 describe("ritual edges", () => {
   it("orders two rituals due at once by id and refuses an unknown time zone", () => {
+    // Otherwise valid, so only the time zone can make it fail.
+    const valid = {
+      ...definition("morning"),
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      deviceId: "test",
+    };
+    expect(ritualDefinitionInputSchema.safeParse(valid).success).toBe(true);
     const night = { ...definition("night", "06:00"), id: "a-night" };
     const windows = upcomingRitualWindows([definition("morning"), night], "2026-09-29T12:00:00Z");
     expect(windows.slice(0, 2).map((window) => window.ritualId)).toEqual(["a-night", "morning"]);
     expect(
-      ritualDefinitionInputSchema.safeParse({ ...definition("morning"), timeZone: "Mars/Olympus" })
-        .success,
+      ritualDefinitionInputSchema.safeParse({ ...valid, timeZone: "Mars/Olympus" }).success,
     ).toBe(false);
   });
 });

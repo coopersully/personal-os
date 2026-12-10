@@ -1754,8 +1754,15 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  // Complete enough for the Spending page too, which stays mounted while navigation settles.
   mocks.getFinanceSpending.mockResolvedValue({
-    snapshot: { netCents: 4250, coverage: "complete" },
+    snapshot: {
+      netCents: 4250,
+      coverage: "complete",
+      scope: { from: "2026-07-01", through: "2026-07-31" },
+      bins: [],
+    },
+    groups: [],
     currency: { unsupported: [] },
     source: { freshness: "current" },
   });

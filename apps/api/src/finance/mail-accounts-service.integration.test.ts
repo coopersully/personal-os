@@ -360,8 +360,13 @@ describe.sequential("Finance accounts found in Mail", () => {
       .select()
       .from(financeMailScanRuns)
       .where(eq(financeMailScanRuns.userId, f.owner.id));
-    // The run keeps progress and a cursor, never what an email said.
-    expect(JSON.stringify(run)).not.toMatch(/9911|statement|Fwd/i);
+    // The run keeps progress and a cursor, never what an email said. Generated ids and times
+    // are left out: a random UUID can contain "9911" by chance.
+    const kept = Object.entries(run ?? {}).filter(
+      ([key, value]) => !/(^id|Id|At)$/u.test(key) && !(value instanceof Date),
+    );
+    expect(kept.length).toBeGreaterThan(0);
+    expect(JSON.stringify(Object.fromEntries(kept))).not.toMatch(/9911|statement|Fwd/i);
   });
 
   it("opens a body only from a known bank, a reviewed credit union or the owner's own linked bank", async () => {

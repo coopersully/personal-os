@@ -367,7 +367,8 @@ final class NativeCompanion {
   }
   private func publish(_ s: NativeSnapshot) {
     guard let settings else { return }
-    // The menu bar is not a lock-screen surface and has no workspace filter: it shows titles.
+    // The menu bar is not a lock-screen surface: it shows titles from every workspace except
+    // Finances, which follows financesVisible.
     publishTodayMenu()
     notifications.reconcile(s, preferences: settings.notifications)
     do {

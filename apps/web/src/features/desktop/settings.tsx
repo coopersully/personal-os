@@ -21,6 +21,7 @@ import { FeedbackForm } from "../../components/feedback-form.js";
 import { MutationFeedback } from "../../components/mutation-feedback.js";
 import {
   Field,
+  FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
@@ -453,6 +454,9 @@ function DesktopSettingsContent({
                         <Field orientation="horizontal" key={workspace}>
                           <Switch
                             id={`widget-${workspace}`}
+                            aria-describedby={
+                              workspace === "finances" ? "widget-finances-description" : undefined
+                            }
                             checked={draft.widgetWorkspaces.includes(workspace)}
                             onCheckedChange={(checked) =>
                               update({
@@ -462,9 +466,16 @@ function DesktopSettingsContent({
                               })
                             }
                           />
-                          <FieldLabel htmlFor={`widget-${workspace}`}>
-                            {`${workspace[0]?.toUpperCase()}${workspace.slice(1)}`}
-                          </FieldLabel>
+                          <FieldContent>
+                            <FieldLabel htmlFor={`widget-${workspace}`}>
+                              {`${workspace[0]?.toUpperCase()}${workspace.slice(1)}`}
+                            </FieldLabel>
+                            {workspace === "finances" ? (
+                              <FieldDescription id="widget-finances-description">
+                                Also shows money in the menu bar.
+                              </FieldDescription>
+                            ) : null}
+                          </FieldContent>
                         </Field>
                       ),
                     )}

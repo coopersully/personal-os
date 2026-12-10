@@ -90,7 +90,8 @@ struct NativeSettings: Codable {
   var petWorkspaces: [String]
   var widgetWorkspaces: [String]?
   var notifications: NotificationPreferences
-  /// The workspaces this Mac's ambient surfaces (widgets and the menu bar) may show.
+  /// The workspaces the widgets may show. The menu bar shows titles from every workspace except
+  /// Finances, which follows financesVisible over these workspaces.
   var ambientWorkspaces: [String] { widgetWorkspaces ?? ["tasks", "reminders", "calendar"] }
 }
 struct WorkItem: Codable, Identifiable {

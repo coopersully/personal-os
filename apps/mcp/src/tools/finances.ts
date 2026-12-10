@@ -7,7 +7,9 @@ import {
   automationHostScheduleObservationInputSchema,
   type FinanceReceiptReview,
   type FinanceToolResult,
+  financeAccountRoleSchema,
   financeBudgetBaselineQualificationQuerySchema,
+  financeBudgetLineGroupSchema,
   financeCashflowProjectionQuerySchema,
   financeConversationAcknowledgmentInputSchema,
   financeConversationEvidenceReadInputSchema,
@@ -102,32 +104,37 @@ export async function financeApiResult<T>(operation: () => Promise<FinanceToolRe
   }
 }
 
+/** Fields every budget line shares: its amount, name, reason and which part of the budget it is in. */
+const line = {
+  amount: z.number().nonnegative(),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Why the line is this amount, in plain words the person will read."),
+  group: financeBudgetLineGroupSchema
+    .optional()
+    .describe("fixed for bills, flexible for everyday spending, saving for goals and set-asides."),
+  key: z.string().min(1),
+};
 const allocation = z.discriminatedUnion("kind", [
   z.object({
-    amount: z.number().nonnegative(),
+    ...line,
     categoryId: id,
-    key: z.string().min(1),
     kind: z.literal("spending"),
+    setAside: z
+      .boolean()
+      .optional()
+      .describe(
+        "True for a monthly set-aside toward a yearly or quarterly bill. Month close keeps or resets set-asides by the owner's rollover settings, apart from bills.",
+      ),
   }),
-  z.object({
-    accountId: id,
-    amount: z.number().nonnegative(),
-    key: z.string().min(1),
-    kind: z.literal("debt"),
-  }),
-  z.object({
-    amount: z.number().nonnegative(),
-    goalId: id,
-    key: z.string().min(1),
-    kind: z.literal("goal"),
-  }),
-  z.object({
-    amount: z.number().nonnegative(),
-    goalId: id.optional(),
-    key: z.string().min(1),
-    kind: z.literal("savings"),
-  }),
-  z.object({ amount: z.number().nonnegative(), key: z.string().min(1), kind: z.literal("buffer") }),
+  z.object({ ...line, accountId: id, kind: z.literal("debt") }),
+  z.object({ ...line, goalId: id, kind: z.literal("goal") }),
+  z.object({ ...line, goalId: id.optional(), kind: z.literal("savings") }),
+  z.object({ ...line, kind: z.literal("buffer") }),
 ]);
 const resource = z.object({
   amount: z.number().nonnegative(),
@@ -891,7 +898,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice.",
+        "Read the active budget and disclose resources, allocations, buffer or deficit, and material assumptions before spending advice. A category's remaining amount includes money its lines carried over from earlier months under the owner's rollover settings; carried money is room on that line, not extra cash.",
       inputSchema: {},
       title: "Get Finance budget status",
     },
@@ -1170,7 +1177,7 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { idempotentHint: true, openWorldHint: false },
       description:
-        "Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.",
+        "Correct an account's name, kind, institution, manual balance, ownership, or planning inclusion, or record what it is: its role (a confirmed role sets the matching kind; null returns it to nohmi's guess), the account a vault lives inside, a card's purpose category, and the person's notes. Pass its observed updatedAt as expectedUpdatedAt to reject stale edits. This never changes provider credentials or ledger history.",
       inputSchema: {
         accountId: id,
         balance: z.number().finite().nullable().optional(),
@@ -1183,6 +1190,10 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
         name: z.string().min(1).max(160).optional(),
         ownershipShare: z.number().finite().gt(0).max(1).nullable().optional(),
         ownershipType: z.enum(["individual", "joint", "unknown"]).optional(),
+        role: financeAccountRoleSchema.nullable().optional(),
+        parentAccountId: id.nullable().optional(),
+        purposeCategoryId: id.nullable().optional(),
+        notes: z.string().max(2000).nullable().optional(),
       },
       title: "Update Finance account",
     },

@@ -6,7 +6,7 @@ import {
   workspaceFilterKeys,
   workspacePath,
 } from "@personal-os/domain";
-import { useRendererLocation, useRendererNavigate } from "@personal-os/web/expo-host";
+import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { useCallback, useEffect, useRef } from "react";
 import { View } from "react-native";
 import { TaskSearchProvider, useTaskResources } from "./data";

@@ -66,6 +66,7 @@ export const materialSourceReferenceSchema = z.object({
   provider: z.enum([
     "google",
     "icloud",
+    "imap",
     "local",
     "paypal",
     "plaid",

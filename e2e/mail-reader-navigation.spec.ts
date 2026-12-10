@@ -12,17 +12,19 @@ for (const sizing of ["root font", "independent header"] as const) {
     await page.getByRole("button", { name: "Log in" }).click();
     await expect(page.getByRole("heading", { name: "up next" })).toBeVisible();
     await page.goto(renderer !== "vite" ? "/mail?layout=desktop" : "/mail");
-    // Controlled browser sizing exercises actual stylesheet snapping, not mocked geometry.
+    await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
+    const reader = page.getByRole("region", { name: "Message reader", exact: true });
+    const messages = reader.locator(".mail-reader__message");
+    await expect(messages).toHaveCount(2);
+    // Controlled browser sizing exercises actual stylesheet snapping, not mocked geometry. It is
+    // injected once the reader has rendered so it follows any stylesheet the lazily loaded web host
+    // appends, as a later rule of equal specificity would otherwise win.
     await page.addStyleTag({
       content:
         sizing === "root font"
           ? ":root { font-size: 24px; }"
           : ".mail-reader__history-nav { height: 96px; }",
     });
-    await page.locator(".mail-thread-row").filter({ hasText: "Board packet for Friday" }).click();
-    const reader = page.getByRole("region", { name: "Message reader", exact: true });
-    const messages = reader.locator(".mail-reader__message");
-    await expect(messages).toHaveCount(2);
     await expect
       .poll(() =>
         reader

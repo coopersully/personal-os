@@ -17,6 +17,7 @@ import { SearchableChoice } from "../tasks/searchable-choice";
 import { Action, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { AccountAvatar } from "./account-avatar";
 import { useSettingsAction, useSettingsRefresh, useSettingsResource } from "./data";
+import { ImapConnectForm } from "./imap-connect-form";
 import { ProviderMark } from "./provider-mark";
 import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
 export async function openAuthorization(url: string) {
@@ -46,6 +47,8 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const folders = useSettingsResource("x-folders", (api) => api.listXBookmarkFolders(), !!x.data);
   const [googleSetup, setGoogleSetup] = useState(false);
   const [icloud, setIcloud] = useState(false);
+  /** The address to prefill, or null while the mailbox sheet is closed. */
+  const [imap, setImap] = useState<string | null>(null);
   const [reconnectIcloud, setReconnectIcloud] = useState<CalendarAccount | null>(null);
   const [mail, setMail] = useState(true);
   const [calendar, setCalendar] = useState(true);
@@ -266,6 +269,14 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     }}
                   />
                 )}
+                {account.provider === "imap" && (
+                  <SettingsActionRow
+                    label="Update mailbox password"
+                    icon="profile"
+                    disabled={action.pending}
+                    onPress={() => setImap(account.email ?? "")}
+                  />
+                )}
               </Section>
               <Section>
                 <SettingsActionRow
@@ -307,6 +318,12 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                 setReconnectIcloud(null);
                 setIcloud(true);
               }}
+            />
+            <SettingsActionRow
+              leading={<Icon name="mail" size={24} color={t.ink} />}
+              label="Connect other mailbox"
+              disabled={action.pending}
+              onPress={() => setImap("")}
             />
           </Section>
           <Section title="X bookmarks">
@@ -465,6 +482,16 @@ function Connections({ detailId }: { detailId?: string } = {}) {
           onClose={() => setIcloud(false)}
           onConnected={() => {
             setIcloud(false);
+            void accounts.refetch();
+          }}
+        />
+      )}
+      {imap !== null && (
+        <ImapConnectForm
+          initialEmail={imap}
+          onClose={() => setImap(null)}
+          onConnected={() => {
+            setImap(null);
             void accounts.refetch();
           }}
         />

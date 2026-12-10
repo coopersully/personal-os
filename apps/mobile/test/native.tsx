@@ -107,7 +107,11 @@ export function TextInput({
   onSubmitEditing,
   editable,
   secureTextEntry,
+  accessibilityHint,
+  ref,
 }: {
+  accessibilityHint?: string;
+  ref?: Ref<HTMLInputElement>;
   value?: string;
   onChangeText?: (value: string) => void;
   accessibilityLabel?: string;
@@ -120,7 +124,9 @@ export function TextInput({
 }) {
   return (
     <input
+      ref={ref}
       aria-label={accessibilityLabel}
+      aria-description={accessibilityHint}
       placeholder={placeholder}
       value={value ?? ""}
       type={secureTextEntry ? "password" : "text"}

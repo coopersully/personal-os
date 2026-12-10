@@ -323,25 +323,28 @@ describe.sequential("Personal OS API", () => {
   });
 
   it("composes Today setup with the same glance the morning briefing reads", async () => {
-    const registration = await request("/v1/auth/register", {
-      auth: "none",
-      body: {
+    // Its own app, so this registration does not spend the shared app's sign-up rate limit.
+    const setupApp = createApp({ config: appConfig, db: database.db });
+    const registration = await setupApp.request("/v1/auth/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
         displayName: "Today setup owner",
         email: "today-setup-owner@example.test",
         password: "LocalTestOnly123!",
         planningTimezone: "America/New_York",
-      },
+      }),
     });
     expect(registration.status).toBe(201);
     const owner = await payload(registration);
     const read = async () => {
-      const response = await app.request("/v1/today/setup", {
+      const response = await setupApp.request("/v1/today/setup", {
         headers: { authorization: `Session ${owner.sessionToken}` },
       });
       expect(response.status).toBe(200);
       return payload(response);
     };
-    expect((await app.request("/v1/today/setup")).status).toBe(401);
+    expect((await setupApp.request("/v1/today/setup")).status).toBe(401);
     // A brand-new account: only the nohmi calendar and an empty Tasks, so not set up yet.
     expect(await read()).toEqual({
       agentOrderAskedAt: null,

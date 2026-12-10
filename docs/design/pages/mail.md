@@ -233,7 +233,7 @@ clients that do not ask for rules see the provider inbox unchanged.
   setting. Only when it can't wait holds back "You have new mail"; Once a day also holds back agent
   replies and keeps only the inbox summary; As it happens holds nothing back. iOS applies this on
   the device, and Finance notifications are never held back. A widget's own account choice wins
-  over the Focus.
+  over the Focus. The account choice follows the Focus even while nohmi isn't running.
 - **Shortcuts actions.** Get mail that needs me, Check mail now and Snooze thread are plain
   actions for people's own shortcuts. They have no Siri phrase of their own. Check mail now reads
   nohmi's latest Mail state and refreshes the widgets; it does not make the mail provider sync.

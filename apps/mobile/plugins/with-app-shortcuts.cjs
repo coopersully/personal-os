@@ -1,5 +1,7 @@
 // Builds native/app-shortcuts into the app target. App Shortcuts (Mail's two Siri phrases) must be
-// registered by the app itself; the widget extension cannot declare them.
+// registered by the app itself; the widget extension cannot declare them. The Focus filter builds
+// here for when the app is running and also into the App Intents extension (targets/intents),
+// where iOS runs it while the app isn't.
 const path = require("node:path");
 const { IOSConfig, withXcodeProject } = require("expo/config-plugins");
 

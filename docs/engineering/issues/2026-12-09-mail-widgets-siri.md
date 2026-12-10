@@ -49,10 +49,18 @@ Cooper on December 7.
 
 - **Delivers:** an iPhone Mail Focus filter for accounts and how often Mail may interrupt, applied on
   the device through a `filter-criteria` value on every push; plain Shortcuts actions Get mail that
-  needs me, Check mail now and Snooze thread, with no new Siri phrase.
+  needs me, Check mail now and Snooze thread, with no new Siri phrase. The Focus filter also
+  builds into an App Intents extension (`apps/mobile/targets/intents`, bundle
+  `app.personal-os.mobile.intents`), because iOS runs a Focus filter in the extension when nohmi
+  isn't running; without it the widgets kept the previous Focus's accounts. Get mail that needs me
+  refuses an older copy instead of returning it as current, lists up to six conversations and says
+  how many need a reply in all.
 - **Verified:** API tests for the criteria on Mail and Finance pushes; type check; iPhone simulator
   build whose metadata lists the Focus filter and the three actions with two Siri phrases.
 - **Not verified:** no Focus turned on, no filtered push received, actions not run in Shortcuts.
+- **Apple developer portal (not yet done):** a device or TestFlight build needs an App ID for
+  `app.personal-os.mobile.intents` (team 7J7HDVDCKQ) with App Groups (`group.app.personal-os.mobile`)
+  and the shared Keychain group, and a provisioning profile for it, like the widgets extension's.
 
 ## Follow-ups not built
 

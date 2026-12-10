@@ -161,16 +161,28 @@ enum MailReplyDrafts {
 // Plain Shortcuts actions. They have no Siri phrase of their own, so Mail still registers only the
 // two phrases below; people add these to their own shortcuts.
 
-/// Returns the people who need a reply, longest waiting first, for use in a shortcut.
+/// Returns the people who need a reply, longest waiting first, for use in a shortcut. Only Mail's
+/// latest state is used: when only an earlier copy can be read the action fails rather than
+/// return an old, possibly empty, list as current.
 struct GetMailThatNeedsMeIntent: AppIntent {
   static var title: LocalizedStringResource = "Get mail that needs me"
   static var description = IntentDescription(
-    "Get the conversations that need your reply, longest waiting first.")
+    "Get up to six conversations that need your reply, longest waiting first. The result also says how many need a reply in all.")
   static var openAppWhenRun = false
 
-  func perform() async throws -> some IntentResult & ReturnsValue<[MailReplyEntity]> {
-    let result = try await MailGlanceLoader.load(accountIds: [])
-    return .result(value: result.glance.needsReply.map(MailReplyEntity.init))
+  func perform() async throws -> some IntentResult & ReturnsValue<[MailReplyEntity]> & ProvidesDialog {
+    let answer: MailNeedsMeList.Answer
+    do {
+      let result = try await MailGlanceLoader.load(accountIds: [])
+      answer = try MailNeedsMeList.answer(result.glance, stale: result.stale)
+    } catch let refusal as MailNeedsMeList.Refusal {
+      throw NativeError.message(refusal.message)
+    } catch {
+      throw NativeError.message(MailGlanceSpokenFailure.text(error))
+    }
+    return .result(
+      value: answer.listed.map(MailReplyEntity.init),
+      dialog: "\(MailNeedsMeList.dialog(answer))")
   }
 }
 

@@ -604,6 +604,32 @@ describe.sequential("mail service", () => {
     });
   });
 
+  it("lists only one conversation's drafts when asked by thread", async () => {
+    const onThread = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "",
+      cc: [],
+      subject: "Re: Project update",
+      threadId,
+      to: [],
+    });
+    const elsewhere = await service.createDraft(userId, {
+      accountId: enabledAccountId,
+      body: "",
+      cc: [],
+      subject: "",
+      to: [],
+    });
+    const listed = await service.listDrafts(userId, { threadId });
+    expect(listed.map((draft) => draft.id)).toContain(onThread.id);
+    expect(listed.every((draft) => draft.threadId === threadId)).toBe(true);
+    expect((await service.listDrafts(userId)).map((draft) => draft.id)).toEqual(
+      expect.arrayContaining([onThread.id, elsewhere.id]),
+    );
+    await service.deleteDraft(userId, onThread.id);
+    await service.deleteDraft(userId, elsewhere.id);
+  });
+
   it("sends one exact saved draft revision and rejects stale or duplicate confirmation", async () => {
     gateway.send.mockClear();
     const created = await service.createDraft(userId, {

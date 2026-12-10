@@ -41,6 +41,7 @@ import {
   replyAllStart,
   replyStart,
 } from "./draft-logic";
+import { useUnconfirmedSendsRestored } from "./drafts";
 import { actionsKey, senderName } from "./logic";
 import { MailMessageBody } from "./message-body";
 import { SenderAvatar } from "./sender-avatar";
@@ -129,6 +130,21 @@ function ConversationReader({
   const replyRequested = !!replying?.open;
   // A saved draft to review opens as itself rather than as a new reply.
   const replyDraft = replying?.draft;
+  // Like the Drafts list, a saved draft opens only once the device's record of unsettled sends is
+  // back, so one with an unconfirmed send still shows its delivery warning after a restart.
+  const marks = useUnconfirmedSendsRestored();
+  const marksFailed = !!replyRequested && !!replyDraft && marks.state === "failed";
+  const retryMarks = useRef(marks.retry);
+  retryMarks.current = marks.retry;
+  useEffect(() => {
+    if (!marksFailed) return;
+    const retry = () =>
+      void retryMailRead(async () => ({ isError: !(await retryMarks.current()) }));
+    toast.error("Couldn’t load mail.", {
+      id: "mail-read-retry",
+      action: { label: "Retry", onClick: retry },
+    });
+  }, [marksFailed]);
   useEffect(() => {
     if (!replyRequested) {
       replyOpened.current = false;
@@ -140,11 +156,14 @@ function ConversationReader({
       }
       return;
     }
-    if (replyOpened.current || !compose || !loaded?.length || !own) return;
+    if (replyOpened.current || !compose) return;
+    // A saved draft is complete in itself; only a new reply needs the conversation and the
+    // person's own address.
+    if (replyDraft ? marks.state !== "ready" : !loaded?.length || !own) return;
     replyOpened.current = true;
     addressReply.current = true;
-    setComposing(replyDraft ? draftStart(replyDraft) : replyStart(thread, loaded, own));
-  }, [replyRequested, replyDraft, compose, loaded, own, thread]);
+    setComposing(replyDraft ? draftStart(replyDraft) : replyStart(thread, loaded ?? [], own ?? ""));
+  }, [replyRequested, replyDraft, compose, loaded, own, thread, marks.state]);
   const closeComposer = () => {
     addressReply.current = false;
     setComposing(null);

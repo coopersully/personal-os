@@ -37,6 +37,11 @@ export const mailGlanceNeedsReplySchema = z.object({
   threadId: idSchema,
   accountId: idSchema,
   from: personSchema,
+  /**
+   * The latest message's Reply-To, where a reply goes instead of `from` (as the app's composer
+   * does). Null when the message named none.
+   */
+  replyTo: personSchema.nullable().optional(),
   subject: z.string(),
   /** When the other person's latest message arrived. */
   waitingSince: isoDateTimeSchema,

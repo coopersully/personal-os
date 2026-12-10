@@ -41,6 +41,15 @@ final class MailGlanceTests: XCTestCase {
     XCTAssertEqual(decoded.needsReply.first?.from.display, "jo@x.test")
     XCTAssertEqual(decoded.accounts.first?.label, "Home")
     XCTAssertTrue(decoded.needsReply.first?.draftReady == true)
+    // A glance from before Reply-To was sent still decodes, with no Reply-To.
+    XCTAssertNil(decoded.needsReply.first?.replyTo)
+    let withReplyTo = try MailGlance.decode(
+      Data(
+        body.replacingOccurrences(
+          of: #""subject":"Hi""#,
+          with: #""replyTo":{"name":"Team","address":"team@x.test"},"subject":"Hi""#
+        ).utf8))
+    XCTAssertEqual(withReplyTo.needsReply.first?.replyTo?.address, "team@x.test")
     let bare = try JSONEncoder().encode(decoded)
     XCTAssertEqual(try MailGlance.decode(bare), decoded)
     var future = decoded

@@ -351,6 +351,10 @@ const mailDraftFields = {
  * request created instead of a second draft; reuse for different content is a
  * conflict. Clients without it keep the previous create-per-request behavior.
  */
+/** `GET /v1/mail/drafts` filters. `threadId` lists only the drafts on that conversation. */
+export const mailDraftListQuerySchema = z.object({ threadId: idSchema.optional() });
+export type MailDraftListQuery = z.infer<typeof mailDraftListQuerySchema>;
+
 export const createMailDraftInputSchema = z.object(mailDraftFields).extend({
   clientRequestId: idSchema.optional(),
 });

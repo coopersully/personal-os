@@ -17,6 +17,8 @@ struct MailGlanceNeedsReply: Codable, Equatable, Identifiable {
   var threadId: String
   var accountId: String
   var from: MailGlancePerson
+  /// Where a reply goes when the latest message named a Reply-To; nil otherwise.
+  var replyTo: MailGlancePerson? = nil
   var subject: String
   var waitingSince: String
   var reason: String?

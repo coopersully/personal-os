@@ -30,6 +30,8 @@ struct MailReplyEntity: AppEntity {
   var accountId: String
   var name: String?
   var address: String
+  /// Where the reply goes: the latest message's Reply-To, else the sender.
+  var recipient: MailGlancePerson
   var subject: String
   var display: String { MailGlancePerson(name: name, address: address).display }
   var displayRepresentation: DisplayRepresentation {
@@ -43,7 +45,7 @@ struct MailReplyQuery: EntityStringQuery {
     return result.glance.needsReply.map {
       MailReplyEntity(
         id: $0.threadId, accountId: $0.accountId, name: $0.from.name, address: $0.from.address,
-        subject: $0.subject)
+        recipient: $0.replyTo ?? $0.from, subject: $0.subject)
     }
   }
   func entities(for identifiers: [String]) async throws -> [MailReplyEntity] {
@@ -88,8 +90,11 @@ enum MailReplyDrafts {
   /// The ID of an unsent nohmi draft on the conversation, creating an empty one if needed.
   static func saved(for person: MailReplyEntity) async throws -> String {
     struct Drafts: Decodable { var drafts: [Draft] }
+    // Only this conversation's drafts, so the widget transport's size limit is never at stake.
     let existing = try JSONDecoder().decode(
-      Drafts.self, from: await MailGlanceLoader.authorized(path: "/v1/mail/drafts"))
+      Drafts.self,
+      from: await MailGlanceLoader.authorized(
+        path: "/v1/mail/drafts", query: [URLQueryItem(name: "threadId", value: person.id)]))
     if let draft = existing.drafts.first(where: {
       $0.threadId == person.id && $0.sentAt == nil && $0.sendStatus == "draft"
     }) {
@@ -124,11 +129,13 @@ enum MailReplyDrafts {
     }
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
-    let name = person.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = person.recipient.name?.trimmingCharacters(in: .whitespacesAndNewlines)
     return try encoder.encode(
       Body(
         accountId: person.accountId, threadId: person.id,
-        to: [Recipient(address: person.address, name: name?.isEmpty == false ? name : nil)],
+        to: [
+          Recipient(address: person.recipient.address, name: name?.isEmpty == false ? name : nil)
+        ],
         subject: replySubject(person.subject)))
   }
 

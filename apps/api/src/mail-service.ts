@@ -1587,9 +1587,17 @@ export function createMailService({
 
     async listDrafts(userId: string, query: MailDraftListQuery = {}): Promise<MailDraft[]> {
       const listedAt = now();
+      // A decision owns at most one draft (draft_id is unique), so the join adds no rows.
       const drafts = await db
-        .select()
+        .select({ decision: managedMailDecisions.threadId, draft: mailDrafts })
         .from(mailDrafts)
+        .leftJoin(
+          managedMailDecisions,
+          and(
+            eq(managedMailDecisions.draftId, mailDrafts.id),
+            eq(managedMailDecisions.userId, userId),
+          ),
+        )
         .where(
           and(
             eq(mailDrafts.userId, userId),
@@ -1597,7 +1605,10 @@ export function createMailService({
           ),
         )
         .orderBy(desc(mailDrafts.updatedAt));
-      return drafts.map((draft) => serializeMailDraft(draft, listedAt));
+      return drafts.map(({ decision, draft }) => ({
+        ...serializeMailDraft(draft, listedAt),
+        ...(decision ? { managedDecision: true as const } : {}),
+      }));
     },
 
     async deleteDraft(userId: string, id: string): Promise<void> {

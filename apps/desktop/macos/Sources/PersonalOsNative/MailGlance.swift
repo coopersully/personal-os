@@ -241,6 +241,29 @@ enum MailWidgetIdentity {
 /// session refusing (signed out, locked, not set up) ends the request; any other failure opens
 /// the conversation alone and says why.
 enum MailReplyDraftPlan {
+  /// A draft from the drafts list, as Siri needs it.
+  struct Draft: Decodable, Equatable {
+    var id: String
+    var threadId: String?
+    var sentAt: String?
+    var sendStatus: String
+    /// True when a managed Mail decision owns the draft; only that decision can edit it.
+    var managedDecision: Bool?
+
+    init(
+      id: String, threadId: String?, sentAt: String? = nil, sendStatus: String = "draft",
+      managedDecision: Bool? = nil
+    ) {
+      (self.id, self.threadId, self.sentAt, self.sendStatus, self.managedDecision) =
+        (id, threadId, sentAt, sendStatus, managedDecision)
+    }
+    /// Unsent and still a draft on this conversation.
+    func isUnsent(on threadId: String) -> Bool {
+      self.threadId == threadId && sentAt == nil && sendStatus == "draft"
+    }
+    var ownedByDecision: Bool { managedDecision == true }
+  }
+
   enum Outcome: Equatable {
     /// An unsent draft already on the conversation.
     case existing(String)
@@ -250,11 +273,13 @@ enum MailReplyDraftPlan {
     case lookupFailed
     /// No draft was found, and saving a new one failed.
     case saveFailed
+    /// The conversation's only unsent reply belongs to a Mail decision, so nothing was saved.
+    case decisionOwned
 
     var draftId: String? {
       switch self {
       case .existing(let id), .created(let id): return id
-      case .lookupFailed, .saveFailed: return nil
+      case .lookupFailed, .saveFailed, .decisionOwned: return nil
       }
     }
     /// What Siri says when it opens the conversation without a draft.
@@ -264,6 +289,8 @@ enum MailReplyDraftPlan {
       case .lookupFailed:
         return "I opened the conversation, but couldn't check for an existing draft, so I didn't save a new one."
       case .saveFailed: return "I opened the conversation, but couldn't save a draft."
+      case .decisionOwned:
+        return "A reply to this is waiting in a Mail decision, so I opened the conversation and didn't save a draft."
       }
     }
   }
@@ -271,19 +298,22 @@ enum MailReplyDraftPlan {
   /// Whether a failure is the session's refusal, which the person must resolve in nohmi.
   static func stops(_ error: Error) -> Bool { error is MailGlanceLoadFailure }
 
+  /// `drafts` lists the conversation's drafts. An ordinary unsent one is reused; one a Mail
+  /// decision owns is never opened in the ordinary composer and never gets a draft beside it.
   static func draft(
-    existing: () async throws -> String?, create: () async throws -> String
+    on threadId: String, drafts: () async throws -> [Draft], create: () async throws -> String
   ) async throws -> Outcome {
-    let found: String?
+    let unsent: [Draft]
     do {
-      found = try await existing()
+      unsent = try await drafts().filter { $0.isUnsent(on: threadId) }
     } catch let error where stops(error) {
       throw error
     } catch {
       // Too large, offline or malformed: a draft may exist, so none is saved.
       return .lookupFailed
     }
-    if let found { return .existing(found) }
+    if let ordinary = unsent.first(where: { !$0.ownedByDecision }) { return .existing(ordinary.id) }
+    if !unsent.isEmpty { return .decisionOwned }
     do {
       return .created(try await create())
     } catch let error where stops(error) {

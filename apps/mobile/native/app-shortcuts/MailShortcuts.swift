@@ -76,7 +76,7 @@ struct DraftReplyIntent: AppIntent {
     let outcome: MailReplyDraftPlan.Outcome
     do {
       outcome = try await MailReplyDraftPlan.draft(
-        existing: { try await MailReplyDrafts.unsent(for: person) },
+        on: person.id, drafts: { try await MailReplyDrafts.list(for: person) },
         create: { try await MailReplyDrafts.create(for: person) })
     } catch {
       throw MailGlanceLoader.explained(error)
@@ -88,25 +88,17 @@ struct DraftReplyIntent: AppIntent {
 }
 
 enum MailReplyDrafts {
-  private struct Draft: Decodable {
-    var id: String
-    var threadId: String?
-    var sentAt: String?
-    var sendStatus: String
-  }
+  typealias Draft = MailReplyDraftPlan.Draft
 
-  /// The ID of an unsent nohmi draft on the conversation, if one exists. Only this
-  /// conversation's drafts are read; a response over the transport limit throws, and the plan
-  /// then opens the conversation without saving another draft.
-  static func unsent(for person: MailReplyEntity) async throws -> String? {
+  /// The conversation's drafts. Only this conversation's are read; a response over the
+  /// transport limit throws, and the plan then opens the conversation without saving a draft.
+  static func list(for person: MailReplyEntity) async throws -> [Draft] {
     struct Drafts: Decodable { var drafts: [Draft] }
-    let existing = try JSONDecoder().decode(
+    return try JSONDecoder().decode(
       Drafts.self,
       from: await MailGlanceLoader.authorized(
-        path: "/v1/mail/drafts", query: [URLQueryItem(name: "threadId", value: person.id)]))
-    return existing.drafts.first(where: {
-      $0.threadId == person.id && $0.sentAt == nil && $0.sendStatus == "draft"
-    })?.id
+        path: "/v1/mail/drafts", query: [URLQueryItem(name: "threadId", value: person.id)])
+    ).drafts
   }
 
   /// Saves an empty draft reply on the conversation and returns its ID.

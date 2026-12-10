@@ -188,7 +188,8 @@ export function FloatingMailComposer({
     if (!skipSave && dirty && accountId && !sendUncertain) {
       setSaveState("saving");
       try {
-        await persist();
+        // Edits typed while closing are saved too; if they keep coming, the composer stays.
+        if (!(await saveUntilSettled())) return;
       } catch (caught) {
         setOperationFeedback(
           classifyMutationError(caught, { action: "save the draft", form: true }),
@@ -268,11 +269,17 @@ export function FloatingMailComposer({
       return;
     }
     setSaveState("saving");
+    let settled: boolean;
     try {
-      await persist();
+      settled = await saveUntilSettled();
     } catch {
       setSaveState("idle");
       toast.error("Couldn’t save the open draft, so it’s still open. Save it, then try again.");
+      return;
+    }
+    // Typing kept changing the message while it saved; it stays open rather than lose those edits.
+    if (!settled) {
+      toast.error("You’re still editing the open draft, so it’s still open. Try again.");
       return;
     }
     openComposer(nextIntent);
@@ -354,6 +361,24 @@ export function FloatingMailComposer({
     );
     return operation;
   }, [client, snapshot]);
+
+  // The latest render's save, so a save started after typing sends what was typed.
+  const latestPersist = useRef(persist);
+  latestPersist.current = persist;
+  /**
+   * Saves until what is saved is what is on screen: edits typed while a save runs are saved too.
+   * False when the message kept changing, so the caller keeps the composer open.
+   */
+  const saveUntilSettled = async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const version = editVersionRef.current;
+      await latestPersist.current();
+      // Let edits typed during the save render, so the next save sees them.
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      if (editVersionRef.current === version) return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
     if (!open || !dirty || !accountId || sendUncertain || createUncertain) return;

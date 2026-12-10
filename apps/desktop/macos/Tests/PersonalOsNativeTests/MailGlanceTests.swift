@@ -67,10 +67,24 @@ final class MailGlanceTests: XCTestCase {
     }
   }
 
+  private typealias Draft = MailReplyDraftPlan.Draft
+  private let thread = "thread-1"
+  private func plan(
+    _ drafts: @escaping () async throws -> [Draft], create: @escaping () async throws -> String
+  ) async throws -> MailReplyDraftPlan.Outcome {
+    try await MailReplyDraftPlan.draft(on: thread, drafts: drafts, create: create)
+  }
+
   func testSiriDraftReusesAnUnsentDraftWithoutSavingAnother() async throws {
     let calls = Calls()
-    let outcome = try await MailReplyDraftPlan.draft(
-      existing: { "draft-1" }, create: { "new-\(await calls.create())" })
+    let outcome = try await plan(
+      {
+        [
+          Draft(id: "sent", threadId: self.thread, sentAt: "2026-12-09T10:00:00Z", sendStatus: "sent"),
+          Draft(id: "elsewhere", threadId: "thread-2"),
+          Draft(id: "draft-1", threadId: self.thread),
+        ]
+      }, create: { "new-\(await calls.create())" })
     XCTAssertEqual(outcome, .existing("draft-1"))
     XCTAssertEqual(outcome.draftId, "draft-1")
     XCTAssertNil(outcome.spoken)
@@ -80,18 +94,56 @@ final class MailGlanceTests: XCTestCase {
 
   func testSiriDraftIsSavedOnlyWhenTheLookupFoundNone() async throws {
     let calls = Calls()
-    let outcome = try await MailReplyDraftPlan.draft(
-      existing: { nil }, create: { "new-\(await calls.create())" })
+    let outcome = try await plan({ [] }, create: { "new-\(await calls.create())" })
     XCTAssertEqual(outcome, .created("new-1"))
     XCTAssertEqual(outcome.draftId, "new-1")
+  }
+
+  func testSiriLeavesADecisionOwnedReplyToItsDecision() async throws {
+    let calls = Calls()
+    let outcome = try await plan(
+      { [Draft(id: "owned", threadId: self.thread, managedDecision: true)] },
+      create: { "new-\(await calls.create())" })
+    XCTAssertEqual(outcome, .decisionOwned)
+    XCTAssertNil(outcome.draftId, "The conversation opens alone")
+    XCTAssertEqual(
+      outcome.spoken,
+      "A reply to this is waiting in a Mail decision, so I opened the conversation and didn't save a draft."
+    )
+    let created = await calls.created
+    XCTAssertEqual(created, 0, "No draft is saved beside the decision's reply")
+  }
+
+  func testSiriReusesAnOrdinaryDraftBesideADecisionOwnedOne() async throws {
+    let calls = Calls()
+    let outcome = try await plan(
+      {
+        [
+          Draft(id: "owned", threadId: self.thread, managedDecision: true),
+          Draft(id: "mine", threadId: self.thread, managedDecision: false),
+        ]
+      }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(outcome, .existing("mine"))
+    let created = await calls.created
+    XCTAssertEqual(created, 0)
+  }
+
+  func testSiriDraftDecodesTheDecisionFlagOnlyWhenPresent() throws {
+    let drafts = try JSONDecoder().decode(
+      [Draft].self,
+      from: Data(
+        #"""
+        [{"id":"a","threadId":"t","sentAt":null,"sendStatus":"draft","managedDecision":true,"body":"x"},
+         {"id":"b","threadId":"t","sentAt":null,"sendStatus":"draft"}]
+        """#.utf8))
+    XCTAssertEqual(drafts.map(\.ownedByDecision), [true, false])
   }
 
   func testSiriSavesNothingWhenItCannotCheckForADraft() async throws {
     // Too large for the transport, offline or malformed: a draft may exist, so none is saved.
     for failure: Error in [Oversize(), Offline()] {
       let calls = Calls()
-      let outcome = try await MailReplyDraftPlan.draft(
-        existing: { throw failure }, create: { "new-\(await calls.create())" })
+      let outcome = try await plan({ throw failure }, create: { "new-\(await calls.create())" })
       XCTAssertEqual(outcome, .lookupFailed)
       XCTAssertNil(outcome.draftId, "The conversation opens alone")
       XCTAssertEqual(
@@ -104,7 +156,7 @@ final class MailGlanceTests: XCTestCase {
   }
 
   func testSiriOpensTheConversationAloneWhenTheDraftCannotBeSaved() async throws {
-    let outcome = try await MailReplyDraftPlan.draft(existing: { nil }, create: { throw Offline() })
+    let outcome = try await plan({ [] }, create: { throw Offline() })
     XCTAssertEqual(outcome, .saveFailed)
     XCTAssertNil(outcome.draftId)
     XCTAssertEqual(outcome.spoken, "I opened the conversation, but couldn't save a draft.")
@@ -114,8 +166,7 @@ final class MailGlanceTests: XCTestCase {
     for failure in [MailGlanceLoadFailure.signedOut, .locked, .unavailable("Set up")] {
       let calls = Calls()
       do {
-        _ = try await MailReplyDraftPlan.draft(
-          existing: { throw failure }, create: { "new-\(await calls.create())" })
+        _ = try await plan({ throw failure }, create: { "new-\(await calls.create())" })
         XCTFail("A refused session must end the request")
       } catch {
         XCTAssertTrue(MailReplyDraftPlan.stops(error))
@@ -124,7 +175,7 @@ final class MailGlanceTests: XCTestCase {
       XCTAssertEqual(created, 0, "Nothing is saved for a refused session")
       // Signed out while saving, after a lookup that found no draft.
       do {
-        _ = try await MailReplyDraftPlan.draft(existing: { nil }, create: { throw failure })
+        _ = try await plan({ [] }, create: { throw failure })
         XCTFail("A refused session must end the request")
       } catch {
         XCTAssertTrue(MailReplyDraftPlan.stops(error))

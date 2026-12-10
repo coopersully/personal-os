@@ -178,7 +178,8 @@ the inbox's new-sender question with No and Yes, offers Undo, and deletes nothin
 widget lists people the person is waiting to hear from; tapping one opens that conversation with a
 reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
 on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
-existing draft it opens the conversation without saving one and says so. Siri never sends mail. The app registers only Mail's
+existing draft, or the only one belongs to a Mail decision, it opens the conversation without
+saving one and says so. Siri never sends mail. The app registers only Mail's
 two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for Spotlight or Siri,
 and there is no "watch this thread" Live Activity for now.
 

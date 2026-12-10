@@ -60,6 +60,9 @@ Cooper on December 7.
 - A per-notification "can't wait" signal, so "Only when it can't wait" can do more than hold back
   new-mail pings.
 - A Mac menu bar item for Mail.
+- The ordinary iPhone and web composers still open a decision-owned draft from the Drafts list and
+  then hit the 409 "Edit this reply from its Mail decision." on save; the drafts list's new
+  `managedDecision` flag (#514, used by Siri) could route them to the decision instead.
 - Control Center controls.
 - A real-device check of every widget, Siri phrase, Focus filter and action on Cooper's iPhone.
 - The Mac Mail widget loader (on main through #498) reads the snapshot's server and account, then

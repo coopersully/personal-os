@@ -179,8 +179,14 @@ widget lists people the person is waiting to hear from; tapping one opens that c
 reply started. Siri answers "What needs me?" out loud, and "Draft a reply to…" saves a nohmi draft
 on the conversation (reusing an unsent one) and opens it for review; when it cannot check for an
 existing draft, or the only one belongs to a Mail decision, it opens the conversation without
-saving one and says so. Siri never sends mail. The app registers only Mail's
-two phrases, "What needs me?" and "Draft a reply to…". Mail is not indexed for Spotlight or Siri,
+saving one and says so. Siri never sends mail. The app registers only Mail's two phrases, "What
+needs me?" and "Draft a reply to…". On iPhone a Mail Focus filter narrows which accounts widgets
+and Siri show and applies one of the interrupt answers on the device while that Focus is on;
+Finance is never held back. Shortcuts gets three plain actions with no phrase of their own: Get
+mail that needs me, Check mail now and Snooze thread. Get mail that needs me returns up to six
+conversations with the total and whether some weren't listed, and fails rather than answer from
+an older copy. Mail is not
+indexed for Spotlight or Siri,
 and there is no "watch this thread" Live Activity for now.
 
 ### What needs you

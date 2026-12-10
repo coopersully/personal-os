@@ -116,7 +116,7 @@ person's own flexible categories, settable only through the existing settings up
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
 
-## 2026-12-06 — Calendar today answer and free time (draft candidate)
+## 2026-12-06 — Calendar today answer and free time (merged December 10)
 
 NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in
 the browser) one tap away (`/calendar?view=next`). It shows the next commitment with its start
@@ -132,13 +132,17 @@ Month as its preferred view, and an address that names a date, still open that g
   the person owns. Read-only calendars are treated as someone else's and do not reduce it; the
   stored provider access role is the only ownership signal. All-day events leave the day free
   unless they are time off; free and cancelled events never count.
-- Repeating iCloud and nohmi series are expanded in the event's own timezone (with excluded
-  dates); a Google series is already synced as one record per occurrence. A rule nohmi cannot
-  expand is counted and reported instead of guessed. The iPhone conflict check from Nov 16 still
-  compares one-off events only.
-- Known gap: creating a nohmi (local) event ignores a repeat rule; a rule set by update is kept.
-- Focused API, integration, MCP and Expo tests cover it. It is a draft PR, not a release.
-
+- Repeating nohmi series are expanded in the event's own timezone (with excluded dates); a Google
+  series is already synced as one record per occurrence. A repeating iCloud series is reported as
+  not counted: the iCloud sync stores only its rule, not its deleted (EXDATE) or moved
+  (RECURRENCE-ID) occurrences. A rule nohmi cannot expand is also counted and reported instead of
+  guessed. The iPhone conflict check from Nov 16 still compares one-off events only.
+- An invitation the calendar's own account declined holds no time and is left out of the answer.
+- Completing or changing a task rereads the answer, so a finished must-do leaves the Next view.
+- Known gaps: creating a nohmi (local) event ignores a repeat rule (a rule set by update is kept),
+  and repeating iCloud series wait on the sync keeping their exceptions.
+- Focused API, integration, MCP and Expo tests cover it. Not yet run against a real Google or
+  iCloud calendar.
 
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 

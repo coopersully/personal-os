@@ -218,9 +218,13 @@ struct SnoozeThreadIntent: AppIntent {
     guard until > Date() else {
       throw NativeError.message("Choose a time in the future.")
     }
-    _ = try await MailGlanceLoader.authorized(
-      path: "/v1/mail/threads/\(conversation.id)/snooze", method: "POST",
-      body: try mailSnoozeBody(until: until))
+    do {
+      _ = try await MailGlanceLoader.authorized(
+        path: "/v1/mail/threads/\(conversation.id)/snooze", method: "POST",
+        body: try mailSnoozeBody(until: until))
+    } catch {
+      throw MailGlanceLoader.explained(error)
+    }
     WidgetCenter.shared.reloadAllTimelines()
     let when = until.formatted(date: .abbreviated, time: .shortened)
     return .result(dialog: "Snoozed \(conversation.display) until \(when).")

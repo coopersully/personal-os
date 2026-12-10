@@ -174,7 +174,18 @@ enum MailGlanceLoader {
     ).run(address: address, decision: decision, rendered: rendered)
   }
 
-  /// A request with the shared session, for the app's Siri intents.
+  /// A session refusal as the message Siri shows the person; any other error is unchanged.
+  static func explained(_ error: Error) -> Error {
+    switch error {
+    case Failure.signedOut: return NativeError.message("Open nohmi and sign in to continue")
+    case Failure.locked: return NativeError.message("Unlock your iPhone to continue")
+    case Failure.unavailable(let message): return NativeError.message(message)
+    default: return error
+    }
+  }
+
+  /// A request with the shared session, for the app's Siri intents. A refused session throws a
+  /// `Failure`; show it through `explained(_:)`.
   static func authorized(
     path: String, query: [URLQueryItem] = [], method: String = "GET", body: Data? = nil
   ) async throws -> Data {

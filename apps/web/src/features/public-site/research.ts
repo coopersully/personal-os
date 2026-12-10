@@ -50,7 +50,7 @@ export function headingId(text: string): string {
 
 function firstSentences(text: string, limit = 220): string {
   const sentences = (
-    text.match(/(?:[^.!?]|[.!?](?!["'”’)]*(?:\s|$)))+[.!?]+["'”’)]*(?=\s|$)|\S[^]*$/g) ?? [text]
+    text.match(/(?:[^.!?]|[.!?](?!["'”’)]*(?:\s|$)))+[.!?]+["'”’)]*(?=\s|$)|\S[\s\S]*$/g) ?? [text]
   ).map((sentence) => sentence.trim());
   let summary = "";
   for (const sentence of sentences) {

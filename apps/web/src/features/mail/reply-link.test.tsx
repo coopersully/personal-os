@@ -177,3 +177,47 @@ it("saves an open message before a reply link replaces it, and keeps it when sav
   expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ body: "Half-written note" }));
   expect(screen.getByLabelText("Message")).toHaveValue("");
 });
+
+it("keeps what was typed while the open message saved before a reply link replaced it", async () => {
+  const error = vi.spyOn(toast, "error");
+  vi.spyOn(api, "listMailDrafts").mockResolvedValue([]);
+  const saved = (input: Record<string, unknown>, id: string) =>
+    ({
+      ...input,
+      createdAt: thread.receivedAt,
+      id,
+      reconciliationState: "none",
+      sendClaimedAt: null,
+      sendStatus: "draft",
+      sentAt: null,
+      updatedAt: thread.receivedAt,
+    }) as never;
+  let release: () => void = () => {};
+  const create = vi.spyOn(api, "createMailDraft").mockImplementation(
+    (input) =>
+      new Promise((resolve) => {
+        release = () => resolve(saved(input, "55555555-5555-4555-8555-555555555555"));
+      }),
+  );
+  const update = vi
+    .spyOn(api, "updateMailDraft")
+    .mockImplementation(async (id, input) => saved(input, id));
+  mount(`/mail?thread=${thread.id}`);
+  fireEvent.click(await screen.findByRole("button", { name: "Compose a message" }));
+  fireEvent.change(await screen.findByLabelText("Message"), { target: { value: "First part" } });
+  act(() => navigate(`/mail?thread=${thread.id}&compose=reply`));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  // Typed while that save is still running.
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "First part, and more" },
+  });
+  await act(async () => release());
+  // The later text is saved before the reply replaces the message, so nothing typed is lost.
+  await waitFor(() => expect(screen.getByLabelText("To")).toHaveValue("leasing@landlord.example"));
+  expect(update).toHaveBeenLastCalledWith(
+    "55555555-5555-4555-8555-555555555555",
+    expect.objectContaining({ body: "First part, and more" }),
+  );
+  expect(error).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Couldn’t/)).toBeNull();
+});

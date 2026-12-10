@@ -385,6 +385,11 @@ export const mailDraftSchema = z.object(mailDraftFields).extend({
   sentAt: isoDateTimeSchema.nullable(),
   threadId: idSchema.nullable(),
   updatedAt: isoDateTimeSchema,
+  /**
+   * Present and true only in the drafts list, for a reply a managed Mail decision owns. It is
+   * edited from that decision; an ordinary composer's save is refused.
+   */
+  managedDecision: z.literal(true).optional(),
 });
 export type MailDraft = z.infer<typeof mailDraftSchema>;
 

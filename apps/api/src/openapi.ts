@@ -2136,7 +2136,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: {
               description:
-                "Owned Mail drafts and send state; threadId lists only that conversation's drafts",
+                "Owned Mail drafts and send state; threadId lists only that conversation's drafts. A draft a managed Mail decision owns carries managedDecision: true and is edited from that decision.",
             },
           },
         },

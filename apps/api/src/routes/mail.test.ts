@@ -76,6 +76,20 @@ describe("Mail routes", () => {
 
     expect((await request("/v1/mail/drafts")).status).toBe(200);
     expect(mail.listDrafts).toHaveBeenLastCalledWith(id, {});
+    // A decision-owned draft says so; an ordinary one carries no flag.
+    mail.listDrafts.mockResolvedValueOnce([
+      { ...draft, managedDecision: true as const } as never,
+      { ...draft, id: accountId },
+    ]);
+    const listed = (await (await request("/v1/mail/drafts")).json()) as {
+      drafts: Array<{ id: string; managedDecision?: boolean }>;
+    };
+    expect(
+      listed.drafts.map(({ id: draftId, managedDecision }) => [draftId, managedDecision]),
+    ).toEqual([
+      [id, true],
+      [accountId, undefined],
+    ]);
     expect((await request(`/v1/mail/drafts?threadId=${accountId}`)).status).toBe(200);
     expect(mail.listDrafts).toHaveBeenLastCalledWith(id, { threadId: accountId });
     expect((await request("/v1/mail/drafts?threadId=not-a-thread")).status).toBe(400);

@@ -81,18 +81,18 @@ struct DraftReplyIntent: AppIntent {
   var person: MailReplyEntity
 
   @MainActor
-  func perform() async throws -> some IntentResult {
-    let draftId: String?
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let outcome: MailReplyDraftPlan.Outcome
     do {
-      draftId = try await MailReplyDraftPlan.draft(
+      outcome = try await MailReplyDraftPlan.draft(
         existing: { try await MailReplyDrafts.unsent(for: person) },
         create: { try await MailReplyDrafts.create(for: person) })
     } catch {
       throw MailGlanceLoader.explained(error)
     }
     // With no draft the conversation still opens, so the person can reply there.
-    await UIApplication.shared.open(mailThreadURL(person.id, draft: draftId))
-    return .result()
+    await UIApplication.shared.open(mailThreadURL(person.id, draft: outcome.draftId))
+    return .result(dialog: "\(outcome.spoken ?? "Your draft reply to \(person.display) is ready to review.")")
   }
 }
 
@@ -106,7 +106,7 @@ enum MailReplyDrafts {
 
   /// The ID of an unsent nohmi draft on the conversation, if one exists. Only this
   /// conversation's drafts are read; a response over the transport limit throws, and the plan
-  /// then saves a new draft instead.
+  /// then opens the conversation without saving another draft.
   static func unsent(for person: MailReplyEntity) async throws -> String? {
     struct Drafts: Decodable { var drafts: [Draft] }
     let existing = try JSONDecoder().decode(

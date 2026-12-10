@@ -1,8 +1,7 @@
 # Calendar widgets and Siri: tracking notes
 
-These notes stand in for Linear issues that could not be filed when the Calendar stack landed
-(December 9–10, 2026). When the nohmi Linear workspace takes new issues again, file each planned
-issue below in the `Nohmi` project, copy its acceptance criteria, and link the pull requests named
+These notes stand in for Linear issues that were not filed before the Calendar stack landed
+(December 9–10, 2026). File each planned issue below in the `Nohmi` project, copy its acceptance criteria, and link the pull requests named
 here. Once the issues exist, move the open follow-ups into them and remove this file and its link
 in `workspaces.md`.
 
@@ -63,9 +62,9 @@ Delivered by #507.
 Delivered by #511.
 
 - The next event beside the nohmi menu bar icon ("dentist · 40m"), with today's list and join in the
-  menu. Join opens the call; other rows open the event.
+  menu. Join opens the call; other rows open Calendar (the plan asked for the event itself).
 - Landed rule agreed with the Today menu bar work (#513): the title names the next event only when
-  it starts within 60 minutes, otherwise a running event, otherwise nothing.
+  it starts within 60 minutes, otherwise the person's own running event, otherwise nothing.
 - Still owed when #513 lands: #513 composes one menu bar item (needs-you count first, then this
   countdown) by calling `menu_bar::model` and `menu_bar::label`, and #511's own title-setting and
   menu-building in `lifecycle.rs` is removed.

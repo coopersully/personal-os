@@ -1,8 +1,8 @@
 # Calendar widgets and Siri: tracking notes
 
 These notes stand in for Linear issues that were not filed before the Calendar stack landed
-(December 9–10, 2026). File each planned issue below in the `Nohmi` project, copy its acceptance criteria, and link the pull requests named
-here. Once the issues exist, move the open follow-ups into them and remove this file and its link
+(December 9–10, 2026). File each planned issue below in the `Nohmi` project, copy its acceptance
+criteria, and link the pull requests named here. Once the issues exist, move the open follow-ups into them and remove this file and its link
 in `workspaces.md`.
 
 Source plan: [Calendar widgets and Siri plan](https://claude.ai/artifact/FXqFYYcrFX7Sa4Ua17fz8q),

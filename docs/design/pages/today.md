@@ -105,8 +105,8 @@ in the briefing, not hidden behind a generic activity count. Colors and reicon g
 owning workspace; amber attention and green completion have separate semantic meanings.
 
 Keep the wordmark and profile image compact (18-point wordmark, 28-point avatar within a 44-point
-target). The iOS workspace bar uses Expo Router's system native tabs so Liquid Glass, safe areas
-and OS accessibility treatments remain system-owned. Cooper explicitly requested icons only;
+target). The workspace page bar is the shared `WorkspaceDock`: icons on the page over a fading,
+blurred page-color backdrop, with no glass capsule (see `../mobile-frontend.md`). Cooper explicitly requested icons only;
 hide visual labels while retaining accessible tab names. This is a deliberate deviation from
 Apple's recommendation to include visible tab labels, not a claim that icon-only tabs satisfy
 every HIG recommendation. Preserve stable destinations and selected icon variants. Web keeps

@@ -1,9 +1,14 @@
 import { Stack, useGlobalSearchParams, usePathname } from "expo-router";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { WorkspaceAddButton } from "../../components/workspace-add-button";
-import { WorkspaceDock } from "../../components/workspace-dock";
+import {
+  dockBottomPadding,
+  dockRowHeight,
+  hasWorkspaceDock,
+  WorkspaceDock,
+} from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import {
   WorkspaceHeaderInset,
@@ -32,7 +37,6 @@ function WorkspaceFrame() {
         style={{
           flex: 1,
           backgroundColor: theme.canvas,
-          paddingBottom: Platform.OS === "ios" ? 0 : Math.max(insets.bottom, 8),
         }}
       >
         <View
@@ -53,7 +57,7 @@ function WorkspaceFrame() {
             <WorkspacePages />
           </WorkspaceHeaderInset.Provider>
         </WorkspaceHeroVisibility.Provider>
-        {Platform.OS !== "ios" && <WorkspaceDock />}
+        <WorkspaceDock />
       </View>
     </WorkspaceMotion>
   );
@@ -61,18 +65,24 @@ function WorkspaceFrame() {
 
 function WorkspacePages() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const docked = hasWorkspaceDock(usePathname());
+  // Pages scroll under the dock; its row joins the bottom inset so last rows clear it.
+  const bottom = docked ? dockRowHeight + dockBottomPadding(insets.bottom) : insets.bottom;
   return (
-    <View style={{ flex: 1, overflow: "hidden" }}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          animation: "none",
-          gestureEnabled: false,
-          contentStyle: { backgroundColor: theme.canvas },
-        }}
-      />
-      <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
-    </View>
+    <SafeAreaInsetsContext.Provider value={{ ...insets, bottom }}>
+      <View style={{ flex: 1, overflow: "hidden" }}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            animation: "none",
+            gestureEnabled: false,
+            contentStyle: { backgroundColor: theme.canvas },
+          }}
+        />
+        <WorkspaceAddButton browserOwnsTaskCapture={Platform.OS === "web"} />
+      </View>
+    </SafeAreaInsetsContext.Provider>
   );
 }
 

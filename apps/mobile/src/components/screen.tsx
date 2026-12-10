@@ -31,7 +31,7 @@ export function Screen({
   backgroundColor?: string;
   bounces?: boolean;
   fadingScrollbar?: boolean;
-  /** The page sits inside native tabs, whose floating bar covers the bottom of the page. */
+  /** The page sits under the workspace dock, which floats over the bottom of the page. */
   tabBar?: boolean;
   onScroll?: ScrollViewProps["onScroll"];
   onRefresh?: () => Promise<unknown>;
@@ -40,7 +40,7 @@ export function Screen({
   const motion = useWorkspaceMotion();
   const insets = useSafeAreaInsets();
   const headerInset = useWorkspaceHeaderInset();
-  // Native tabs add no insets of their own, so a tab page clears the floating bar itself.
+  // The dock already joins the bottom inset; iPhone dock pages keep extra room past its fade.
   const tabBarInset = tabBar && Platform.OS === "ios" ? tabBarClearance : undefined;
   return (
     <View
@@ -112,7 +112,7 @@ export function Screen({
     </View>
   );
 }
-/** Bottom space that keeps a page's last row above the floating native tab bar; lists use the same. */
+/** Bottom space that keeps a page's last row clear of the dock and its fade. */
 export const tabBarClearance = 100;
 const styles = StyleSheet.create({
   edgeContent: { width: "100%", alignSelf: "stretch", flexGrow: 1 },

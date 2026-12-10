@@ -14,12 +14,15 @@ Use theme tokens, shared atomic primitives and feature compositions instead of p
 The Expo project's web target renders the shared web UI rather than these native screens; the
 [Expo web migration](../engineering/expo-web-migration.md) tracks moving web routing onto Expo Router.
 
-Use Apple's actual native tab bar on supported iOS, including system Liquid Glass, selection,
-dragging, labels and animation. Do not recreate it with a blurred custom bar. Native menus and
-pickers own their selection marks, sections and dismissal. Use real platform glass rendering for
-approved glass controls, with an honest fallback on unsupported platforms/web. The vertical
-workspace selector is an explicitly accepted custom interaction using native glass, not a claim
-that Apple provides a vertical tab bar. Avoid fake glass shaders or custom tab indicator physics.
+The workspace page bar is not glass (Cooper, Dec 10 2026). Its icons sit on the page itself, like
+the Codex app bar: no capsule, border, shadow or selection pill. Behind them the page color fades
+out going up over a blur of whatever scrolls underneath, so the bar reads as part of the page and
+still reacts to the content passing behind it. The active page shows its filled glyph in the
+workspace color; the rest are neutral outlines. The same `WorkspaceDock` renders on iOS, Android and
+web; Android draws the fade without the blur. Native menus and pickers own their selection marks,
+sections and dismissal. Use real platform glass rendering for other approved glass controls, with
+an honest fallback on unsupported platforms/web. The vertical workspace selector is an explicitly
+accepted custom interaction using native glass. Avoid fake glass shaders or custom tab indicator physics.
 
 ## Shell, navigation and motion
 
@@ -242,10 +245,10 @@ when the action has a more informative name. Do not duplicate the same toast in 
 ### Finance workspace destinations
 
 The approved mobile Finance map uses Overview, Spending, Plan, Accounts, and Assistant
-as five stable native tabs. Spending owns Summary and Transactions; Plan owns Budget,
+as five stable pages in the workspace dock. Spending owns Summary and Transactions; Plan owns Budget,
 Cash flow, and Wealth. Assistant presents the existing conversation, review queue, approvals,
-review and correction pages, and recorded activity; it does not create a second decision store. Preserve the native
-system tab bar, selected workspace tint and filled icons.
+review and correction pages, and recorded activity; it does not create a second decision store. Preserve the
+selected workspace tint, filled icons and the Assistant unread count on its dock icon.
 
 Finance summaries must preserve the server's currency, contribution basis, coverage,
 and freshness qualifications. Unknown included balances are not zero. Do not display
@@ -1347,11 +1350,11 @@ The workspace search header floats above page content without an opaque full-wid
 Keep its native Liquid Glass capsule and reserve its safe-area-plus-header height inside page content
 so initial headings never sit under the controls. Shared Screen and virtualized Tasks lists use the
 same header inset; scrolling content and decorative backgrounds can pass behind the fixed header.
-Because pages own that spacing, native tab pages turn off UIKit's automatic content insets, so a
-list is never inset twice. A tab page therefore also clears the floating tab bar itself: lists pad
-their end by 100 points and the five Finances tab pages pass `tabBar` to the shared `Screen`, which
-applies the same clearance whether or not the page scrolls. Routes that open above the tabs, such
-as Finances details and editors, do not.
+Pages scroll under the workspace dock. The workspace layout adds the dock's icon row to the bottom
+safe-area inset it gives its pages, so anything that pads by `useSafeAreaInsets().bottom` clears the
+dock on every platform; the five Finances pages also pass `tabBar` to the shared `Screen` for 100
+points of room past the fade on iPhone. Routes that open above the workspace, such as Finances
+details and editors, do not.
 Keep the glass material's system appearance stable during scrolling; adapt foreground contrast
 without changing the navigator or scroll surface's identity.
 

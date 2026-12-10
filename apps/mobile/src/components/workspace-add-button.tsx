@@ -1,5 +1,6 @@
 import { router, usePathname } from "expo-router";
-import { Platform, Pressable, StyleSheet } from "react-native";
+import { Pressable, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme, workspaceColor } from "../theme";
 import { GlassSurface } from "./glass-surface";
 import { Icon } from "./icons";
@@ -18,12 +19,13 @@ export function WorkspaceAddButton({
         : "project"
       : null;
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   // The browser task workspace owns capture in its active list or directory.
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   if (owner === "tasks" && page === "views") return null;
   if (owner !== "tasks") return null;
   return (
-    <GlassSurface style={[styles.floating, Platform.OS === "ios" && { bottom: 96 }]}>
+    <GlassSurface style={[styles.floating, { bottom: insets.bottom + 12 }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={container ? `Add ${container}` : "Add task"}
@@ -46,7 +48,6 @@ const styles = StyleSheet.create({
   floating: {
     position: "absolute",
     right: 20,
-    bottom: 16,
     width: 56,
     height: 56,
     borderRadius: 28,

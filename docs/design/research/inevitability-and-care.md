@@ -46,12 +46,14 @@ example rows, a soft gradient. It looks calm in a screenshot and falls apart wit
 real inbox has three thousand threads. A real budget has forty categories and a refund that
 doesn't match its charge. Real simplicity survives that, because the structure was built for it.
 
-**The nohmi version.** Today was redesigned on December 7 around one question: "what needs me
-today, and is everything else fine?" ([Today decision 1](../pages/today.md#numbered-decisions)).
-Once the question was that sharp, the timeline most daily dashboards keep by habit had no job, so
-it went. What was left (a one-line verdict, at most five "needs you" rows, the next event, a
-count of what was handled) is not minimal because someone liked white space. It is short because
-the question only needs that much.
+**The nohmi version.** Today's December 7 redesign, decided but not yet shipped, starts from one
+question: "what needs me today, and is everything else fine?"
+([Today decision 1](../pages/today.md#numbered-decisions)). Once the question was that sharp, the
+timeline most daily dashboards keep by habit had no job, so it was cut from the target. What is
+left (a one-line verdict, at most five "needs you" rows, up to three checklist items, the next
+event, a count of what was handled, source coverage, and a ritual card only when one is due) is
+not short because someone liked white space. It is short because the question only needs that
+much.
 
 ## 2. Care is evidence about the parts you cannot see
 
@@ -60,7 +62,8 @@ wrapped. He argues that they still notice: someone opens the box, takes out the 
 that somebody cared about them (Stripe Sessions 2025; paraphrased from
 [Jim Nielsen's notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/) and
 the [session page](https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive)). In the
-same conversation: "A mark of how evolved we are as people is what we do when no one sees."
+same conversation, as recorded in Nielsen's notes: "A mark of how evolved we are as people is what
+we do when no one sees."
 Years earlier, he put the negative version bluntly: "It's sad and frustrating that we are
 surrounded by products that seem to testify to a complete lack of care" (Daily Telegraph, 2005,
 via [Wikiquote](https://en.wikiquote.org/wiki/Jonathan_Ive); Wikiquote flags this citation as
@@ -93,14 +96,14 @@ That gives Ive's two ideas a job beyond aesthetics:
 - **Care is auditability.** Each edge a person touches is a sample of how carefully the rest was
   built. "Calendar data is 2 hours old" instead of a vague warning
   ([voice rules](../foundations.md#voice-rules)) tells them nohmi is honest about what it does not
-  know. "Last checked 6:10" replacing the verdict when a source is stale
-  ([Today](../pages/today.md#briefing-decisions-december-7-2026)) tells them "You're clear" can be
+  know. In the December 7 Today design, "Last checked 6:10" replaces the verdict when a source is
+  stale ([Today](../pages/today.md#briefing-decisions-december-7-2026)), which tells them "You're clear" can be
   believed when it appears.
 
 Put the other way round: a careless empty state, a toast that says "Done" before the provider
 confirmed, or an agent change with no Undo does not just look bad. It teaches the person that
 nohmi's other claims might be careless too, and a person who cannot trust the claims stops
-delegating. At that point nohmi is a calendar with extra steps.
+delegating. At that point nohmi is a set of apps with extra steps.
 
 ## 4. Focus is how care scales
 
@@ -108,8 +111,8 @@ Care is expensive, so it has to be spent somewhere. Ive's 2025 comments are most
 On his OpenAI work: "That momentum has led us to create 15 to 20 really compelling product ideas.
 The challenge is to focus," and "It would be easy if you knew there are three good ones"
 ([Fortune](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/)).
-On the culture that produces careless products, he says that "breaking stuff and moving on quickly
-leaves us surrounded by carnage" ([Nielsen's notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/)),
+On the culture that produces careless products, he says, as recorded in Nielsen's notes, that
+"breaking stuff and moving on quickly leaves us surrounded by carnage" ([Nielsen's notes](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/)),
 and that "the ramifications and consequences of not caring and not being careful are truly
 horrendous" ([Fortune](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/)).
 
@@ -148,8 +151,8 @@ the cables in nohmi's box.
 
 ### Make the trust ledger visible
 
-- "Handled for you" is not a vanity count. Tapping it shows each item, what nohmi did, and how to
-  undo it. This is the place a delegating person checks most, so it gets the most care.
+- "Handled for you" should not be a vanity count. Today's design makes it expandable; expanding it
+  should show each item, what nohmi did, and how to undo it. This is the place a delegating person checks most, so it gets the most care.
 - Agents and people make the same changes through the same records, previews and Undo
   ([principle 7](../principles.md#7-built-for-people-and-agents-alike)). An agent action that
   cannot be shown in the person's own interface should not exist.
@@ -177,10 +180,11 @@ the cables in nohmi's box.
 - **Inevitable is not the same as familiar.** Foundations asks each workspace to "begin with a
   familiar instrument" ([principle 8](../foundations.md#experience-principles)), and a familiar
   pattern often does feel inevitable. But nohmi's context (every workspace, memory and agents)
-  can make a familiar answer obsolete, as Today's dropped timeline shows. Start from the familiar;
+  can make a familiar answer obsolete, as the timeline cut from Today's December 7 design shows. Start from the familiar;
   don't stop there.
-- **Care is not unlimited.** Nielsen points out, fairly, that the cable story is told by someone
-  whose team was paid to obsess over cables. A small team has to spend care in proportion to
+- **Care is not unlimited.** Nielsen wonders, while admitting it may be too cynical, whether the
+  cable story is partly about the people who were paid for that care and the buyers who pay for the
+  feeling of being cared for. A small team has to spend care in proportion to
   consequence, the same way nohmi spends attention ([foundations, "Earn attention"](../foundations.md#experience-principles)).
   An agent's change to money gets more than the color of a settings divider.
 - **Care that cannot be seen still counts.** Ive's line about what we do when no one sees applies
@@ -198,7 +202,8 @@ translation, the text says "paraphrased."
   needing a specific reference.
 - "A conversation with Sir Jony Ive KBE," Patrick Collison, [Stripe Sessions 2025](https://stripe.com/sessions/2025/a-conversation-with-sir-jony-ive).
 - Jim Nielsen, ["Notes From an Interview With Jony Ive"](https://blog.jim-nielsen.com/2025/notes-from-interview-with-jony-ive/),
-  2025, a transcription of the Stripe Sessions conversation.
+  2025, his own notes from the Stripe Sessions conversation. Quotes taken from them are labeled in the
+  text.
 - Marco Quiroz-Gutierrez, ["Legendary Apple designer Jony Ive wants to fix our relationships with technology"](https://fortune.com/2025/10/07/legendary-apple-designer-jony-ive-wants-to-fix-our-relationships-with-technology-openai/),
   Fortune, October 7, 2025.
 - [9to5Mac](https://9to5mac.com/2025/05/08/watch-jony-ive-talk-apple-legacy-lovefrom-philosophy-and-more/)

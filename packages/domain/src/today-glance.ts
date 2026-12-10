@@ -12,6 +12,9 @@
  *
  * The payload is versioned because native widgets cache it and decode it outside the app. Add
  * optional fields within a version; anything that would break an older decoder bumps `version`.
+ * One exception was made before any client decoded version 1: the `no_access` verdict kind and
+ * the required `verdict.uncheckedWorkspace` field were added within it. From now on any new verdict
+ * kind or required field bumps `version`.
  */
 
 import { z } from "zod";
@@ -120,7 +123,7 @@ export type TodayGlanceMoney = z.infer<typeof todayGlanceMoneySchema>;
  *   workspace, so nohmi cannot tell whether the person has set anything up.
  *
  * `no_access` was added before any client decoded version 1 (no widget, Siri intent or menu bar
- * shipped with it), so it stays within version 1. Once a native decoder ships, a new kind bumps
+ * shipped with it), so it stays within version 1 as a one-time exception. Any later new kind bumps
  * `version`.
  */
 export const todayGlanceVerdictKindSchema = z.enum([
@@ -142,7 +145,10 @@ export const todayGlanceVerdictSchema = z.object({
    * as if the lagging one had just been checked.
    */
   lastCheckedAt: isoDateTimeSchema.nullable(),
-  /** When stale with no time to name: the lagging source with no successful check. */
+  /**
+   * When stale with no time to name: the lagging source with no successful check. Added as a
+   * required field within version 1 under the same one-time exception as `no_access`.
+   */
   uncheckedWorkspace: todayGlanceWorkspaceSchema.nullable(),
 });
 export type TodayGlanceVerdict = z.infer<typeof todayGlanceVerdictSchema>;

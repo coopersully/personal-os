@@ -9,13 +9,15 @@ const h = vi.hoisted(() => ({
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(),
   set: vi.fn(),
+  get: vi.fn((): string | null => null),
   remove: vi.fn(),
   groups: [] as string[],
   reloadWidget: vi.fn(),
+  digest: vi.fn(async (_: string, value: string) => `digest(${value})`),
 }));
 vi.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
-  digestStringAsync: async (_: string, value: string) => `digest(${value})`,
+  digestStringAsync: (algorithm: string, value: string) => h.digest(algorithm, value),
 }));
 vi.mock("expo-secure-store", () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device-only",
@@ -29,6 +31,7 @@ vi.mock("@bacons/apple-targets", () => ({
       h.groups.push(group);
     }
     set = h.set;
+    get = h.get;
     remove = h.remove;
   },
 }));
@@ -93,4 +96,49 @@ it("shares nothing without a bundle ID and team, or off iPhone", async () => {
   await elsewhere("https://api.example.test", "session");
   expect(h.setItemAsync).not.toHaveBeenCalled();
   expect(h.reloadWidget).not.toHaveBeenCalled();
+});
+
+it("lets a later withdrawal win over an earlier share that is still in flight", async () => {
+  let finishDigest = () => {};
+  h.digest.mockImplementationOnce(
+    () => new Promise<string>((resolve) => (finishDigest = () => resolve("slow"))),
+  );
+  const order: string[] = [];
+  h.set.mockImplementation(() => order.push("share marker"));
+  h.remove.mockImplementation(() => order.push("withdraw marker"));
+  h.deleteItemAsync.mockImplementation(async () => order.push("withdraw token"));
+  h.setItemAsync.mockResolvedValue(undefined);
+  const share = shareSessionWithWidgets("https://api.example.test", "old");
+  const withdraw = shareSessionWithWidgets("https://api.example.test", null);
+  await vi.waitFor(() => expect(h.digest).toHaveBeenCalled());
+  // The withdrawal waits for the share instead of racing it.
+  expect(h.remove).not.toHaveBeenCalled();
+  finishDigest();
+  await Promise.all([share, withdraw]);
+  expect(order).toEqual(["withdraw marker", "share marker", "withdraw marker", "withdraw token"]);
+});
+
+it("leaves widgets signed out, not on the previous person, when a switch cannot be written", async () => {
+  const order: string[] = [];
+  h.get.mockReturnValue("https://a.test|digest(token-a)");
+  h.remove.mockImplementation(() => order.push("withdraw marker"));
+  h.setItemAsync.mockImplementation(async () => {
+    order.push("write token");
+    throw new Error("Keychain is locked");
+  });
+  h.deleteItemAsync.mockImplementation(async () => order.push("withdraw token"));
+  // The app's own sign-in is unaffected; only the widgets lose access.
+  await expect(shareSessionWithWidgets("https://b.test", "token-b")).resolves.toBeUndefined();
+  // The old marker goes before the write, and again with the old token after it fails.
+  expect(order).toEqual(["withdraw marker", "write token", "withdraw marker", "withdraw token"]);
+  expect(h.set).not.toHaveBeenCalled();
+  expect(h.reloadWidget).toHaveBeenCalledOnce();
+});
+
+it("keeps the same person's marker in place while refreshing their session", async () => {
+  h.setItemAsync.mockResolvedValue(undefined);
+  h.get.mockReturnValue("https://a.test|digest(token-a)");
+  await shareSessionWithWidgets("https://a.test", "token-a");
+  expect(h.remove).not.toHaveBeenCalled();
+  expect(h.set).toHaveBeenCalledWith("mailGlanceIdentity", "https://a.test|digest(token-a)");
 });

@@ -1,0 +1,2 @@
+ALTER TABLE "finance_budget_allocations" ADD COLUMN "line_group" text;--> statement-breakpoint
+ALTER TABLE "finance_budget_allocations" ADD CONSTRAINT "finance_budget_allocations_line_group_check" CHECK ("finance_budget_allocations"."line_group" IS NULL OR "finance_budget_allocations"."line_group" IN ('fixed', 'flexible', 'saving'));

@@ -1,5 +1,5 @@
 {
-  "id": "9dbb1dfb-3a1c-470b-89ed-6980067eeaa3",
+  "id": "faf02b72-9f73-4985-8fb0-41dae3d7eb48",
   "prevId": "ae605a99-f8a6-41d1-ab0e-f4f7392b6897",
   "version": "7",
   "dialect": "postgresql",
@@ -2470,12 +2470,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'balanced'"
-        },
-        "show_tasks_and_reminders": {
-          "name": "show_tasks_and_reminders",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -5413,6 +5407,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "line_group": {
+          "name": "line_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "category_id": {
           "name": "category_id",
           "type": "uuid",
@@ -5560,7 +5560,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "finance_budget_allocations_line_group_check": {
+          "name": "finance_budget_allocations_line_group_check",
+          "value": "\"finance_budget_allocations\".\"line_group\" IS NULL OR \"finance_budget_allocations\".\"line_group\" IN ('fixed', 'flexible', 'saving')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_budget_baseline_qualifications": {

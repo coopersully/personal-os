@@ -1,6 +1,7 @@
 mod coordinator;
 mod desktop;
 mod lifecycle;
+mod menu_bar;
 mod native;
 mod pet;
 mod pet_content;
@@ -34,6 +35,7 @@ pub fn run() {
                 });
             }
             lifecycle::setup(app.handle())?;
+            tauri::async_runtime::spawn(menu_bar::run(app.handle().clone()));
             // Capture cold-start URLs before update installation can claim startup.
             updates::schedule(app.handle());
             Ok(())

@@ -69,6 +69,8 @@ import { createFinanceConversationEvidenceService } from "./finance/conversation
 import { createFinanceConversationService } from "./finance/conversation-persistence.js";
 import { createFinanceConversationUnreadService } from "./finance/conversation-unread-service.js";
 import { createFinanceEvidenceRefreshService } from "./finance/evidence-refresh-service.js";
+import { createFinanceGlanceService } from "./finance/glance-service.js";
+import { createFinanceMailAccountsService } from "./finance/mail-accounts-service.js";
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
 import { runFinanceMaintenanceTick } from "./finance/maintenance-tick.js";
@@ -140,9 +142,11 @@ import { registerFinanceAttentionRoutes } from "./routes/finance-attention.js";
 import { registerFinanceConversationRoutes } from "./routes/finance-conversation.js";
 import { registerFinanceConversationEvidenceRoutes } from "./routes/finance-conversation-evidence.js";
 import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conversation-unread.js";
+import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinanceSetupDraftRoutes } from "./routes/finance-setup-draft.js";
+import { registerFinanceSetupMailAccountRoutes } from "./routes/finance-setup-mail-accounts.js";
 import { registerFinanceRoutes } from "./routes/finances.js";
 import { registerGoalsRoutes } from "./routes/goals.js";
 import { registerKnowledgeRoutes } from "./routes/knowledge.js";
@@ -225,6 +229,8 @@ export type PersonalOsApp = Hono<AppEnv> & {
   runFinanceNotifications: () => Promise<void> | null;
   runKnowledgePurge: () => Promise<void>;
   dispatchNativePush: () => Promise<void> | null;
+  /** One pass over due looks through Mail for missed accounts; `null` while quiescing. */
+  runFinanceMailScans: () => Promise<{ claimed: number }> | null;
   quiesceTextingRecovery: () => void;
   superviseICloudMail: () => Promise<void>;
   syncDueConnectors: () => Promise<{
@@ -904,6 +910,22 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     origin: dependencies.config.appBaseUrl,
     texting,
   });
+  // Looks through Mail run as durable, leased jobs; the 30-second scheduler is authoritative and
+  // a newly queued look only wakes the same single-flight runtime sooner.
+  let financeMailScanRuntime: ReturnType<typeof createTextingRecoveryRuntime<{ claimed: number }>>;
+  const financeMailAccounts = createFinanceMailAccountsService({
+    db: dependencies.db,
+    now,
+    gateway: connectors.mailGateway,
+    wake: () => {
+      dependencies.runtimeLifecycle?.startBackgroundTask("finance-mail-scan", async () => {
+        await financeMailScanRuntime.run();
+      });
+    },
+  });
+  financeMailScanRuntime = createTextingRecoveryRuntime((shouldContinue) =>
+    financeMailAccounts.runDueScans({ continuing: shouldContinue }),
+  );
   const textingRecoveryRuntime = createTextingRecoveryRuntime(async (shouldContinue) => {
     await dispatchTextingAgent(shouldContinue);
     await dispatchTextingAgentNotices(shouldContinue);
@@ -1821,6 +1843,20 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         requestId: context.get("requestId"),
       }),
   });
+  registerFinanceGlanceRoutes({
+    app,
+    glance: createFinanceGlanceService({ db: dependencies.db, now, budgets: finances }),
+  });
+  registerFinanceSetupMailAccountRoutes({
+    app,
+    mailAccounts: financeMailAccounts,
+    authorize: (context) =>
+      loadFinanceAuthorization({
+        db: dependencies.db,
+        principal: context.get("principal"),
+        requestId: context.get("requestId"),
+      }),
+  });
   registerFinanceActivityRoutes({ app, activity: financeActivity });
 
   registerReminderRoutes({ app, mutationContext, reminders });
@@ -1929,7 +1965,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     dispatchNativePush() {
       return nativePushRuntime.run();
     },
+    runFinanceMailScans() {
+      return financeMailScanRuntime.run();
+    },
     quiesceTextingRecovery() {
+      financeMailScanRuntime.quiesce();
       nativePushRuntime.quiesce();
       financeNotificationRuntime.quiesce();
       textingRecoveryRuntime.quiesce();

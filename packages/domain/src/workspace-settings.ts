@@ -30,9 +30,31 @@ export const financeTransactionGroupPreferenceSchema = z.enum([
   "direction",
   "posting",
 ]);
+/** Whether a budget line's unspent money moves into next month or starts fresh. */
+export const financeRolloverModeSchema = z.enum(["reset", "carry_over"]);
+export type FinanceRolloverMode = z.infer<typeof financeRolloverModeSchema>;
+/** Where unspent money that doesn't carry over goes when a month closes. */
+export const financeRolloverLeftoverSchema = z.enum(["savings", "goal"]);
+/** Which lines give way when a month runs over. Fixed bills and set-asides never do. */
+export const financeRolloverOverrunSchema = z.enum(["lowest_priority_first", "protect_goals"]);
+export const financeCheckInDaySchema = z.enum([
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+]);
+export type FinanceCheckInDay = z.infer<typeof financeCheckInDaySchema>;
 const ids = z
   .array(z.uuid())
   .max(100)
+  .refine((values) => new Set(values).size === values.length, "Choose each item once.");
+/** Up to four Finance categories the glance shows; null follows the largest flexible budgets. */
+export const financeGlanceCategoryIdsPreferenceSchema = z
+  .array(z.uuid())
+  .max(4)
   .refine((values) => new Set(values).size === values.length, "Choose each item once.");
 const common = { includeArchivedInSearch: z.boolean().default(true) };
 
@@ -101,6 +123,15 @@ export const workspacePreferenceSchemas = {
       spendAccountIds: ids.nullable().default(null),
       cashAccountIds: ids.nullable().default(null),
       investmentAccountIds: ids.nullable().default(null),
+      financeGlanceCategoryIds: financeGlanceCategoryIdsPreferenceSchema.nullable().default(null),
+      financeRolloverFlexible: financeRolloverModeSchema.default("reset"),
+      financeRolloverGoals: financeRolloverModeSchema.default("carry_over"),
+      financeRolloverSetAsides: financeRolloverModeSchema.default("carry_over"),
+      financeRolloverLeftover: financeRolloverLeftoverSchema.default("savings"),
+      // The goal leftover goes to when financeRolloverLeftover is "goal"; savings when it's gone.
+      financeRolloverLeftoverGoalId: z.uuid().nullable().default(null),
+      financeRolloverOverrun: financeRolloverOverrunSchema.default("lowest_priority_first"),
+      financeCheckInDay: financeCheckInDaySchema.default("sunday"),
     })
     .strict(),
 };

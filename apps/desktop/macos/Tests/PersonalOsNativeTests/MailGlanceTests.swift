@@ -41,11 +41,146 @@ final class MailGlanceTests: XCTestCase {
     XCTAssertEqual(decoded.needsReply.first?.from.display, "jo@x.test")
     XCTAssertEqual(decoded.accounts.first?.label, "Home")
     XCTAssertTrue(decoded.needsReply.first?.draftReady == true)
+    // A glance from before Reply-To was sent still decodes, with no Reply-To.
+    XCTAssertNil(decoded.needsReply.first?.replyTo)
+    let withReplyTo = try MailGlance.decode(
+      Data(
+        body.replacingOccurrences(
+          of: #""subject":"Hi""#,
+          with: #""replyTo":{"name":"Team","address":"team@x.test"},"subject":"Hi""#
+        ).utf8))
+    XCTAssertEqual(withReplyTo.needsReply.first?.replyTo?.address, "team@x.test")
     let bare = try JSONEncoder().encode(decoded)
     XCTAssertEqual(try MailGlance.decode(bare), decoded)
     var future = decoded
     future.version = 2
     XCTAssertThrowsError(try MailGlance.decode(JSONEncoder().encode(future)))
+  }
+
+  private struct Oversize: Error {}
+  private struct Offline: Error {}
+  private actor Calls {
+    var created = 0
+    func create() -> Int {
+      created += 1
+      return created
+    }
+  }
+
+  private typealias Draft = MailReplyDraftPlan.Draft
+  private let thread = "thread-1"
+  private func plan(
+    _ drafts: @escaping () async throws -> [Draft], create: @escaping () async throws -> String
+  ) async throws -> MailReplyDraftPlan.Outcome {
+    try await MailReplyDraftPlan.draft(on: thread, drafts: drafts, create: create)
+  }
+
+  func testSiriDraftReusesAnUnsentDraftWithoutSavingAnother() async throws {
+    let calls = Calls()
+    let outcome = try await plan(
+      {
+        [
+          Draft(id: "sent", threadId: self.thread, sentAt: "2026-12-09T10:00:00Z", sendStatus: "sent"),
+          Draft(id: "elsewhere", threadId: "thread-2"),
+          Draft(id: "draft-1", threadId: self.thread),
+        ]
+      }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(outcome, .existing("draft-1"))
+    XCTAssertEqual(outcome.draftId, "draft-1")
+    XCTAssertNil(outcome.spoken)
+    let created = await calls.created
+    XCTAssertEqual(created, 0)
+  }
+
+  func testSiriDraftIsSavedOnlyWhenTheLookupFoundNone() async throws {
+    let calls = Calls()
+    let outcome = try await plan({ [] }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(outcome, .created("new-1"))
+    XCTAssertEqual(outcome.draftId, "new-1")
+  }
+
+  func testSiriLeavesADecisionOwnedReplyToItsDecision() async throws {
+    let calls = Calls()
+    let outcome = try await plan(
+      { [Draft(id: "owned", threadId: self.thread, managedDecision: true)] },
+      create: { "new-\(await calls.create())" })
+    XCTAssertEqual(outcome, .decisionOwned)
+    XCTAssertNil(outcome.draftId, "The conversation opens alone")
+    XCTAssertEqual(
+      outcome.spoken,
+      "A reply to this is waiting in a Mail decision, so I opened the conversation and didn't save a draft."
+    )
+    let created = await calls.created
+    XCTAssertEqual(created, 0, "No draft is saved beside the decision's reply")
+  }
+
+  func testSiriReusesAnOrdinaryDraftBesideADecisionOwnedOne() async throws {
+    let calls = Calls()
+    let outcome = try await plan(
+      {
+        [
+          Draft(id: "owned", threadId: self.thread, managedDecision: true),
+          Draft(id: "mine", threadId: self.thread, managedDecision: false),
+        ]
+      }, create: { "new-\(await calls.create())" })
+    XCTAssertEqual(outcome, .existing("mine"))
+    let created = await calls.created
+    XCTAssertEqual(created, 0)
+  }
+
+  func testSiriDraftDecodesTheDecisionFlagOnlyWhenPresent() throws {
+    let drafts = try JSONDecoder().decode(
+      [Draft].self,
+      from: Data(
+        #"""
+        [{"id":"a","threadId":"t","sentAt":null,"sendStatus":"draft","managedDecision":true,"body":"x"},
+         {"id":"b","threadId":"t","sentAt":null,"sendStatus":"draft"}]
+        """#.utf8))
+    XCTAssertEqual(drafts.map(\.ownedByDecision), [true, false])
+  }
+
+  func testSiriSavesNothingWhenItCannotCheckForADraft() async throws {
+    // Too large for the transport, offline or malformed: a draft may exist, so none is saved.
+    for failure: Error in [Oversize(), Offline()] {
+      let calls = Calls()
+      let outcome = try await plan({ throw failure }, create: { "new-\(await calls.create())" })
+      XCTAssertEqual(outcome, .lookupFailed)
+      XCTAssertNil(outcome.draftId, "The conversation opens alone")
+      XCTAssertEqual(
+        outcome.spoken,
+        "I opened the conversation, but couldn't check for an existing draft, so I didn't save a new one."
+      )
+      let created = await calls.created
+      XCTAssertEqual(created, 0, "No draft is saved when the lookup failed")
+    }
+  }
+
+  func testSiriOpensTheConversationAloneWhenTheDraftCannotBeSaved() async throws {
+    let outcome = try await plan({ [] }, create: { throw Offline() })
+    XCTAssertEqual(outcome, .saveFailed)
+    XCTAssertNil(outcome.draftId)
+    XCTAssertEqual(outcome.spoken, "I opened the conversation, but couldn't save a draft.")
+  }
+
+  func testSiriDraftStopsWhenTheSessionRefuses() async {
+    for failure in [MailGlanceLoadFailure.signedOut, .locked, .unavailable("Set up")] {
+      let calls = Calls()
+      do {
+        _ = try await plan({ throw failure }, create: { "new-\(await calls.create())" })
+        XCTFail("A refused session must end the request")
+      } catch {
+        XCTAssertTrue(MailReplyDraftPlan.stops(error))
+      }
+      let created = await calls.created
+      XCTAssertEqual(created, 0, "Nothing is saved for a refused session")
+      // Signed out while saving, after a lookup that found no draft.
+      do {
+        _ = try await plan({ [] }, create: { throw failure })
+        XCTFail("A refused session must end the request")
+      } catch {
+        XCTAssertTrue(MailReplyDraftPlan.stops(error))
+      }
+    }
   }
 
   func testWidgetDurationsAreCompactAndSpokenOnesAreWords() {
@@ -130,4 +265,183 @@ final class MailGlanceTests: XCTestCase {
     cache.clear()
     XCTAssertNil(cache.read(identity: "https://n.test|someone-else", accountIds: []))
   }
+
+  func testLockScreenNeverVouchesForAStaleEmptyGlance() {
+    XCTAssertEqual(MailGlanceText.lockScreenEmpty(glance(), stale: false), "Nothing needs you")
+    XCTAssertEqual(
+      plain(MailGlanceText.lockScreenEmpty(glance(), stale: true, timeZone: utc)),
+      "Nothing as of 9:40 AM")
+    XCTAssertEqual(
+      MailGlanceText.lockScreenEmpty(glance(checkedAt: nil), stale: true), "Mail is checking")
+  }
+
+  func testWidgetIdentityMatchesOnlyTheMarkedSession() {
+    // sha256("session"), as expo-crypto writes it.
+    let marker =
+      "https://n.test|3f3af1ecebbd1410ab417ec0d27bbfcb5d340e177ae159b59fc8626c2dfd9175"
+    XCTAssertEqual(MailWidgetIdentity.marker(origin: "https://n.test", token: "session"), marker)
+    XCTAssertTrue(MailWidgetIdentity.matches(marker, origin: "https://n.test", token: "session"))
+    // Marker A with token B: a switch is midway, so nothing is read under A.
+    XCTAssertFalse(MailWidgetIdentity.matches(marker, origin: "https://n.test", token: "other"))
+    XCTAssertFalse(MailWidgetIdentity.matches(marker, origin: "https://m.test", token: "session"))
+    XCTAssertFalse(MailWidgetIdentity.matches(nil, origin: "https://n.test", token: "session"))
+    XCTAssertTrue(
+      MailWidgetIdentity.matches(
+        "HTTPS://N.test/|" + MailWidgetIdentity.digest("session"), origin: "https://n.test",
+        token: "session", normalize: { $0.lowercased().trimmingCharacters(in: ["/"]) }))
+  }
+
+  func testCachedGlanceStandsInOnlyForThePersonStillSignedIn() {
+    XCTAssertEqual(MailWidgetIdentity.fallback(1, readFor: "a", now: "a"), 1)
+    XCTAssertNil(MailWidgetIdentity.fallback(1, readFor: "a", now: nil))
+    XCTAssertNil(MailWidgetIdentity.fallback(1, readFor: "a", now: "b"))
+  }
+
+  /// Marker A at capture, B's session at read time, A again before the request ends: the reader
+  /// binds credentials to the captured identity, so B's glance is never fetched or cached as A's.
+  func testReaderNeverPublishesASwitchedSessionUnderTheCapturedIdentity() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-b")
+    var markers = [a, b, a, a]  // capture, (B signed in at read), after fetch, fallback check
+    var fetched: [String] = []
+    let reader = MailGlanceSessionReader<String>(
+      identity: { markers.isEmpty ? a : markers.removeFirst() },
+      // The Keychain holds B's token while the marker flips to B and back.
+      access: { expected in
+        MailWidgetIdentity.matches(expected, origin: "https://n.test", token: "token-b")
+          ? .signedIn("token-b") : .unavailable
+      },
+      cache: cache,
+      fetch: { token, _ in
+        fetched.append(token)
+        return self.glance()
+      })
+    do {
+      let result = try await reader.load(accountIds: [])
+      XCTFail("Expected no glance for A, got \(result)")
+    } catch is MailGlanceLoadFailure {}
+    XCTAssertEqual(fetched, [])
+    XCTAssertNil(cache.read(identity: a, accountIds: []))
+  }
+
+  func testReaderCachesUnderTheIdentityItsCredentialsBelongTo() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let reader = MailGlanceSessionReader<String>(
+      identity: { a },
+      access: { expected in
+        MailWidgetIdentity.matches(expected, origin: "https://n.test", token: "token-a")
+          ? .signedIn("token-a") : .unavailable
+      },
+      cache: cache,
+      fetch: { _, _ in self.glance() })
+    let result = try await reader.load(accountIds: [])
+    XCTAssertFalse(result.stale)
+    XCTAssertNotNil(cache.read(identity: a, accountIds: []))
+    // A failed refresh falls back to A's own glance only while A is signed in.
+    let failing = MailGlanceSessionReader<String>(
+      identity: reader.identity, access: reader.access, cache: cache,
+      fetch: { _, _ in throw URLError(.notConnectedToInternet) })
+    let fallback = try await failing.load(accountIds: [])
+    XCTAssertTrue(fallback.stale)
+  }
+
+  /// Cached A is read, then B signs in before the Keychain is read: whether the Keychain answers
+  /// locked or no longer A's, the widget shows signed out, never A's glance.
+  func testCachedGlanceIsNotShownWhenAnotherPersonSignedInDuringAccess() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let a = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: "https://n.test", token: "token-b")
+    try cache.write(glance(), identity: a, accountIds: [])
+    for answer: MailWidgetAccess<String> in [.locked, .unavailable] {
+      var current = a
+      let reader = MailGlanceSessionReader<String>(
+        identity: { current },
+        access: { _ in
+          current = b
+          return answer
+        },
+        cache: cache,
+        fetch: { _, _ in XCTFail("No fetch without credentials"); return self.glance() })
+      do {
+        let result = try await reader.load(accountIds: [])
+        XCTFail("Expected signed out for \(answer), got \(result)")
+      } catch MailGlanceLoadFailure.signedOut {}
+    }
+    // While A is still the one signed in, a locked iPhone keeps showing A's last glance.
+    let locked = MailGlanceSessionReader<String>(
+      identity: { a }, access: { _ in .locked }, cache: cache,
+      fetch: { _, _ in self.glance() })
+    let result = try await locked.load(accountIds: [])
+    XCTAssertTrue(result.stale)
+  }
+
+  /// The production widget reader, with only the App Group marker and Keychain item injected:
+  /// marker A when the load starts, B's session (marker B) when the Keychain is read, marker A
+  /// again before the request would finish. B's glance must never be fetched or cached as A's.
+  func testWidgetReaderHoldsTheCapturedIdentityThroughASwitchAndBack() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = MailGlanceCache(container: directory)
+    let origin = "https://n.test"
+    let a = MailWidgetIdentity.marker(origin: origin, token: "token-a")
+    let b = MailWidgetIdentity.marker(origin: origin, token: "token-b")
+    var marker = a
+    var markerReads: [String] = []
+    var fetched: [String] = []
+    let reader = MailGlanceSessionReader.widgets(
+      identity: {
+        markerReads.append(marker == a ? "A" : "B")
+        // B's marker is seen once, then A is back for every later read.
+        defer { marker = a }
+        return marker
+      },
+      keychain: {
+        // B signs in: the Keychain holds B's session and the marker says B.
+        marker = b
+        return .found(
+          try! JSONSerialization.data(withJSONObject: ["origin": origin, "token": "token-b"]))
+      },
+      normalize: { $0 },
+      cache: cache,
+      fetch: { credentials, _ in
+        fetched.append(credentials.token)
+        return self.glance()
+      })
+    do {
+      let result = try await reader.load(accountIds: [])
+      XCTFail("Expected no glance for A, got \(result)")
+    } catch is MailGlanceLoadFailure {}
+    XCTAssertEqual(fetched, [])
+    XCTAssertNil(cache.read(identity: a, accountIds: []))
+    XCTAssertEqual(markerReads.first, "A")
+
+    // The same reader accepts A's own session.
+    let own = MailGlanceSessionReader.widgets(
+      identity: { a },
+      keychain: {
+        .found(
+          try! JSONSerialization.data(withJSONObject: ["origin": origin, "token": "token-a"]))
+      },
+      normalize: { $0 }, cache: cache, fetch: { _, _ in self.glance() })
+    let result = try await own.load(accountIds: [])
+    XCTAssertFalse(result.stale)
+    XCTAssertNotNil(cache.read(identity: a, accountIds: []))
+  }
 }
+

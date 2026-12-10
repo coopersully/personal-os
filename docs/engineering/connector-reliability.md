@@ -247,6 +247,43 @@ Before approval, answer all of these from the boundary record and diff:
   than only the presence of a credential?
 - Do deployment and architecture docs describe any changed durable behavior?
 
+## Finance setup look through Mail
+
+Finance setup's Missed accounts page looks through connected Mail for bank and card accounts that
+aren't linked. The setup request only queues the look; the API's 30-second scheduler (and a wake
+when a look is queued) does the provider reads.
+
+| Concern | Answer |
+| --- | --- |
+| Capability and owner | `finance_mail_scan_runs` (migration `0182`) holds one look per person: `queued`, `running`, `done` (at least one mailbox finished) or `failed` (every mailbox failed), with per-mailbox state, messages examined, an estimated total, bodies opened, a resume cursor, failure kind, consecutive transient attempts and a provider hold. `apps/api/src/finance/mail-accounts-service.ts` owns it; `scanMailboxPage` in the connector service is the only provider path. |
+| Authority | The mailbox's existing Mail grant: Gmail `gmail.readonly` through stored OAuth credentials, iCloud IMAP through its app-specific password. A mailbox switched off or removed mid-look stops with `unavailable`. |
+| Transport | Gmail HTTPS (TCP 443) through `providerFetch` with the shared 15-second per-request timeout; iCloud IMAP over TLS (TCP 993) with the existing connection and socket timeouts. One page has a 45-second deadline. |
+| Time and capacity | Lookback one year from the look's start. A page reads at most 100 headers; a pass reads at most two pages per mailbox; passes are at least 30 seconds apart. Gmail list and get each cost 5 quota units, so one Gmail mailbox stays near 2,000 units a minute at most, inside the per-user limit the Mail sync shares. Gmail metadata and body reads run five at a time, refreshing the token once per batch. iCloud searches subjects in one OR and sender domains fifteen to a search, keeps at most 2,000 UIDs per folder, reads envelopes first and skips a body over 1 MiB. Each mailbox stops at 2,000 headers or 300 opened bodies. |
+| Commit point | `POST /v1/finances/setup/mail-accounts/scan` commits a queued run (or returns the open one, serialized by an advisory lock and a partial unique index) and returns. Each page's progress, cursor and finds commit in one transaction fenced by the lease claim, which also renews the lease. |
+| Delivery semantics | A claim sets a random claim ID and a two-minute lease; every write checks it. A run interrupted by a crash or deploy is claimable once its lease expires and resumes from the last committed Gmail page token or IMAP folder, UIDVALIDITY and UID. A page read but not committed is read again; finds upsert by institution and last four, so replay can't duplicate them. A changed UIDVALIDITY restarts that folder. |
+| Degraded behavior | `reconnect` and operator failures stop that mailbox at once; transient failures wait 30 seconds, two and five minutes (or the provider's `Retry-After`, up to fifteen minutes) and stop after four. One failing mailbox never fails the others. iPhone names a failed mailbox in one Sonner error and offers Try again or Skip only when every mailbox failed. |
+| Recovery and observation | The scheduler retries; Try again starts a new look. Failures log `mail_search_failed` on `/internal/connectors/mail/scan` with account ID, category and disposition only. Run rows hold counts and cursors, never message content. |
+| Evidence | PostgreSQL integration tests cover idempotent start, paging, lease-expiry resume, per-mailbox failure isolation, retry holds, limits and stored fields; connector tests cover metadata-first Gmail reads, credential refresh, iCloud sender search, cursor resume, UIDVALIDITY restart and closing the IMAP connection. None of this was exercised against real Gmail or iCloud. |
+
+What could still fail in production with every test green:
+
+- Gmail quota: another client on the same Google project, or the Mail sync during a bootstrap,
+  can push the user past the per-minute limit; the look then waits and may give up on that
+  mailbox after four attempts. `resultSizeEstimate` can be far from the real count, so "about"
+  totals can be wrong until the mailbox finishes.
+- Token refresh: a revoked or expired refresh token (including seven-day Testing-mode tokens)
+  stops Gmail with `reconnect`. A refresh is saved before the next request uses it, but concurrent
+  refreshes inside one batch are possible if a token expires mid-batch.
+- iCloud IMAP: Apple can throttle repeated searches or long OR chains, reject a FROM search, or
+  close connections; each page reconnects and repeats its searches. Large mailboxes may hit the
+  per-folder UID cap, so the oldest matches in a busy year are skipped.
+- Lease timing: a page that outlives the two-minute lease (for example a slow IMAP fetch close to
+  its socket timeout) loses its claim; its progress is discarded and the page is read again by the
+  next pass. Scheduler clocks are the API host's clock.
+- Recognition: mail from a bank's third-party sender domain, a domain not on the reviewed list, or
+  a forwarded statement is not opened. A Plaid institution URL can name a marketing domain that
+  differs from the bank's mail domain.
+
 ## Finance host continuation boundary
 
 Finance host setup binds a local schedule identity to one owner's live `finances:maintain`

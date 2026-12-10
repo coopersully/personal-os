@@ -230,6 +230,75 @@ pub async fn resume_deferred(app: &tauri::AppHandle) {
 }
 fn menu_starts_interaction(id: &str) -> bool {
     matches!(id, "open" | "settings" | "ritual" | "quick")
+        || crate::menu_bar::menu_id_is_calendar(id)
+}
+/// The tray menu: today's next events first (NOH-187), then the app's own items.
+pub fn tray_menu(
+    app: &tauri::AppHandle,
+    rows: &[crate::menu_bar::Row],
+) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use crate::menu_bar::{label, Row};
+    use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
+    let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
+    let mut join = None;
+    for (index, row) in rows.iter().enumerate() {
+        let (id, enabled) = match row {
+            Row::Join(event) => {
+                join = event.join_url.clone();
+                ("calendar-join".to_string(), true)
+            }
+            Row::Outdated => (format!("calendar-outdated-{index}"), false),
+            _ => (format!("calendar-event-{index}"), true),
+        };
+        items.push(Box::new(MenuItem::with_id(
+            app,
+            id,
+            label(row, &chrono::Local),
+            enabled,
+            None::<&str>,
+        )?));
+    }
+    crate::menu_bar::set_join_url(join.as_deref());
+    if !items.is_empty() {
+        items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    }
+    items.push(Box::new(MenuItem::with_id(
+        app,
+        "open",
+        "Open nohmi",
+        true,
+        None::<&str>,
+    )?));
+    items.push(Box::new(MenuItem::with_id(
+        app,
+        "ritual",
+        "Open current ritual",
+        true,
+        None::<&str>,
+    )?));
+    items.push(Box::new(MenuItem::with_id(
+        app,
+        "quick",
+        "Quick access",
+        true,
+        None::<&str>,
+    )?));
+    items.push(Box::new(MenuItem::with_id(
+        app,
+        "settings",
+        "Settings…",
+        true,
+        None::<&str>,
+    )?));
+    items.push(Box::new(MenuItem::with_id(
+        app,
+        "quit",
+        "Quit nohmi",
+        true,
+        None::<&str>,
+    )?));
+    let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = items.iter().map(|item| item.as_ref()).collect();
+    Menu::with_items(app, &refs)
 }
 pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
@@ -239,13 +308,8 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         menu::{Menu, MenuItem},
         tray::TrayIconBuilder,
     };
-    let open = MenuItem::with_id(app, "open", "Open nohmi", true, None::<&str>)?;
-    let ritual = MenuItem::with_id(app, "ritual", "Open current ritual", true, None::<&str>)?;
-    let quick = MenuItem::with_id(app, "quick", "Quick access", true, None::<&str>)?;
-    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit nohmi", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &ritual, &quick, &settings, &quit])?;
-    let mut tray = TrayIconBuilder::new()
+    let menu = tray_menu(app, &[])?;
+    let mut tray = TrayIconBuilder::with_id(crate::menu_bar::TRAY_ID)
         .menu(&menu)
         .tooltip("nohmi")
         .on_menu_event(|app, event| {
@@ -262,28 +326,39 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 "settings" => {
                     show(&app);
                     tauri::async_runtime::spawn(async move {
-                        forward(
-                            &app,
-                            json!({"action":"open","path":DESKTOP_SETTINGS_ROUTE}),
-                        )
-                        .await;
+                        forward(&app, json!({"action":"open","path":DESKTOP_SETTINGS_ROUTE})).await;
                     });
                 }
                 "ritual" => {
                     tauri::async_runtime::spawn(async move {
                         if crate::ritual::ritual_open(app.clone()).await.is_err() {
                             show(&app);
-                            forward(
-                                &app,
-                                json!({"action":"open","path":RITUAL_SETTINGS_ROUTE}),
-                            )
-                            .await;
+                            forward(&app, json!({"action":"open","path":RITUAL_SETTINGS_ROUTE}))
+                                .await;
                         }
                     });
                 }
                 "quick" => {
                     tauri::async_runtime::spawn(async move {
                         let _ = crate::native::call(&app, json!({"op":"quick_access"})).await;
+                    });
+                }
+                "calendar-join" => {
+                    if let Some(url) = crate::menu_bar::join_url() {
+                        tauri::async_runtime::spawn(async move {
+                            let state = app.state::<DesktopState>();
+                            let server = state.settings.lock().await.server_url.clone();
+                            let account = state.account_id.lock().await.clone();
+                            let value =
+                                crate::menu_bar::join_action(&url, &server, account.as_deref());
+                            action(app, value).await;
+                        });
+                    }
+                }
+                id if crate::menu_bar::menu_id_is_calendar(id) => {
+                    show(&app);
+                    tauri::async_runtime::spawn(async move {
+                        forward(&app, json!({"action":"open","path":"/calendar"})).await;
                     });
                 }
                 _ => {}

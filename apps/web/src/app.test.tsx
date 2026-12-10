@@ -550,6 +550,7 @@ const mocks = vi.hoisted(() => ({
   getFinancialProfile: vi.fn(),
   updateFinancialProfile: vi.fn(),
   getFinanceSnapshot: vi.fn(),
+  getFinanceSpending: vi.fn(),
   getFinanceBudget: vi.fn(),
   getCanonicalFinanceBudgetStatus: vi.fn(),
   getFinanceInbox: vi.fn(),
@@ -616,6 +617,8 @@ const mocks = vi.hoisted(() => ({
   listReminders: vi.fn(),
   listTasks: vi.fn(),
   listTaskWorkspace: vi.fn(),
+  listKnowledgeTags: vi.fn(),
+  searchKnowledge: vi.fn(),
   listTaskLists: vi.fn(),
   listTaskProjects: vi.fn(),
   moveTask: vi.fn(),
@@ -808,6 +811,7 @@ function defaults() {
   mocks.getManagedMailHostSetup.mockResolvedValue({ schedules: [], bootstrap: "" });
   mocks.getFinanceConversationUnread.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringOccurrences.mockRejectedValue(unavailableCapability);
+  mocks.getFinanceSpending.mockRejectedValue(unavailableCapability);
   mocks.listFinanceRecurringItems.mockRejectedValue(unavailableCapability);
   mocks.listFinanceMerchants.mockRejectedValue(unavailableCapability);
   mocks.getNotificationStatus.mockRejectedValue(unavailableCapability);
@@ -1750,6 +1754,11 @@ function configureFinanceWorkspace() {
       ledger: { trustworthy: true, reconciledThrough: "2026-07-12" },
     }),
   );
+  mocks.getFinanceSpending.mockResolvedValue({
+    snapshot: { netCents: 4250, coverage: "complete" },
+    currency: { unsupported: [] },
+    source: { freshness: "current" },
+  });
   const proposedBudget = completeFinancePlan();
   mocks.getFinanceBudget.mockResolvedValue({
     ...financeEnvelope(proposedBudget),
@@ -3301,6 +3310,20 @@ describe("Personal OS web app", () => {
     const sidebar = await screen.findByRole("complementary", {
       name: "Account utility navigation",
     });
+    mocks.searchKnowledge.mockResolvedValue({
+      schemaVersion: 1,
+      state: "available",
+      epoch: 1,
+      items: [],
+      nextCursor: null,
+    });
+    mocks.listKnowledgeTags.mockResolvedValue({ tags: [], aliases: [] });
+    const memory = within(sidebar).getByRole("link", { name: "Memory" });
+    expect(memory).toHaveAttribute("href", "/settings?page=memory");
+    expect(memory.querySelector("svg")).not.toBeNull();
+    await browser.click(memory);
+    expect(await screen.findByRole("tab", { name: "Trash" })).toBeInTheDocument();
+    expect(await screen.findByText("No matching memory")).toBeInTheDocument();
     await browser.click(within(sidebar).getByRole("link", { name: "Goals & Motives" }));
     expect(await screen.findByText("Active Outcomes")).toBeInTheDocument();
     expect(within(rail).getByRole("link", { name: "Settings" })).toHaveAttribute(
@@ -3427,6 +3450,10 @@ describe("Personal OS web app", () => {
     expect(
       screen.getByRole("link", { name: /^Goals & Motives/ }).querySelector("svg"),
     ).not.toBeNull();
+    expect(screen.getByRole("link", { name: /^Memory/ })).toHaveAttribute(
+      "href",
+      "/settings?page=memory",
+    );
     expect(screen.queryByRole("button", { name: "Test account" })).not.toBeInTheDocument();
     expect(screen.queryByText("Change password")).not.toBeInTheDocument();
     expect(screen.queryByText("Log out")).not.toBeInTheDocument();

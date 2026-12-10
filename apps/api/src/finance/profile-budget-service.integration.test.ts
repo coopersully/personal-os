@@ -159,12 +159,16 @@ describe.sequential("Finance profile and budget lifecycle", () => {
     const novemberDraft = await service.reviseFinanceBudget(novemberInput, context);
     expect(await service.reviseFinanceBudget(novemberInput, context)).toEqual(novemberDraft);
     proposal = novemberDraft.data;
+    expect(proposal.allocations).toHaveLength(2);
     expect(proposal).toMatchObject({
       effectiveFrom: "2026-11",
       version: 8,
       status: "proposed",
       assumptions: novemberInput.assumptions,
-      allocations: novemberInput.allocations.map((item) => expect.objectContaining(item)),
+      // Allocation rows are read without an order; compare them as a set.
+      allocations: expect.arrayContaining(
+        novemberInput.allocations.map((item) => expect.objectContaining(item)),
+      ),
     });
     const staleDecision = {
       ...decision,
@@ -614,8 +618,15 @@ describe.sequential("Finance profile and budget lifecycle", () => {
     const proposed = await service.createFinanceBudget(
       {
         allocations: [
-          { amount: 5_800, categoryId: housing.id, key: "living", kind: "spending" },
-          { amount: 2_000, goalId: goal.id, key: "reserve", kind: "goal" },
+          {
+            amount: 5_800,
+            categoryId: housing.id,
+            key: "living",
+            kind: "spending",
+            group: "fixed",
+            description: "Your confirmed bills",
+          },
+          { amount: 2_000, goalId: goal.id, key: "reserve", kind: "goal", group: "saving" },
           { amount: 200, key: "buffer", kind: "buffer" },
         ],
         assumptions: ["Take-home pay remains stable."],
@@ -628,6 +639,14 @@ describe.sequential("Finance profile and budget lifecycle", () => {
       context,
     );
     expect(proposed.data).toMatchObject({ balanceDelta: 0, status: "proposed", version: 1 });
+    expect(proposed.data?.createdByActorType).toBe(context.actorType);
+    const lines = new Map(proposed.data?.allocations.map((line) => [line.key, line]));
+    expect(lines.get("living")).toMatchObject({
+      group: "fixed",
+      description: "Your confirmed bills",
+    });
+    expect(lines.get("reserve")).toMatchObject({ group: "saving" });
+    expect(lines.get("buffer")).not.toHaveProperty("group");
     expect(proposed.communication.requiredDisclosures).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ message: expect.stringContaining("$8,000") }),

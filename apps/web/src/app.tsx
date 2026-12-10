@@ -1643,7 +1643,6 @@ function AuthenticatedApp({ user }: { user: User }) {
                 todayGeneratedAt={todayGlance.data?.generatedAt}
                 togglePin={togglePin}
                 user={user}
-                weather={weather.data}
               />
             )
           }
@@ -2096,7 +2095,6 @@ function WorkspaceAppBarForRoute({
   todayGeneratedAt,
   togglePin,
   user,
-  weather,
   workspaceSwitcher,
 }: {
   actionsRef: (element: HTMLDivElement | null) => void;
@@ -2108,7 +2106,6 @@ function WorkspaceAppBarForRoute({
   todayGeneratedAt: string | undefined;
   togglePin: () => void;
   user: User;
-  weather: WeatherSnapshot | undefined;
   workspaceSwitcher: ReactNode;
 }) {
   const handleSearchAction = useWorkspaceSearchAction(setEditor);

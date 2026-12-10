@@ -9,7 +9,8 @@ glance endpoint (PR 505); not merged.
 
 - Shown: the verdict line (including “Last checked 6:10” when stale), at most five needs-you rows
   (title, one context line, workspace icon, link to the record), the daily checklist, the next
-  event with leave-by (start time when null) linking to Calendar, a “handled today” count linking
+  event with leave-by (start time when null) linking to Calendar, the glance money line linking to
+  Finances, a “handled today” count linking
   to Activity, and a coverage row per source (“Checked 6:10”, “Last checked”, “Couldn’t check” with
   a reconnect link, “Not connected” with an “Add Mail”-style link). An unconnected calendar shows no
   “Coming up” section rather than an empty one.
@@ -23,7 +24,7 @@ glance endpoint (PR 505); not merged.
   commitment queue with its range filters and pagination, and the local demo card dashboard.
 - Seams: the checklist still comes from the glance seam until the Tasks daily checklist lands
   (draft PR 470). The due ritual card is not rendered on Today yet; the resting ritual card is
-  being rebuilt separately. The money line is not shown. “Handled for you” is a count, not an
+  being rebuilt separately. “Handled for you” is a count, not an
   expandable list.
 - Verified with component unit tests and updated app tests; e2e specs were updated to the
   briefing but not run locally. Not verified in a browser against a live API or in production.

@@ -149,7 +149,7 @@ export const todayDashboardSettings = pgTable(
     morningHour: integer("morning_hour").notNull().default(8),
     /**
      * The morning briefing time, its only source of truth. Independent of `morning_hour`, which
-     * times the published dashboard and the Mail digest; migration 0179 copied a non-default hour once.
+     * times the published dashboard and the Mail digest; migration 0184 copied a non-default hour once.
      */
     morningMinute: integer("morning_minute").notNull().default(450),
     /** The daily morning notification. On by default; the person can switch it off. */

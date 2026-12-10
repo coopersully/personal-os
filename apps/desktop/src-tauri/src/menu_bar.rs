@@ -13,6 +13,9 @@ pub const TRAY_ID: &str = "nohmi";
 const LATER_LIMIT: usize = 4;
 /// Characters of an event title shown beside the icon.
 const TITLE_LIMIT: usize = 20;
+/// The title names the next event only when it starts within this many minutes (agreed with the
+/// Today menu bar work, #513); a running event is named instead when nothing starts that soon.
+const TITLE_WINDOW_MINUTES: i64 = 60;
 /// Data older than this is marked as possibly outdated, as the widgets do.
 const STALE_AFTER_MINUTES: i64 = 15;
 
@@ -36,7 +39,8 @@ pub enum Row {
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Model {
-    /// Beside the icon, e.g. "dentist · 40m"; none when nothing is next today.
+    /// Beside the icon, e.g. "dentist · 40m" or "standup · now"; none when nothing starts within
+    /// the hour and nothing is running.
     pub title: Option<String>,
     pub rows: Vec<Row>,
 }
@@ -162,7 +166,10 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
         rows.push(Row::Outdated);
     }
     Model {
-        title: first.map(|e| format!("{} · {}", short(&e.title), countdown(now, e.starts_at))),
+        title: first
+            .filter(|e| (e.starts_at - now).num_seconds() <= TITLE_WINDOW_MINUTES * 60)
+            .map(|e| format!("{} · {}", short(&e.title), countdown(now, e.starts_at)))
+            .or_else(|| current.last().map(|e| format!("{} · now", short(&e.title)))),
         rows,
     }
 }
@@ -299,9 +306,23 @@ mod tests {
     #[test]
     fn moves_on_without_new_data_and_keeps_join_while_the_call_runs() {
         let m = model(&today(), at("15:35"), false);
-        assert_eq!(m.title.as_deref(), Some("dentist · 1h 25m"));
+        // The dentist is more than an hour away, so the running call is named.
+        assert_eq!(m.title.as_deref(), Some("standup · now"));
         assert!(matches!(&m.rows[0], Row::Now(e) if e.title == "standup"));
         assert!(matches!(&m.rows[2], Row::Join(e) if e.title == "standup"));
+    }
+
+    #[test]
+    fn the_title_waits_until_the_next_event_is_within_the_hour() {
+        let quiet =
+            json!({"next":occurrence("dentist","17:00","18:00"),"happeningNow":[],"later":[]});
+        let m = model(&quiet, at("15:59"), false);
+        assert_eq!(m.title, None);
+        assert!(matches!(&m.rows[0], Row::Next(e) if e.title == "dentist"));
+        let m = model(&today(), at("16:00"), false);
+        assert_eq!(m.title.as_deref(), Some("dentist · 1h"));
+        let m = model(&today(), at("16:30"), false);
+        assert_eq!(m.title.as_deref(), Some("dentist · 30m"));
     }
 
     #[test]

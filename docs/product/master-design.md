@@ -465,28 +465,32 @@ they differ from December 7.
 - **Live Activity.** On by default on iPhone only for morning, evening, Sunday plan and payday.
   Any other ritual can turn one on. When it is on, the ritual's notification still sends once.
 
-**Current implementation, until the card ships.** Enabled rituals also present automatically inside
-the signed-in browser application. A due, unexpired, unsnoozed occurrence opens the shared checklist
-in a full-viewport ritual surface on desktop and mobile. Full previews use the same screen-filling
-presentation. The illustrated sky fills the surface behind a centered, readable checklist card;
-snooze and skip confirmations share that card treatment. Active rituals keep Snooze and Skip for
-Today as visible secondary buttons beneath Done in the card footer, disabled while answers are
-saving or unsaved. Preview keeps its explicit close action instead of these account actions. Keep
-the underlying page mounted and restore its focus when the ritual is completed, snoozed, skipped, or
-settled by another client. Escape and outside clicks do not bypass a scheduled ritual; previews
-retain their explicit close action. Authentication and standalone setup flows remain unobstructed;
-the desktop shell keeps its native presentation without a duplicate browser ritual. On macOS, the
-checklist fills the system primary display and adapts in place to display changes. Secondary
-displays share only the decorative weather background and brief guidance to continue on the main
-display; the sun and moon appear only on the main display.
+**Current implementation (NOH-59, PR #509).** It replaces the earlier full-viewport takeover and
+covers decisions 6, 7, 10 and 11 of the target above. This describes the code, not production;
+release status lives in the [implementation log](implementation-log.md).
 
-The browser and desktop use the same account occurrence, revisions, answers, streaks, weekly
-progress, optional follow-ups, and snooze/skip policy. Browser writes require API acceptance and
-never claim to be queued offline. Refresh while visible and on focus/reconnection; recheck snooze
-and expiry using server time plus elapsed monotonic time. Read access denials and session expiry clear private state;
-read outages use deduplicated Sonner feedback and retry. Browser presentation covers only the
-open nohmi tab, with no screen capture or control over other tabs/apps. Use the shared browser
-interface for rapid visual iteration, then smoke-test native presentation on macOS.
+- **Web:** nothing floats. A due morning or evening ritual is a resting card at the top of Today,
+  above needs you; Open shows the steps in place inside the card and Close returns to it. It never
+  opens by itself, never traps focus, and other pages show no ritual. After the card's own skip or
+  completion, focus moves to the Today content. The explicit ritual preview in Settings keeps its
+  full-viewport dialog as a non-recording interim; it is the only full-viewport ritual surface left
+  on the web.
+- **Mac:** the small floating card in the lower-right corner of the primary display is opt-in
+  through the desktop setting `showDueRituals` ("Show due rituals on the desktop"), off by default
+  and saved with the other desktop settings. It does not take focus and grows into the checklist
+  only when opened. When the setting is off, nothing floats; the same Today card shows in the app.
+  The menu bar dot is not part of this change.
+- **Skip:** one tap with no dialog. One Sonner toast goes from loading to the confirmed result.
+  There is no Undo yet, because the ritual API has no un-skip action.
+- **Streak:** the streak number stays, with no warnings. The 7-day dots strip is removed.
+- Snooze, the 30-second skip hold and the 72-hour snooze/skip counts are gone from these screens.
+  Snooze code paths remain in the server and offline sync until the API removes them.
+
+The browser and desktop use the same account occurrence, revisions, answers, streaks, optional
+follow-ups and skip policy. Browser writes require API acceptance and never claim to be queued
+offline. Refresh while visible and on focus/reconnection; recheck expiry using server time plus
+elapsed monotonic time. Read access denials and session expiry clear private state; read outages
+use deduplicated Sonner feedback and retry.
 
 Ritual steps support required or optional participation and everyday, weekday, weekend, or custom
 weekday inclusion. Existing steps remain required every day. Resolve inclusion using the ritual's
@@ -516,25 +520,6 @@ streak intact; skipped or missed scheduled days break it. Optional answers never
 and days with no scheduled steps neither add to nor break it. Streaks use retained history;
 an unrecorded scheduled day interrupts continuity. For unrecorded dates, use the current weekday
 schedule; recorded daily snapshots remain authoritative. Deleting history can reduce a streak.
-
-Current implementation, until the 7-day dots strip is removed (target above): keep the streak
-alongside a compact rolling seven-day completion strip at the top of the main ritual. Each
-morning/evening strip ends on that occurrence's scheduled local date, including night rituals that
-continue after midnight. Preserve visible completed days across streak breaks; show a completion
-count, dated days, and accessible completed, skipped, missed, pending, not-scheduled, and no-record
-states. Unscheduled days are neutral, and absent/deleted records must not be presented as verified
-misses or completions. Preview has no personal progress strip. Queued local completions update the
-current day and remain labeled as waiting to sync; clear cached weekly progress when offline
-advancement changes the current occurrence.
-
-
-Current implementation, replaced by the one-tap skip with Undo above: “Skip for Today” first shows
-this ritual's applied skip count over the last 72 hours and warns when a streak will end. Require a
-continuous 30-second pointer or keyboard hold, with a visible countdown and progress fill, before
-submitting the skip. Release, pointer exit/cancellation, focus loss, tab visibility changes, or
-leaving confirmation resets the hold. The hold is an interaction safeguard in the shared web/desktop
-checklist, not an API authorization boundary. Offline skip history is explicitly unavailable; cached
-streaks are labeled as last synchronized and are cleared when advancing to another occurrence.
 
 ### 6.7 Finances
 

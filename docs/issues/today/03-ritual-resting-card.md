@@ -71,8 +71,6 @@ full-screen takeover, Snooze on these screens, the 30-second skip hold and the s
   its dropdown are the Mac's due-ritual signal. The Today menu (`today_menu.rs`) is not on main
   yet, so #513 adds the dot and row; this PR adds only the setting and its gate.
 - **Skip Undo:** needs an un-skip action in the ritual API first.
-- **Master design:** after #502 lands, update its "Current implementation" ritual paragraphs to
-  what this PR ships.
 - The floating card's intro sound still plays when it appears (opt-in only now).
 - Snooze code paths remain in the server and offline sync, unused by any screen (build order
   step 1 removes them from the API).

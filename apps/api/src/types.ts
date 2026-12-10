@@ -64,6 +64,8 @@ export type RequestLog = TransportDiagnostics & {
   category?: ConnectorFailureCategory | "timeout" | "overflow" | "unexpected";
   workspace?: AgentAccessDomain;
   source?: string;
+  /** A partial read's per-source outcome; the response status stays the request's own. */
+  sourceOutcome?: "failed";
   code?: string | undefined;
   disposition?: ConnectorSyncRecovery;
   durationMs: number;
@@ -103,6 +105,7 @@ export type RequestLog = TransportDiagnostics & {
     | "finance_configuration_section_failed"
     | "finance_onboarding_chat_unavailable"
     | "workspace_review_search_source_failed"
+    | "today_glance_source_failed"
     | "mail_attachment_download_failed"
     | "mail_search_failed"
     | "knowledge_workflow_memory_failed"

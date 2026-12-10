@@ -18,6 +18,51 @@ registers Mail's and Calendar's widgets together, and the app has four App Short
 Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
 Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
 
+## 2026-12-07 — Today glance: server endpoint and MCP tool
+
+`GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the
+shared Today glance from the [briefing contract](master-design.md#today-briefing-contract-decided-december-7-2026)
+(`packages/domain/src/today-glance.ts`): a verdict, at most five needs-you rows, up to three
+checklist items, the next event, a money line, a handled count and per-source coverage. The API
+client exposes `getTodayGlance()`. No client uses it yet; Today, widgets, the morning notification
+and Siri still read their existing sources.
+
+- Rows: open tasks and reminders overdue or due later today (`overdue`, `timed_today`; Tasks has no
+  date-only due yet, so `due_today` comes only from Mail), and Mail conversations read through
+  Mail's own glance (`GET /v1/mail/glance`'s service), so Today and Mail's widgets share one
+  "need a reply" rule, longest waiting first. Finance reviews do not contribute rows yet.
+- With an agent connected, pending schedule proposals become yes/no `decision` rows and Mail rows
+  carry the open decision card's title as the reason. Without one, reasons are null and no decision
+  rows appear. Managed Mail cards, Finance decisions and Mail rule proposals are not decision rows
+  yet. If the agent directory or a workspace's decision queue can't be read, that workspace (Tasks,
+  Calendar) is `failed`, so a hidden yes/no never reads as clear.
+- Coverage: Tasks and the nohmi calendar are local and covered; Tasks is read only with both
+  `tasks:read` and `reminders:read` (with one, Tasks is `no_access` and shows no rows).
+  Provider calendars, Mail accounts and linked bank accounts are `failed` when the connection's
+  health needs reconnection or operator attention. A provider that is retrying counts as covered
+  while its last result is fresh. A source is `stale` when its owning workspace says so (a Finance
+  account's own `stale` synchronization) or when the oldest last successful sync is older than
+  2 hours (Mail), 6 hours (Calendar) or 24 hours (Finances, Finance's own limit). Finance
+  coverage leaves out accounts excluded from planning, accounts disconnected on purpose and bank
+  accounts still being linked. A
+  source the caller cannot read is `no_access` and contributes nothing; a source that cannot be
+  read is `failed` and logged as `today_glance_source_failed` with `sourceOutcome: "failed"` on
+  the 200 response.
+- Verdict: stale shows "Last checked 6:10" (with "yesterday" or the date when the check was on an
+  earlier day), or "Couldn't check Mail" when the lagging source has no successful check. A
+  caller whose grant hides every connected workspace gets the `no_access` verdict ("nohmi can't
+  see your workspaces from here") instead of "Set up a workspace".
+- The checklist is a seam (`todayChecklistSeam`) over tasks and reminders due or reserved today
+  until the Tasks daily checklist API lands, leaving out any record already in "needs you".
+  `leaveBy` is always null: events carry no travel estimate. The money line is the Finances
+  glance's own left-to-spend sentence ("$420 left until Friday"); it is null when Finance can't
+  tell or its glance can't be read (coverage still comes from the accounts). `handledCount` is Mail's handled today (rule-filed mail plus agent archives, snoozes and
+  drafts); other agent actions are not counted yet.
+- Verified with domain unit tests for ordering, verdict and caps, service and wiring unit tests
+  with fakes, an API client test, an MCP server test, and PostgreSQL integration tests for the
+  route (scope, per-workspace `no_access` over an agent token, cross-owner isolation) and Mail's
+  glance as Today reads it. Not verified on a device or in production.
+
 ## 2026-12-07 — Mail Focus filter and Shortcuts actions
 
 On iPhone, a Mail Focus filter chooses which accounts Mail's widgets and Siri show and how often
@@ -91,7 +136,7 @@ the MCP tool is `get_mail_glance`.
   account filter, owner isolation, parity with `get_mail_rule_summary`) and domain unit tests. No
   widget or Siri action reads it yet; tracking issue to file (Nohmi Linear write access missing).
 
-## 2026-12-07 — Finances glance answers "Am I okay?" (not merged)
+## 2026-12-07 — Finances glance answers "Am I okay?"
 
 The [Finances glance](finance-workspace-plan.md#f8--glance-am-i-okay) adds one owner-bound answer
 for widgets and Siri: `GET /v1/finances/glance` (`finances:read`, never cached), the API client's

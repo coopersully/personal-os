@@ -415,7 +415,7 @@ struct CalendarNowView: View {
   @ViewBuilder func content(_ m: CalendarNow.Moment, snapshot s: NativeSnapshot) -> some View {
     if let next = m.next {
       headline(next, label: "next", snapshot: s)
-    } else if let current = m.now.last {
+    } else if let current = m.current {
       headline(current, label: "now", snapshot: s)
     } else {
       Text("calendar").font(.caption.weight(.semibold))

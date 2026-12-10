@@ -58,12 +58,13 @@ struct Saved {
     stale: bool,
 }
 static SAVED: Mutex<Option<Saved>> = Mutex::new(None);
-/// The last model shown, so an unchanged minute does not rebuild an open menu.
-static SHOWN: Mutex<Option<Model>> = Mutex::new(None);
-/// The server and account the menu now on screen was built for.
-static MENU_OWNER: Mutex<Option<(String, String)>> = Mutex::new(None);
-/// The link behind the menu's "join" item.
-static JOIN_URL: Mutex<Option<String>> = Mutex::new(None);
+/// The link, server and account behind the menu's "join" item.
+type JoinTarget = (String, String, String);
+/// The last model and join target shown, so an unchanged minute does not rebuild an open menu.
+static SHOWN: Mutex<Option<(Model, Option<JoinTarget>)>> = Mutex::new(None);
+/// The join target of the menu now on screen, written together with that menu so a click never
+/// pairs one account's link with another account.
+static JOIN_TARGET: Mutex<Option<JoinTarget>> = Mutex::new(None);
 
 /// A poisoned lock only means another refresh panicked; the value is still usable.
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -72,15 +73,10 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub fn set_join_url(url: Option<&str>) {
-    *lock(&JOIN_URL) = url.map(str::to_string);
-}
 /// The menu's join link with the server and account its menu was built for, so the action is
 /// checked against the account that is signed in when it is clicked.
-pub fn join_target() -> Option<(String, String, String)> {
-    let url = lock(&JOIN_URL).clone()?;
-    let (server, account) = lock(&MENU_OWNER).clone()?;
-    Some((url, server, account))
+pub fn join_target() -> Option<JoinTarget> {
+    lock(&JOIN_TARGET).clone()
 }
 
 fn time(raw: &Value) -> Option<DateTime<Utc>> {
@@ -162,9 +158,16 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
         }
     }
     events.sort_by_key(|e| e.starts_at);
-    let current: Vec<&Event> = events
+    let running: Vec<&Event> = events
         .iter()
         .filter(|e| e.starts_at <= now && e.ends_at > now)
+        .collect();
+    // The title, the "now" row and the join item name only the person's own busy events; someone
+    // else's running event stays a listed row.
+    let current: Vec<&Event> = running
+        .iter()
+        .copied()
+        .filter(|e| e.counts_as_next)
         .collect();
     // Someone else's, free or cancelled events are listed but never become next.
     let first = events
@@ -177,6 +180,10 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
     if let Some(e) = current.last() {
         rows.push(Row::Now((*e).clone()));
     }
+    let others_running = running
+        .iter()
+        .filter(|e| !e.counts_as_next)
+        .map(|e| Row::Later((*e).clone()));
     if let Some(e) = first {
         rows.push(Row::Next(e.clone()));
     }
@@ -190,7 +197,11 @@ pub fn model(calendar_today: &Value, now: DateTime<Utc>, stale: bool) -> Model {
     if let Some(e) = join {
         rows.push(Row::Join(e.clone()));
     }
-    rows.extend(upcoming.take(LATER_LIMIT).cloned().map(Row::Later));
+    rows.extend(
+        others_running
+            .chain(upcoming.cloned().map(Row::Later))
+            .take(LATER_LIMIT),
+    );
     if stale && !rows.is_empty() {
         rows.push(Row::Outdated);
     }
@@ -250,20 +261,36 @@ pub async fn refresh(app: &tauri::AppHandle) {
         // Signed out, another account or no answer: nothing beside the icon.
         _ => (Model::default(), None),
     };
-    *lock(&MENU_OWNER) = owner;
+    let join = model.rows.iter().find_map(|row| match row {
+        Row::Join(e) => e.join_url.clone(),
+        _ => None,
+    });
+    let target = owner
+        .zip(join)
+        .map(|((server, account), url)| (url, server, account));
+    let shown_now = (model.clone(), target.clone());
     {
         let mut shown = lock(&SHOWN);
-        if shown.as_ref() == Some(&model) {
+        if shown.as_ref() == Some(&shown_now) {
             return;
         }
-        *shown = Some(model.clone());
+        *shown = Some(shown_now);
     }
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        *lock(&SHOWN) = None;
         return;
     };
     let _ = tray.set_title(model.title.as_deref());
-    if let Ok(menu) = crate::lifecycle::tray_menu(app, &model.rows) {
-        let _ = tray.set_menu(Some(menu));
+    match crate::lifecycle::tray_menu(app, &model.rows) {
+        Ok(menu) => {
+            *lock(&JOIN_TARGET) = target;
+            let _ = tray.set_menu(Some(menu));
+        }
+        Err(_) => {
+            // The old menu stays up; drop its join link and try again next minute.
+            *lock(&JOIN_TARGET) = None;
+            *lock(&SHOWN) = None;
+        }
     }
 }
 
@@ -377,6 +404,27 @@ mod tests {
             .rows
             .iter()
             .any(|r| matches!(r, Row::Later(e) if e.title == "their 1:1")));
+    }
+
+    #[test]
+    fn someone_elses_running_event_is_listed_but_not_named_now() {
+        let mut value = today();
+        let mut gym = occurrence("Gym", "14:30", "16:00");
+        gym["countsAsNext"] = json!(false);
+        gym["joinUrl"] = json!("https://meet.example.com/gym");
+        value["happeningNow"] = json!([gym]);
+        value["next"] = json!(null);
+        value["later"] = json!([occurrence("dentist", "17:00", "18:00")]);
+        let m = model(&value, at("15:00"), false);
+        assert_eq!(m.title, None);
+        assert!(!m
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Now(_) | Row::Join(_))));
+        assert!(m
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Later(e) if e.title == "Gym")));
     }
 
     #[test]

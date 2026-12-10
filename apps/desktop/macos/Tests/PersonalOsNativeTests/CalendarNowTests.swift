@@ -64,6 +64,18 @@ final class CalendarNowTests: XCTestCase {
     XCTAssertNotNil(secureJoinURL("https://meet.example.com/x"))
   }
 
+  func testSomeoneElsesRunningEventIsNeverTheHeadline() {
+    var now = today()
+    var gym = event("gym", "16:00", "17:30")
+    gym.countsAsNext = false
+    now.happeningNow = [gym]
+    let m = now.at(at("16:10"))
+    XCTAssertEqual(m.now.map(\.id), ["gym"])
+    XCTAssertNil(m.current)
+    now.happeningNow = [event("focus", "16:00", "17:30")]
+    XCTAssertEqual(now.at(at("16:10")).current?.id, "focus")
+  }
+
   func testFlagsOnlyWhatIsStillTrue() {
     let lunch = CalendarNow.Meal(meal: "lunch", endsAt: "2026-12-07T18:00:00Z", hasRoom: false)
     let dinner = CalendarNow.Meal(meal: "dinner", endsAt: "2026-12-08T01:30:00Z", hasRoom: true)

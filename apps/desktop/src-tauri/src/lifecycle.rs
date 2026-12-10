@@ -240,13 +240,9 @@ pub fn tray_menu(
     use crate::menu_bar::{label, Row};
     use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
     let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
-    let mut join = None;
     for (index, row) in rows.iter().enumerate() {
         let (id, enabled) = match row {
-            Row::Join(event) => {
-                join = event.join_url.clone();
-                ("calendar-join".to_string(), true)
-            }
+            Row::Join(_) => ("calendar-join".to_string(), true),
             Row::Outdated => (format!("calendar-outdated-{index}"), false),
             _ => (format!("calendar-event-{index}"), true),
         };
@@ -258,7 +254,6 @@ pub fn tray_menu(
             None::<&str>,
         )?));
     }
-    crate::menu_bar::set_join_url(join.as_deref());
     if !items.is_empty() {
         items.push(Box::new(PredefinedMenuItem::separator(app)?));
     }

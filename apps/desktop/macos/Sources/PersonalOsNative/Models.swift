@@ -256,6 +256,8 @@ struct CalendarNow: Codable, Equatable {
     var rows: [Row]
     var flag: Flag?
     var nothingLeft: Bool { now.isEmpty && next == nil }
+    /// The running event the headline names: the person's own, never someone else's.
+    var current: Event? { now.last { $0.canBeNext } }
   }
   var generatedAt: String
   var timeZone: String

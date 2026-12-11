@@ -19,21 +19,21 @@ async function fillsViewport(page: Page, layer: Locator) {
     .toBe(true);
 }
 
-async function cloudsPainted(layer: Locator) {
+/** The sky is a two-colour gradient with one haze layer: no canvas, clouds, sun or moon. */
+async function gradientSky(scene: Locator) {
+  await expect(scene).toBeVisible();
   await expect
     .poll(() =>
-      layer.evaluate((element) => {
-        const canvas = element as HTMLCanvasElement;
-        const context = canvas.getContext("2d");
-        return (
-          !!context &&
-          context
-            .getImageData(0, 0, canvas.width, canvas.height)
-            .data.some((value, index) => index % 4 === 3 && value > 0)
-        );
-      }),
+      scene.evaluate((element) => ({
+        gradient: getComputedStyle(element).backgroundImage.includes("linear-gradient"),
+        children: Array.from(element.children).map((child) => child.className),
+        canvas: element.querySelector("canvas") !== null,
+      })),
     )
-    .toBe(true);
+    .toEqual({ gradient: true, children: ["ritual-scene__haze"], canvas: false });
+  await expect(
+    scene.page().locator(".ritual-clouds, .ritual-glow, .ritual-atmosphere"),
+  ).toHaveCount(0);
 }
 
 test("morning and evening previews fill the viewport independently of the ritual card", async ({
@@ -62,9 +62,9 @@ test("morning and evening previews fill the viewport independently of the ritual
     for (const size of sizes) {
       await page.setViewportSize(size);
       await fillsViewport(page, preview);
-      await fillsViewport(page, preview.locator(".ritual-clouds"));
+      await fillsViewport(page, preview.locator(".ritual-scene"));
       await expect(preview).not.toHaveAttribute("data-presentation", "drawer");
-      await cloudsPainted(preview.locator(".ritual-clouds"));
+      await gradientSky(preview.locator(".ritual-scene"));
       const close = preview.getByRole("button", { name: "Close Preview" });
       await expect(close).toBeVisible();
       const bounds = await close.boundingBox();
@@ -85,9 +85,15 @@ function nativeRitualState() {
     id: "morning",
     revision: 1,
     enabled: true,
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Good morning",
+    trigger: "schedule",
+    eventKind: null,
     time: "06:00",
+    windowEnds: "next_ritual",
+    notify: true,
+    liveActivity: true,
     timeZone: "UTC",
     steps: [
       { id: "water", kind: "checkbox", label: "Drink water" },
@@ -98,7 +104,6 @@ function nativeRitualState() {
     definitions: [definition],
     serverNow: now,
     syncStatus: "saved",
-    snoozeCount: 0,
     current: {
       id: "layout-preview",
       ritualId: "morning",
@@ -109,7 +114,6 @@ function nativeRitualState() {
       expiresAt: new Date(Date.now() + 86400000).toISOString(),
       revision: 1,
       status: "pending",
-      snoozedUntil: null,
       settledAt: null,
       definition,
       responses: [],
@@ -143,7 +147,7 @@ test("native resting card fits its window and opens into the checklist on reques
   await applyProductionStyles(page);
   const card = page.locator(".ritual-ready-card");
   await fillsViewport(page, card);
-  await expect(page.getByText("Your morning ritual is ready")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Good morning", { exact: true })).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("0 of 2 steps done")).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole("checkbox", { name: "Drink water" })).toHaveCount(0);
   await page.screenshot({
@@ -151,7 +155,7 @@ test("native resting card fits its window and opens into the checklist on reques
     animations: "disabled",
     scale: "css",
   });
-  await page.getByRole("button", { name: "Open morning ritual" }).click();
+  await page.getByRole("button", { name: "Open Good morning" }).click();
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -171,7 +175,7 @@ test("native resting card fits its window and opens into the checklist on reques
   await expect(page.getByRole("button", { name: "Minimize", exact: true })).toBeVisible();
 });
 
-test("native ritual surface and clouds fill the whole window after resize", async ({
+test("native ritual surface and its gradient sky fill the whole window after resize", async ({
   page,
 }, info) => {
   test.skip(!!info.project.use.isMobile, "Native window geometry is a desktop concern");
@@ -224,12 +228,12 @@ test("native ritual surface and clouds fill the whole window after resize", asyn
   ]) {
     await page.setViewportSize(size);
     await fillsViewport(page, surface);
-    await fillsViewport(page, page.locator(".ritual-clouds"));
-    await cloudsPainted(page.locator(".ritual-clouds"));
+    await fillsViewport(page, page.locator(".ritual-surface .ritual-scene"));
+    await gradientSky(page.locator(".ritual-surface .ritual-scene"));
     await expect(page.getByRole("checkbox", { name: "Drink water" })).toBeVisible();
     await expect(draft).toHaveValue("An unfinished thought across displays");
     await expect(draft).toHaveAttribute("data-resize-marker", "retained");
-    for (const name of ["Minimize", "Skip for Today"]) {
+    for (const name of ["Minimize", "Skip"]) {
       const escapeButton = page.getByRole("button", { name, exact: true });
       await expect(
         page.locator(".ritual-card").getByRole("button", { name, exact: true }),
@@ -416,27 +420,17 @@ test("weather skies show the approved combinations and degrade without blocking 
     await expect(scene).toHaveAttribute("data-sky-source", "weather");
     await expect(scene).toHaveAttribute("data-sky-condition", sample.condition);
     await expect(scene).toHaveAttribute("data-sky-phase", sample.phase);
-    await fillsViewport(page, preview.locator(".ritual-atmosphere"));
-    await cloudsPainted(preview.locator(".ritual-atmosphere"));
+    await fillsViewport(page, scene);
+    await gradientSky(scene);
     await expect(preview.getByRole("button", { name: "Close Preview" })).toBeVisible();
-    const canvas = preview.locator(".ritual-atmosphere");
-    const first = await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    // The gradient is static: reduced motion or not, nothing animates or repaints in place.
+    const first = await scene.evaluate((el) => getComputedStyle(el).backgroundImage);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
     );
-    expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL())).toBe(first);
-    if (["fog", "storm", "snow"].includes(sample.condition)) {
-      await page.emulateMedia({ reducedMotion: "no-preference" });
-      await expect
-        .poll(() => canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL()))
-        .not.toBe(first);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const paused = await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-      );
-      expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL())).toBe(paused);
-    }
+    expect(await scene.evaluate((el) => getComputedStyle(el).backgroundImage)).toBe(first);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await expect
       .poll(() =>
         preview.locator(".ritual-card").evaluate((card) => {

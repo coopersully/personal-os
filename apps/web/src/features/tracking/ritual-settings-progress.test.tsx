@@ -13,12 +13,18 @@ const today = new Date().toISOString().slice(0, 10);
 const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
 const definition: RitualDefinition = {
   id: "morning",
-  kind: "morning",
+  owner: "today",
+  template: "morning",
   title: "Morning ritual",
   revision: 1,
   enabled: true,
   enabledAt: "2020-01-01T00:00:00Z",
+  trigger: "schedule",
+  eventKind: null,
   time: "06:00",
+  windowEnds: "next_ritual",
+  notify: true,
+  liveActivity: true,
   timeZone: "UTC",
   steps: [{ id: "water", kind: "checkbox", label: "Water" }],
 };
@@ -54,8 +60,14 @@ it("loads all history pages and counts only this ritual's completed days", async
   expect(screen.getByText("Loading progress…")).toBeInTheDocument();
   expect(await screen.findByText("2-day streak")).toBeInTheDocument();
   expect(screen.queryByText(/7 days/)).not.toBeInTheDocument();
-  expect(mocks.history).toHaveBeenNthCalledWith(1, undefined, { kind: "morning", dateTo: today });
-  expect(mocks.history).toHaveBeenNthCalledWith(2, "second", { kind: "morning", dateTo: today });
+  expect(mocks.history).toHaveBeenNthCalledWith(1, undefined, {
+    ritualId: "morning",
+    dateTo: today,
+  });
+  expect(mocks.history).toHaveBeenNthCalledWith(2, "second", {
+    ritualId: "morning",
+    dateTo: today,
+  });
 });
 it("keeps an uncompleted day at zero without counting another ritual", async () => {
   mocks.history.mockResolvedValue({ items: [completed(today, "other")], nextCursor: null });

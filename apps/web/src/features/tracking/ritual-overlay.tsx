@@ -10,6 +10,8 @@ import {
   type RitualState,
   ritualAnswerIsValid,
   ritualIsAnswered,
+  ritualPhase,
+  ritualSkipUndoMs,
   unfinishedOptionalRitualSteps,
 } from "@personal-os/domain";
 import { useEffect, useId, useRef, useState } from "react";
@@ -53,12 +55,65 @@ import { RitualPreviewChecklist } from "./ritual-preview.js";
 import { RitualReadyCard } from "./ritual-ready-card.js";
 import { RitualWeatherSky, useRitualWeather } from "./ritual-weather-sky.js";
 export const ritualSkippingMessage = "Skipping today’s ritual…";
-/** One skip result for every surface. There is no Undo: the ritual API has no un-skip. */
-export function ritualSkippedMessage(kind: "morning" | "night", queued: boolean) {
-  const label = kind === "night" ? "evening" : "morning";
-  return queued
-    ? `Today’s ${label} ritual is skipped on this Mac and waiting to sync.`
-    : `Skipped today’s ${label} ritual`;
+/** One skip result for every surface. */
+export function ritualSkippedMessage(title: string, queued: boolean) {
+  return queued ? `${title} is skipped on this Mac and waiting to sync.` : `Skipped ${title}`;
+}
+/**
+ * Skip is one tap with a ten-second Undo (rituals spec, decision 6). The API reopens a skip while
+ * its window is open. A skip still queued on this Mac has no Undo until it syncs.
+ */
+export function announceRitualSkip({
+  toastId,
+  state,
+  record,
+  onReopened,
+}: {
+  toastId: string | number;
+  state: RitualState;
+  record: (id: string, input: RitualActionInput) => Promise<RitualActionResult>;
+  onReopened: (state: RitualState) => void | Promise<void>;
+}) {
+  const skipped = state.current;
+  const queued = state.syncStatus === "queued";
+  const message = ritualSkippedMessage(skipped?.definition.title ?? "today’s ritual", queued);
+  if (!skipped || queued || skipped.status !== "skipped") {
+    toast.success(message, { id: toastId });
+    return;
+  }
+  toast.success(message, {
+    id: toastId,
+    duration: ritualSkipUndoMs,
+    action: {
+      label: "Undo",
+      onClick: () => {
+        void (async () => {
+          toast.loading("Reopening the ritual…", { id: toastId });
+          try {
+            const result = await record(skipped.id, {
+              kind: "undo_skip",
+              requestId: crypto.randomUUID(),
+              deviceId: ritualDeviceId(),
+              expectedRevision: skipped.revision,
+              observedAt: new Date().toISOString(),
+            });
+            if (result.outcome !== "applied") {
+              toast.error("This ritual can no longer be reopened.", { id: toastId });
+              return;
+            }
+            await onReopened(result.state);
+            toast.success(`${skipped.definition.title} is open again`, { id: toastId });
+          } catch (error) {
+            toast.error(
+              classifyMutationError(error, { action: "reopen this ritual", safeToRetry: false })
+                .message,
+              { id: toastId },
+            );
+          }
+        })();
+      },
+    },
+  });
 }
 /**
  * The macOS ritual window. A due ritual rests as a small card in its own window; it opens into the
@@ -194,7 +249,7 @@ export function RitualOverlay() {
       ) : null}
       <main
         className="ritual-surface"
-        data-ritual-kind={state?.current?.definition.kind}
+        data-ritual-kind={state?.current ? ritualPhase(state.current.definition) : undefined}
         data-ready={Boolean(occurrenceId && readyId === occurrenceId)}
       >
         {state?.preview ? (
@@ -383,15 +438,13 @@ export function RitualChecklist({
         else
           showError("Ritual complete, but reminders could not be confirmed. Check ritual history.");
       }
-      // Skip has no Undo because the ritual API has no faithful inverse for it.
       if (kind === "skip" && !preview && result.outcome === "applied")
-        toast.success(
-          ritualSkippedMessage(
-            stateRef.current.current?.definition.kind ?? "morning",
-            result.state.syncStatus === "queued",
-          ),
-          { id: actionToast },
-        );
+        announceRitualSkip({
+          toastId: actionToast,
+          state: result.state,
+          record: (id, input) => act(input),
+          onReopened: setState,
+        });
       if (result.outcome === "conflict") showError("This ritual changed. Please try again.");
       else if (kind === "skip" && !preview && result.outcome !== "applied")
         toast.dismiss(actionToast);
@@ -523,43 +576,62 @@ export function RitualChecklist({
           </p>
         </div>
       ) : null}
-      <Button
-        aria-label={preview ? "Close Preview" : "Done"}
-        aria-describedby={preview ? undefined : completionHint}
-        className="relative h-auto w-full flex-col gap-1 overflow-hidden py-3"
-        disabled={!preview && !ready}
-        onClick={() => {
-          if (preview) {
-            void escapeAction("skip");
-            return;
-          }
-          if (!ready) return;
-          if (optional.length && !confirmComplete) setConfirmComplete(true);
-          else void escapeAction("complete");
-        }}
-      >
-        {!preview ? (
+      {!preview && optionalTotal === 0 ? (
+        // Every step is required, so the last answer finishes the ritual: no Done button.
+        <div
+          className="relative w-full overflow-hidden rounded-md py-2 text-xs"
+          id={completionHint}
+        >
           <span
             aria-hidden="true"
             className="ritual-button-progress"
             style={{ width: `${required.length ? (complete / required.length) * 100 : 100}%` }}
           />
-        ) : null}
-        <span className="relative inline-flex items-center gap-2">
-          {!preview && !requirementsMet ? <LockIcon aria-hidden="true" className="size-4" /> : null}
-          {preview ? "Close Preview" : "Done"}
-        </span>
-        {!preview ? (
-          <span
-            id={completionHint}
-            className="relative text-xs font-normal text-primary-foreground/70"
-          >
-            {requirementsMet
-              ? `${complete} required completed · ${optionalComplete} optional completed`
-              : `${required.length - complete} required left`}
+          <span className="relative">
+            {busy ? "Saving…" : `${required.length - complete} left · finishes after the last step`}
           </span>
-        ) : null}
-      </Button>
+        </div>
+      ) : (
+        <Button
+          aria-label={preview ? "Close Preview" : "Done"}
+          aria-describedby={preview ? undefined : completionHint}
+          className="relative h-auto w-full flex-col gap-1 overflow-hidden py-3"
+          disabled={!preview && !ready}
+          onClick={() => {
+            if (preview) {
+              void escapeAction("skip");
+              return;
+            }
+            if (!ready) return;
+            if (optional.length && !confirmComplete) setConfirmComplete(true);
+            else void escapeAction("complete");
+          }}
+        >
+          {!preview ? (
+            <span
+              aria-hidden="true"
+              className="ritual-button-progress"
+              style={{ width: `${required.length ? (complete / required.length) * 100 : 100}%` }}
+            />
+          ) : null}
+          <span className="relative inline-flex items-center gap-2">
+            {!preview && !requirementsMet ? (
+              <LockIcon aria-hidden="true" className="size-4" />
+            ) : null}
+            {preview ? "Close Preview" : "Done"}
+          </span>
+          {!preview ? (
+            <span
+              id={completionHint}
+              className="relative text-xs font-normal text-primary-foreground/70"
+            >
+              {requirementsMet
+                ? `${complete} required completed · ${optionalComplete} optional completed`
+                : `${required.length - complete} required left`}
+            </span>
+          ) : null}
+        </Button>
+      )}
       {confirmComplete ? (
         <Button variant="ghost" disabled={busy} onClick={() => setConfirmComplete(false)}>
           Go back
@@ -578,7 +650,7 @@ export function RitualChecklist({
             disabled={busy || dirty}
             onClick={() => void escapeRef.current("skip")}
           >
-            Skip for Today
+            Skip
           </Button>
         </div>
       ) : null}
@@ -609,7 +681,7 @@ export function RitualChecklist({
                     <Button
                       variant="ghost"
                       className="gap-1.5 px-1"
-                      aria-label={`${state.streakCount}-day ${occurrence.definition.kind === "night" ? "evening" : "morning"} streak`}
+                      aria-label={`${state.streakCount}-day ${occurrence.definition.title} streak`}
                     >
                       <FireIcon aria-hidden="true" className="size-5" />
                       <span className="text-lg font-medium">{state.streakCount}</span>
@@ -652,7 +724,7 @@ export function RitualChecklist({
           aria-label="Ritual questions"
         >
           <RitualCardHeader
-            kind={occurrence.definition.kind}
+            kind={ritualPhase(occurrence.definition)}
             timeZone={occurrence.timeZone}
             date={occurrence.scheduledLocalDate}
             required={required.length}
@@ -832,7 +904,7 @@ export function RitualChecklist({
     <>
       <RitualWeatherSky
         key={occurrence.id}
-        kind={occurrence.definition.kind}
+        kind={ritualPhase(occurrence.definition)}
         timeZone={occurrence.timeZone}
       />
       {presentation}

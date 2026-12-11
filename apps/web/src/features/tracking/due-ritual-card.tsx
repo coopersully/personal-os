@@ -2,6 +2,8 @@ import {
   type RitualActionInput,
   type RitualResponseInput,
   type RitualState,
+  ritualOwnerLabel,
+  ritualPhase,
   ritualShouldPresent,
 } from "@personal-os/domain";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +23,7 @@ import {
 import { Progress } from "../../components/ui/progress.js";
 import { classifyMutationError } from "../../lib/feedback.js";
 import { ritualDeviceId } from "../desktop/ritual-bridge.js";
-import { RitualChecklist, ritualSkippedMessage, ritualSkippingMessage } from "./ritual-overlay.js";
+import { announceRitualSkip, RitualChecklist, ritualSkippingMessage } from "./ritual-overlay.js";
 import { ritualStepProgress } from "./ritual-ready-card.js";
 
 type Snapshot = { state: RitualState; receivedAt: number };
@@ -142,7 +144,8 @@ export function DueRitualCard({
       user: string;
     }) => api.saveRitualResponse(id, stepId, input),
     onMutate: ({ user }) => cache.cancelQueries({ queryKey: currentKey(user), exact: true }),
-    onSuccess: (state, { user }) => accept(state, user),
+    // The last submitted answer can finish the ritual on the server, like Done.
+    onSuccess: (state, { user }) => accept(state, user, state.current?.status === "completed"),
   });
   const action = useMutation({
     mutationFn: ({ id, input }: { id: string; input: RitualActionInput; user: string }) =>
@@ -172,11 +175,11 @@ export function DueRitualCard({
   if (!presenting) return null;
   const occurrence = current;
   const open = expanded === occurrence.id;
-  const label = occurrence.definition.kind === "night" ? "evening" : "morning";
+  const phase = ritualPhase(occurrence.definition);
   const { done, total } = ritualStepProgress(occurrence);
   const streak = snapshot.state.streakCount;
 
-  // The ritual API has no un-skip, so skip offers no Undo: one tap records it and Sonner says so.
+  // Skip is one tap; Sonner offers a ten-second Undo that reopens it.
   async function skip() {
     toast.loading(ritualSkippingMessage, { id: skipToast });
     try {
@@ -194,10 +197,12 @@ export function DueRitualCard({
       if (result.outcome === "conflict")
         toast.error("This ritual changed. Please try again.", { id: skipToast });
       else
-        toast.success(
-          ritualSkippedMessage(occurrence.definition.kind, result.state.syncStatus === "queued"),
-          { id: skipToast },
-        );
+        announceRitualSkip({
+          toastId: skipToast,
+          state: result.state,
+          record: (id, input) => action.mutateAsync({ id, input, user: userId }),
+          onReopened: () => undefined,
+        });
     } catch (error) {
       toast.error(
         classifyMutationError(error, { action: "skip this ritual", safeToRetry: false }).message,
@@ -216,9 +221,9 @@ export function DueRitualCard({
         const next = event.relatedTarget;
         if (next && !event.currentTarget.contains(next as Node)) focusWithin.current = false;
       }}
-      aria-label={label === "evening" ? "Evening ritual" : "Morning ritual"}
+      aria-label={occurrence.definition.title}
       className="due-ritual-card"
-      data-ritual-kind={occurrence.definition.kind}
+      data-ritual-kind={phase}
     >
       {open ? (
         <RitualChecklist
@@ -238,17 +243,22 @@ export function DueRitualCard({
       ) : (
         <Card size="sm">
           <CardHeader>
+            <p className="due-ritual-card__owner text-xs text-muted-foreground">
+              Ritual · {ritualOwnerLabel(occurrence.definition.owner)}
+            </p>
             <CardTitle>
-              <h2>Your {label} ritual is ready</h2>
+              <h2>{occurrence.definition.title}</h2>
             </CardTitle>
             <CardDescription id={details}>
-              {done} of {total} steps done
+              {done
+                ? `${done} of ${total} steps done`
+                : `${total} ${total === 1 ? "step" : "steps"} · about two minutes`}
               {streak ? (
                 <span className="due-ritual-card__streak">
                   {" · "}
                   <FireIcon aria-hidden="true" className="size-3.5" />
                   <span aria-hidden="true">{streak}</span>
-                  <span className="sr-only">{`${streak}-day ${label} streak`}</span>
+                  <span className="sr-only">{`${streak}-day streak`}</span>
                 </span>
               ) : null}
             </CardDescription>
@@ -259,16 +269,16 @@ export function DueRitualCard({
                 disabled={action.isPending}
                 onClick={() => void skip()}
               >
-                Skip for Today
+                Skip
               </Button>
               <Button
                 ref={openButton}
                 size="sm"
-                aria-label={`Open ${label} ritual`}
+                aria-label={`Start ${occurrence.definition.title}`}
                 aria-describedby={details}
                 onClick={() => setExpanded(occurrence.id)}
               >
-                Open
+                {done ? "Continue" : "Start"}
               </Button>
             </CardAction>
           </CardHeader>

@@ -9,6 +9,7 @@ import {
   ritualDefinitionForDate,
   ritualIsAnswered,
   ritualShouldPresent,
+  ritualSkipUndoMs,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -33,13 +34,13 @@ import { errorMessage } from "../tasks/data";
 const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
 type Snapshot = { state: RitualState; receivedAt: number };
 const isConflict = (error: unknown) => error instanceof ApiClientError && error.status === 409;
-const ritualName = (occurrence: RitualOccurrence) =>
-  occurrence.definition.kind === "night" ? "Evening check-in" : "Morning check-in";
+const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title;
 
 /**
  * The due morning or evening ritual as a resting card. It never covers the screen and never opens
  * itself: the person opens the checklist when ready. Skip is one tap (Dec 8 rituals decision 6)
- * with no Undo, because the ritual API has no un-skip. Streaks are a quiet number only.
+ * with a ten-second Undo on its Sonner result. The ritual finishes on its own once every step is
+ * answered. Streaks are a quiet number only.
  *
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
@@ -131,8 +132,15 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
         }
         return "changed";
       });
-      if (outcome === "applied") {
-        toast.success(kind === "skip" ? "Check-in skipped" : "Check-in complete", { id });
+      if (outcome === "applied" && kind === "skip") {
+        toast.success(`${name} skipped`, {
+          id,
+          duration: ritualSkipUndoMs,
+          action: { label: "Undo", onClick: () => void undoSkip() },
+        });
+        setOpen(false);
+      } else if (outcome === "applied") {
+        toast.success(`${name} complete`, { id });
         setOpen(false);
       } else
         toast.error("This check-in changed", { id, description: "Open it again to continue." });
@@ -146,18 +154,46 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
     }
   }
 
+  /** Reopens the skipped occurrence while its window is still open. */
+  async function undoSkip() {
+    const id = toast.loading("Reopening the ritual…");
+    try {
+      const outcome = await enqueue(async () => {
+        const target = client.getQueryData<Snapshot>(ritualKey(owner))?.state.current;
+        if (target?.id !== current.id || target.status !== "skipped") return "changed";
+        const result = await api.recordRitualAction(target.id, {
+          ...(await mutation(target.revision)),
+          kind: "undo_skip",
+        });
+        accept(result.state);
+        return result.outcome;
+      });
+      if (outcome === "applied") toast.success(`${name} is open again`, { id });
+      else toast.error("This ritual can no longer be reopened.", { id });
+    } catch (error) {
+      toast.error("This ritual can no longer be reopened.", {
+        id,
+        description: errorMessage(error),
+      });
+    }
+  }
+
   /** Answers save silently in order; a revision conflict rereads once, then only a failure toasts. */
   function answer(step: RitualStep, value: string | boolean) {
     const save = async () => {
       const target = latest();
       if (!target) return;
-      accept(
-        await api.saveRitualResponse(target.id, step.id, {
-          ...(await mutation(target.revision)),
-          value,
-          submitted: ritualAnswerIsValid(step, value),
-        }),
-      );
+      const next = await api.saveRitualResponse(target.id, step.id, {
+        ...(await mutation(target.revision)),
+        value,
+        submitted: ritualAnswerIsValid(step, value),
+      });
+      accept(next);
+      // The last answer finishes the ritual on the server, like Done.
+      if (next.current?.id === target.id && next.current.status === "completed") {
+        setOpen(false);
+        toast.success(`${name} complete`);
+      }
     };
     void enqueue(async () => {
       try {
@@ -234,12 +270,14 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
                 save={(value) => answer(step, value)}
               />
             ))}
-            <CardButton
-              label="Done"
-              primary
-              disabled={busy || !ritualIsAnswered(current)}
-              onPress={() => void act("complete")}
-            />
+            {steps.some((step) => step.optional) && (
+              <CardButton
+                label="Done"
+                primary
+                disabled={busy || !ritualIsAnswered(current)}
+                onPress={() => void act("complete")}
+              />
+            )}
           </View>
         </View>
       </Modal>

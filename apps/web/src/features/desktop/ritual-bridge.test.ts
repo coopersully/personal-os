@@ -29,14 +29,14 @@ const input = {
   requestId: "request",
   expectedRevision: 1,
   deviceId: "mac",
-  kind: "snooze" as const,
+  kind: "skip" as const,
   observedAt: "2026-09-29T12:00:00Z",
 };
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.desktop.mockReturnValue(true);
 });
-it("hands snooze and its durable follow-up ID to native in a single invocation", async () => {
+it("hands skip and undo_skip to native in a single invocation without a follow-up ID", async () => {
   const result = { outcome: "applied", state: {} };
   mocks.invoke.mockResolvedValue(result);
   expect(await submitRitualAction("occurrence", input)).toBe(result);
@@ -44,23 +44,14 @@ it("hands snooze and its durable follow-up ID to native in a single invocation",
   expect(mocks.invoke).toHaveBeenCalledWith("ritual_mutate", {
     path: "/v1/rituals/occurrences/occurrence/actions",
     method: "POST",
-    body: { ...input, requireConfirmation: true },
-    autoConfirmRequestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    body: input,
   });
-  expect(mocks.invoke.mock.calls[0]?.[1].autoConfirmRequestId).not.toBe(input.requestId);
-});
-it.each([
-  { count: 2 },
-  { count: 0, historyUnavailable: true },
-])("leaves counted or offline confirmation to the user: %j", async (extra) => {
-  mocks.invoke.mockResolvedValue({
-    outcome: "confirmation_required",
-    challengeId: "request",
-    state: { current: { revision: 2 } },
-    ...extra,
+  await submitRitualAction("occurrence", { ...input, kind: "undo_skip" });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_mutate", {
+    path: "/v1/rituals/occurrences/occurrence/actions",
+    method: "POST",
+    body: { ...input, kind: "undo_skip" },
   });
-  expect((await submitRitualAction("occurrence", input)).outcome).toBe("confirmation_required");
-  expect(mocks.invoke).toHaveBeenCalledTimes(1);
 });
 
 it("routes native state, preferences and responses through the account-fenced bridge", async () => {
@@ -76,11 +67,11 @@ it("routes native state, preferences and responses through the account-fenced br
     body: answer,
   });
   mocks.invoke.mockResolvedValue({ outcome: "applied", state: {} });
-  await submitRitualAction("occ", { ...input, kind: "skip" });
+  await submitRitualAction("occ", { ...input, kind: "complete" });
   expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_mutate", {
     path: "/v1/rituals/occurrences/occ/actions",
     method: "POST",
-    body: { ...input, kind: "skip" },
+    body: { ...input, kind: "complete" },
   });
   localStorage.removeItem("nohmi.ritual-device");
   const device = ritualDeviceId();
@@ -99,17 +90,6 @@ it("uses authenticated web transport without trying native preferences in a brow
   expect(mocks.action).toHaveBeenCalledWith("occ", input);
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
-it("does not auto-confirm an occurrence that disappeared", async () => {
-  mocks.invoke.mockResolvedValue({
-    outcome: "confirmation_required",
-    count: 0,
-    challengeId: "request",
-    state: { current: null },
-  });
-  await submitRitualAction("occ", input);
-  expect(mocks.invoke).toHaveBeenCalledTimes(1);
-});
-
 it("starts presentation only after content readiness and forwards preview completion", async () => {
   await ritualContentReady("preview-current");
   expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_ready", {

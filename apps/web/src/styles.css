@@ -6721,7 +6721,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   pointer-events: none;
   z-index: 0;
 }
-.ritual-scene :is(.ritual-clouds, .ritual-glow) { position: absolute; z-index: 0; }
+.ritual-scene__haze { position: absolute; inset: 0; pointer-events: none; }
 .ritual-presentation {
   position: relative;
   z-index: 1;
@@ -6770,23 +6770,12 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 @media (prefers-reduced-motion: reduce) {
   .ritual-card.ritual-screen { animation: none; }
 }
-/* A shared decorative layer: no motion, screen capture, or input handling. */
-.ritual-clouds {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  image-rendering: auto;
-}
 .ritual-progress { color: var(--ritual-chrome-muted); animation: ritual-question-enter 460ms ease-out 80ms backwards; }
 .ritual-progress .text-muted-foreground { color: inherit; }
 
 .ritual-actions { color: var(--ritual-chrome); }
 .ritual-card .ritual-actions { color: var(--card-foreground); }
 .ritual-scroll li { animation: ritual-question-enter 420ms ease-out backwards; }
-.ritual-clouds { animation: ritual-chrome-enter 1000ms ease-out both; will-change: transform; }
 .ritual-actions .text-muted-foreground { color: inherit; }
 .ritual-actions > div { padding-inline: 0.25rem; }
 .ritual-scroll { overscroll-behavior: contain; scrollbar-gutter: stable; }
@@ -6830,7 +6819,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ritual-logo, .ritual-card, .ritual-support, .ritual-progress, .ritual-clouds, .ritual-scroll li { animation: none; }
+  .ritual-logo, .ritual-card, .ritual-support, .ritual-progress, .ritual-scroll li { animation: none; }
 }
 @media (max-width: 440px) {
   .ritual-card { --card-spacing: 1.25rem; }
@@ -6847,7 +6836,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   align-content: center;
   overflow: clip;
 }
-.ritual-browser-preview[data-ritual-kind="night"] {
+.ritual-browser-preview[data-ritual-kind="evening"] {
   background: var(--ritual-sky);
 }
 
@@ -6861,7 +6850,7 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   background: var(--ritual-morning-sky);
   color: var(--ritual-morning-content);
 }
-.ritual-ready-card[data-ritual-kind="night"] { background: var(--ritual-evening-sky); color: var(--ritual-evening-content); }
+.ritual-ready-card[data-ritual-kind="evening"] { background: var(--ritual-evening-sky); color: var(--ritual-evening-content); }
 .ritual-ready-card:has(.ritual-scene[data-sky-dark="true"]) { color: var(--ritual-evening-content); }
 .ritual-ready-card:has(.ritual-scene[data-sky-dark="false"]) { color: var(--ritual-morning-content); }
 .ritual-ready-card .ritual-scene { position: absolute; filter: blur(10px); scale: 1.25; }
@@ -6896,8 +6885,8 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
 .ritual-surface[data-ready="false"] .ritual-card,
 .ritual-surface[data-ready="false"] .ritual-support { animation: none; }
 
-.ritual-surface[data-ritual-kind="night"],
-.ritual-browser-preview[data-ritual-kind="night"] { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
+.ritual-surface[data-ritual-kind="evening"],
+.ritual-browser-preview[data-ritual-kind="evening"] { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }
 .ritual-logo .brand-symbol,
 .ritual-support-text {
   color: var(--ritual-chrome-muted);
@@ -7447,28 +7436,6 @@ html.pet-window #root {
 }
 .ritual-support > button { position: fixed; inset-inline-start: 50%; translate: -50% 0; bottom: max(12px, env(safe-area-inset-bottom)); }
 
-/* A quick, shared sunrise/moonlight reveal behind the ritual form. */
-.ritual-glow {
-  --ritual-glow-color: rgb(255 231 170 / 18%);
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(ellipse at 50% 50%, var(--ritual-glow-color) 0%, transparent 65%);
-  animation: ritual-glow-reveal 1200ms ease-out both;
-}
-.ritual-glow[data-ritual-kind="night"] { --ritual-glow-color: rgb(205 218 255 / 18%); }
-@keyframes ritual-glow-reveal {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ritual-glow { animation: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ritual-clouds { animation: none; will-change: auto; }
-}
 
 .ritual-surface, .ritual-browser-preview { touch-action: pan-y; }
 
@@ -7742,9 +7709,7 @@ html.pet-window #root {
   background: var(--ritual-morning-sky);
   transition: filter 180ms ease;
 }
-.ritual-sky-preview__scene[data-ritual-kind="night"] { background: var(--ritual-evening-sky); }
-.ritual-sky-preview .ritual-clouds,
-.ritual-sky-preview .ritual-glow { position: absolute; z-index: 0; }
+.ritual-sky-preview__scene[data-ritual-kind="evening"] { background: var(--ritual-evening-sky); }
 .ritual-sky-preview__card { z-index: 1; }
 .ritual-sky-preview__action { position: relative; z-index: 2; opacity: 0; transition: opacity 180ms ease; }
 .ritual-sky-preview:is(:hover, :focus-visible):not(:disabled) .ritual-sky-preview__scene { filter: blur(3px); }
@@ -8787,8 +8752,6 @@ a:not(p a):not(.prose a):not([data-slot$="description"] a) * {
 }
 
 /* One pixel-rendered atmosphere spans browser and native routine scenes. */
-.ritual-atmosphere { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
-.ritual-scene > .ritual-atmosphere { z-index: 0; }
 .ritual-sky-preview .ritual-scene { position: absolute; }
 .ritual-surface:has(.ritual-scene[data-sky-dark="true"]),
 .ritual-browser-preview:has(.ritual-scene[data-sky-dark="true"]) { --ritual-chrome: var(--ritual-evening-content); --ritual-sky: var(--ritual-evening-sky); }

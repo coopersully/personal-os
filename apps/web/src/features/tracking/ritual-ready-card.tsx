@@ -2,6 +2,7 @@ import {
   latestRitualResponses,
   type RitualOccurrence,
   ritualAnswerIsValid,
+  ritualPhase,
   type WeatherSnapshot,
 } from "@personal-os/domain";
 import { forwardRef, useId } from "react";
@@ -47,15 +48,15 @@ export const RitualReadyCard = forwardRef<
   }
 >(function RitualReadyCard({ occurrence, weather, now, onOpen }, ref) {
   const details = useId();
-  const kind = occurrence.definition.kind;
-  const label = kind === "night" ? "evening" : "morning";
+  const kind = ritualPhase(occurrence.definition);
+  const label = occurrence.definition.title;
   const { done, total } = ritualStepProgress(occurrence);
   return (
     <div className="ritual-ready-card" data-ritual-kind={kind}>
       <RitualWeatherSky kind={kind} timeZone={occurrence.timeZone} observed={{ weather }} />
       <Card size="sm" className="ritual-ready-card__content">
         <CardHeader>
-          <CardTitle>Your {label} ritual is ready</CardTitle>
+          <CardTitle>{label}</CardTitle>
           <CardDescription id={details}>{`${done} of ${total} steps done`}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-2">
@@ -69,7 +70,7 @@ export const RitualReadyCard = forwardRef<
         ref={ref}
         type="button"
         className="ritual-ready-card__open"
-        aria-label={`Open ${label} ritual`}
+        aria-label={`Open ${label}`}
         aria-describedby={details}
         onClick={onOpen}
       />

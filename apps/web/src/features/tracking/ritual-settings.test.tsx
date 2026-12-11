@@ -2,7 +2,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render as renderUi, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SettingsFeedbackContext } from "../../lib/settings-feedback";
@@ -15,7 +14,7 @@ const render = (ui: ReactElement) =>
     </SettingsFeedbackContext.Provider>,
   );
 
-function openSubpage(view: "morning" | "night" | "history", timeZone = "UTC") {
+function openSubpage(view: "morning" | "evening" | "history", timeZone = "UTC") {
   cleanup();
   render(
     <QueryClientProvider
@@ -88,7 +87,7 @@ it("allows retrying a failed preview without implying settings were saved", asyn
 it("offers opt-in defaults and saves explicit steps", async () => {
   mocks.list.mockResolvedValue({ rituals: [] });
   mocks.history.mockResolvedValue({ items: [], nextCursor: null });
-  mocks.save.mockImplementation(async (input) => ({ ...input, id: input.kind, revision: 1 }));
+  mocks.save.mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -101,8 +100,9 @@ it("offers opt-in defaults and saves explicit steps", async () => {
   fireEvent.click(screen.getByRole("switch", { name: "Enable morning ritual" }));
   await waitFor(() =>
     expect(mocks.save).toHaveBeenCalledWith(
+      expect.any(String),
       expect.objectContaining({
-        kind: "morning",
+        template: "morning",
         enabled: true,
         time: "06:00",
         timeZone: "America/New_York",
@@ -144,6 +144,7 @@ it("autosaves reordered custom steps and retains edits when saving fails", async
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByDisplayValue("07:15")).toBeInTheDocument();
   expect(mocks.save).toHaveBeenLastCalledWith(
+    expect.any(String),
     expect.objectContaining({
       time: "07:15",
       timeZone: "America/New_York",
@@ -163,7 +164,7 @@ it("autosaves reordered custom steps and retains edits when saving fails", async
     ),
   );
   expect(screen.queryByText(/making the change twice/)).not.toBeInTheDocument();
-  mocks.save.mockImplementation(async (input) => ({ ...input, id: input.kind, revision: 1 }));
+  mocks.save.mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
   fireEvent.click(screen.getByRole("button", { name: "Retry saving" }));
   await waitFor(() => expect(screen.queryByText("Changes not saved")).not.toBeInTheDocument());
 });
@@ -174,7 +175,8 @@ it("recovers from an unavailable server and retains definition revisions", async
   const definition = {
     id: "morning",
     revision: 4,
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Hello",
     enabled: true,
     time: "05:45",
@@ -205,6 +207,7 @@ it("recovers from an unavailable server and retains definition revisions", async
   fireEvent.click(screen.getByRole("switch", { name: "Enable morning ritual" }));
   await waitFor(() =>
     expect(mocks.save).toHaveBeenCalledWith(
+      expect.any(String),
       expect.objectContaining({ expectedRevision: 4, enabled: false, time: "05:45" }),
     ),
   );
@@ -213,7 +216,7 @@ it("recovers from an unavailable server and retains definition revisions", async
 it("edits multiple choices and shows a full-screen preview without recording responses", async () => {
   mocks.list.mockResolvedValue({ rituals: [] });
   mocks.history.mockResolvedValue({ items: [], nextCursor: null });
-  mocks.save.mockImplementation(async (input) => ({ ...input, id: input.kind, revision: 1 }));
+  mocks.save.mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -233,6 +236,7 @@ it("edits multiple choices and shows a full-screen preview without recording res
     expect(screen.getByRole("button", { name: "Preview Morning Ritual" })).toBeEnabled(),
   );
   expect(mocks.save).toHaveBeenCalledWith(
+    expect.any(String),
     expect.objectContaining({
       steps: expect.arrayContaining([
         expect.objectContaining({ kind: "multiple_choice", options: ["Happy", "Calm", "Tired"] }),
@@ -250,7 +254,8 @@ it("resets the editor after deleting its history and definition", async () => {
     rituals: [
       {
         id: "morning",
-        kind: "morning",
+        owner: "today",
+        template: "morning",
         title: "Morning",
         enabled: true,
         time: "07:00",
@@ -283,7 +288,8 @@ it("resets the editor after deleting its history and definition", async () => {
 it("refreshes conflicting settings and rebases local edits onto the latest revision", async () => {
   const definition = {
     id: "morning",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Morning",
     enabled: true,
     time: "06:00",
@@ -297,7 +303,7 @@ it("refreshes conflicting settings and rebases local edits onto the latest revis
   mocks.save
     .mockReset()
     .mockRejectedValueOnce(Object.assign(new Error("Revision conflict"), { status: 409 }))
-    .mockImplementation(async (input) => ({ ...input, id: "morning", revision: 4 }));
+    .mockImplementation(async (_id, input) => ({ ...input, id: "morning", revision: 4 }));
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -318,6 +324,7 @@ it("refreshes conflicting settings and rebases local edits onto the latest revis
   fireEvent.click(screen.getByRole("button", { name: "Retry saving" }));
   await waitFor(() =>
     expect(mocks.save).toHaveBeenLastCalledWith(
+      expect.any(String),
       expect.objectContaining({ expectedRevision: 3, time: "07:15", timeZone: "UTC" }),
     ),
   );
@@ -326,7 +333,8 @@ it("refreshes conflicting settings and rebases local edits onto the latest revis
 it("adopts external changes to clean settings without saving them back", async () => {
   const definition = {
     id: "morning",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Morning",
     enabled: true,
     time: "06:00",
@@ -352,7 +360,8 @@ it("adopts external changes to clean settings without saving them back", async (
 it("uses the profile zone for both rituals rather than a separately stored zone", async () => {
   const morning = {
     id: "morning",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Morning",
     revision: 1,
     enabled: true,
@@ -361,9 +370,7 @@ it("uses the profile zone for both rituals rather than a separately stored zone"
     steps: [{ id: "check", label: "Check", kind: "checkbox" }],
   };
   mocks.list.mockResolvedValue({ rituals: [morning] });
-  mocks.save
-    .mockReset()
-    .mockImplementation(async (input) => ({ ...input, id: input.kind, revision: 1 }));
+  mocks.save.mockReset().mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -376,11 +383,12 @@ it("uses the profile zone for both rituals rather than a separately stored zone"
   mocks.list.mockResolvedValue({ rituals: [updated] });
   await client.invalidateQueries({ queryKey: ["rituals"] });
   expect(screen.queryByText(/America\/New York/)).not.toBeInTheDocument();
-  openSubpage("night", "America/New_York");
+  openSubpage("evening", "America/New_York");
   fireEvent.click(await screen.findByRole("switch", { name: "Enable evening ritual" }));
   await waitFor(() =>
     expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "night", enabled: true, timeZone: "America/New_York" }),
+      expect.any(String),
+      expect.objectContaining({ template: "evening", enabled: true, timeZone: "America/New_York" }),
     ),
   );
 });
@@ -406,9 +414,9 @@ it("blocks background setup navigation until ritual edits are saved", async () =
 
 it("autosaves optional steps, custom days, and independent reminder defaults", async () => {
   mocks.list.mockResolvedValue({ rituals: [] });
-  mocks.save.mockReset().mockImplementation(async (input) => ({
+  mocks.save.mockReset().mockImplementation(async (id, input) => ({
     ...input,
-    id: input.kind,
+    id,
     revision: input.expectedRevision + 1,
     enabledAt: "2026-10-17T00:00:00Z",
   }));
@@ -427,8 +435,9 @@ it("autosaves optional steps, custom days, and independent reminder defaults", a
   fireEvent.click(screen.getByRole("checkbox", { name: "Monday" }));
   await waitFor(() =>
     expect(mocks.save).toHaveBeenCalledWith(
+      expect.any(String),
       expect.objectContaining({
-        kind: "morning",
+        template: "morning",
         reminderTime: "13:45",
         steps: expect.arrayContaining([
           expect.objectContaining({ optional: true, days: [2, 3, 4, 5] }),
@@ -437,7 +446,7 @@ it("autosaves optional steps, custom days, and independent reminder defaults", a
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  openSubpage("night");
+  openSubpage("evening");
   expect(await screen.findByLabelText("Evening reminder time")).toHaveValue("22:00");
 });
 
@@ -480,7 +489,8 @@ it("offers recovery when definitions fail without blocking the independent histo
 it("preserves a ritual draft through a conflict and unavailable refresh until explicit recovery", async () => {
   const definition = {
     id: "morning",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Morning",
     enabled: true,
     time: "06:00",
@@ -497,7 +507,7 @@ it("preserves a ritual draft through a conflict and unavailable refresh until ex
   mocks.save
     .mockReset()
     .mockRejectedValueOnce(Object.assign(new Error("Revision conflict"), { status: 409 }))
-    .mockImplementation(async (input) => ({ ...input, id: "morning", revision: 5 }));
+    .mockImplementation(async (_id, input) => ({ ...input, id: "morning", revision: 5 }));
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -530,6 +540,7 @@ it("preserves a ritual draft through a conflict and unavailable refresh until ex
   fireEvent.click(screen.getByRole("button", { name: "Retry saving" }));
   await waitFor(() =>
     expect(mocks.save).toHaveBeenLastCalledWith(
+      expect.any(String),
       expect.objectContaining({ expectedRevision: 4, time: "07:15" }),
     ),
   );
@@ -538,9 +549,9 @@ it("preserves a ritual draft through a conflict and unavailable refresh until ex
 
 it("saves schedule presets, prevents removing the last custom day, and restores every day", async () => {
   mocks.list.mockResolvedValue({ rituals: [] });
-  mocks.save.mockReset().mockImplementation(async (input) => ({
+  mocks.save.mockReset().mockImplementation(async (id, input) => ({
     ...input,
-    id: input.kind,
+    id,
     revision: input.expectedRevision + 1,
   }));
   openSubpage("morning");
@@ -553,6 +564,7 @@ it("saves schedule presets, prevents removing the last custom day, and restores 
     fireEvent.change(schedule, { target: { value: mode } });
     await waitFor(() =>
       expect(mocks.save).toHaveBeenLastCalledWith(
+        expect.any(String),
         expect.objectContaining({
           steps: expect.arrayContaining([expect.objectContaining({ days })]),
         }),
@@ -567,121 +579,82 @@ it("saves schedule presets, prevents removing the last custom day, and restores 
   expect(screen.getByRole("checkbox", { name: "Sunday" })).toBeEnabled();
   await waitFor(() =>
     expect(mocks.save).toHaveBeenLastCalledWith(
+      expect.any(String),
       expect.objectContaining({
         steps: expect.arrayContaining([expect.objectContaining({ days: [0, 1] })]),
       }),
     ),
   );
   fireEvent.change(schedule, { target: { value: "daily" } });
-  await waitFor(() => expect(mocks.save.mock.calls.at(-1)?.[0].steps[0].days).toBeUndefined());
+  await waitFor(() => expect(mocks.save.mock.calls.at(-1)?.[1].steps[0].days).toBeUndefined());
   expect(screen.queryByRole("group", { name: "Days of the week" })).not.toBeInTheDocument();
 });
 
-function mountSettings(props: Partial<Parameters<typeof RitualSettings>[0]> = {}) {
-  return render(
-    <MemoryRouter>
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <RitualSettings timeZone="UTC" {...props} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
-}
-const savedNight = {
-  id: "night",
-  revision: 2,
-  kind: "night",
-  title: "Good night",
-  enabled: true,
-  time: "21:30",
-  timeZone: "UTC",
-  steps: [
-    { id: "mood", label: "Mood", kind: "multiple_choice" },
-    { id: "rest", label: "Rest", kind: "checkbox", optional: true, days: [0, 6] },
-    { id: "plan", label: "", kind: "checkbox", days: [1, 3] },
-  ],
-};
-
-it("summarizes both schedules on the overview and links each ritual's steps", async () => {
-  mocks.list.mockResolvedValue({ rituals: [savedNight] });
-  mocks.save.mockReset();
-  mountSettings({ view: "overview" });
-  expect(await screen.findByRole("heading", { name: "Morning Ritual" })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Evening Ritual" })).toBeInTheDocument();
-  const steps = screen.getAllByRole("link", { name: "Steps" });
-  expect(steps).toHaveLength(2);
-  expect(steps.map((link) => link.textContent)).toEqual(
-    expect.arrayContaining([expect.stringContaining("3 steps")]),
-  );
-  expect(screen.getByText("Ritual History")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Add step" })).not.toBeInTheDocument();
-  expect(mocks.save).not.toHaveBeenCalled();
-});
-
-it("describes saved step schedules and keeps a legacy evening title current", async () => {
-  mocks.list.mockResolvedValue({ rituals: [savedNight] });
-  mocks.save
-    .mockReset()
-    .mockImplementation(async (input) => ({ ...input, id: "night", revision: 3 }));
-  mountSettings({ view: "night" });
-  // A step without a prompt opens its editor first; its summary still names it.
-  expect(await screen.findByLabelText("Prompt")).toHaveValue("");
-  expect(screen.getByRole("button", { name: "Edit step 3", hidden: true })).toHaveTextContent(
-    "New step 3",
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  const rest = await screen.findByRole("button", { name: "Edit step 2" });
-  expect(rest).toHaveTextContent("Checkbox · Optional · Sun, Sat");
-  const plan = screen.getByRole("button", { name: "Edit step 3" });
-  expect(plan).toHaveTextContent("Checkbox · Required · Mon, Wed");
-  fireEvent.click(rest);
-  expect(screen.getByLabelText("Include on")).toHaveValue("weekends");
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  fireEvent.click(screen.getByRole("button", { name: "Edit step 1" }));
-  expect(screen.getByLabelText("Choices")).toHaveValue("");
-  fireEvent.change(screen.getByLabelText("Choices"), { target: { value: "Calm\nTired" } });
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  fireEvent.click(screen.getByRole("button", { name: "Edit step 3" }));
-  fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Plan" } });
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  await waitFor(() =>
-    expect(mocks.save).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "night", title: "Good evening", expectedRevision: 2 }),
-    ),
-  );
-});
-
-it("offers a checklist-only retry after its autosave fails", async () => {
-  mocks.list.mockResolvedValue({ rituals: [] });
-  mocks.save.mockReset().mockRejectedValue(new Error("Settings unavailable"));
-  mountSettings({ content: "checklist" });
-  fireEvent.click(await screen.findByRole("button", { name: "Add step" }));
-  expect(screen.queryByRole("switch", { name: "Enable morning ritual" })).not.toBeInTheDocument();
+it("suggests keeping rituals short from the 8th step without blocking the save", async () => {
+  const steps = Array.from({ length: 7 }, (_, index) => ({
+    id: `step-${index + 1}`,
+    label: `Step ${index + 1}`,
+    kind: "checkbox" as const,
+  }));
+  const definition = {
+    id: "morning",
+    owner: "today",
+    template: "morning",
+    title: "Good morning",
+    enabled: true,
+    time: "06:00",
+    timeZone: "UTC",
+    revision: 2,
+    steps,
+  };
+  mocks.list.mockReset().mockResolvedValue({ rituals: [definition] });
+  mocks.history.mockResolvedValue({ items: [], nextCursor: null });
+  mocks.save.mockReset().mockImplementation(async (id, input) => ({
+    ...input,
+    id,
+    revision: input.expectedRevision + 1,
+  }));
+  openSubpage("morning");
+  await screen.findByDisplayValue("06:00");
+  const suggestion = "Rituals over 7 steps usually take more than two minutes.";
+  // Seven steps is the suggested size: no line yet.
+  expect(screen.queryByText(suggestion)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Stretch" } });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText(suggestion)).toBeInTheDocument();
   await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining("save ritual settings"),
-      expect.anything(),
+    expect(mocks.save).toHaveBeenLastCalledWith(
+      "morning",
+      expect.objectContaining({
+        steps: expect.arrayContaining([expect.objectContaining({ label: "Stretch" })]),
+      }),
     ),
   );
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  const callsBeforeRetry = mocks.save.mock.calls.length;
-  fireEvent.click(await screen.findByRole("button", { name: "Retry saving" }));
-  await waitFor(() => expect(mocks.save.mock.calls.length).toBeGreaterThan(callsBeforeRetry));
+  expect(mocks.save.mock.calls.at(-1)?.[1].steps).toHaveLength(8);
 });
 
-it("opens a desktop preview in the native ritual window", async () => {
-  mocks.desktop = true;
-  mocks.list.mockResolvedValue({ rituals: [] });
+it("saves a new ritual under a fresh UUID with the template, owner and schedule defaults", async () => {
+  mocks.list.mockReset().mockResolvedValue({ rituals: [] });
   mocks.history.mockResolvedValue({ items: [], nextCursor: null });
-  const { showRitualPreview } = await import("../desktop/ritual-bridge.js");
-  vi.mocked(showRitualPreview).mockClear();
-  mountSettings();
-  fireEvent.click(await screen.findByRole("button", { name: "Preview Morning Ritual" }));
-  await waitFor(() =>
-    expect(showRitualPreview).toHaveBeenCalledWith(expect.objectContaining({ preview: true })),
+  mocks.save.mockReset().mockImplementation(async (id, input) => ({ ...input, id, revision: 1 }));
+  openSubpage("evening");
+  fireEvent.click(await screen.findByRole("switch", { name: "Enable evening ritual" }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+  const [id, input] = mocks.save.mock.calls[0]!;
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(input).toEqual(
+    expect.objectContaining({
+      owner: "today",
+      template: "evening",
+      title: "Good evening",
+      trigger: "schedule",
+      time: "21:00",
+      enabled: true,
+    }),
   );
-  expect(screen.queryByRole("dialog", { name: "Ritual preview" })).not.toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Enable evening ritual" })).toHaveAttribute(
+    "id",
+    "evening-enabled",
+  );
 });

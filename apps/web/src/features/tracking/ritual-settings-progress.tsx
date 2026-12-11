@@ -14,12 +14,12 @@ import { useSettingsError } from "../../lib/settings-feedback.js";
 export function RitualSettingsProgress({ definition }: { definition: RitualDefinition }) {
   const date = localDateToIso(localDateAt(new Date(), definition.timeZone));
   const history = useQuery({
-    queryKey: ["ritual-history", "progress", definition.kind, date],
+    queryKey: ["ritual-history", "progress", definition.id, date],
     queryFn: async () => {
       const items: RitualOccurrence[] = [];
       let cursor: string | undefined;
       do {
-        const page = await api.listRitualHistory(cursor, { kind: definition.kind, dateTo: date });
+        const page = await api.listRitualHistory(cursor, { ritualId: definition.id, dateTo: date });
         items.push(...page.items);
         cursor = page.nextCursor ?? undefined;
       } while (cursor);

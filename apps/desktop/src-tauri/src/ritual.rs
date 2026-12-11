@@ -183,7 +183,26 @@ fn should_show(state: &Value, now: &str) -> bool {
     current["status"] == "pending"
         && current["dueAt"].as_str().is_some_and(|v| v <= now)
         && current["expiresAt"].as_str().is_some_and(|v| v > now)
-        && !current["snoozedUntil"].as_str().is_some_and(|v| v > now)
+}
+/// Morning or evening light for the native sky and sound, from the template or the time
+/// (mirrors `ritualPhase` in the domain package).
+fn ritual_phase(definition: &Value) -> &'static str {
+    match definition["template"].as_str() {
+        Some("morning") => "morning",
+        Some("evening") => "evening",
+        _ => {
+            let hour = definition["time"]
+                .as_str()
+                .and_then(|time| time.get(0..2))
+                .and_then(|hour| hour.parse::<u32>().ok())
+                .unwrap_or(12);
+            if (4..15).contains(&hour) {
+                "morning"
+            } else {
+                "evening"
+            }
+        }
+    }
 }
 /// A due ritual floats on its own only when "Show due rituals on the desktop" is on. Opening one
 /// from quick access (or a preview) is the person's request, so it shows either way.
@@ -206,11 +225,7 @@ fn minimize_closes(expanded: bool, floating: bool, manual: Option<&str>, occurre
     !expanded && !floating && manual == Some(occurrence)
 }
 fn can_open_current(state: &Value, now: &str) -> bool {
-    let mut state = state.clone();
-    if let Some(current) = state.get_mut("current").and_then(Value::as_object_mut) {
-        current.insert("snoozedUntil".into(), Value::Null);
-    }
-    should_show(&state, now)
+    should_show(state, now)
 }
 async fn animate_completion(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("ritual") {
@@ -250,16 +265,13 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
     let requested = force;
     let previewing = preview.is_some();
     let force = force || previewing;
-    let mut state = preview.unwrap_or_else(|| data["state"].clone());
+    let state = preview.unwrap_or_else(|| data["state"].clone());
     let id = state["current"]["id"].as_str().map(str::to_owned);
     let runtime = app.state::<RitualRuntime>();
     if force {
         *runtime.manual.lock().await = id.clone();
     }
     let manual = runtime.manual.lock().await.clone() == id && id.is_some();
-    if force || manual {
-        state["current"]["snoozedUntil"] = Value::Null;
-    }
     let floating = app
         .state::<DesktopState>()
         .settings
@@ -271,7 +283,7 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
         return Ok(());
     }
     if runtime.ready.lock().await.as_ref() == id.as_ref() && id.is_some() {
-        let native = crate::native::call(app, json!({"op":"ritual_backdrop","visible":true,"kind":state["current"]["definition"]["kind"]})).await?;
+        let native = crate::native::call(app, json!({"op":"ritual_backdrop","visible":true,"kind":ritual_phase(&state["current"]["definition"])})).await?;
         if native["visible"] != true {
             hide(app).await;
             return Err("Ritual presentation unavailable; retrying with a new checklist".into());
@@ -325,10 +337,15 @@ async fn present(app: &tauri::AppHandle, data: &Value, force: bool) -> Result<()
         }
         window.show().map_err(|e| e.to_string())?;
         *shown = Some(id.into());
-    } else if grows_resting_card(requested, previewing, runtime.ready.lock().await.as_deref() == Some(id)) {
+    } else if grows_resting_card(
+        requested,
+        previewing,
+        runtime.ready.lock().await.as_deref() == Some(id),
+    ) {
         // Opening a ritual that already rests as a card grows it into the checklist.
         let styled =
-            crate::native::call(app, json!({"op":"ritual_style_checklist","expanded":true})).await?;
+            crate::native::call(app, json!({"op":"ritual_style_checklist","expanded":true}))
+                .await?;
         if styled["prepared"] == true {
             if let Some(window) = app.get_webview_window("ritual") {
                 window.set_focus().map_err(|e| e.to_string())?;
@@ -365,7 +382,15 @@ async fn api(
 }
 fn valid_definition(value: &Value, allow_empty: bool) -> bool {
     value["id"].as_str().is_some_and(|id| !id.is_empty())
-        && matches!(value["kind"].as_str(), Some("morning" | "night"))
+        && matches!(
+            value["owner"].as_str(),
+            Some("today" | "tasks" | "calendar" | "finances" | "mail")
+        )
+        && (value["template"].is_null()
+            || matches!(
+                value["template"].as_str(),
+                Some("morning" | "evening" | "sunday_plan" | "payday")
+            ))
         && value["revision"]
             .as_u64()
             .is_some_and(|revision| revision > 0)
@@ -428,7 +453,7 @@ fn valid_occurrence(value: &Value) -> bool {
 }
 fn valid_state(value: &Value) -> bool {
     value["definitions"].as_array().is_some_and(|definitions| {
-        definitions.len() <= 2
+        definitions.len() <= 100
             && definitions
                 .iter()
                 .all(|definition| valid_definition(definition, false))
@@ -443,7 +468,6 @@ fn valid_state(value: &Value) -> bool {
         && value["serverNow"]
             .as_str()
             .is_some_and(|at| chrono::DateTime::parse_from_rfc3339(at).is_ok())
-        && value["snoozeCount"].is_u64()
         && matches!(
             value["syncStatus"].as_str(),
             Some("saved" | "queued" | "conflict")
@@ -455,13 +479,7 @@ fn validate_api_result(method: &str, status: u16, value: &Value) -> Result<(), S
     }
     let valid = if method == "POST" {
         valid_state(&value["state"])
-            && match value["outcome"].as_str() {
-                Some("applied" | "conflict") => true,
-                Some("confirmation_required") => {
-                    value["count"].is_u64() && value["challengeId"].is_string()
-                }
-                _ => false,
-            }
+            && matches!(value["outcome"].as_str(), Some("applied" | "conflict"))
     } else {
         valid_state(value)
     };
@@ -477,27 +495,6 @@ fn retryable_ritual_status(status: u16) -> bool {
 fn queue(data: &Value) -> Vec<Value> {
     data["queue"].as_array().cloned().unwrap_or_default()
 }
-fn automatic_snooze_confirmation(item: &Value, result: &Value) -> Option<Value> {
-    let request_id = item["autoConfirmRequestId"].as_str()?;
-    if item["body"]["kind"] != "snooze"
-        || result["outcome"] != "confirmation_required"
-        || result["historyUnavailable"] == true
-        || !result["count"].as_u64().is_some_and(|count| count < 2)
-        || !result["state"]["current"]["revision"].is_u64()
-        || !result["challengeId"].is_string()
-    {
-        return None;
-    }
-    let mut next = item.clone();
-    next.as_object_mut()?.remove("autoConfirmRequestId");
-    next["body"]["requestId"] = json!(request_id);
-    next["body"]["kind"] = json!("confirm_snooze");
-    next["body"]["expectedRevision"] = result["state"]["current"]["revision"].clone();
-    next["body"]["challengeId"] = result["challengeId"].clone();
-    next["body"]["displayedCount"] = result["count"].clone();
-    Some(next)
-}
-
 async fn sync(
     app: &tauri::AppHandle,
     server: &str,
@@ -553,14 +550,6 @@ async fn sync(
             write(app, &identity_key(server, account), data).await?;
             continue;
         }
-        if let Some(next) = automatic_snooze_confirmation(&item, &result) {
-            pending[0] = next;
-            data["state"] = result["state"].clone();
-            data["queue"] = json!(pending);
-            // Persist the stable follow-up identity before attempting the network.
-            write(app, &identity_key(server, account), data).await?;
-            continue;
-        }
         pending.remove(0);
         data["queue"] = json!(pending);
         write(app, &identity_key(server, account), data).await?;
@@ -613,7 +602,7 @@ pub async fn ritual_ready(
         .await
         .clone()
         .ok_or("Ritual closed")?;
-    let kind = &state["current"]["definition"]["kind"];
+    let kind = ritual_phase(&state["current"]["definition"]);
     let native = crate::native::call(
         &app,
         json!({"op":"ritual_backdrop","visible":true,"kind":kind}),
@@ -782,12 +771,10 @@ pub async fn ritual_preview(
     hide(&app).await;
     *runtime.manual.lock().await = None;
     if let Some(mut state) = state {
-        if !matches!(
-            state["current"]["definition"]["kind"].as_str(),
-            Some("morning" | "night")
-        ) || !state["current"]["definition"]["steps"]
-            .as_array()
-            .is_some_and(|s| s.len() <= 20)
+        if !valid_definition(&state["current"]["definition"], true)
+            || !state["current"]["definition"]["steps"]
+                .as_array()
+                .is_some_and(|s| s.len() <= 20)
         {
             return Err("Invalid ritual preview".into());
         }
@@ -808,7 +795,6 @@ pub async fn ritual_mutate(
     path: String,
     method: String,
     body: Value,
-    auto_confirm_request_id: Option<String>,
 ) -> Result<Value, String> {
     if !path.starts_with("/v1/rituals/occurrences/") || !matches!(method.as_str(), "PUT" | "POST") {
         return Err("Invalid ritual operation".into());
@@ -838,10 +824,10 @@ pub async fn ritual_mutate(
     if pending.iter().any(|p| p["body"]["requestId"] == request_id) {
         return Err("This action is already waiting to sync.".into());
     }
-    pending.push(json!({"path":path,"method":method,"body":body,"autoConfirmRequestId":auto_confirm_request_id,"ritualId":data["state"]["current"]["ritualId"]}));
+    pending.push(json!({"path":path,"method":method,"body":body,"ritualId":data["state"]["current"]["ritualId"]}));
     data["queue"] = json!(pending);
     write(&app, &key, &data).await?;
-    while pending.len() == 1 {
+    if pending.len() == 1 {
         let item = pending[0].clone();
         let active_body = &item["body"];
         if let Ok((status, result)) = api(
@@ -865,26 +851,21 @@ pub async fn ritual_mutate(
             if !retryable_ritual_status(status) {
                 data["queue"] = json!([]);
                 if (200..300).contains(&status) {
-                    if let Some(next) = automatic_snooze_confirmation(&item, &result) {
-                        pending[0] = next;
-                        data["state"] = result["state"].clone();
-                        data["queue"] = json!(pending);
-                        write(&app, &key, &data).await?;
-                        continue;
-                    }
                     data["state"] = if method == "POST" {
                         result["state"].clone()
                     } else {
                         result.clone()
                     };
-                    if result["outcome"] == "applied" && active_body["kind"] == "confirm_snooze" {
-                        record_local_snooze(&mut data, active_body);
-                    }
-                    if dismisses_action(active_body, &result) {
+                    // The last answer finishes the ritual on the server, like Done.
+                    let finished_by_answer =
+                        method == "PUT" && data["state"]["current"]["status"] == "completed";
+                    if dismisses_action(active_body, &result) || finished_by_answer {
                         *runtime.manual.lock().await = None;
                     }
                     write(&app, &key, &data).await?;
-                    if body["kind"] == "complete" && result["outcome"] == "applied" {
+                    if finished_by_answer
+                        || (body["kind"] == "complete" && result["outcome"] == "applied")
+                    {
                         animate_completion(&app).await;
                     }
                     present(&app, &data, false).await?;
@@ -902,7 +883,6 @@ pub async fn ritual_mutate(
                     .into());
             }
         }
-        break;
     }
     if app
         .state::<DesktopState>()
@@ -912,14 +892,14 @@ pub async fn ritual_mutate(
     {
         return Err("Account changed".into());
     }
-    // Unknown offline history requires an explicit decision. Do not let a later
-    // sync silently auto-confirm a challenge the user is still considering.
-    let active = pending.last_mut().ok_or("Missing queued mutation")?;
-    active
-        .as_object_mut()
-        .ok_or("Invalid queued mutation")?
-        .remove("autoConfirmRequestId");
-    let active_body = active["body"].clone();
+    let active_body = pending.last().ok_or("Missing queued mutation")?["body"].clone();
+    // Undo needs the server: a skip reopened offline could not be confirmed in time.
+    if active_body["kind"] == "undo_skip" {
+        pending.pop();
+        data["queue"] = json!(pending);
+        write(&app, &key, &data).await?;
+        return Ok(json!({"outcome":"conflict","state":data["state"]}));
+    }
     data["queue"] = json!(pending);
     write(&app, &key, &data).await?;
     let result = apply_offline(&mut data, &path, &method, &active_body)?;
@@ -958,10 +938,6 @@ fn apply_offline(
     body: &Value,
 ) -> Result<Value, String> {
     let now = current_time();
-    let local_count = local_snooze_count(data, &data["state"]["current"]["ritualId"], &now);
-    if body["kind"] == "confirm_snooze" {
-        record_local_snooze(data, body);
-    }
     let state = &mut data["state"];
     state["syncStatus"] = json!("queued");
     let current = &mut state["current"];
@@ -980,6 +956,15 @@ fn apply_offline(
             .ok_or("Invalid ritual responses")?;
         responses.retain(|response| response["stepId"] != step_id);
         responses.push(json!({"id":body["requestId"],"requestId":body["requestId"],"stepId":step_id,"value":body["value"],"submitted":body["submitted"],"observedAt":body["observedAt"],"recordedAt":now}));
+        // The last answer finishes the ritual, as it will on the server once this syncs.
+        let finished = body["submitted"] == true
+            && current["definition"]["steps"]
+                .as_array()
+                .is_some_and(|steps| steps.iter().all(|step| step_answered(current, step)));
+        if finished {
+            current["status"] = json!("completed");
+            current["settledAt"] = json!(now);
+        }
         return Ok(state.clone());
     }
     match body["kind"].as_str() {
@@ -1007,40 +992,18 @@ fn apply_offline(
                 }
                 current["status"] = json!("completed");
                 current["settledAt"] = json!(now);
-                mark_local_completion_day(state, "completed");
             }
             Ok(json!({"outcome": if done { "applied" } else { "conflict" }, "state":state}))
-        }
-        Some("snooze") => Ok(
-            json!({"outcome":"confirmation_required","count":local_count,"challengeId":body["requestId"],"historyUnavailable":true,"state":state}),
-        ),
-        Some("confirm_snooze") => {
-            current["snoozedUntil"] = json!((chrono::Utc::now() + chrono::Duration::minutes(10))
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-            state["snoozeCount"] = json!(state["snoozeCount"].as_u64().unwrap_or(0) + 1);
-            Ok(json!({"outcome":"applied","state":state}))
         }
         Some("skip") => {
             current["status"] = json!("skipped");
             current["settledAt"] = json!(now);
-            mark_local_completion_day(state, "skipped");
+            state["streakCount"] = json!(0);
             Ok(json!({"outcome":"applied","state":state}))
         }
-        Some("cancel_snooze") => Ok(json!({"outcome":"applied","state":state})),
         _ => Err("Invalid ritual action".into()),
     }
 }
-fn mark_local_completion_day(state: &mut Value, status: &str) {
-    let date = state["current"]["scheduledLocalDate"].clone();
-    if let Some(days) = state.get_mut("completionWeek").and_then(Value::as_array_mut) {
-        for day in days {
-            if day["date"] == date {
-                day["status"] = json!(status);
-            }
-        }
-    }
-}
-
 fn delivery_health(stage: Option<&str>, at: chrono::DateTime<chrono::Utc>) -> Value {
     match stage {
         Some(stage @ ("identity" | "store_read" | "sync" | "store_write" | "presentation")) => {
@@ -1186,19 +1149,19 @@ mod tests {
 
     #[test]
     fn protocol_validation_accepts_real_states_and_rejects_partial_successes() {
-        let definition = json!({"id":"morning","kind":"morning","title":"Morning","enabled":true,"revision":1,"time":"06:00","timeZone":"UTC","enabledAt":"2026-09-29T00:00:00Z","steps":[{"id":"one","label":"One","kind":"checkbox"}]});
+        let definition = json!({"id":"morning","owner":"today","template":"morning","title":"Morning","enabled":true,"revision":1,"time":"06:00","timeZone":"UTC","enabledAt":"2026-09-29T00:00:00Z","steps":[{"id":"one","label":"One","kind":"checkbox"}]});
         let occurrence = json!({"id":"today","ritualId":"morning","definition":definition,"revision":1,"status":"pending","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-30T06:00:00Z","responses":[],"actions":[]});
-        let state = json!({"definitions":[definition],"current":occurrence,"upcoming":[],"serverNow":"2026-09-29T12:00:00Z","snoozeCount":0,"syncStatus":"saved"});
+        let state = json!({"definitions":[definition],"current":occurrence,"upcoming":[],"serverNow":"2026-09-29T12:00:00Z","syncStatus":"saved"});
         assert!(validate_api_result("GET", 200, &state).is_ok());
         assert!(validate_api_result("PUT", 200, &state).is_ok());
-        let empty = json!({"definitions":[],"current":null,"serverNow":"2026-09-29T12:00:00Z","snoozeCount":0,"syncStatus":"saved"});
+        let empty = json!({"definitions":[],"current":null,"serverNow":"2026-09-29T12:00:00Z","syncStatus":"saved"});
         assert!(validate_api_result("GET", 200, &empty).is_ok());
         for outcome in ["applied", "conflict"] {
             assert!(
                 validate_api_result("POST", 200, &json!({"outcome":outcome,"state":state})).is_ok()
             );
         }
-        assert!(validate_api_result("POST", 200, &json!({"outcome":"confirmation_required","count":0,"challengeId":"challenge","state":state})).is_ok());
+        assert!(validate_api_result("POST", 200, &json!({"outcome":"confirmation_required","count":0,"challengeId":"challenge","state":state})).is_err());
         for malformed in [
             json!({}),
             json!(null),
@@ -1208,13 +1171,7 @@ mod tests {
             assert!(validate_api_result("GET", 200, &malformed).is_err());
             assert!(validate_api_result("POST", 200, &malformed).is_err());
         }
-        for field in [
-            "definitions",
-            "current",
-            "serverNow",
-            "snoozeCount",
-            "syncStatus",
-        ] {
+        for field in ["definitions", "current", "serverNow", "syncStatus"] {
             let mut malformed = state.clone();
             malformed.as_object_mut().unwrap().remove(field);
             assert!(
@@ -1351,12 +1308,30 @@ mod tests {
         assert!(on.show_due_rituals);
     }
     #[test]
-    fn respects_due_expiry_and_snooze() {
-        let mut s = json!({"current":{"status":"pending","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-29T21:00:00Z"}});
+    fn respects_due_and_expiry() {
+        let s = json!({"current":{"status":"pending","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-29T21:00:00Z"}});
         assert!(should_show(&s, "2026-09-29T08:00:00Z"));
-        s["current"]["snoozedUntil"] = json!("2026-09-29T08:10:00Z");
-        assert!(!should_show(&s, "2026-09-29T08:00:00Z"));
+        assert!(!should_show(&s, "2026-09-29T05:00:00Z"));
         assert!(!should_show(&s, "2026-09-29T22:00:00Z"));
+    }
+    #[test]
+    fn phase_follows_the_template_then_the_hour() {
+        assert_eq!(
+            ritual_phase(&json!({"template":"evening","time":"07:00"})),
+            "evening"
+        );
+        assert_eq!(
+            ritual_phase(&json!({"template":"morning","time":"21:00"})),
+            "morning"
+        );
+        assert_eq!(
+            ritual_phase(&json!({"template":null,"time":"09:30"})),
+            "morning"
+        );
+        assert_eq!(
+            ritual_phase(&json!({"template":"payday","time":"18:00"})),
+            "evening"
+        );
     }
 }
 
@@ -1440,14 +1415,10 @@ mod recovery_tests {
     fn sleep_catches_up_from_cached_horizon_without_stacking() {
         let mut data = json!({"state":{"current":{"id":"old","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-29T21:00:00Z","status":"pending","responses":[{"value":"partial"}]},"upcoming":[{"id":"night","dueAt":"2026-09-29T21:00:00Z","expiresAt":"2026-09-30T06:00:00Z","status":"pending"},{"id":"morning","dueAt":"2026-09-30T06:00:00Z","expiresAt":"2026-09-30T21:00:00Z","status":"pending"}]}});
         data["state"]["streakCount"] = json!(12);
-        data["state"]["skipCount"] = json!(1);
-        data["state"]["completionWeek"] = json!([]);
         data["queue"] = json!([{"path":"/v1/rituals/occurrences/old/responses/one"}]);
         advance_offline(&mut data, "2026-09-30T08:00:00Z");
         assert_eq!(data["state"]["current"]["id"], "morning");
         assert!(data["state"].get("streakCount").is_none());
-        assert!(data["state"].get("skipCount").is_none());
-        assert!(data["state"].get("completionWeek").is_none());
         assert_eq!(data["localHistory"][0]["status"], "missed");
         assert_eq!(data["localHistory"][0]["responses"][0]["value"], "partial");
         advance_offline(&mut data, "2026-09-30T08:00:00Z");
@@ -1459,13 +1430,10 @@ fn advance_offline(data: &mut Value, now: &str) {
     let next = data["state"]["upcoming"]
         .as_array()
         .and_then(|items| {
-            items
-                .iter()
-                .filter(|item| {
-                    item["dueAt"].as_str().is_some_and(|t| t <= now)
-                        && item["expiresAt"].as_str().is_some_and(|t| t > now)
-                })
-                .last()
+            items.iter().rfind(|item| {
+                item["dueAt"].as_str().is_some_and(|t| t <= now)
+                    && item["expiresAt"].as_str().is_some_and(|t| t > now)
+            })
         })
         .cloned();
     if let Some(next) = next {
@@ -1490,11 +1458,8 @@ fn advance_offline(data: &mut Value, now: &str) {
         // Counts refer to the last synchronized occurrence, not this new boundary.
         if let Some(state) = data["state"].as_object_mut() {
             state.remove("streakCount");
-            state.remove("skipCount");
-            state.remove("completionWeek");
         }
         data["state"]["current"] = next;
-        data["state"]["snoozeCount"] = json!(0);
         data["state"]["syncStatus"] = json!("queued");
     }
 }
@@ -1517,16 +1482,14 @@ fn purge_deleted(data: &mut Value, latest: &Value) {
         .filter(|item| ids.contains(&item["ritualId"]))
         .collect();
     data["localHistory"] = json!(history);
-    for field in ["conflicts", "localSnoozes"] {
-        let retained: Vec<Value> = data[field]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|item| ids.contains(&item["ritualId"]))
-            .collect();
-        data[field] = json!(retained);
-    }
+    let conflicts: Vec<Value> = data["conflicts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| ids.contains(&item["ritualId"]))
+        .collect();
+    data["conflicts"] = json!(conflicts);
     data["state"]["definitions"] = latest["definitions"].clone();
     data["state"]["upcoming"] = latest["upcoming"].clone();
     if !ids.contains(&data["state"]["current"]["ritualId"]) {
@@ -1547,26 +1510,25 @@ mod deletion_tests {
         assert_eq!(data["state"], latest);
     }
     #[test]
-    fn offline_snooze_requires_confirmation_and_cancel_does_not_defer() {
-        let mut data = json!({"state":{"current":{"status":"pending","revision":1,"expiresAt":"2099-01-01T00:00:00Z"},"snoozeCount":0}});
-        let result = apply_offline(
+    fn offline_snooze_is_no_longer_an_action() {
+        let mut data = json!({"state":{"current":{"status":"pending","revision":1,"expiresAt":"2099-01-01T00:00:00Z"},"streakCount":3}});
+        assert!(apply_offline(
             &mut data,
             "/actions",
             "POST",
             &json!({"kind":"snooze","requestId":"stable"}),
         )
-        .unwrap();
-        assert_eq!(result["challengeId"], "stable");
-        assert_eq!(result["historyUnavailable"], true);
-        apply_offline(
+        .is_err());
+        let skipped = apply_offline(
             &mut data,
             "/actions",
             "POST",
-            &json!({"kind":"cancel_snooze"}),
+            &json!({"kind":"skip","requestId":"skip"}),
         )
         .unwrap();
-        assert_eq!(data["state"]["snoozeCount"], 0);
-        assert!(data["state"]["current"]["snoozedUntil"].is_null());
+        assert_eq!(skipped["outcome"], "applied");
+        assert_eq!(data["state"]["current"]["status"], "skipped");
+        assert_eq!(data["state"]["streakCount"], 0);
     }
 }
 
@@ -1583,14 +1545,6 @@ mod review_regressions {
         let latest = json!({"current":{"id":"old","status":"completed"}});
         adopt_authoritative(&mut data, latest);
         assert_eq!(data["state"]["current"]["status"], "completed");
-    }
-    #[test]
-    fn local_count_ages_events_and_survives_day_boundaries() {
-        let data = json!({"localSnoozes":[{"ritualId":"morning","at":"2026-09-27T09:00:00Z"},{"ritualId":"morning","at":"2026-09-29T09:00:00Z"},{"ritualId":"night","at":"2026-09-29T21:00:00Z"}]});
-        assert_eq!(
-            local_snooze_count(&data, &json!("morning"), "2026-09-30T10:00:00Z"),
-            1
-        );
     }
 }
 
@@ -1635,89 +1589,56 @@ fn adopt_authoritative(data: &mut Value, state: Value) {
         data["state"]["syncStatus"] = json!("conflict");
     }
 }
-fn local_snooze_count(data: &Value, ritual: &Value, now: &str) -> usize {
-    let Ok(end) = chrono::DateTime::parse_from_rfc3339(now) else {
-        return 0;
-    };
-    let start = end - chrono::Duration::hours(72);
-    data["localSnoozes"]
-        .as_array()
-        .map(|items| {
-            items
-                .iter()
-                .filter(|item| {
-                    item["ritualId"] == *ritual
-                        && item["at"]
-                            .as_str()
-                            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
-                            .is_some_and(|at| at >= start && at <= end)
-                })
-                .count()
-        })
-        .unwrap_or(0)
-}
-fn record_local_snooze(data: &mut Value, body: &Value) {
-    let mut entries = data["localSnoozes"].as_array().cloned().unwrap_or_default();
-    let start = chrono::Utc::now() - chrono::Duration::hours(72);
-    entries.retain(|item| {
-        item["at"]
-            .as_str()
-            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
-            .is_some_and(|at| at >= start)
-    });
-    if !entries
-        .iter()
-        .any(|item| item["requestId"] == body["requestId"])
-    {
-        entries.push(json!({"requestId":body["requestId"],"ritualId":data["state"]["current"]["ritualId"],"at":body["observedAt"]}));
-    }
-    data["localSnoozes"] = json!(entries);
-}
 
 #[cfg(test)]
 mod manual_reopen_tests {
     use super::*;
     #[test]
-    fn opening_without_an_eligible_cache_falls_back_but_snoozed_cache_can_reopen() {
+    fn opening_without_an_eligible_cache_falls_back() {
         let now = "2026-09-29T12:00:00Z";
         assert!(!can_open_current(&Value::Null, now));
         assert!(!can_open_current(&json!({"current":null}), now));
-        let mut state = json!({"current":{"status":"pending","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-29T21:00:00Z","snoozedUntil":"2026-09-29T12:10:00Z"}});
+        let mut state = json!({"current":{"status":"pending","dueAt":"2026-09-29T06:00:00Z","expiresAt":"2026-09-29T21:00:00Z"}});
         assert!(can_open_current(&state, now));
         assert!(!can_open_current(&state, "2026-09-29T22:00:00Z"));
         state["current"]["status"] = json!("completed");
         assert!(!can_open_current(&state, now));
     }
     #[test]
-    fn reopened_snooze_stays_visible_for_confirmation_drafts_and_cancellation() {
+    fn settling_actions_dismiss_and_undo_does_not() {
+        for kind in ["skip", "complete"] {
+            assert!(dismisses_action(
+                &json!({"kind":kind}),
+                &json!({"outcome":"applied"})
+            ));
+        }
         assert!(!dismisses_action(
-            &json!({"kind":"snooze"}),
-            &json!({"outcome":"confirmation_required"})
-        ));
-        assert!(!dismisses_action(
-            &json!({"kind":"cancel_snooze"}),
+            &json!({"kind":"undo_skip"}),
             &json!({"outcome":"applied"})
         ));
-        assert!(dismisses_action(
-            &json!({"kind":"confirm_snooze"}),
-            &json!({"outcome":"applied"})
+        assert!(!dismisses_action(
+            &json!({"kind":"skip"}),
+            &json!({"outcome":"conflict"})
         ));
     }
 }
 
 fn dismisses_action(body: &Value, result: &Value) -> bool {
-    result["outcome"] == "applied"
-        && matches!(
-            body["kind"].as_str(),
-            Some("confirm_snooze" | "skip" | "complete")
-        )
+    result["outcome"] == "applied" && matches!(body["kind"].as_str(), Some("skip" | "complete"))
 }
 
 #[cfg(test)]
 mod completion_tests {
     use super::*;
 
+    /// An open ritual with an unanswered optional step, so answers alone never finish it.
     fn pending(steps: Value) -> Value {
+        let mut steps = steps.as_array().cloned().unwrap_or_default();
+        steps.push(json!({"id":"later","kind":"short_text","optional":true}));
+        exact(json!(steps))
+    }
+
+    fn exact(steps: Value) -> Value {
         json!({"state":{"current":{"id":"today","ritualId":"morning","status":"pending","revision":1,"expiresAt":"2099-01-01T00:00:00Z","definition":{"steps":steps},"responses":[]}}})
     }
 
@@ -1757,39 +1678,6 @@ mod completion_tests {
         assert_eq!(data["state"]["current"]["responses"], json!([latest]));
         assert_eq!(data["queue"][0]["body"]["value"], "Queued correction");
         assert_eq!(complete(&mut data)["outcome"], "applied");
-    }
-
-    #[test]
-    fn automatic_snooze_followup_survives_replay_with_one_stable_identity() {
-        let item = json!({"path":"/v1/rituals/occurrences/today/actions","method":"POST",
-            "autoConfirmRequestId":"stable-confirm","ritualId":"morning",
-            "body":{"kind":"snooze","requestId":"original-press","expectedRevision":1,"deviceId":"mac","observedAt":"2026-09-29T12:00:00Z"}});
-        let result = json!({"outcome":"confirmation_required","count":1,"challengeId":"original-press",
-            "state":{"current":{"revision":2}}});
-        let next = automatic_snooze_confirmation(&item, &result).unwrap();
-        assert_eq!(next["body"]["requestId"], "stable-confirm");
-        assert_eq!(next["body"]["kind"], "confirm_snooze");
-        assert_eq!(next["body"]["challengeId"], "original-press");
-        assert_eq!(next["body"]["expectedRevision"], 2);
-        // A crash before replacement replays the original and derives the same
-        // follow-up. A crash after replacement retries the exact persisted body.
-        assert_eq!(automatic_snooze_confirmation(&item, &result).unwrap(), next);
-        let restored: Value = serde_json::from_str(&next.to_string()).unwrap();
-        assert_eq!(restored, next);
-        assert!(automatic_snooze_confirmation(&restored, &result).is_none());
-        for changed in [
-            json!({"outcome":"confirmation_required","count":2,"challengeId":"original-press","state":{"current":{"revision":2}}}),
-            json!({"outcome":"confirmation_required","count":0,"historyUnavailable":true,"challengeId":"original-press","state":{"current":{"revision":2}}}),
-            json!({"outcome":"conflict","count":0,"challengeId":"original-press","state":{"current":{"revision":2}}}),
-        ] {
-            assert!(automatic_snooze_confirmation(&item, &changed).is_none());
-        }
-        let mut offline_item = item;
-        offline_item
-            .as_object_mut()
-            .unwrap()
-            .remove("autoConfirmRequestId");
-        assert!(automatic_snooze_confirmation(&offline_item, &result).is_none());
     }
 
     #[test]
@@ -1833,8 +1721,8 @@ mod completion_tests {
     }
 
     #[test]
-    fn autosaving_all_six_answers_stays_pending_until_explicit_completion() {
-        let mut data = pending(json!([
+    fn the_last_submitted_answer_finishes_the_ritual() {
+        let mut data = exact(json!([
             {"id":"check","kind":"checkbox"}, {"id":"text","kind":"short_text"},
             {"id":"time","kind":"time"}, {"id":"date","kind":"date"},
             {"id":"number","kind":"number"}, {"id":"mood","kind":"multiple_choice","options":["Good","Okay"]}
@@ -1847,15 +1735,16 @@ mod completion_tests {
             ("number", json!("-1.25")),
             ("mood", json!("Good")),
         ] {
-            answer(&mut data, id, value, true);
             assert_eq!(data["state"]["current"]["status"], "pending");
+            answer(&mut data, id, value, true);
         }
-        let result = complete(&mut data);
-        assert_eq!(result["outcome"], "applied");
         assert_eq!(data["state"]["current"]["status"], "completed");
         assert!(data["state"]["current"]["settledAt"].is_string());
-        assert!(dismisses_action(&json!({"kind":"complete"}), &result));
         assert!(apply_offline(&mut data, "/actions", "POST", &json!({"kind":"complete"})).is_err());
+
+        let mut draft = exact(json!([{"id":"one","kind":"short_text"}]));
+        answer(&mut draft, "one", json!("Draft"), false);
+        assert_eq!(draft["state"]["current"]["status"], "pending");
     }
 
     #[test]
@@ -1955,31 +1844,21 @@ fn step_answered(current: &Value, step: &Value) -> bool {
     })
 }
 
-
 #[cfg(test)]
-mod completion_week_tests {
+mod settle_tests {
     use super::*;
     #[test]
-    fn queued_completions_and_skips_update_only_the_current_day() {
+    fn queued_completions_and_skips_mark_the_occurrence_queued() {
         for (kind, status) in [("complete", "completed"), ("skip", "skipped")] {
             let mut data = json!({"state": {"current": {
                 "status": "pending", "revision": 1, "expiresAt": "2099-01-01T00:00:00Z",
                 "scheduledLocalDate": "2026-10-20", "definition": {"steps": []}
-            }, "completionWeek": [
-                {"date": "2026-10-19", "status": "completed"},
-                {"date": "2026-10-20", "status": "pending"}
-            ]}});
-            let result = apply_offline(&mut data, "/actions", "POST", &json!({"kind": kind})).unwrap();
+            }}});
+            let result =
+                apply_offline(&mut data, "/actions", "POST", &json!({"kind": kind})).unwrap();
             assert_eq!(result["outcome"], "applied");
-            assert_eq!(data["state"]["completionWeek"][0]["status"], "completed");
-            assert_eq!(data["state"]["completionWeek"][1]["status"], status);
+            assert_eq!(data["state"]["current"]["status"], status);
             assert_eq!(data["state"]["syncStatus"], "queued");
         }
-    }
-    #[test]
-    fn old_caches_do_not_fabricate_weekly_history() {
-        let mut state = json!({"current": {"scheduledLocalDate": "2026-10-20"}});
-        mark_local_completion_day(&mut state, "completed");
-        assert!(state.get("completionWeek").is_none());
     }
 }

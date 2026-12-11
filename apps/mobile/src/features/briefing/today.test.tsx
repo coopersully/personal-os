@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { ApiClientError } from "@personal-os/api-client";
-import type {
-  RitualOccurrence,
-  RitualState,
-  TodayGlance,
-  TodayGlanceItem,
+import {
+  type RitualOccurrence,
+  type RitualState,
+  ritualSkipUndoMs,
+  type TodayGlance,
+  type TodayGlanceItem,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -173,10 +174,16 @@ const occurrence = {
   expiresAt: "2026-12-07T12:00:00Z",
   definition: {
     id: "ritual",
-    kind: "morning",
+    owner: "today",
+    template: "morning",
     title: "Morning",
     enabled: true,
+    trigger: "schedule",
+    eventKind: null,
     time: "07:00",
+    windowEnds: "next_ritual",
+    notify: true,
+    liveActivity: true,
     timeZone: "UTC",
     revision: 1,
     enabledAt: "2026-11-01T00:00:00Z",
@@ -187,7 +194,6 @@ const occurrence = {
   },
   status: "pending",
   revision: 2,
-  snoozedUntil: null,
   settledAt: null,
   responses: [],
   actions: [],
@@ -196,7 +202,6 @@ const ritual = (current: RitualOccurrence | null): RitualState => ({
   definitions: [],
   current,
   serverNow: "2026-12-07T08:00:00Z",
-  snoozeCount: 0,
   streakCount: 4,
   syncStatus: "saved",
 });
@@ -527,7 +532,7 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
     }),
   );
   mount();
-  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const card = await screen.findByRole("group", { name: "Morning" });
   // The streak is a quiet number: no warnings and no week strip.
   expect(within(card).getByText("2 steps · 4-day streak")).toBeVisible();
   // The briefing stays on screen and nothing opens by itself.
@@ -536,7 +541,7 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/lose|break|warning/i)).toBeNull();
 
-  fireEvent.click(within(card).getByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(within(card).getByRole("button", { name: "Open morning" }));
   const sheet = screen.getByRole("dialog");
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
   await waitFor(() =>
@@ -546,12 +551,13 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
       expect.objectContaining({ value: true, submitted: true, expectedRevision: 2 }),
     ),
   );
-  expect(within(sheet).getByRole("button", { name: "Done" })).toBeDisabled();
-  fireEvent.click(within(sheet).getByRole("button", { name: "Close Morning check-in" }));
+  // Every step is required, so the ritual finishes on its last answer and offers no Done.
+  expect(within(sheet).queryByRole("button", { name: "Done" })).toBeNull();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Close Morning" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 
-  // Skip is one tap: no confirmation, one Sonner result, and no Undo (the API has no un-skip).
-  fireEvent.click(within(card).getByRole("button", { name: "Skip morning check-in" }));
+  // Skip is one tap: no confirmation, one Sonner result with a ten-second Undo.
+  fireEvent.click(within(card).getByRole("button", { name: "Skip morning" }));
   await waitFor(() =>
     expect(h.api.recordRitualAction).toHaveBeenCalledWith(
       "occurrence",
@@ -561,10 +567,15 @@ it("rests a due ritual as a card that never covers Today, opens on request and s
   expect(h.api.recordRitualAction).toHaveBeenCalledOnce();
   expect(h.toast.loading).toHaveBeenCalledWith("Skipping check-in…");
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Check-in skipped", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Morning skipped", {
+      id: "toast-1",
+      duration: ritualSkipUndoMs,
+      action: { label: "Undo", onClick: expect.any(Function) },
+    }),
   );
   expect(screen.queryByRole("alertdialog")).toBeNull();
-  await waitFor(() => expect(screen.queryByRole("group", { name: "Morning check-in" })).toBeNull());
+  expect(screen.queryByText(/skipped/)).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Morning" })).toBeNull());
 });
 
 it("rests the due ritual above the verdict line, the decision stack and Needs you", async () => {
@@ -586,7 +597,7 @@ it("rests the due ritual above the verdict line, the decision stack and Needs yo
     }),
   );
   mount();
-  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const card = await screen.findByRole("group", { name: "Morning" });
   // The date (page chrome) may stay above the card; the verdict text comes after it.
   const after = [
     screen.getByRole("heading", { name: "2 things need you" }),
@@ -604,13 +615,13 @@ it("still rests the due ritual when the glance fails to load", async () => {
   h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
   h.data = { ...data(undefined), loadFailed: true };
   mount();
-  const card = await screen.findByRole("group", { name: "Morning check-in" });
+  const card = await screen.findByRole("group", { name: "Morning" });
   for (const node of [
     screen.getByRole("heading", { name: "Today couldn’t load" }),
     screen.getByText(/so this is not an all-clear/),
   ])
     expect(card.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(within(card).getByRole("button", { name: "Open morning check-in" })).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Open morning" })).toBeVisible();
 });
 
 it("saves ritual answers one at a time at the latest revision and reapplies once after a conflict", async () => {
@@ -630,7 +641,7 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
     )
     .mockResolvedValueOnce(at(6));
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
   const sheet = screen.getByRole("dialog");
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Drink water" }));
   fireEvent.click(within(sheet).getByRole("checkbox", { name: "Pick one thing" }));
@@ -648,8 +659,17 @@ it("saves ritual answers one at a time at the latest revision and reapplies once
 });
 
 it("reapplies Done once at the reread revision after a conflict", async () => {
+  // Done is offered only when a step is optional.
+  const definition = {
+    ...occurrence.definition,
+    steps: [
+      ...occurrence.definition.steps,
+      { id: "note", label: "Note", kind: "short_text", optional: true },
+    ],
+  } satisfies RitualOccurrence["definition"];
   const answered = {
     ...occurrence,
+    definition,
     responses: occurrence.definition.steps.map((step, index) => ({
       id: `r${index}`,
       requestId: "00000000-0000-4000-8000-0000000000ab",
@@ -668,10 +688,10 @@ it("reapplies Done once at the reread revision after a conflict", async () => {
       state: ritual({ ...answered, revision: 5, status: "completed" }),
     });
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Open morning check-in" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open morning" }));
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Check-in complete", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Morning complete", { id: "toast-1" }),
   );
   const revisions = h.api.recordRitualAction.mock.calls.map(
     (call) => (call[1] as { expectedRevision: number }).expectedRevision,
@@ -695,6 +715,7 @@ it("raises one Sonner error when the ritual cannot be read", async () => {
 it("shows no ritual card when nothing is due", async () => {
   mount();
   await waitFor(() => expect(h.api.getCurrentRitual).toHaveBeenCalled());
+  expect(screen.queryByRole("group", { name: "Morning" })).toBeNull();
   expect(screen.queryByText(/check-in/)).toBeNull();
 });
 

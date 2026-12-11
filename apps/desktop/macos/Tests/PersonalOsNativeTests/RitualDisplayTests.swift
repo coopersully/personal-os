@@ -88,16 +88,16 @@ final class RitualDisplayTests: XCTestCase {
    checklist.isReleasedWhenClosed = false
    defer { manager.hide(); checklist.close() }
    XCTAssertTrue(manager.styleChecklist(windowAddress: address(checklist)))
-   XCTAssertTrue(manager.present(kind: "night"))
+   XCTAssertTrue(manager.present(kind: "evening"))
    unlocked = false
    centre.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
    XCTAssertFalse(checklist.isVisible)
    unlocked = true
-   XCTAssertFalse(manager.present(kind: "night"), "Display notifications cannot bypass the readiness handshake")
+   XCTAssertFalse(manager.present(kind: "evening"), "Display notifications cannot bypass the readiness handshake")
    XCTAssertTrue(manager.styleChecklist(windowAddress: address(checklist)))
-   XCTAssertTrue(manager.present(kind: "night"))
+   XCTAssertTrue(manager.present(kind: "evening"))
    displays = []
-   XCTAssertFalse(manager.present(kind: "night"))
+   XCTAssertFalse(manager.present(kind: "evening"))
    displays = [display]
    XCTAssertFalse(manager.styleChecklist(expand: true), "Hide forgets the window until it is bound again")
   }

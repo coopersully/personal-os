@@ -1,7 +1,8 @@
 # Friends and shared projects
 
-- **Status:** Approved, December 10, 2026. Cooper took every recommendation. Building waits for
-  the open Tasks drafts to land (question 10).
+- **Status:** Approved, December 10, 2026, and built the same day: Cooper asked to build it and
+  merge it rather than wait for the Tasks drafts (question 10). Issues #537 to #541 are built;
+  #542 (push notifications) is not, see [What shipped](#what-shipped-december-10-2026).
 - **Owner:** Cooper
 - **Touches:** Tasks workspace, accounts, notifications, MCP
 - **Mockups:** [iPhone and Mac canvas](https://claude.ai/artifact/WaLmoTwgQXKD8SG6s1QL8e)
@@ -297,3 +298,35 @@ one GitHub Issue and one pull request:
    tools, `assign_task`, and the author/assignee fields.
 6. [#542](https://github.com/coopersully/personal-os/issues/542) Notifications for "assigned to
    you" and "joined your project."
+
+## What shipped (December 10, 2026)
+
+- **Data and access (#537):** migration `0185_shared_projects` adds `friendships`,
+  `project_invites`, `project_members` and the `created_by_user_id`, `completed_by_user_id` and
+  `assignee_user_id` task columns. The `role` column was left out: the owner is
+  `task_projects.user_id`, so a member row is always a member. The `sidebar_position` column was
+  left out too; the Shared section sorts by name. A shared project's tasks stay in the owner's
+  tenant; a member reaches them only through an active `project_members` row.
+- **Invite, join, leave (#538):** `/v1/shared-projects`, `/v1/project-invites` and
+  `/v1/friends` routes. Links are `https://nohmi.coopersully.me/join?invite=…`, stored only as a
+  SHA-256 hash, and claimed by the iPhone app as a Universal Link. Direct invites to friends wait as
+  a decision card at the top of Tasks › Browse. Shared projects show in a Shared section on Browse
+  and Projects. The Share pill on a project opens one sheet: people, friends to invite, and the
+  link.
+- **Assignment (#539):** `POST /v1/shared-tasks/:id/assign` (humans and agents). Today, Upcoming
+  and Scheduled show only your own tasks plus shared tasks assigned to you, so due alerts, which the
+  app schedules from those lists, reach only the assignee. Only the assignee (or the owner, for an
+  unassigned task) can set its reserved time. Assigning clears the old assignee's reserved time.
+- **Friends (#540):** Settings › Friends lists friends and the projects you share, with Remove
+  friend and Block, and a Blocked section with Unblock.
+- **MCP (#541):** `list_shared_projects` (read) and `assign_task` (write). Tasks carry
+  `createdByUserId`, `completedByUserId` and `assigneeUserId`. Inviting, joining, leaving and
+  blocking are refused for agents.
+- **Not built:**
+  - #542 push notifications for "assigned to you" and "joined your project". nohmi's native push
+    pipeline only carries Finances and Mail today, so this needs its own Tasks pipeline and a
+    device test. Until then, invites show as decisions in Tasks and assigned tasks appear in Today.
+  - Invites don't appear in Today's decision preview yet, only at the top of Tasks.
+  - Decision 7 (ownership passes on account deletion) has nothing to hook into: nohmi has no
+    account deletion yet. Whoever builds it must transfer shared projects first.
+  - Shared-project activity is written to the actor's own activity log, not to every member's.

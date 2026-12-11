@@ -8,6 +8,7 @@ import {
   ritualAnswerIsValid,
   ritualDefinitionForDate,
   ritualIsAnswered,
+  ritualPhase,
   ritualShouldPresent,
   ritualSkipUndoMs,
   ritualStepType,
@@ -31,6 +32,7 @@ import { radius, spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ritualDeviceId } from "../rituals/device";
 import { errorMessage } from "../tasks/data";
+import { type RitualLiveActivity, syncRitualLiveActivity } from "../widgets/ritual-live-activity";
 import { RitualSourceStepRow } from "./ritual-source-step";
 
 const ritualKey = (owner: string | undefined) => ["today", owner, "ritual"] as const;
@@ -89,8 +91,16 @@ export function TodayRitualCard({ style }: { style?: StyleProp<ViewStyle> } = {}
   const now = snapshot
     ? new Date(Date.parse(snapshot.state.serverNow) + Date.now() - snapshot.receivedAt)
     : null;
-  if (!snapshot || !occurrence || !now || !ritualShouldPresent(occurrence, now.toISOString()))
-    return null;
+  const due = !!occurrence && !!now && ritualShouldPresent(occurrence, now.toISOString());
+  const live = snapshot ? ritualLiveActivity(due ? occurrence : null) : undefined;
+  const liveKey = live === undefined ? undefined : JSON.stringify(live);
+  // The Live Activity follows the card: shown while the ritual is due (if its setting is on) and
+  // ended once it is done, skipped or over. Nothing changes until the first read arrives.
+  useEffect(() => {
+    if (liveKey === undefined) return;
+    void syncRitualLiveActivity(JSON.parse(liveKey) as RitualLiveActivity | null);
+  }, [liveKey]);
+  if (!snapshot || !occurrence || !now || !due) return null;
   const current = occurrence;
   const steps = ritualDefinitionForDate(current.definition, current.scheduledLocalDate).steps;
   const name = ritualName(current);
@@ -368,6 +378,19 @@ function RitualStepRow({
       />
     </View>
   );
+}
+
+/** The Live Activity for a due ritual, or null when none should show. */
+export function ritualLiveActivity(occurrence: RitualOccurrence | null): RitualLiveActivity | null {
+  if (!occurrence?.definition.liveActivity) return null;
+  const { steps } = ritualDefinitionForDate(occurrence.definition, occurrence.scheduledLocalDate);
+  return {
+    ritualId: occurrence.id,
+    title: ritualName(occurrence),
+    phase: ritualPhase(occurrence.definition),
+    stepCount: steps.length,
+    endsAt: occurrence.expiresAt,
+  };
 }
 
 function CardButton({

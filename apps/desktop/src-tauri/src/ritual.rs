@@ -224,6 +224,13 @@ fn grows_resting_card(requested: bool, previewing: bool, ready: bool) -> bool {
 fn minimize_closes(expanded: bool, floating: bool, manual: Option<&str>, occurrence: &str) -> bool {
     !expanded && !floating && manual == Some(occurrence)
 }
+/// The title of the ritual due now, for the menu bar's dot and row.
+fn due_title(state: &Value, now: &str) -> Option<String> {
+    should_show(state, now)
+        .then(|| state["current"]["definition"]["title"].as_str())
+        .flatten()
+        .map(str::to_owned)
+}
 fn can_open_current(state: &Value, now: &str) -> bool {
     should_show(state, now)
 }
@@ -1035,6 +1042,7 @@ pub async fn run(app: tauri::AppHandle) {
     let mut force_sync = true;
     let mut last_sync = std::time::Instant::now() - std::time::Duration::from_secs(30);
     loop {
+        let mut due = None;
         {
             let runtime = app.state::<RitualRuntime>();
             let _lock = runtime.lock.lock().await;
@@ -1075,10 +1083,12 @@ pub async fn run(app: tauri::AppHandle) {
                                 last_sync = std::time::Instant::now();
                             }
                             let before = data.clone();
-                            advance_offline(&mut data, &current_time());
+                            let now = current_time();
+                            advance_offline(&mut data, &now);
                             if data != before && write(&app, &key, &data).await.is_err() {
                                 failure = Some("store_write");
                             }
+                            due = due_title(&data["state"], &now);
                             if app
                                 .state::<DesktopState>()
                                 .generation
@@ -1089,6 +1099,7 @@ pub async fn run(app: tauri::AppHandle) {
                                     failure = Some("presentation");
                                 }
                             } else {
+                                due = None;
                                 hide(&app).await;
                             }
                         }
@@ -1115,6 +1126,9 @@ pub async fn run(app: tauri::AppHandle) {
                     Value::Null
                 },
             );
+        }
+        if crate::menu_bar::set_due_ritual(due) {
+            crate::menu_bar::refresh(&app).await;
         }
         force_sync = wait_for_refresh(&app.state::<RitualRuntime>().refresh).await;
     }
@@ -1306,6 +1320,19 @@ mod tests {
         let on: crate::desktop::DesktopSettings =
             serde_json::from_value(json!({"showDueRituals": true})).unwrap();
         assert!(on.show_due_rituals);
+    }
+    #[test]
+    fn the_menu_bar_names_only_a_ritual_that_is_due_now() {
+        let state = json!({"current":{"status":"pending","dueAt":"2026-01-01T07:00:00Z","expiresAt":"2026-01-01T12:00:00Z","definition":{"title":"Morning check-in"}}});
+        assert_eq!(
+            due_title(&state, "2026-01-01T08:00:00Z").as_deref(),
+            Some("Morning check-in")
+        );
+        assert_eq!(due_title(&state, "2026-01-01T06:00:00Z"), None);
+        assert_eq!(due_title(&state, "2026-01-01T12:00:00Z"), None);
+        let mut done = state.clone();
+        done["current"]["status"] = json!("completed");
+        assert_eq!(due_title(&done, "2026-01-01T08:00:00Z"), None);
     }
     #[test]
     fn respects_due_and_expiry() {

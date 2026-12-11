@@ -37,8 +37,6 @@ it("unmounts private answers when the signed-in state becomes unavailable", asyn
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
-  expect(
-    screen.queryByRole("button", { name: "Open Private greeting" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open Private greeting" })).not.toBeInTheDocument();
   expect(screen.queryByText("Your morning ritual is ready")).not.toBeInTheDocument();
 });

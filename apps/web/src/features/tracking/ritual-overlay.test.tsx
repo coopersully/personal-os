@@ -133,7 +133,9 @@ it("autosaves text after a short pause", async () => {
       expect.objectContaining({ submitted: true, value: "Today" }),
     ),
   );
-  await waitFor(() => expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
+  );
 });
 
 it("keeps unsaved text after failure and enables explicit completion only after all answers save", async () => {
@@ -310,7 +312,9 @@ it("adopts a newer remote correction without resubmitting an already saved local
   fireEvent.change(screen.getByRole("textbox", { name: "Journal" }), {
     target: { value: "Local answer" },
   });
-  await waitFor(() => expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
+  );
   expect(response).toHaveBeenCalledTimes(1);
   const remote = {
     ...saved,
@@ -396,7 +400,9 @@ it("does not retry a failed draft at the same revision, but resumes after a newe
     "journal",
     expect.objectContaining({ value: "Unsaved answer", expectedRevision: 2 }),
   );
-  await waitFor(() => expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
+  );
 });
 
 it("retries readiness while preserving its visible error across successful state polling", async () => {
@@ -639,7 +645,9 @@ it("keeps failed answers retryable and permits discarding only local drafts to r
   fireEvent.click(screen.getByRole("button", { name: "Retry saving" }));
   await waitFor(() => expect(response).toHaveBeenCalledTimes(2));
   fireEvent.click(await screen.findByRole("button", { name: "Discard unsaved changes" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled());
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Skip", exact: true })).toBeEnabled(),
+  );
   expect(screen.getByRole("textbox", { name: "Journal" })).toHaveValue("");
 });
 
@@ -663,9 +671,7 @@ it("rests a due desktop ritual as a card that opens and minimizes only when aske
   expect(await screen.findByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
   await waitFor(() => expect(resize).toHaveBeenLastCalledWith("occ", false));
-  expect(
-    await screen.findByRole("button", { name: "Open Good morning" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Open Good morning" })).toBeInTheDocument();
   view.unmount();
   read.mockRestore();
   ready.mockRestore();
@@ -687,14 +693,10 @@ it("starts a ritual the person opened as the checklist, and grows a resting card
   });
   const view = render(<RitualOverlay />);
   expect(await screen.findByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Open Good morning" }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open Good morning" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
   await waitFor(() => expect(resize).toHaveBeenLastCalledWith("occ", false));
-  expect(
-    await screen.findByRole("button", { name: "Open Good morning" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Open Good morning" })).toBeInTheDocument();
   // Opening it again from quick access grows the resting card into the checklist.
   act(() => grow?.("occ"));
   expect(await screen.findByRole("checkbox", { name: "Brush teeth" })).toBeInTheDocument();

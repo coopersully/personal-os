@@ -16,7 +16,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner-native";
 import { refreshDueAlerts } from "../notifications/events";
-import { errorMessage, refreshTaskReads, useTaskApi } from "./data";
+import { errorMessage, refreshCalendarToday, refreshTaskReads, useTaskApi } from "./data";
 import { applyTaskCachePlan, useDiscardReplacedTaskScope, useTaskQueryScope } from "./task-query";
 
 /**
@@ -49,9 +49,10 @@ const todayKeys = (accountId: string) => [
 
 async function refreshProjections(client: QueryClient, scope: TaskQueryScope) {
   refreshDueAlerts();
-  await Promise.all(
-    todayKeys(scope.accountId).map((queryKey) => client.invalidateQueries({ queryKey })),
-  );
+  await Promise.all([
+    ...todayKeys(scope.accountId).map((queryKey) => client.invalidateQueries({ queryKey })),
+    refreshCalendarToday(client),
+  ]);
 }
 
 /**

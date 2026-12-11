@@ -352,9 +352,6 @@ Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged u
 | 5 | Ritual finishes itself after the last step? | **Yes, unless an optional step is unanswered.** Then it waits for Done so optional steps aren't skipped by accident |
 | 6 | Skip is one tap with Undo, no dialog? | **Yes** |
 | 7 | Drop the streak number, keep 7-day dots? | **No.** Keep the streak number (no warnings); the dots go |
-
-The brand kit's "No hooks" rule now allows a ritual's streak as a quiet number that resets
-silently; streak warnings and broken-streak copy stay banned.
 | 8 | Remove snooze from the API too? | **Yes** |
 | 9 | Remove the sky background? | **No, simplify it** to match the iPhone app |
 | 10 | Mac floating card off by default, menu bar dot as the signal? | **Yes** |
@@ -363,6 +360,12 @@ silently; streak warnings and broken-streak copy stay banned.
 | 13 | Agents can draft a ritual from chat as a yes/no card? | **Yes** |
 | 14 | Agents see past answers only if you allow it? | **On by default**, with a switch to turn it off |
 | 15 | Notify only via the morning briefing and Live Activity unless turned on per ritual? | **Changed.** Every ritual notifies by default, with a switch per ritual. Live Activity is on by default only for morning, evening, Sunday plan and payday; others can turn it on |
+
+Answer 7 keeps the streak. The brand kit (`docs/design/brand-kit.md`, "No hooks") used to ban
+streaks outright. It now allows a quiet streak number and still bans streak warnings.
+
+The brand kit's "No hooks" rule now allows a ritual's streak as a quiet number that resets
+silently; streak warnings and broken-streak messages stay banned.
 
 ## Tracking
 

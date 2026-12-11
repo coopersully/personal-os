@@ -42,6 +42,7 @@ import {
   isNull,
   lt,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import { auditValues } from "./audit.js";
@@ -1418,7 +1419,21 @@ export function createCalendarService({
         });
     },
 
-    async listEvents(userId: string, query: EventListQuery): Promise<CalendarEvent[]> {
+    /**
+     * `includeRepeating` also returns every repeating series that starts before `to`, wherever
+     * its first occurrence ended, so a caller can expand its occurrences in the range.
+     */
+    async listEvents(
+      userId: string,
+      query: EventListQuery,
+      options: { includeRepeating?: boolean } = {},
+    ): Promise<CalendarEvent[]> {
+      const endsAfterFrom = options.includeRepeating
+        ? (or(
+            gt(calendarEvents.endsAt, new Date(query.from)),
+            sql`jsonb_array_length(${calendarEvents.recurrence}) > 0`,
+          ) as SQL)
+        : gt(calendarEvents.endsAt, new Date(query.from));
       const calendarConditions = [eq(calendars.userId, userId), isNull(calendars.deletedAt)];
       if (query.calendarIds) {
         calendarConditions.push(inArray(calendars.id, query.calendarIds));
@@ -1447,7 +1462,7 @@ export function createCalendarService({
         eq(calendarEvents.userId, userId),
         isNull(calendarEvents.deletedAt),
         lt(calendarEvents.startsAt, new Date(query.to)),
-        gt(calendarEvents.endsAt, new Date(query.from)),
+        endsAfterFrom,
         inArray(calendarEvents.calendarId, calendarIds),
       ];
       if (query.query) {
@@ -1494,7 +1509,7 @@ export function createCalendarService({
             isNull(calendarEvents.blockSourceEventId),
             isNull(calendarEvents.deletedAt),
             lt(calendarEvents.startsAt, new Date(query.to)),
-            gt(calendarEvents.endsAt, new Date(query.from)),
+            endsAfterFrom,
           ),
         );
       const selectedCalendarPriority = new Map(

@@ -424,6 +424,15 @@ describe("desktop preferences", () => {
     expect(status.settings.petColor).toBe(settings.petColor);
   });
 
+  it("tells Finances settings that desktop alerts are not available yet", async () => {
+    mount({ section: "finances" });
+    expect(
+      await screen.findByText("Desktop alerts for Finances are not available yet."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "New mail" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Tasks due" })).not.toBeInTheDocument();
+  });
+
   it("opens permission setup from the first row and restores focus on close", async () => {
     status.native.notificationPermission = "notDetermined";
     mount({ section: "notifications" });
@@ -1291,4 +1300,31 @@ it.each([
   expect(screen.getByRole("switch", { name: "Enable notifications" })).toBeChecked();
   expect(screen.queryByText("Temporary write failure")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it.each([
+  [true, "Accessibility allowed · Dock geometry available"],
+  [false, "Accessibility allowed · Waiting for Dock geometry"],
+])("describes allowed Dock placement when geometry availability is %s", async (available, copy) => {
+  status.native.accessibilityPermission = true;
+  status.native.dockGeometryAvailable = available;
+  mount({ section: "pet" });
+  expect(await screen.findByText(copy)).toBeInTheDocument();
+  expect(screen.queryByText(/Accessibility not enabled/)).not.toBeInTheDocument();
+});
+
+it("removes a chosen calendar and mail account from desktop alerts", async () => {
+  status.settings.notifications.calendarIds = ["calendar-1"];
+  status.settings.notifications.mailAccountIds = ["account-1"];
+  const view = mount({ section: "calendar" });
+  const personal = await screen.findByRole("switch", { name: "Personal" });
+  expect(personal).toBeChecked();
+  await userEvent.click(personal);
+  await waitFor(() => expect(status.settings.notifications.calendarIds).toEqual([]));
+  view.unmount();
+  mount({ section: "mail" });
+  const account = await screen.findByRole("switch", { name: "cooper@example.com" });
+  expect(account).toBeChecked();
+  await userEvent.click(account);
+  await waitFor(() => expect(status.settings.notifications.mailAccountIds).toEqual([]));
 });

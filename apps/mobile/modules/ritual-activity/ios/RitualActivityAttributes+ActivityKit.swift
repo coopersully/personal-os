@@ -1,0 +1,1 @@
+../../../targets/widgets/RitualActivityAttributes+ActivityKit.swift

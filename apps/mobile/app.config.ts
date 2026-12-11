@@ -26,6 +26,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         ...config.ios?.infoPlist,
         PersonalOsAppGroup: appGroup,
         PersonalOsKeychainAccessGroup: keychainGroup,
+        // The due ritual's Live Activity (modules/ritual-activity, drawn by targets/widgets).
+        NSSupportsLiveActivities: true,
       },
       entitlements: {
         ...config.ios?.entitlements,

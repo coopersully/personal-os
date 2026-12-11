@@ -364,9 +364,6 @@ Calendar and Tasks pieces follow the standing rule: stacked drafts, not merged u
 Answer 7 keeps the streak. The brand kit (`docs/design/brand-kit.md`, "No hooks") used to ban
 streaks outright. It now allows a quiet streak number and still bans streak warnings.
 
-The brand kit's "No hooks" rule now allows a ritual's streak as a quiet number that resets
-silently; streak warnings and broken-streak messages stay banned.
-
 ## Tracking
 
 Linear is full, so this spec is the plan of record. Once the questions are answered, the build

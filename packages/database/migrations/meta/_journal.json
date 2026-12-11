@@ -113,6 +113,20 @@
       "when": 1796684847785,
       "tag": "0183_finance_glance",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796873298507,
+      "tag": "0184_calendar_tasks_toggle",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796931542574,
+      "tag": "0185_shared_projects",
+      "breakpoints": true
     }
   ]
 }

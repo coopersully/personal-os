@@ -283,6 +283,12 @@ struct NohmiShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: DraftReplyIntent(), phrases: ["Draft a reply to \(\.$person) in \(.applicationName)"],
       shortTitle: "Draft a reply", systemImageName: "arrowshape.turn.up.left")
+    AppShortcut(
+      intent: WhatsNextIntent(), phrases: ["What's next in \(.applicationName)?"],
+      shortTitle: "What's next?", systemImageName: "calendar")
+    AppShortcut(
+      intent: WhenAmIFreeIntent(), phrases: ["When am I free today in \(.applicationName)?"],
+      shortTitle: "When am I free?", systemImageName: "clock")
   }
 }
 

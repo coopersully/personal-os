@@ -1978,6 +1978,26 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 201: { description: "Immutable Calendar review created" } },
         },
       },
+      "/v1/calendars/today": {
+        get: {
+          security,
+          parameters: [
+            {
+              name: "privacy",
+              in: "query",
+              required: false,
+              description:
+                "full (default) or redacted; redacted shows private events only as busy time",
+              schema: { type: "string", enum: ["full", "redacted"], default: "full" },
+            },
+          ],
+          responses: {
+            200: {
+              description: "Next commitment, rest of today, this week's deadlines, free time",
+            },
+          },
+        },
+      },
       "/v1/calendars/status": {
         get: { security, responses: { 200: { description: "Calendar stewardship status" } } },
       },

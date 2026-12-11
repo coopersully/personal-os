@@ -1,5 +1,39 @@
 # nohmi — Implementation Log
 
+## 2026-12-10 — Friends and shared projects in Tasks
+
+A Project can be shared with up to 8 people ([spec](../specs/friends-and-shared-projects.md),
+GitHub #537 to #541). The Project and its tasks stay in the owner's account; members reach them
+through `project_members`, and every Tasks read and write checks that membership. Owners share a
+7-day link (`/join?invite=…`, hashed at rest) or invite a friend directly; joining makes you
+friends with the owner and the inviter. Members add, edit, complete and assign tasks; only the
+owner moves tasks or removes people; anyone can leave. Today, Upcoming and Scheduled show only
+your own tasks and shared tasks assigned to you, so the app's due alerts reach the assignee only.
+Settings › Friends lists friends with Remove and Block; blocking ends shared memberships both ways
+and revokes direct invites. MCP gains `list_shared_projects` and `assign_task`; agents may assign
+but never invite, join, leave or block. Push notifications for "assigned to you" and "joined your
+project" (#542) are not built, and invites are not yet in Today's decision preview. Verified by
+service and HTTP integration tests against PostgreSQL and mounted iPhone/web component tests; not
+yet tried on a device or with two real accounts.
+
+## 2026-12-07 — iPhone Calendar widgets and two Calendar Siri phrases (merged December 10)
+
+The shared iPhone widget extension gains Calendar's "calendar next" (Home Screen small, Lock Screen
+inline and rectangular) and "calendar now" (Home Screen medium) widgets (NOH-187). They read
+`GET /v1/calendars/today?privacy=redacted` with the session the app shares with widgets, so
+private events are "Busy", and cache the last answer for the signed-in identity. "next" shows the
+next event with a system countdown and a join link; "now" adds the rest of today with free blocks
+as their own rows and one warning line only while it is true. Timelines carry an entry for each
+event, free-block and check boundary left today. A device-only Calendar setting, "Hide titles on
+the Lock Screen" (off by default), makes the Lock Screen widgets show every event as Busy. Siri
+gains "What's next in nohmi?" and "When am I free today in nohmi?", which answer in speech and a
+snippet from the same answer, need no agent and change nothing. While the iPhone is locked, Siri
+also follows "Hide titles on the Lock Screen". Taps open Calendar; "join" opens the call. The
+rectangular Lock Screen widget says "may be outdated" on a cached answer. The shared bundle
+registers Mail's and Calendar's widgets together, and the app has four App Shortcuts of its ten.
+Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
+Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
+
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 
 `GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the
@@ -173,6 +207,103 @@ person's own flexible categories, settable only through the existing settings up
   setup's How it works page reads them. The iPhone Budget overview and category card show carry-in
   as "carried over". Verified with unit and PostgreSQL integration tests only; not observed in
   production.
+
+## 2026-12-08 — Calendar on the Mac: widget and menu bar countdown (merged December 10)
+
+NOH-187 — The Mac widget bundle gains "Calendar now" (small and medium): the next event with a
+countdown and an https join button, then the rest of today with free blocks, and one warning line
+only while it is true. The menu bar shows the next event beside the nohmi icon ("standup · 30m")
+only when it starts within 60 minutes, otherwise a running event ("standup · now"), otherwise
+nothing; the menu lists now, next, join and up to four more events. Both read the redacted today
+answer the desktop app saves for the signed-in account, and neither names someone else's, free or
+cancelled event as next. Sign-out clears the menu at once, and a join link is opened only for the
+account whose menu offered it.
+
+- The 60-minute title rule is agreed with the Today menu bar work (#513). When #513 lands it
+  composes one menu bar item (needs-you count, then this countdown) from `menu_bar::model` and
+  `menu_bar::label`, and this code's own title and menu building is removed.
+- Verified with Rust and Swift unit tests and a widget bundle build. The widget has not been seen
+  in the macOS widget gallery and the menu bar title has not been seen in a running app.
+
+## 2026-12-07 — Calendar today: join link and a redacted answer (merged December 10)
+
+NOH-187 — The today answer's next commitment carries a `joinUrl`: its conference link, else its
+location when that is itself a web address. Only https links with a host and no credentials are
+offered. `GET /v1/calendars/today?privacy=redacted` (and the same MCP argument) keeps every
+private event's time, so free time, the next commitment and the checks are unchanged, but shows it
+as "Busy" with no notes, place, links or attendees. Widgets, the Mac menu bar and Siri read the
+redacted answer. Each occurrence also says whether it can be the next commitment
+(`countsAsNext`), so a widget that moves on without new data skips someone else's, free and
+cancelled events.
+
+- Focused API, route and service tests cover it. Not yet run against a real Google or iCloud
+  calendar.
+
+## 2026-12-06 — Calendar day checks: meals, overload and must-dos (merged December 10)
+
+NOH-189, partly — Calendar's Next view points out, for the rest of today, a meal window with no
+room and a stretch of commitments with no break, and sets open Tasks due today against today's
+free time. The API computes the checks in `GET /v1/calendars/today` (`checks`), so they work with no
+agent; `get_calendar_today` returns the same checks to agents.
+
+- Meal windows are documented constants, not learned: breakfast 7:00–10:00, lunch 11:30–2:00,
+  dinner 5:30–8:30 local, each needing a free 30 minutes (`calendarMealWindows`,
+  `calendarMealMinimumMinutes`). Windows that have passed are not pointed out.
+- A day is overloaded when its longest stretch of own timed commitments, joining gaps shorter
+  than 15 minutes, reaches 3 hours (`calendarOverloadMinutes`, `calendarBreakMinimumMinutes`).
+- Must-dos are open Tasks due today (overdue items from earlier days are not included), summed by
+  estimate against the rest of today's workday free time; items with no estimate are counted.
+- The checks only point things out: nothing is offered to apply, nothing is written to Google or
+  iCloud, and there is nothing to dismiss, so nothing nags.
+- Cooper decided on Dec 6 that these flags work with no agent, that meal times, day start and end
+  and work hours come from the "shape of your day" step in Calendar setup (NOH-193, not built),
+  that memory-based suggestions appear only with an agent, and that held time stays in nohmi until
+  pushed. Until NOH-193 exists the meal windows are the constants above and free time uses the
+  account's workday hours.
+- Not built: memory-based suggestions (for example a place to eat out) and held time.
+
+## 2026-12-06 — Tasks and reminders in Calendar (merged December 10)
+
+NOH-190 — Calendar's Day and Agenda views can show dated Tasks and reminders beside the events on
+their day. One header control turns them on or off in a single tap; the choice is saved as the
+calendar workspace setting `showTasksAndReminders`, so it follows the account across devices.
+
+- Rows reuse the Tasks row. Completing one calls the same Tasks or reminder mutation with its
+  revision, with a ten-second Undo; opening one goes to the Tasks editor. Calendar keeps no copy.
+- Until a person chooses, the column stays null and `calendarShowsTasksAndRemindersByDefault`
+  decides. Cooper decided on Dec 6 that they show by default; the default lives in that constant.
+- A failed save puts the control back and shows one Sonner error. A saved choice is silent.
+- The Next view is unchanged; it already lists Tasks due later in the week.
+- Migration `0184_calendar_tasks_toggle` adds the nullable column. It was written as `0170` on
+  the unmerged branch and renumbered after main's `0183` before it reached any shared database.
+
+## 2026-12-06 — Calendar today answer and free time (merged December 10)
+
+NOH-187 and NOH-188 — Calendar opens on a Next view, with Day and Agenda (and Week and Month in
+the browser) one tap away (`/calendar?view=next`). It shows the next commitment with its start
+time and how long until it starts, the rest of today in time order with each free block and its length between the events, and open
+Tasks due and own all-day events from tomorrow through the end of the account's week. When no
+timed event is left today it says "Nothing left today." On the iPhone screen and bare browser
+`/calendar`, Calendar opens on Next (`calendarOpeningView`); an account that chose Day, Week or
+Month as its preferred view, and an address that names a date, still open that grid.
+
+- `GET /v1/calendars/today` computes the answer in the API from every shown calendar, so it needs
+  no agent. Agents read the same answer through the `get_calendar_today` MCP tool.
+- Free time is measured within the rest of today's workday hours and counts every shown calendar
+  the person owns. Read-only calendars are treated as someone else's and do not reduce it; the
+  stored provider access role is the only ownership signal. All-day events leave the day free
+  unless they are time off; free and cancelled events never count.
+- Repeating nohmi series are expanded in the event's own timezone (with excluded dates); a Google
+  series is already synced as one record per occurrence. A repeating iCloud series is reported as
+  not counted: the iCloud sync stores only its rule, not its deleted (EXDATE) or moved
+  (RECURRENCE-ID) occurrences. A rule nohmi cannot expand is also counted and reported instead of
+  guessed. The iPhone conflict check from Nov 16 still compares one-off events only.
+- An invitation the calendar's own account declined holds no time and is left out of the answer.
+- Completing or changing a task rereads the answer, so a finished must-do leaves the Next view.
+- Known gaps: creating a nohmi (local) event ignores a repeat rule (a rule set by update is kept),
+  and repeating iCloud series wait on the sync keeping their exceptions.
+- Focused API, integration, MCP and Expo tests cover it. Not yet run against a real Google or
+  iCloud calendar.
 
 ## 2026-12-06 — Mail learns what needs you (NOH-244)
 

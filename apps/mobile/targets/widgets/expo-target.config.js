@@ -9,6 +9,8 @@ module.exports = (config) => {
   if (!app) throw new Error("ios.bundleIdentifier is required for the widget target.");
   // The Mail workspace color from @personal-os/design-tokens (workspaceMail).
   const mail = { color: "#d4005a", darkColor: "#ff84b5" };
+  // The Calendar workspace color from @personal-os/design-tokens (workspaceCalendar).
+  const calendar = { color: "#005be6", darkColor: "#78aaff" };
   return {
     type: "widget",
     name: "NohmiWidgets",
@@ -16,7 +18,7 @@ module.exports = (config) => {
     bundleIdentifier: ".widgets",
     deploymentTarget: "17.0",
     frameworks: ["SwiftUI", "WidgetKit", "AppIntents"],
-    colors: { $accent: mail, MailAccent: mail },
+    colors: { $accent: mail, MailAccent: mail, CalendarAccent: calendar },
     entitlements: {
       "com.apple.security.application-groups": [`group.${app}`],
       "keychain-access-groups": [`$(AppIdentifierPrefix)${app}`],

@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render as renderUi, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SettingsFeedbackContext } from "../../lib/settings-feedback";
@@ -33,7 +34,6 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   history: vi.fn(),
   remove: vi.fn(),
-  automatic: vi.fn(),
   desktop: false,
 }));
 vi.mock("../desktop/bridge.js", () => ({ isDesktop: () => mocks.desktop }));
@@ -50,7 +50,6 @@ vi.mock("../../api.js", () => ({
 }));
 vi.mock("../desktop/ritual-bridge.js", () => ({
   ritualDeviceId: () => "test",
-  enableRitualPresentation: mocks.automatic,
   showRitualPreview: vi.fn(),
 }));
 afterEach(() => {
@@ -86,45 +85,6 @@ it("allows retrying a failed preview without implying settings were saved", asyn
   expect(screen.queryByText("Couldn’t show this ritual. Try again.")).not.toBeInTheDocument();
 });
 
-it.each([
-  [true, "Enable", "enable"],
-  [false, "Pause", "pause"],
-] as const)("names and safely retries automatic presentation enabled=%s", async (enabled, button, action) => {
-  mocks.desktop = true;
-  mocks.list.mockResolvedValue({ rituals: [] });
-  mocks.automatic
-    .mockReset()
-    .mockRejectedValueOnce(new Error("private failure"))
-    .mockResolvedValue(undefined);
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <RitualSettings timeZone="UTC" />
-    </QueryClientProvider>,
-  );
-  const toggle = await screen.findByRole("button", { name: button });
-  fireEvent.click(toggle);
-  await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith(
-      `Couldn’t ${action} automatic rituals. Try again.`,
-      expect.anything(),
-    ),
-  );
-  expect(
-    screen.queryByText(`Couldn’t ${action} automatic rituals. Try again.`),
-  ).not.toBeInTheDocument();
-  fireEvent.click(toggle);
-  await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith(
-      enabled ? "Automatic rituals enabled" : "Automatic rituals paused",
-    ),
-  );
-  expect(
-    screen.queryByText(enabled ? "Automatic rituals enabled" : "Automatic rituals paused"),
-  ).not.toBeInTheDocument();
-  expect(mocks.automatic).toHaveBeenLastCalledWith(enabled);
-});
 it("offers opt-in defaults and saves explicit steps", async () => {
   mocks.list.mockResolvedValue({ rituals: [] });
   mocks.history.mockResolvedValue({ items: [], nextCursor: null });
@@ -615,4 +575,113 @@ it("saves schedule presets, prevents removing the last custom day, and restores 
   fireEvent.change(schedule, { target: { value: "daily" } });
   await waitFor(() => expect(mocks.save.mock.calls.at(-1)?.[0].steps[0].days).toBeUndefined());
   expect(screen.queryByRole("group", { name: "Days of the week" })).not.toBeInTheDocument();
+});
+
+function mountSettings(props: Partial<Parameters<typeof RitualSettings>[0]> = {}) {
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <RitualSettings timeZone="UTC" {...props} />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+const savedNight = {
+  id: "night",
+  revision: 2,
+  kind: "night",
+  title: "Good night",
+  enabled: true,
+  time: "21:30",
+  timeZone: "UTC",
+  steps: [
+    { id: "mood", label: "Mood", kind: "multiple_choice" },
+    { id: "rest", label: "Rest", kind: "checkbox", optional: true, days: [0, 6] },
+    { id: "plan", label: "", kind: "checkbox", days: [1, 3] },
+  ],
+};
+
+it("summarizes both schedules on the overview and links each ritual's steps", async () => {
+  mocks.list.mockResolvedValue({ rituals: [savedNight] });
+  mocks.save.mockReset();
+  mountSettings({ view: "overview" });
+  expect(await screen.findByRole("heading", { name: "Morning Ritual" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Evening Ritual" })).toBeInTheDocument();
+  const steps = screen.getAllByRole("link", { name: "Steps" });
+  expect(steps).toHaveLength(2);
+  expect(steps.map((link) => link.textContent)).toEqual(
+    expect.arrayContaining([expect.stringContaining("3 steps")]),
+  );
+  expect(screen.getByText("Ritual History")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add step" })).not.toBeInTheDocument();
+  expect(mocks.save).not.toHaveBeenCalled();
+});
+
+it("describes saved step schedules and keeps a legacy evening title current", async () => {
+  mocks.list.mockResolvedValue({ rituals: [savedNight] });
+  mocks.save
+    .mockReset()
+    .mockImplementation(async (input) => ({ ...input, id: "night", revision: 3 }));
+  mountSettings({ view: "night" });
+  // A step without a prompt opens its editor first; its summary still names it.
+  expect(await screen.findByLabelText("Prompt")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Edit step 3", hidden: true })).toHaveTextContent(
+    "New step 3",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const rest = await screen.findByRole("button", { name: "Edit step 2" });
+  expect(rest).toHaveTextContent("Checkbox · Optional · Sun, Sat");
+  const plan = screen.getByRole("button", { name: "Edit step 3" });
+  expect(plan).toHaveTextContent("Checkbox · Required · Mon, Wed");
+  fireEvent.click(rest);
+  expect(screen.getByLabelText("Include on")).toHaveValue("weekends");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit step 1" }));
+  expect(screen.getByLabelText("Choices")).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Choices"), { target: { value: "Calm\nTired" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit step 3" }));
+  fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Plan" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() =>
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "night", title: "Good evening", expectedRevision: 2 }),
+    ),
+  );
+});
+
+it("offers a checklist-only retry after its autosave fails", async () => {
+  mocks.list.mockResolvedValue({ rituals: [] });
+  mocks.save.mockReset().mockRejectedValue(new Error("Settings unavailable"));
+  mountSettings({ content: "checklist" });
+  fireEvent.click(await screen.findByRole("button", { name: "Add step" }));
+  expect(screen.queryByRole("switch", { name: "Enable morning ritual" })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Stretch" } });
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() =>
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("save ritual settings"),
+      expect.anything(),
+    ),
+  );
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  const callsBeforeRetry = mocks.save.mock.calls.length;
+  fireEvent.click(await screen.findByRole("button", { name: "Retry saving" }));
+  await waitFor(() => expect(mocks.save.mock.calls.length).toBeGreaterThan(callsBeforeRetry));
+});
+
+it("opens a desktop preview in the native ritual window", async () => {
+  mocks.desktop = true;
+  mocks.list.mockResolvedValue({ rituals: [] });
+  mocks.history.mockResolvedValue({ items: [], nextCursor: null });
+  const { showRitualPreview } = await import("../desktop/ritual-bridge.js");
+  vi.mocked(showRitualPreview).mockClear();
+  mountSettings();
+  fireEvent.click(await screen.findByRole("button", { name: "Preview Morning Ritual" }));
+  await waitFor(() =>
+    expect(showRitualPreview).toHaveBeenCalledWith(expect.objectContaining({ preview: true })),
+  );
+  expect(screen.queryByRole("dialog", { name: "Ritual preview" })).not.toBeInTheDocument();
 });

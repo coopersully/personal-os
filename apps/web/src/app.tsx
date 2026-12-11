@@ -423,7 +423,7 @@ import {
   commitmentRange,
   scopedCommitments,
 } from "./features/today/commitment-scope";
-import { BrowserRitual } from "./features/tracking/browser-ritual.js";
+import { DueRitualCard } from "./features/tracking/due-ritual-card.js";
 import type { SearchAction } from "./features/workspace-search/catalog.js";
 import { WorkspaceFinder } from "./features/workspace-search/search.js";
 import { useWorkspacePreferences } from "./features/workspace-settings/preferences.js";
@@ -771,12 +771,7 @@ function AuthenticatedExperience({ user }: { user: User }) {
   if (user.setup.status === "not_started" || user.setup.status === "in_progress") {
     return <Navigate replace to="/setup" />;
   }
-  const content = (
-    <>
-      <AuthenticatedApp user={user} />
-      {!isTauri() ? <BrowserRitual key={user.id} userId={user.id} /> : null}
-    </>
-  );
+  const content = <AuthenticatedApp user={user} />;
   return expo ? expo.wrap(user, content) : content;
 }
 
@@ -2604,6 +2599,16 @@ function WorkspaceMenuItem({
   );
 }
 
+/** After the Today ritual card leaves, focus returns to the page content, never the body. */
+function focusTodayContent() {
+  const main = document.getElementById("main-content");
+  if (!main) return;
+  // Focusable only while focus is placed here, so a mouse click never focuses <main>.
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
+}
+
 function TodayPage({
   brief,
   calendars,
@@ -2819,6 +2824,7 @@ function TodayPage({
     return (
       <>
         {feedback}
+        <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
         <DemoCardDashboard
           key={user.id}
           userId={user.id}
@@ -2833,6 +2839,7 @@ function TodayPage({
   return (
     <div className="today-layout" data-page="today">
       {feedback}
+      <DueRitualCard key={user.id} userId={user.id} onSettled={focusTodayContent} />
       {schedule}
       {tasks}
     </div>

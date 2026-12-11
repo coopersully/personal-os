@@ -6851,6 +6851,46 @@ html.ritual-window, html.ritual-window body, html.ritual-window #root {
   background: var(--ritual-sky);
 }
 
+/* The macOS resting ritual fills its own small native window, which owns its corner and rounding.
+   The blurred sky is the one sanctioned blur: it is the same illustration the opened ritual shows. */
+.ritual-ready-card {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--ritual-morning-sky);
+  color: var(--ritual-morning-content);
+}
+.ritual-ready-card[data-ritual-kind="night"] { background: var(--ritual-evening-sky); color: var(--ritual-evening-content); }
+.ritual-ready-card:has(.ritual-scene[data-sky-dark="true"]) { color: var(--ritual-evening-content); }
+.ritual-ready-card:has(.ritual-scene[data-sky-dark="false"]) { color: var(--ritual-morning-content); }
+.ritual-ready-card .ritual-scene { position: absolute; filter: blur(10px); scale: 1.25; }
+.ritual-ready-card__content {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.ritual-ready-card__content :is([data-slot="card-description"], .text-muted-foreground) { color: inherit; }
+.ritual-ready-card__open {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.ritual-ready-card__open:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+/* Programmatic focus target after the Today ritual card leaves; it is not an interactive control. */
+#main-content:focus { outline: none; }
+/* On the web a due ritual is a card at the top of Today; it never floats and opens in place. */
+.due-ritual-card { grid-column: 1 / -1; min-width: 0; }
+.due-ritual-card__streak { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ritual-presentation.ritual-panel { max-width: none; max-height: none; align-items: stretch; }
+.ritual-panel .ritual-card, .ritual-panel .ritual-card.ritual-screen { animation: none; }
+.ritual-panel .ritual-scroll { max-height: min(60vh, 36rem); }
+
 .ritual-surface[data-ready="false"] { visibility: hidden; }
 .ritual-surface[data-ready="false"] .ritual-logo,
 .ritual-surface[data-ready="false"] .ritual-card,
@@ -7387,15 +7427,6 @@ html.pet-window #root {
   right: 6px !important;
 }
 
-/* Ritual progress is quiet chrome; questions retain the main surface. */
-.ritual-day-dot {
-  width: 12px;
-  height: 12px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 1;
-}
-.ritual-day-dot-complete { background: currentColor; opacity: 1; }
 .ritual-button-progress {
   position: absolute;
   inset-block: 0;

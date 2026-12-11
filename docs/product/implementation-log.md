@@ -34,6 +34,37 @@ registers Mail's and Calendar's widgets together, and the app has four App Short
 Verified by an iPhone simulator build of the widget extension; not yet seen on a device, and no
 Siri phrase has been spoken. Open follow-ups are in `calendar-widgets-siri-tracking.md`.
 
+## 2026-12-07 — Due rituals become a Today card on web and opt-in on macOS (NOH-59, PR #509, merged December 11)
+
+[NOH-59](https://linear.app/nohmi/issue/NOH-59) replaces the ritual takeover in the browser and the
+macOS app. A due ritual never opens by itself and never covers the screen. The December 8 ritual
+decisions ([spec](../design/redesigns/rituals/spec.md)) adjusted the first draft:
+
+- **Web:** nothing floats. A due ritual is a card at the top of Today (`DueRitualCard`, which Today
+  renders); Open shows the steps in place inside the card and Close returns to it. The floating
+  card, its eight anchors and the full-viewport dashboard are gone, and other pages show no ritual.
+- **macOS:** the small floating card in the lower-right corner of the primary display (no backdrop,
+  no focus stealing, grows into the checklist when opened) is now the desktop setting "Show due
+  rituals on the desktop", off by default and saved with the other desktop settings. It replaces
+  the old per-account Enable/Pause control for automatic rituals, so anyone who had chosen Enable
+  there is reset to off until they turn the new setting on. A ritual the person opens from quick
+  access starts as the checklist, and minimizing it while the setting is off closes it rather than
+  leaving a floating card. The unused decorative sky-frame bridge is removed. The menu bar dot and
+  "Morning check-in" row belong to the Today menu in #513 and are not in this change.
+- **Skip** is one tap with no dialog. One Sonner toast goes from loading to the same result on the
+  card and in the steps (the queued copy when it waits to sync on the Mac). The ritual API has no
+  un-skip, so there is no Undo. After the card's own skip or completion, focus moves to the Today
+  content.
+- **Streak** stays as a quiet number with no warnings; the seven-day strip and the "7 days" badge
+  in ritual settings are removed. Snooze, the
+  30-second skip hold and the 72-hour snooze/skip counts are gone from both screens. Server ritual
+  actions are unchanged.
+
+- Verified with web unit tests, native Swift ritual tests, the desktop shell's Rust ritual tests and
+  the rituals Playwright spec (desktop and mobile Chromium), which ran against the adjusted card.
+  Not verified on a Mac running the installed app, on multiple displays or Spaces, or with
+  VoiceOver.
+
 ## 2026-12-07 — Today glance: server endpoint and MCP tool
 
 `GET /v1/today/glance` (scope `today:read`) and the read-only MCP tool `get_today_glance` return the

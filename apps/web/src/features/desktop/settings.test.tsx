@@ -320,6 +320,17 @@ describe("desktop preferences", () => {
     expect(mocks.assign).not.toHaveBeenCalled();
   });
 
+  it("keeps due rituals off the desktop by default and saves the opt-in", async () => {
+    mount();
+    const toggle = await screen.findByRole("switch", { name: "Show due rituals on the desktop" });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    const saved = await save();
+    expect(saved.showDueRituals).toBe(true);
+    expect(saved.launchAtLogin).toBe(settings.launchAtLogin);
+    expect(mocks.success).not.toHaveBeenCalled();
+  });
+
   it("reconciles native pet disable after query invalidation", async () => {
     settings.petEnabled = true;
     const { cache } = mount({ section: "pet" });
@@ -411,6 +422,15 @@ describe("desktop preferences", () => {
     fireEvent.keyDown(slider, { key: "ArrowRight" });
     await waitFor(() => expect(status.settings.petScale).toBe(1.05));
     expect(status.settings.petColor).toBe(settings.petColor);
+  });
+
+  it("tells Finances settings that desktop alerts are not available yet", async () => {
+    mount({ section: "finances" });
+    expect(
+      await screen.findByText("Desktop alerts for Finances are not available yet."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "New mail" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Tasks due" })).not.toBeInTheDocument();
   });
 
   it("opens permission setup from the first row and restores focus on close", async () => {
@@ -1276,4 +1296,31 @@ it.each([
   expect(screen.getByRole("switch", { name: "Enable notifications" })).toBeChecked();
   expect(screen.queryByText("Temporary write failure")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it.each([
+  [true, "Accessibility allowed · Dock geometry available"],
+  [false, "Accessibility allowed · Waiting for Dock geometry"],
+])("describes allowed Dock placement when geometry availability is %s", async (available, copy) => {
+  status.native.accessibilityPermission = true;
+  status.native.dockGeometryAvailable = available;
+  mount({ section: "pet" });
+  expect(await screen.findByText(copy)).toBeInTheDocument();
+  expect(screen.queryByText(/Accessibility not enabled/)).not.toBeInTheDocument();
+});
+
+it("removes a chosen calendar and mail account from desktop alerts", async () => {
+  status.settings.notifications.calendarIds = ["calendar-1"];
+  status.settings.notifications.mailAccountIds = ["account-1"];
+  const view = mount({ section: "calendar" });
+  const personal = await screen.findByRole("switch", { name: "Personal" });
+  expect(personal).toBeChecked();
+  await userEvent.click(personal);
+  await waitFor(() => expect(status.settings.notifications.calendarIds).toEqual([]));
+  view.unmount();
+  mount({ section: "mail" });
+  const account = await screen.findByRole("switch", { name: "cooper@example.com" });
+  expect(account).toBeChecked();
+  await userEvent.click(account);
+  await waitFor(() => expect(status.settings.notifications.mailAccountIds).toEqual([]));
 });

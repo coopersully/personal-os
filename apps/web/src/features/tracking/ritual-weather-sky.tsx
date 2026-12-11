@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api.js";
 import { paintRitualAtmosphere } from "./ritual-atmosphere.js";
 import { RitualClouds } from "./ritual-clouds.js";
-import { useSecondaryRitualSky } from "./ritual-secondary-sky.js";
 import { type RitualSkyAppearance, resolveRitualSky } from "./ritual-sky.js";
 
 /** Reuse a granted device location; a decorative sky must never open a permission prompt. */
@@ -34,7 +33,7 @@ async function grantedWeatherCoordinates(): Promise<WeatherCoordinates | undefin
 }
 
 /** Account weather reuses existing location consent or the saved location; it never requests permission. */
-function useRitualWeather(enabled: boolean) {
+export function useRitualWeather(enabled: boolean) {
   const [weather, setWeather] = useState<WeatherSnapshot>();
   useEffect(() => {
     if (!enabled) return;
@@ -136,14 +135,16 @@ export function RitualWeatherSky({
   kind,
   timeZone = "UTC",
   thumbnail = false,
-  occurrenceId,
+  observed,
 }: {
   kind: "morning" | "night";
   timeZone?: string;
   thumbnail?: boolean;
-  occurrenceId?: string;
+  /** A caller that already reads ritual weather shares it, so the scene makes no second request. */
+  observed?: { weather: WeatherSnapshot | undefined };
 }) {
-  const weather = useRitualWeather(!thumbnail);
+  const own = useRitualWeather(!thumbnail && !observed);
+  const weather = observed ? observed.weather : own;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (thumbnail) return;
@@ -156,11 +157,8 @@ export function RitualWeatherSky({
     () => resolveRitualSky({ now: instant, timeZone: thumbnail ? "UTC" : timeZone, weather }),
     [instant, thumbnail, timeZone, weather],
   );
-  const scene = useRef<HTMLDivElement>(null);
-  useSecondaryRitualSky(scene, sky, occurrenceId);
   return (
     <div
-      ref={scene}
       className="ritual-scene"
       aria-hidden="true"
       data-sky-phase={sky.phase}
